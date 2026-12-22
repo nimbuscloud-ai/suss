@@ -6,6 +6,8 @@ Storage pack for Redis and Valkey clients (`ioredis`, `redis`, and `iovalkey`) i
 suss extract -f express -f redis
 ```
 
+Pass `-f redis` alongside the pack that reads your routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, or `-f package-exports`).
+
 ```ts
 import Redis from "ioredis";
 
@@ -20,9 +22,10 @@ export async function saveSession(id: string, token: string) {
 
 | You write | suss records |
 |---|---|
-| `` redis.get(`session:${id}`) ``, `.mget(...)`, `.exists(...)`, `.ttl(...)`, `.strlen(...)` | a read on namespace `"session"` (the fixed prefix before `:`), matching commands case-insensitively across `ioredis` and `node-redis` |
-| `` redis.set(`session:${id}`, val) ``, `.setex(...)`, `.setnx(...)`, `.psetex(...)`, `.getdel(...)`, `.append(...)`, `.incr(...)`, `.incrby(...)`, `.decr(...)`, `.decrby(...)` | a string or counter write on that key's namespace |
-| `redis.del(...)`, `.unlink(...)`, `.expire(...)`, `.expireat(...)`, `.persist(...)`, `.rename(...)` | a key-lifecycle write on that namespace |
+| `` redis.get(`session:${id}`) ``, `.mget(...)`, `.exists(...)`, `.ttl(...)`, `.strlen(...)` | a read on namespace `session` (the prefix before `:`) with key pattern `session:{}`, matching commands case-insensitively across `ioredis` and `node-redis` |
+| `` redis.set(`session:${id}`, val) ``, `.setex(...)`, `.setnx(...)`, `.psetex(...)`, `.getdel(...)`, `.append(...)` | a write on that key's namespace, pairing with readers of the same namespace |
+| `redis.incr(key)`, `.incrby(...)`, `.decr(...)`, `.decrby(...)` | a counter write on `key`'s namespace |
+| `redis.del(key)`, `.unlink(...)`, `.expire(...)`, `.expireat(...)`, `.persist(...)`, `.rename(...)` | a key-expiry or deletion write on `key`'s namespace |
 | `redis.hget(key, field)`, `.hmget(...)`, `.hexists(...)`, `.hgetall(key)` | a hash read on `key`'s namespace, recording `field` when named |
 | `redis.hset(key, field, val)`, `.hmset(...)`, `.hsetnx(...)`, `.hincrby(...)`, `.hdel(...)` | a hash write on `key`'s namespace, recording `field` |
 | `smembers`, `sismember`, `scard`, `zscore`, `zrange`, `zrevrange`, `zrangebyscore`, `zcard`, `lrange`, `llen` | set, sorted-set, and list reads on `key`'s namespace |
@@ -34,8 +37,7 @@ This pack doesn't take any options.
 
 ## What it can't read
 
-- Pass `-f redis` alongside a pack that discovers routes or entrypoints. Redis commands attach to enclosing units rather than creating units themselves.
-- When a key starts with a runtime variable (such as `` `${prefix}:${id}` ``) or a multi-key command like `mget` spans more than one prefix, suss records the access without a namespace container and doesn't pair it.
+- When a key starts with a runtime variable (such as `` `${prefix}:${id}` ``) or a multi-key command like `mget` spans more than one prefix, suss can't assign a single namespace and doesn't pair that call across readers and writers.
 - Chained `redis.pipeline()` or `redis.multi()` builders, Lua script calls (`eval`, `evalsha`), and glob scans (`keys`, `scan`) aren't read.
 
 ## More

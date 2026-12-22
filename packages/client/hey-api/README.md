@@ -22,11 +22,12 @@ export class OrdersService {
 
 | You write | suss records |
 |---|---|
-| `client.get({ url: "/api/v1/orders/{id}", ...options })` | `GET /api/v1/orders/{id}` on the generated SDK function (and `.put`, `.post`, `.delete`, `.options`, `.head`, `.patch`, `.trace`, `.connect`, plus `.request({ method, url })`) |
-| `createClient(createConfig({ baseUrl }))` or `createClient({ baseURL })` | clients from `@hey-api/client-fetch`, `-axios`, `-next`, `-nuxt`, `-ofetch`, or a copied client runtime (identified by `utils.gen.ts`), prepending `baseUrl` or `baseURL` |
-| `request(OpenAPI, { method, url })` | legacy `@hey-api/openapi-ts` SDK calls (identified by `ApiRequestOptions.ts`), prepending `OpenAPI.BASE` and throwing on non-2xx statuses |
-| `client.setConfig(...)` or `OpenAPI.BASE = ...` outside tests | keeps the SDK path template and marks relative URLs as having an unread runtime base |
-| `data`, `error`, and `throwOnError: true` | non-2xx responses returned on `error` by default (or thrown when `throwOnError: true`), with returned SDK calls and `{ ...result, data }` copies handed back to the caller |
+| `client.get({ url: "/api/v1/orders/{id}", ...options })` | `GET /api/v1/orders/{id}` on the generated SDK function (and `.put`, `.post`, `.delete`, `.options`, `.head`, `.patch`, `.trace`, `.connect`, `.request`) |
+| `createClient(createConfig({ baseUrl }))` or `createClient({ baseURL })` | prepends `baseUrl` or `baseURL` on `@hey-api/client-*` packages or a copied client runtime in your repo |
+| `request(OpenAPI, { method, url })` | legacy `@hey-api/openapi-ts` SDK calls, prepending `OpenAPI.BASE` and throwing on non-2xx statuses |
+| `client.setConfig(...)` or `OpenAPI.BASE = ...` outside tests | marks relative SDK paths as having an unread runtime base URL, preventing false missing-route findings |
+| `if (error)` or `throwOnError: true` | non-2xx checks on `error` by default, or thrown errors when `throwOnError: true`, plus `data` reads for the response body |
+| `return client.get(...)` or `return { ...result, data }` | passes status-handling checks up to whoever called the SDK function |
 
 ## Options
 
@@ -36,7 +37,7 @@ This pack doesn't take any options.
 
 - Class-instance SDKs generated as `class Sdk extends HeyApiClient` that call `this.client.get(...)` through a constructor field aren't read.
 - Per-call client overrides (`getOrder({ client: customClient })`) aren't followed; the SDK function is read against the generator's default client.
-- Copied client runtimes whose folder contains neither `utils.gen.ts` nor `ApiRequestOptions.ts` aren't recognized as Hey API clients.
+- Copied client runtimes whose folder lacks the generator's `utils.gen.ts` or `ApiRequestOptions.ts` files aren't recognized as Hey API clients.
 
 ## More
 

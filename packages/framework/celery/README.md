@@ -6,6 +6,8 @@ Framework pack for [Celery](https://docs.celeryq.dev/) tasks and task enqueues i
 suss extract -f celery
 ```
 
+Pass `-f fastapi` or `-f flask-restx` in the same run when HTTP routes enqueue tasks.
+
 ```python
 from celery import Celery
 
@@ -23,11 +25,11 @@ def confirm_checkout(order_id: int) -> None:
 
 | You write | suss records |
 |---|---|
-| `@app.task` or `@shared_task` (on `Celery(...)` or `celery.current_app`) | a consumer unit on `celery`, using `name="..."` (or the function's dotted module path) and prefixing `queue="..."` as `<queue>#<name>` when set |
-| `ship_order.delay(order_id, notify=True)` | a message send to that task's name with positional and keyword arguments as the body |
-| `ship_order.apply_async((order_id,), {"notify": True})` or `args=` / `kwargs=` | a message send to that task's name with the same body shape |
-| `celery_app.send_task("orders.ship", args=[order_id], kwargs={...})` | a message send to the named task string |
-| project decorator wrappers around `@app.task` or `@shared_task` | a task consumer unit when the wrapper passes its arguments straight through |
+| `@app.task` or `@shared_task` | a background task summary named from `name="..."` or the function's dotted module path (recording `queue="..."` when set) |
+| `ship_order.delay(order_id, notify=True)` | an enqueue linked to `ship_order` in `suss check` and `suss ask`, with positional and keyword arguments recorded as the payload |
+| `ship_order.apply_async((order_id,), {"notify": True})` or `args=` / `kwargs=` | the same enqueue and payload linked to `ship_order` |
+| `celery_app.send_task("orders.ship", args=[order_id], kwargs={...})` | an enqueue linked to the task named `"orders.ship"` |
+| project decorator wrappers around `@app.task` or `@shared_task` | discovers the decorated function as a task when the wrapper passes arguments straight through |
 
 ## Options
 
@@ -35,13 +37,14 @@ This pack doesn't take any options.
 
 ## What it can't read
 
-- Pass `-f fastapi` or `-f flask-restx` alongside `-f celery` when HTTP routes enqueue tasks. `suss check` and `suss ask` then connect each route to the tasks it triggers.
-- When the task behind `.delay(...)` or `.apply_async(...)` is a function parameter, a dynamic attribute, or imported inside an `if` or `try` block, suss records the send with an unset channel and an `unfollowedCall` gap. Calls that unpack `*args` or `**kwargs` omit the message body.
+- When the task behind `.delay(...)` or `.apply_async(...)` is a function parameter, a dynamic attribute, or imported inside an `if` or `try` block, suss can't tell which task it enqueues and leaves it unpaired. Calls that unpack `*args` or `**kwargs` don't record payload arguments.
+- A per-call queue override such as `apply_async(queue="priority")` isn't read; suss still pairs the call with the task by name.
 - Canvas primitives (`task.s(...)`, `signature`, `chain`, `group`, `chord`), class-based tasks registered with `app.register_task`, and routing or schedules in Celery config (`task_routes`, `beat_schedule`) aren't read.
 - Default task names follow the file's dotted Python import path. Tasks run from `__main__` or apps that override `gen_task_name` get a different name at runtime.
 
 ## More
 
+- [Design notes](./DESIGN.md)
 - [How framework packs work](../../../docs/packs/what-a-pack-is.md)
 - [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)

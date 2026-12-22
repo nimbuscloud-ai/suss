@@ -6,6 +6,8 @@ Storage pack for [ActiveRecord](https://guides.rubyonrails.org/active_record_bas
 suss extract -f rails -f activerecord=suss.activerecord.json
 ```
 
+Pass `-f activerecord=suss.activerecord.json` alongside `-f rails`, `-f graphql-ruby`, `-f sidekiq`, or `-f activejob` to record database queries on your actions, resolvers, and jobs.
+
 ```ruby
 class Order < ApplicationRecord
   belongs_to :account
@@ -23,14 +25,16 @@ end
 
 | You write | suss records |
 |---|---|
-| `Order.find(id)`, `.find_by(email:)`, `.where(...)`, `.first`, `.exists?`, `.count` | one read per query chain on `Order` (matching any class whose ancestry reaches `ActiveRecord::Base`), using `where` / `find_by` keywords and primary-key `id` lookups as the selector |
-| `Order.pluck(:name, :email)`, `.pick(...)`, `.select(...)` | a read recording the named symbol columns as fields |
-| `Order.create(name: n)`, `.update(...)`, `.save`, `.destroy`, `.upsert`, `.update_all(...)`, `.find_or_create_by(...)` | a write on `Order` with keyword arguments as written fields (plus `ActiveRecord::RecordNotFound` and `ActiveRecord::RecordInvalid` raises on `find` and `!` methods) |
-| `has_many`, `has_one`, `belongs_to`, `has_and_belongs_to_many` | model associations (including inside `included do` and `with_options do` blocks), resolving `account.orders.find(...)` to `Order` |
-| `scope :recent, -> { order(:created_at) }` | a callable scope on the model and its subclasses, followed like a class method |
-| `before_save :normalize`, `after_commit :notify, on: :create`, and sibling callbacks | calls from non-bulk writes (`create`, `save`, `update`, `destroy`) into the model's callback methods |
-| `Order.find_by_sql(...)`, `.count_by_sql(...)`, `ActiveRecord::Base.connection.execute(sql)` | SQL reads and writes parsed per table (along with `select_all`, `exec_query`, and sibling connection methods), treating `?` as a bind placeholder |
-| `Order.transaction { ... }`, `with_lock`, `create_or_find_by` (and `find_or_create_by` on 7.2+) | blocks that rescue `ActiveRecord::Rollback` without letting it escape |
+| `Order.where(account_id: id).first`, `.find_by(email:)`, `.exists?`, `.count` | one read on `Order` per query chain, filtered by the `where` and `find_by` keywords |
+| `Order.find(id)` | a read on `Order` filtered by `id`, plus an `ActiveRecord::RecordNotFound` error path (along with `find_by!`, `find_sole_by`, `sole`, `first!`, `last!`, `take!`) |
+| `Order.pluck(:name, :email)`, `.pick(...)`, `.select(...)` | a read on `Order` limited to the named columns |
+| `Order.create(name: n)`, `.update(...)`, `.save`, `.destroy`, `.upsert`, `.update_all(...)`, `.find_or_create_by(...)` | a write on `Order`, recording keyword arguments as the written columns |
+| `Order.create!(...)`, `order.save!`, `order.update!(...)`, `Order.find_or_create_by!(...)` | the same write on `Order`, plus an `ActiveRecord::RecordInvalid` error path |
+| `has_many`, `has_one`, `belongs_to`, `has_and_belongs_to_many` | model associations (including inside concerns), resolving `account.orders.find(...)` to `Order` |
+| `scope :recent, -> { order(:created_at) }` | a scope method on the model and its subclasses, followed when callers invoke `Order.recent` |
+| `before_save :normalize`, `after_commit :notify, on: :create` | runs the callback method as part of `create`, `save`, `update`, and `destroy` summaries (bulk writes like `update_all` skip callbacks) |
+| `Order.find_by_sql(...)`, `.count_by_sql(...)`, `ActiveRecord::Base.connection.execute(sql)` | SQL reads and writes per table (plus `select_all`, `exec_query`, and sibling connection calls) |
+| `Order.transaction { ... }`, `with_lock`, `create_or_find_by` (and `find_or_create_by` on 7.2+) | a rollback (`raise ActiveRecord::Rollback`) inside the block isn't reported as an error the caller gets |
 
 ## Options
 
@@ -48,13 +52,13 @@ suss extract -f rails -f activerecord=suss.activerecord.json
 
 ## What it can't read
 
-- Pass `-f activerecord=...` alongside `-f rails`, `-f graphql-ruby`, `-f sidekiq`, or `-f activejob`. ActiveRecord calls attach to enclosing actions, resolvers, or jobs rather than creating units themselves.
 - Block callbacks (`after_commit do ... end`), scopes written with `lambda { ... }` instead of `->`, and scopes chained on a relation (`Order.where(...).recent`) aren't followed.
-- Custom inflection rules in `config/initializers/inflections.rb` only apply when `-f rails` runs in the same command.
+- Custom inflection rules in `config/initializers/inflections.rb` aren't read unless `-f rails` runs in the same command.
 - When two files declare the same model class name, or a receiver could resolve to more than one class, suss skips recording the access rather than guessing.
 
 ## More
 
+- [Design notes](./DESIGN.md)
 - [How framework packs work](../../../docs/packs/what-a-pack-is.md)
 - [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)

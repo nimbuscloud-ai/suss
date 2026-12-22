@@ -6,6 +6,8 @@ Storage pack for [Drizzle ORM](https://orm.drizzle.team/) in TypeScript and Java
 suss extract -f express -f drizzle
 ```
 
+Pass `-f drizzle` alongside the pack that reads your routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, `-f nextjs`, or `-f package-exports`).
+
 ```ts
 import { eq } from "drizzle-orm";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
@@ -21,13 +23,14 @@ export async function cancelOrder(id: string) {
 
 | You write | suss records |
 |---|---|
-| `db.select({ id: orders.id }).from(orders).where(...)` | a read on SQL table `"orders"` (and `selectDistinct`), with the selected object's keys as fields (`["*"]` when omitted) and columns in `.where(...)` as the selector |
-| `db.insert(orders).values({ ... })` | a write on `"orders"`, with `.values(...)` keys as fields (`["*"]` when omitted) |
-| `db.update(orders).set({ ... }).where(...)` | a write on `"orders"`, with `.set(...)` keys as fields and `.where(...)` columns as the selector |
-| `db.delete(orders).where(...)` | a write of `["*"]` on `"orders"`, with `.where(...)` columns as the selector |
-| `db.query.orders.findMany({ columns, with })`, `.findFirst(...)` | a read on the SQL table behind `orders` in the Drizzle schema, recording `columns` and `with` keys (`["*"]` when omitted) |
-| `` db.execute(sql`SELECT ... FROM ${orders}`) `` | SQL reads and writes parsed per table, resolving interpolated `pgTable`, `mysqlTable`, and `sqliteTable` declarations to their SQL names |
-| `drizzle(...)` clients, `ctx.db` wrappers, transaction `tx` parameters | calls across any Drizzle driver, matched by Drizzle's types (or `drizzle(...)` calls when dependencies aren't installed) |
+| `db.select({ id: orders.id }).from(orders)` | a read of `id` on SQL table `orders` (or all columns when `select()` is called without arguments; `selectDistinct` works the same way) |
+| `db.insert(orders).values({ status: "open" })` | a write of `status` on `orders` |
+| `db.update(orders).set({ status: "paid" })` | a write of `status` on `orders` |
+| `db.delete(orders)` | a full-row write on `orders` |
+| `.where(eq(orders.id, id))` | records `id` (and any other `orders` columns in the condition) as the columns the query filters by |
+| `db.query.orders.findMany({ columns, with })`, `.findFirst(...)` | a read on the SQL table behind `orders`, recording `columns` and `with` keys |
+| `` db.execute(sql`SELECT ... FROM ${orders}`) `` | SQL reads and writes per table, resolving interpolated Drizzle tables to their SQL names |
+| `drizzle(...)`, `ctx.db`, transaction `tx` | queries across any Drizzle driver, including inside transactions and wrappers |
 
 ## Options
 
@@ -51,13 +54,14 @@ Any other key in the config file stops the run with an unknown-option error.
 
 ## What it can't read
 
-- Pass `-f drizzle` alongside a pack that discovers routes or entrypoints. Drizzle calls attach to enclosing units rather than creating units themselves.
 - Join clauses (`.leftJoin(items, ...)`) and self-join aliases (`alias(orders, "o")`) don't record an extra access for the joined or aliased table.
 - Relational queries (`db.query.orders.findMany()`) resolve the table when `drizzle(client, { schema })` takes a module namespace (`import * as schema`) or spread, not an inline `{ schema: { orders } }` object literal.
-- When a `.where(...)` condition comes from a variable or helper function, suss records the access without a selector. SQLite driver shortcuts (`db.run`, `db.get`, `db.all`) aren't read as raw SQL; use `db.execute(...)`.
+- When a `.where(...)` condition comes from a variable or helper function, suss records the table access without listing which columns it filters by.
+- SQLite driver shortcuts (`db.run`, `db.get`, `db.all`) aren't read as SQL statements.
 
 ## More
 
+- [Design notes](./DESIGN.md)
 - [How framework packs work](../../../docs/packs/what-a-pack-is.md)
 - [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)

@@ -21,13 +21,14 @@ export async function getOrder(id: string) {
 
 | You write | suss records |
 |---|---|
-| `axios.get("/orders")`, `.post(...)`, `.put(...)`, `.delete(...)`, `.patch(...)`, `.head(...)`, `.options(...)` | a client unit for `GET /orders` (or the matching verb) on the enclosing function |
-| `axios({ url, method })`, `api({ url, method })`, `axios.request(config)` | a client unit using `config.method` (`GET` when omitted) and `config.url` |
-| `axios.create({ baseURL: "/api" })` | `/api` (or the path part of an absolute `baseURL`) in front of calls on that instance, including across files and barrel re-exports |
-| `axios.defaults.baseURL = process.env.API_URL` | an unread runtime URL prefix on relative calls that don't have an instance `baseURL` |
-| `res.data`, `res.status`, `res.headers`, and `catch` blocks | response body, status, and non-2xx failure handling (axios rejects outside 2xx and follows redirects unless `maxRedirects: 0` is set) |
-| `return api.get(...)` or `return { ...res, data: res.data.items }` | a response handed back to the caller, leaving status checks to the caller |
-| `static get(path: string) { return api.get(path); }` | a client summary for each caller that passes a literal path, such as `Api.get("/orders/1")` |
+| `axios.get("/orders")`, `.post(...)`, `.put(...)`, `.delete(...)`, `.patch(...)`, `.head(...)`, `.options(...)` | an HTTP client summary for `GET /orders` (or the matching verb) on the calling function |
+| `axios({ url, method })`, `api({ url, method })`, `axios.request(config)` | an HTTP client summary using `config.method` (`GET` when omitted) and `config.url` |
+| `axios.create({ baseURL: "/api" })` | puts `/api` (or the path of an absolute `baseURL`) in front of calls on that instance across files |
+| `axios.defaults.baseURL = process.env.API_URL` | marks relative calls without an instance `baseURL` as having an unread runtime base URL, preventing false missing-route findings |
+| `res.data`, `res.status`, `res.headers` | which response fields and status codes the caller inspects |
+| `try { await api.get(...) } catch (err) { ... }` | treats non-2xx responses as thrown errors handled in `catch`, and follows 3xx redirects unless `maxRedirects: 0` is set |
+| `return api.get(...)` or `return { ...res, data: res.data.items }` | passes status-handling checks up to whoever called this function |
+| `static get(path: string) { return api.get(path); }` | creates a separate client summary for each caller that passes a literal path such as `Api.get("/orders/1")` |
 
 ## Options
 
@@ -53,6 +54,7 @@ statements:
 
 ## More
 
+- [Design notes](./DESIGN.md)
 - [How framework packs work](../../../docs/packs/what-a-pack-is.md)
 - [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)

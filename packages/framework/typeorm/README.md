@@ -6,6 +6,8 @@ Storage pack for [TypeORM](https://typeorm.io/) repositories injected with `@nes
 suss extract -f nestjs-rest -f typeorm
 ```
 
+Pass `-f typeorm` alongside `-f nestjs-rest` (or another NestJS pack) to record repository queries on your controllers and handlers.
+
 ```ts
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -27,14 +29,15 @@ export class OrdersService {
 
 | You write | suss records |
 |---|---|
-| `@InjectRepository(Order)` | repository calls on that constructor field against the table from `@Entity("orders")`, `@Entity({ name: "orders" })`, or the snake_case class name (`OrderLine` becomes `order_line`) |
-| `.find({ where, select })`, `.findOne(...)`, `.findOneOrFail(...)`, `.findAndCount(...)` | a read on the entity's table, with `where` keys as the selector and `select` columns (array or flag object) as fields (`["*"]` when omitted) |
-| `.findBy(where)`, `.findOneBy(...)`, `.findOneByOrFail(...)`, `.findAndCountBy(...)` | a read of `["*"]` with `where` keys as the selector |
-| `.count({ where })`, `.exists({ where })`, `.countBy(where)`, `.existsBy(where)` | a read with the condition's keys as the selector |
-| `.save(entity)`, `.insert(entity)`, `.upsert(entity, ...)` | a write of the keys on the entity or array of entities (`["*"]` when not written as an object literal) |
-| `.update(where, partial)`, `.increment(where, col, n)`, `.decrement(where, col, n)` | a write with `where` keys as the selector and the updated keys or named column as fields |
-| `.delete(where)`, `.softDelete(where)`, `.restore(where)`, `.remove(entity)`, `.softRemove(entity)` | a write of `["*"]` (with `where` keys as the selector on `delete`, `softDelete`, and `restore`) |
-| `this.dataSource.query(sql)` or `this.manager.query(sql)` | SQL reads and writes parsed per table on dependencies injected with `@InjectDataSource()` or `@InjectEntityManager()` |
+| `@InjectRepository(Order)` | links `this.orders` to the table from `@Entity("orders")`, `@Entity({ name })`, or snake_case (`OrderLine` becomes `order_line`) |
+| `.find({ where, select })`, `.findOne(...)`, `.findOneOrFail(...)`, `.findAndCount(...)` | a read of the `select` columns (or all columns), filtered by the keys in `where` |
+| `.findBy(where)`, `.findOneBy(...)`, `.findOneByOrFail(...)`, `.findAndCountBy(...)` | a read of all columns, filtered by the keys in `where` |
+| `.count({ where })`, `.exists({ where })`, `.countBy(where)`, `.existsBy(where)` | a read filtered by the keys in `where` |
+| `.save(entity)`, `.insert(entity)`, `.upsert(entity, ...)` | a write of the keys on the entity or entity array (or all columns when passed as a variable) |
+| `.update(where, partial)`, `.increment(where, col, n)`, `.decrement(where, col, n)` | a write of the updated keys or named column, filtered by `where` |
+| `.delete(where)`, `.softDelete(where)`, `.restore(where)` | a full-row write filtered by `where` |
+| `.remove(entity)`, `.softRemove(entity)` | a full-row write on the entity's table |
+| `this.dataSource.query(sql)`, `this.manager.query(sql)` | SQL reads and writes per table on `@InjectDataSource()` or `@InjectEntityManager()` fields |
 
 ## Options
 
@@ -58,7 +61,6 @@ Any other key in the config file stops the run with an unknown-option error.
 
 ## What it can't read
 
-- Pass `-f typeorm` alongside `-f nestjs-rest` (or another NestJS pack) to attach repository calls to controller or handler units.
 - Repositories built directly with `dataSource.getRepository(Order)`, custom repository classes, `repo.manager`, `repo.transaction`, and `createQueryBuilder(...)` chains aren't followed.
 - `relations` options in `find(...)` aren't expanded into reads on the related entity's table, and `@Entity({ schema })` prefixes aren't added to the table name.
 

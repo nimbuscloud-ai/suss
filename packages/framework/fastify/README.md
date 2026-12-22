@@ -26,13 +26,13 @@ app.get("/orders/:id", async (request, reply) => {
 |---|---|
 | `app.get("/orders/:id", handler)` | `GET /orders/:id` (and `.post`, `.put`, `.delete`, `.patch`, `.head`, `.options`, `.all` on `Fastify()` or `fastify()`) |
 | `reply.code(201).send(body)`, `reply.status(201).send(body)` | a 201 response with `body` |
-| `reply.send(body)` or `return body` | a response with the status set earlier on `reply` or `reply.raw`, or 200 when neither is set |
-| `reply.redirect(url)` or `reply.redirect(301, url)` | a 302 redirect, or the status passed as the first of two arguments |
-| `reply.code(201)`, `reply.status(201)`, `reply.statusCode = 201` | the status for the next send or return on that path (along with `reply.raw.writeHead(...)` and `reply.raw.statusCode = ...`) |
-| `reply.raw.end(body)` or a stream piped into `reply.raw` | a response through Node's raw response, using the shared Fastify status or 200 |
-| `return reply`, `await reply`, `reply.hijack()`, `reply.sent = true` | an unread response at low confidence on paths that haven't already sent one |
-| `throw err` | a thrown error on the handler |
-| `request.headers.x`, `request.query.x`, `request.params.x`, `request.body.x` | which fields of each request section the handler reads |
+| `reply.send(body)` or `return body` | a 200 response, or the status set earlier on that path |
+| `reply.code(201)`, `reply.status(201)`, `reply.statusCode = 201` | sets the status for the next send or return on that path |
+| `reply.raw.writeHead(201)`, `reply.raw.end(body)` | sets the status or sends a response through Node's raw response (including piped streams) |
+| `reply.redirect(url)` or `reply.redirect(301, url)` | a 302 redirect, or the status passed as the first argument |
+| `return reply`, `await reply`, `reply.hijack()`, `reply.sent = true` | marks a path that hasn't sent a response as an unread response at low confidence |
+| `throw err` | an uncaught error on the route |
+| `request.headers.x`, `request.query.x`, `request.params.x`, `request.body.x` | which request fields the handler reads |
 
 ## Route helpers
 
@@ -54,9 +54,9 @@ This pack doesn't take any options. If an older config file still sets `registra
 
 ## What it can't read
 
-- When a handler ends with a bare `return;` or falls off the end of its body without returning a value or calling `reply.send(...)`, Fastify doesn't send a response. suss leaves that path without a response and reports an unmatched body gap.
+- When a handler ends with a bare `return;` or falls off the end of its body without returning a value or calling `reply.send(...)`, Fastify doesn't send a response. suss doesn't record a response on that path and flags the body as having an unrecognized exit.
 - When a handler returns a value after calling `reply.hijack()`, suss still records a 200 response for that return even though Fastify ignores it at runtime.
-- When a handler throws an error from a Fastify error helper (such as `httpErrors.notFound()`), suss records the throw without mapping it to an HTTP status code.
+- When a handler throws an error from a Fastify error helper (such as `httpErrors.notFound()`), suss records the thrown error without an HTTP status code.
 
 ## More
 

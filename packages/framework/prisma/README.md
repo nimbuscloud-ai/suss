@@ -6,6 +6,8 @@ Storage pack for [Prisma](https://www.prisma.io/) client queries in TypeScript a
 suss extract -f express -f prisma
 ```
 
+Pass `-f prisma` alongside the pack that reads your routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, `-f nextjs`, or `-f package-exports`).
+
 ```ts
 import { PrismaClient } from "@prisma/client";
 
@@ -23,13 +25,14 @@ export async function listOrders(customerId: string) {
 
 | You write | suss records |
 |---|---|
-| `db.order.findMany({ where, select })` | a read on model `Order` (and `findUnique`, `findUniqueOrThrow`, `findFirst`, `findFirstOrThrow`, `count`, `aggregate`, `groupBy`), with `select` keys as fields (`["*"]` without `select`) and `where` keys as the selector |
-| `db.order.create({ data })`, `.update(...)`, `.upsert(...)`, `.delete(...)` | a write on `Order` (and `createMany`, `updateMany`, `deleteMany`), reading written fields from `data`, `create`, and `update` |
-| `include: { items: true }`, nested `select`, or relation filters in `where` | a separate read across that relation path, matched against the related model in your schema |
-| nested writes under `data` (`create`, `connectOrCreate`, `update`, `upsert`, `delete`, `connect`, `disconnect`, `set`, and `*Many`) | separate reads and writes across the relation, including foreign-key updates |
-| `where: { tenant_slug: { tenant, slug } }`, `AND`, `OR`, `NOT` | the underlying columns of compound unique keys (from your Prisma schema or `_`-joined keys) and logical filters |
-| `db.$transaction(async (tx) => ...)`, `$extends(...)`, `class Db extends PrismaClient` | calls on transaction clients, extended clients, subclasses, and custom generator `output` directories (even before `prisma generate` has run) |
-| `db.$queryRaw`, `$executeRaw`, `$queryRawUnsafe`, `$executeRawUnsafe` | SQL reads and writes parsed per table in your database's dialect |
+| `db.order.findMany()`, `.findUnique()`, `.findFirst()` | a read of all columns on `Order` (plus `findUniqueOrThrow`, `findFirstOrThrow`, `count`, `aggregate`, `groupBy`) |
+| `{ where: { customerId }, select: { id: true, total: true } }` | narrows the read to `id` and `total`, filtered by `customerId` |
+| `where: { tenant_slug: { tenant, slug } }`, `AND`, `OR`, `NOT` | expands compound unique keys and boolean groups into the columns they filter on |
+| `db.order.create({ data })`, `.update(...)`, `.upsert(...)`, `.delete(...)` | a write on `Order` (plus `createMany`, `updateMany`, `deleteMany`), recording columns set in `data`, `create`, and `update` |
+| `include: { items: true }`, nested `select`, or relation filters in `where` | a separate read on the related model |
+| nested writes under `data` (`create`, `connectOrCreate`, `update`, `upsert`, `delete`, `connect`, `disconnect`, `set`) | separate reads and writes on the related model, including foreign-key changes |
+| `db.$transaction(async (tx) => ...)`, `$extends(...)`, `class Db extends PrismaClient` | queries on transaction clients, extended clients, subclasses, and custom generator `output` paths |
+| `db.$queryRaw`, `$executeRaw`, `$queryRawUnsafe`, `$executeRawUnsafe` | SQL reads and writes per table in your database's dialect |
 
 ## Options
 
@@ -53,12 +56,12 @@ Any other key in the config file stops the run with an unknown-option error.
 
 ## What it can't read
 
-- Pass `-f prisma` alongside a pack that discovers routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, `-f nextjs`, or `-f package-exports`). Prisma calls attach to enclosing units rather than creating units themselves.
-- When `data` is passed in from a function parameter instead of an object literal or local value, suss records `["*"]` for the written fields.
-- For columns inside a compound unique key or nested under `AND`, `OR`, or `NOT`, suss records the column names in the selector without tracking where their values came from.
+- When `data` comes from a function parameter instead of an object literal or local value, suss treats the write as touching every column on the model.
+- For columns inside a compound unique key or nested under `AND`, `OR`, or `NOT`, suss records that the query filters on those columns without tracking which input their values came from.
 
 ## More
 
+- [Design notes](./DESIGN.md)
 - [How framework packs work](../../../docs/packs/what-a-pack-is.md)
 - [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)

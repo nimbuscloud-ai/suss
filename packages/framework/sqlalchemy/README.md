@@ -6,6 +6,8 @@ Storage pack for [SQLAlchemy](https://www.sqlalchemy.org/) ORM and Core queries 
 suss extract -f fastapi -f sqlalchemy=suss.sqlalchemy.json
 ```
 
+Pass `-f sqlalchemy=suss.sqlalchemy.json` alongside the pack that reads your routes or tasks (such as `-f fastapi`, `-f flask-restx`, or `-f celery`).
+
 ```python
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -19,12 +21,14 @@ def get_order(db: Session, order_id: int) -> Order | None:
 
 | You write | suss records |
 |---|---|
-| `select(Order).where(Order.id == order_id)` | a read on `Order`'s `__tablename__` (or class name), with selected model columns (`select(Order.id)`) as fields and `where` / `filter` / `filter_by` columns (including inside `and_`, `or_`, `not_`) as the selector |
-| `insert(Order).values(status="paid")`, `update(Order)...`, `delete(Order)...` | a write on `Order`'s table, with `.values(...)` keyword arguments as fields |
-| `db.query(Order).filter_by(id=1).first()` or `Order.query().filter(...).all()` | one read per query chain on `Session` or `Query` (including sessions from `sessionmaker`, `scoped_session`, `with Session() as db:`, and custom base-class helpers typed `-> Query`) |
-| `db.add(order)`, `.add_all(...)`, `.merge(...)`, `.delete(...)`, `.flush()`, `.commit()`, `bulk_*` | a write on the model typed or constructed for the argument (`db.commit()` records a session write without a table name) |
-| `items = relationship("OrderItem")` or `Mapped[list[OrderItem]]` | model relationships from `sqlalchemy.orm.relationship`, resolving calls on `order.items` to `OrderItem` |
-| `text("SELECT id FROM orders WHERE tenant_id = :t")` | SQL reads and writes parsed per table, tracking bind parameters from `.bindparams(...)` or `db.execute(text(...), params)` |
+| `select(Order)`, `select(Order.id, Order.total)` | a read on `Order`'s `__tablename__` (or class name), narrowed to `id` and `total` when columns are listed |
+| `.where(Order.id == order_id)`, `.filter(...)`, `.filter_by(id=1)` | records the compared `Order` columns (including inside `and_`, `or_`, `not_`) as the columns the query filters by |
+| `insert(Order).values(status="paid")`, `update(Order).values(...)`, `delete(Order)` | a write on `Order`'s table, recording `.values(...)` keyword arguments as written columns |
+| `db.query(Order)...first()`, `db.get(Order, id)`, `Order.query()...all()` | one read per query chain on `Session` or `Query` (including sessions from `sessionmaker`, `scoped_session`, and custom base-class helpers) |
+| `db.add(order)`, `.add_all(...)`, `.merge(...)`, `.delete(...)`, `bulk_*` | a write on `order`'s model class, resolved from type annotations or constructors |
+| `db.flush()`, `db.commit()` | a session write (recorded without a specific table name) |
+| `items = relationship("OrderItem")` or `Mapped[list[OrderItem]]` | links `order.items` queries to `OrderItem` |
+| `text("SELECT id FROM orders WHERE tenant_id = :t")` | SQL reads and writes per table, matching bind values from `.bindparams(...)` or `db.execute(text(...), params)` |
 
 ## Options
 
@@ -42,12 +46,12 @@ suss extract -f fastapi -f sqlalchemy=suss.sqlalchemy.json
 
 ## What it can't read
 
-- Pass `-f sqlalchemy=...` alongside a pack that discovers routes or tasks (such as `-f fastapi`, `-f flask-restx`, or `-f celery`). SQLAlchemy calls attach to enclosing units rather than creating units themselves.
 - When a helper function builds a query internally and returns it without the model visible at the `.all()` or `.first()` call site, suss can't see which table the read targets and skips it.
 - Model class names written in lowercase aren't recognized as models because suss tells classes apart from local variables by case.
 
 ## More
 
+- [Design notes](./DESIGN.md)
 - [How framework packs work](../../../docs/packs/what-a-pack-is.md)
 - [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)

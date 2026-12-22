@@ -6,6 +6,8 @@ Storage pack for [Mongoose](https://mongoosejs.com/) MongoDB models in TypeScrip
 suss extract -f express -f mongoose
 ```
 
+Pass `-f mongoose` alongside the pack that reads your routes or entrypoints (such as `-f express`, `-f fastify`, `-f hono`, or `-f package-exports`).
+
 ```ts
 import mongoose, { Schema } from "mongoose";
 
@@ -23,14 +25,14 @@ export async function listOrders(customerId: string) {
 
 | You write | suss records |
 |---|---|
-| `mongoose.model("Order", schema, collection?)` | the collection name from `collection`, then `new Schema(..., { collection })`, then the lowercased regular plural of the model name (`"orders"`) |
-| `Order.find(filter, projection)`, `Order.findOne(filter, projection)` | a read on `"orders"`, with `filter` keys as the selector and included `projection` fields (`{ status: 1 }` or `"status"`; exclusion-only or omitted projections record `["*"]`) |
-| `Order.findById(id, projection)` | a read with selector `["_id"]` and the projected fields |
-| `Order.countDocuments(filter)`, `.exists(filter)`, `.distinct(field, filter)` | a read with `filter` keys as the selector (and `field` on `distinct`) |
-| `Order.create(doc)`, `.insertMany(docs)`, `.replaceOne(filter, doc)`, `.findOneAndReplace(filter, doc)` | a write of the document keys (`["*"]` when any item isn't a readable object) |
-| `Order.updateOne(filter, update)`, `.updateMany(...)`, `.findOneAndUpdate(...)`, `.findByIdAndUpdate(id, update)` | a write with `filter` keys (or `["_id"]`) as the selector and fields under `$set`, `$inc`, or other `$` operators alongside direct keys |
-| `Order.deleteOne(filter)`, `.deleteMany(...)`, `.findOneAndDelete(...)`, `.findByIdAndDelete(id)` | a write of `["*"]` with `filter` keys (or `["_id"]`) as the selector |
-| `doc.save()` | a write of `["*"]`, tracing `doc` back to `new Order(...)` or the Mongoose query that returned it |
+| `mongoose.model("Order", schema, collection?)` | maps `Order` to `collection`, `new Schema(..., { collection })`, or the lowercased plural `"orders"`, pairing readers and writers of that collection |
+| `Order.find(filter, projection)`, `Order.findOne(filter, projection)` | a read on `orders` filtered by `filter` keys, limited to included `projection` fields (or the full document when omitted or exclusion-only) |
+| `Order.findById(id, projection)` | a read on `orders` filtered by `_id` |
+| `Order.countDocuments(filter)`, `.exists(filter)`, `.distinct(field, filter)` | a read on `orders` filtered by `filter` keys (recording `field` on `distinct`) |
+| `Order.create(doc)`, `.insertMany(docs)`, `.replaceOne(filter, doc)`, `.findOneAndReplace(filter, doc)` | a write of the document keys on `orders` |
+| `Order.updateOne(filter, update)`, `.updateMany(...)`, `.findOneAndUpdate(...)`, `.findByIdAndUpdate(id, update)` | a write of fields under `$set`, `$inc`, and other `$` operators (plus direct keys), filtered by `filter` or `_id` |
+| `Order.deleteOne(filter)`, `.deleteMany(...)`, `.findOneAndDelete(...)`, `.findByIdAndDelete(id)` | a full-document write on `orders`, filtered by `filter` or `_id` |
+| `doc.save()` | a full-document write on `orders`, tracing `doc` back to `new Order(...)` or the query that loaded it |
 
 ## Options
 
@@ -48,8 +50,7 @@ suss extract -f express -f mongoose=suss.mongoose.json
 
 ## What it can't read
 
-- Pass `-f mongoose` alongside a pack that discovers routes or entrypoints. Mongoose calls attach to enclosing units rather than creating units themselves.
-- Irregular English plurals (such as `Person` to `people`) aren't built into the default pluralizer. Pass an explicit collection name to `mongoose.model(...)` or `new Schema(..., { collection })` for irregular model names.
+- Irregular English plurals (such as `Person` to `people`) aren't built into the default pluralizer unless an explicit collection name is passed to `mongoose.model(...)` or `new Schema(..., { collection })`.
 - `aggregate(...)`, `bulkWrite(...)`, `populate(...)`, array-pipeline updates, `Model.where(...)` query chains, `Model.discriminator(...)`, `Model.collection` driver calls, and document instance methods other than `save()` aren't read.
 
 ## More

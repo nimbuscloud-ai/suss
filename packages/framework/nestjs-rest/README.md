@@ -24,14 +24,15 @@ export class OrdersController {
 
 | You write | suss records |
 |---|---|
-| `@Controller("orders")` with `@Get(":id")` | `GET /orders/:id` (and `@Post`, `@Put`, `@Delete`, `@Patch`, `@Options`, `@Head`, plus `@All` as `*`) |
-| `app.setGlobalPrefix("api", { exclude })` | `/api` in front of every route on a `NestFactory.create(...)` app, except paths listed in `exclude` |
-| `app.enableVersioning(...)`, `@Version("2")`, `@Controller({ version })` | `/v2/...` in the route path under URI versioning (the default), or a shared path under header, media-type, or custom versioning |
-| `return value` or reaching the end of a method | a 201 response under `@Post` and 200 under other verbs, overridden by `@HttpCode(204)` or `@HttpCode(HttpStatus.NO_CONTENT)` |
-| `throw new NotFoundException()` | the HTTP status for built-in `@nestjs/common` exception classes (404, 400, 401, 403, 409, and others), including throws inside called services |
-| `@Res()` / `@Response()` or `@Next()` | Express or Fastify response sends (`res.status(202).json(...)`, `reply.code(202).send(...)`), picked from `@nestjs/platform-express` or `@nestjs/platform-fastify` (`{ passthrough: true }` keeps Nest's return handling) |
-| `@ApiResponse({ status })`, `@ApiNotFoundResponse()` | statuses declared through `@nestjs/swagger` decorators for OpenAPI contract checks |
-| `@Body()`, `@Param()`, `@Query()`, `@Headers()`, `@Req()`, `@Session()`, `@UploadedFile()` | which parts of the request each handler parameter receives |
+| `@Controller("orders")` with `@Get(":id")` | `GET /orders/:id` (and `@Post`, `@Put`, `@Delete`, `@Patch`, `@Options`, `@Head`, plus `@All` matching any method) |
+| `app.setGlobalPrefix("api", { exclude })` | `/api` in front of every route except paths in `exclude` |
+| `app.enableVersioning(...)` with `@Version("2")` or `@Controller({ version })` | `/v2/...` in the route path under URI versioning, or a shared path under header and media-type versioning |
+| `return value` or reaching the end of a method | a 201 response on `@Post` and 200 on other methods |
+| `@HttpCode(204)` or `@HttpCode(HttpStatus.NO_CONTENT)` | overrides the default status on that handler |
+| `throw new NotFoundException()` | the HTTP status for built-in `@nestjs/common` exceptions (such as 404, 400, 401, 403, 409), even when thrown inside a called service |
+| `@Res()` or `@Next()` | response sends on Express `res` or Fastify `reply` (`{ passthrough: true }` keeps Nest's return response) |
+| `@ApiResponse({ status })`, `@ApiNotFoundResponse()` | statuses declared in `@nestjs/swagger`, accepted during OpenAPI contract checks |
+| `@Body()`, `@Param()`, `@Query()`, `@Headers()`, `@Req()`, `@Session()`, `@UploadedFile()` | which parts of the request the handler reads |
 
 ## Options
 
@@ -51,12 +52,13 @@ statements:
 ## What it can't read
 
 - `@Param("id")` and `@Query("search")` record that the handler reads path or query parameters, not the individual field names.
-- `throw new HttpException(body, status)` records the throw without extracting `status`. Throw a specific `@nestjs/common` exception class when you want suss to record its status code.
+- When code throws `new HttpException(body, status)`, suss records the throw without reading `status` (built-in subclasses like `BadRequestException` record their status code).
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.
 - Controllers split across an abstract base class and a subclass are read as separate units rather than merged.
 
 ## More
 
+- [Design notes](./DESIGN.md)
 - [How framework packs work](../../../docs/packs/what-a-pack-is.md)
 - [Documentation](https://suss.sh/)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)
