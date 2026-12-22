@@ -3,11 +3,11 @@
  * reads and leave one out.
  *
  * A place counts as a list once it has two of the languages in it: the
- * keys of an object, the entries of an array, the members of a union or
- * an interface, the tests in one `||` or `&&`, a set of file suffixes, or
- * a sentence somebody reads. A `Partial<Record<Language, ...>>` counts
+ * keys of an object or of a list of pairs, the entries of an array, the
+ * members of a union or an interface, the tests in one `||` or `&&`, a set of
+ * file suffixes, or a sentence somebody reads. A partial record counts
  * however few it has, because the typecheck accepts one with a language
- * missing. Comments are left alone.
+ * missing. Comments and code with one language in it are left alone.
  */
 
 import fs from "node:fs";
@@ -102,7 +102,7 @@ function listsIn(node: ts.Node, languages: readonly PackLanguage[]): Listing[] {
   const lists = [
     { listed: words, text: node.getText(), linesDown: 0 },
     ...sentencesIn(node).map(({ text, linesDown }) => ({
-      listed: languages.filter((language) => mentions(text, language)),
+      listed: languagesMentioned(text, languages),
       text,
       linesDown,
     })),
@@ -121,6 +121,9 @@ function wordsListedBy(node: ts.Node): string[] {
 
   if (ts.isArrayLiteralExpression(node)) {
     return node.elements
+      .flatMap((one) =>
+        ts.isArrayLiteralExpression(one) ? one.elements.slice(0, 1) : [one],
+      )
       .filter((one) => !ts.isArrayLiteralExpression(one))
       .filter((one) => !ts.isObjectLiteralExpression(one))
       .flatMap(stringsUnder);
@@ -175,7 +178,9 @@ function languageSpelled(
     return languageOfFile(`file${word}`);
   }
   return (
-    languages.find((language) => language === word) ??
+    languages.find(
+      (language) => language === word || LANGUAGE_LABEL[language] === word,
+    ) ??
     OTHER_SPELLINGS[word] ??
     null
   );
@@ -200,11 +205,23 @@ function sentencesIn(node: ts.Node): { text: string; linesDown: number }[] {
   });
 }
 
-function mentions(sentence: string, language: PackLanguage): boolean {
-  return new RegExp(
-    `(?<![\\w-])(${language}|${LANGUAGE_LABEL[language]})(?![\\w-])`,
-    "i",
-  ).test(sentence);
+/**
+ * The languages a sentence mentions, as `Python` or as `python`. "go" is
+ * also a verb, so in lower case it counts only beside two others, as in
+ * `--lang python, ruby or go`.
+ */
+function languagesMentioned(
+  sentence: string,
+  languages: readonly PackLanguage[],
+): PackLanguage[] {
+  const has = (word: string): boolean =>
+    new RegExp(`(?<![\\w-])${word}(?![\\w-])`).test(sentence);
+  const lowerCase = languages.filter(has);
+  const withoutTheVerb = lowerCase.filter((language) => language !== "go");
+  const sure = withoutTheVerb.length >= 2 ? lowerCase : withoutTheVerb;
+  return languages.filter(
+    (language) => sure.includes(language) || has(LANGUAGE_LABEL[language]),
+  );
 }
 
 function isPartialByLanguage(node: ts.Node): boolean {

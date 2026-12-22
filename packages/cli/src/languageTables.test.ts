@@ -1,8 +1,12 @@
 /**
- * Everything in the CLI that differs by language covers every language
- * suss reads. The typecheck covers a `Record<Language, ...>`. This covers
- * what it can't see: a list written out by hand, a partial record, and
- * the sentences that tell somebody which languages suss reads.
+ * A list of languages in the CLI has every language suss reads in it. The
+ * typecheck covers a `Record<Language, ...>`. This covers a list written
+ * out by hand, a partial record, and the sentences that tell somebody
+ * which languages suss reads.
+ *
+ * It doesn't see code that tests for one language or falls back to one,
+ * such as `?? "typescript"`, and it only reads the source of the CLI and
+ * of `ir-core`. Look for those by hand when you add a language.
  */
 
 import path from "node:path";
@@ -16,37 +20,56 @@ import {
 } from "./__fixtures__/languageListings.js";
 import { LANGUAGES, languageOfEcosystem } from "./language.js";
 
+import type { PackLanguage } from "@suss/ir-core";
+
 const CLI_SOURCE = import.meta.dirname;
 const IR_CORE_SOURCE = path.join(CLI_SOURCE, "../../ir-core/src");
 
-/** Part of each list that leaves a language out on purpose, with the reason. */
-const ON_PURPOSE: Readonly<Record<string, string>> = {
-  "when the code is Python or Ruby":
-    "a stub for a TypeScript project is drafted through its tsconfig",
-};
+interface LeftOut {
+  /** Text that is only in the list this excuses. */
+  part: string;
+  missing: PackLanguage[];
+  because: string;
+}
+
+const ON_PURPOSE: readonly LeftOut[] = [
+  {
+    part: "when the code is Python or Ruby",
+    missing: ["typescript"],
+    because: "a stub for a TypeScript project is drafted through its tsconfig",
+  },
+];
+
+/** Whether a list leaves out the languages it means to, and no others. */
+const excuses = (one: LeftOut, listing: PartialListing): boolean =>
+  listing.text.includes(one.part) &&
+  listing.missing.join() === one.missing.join();
 
 describe("a list of the languages suss reads", () => {
   const partial = [CLI_SOURCE, IR_CORE_SOURCE].flatMap((folder) =>
     partialListingsUnder(folder, LANGUAGES),
   );
-  const excused = (listing: PartialListing, part: string): boolean =>
-    listing.text.includes(part);
 
   it("has every language in it, unless it leaves one out on purpose", () => {
     expect(
       partial.filter(
-        (listing) =>
-          !Object.keys(ON_PURPOSE).some((part) => excused(listing, part)),
+        (listing) => !ON_PURPOSE.some((one) => excuses(one, listing)),
       ),
     ).toEqual([]);
   });
 
-  it.each(Object.keys(ON_PURPOSE))(
-    "still leaves one out where %j is written",
-    (part) => {
-      expect(partial.some((listing) => excused(listing, part))).toBe(true);
-    },
-  );
+  it.each(ON_PURPOSE)("still leaves $missing out of $part", (one) => {
+    expect(partial.some((listing) => excuses(one, listing))).toBe(true);
+  });
+
+  it.each(ON_PURPOSE)("is reported when $part leaves out more", (one) => {
+    const listing: PartialListing = {
+      at: "run.ts:1",
+      missing: [...one.missing, "go"],
+      text: one.part,
+    };
+    expect(excuses(one, listing)).toBe(false);
+  });
 
   it("has a registry for every language", () => {
     const registries = ["npm", "pypi", "rubygems", "crates", "go"] as const;
@@ -69,6 +92,8 @@ describe("finding a list with a language missing", () => {
       "an array of calls",
       'const a = [...below(root, "python"), ...below(root, "ruby")];',
     ],
+    ["an array of labels", 'const a = ["Python", "Ruby"];'],
+    ["an array of pairs", 'new Map([["python", one], ["ruby", two]]);'],
     ["a union", 'type Language = "python" | "ruby";'],
     ["an interface", "interface PackOf { python: One; ruby: Two }"],
     ["an or", 'if (read.has("python") || read.has("ruby")) {}'],
@@ -104,7 +129,31 @@ describe("finding a list with a language missing", () => {
   });
 
   it.each([
+    ["the verb beside one language", "say(`Python files go first.`);", []],
+    [
+      "the verb beside three",
+      "say(`TypeScript, Python and Ruby go first.`);",
+      [["go"]],
+    ],
+    ["the language", "say(`Python or Go`);", [["typescript", "ruby"]]],
+    ["the name of a flag", "say(`--lang typescript, python, ruby or go`);", []],
+  ])("tells the verb go from the language in %s", (_what, code, missing) => {
+    expect(
+      partialListingsIn("run.ts", code, [
+        "typescript",
+        "python",
+        "ruby",
+        "go",
+      ]).map((listing) => listing.missing),
+    ).toEqual(missing);
+  });
+
+  it.each([
     ["one language", "const a = { python: 1, other: 2 };"],
+    [
+      "pairs with a language second",
+      'const a = [[one, "python"], [two, "ruby"]];',
+    ],
     ["every language", 'const a = ["typescript", "python", "ruby"];'],
     ["a comment", "// Python or Ruby\nconst a = 1;"],
     ["pack names", 'const a = ["graphql-ruby", "bigquery-python"];'],
