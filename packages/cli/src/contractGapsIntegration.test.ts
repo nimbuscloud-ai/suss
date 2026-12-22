@@ -10,10 +10,11 @@ import path from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { parseSummaries } from "@suss/behavioral-ir";
 import { checkAll } from "@suss/checker";
 
 import { fixtureCopier } from "./__fixtures__/missingRoute.js";
-import { extract } from "./extract.js";
+import { quietly } from "./__fixtures__/quietly.js";
 
 import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
 
@@ -59,12 +60,12 @@ describe("a ts-rest handler that makes a call suss can't follow", () => {
         include: ["*.ts"],
       }),
     );
-    summaries = await extract({
-      tsconfig: path.join(app, "tsconfig.json"),
-      frameworks: ["ts-rest", "fetch"],
-      noCache: true,
-      quiet: true,
-    });
+    const out = path.join(app, "summaries.json");
+    await quietly([
+      ...["extract", "-p", path.join(app, "tsconfig.json")],
+      ...["-f", "ts-rest", "-f", "fetch", "--no-cache", "-o", out],
+    ]);
+    summaries = parseSummaries(JSON.parse(fs.readFileSync(out, "utf-8")));
     findings = checkAll(summaries).findings;
   }, 90_000);
 
