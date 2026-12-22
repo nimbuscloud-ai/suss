@@ -167,7 +167,7 @@ export function runTimesText(what: string | undefined): string {
  * can't go in a public issue.
  */
 export function projectScript(language: Language | null): string {
-  const { file, lines } = GENERATED[language ?? "typescript"];
+  const { file, lines, after = [] } = GENERATED[language ?? "typescript"];
   return [
     "A script that makes a project of about the same size, with made-up names like these in place of your own:",
     "",
@@ -186,14 +186,21 @@ export function projectScript(language: Language | null): string {
     "for (let i = 0; i < FILES; i++) {",
     '  writeFileSync(file.replaceAll("NUMBER", i), source.replaceAll("NUMBER", i));',
     "}",
+    ...after,
     "```",
     "",
     "and the suss commands you ran on it. If suss is fast on the made-up project, say so, and say what yours has that this one doesn't.",
   ].join("\n");
 }
 
-/** One file of the made-up project. The script puts a number where NUMBER is. */
-const GENERATED: Record<Language, { file: string; lines: string[] }> = {
+/**
+ * One file of the made-up project, and the lines the script ends with.
+ * The script puts a number where NUMBER is.
+ */
+const GENERATED: Record<
+  Language,
+  { file: string; lines: string[]; after?: string[] }
+> = {
   typescript: {
     file: "src/widgetsNUMBER.ts",
     lines: [
@@ -204,6 +211,11 @@ const GENERATED: Record<Language, { file: string; lines: string[] }> = {
       'widgetsNUMBER.get("/widgetsNUMBER/:id", (req, res) => {',
       '  res.json({ id: req.params.id, color: "blue" });',
       "});",
+    ],
+    after: [
+      "",
+      "// Without a tsconfig.json, suss doesn't cache a TypeScript project.",
+      `writeFileSync("tsconfig.json", '{ "include": ["src"] }');`,
     ],
   },
   python: {

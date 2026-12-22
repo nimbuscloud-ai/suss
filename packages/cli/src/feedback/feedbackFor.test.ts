@@ -457,32 +457,48 @@ describe("a slow run", () => {
   });
 
   it.each([
-    ["typescript", "src/widgets599.ts", "export const widgets599 = Router();"],
-    ["python", "app/widgets599.py", '@router.get("/widgets599/{widget_id}")'],
-    [
-      "ruby",
-      "app/controllers/widgets599_controller.rb",
-      "class Widgets599Controller < ApplicationController",
-    ],
-  ])("drafts a script that makes a %s project", (language, file, line) => {
-    const script = /```js\n([\s\S]*?)```/.exec(
-      textOf({ language }, "reproduction"),
-    )?.[1];
-    const project = fs.mkdtempSync(path.join(os.tmpdir(), "suss-slow-"));
-    try {
-      fs.writeFileSync(path.join(project, "make.mjs"), script ?? "");
-      execFileSync(process.execPath, ["make.mjs"], { cwd: project });
+    {
+      language: "typescript",
+      file: "src/widgets599.ts",
+      line: "export const widgets599 = Router();",
+      // suss caches a TypeScript project only when it has a tsconfig.
+      beside: ["make.mjs", "src", "tsconfig.json"],
+    },
+    {
+      language: "python",
+      file: "app/widgets599.py",
+      line: '@router.get("/widgets599/{widget_id}")',
+      beside: ["app", "make.mjs"],
+    },
+    {
+      language: "ruby",
+      file: "app/controllers/widgets599_controller.rb",
+      line: "class Widgets599Controller < ApplicationController",
+      beside: ["app", "make.mjs"],
+    },
+  ])(
+    "drafts a script that makes a $language project",
+    ({ language, file, line, beside }) => {
+      const script = /```js\n([\s\S]*?)```/.exec(
+        textOf({ language }, "reproduction"),
+      )?.[1];
+      const project = fs.mkdtempSync(path.join(os.tmpdir(), "suss-slow-"));
+      try {
+        fs.writeFileSync(path.join(project, "make.mjs"), script ?? "");
+        execFileSync(process.execPath, ["make.mjs"], { cwd: project });
 
-      expect(
-        fs.readFileSync(path.join(project, file), "utf8").split("\n"),
-      ).toContain(line);
-      expect(
-        fs.readdirSync(path.dirname(path.join(project, file))),
-      ).toHaveLength(600);
-    } finally {
-      fs.rmSync(project, { recursive: true, force: true });
-    }
-  });
+        expect(
+          fs.readFileSync(path.join(project, file), "utf8").split("\n"),
+        ).toContain(line);
+        expect(
+          fs.readdirSync(path.dirname(path.join(project, file))),
+        ).toHaveLength(600);
+        expect(fs.readdirSync(project).sort()).toEqual(beside);
+      } finally {
+        fs.rmSync(project, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("the environment in a link", () => {
