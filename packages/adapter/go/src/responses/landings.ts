@@ -1,17 +1,18 @@
 /**
- * What a path goes through on its way, one step at a time, and where it
- * stands after a call to a helper comes back. The helper's paths that
+ * What a path goes through on its way, one step at a time, and what it
+ * has done once a call to a helper comes back. The helper's paths that
  * responded end the caller's there, and the rest go on.
  */
 
 import { handOffAt } from "@suss/extractor";
 
 import { pathKeyOf } from "../paths/lowering.js";
-import { linesOf, statusDoubtOf } from "../terminals.js";
-import { conditionsAtCall, testText, withoutFieldTests } from "./fieldTests.js";
+import { bareTerminal, linesOf } from "../terminals.js";
+import { conditionsAtCall, testText } from "./fieldTests.js";
 import {
   AT_START,
-  conditionText,
+  conditionsForOne,
+  EVERY_BUILDER,
   fieldsOf,
   firstUnread,
   hasSent,
@@ -19,13 +20,12 @@ import {
   isSent,
   isStatus,
   resolvedIn,
-  sharedByAll,
-  sharedConditions,
+  UNSETTLED,
   valueByCaller,
-  valueKey,
   withFields,
   withMark,
 } from "./state.js";
+import { valueKey } from "./values.js";
 import {
   countsFor,
   fillAtCall,
@@ -47,10 +47,8 @@ import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope, StatusCode } from "../terminals.js";
 import type {
-  BodyRead,
   BuilderFields,
   Fields,
-  Followed,
   FollowedRead,
   Mark,
   PathState,
@@ -70,8 +68,8 @@ type StepsPast = {
 
 const STEPS_PAST: StepsPast = {
   status: (step, state, { run }) => {
-    const status = filledStatus(step.first, fillOn(state, run));
-    return withMark(state, { ...step, first: status, last: status });
+    const mark = settledMark(step, fillOn(state, run));
+    return mark === null ? state : withMark(state, mark);
   },
   responded: (_step, state) => state,
   unread: (step, state) => withMark(state, step),
@@ -82,30 +80,62 @@ const STEPS_PAST: StepsPast = {
     return withFields(state, id, {
       set: new Map(written),
       rest: { kind: rest },
+      pointedTo: new Set(),
     });
   },
   copied: ({ from, to }, state) =>
-    withFields(state, to, fieldsOf(state.fields, from)),
+    withFields(state, to, {
+      ...fieldsOf(state.fields, from),
+      pointedTo: new Set(),
+    }),
   lost: ({ id }, state) =>
-    withFields(state, id, { set: new Map(), rest: { kind: "unsettled" } }),
+    id === EVERY_BUILDER
+      ? { ...state, fields: new Map([[EVERY_BUILDER, UNSETTLED]]) }
+      : withFields(state, id, {
+          ...UNSETTLED,
+          pointedTo: fieldsOf(state.fields, id).pointedTo,
+        }),
+  pointedTo: ({ id, field }, state) => {
+    const { set, rest, pointedTo } = fieldsOf(state.fields, id);
+    return withFields(state, id, {
+      set: new Map([...set, [field, unsettledField(field)]]),
+      rest,
+      pointedTo: new Set([...pointedTo, field]),
+    });
+  },
   set: ({ id, field, value }, state) => {
-    const { set, rest } = fieldsOf(state.fields, id);
-    const written = resolvedIn(value, state.fields);
+    const { set, rest, pointedTo } = fieldsOf(state.fields, id);
+    const written = pointedTo.has(field)
+      ? unsettledField(field)
+      : resolvedIn(value, state.fields);
     return withFields(state, id, {
       set: new Map([...set, [field, written]]),
       rest,
+      pointedTo,
     });
   },
   called: ({ followed }, state, scope) =>
     landingOn(followed, state, scope).past,
+  deferred: ({ steps }, state, { run }) => {
+    const fill = fillOn(state, run);
+    const ready = steps.flatMap((step): Step | Step[] =>
+      step.kind === "status" ? (settledMark(step, fill) ?? []) : step,
+    );
+    return { ...state, deferred: [...ready, ...state.deferred] };
+  },
 };
+
+function unsettledField(field: string): SentValue {
+  return { kind: "unsettled", text: field };
+}
 
 /** What a path has done after these steps, or null when one of them never goes on. */
 export function stateAfter(
   steps: readonly Step[],
   scope: GoResponseScope,
+  from: PathState = AT_START,
 ): PathState | null {
-  let state: PathState | null = AT_START;
+  let state: PathState | null = from;
   for (const step of steps) {
     if (state === null) {
       return null;
@@ -121,17 +151,26 @@ export function stateAfter(
   return state;
 }
 
-export function stepsUntil(
-  steps: readonly Step[],
-  followed: Followed,
-): readonly Step[] {
-  const at = steps.findIndex(
-    (step) => step.kind === "called" && step.followed === followed,
+/**
+ * What a path has done once its function has left, after the calls it
+ * deferred have run. A status one of them sets was filled in where the
+ * `defer` is, and a value it left open is still the one from there.
+ */
+export function stateLeaving(
+  state: PathState,
+  scope: GoResponseScope,
+): PathState {
+  const start: PathState = { ...state, deferred: [] };
+  return state.deferred.reduce(
+    (before, step) =>
+      step.kind === "status"
+        ? withMark(before, step)
+        : (stateAfter([step], scope, before) ?? before),
+    start,
   );
-  return at === -1 ? steps : steps.slice(0, at);
 }
 
-/** Where a path stands once a call it reaches comes back. */
+/** What a call that a path reaches does to it. */
 export interface Landing {
   readonly followed: FollowedRead;
   /** What the path had done before the call. */
@@ -159,19 +198,19 @@ interface CameBack {
  */
 export function landingOn(
   followed: FollowedRead,
-  before: PathState,
+  reached: PathState,
   scope: GoResponseScope,
 ): Landing {
   const { read, call } = followed;
+  const before = isPointedInto(followed, reached.fields)
+    ? withMark(reached, { kind: "unread", call })
+    : reached;
   const fill = fillAtCall(followed, before, scope.run);
+  const conditionsOf = ({ conditions }: RawBranch) =>
+    conditionsAtCall(conditions, followed, before, scope);
   const back = read.returned.flatMap(
     ({ branch, ending }, index): CameBack[] => {
-      const conditions = conditionsAtCall(
-        branch.conditions,
-        followed,
-        before,
-        scope,
-      );
+      const conditions = conditionsOf(branch);
       const { marks, fields } = ending.state;
       return conditions === null
         ? []
@@ -179,7 +218,7 @@ export function landingOn(
             {
               index,
               conditions,
-              marks: marks.map((mark) => markAtCall(mark, call, fill)),
+              marks: marks.flatMap((mark) => markAtCall(mark, call, fill)),
               fields: fieldsPast(followed, before.fields, fields),
             },
           ];
@@ -189,20 +228,45 @@ export function landingOn(
   const splits = statuses.size > 1 && !hasSent(before.marks);
   const ends = splits ? back.filter(({ marks }) => hasSent(marks)) : [];
   const goesOn = back.filter((one) => !ends.includes(one));
+  const ended = [
+    ...read.ended.flatMap((branch) => {
+      const conditions = conditionsOf(branch);
+      return conditions === null ? [] : [conditions];
+    }),
+    ...ends.map(({ conditions }) => conditions),
+  ];
   return {
     followed,
     before,
     ends: new Set(ends.map((one) => one.index)),
-    past: stateAfterCall(goesOn, followed, before, scope.run),
+    past: stateAfterCall({ goesOn, ended }, followed, before, scope.run),
   };
 }
 
+/** Whether something has a pointer to a field of a builder the function is given, and so can write it while the function runs. */
+function isPointedInto(
+  { from, copied }: FollowedRead,
+  fields: Fields,
+): boolean {
+  return [...from].some(
+    ([given, id]) =>
+      !copied.has(given) && fieldsOf(fields, id).pointedTo.size > 0,
+  );
+}
+
+/** The paths of a function a caller goes on from, and the conditions of the ones that end it. */
+interface CallPaths {
+  readonly goesOn: readonly CameBack[];
+  readonly ended: readonly (readonly RawCondition[])[];
+}
+
 function stateAfterCall(
-  goesOn: readonly CameBack[],
+  paths: CallPaths,
   followed: FollowedRead,
   before: PathState,
   run: GoRun,
 ): PathState | null {
+  const { goesOn } = paths;
   if (goesOn.length === 0) {
     return null;
   }
@@ -211,29 +275,22 @@ function stateAfterCall(
   return {
     marks: [...before.marks, ...marksPast(passed, followed.call)],
     fields: joinedFields(fields, followed, run),
-    cameBackWhen: [
-      ...before.cameBackWhen,
-      ...cameBackWhen(goesOn, followed.read, before),
-    ],
+    cameBackWhen: [...before.cameBackWhen, ...cameBackWhen(paths, before)],
+    deferred: before.deferred,
   };
 }
 
-/** The tests every path that goes on took, less the ones the split adds itself and the ones an earlier call left. */
-export function cameBackWhen(
-  goesOn: readonly CameBack[],
-  read: BodyRead,
+/** The tests every path that goes on took, less the ones an earlier call left. */
+function cameBackWhen(
+  { goesOn, ended }: CallPaths,
   before: PathState,
 ): RawCondition[] {
-  const known = new Set([
-    ...sharedByAll(
-      read.returned.map(({ branch }) => withoutFieldTests(branch.conditions)),
-    ).map(conditionText),
-    ...before.cameBackWhen.map(testText),
-  ]);
-  return sharedByAll(goesOn.map((one) => one.conditions)).filter(
-    (condition) =>
-      !known.has(conditionText(condition)) && !known.has(testText(condition)),
+  const known = new Set(before.cameBackWhen.map(testText));
+  const shared = conditionsForOne(
+    goesOn.map((one) => one.conditions),
+    ended,
   );
+  return shared.filter((condition) => !known.has(testText(condition)));
 }
 
 /** The status a path already sent, as text, and "none" for a path that sent none. */
@@ -242,19 +299,41 @@ function sentText(marks: readonly Mark[]): string {
   return sent === undefined ? "none" : JSON.stringify(sent.first);
 }
 
-function markAtCall(mark: Mark, call: GoNode, fill: Fill): Mark {
+function markAtCall(mark: Mark, call: GoNode, fill: Fill): Mark[] {
   if (mark.kind === "unread") {
-    return { kind: "unread", call };
+    return [{ ...mark, call }];
   }
+  const settled = settledMark(mark, fill);
+  return settled === null ? [] : [{ ...settled, at: call }];
+}
+
+/** Whether a status goes ahead of the response and leaves it still to send. `101` is the one of its hundred that ends it. */
+function isInformational(status: StatusCode): boolean {
+  const code = status?.type === "literal" ? Number(status.value) : 0;
+  return code >= 100 && code < 200 && code !== 101;
+}
+
+/** The mark with its statuses filled in, or null when they all go ahead of the response. */
+function settledMark(mark: StatusMark, fill: Fill): StatusMark | null {
   const first = filledStatus(mark.first, fill);
-  return { ...mark, first, last: filledStatus(mark.last, fill), at: call };
+  const last = filledStatus(mark.last, fill);
+  if (!mark.sends || (!isInformational(first) && !isInformational(last))) {
+    return { ...mark, first, last };
+  }
+
+  if (isInformational(first) && isInformational(last)) {
+    return null;
+  }
+  // A status between the two may be the one sent, and the mark doesn't have it.
+  const unknown: StatusCode = { type: "dynamic", sourceText: mark.at.text };
+  return { ...mark, first: unknown, last: unknown };
 }
 
 /**
  * What the paths that come back leave for the caller: the first and last
  * status they set, with a hand-off to code suss didn't read on the side
  * of them any path had it. Paths that set different statuses, or that
- * don't all set one, leave a status suss can't name.
+ * don't all set one, leave a status suss doesn't know.
  */
 function marksPast(each: readonly (readonly Mark[])[], call: GoNode): Mark[] {
   const unread: Mark = { kind: "unread", call };
@@ -301,26 +380,49 @@ function fieldsPast(
   before: Fields,
   after: Fields,
 ): Fields {
-  const past = new Map(before);
-  for (const id of followed.copied) {
+  const isEveryLost = after.has(EVERY_BUILDER);
+  const past = new Map(
+    isEveryLost ? [[EVERY_BUILDER, UNSETTLED] as const] : before,
+  );
+  for (const id of isEveryLost ? [] : followed.copied) {
     const source = followed.from.get(id) ?? id;
-    past.set(idByCaller(id, followed), fieldsOf(before, source));
-  }
-  for (const [id, { set, rest }] of after) {
-    const base =
-      rest.kind === "entry"
-        ? fieldsOf(before, followed.from.get(rest.id) ?? rest.id)
-        : { set: new Map<string, SentValue>(), rest };
-    const lifted = [...set].map(
-      ([field, value]) =>
-        [field, valueByCaller(value, followed, before)] as const,
-    );
     past.set(idByCaller(id, followed), {
-      set: new Map([...base.set, ...lifted]),
-      rest: base.rest,
+      ...fieldsOf(before, source),
+      pointedTo: new Set(),
     });
   }
+  for (const [id, left] of after) {
+    if (id !== EVERY_BUILDER) {
+      past.set(idByCaller(id, followed), builderPast(left, followed, before));
+    }
+  }
   return past;
+}
+
+/** One builder's fields as a called function left them, in its caller's terms. */
+function builderPast(
+  { set, rest, pointedTo }: BuilderFields,
+  followed: FollowedRead,
+  before: Fields,
+): BuilderFields {
+  const base =
+    rest.kind === "entry"
+      ? fieldsOf(before, followed.from.get(rest.id) ?? rest.id)
+      : { ...UNSETTLED, rest };
+  const lifted = [...set].map(
+    ([field, value]) =>
+      [
+        field,
+        base.pointedTo.has(field)
+          ? unsettledField(field)
+          : valueByCaller(value, followed, before),
+      ] as const,
+  );
+  return {
+    set: new Map([...base.set, ...lifted]),
+    rest: base.rest,
+    pointedTo: new Set([...base.pointedTo, ...pointedTo]),
+  };
 }
 
 /** One set of fields for the paths that come back together. A path that returns `nil` never made the builder, so it says nothing of its fields. */
@@ -339,7 +441,7 @@ function joinedFields(
   return new Map(
     [...ids].map((id) => {
       const having = made.has(id)
-        ? each.filter((fields) => fields.has(id))
+        ? each.filter((fields) => fields.has(id) || fields.has(EVERY_BUILDER))
         : each;
       return [id, joinedBuilder(id, having, call, run)];
     }),
@@ -369,7 +471,11 @@ function joinedBuilder(
   const agree =
     rest !== undefined &&
     rests.every((one) => JSON.stringify(one) === JSON.stringify(rest));
-  return { set: new Map(set), rest: agree ? rest : { kind: "unsettled" } };
+  return {
+    set: new Map(set),
+    rest: agree ? rest : { kind: "unsettled" },
+    pointedTo: new Set(all.flatMap(({ pointedTo }) => [...pointedTo])),
+  };
 }
 
 /** A terminal at a call. `onReturn` is the index of the function's returning path that sent it. */
@@ -386,7 +492,9 @@ export interface OnPath extends RawBranch {
  * The hand-off a call makes, or null when every path of the function
  * comes back with the same response or none. A path that sent a status
  * and came back is listed as one that ends the caller too, and
- * `landedBranches` keeps it where the path's landing says so.
+ * `landedBranches` keeps it where the path's landing says so. The paths
+ * that go on are listed as one without a test, since a path's landings
+ * already say which calls it passed and how each one came back.
  */
 export function handOffOf(followed: FollowedRead): HandOffCall<GoNode> | null {
   const { call, read } = followed;
@@ -407,15 +515,17 @@ export function handOffOf(followed: FollowedRead): HandOffCall<GoNode> | null {
     return null;
   }
   const statement = pathKeyOf(call) ?? call;
-  // Field tests are settled at the call, and the caller's path gets the ones left from its landing.
-  const returned = read.returned.map(({ branch }) => ({
-    ...branch,
-    conditions: withoutFieldTests(branch.conditions),
-  }));
+  const goesOn: RawBranch = {
+    conditions: [],
+    terminal: bareTerminal("return", call),
+    effects: [],
+    location: linesOf(call),
+    isDefault: true,
+  };
   const found = handOffAt(
     call,
     { line: statement.startPosition.row + 1 },
-    [...ends, ...returned],
+    [...ends, goesOn],
     linesOf(call),
   );
   return { ...found, site: { ...found.site, writesResponse: true } };
@@ -427,7 +537,6 @@ export function landedBranches(
   landings: readonly Landing[],
   scope: GoResponseScope,
 ): RawBranch[] {
-  const sentOnReturn = new Map<string, RawBranch>();
   return branches.flatMap(({ landing: at, ...branch }): RawBranch[] => {
     const landing = at === undefined ? undefined : landings[at];
     if (landing === undefined) {
@@ -441,53 +550,38 @@ export function landedBranches(
       before,
       scope,
     );
-    if (
-      conditions === null ||
-      (onReturn !== undefined && !ends.has(onReturn))
-    ) {
-      return [];
-    }
-    const found: RawBranch = {
-      ...branch,
-      conditions,
-      terminal: terminalAtCall(terminal, landing, onReturn !== undefined),
-    };
-    if (onReturn === undefined) {
-      return [found];
-    }
-    // Several ways to one status are one response, under the tests they share.
-    const key = `${at} ${JSON.stringify(found.terminal)}`;
-    const known = sentOnReturn.get(key);
-    if (known === undefined) {
-      sentOnReturn.set(key, found);
-      return [found];
-    }
-    known.conditions = sharedConditions(known.conditions, conditions);
-    return [];
+    const isEnded = onReturn === undefined || ends.has(onReturn);
+    return conditions === null || !isEnded
+      ? []
+      : [
+          {
+            ...branch,
+            conditions,
+            terminal: terminalAtCall(terminal, landing),
+          },
+        ];
   });
 }
 
 /**
- * What the function sends at the call, filled in. A status the caller
- * wrote earlier brings the caller's own doubt. A status the function
- * sent before it returned is in doubt when the caller handed the
- * response to code suss didn't read before the call.
+ * What the function sends at the call, filled in. When the caller already
+ * sent a status, only the caller's own doubt counts. Otherwise code suss
+ * didn't read on either side can have sent one.
  */
 function terminalAtCall(
   terminal: RawTerminal,
   { followed, before }: Landing,
-  sentOnReturn: boolean,
 ): RawTerminal {
   const { run } = followed.read.scope;
   const filled = filledTerminal(terminal, fillAtCall(followed, before, run));
   const open = openStatusIn(terminal.statusCode);
-  if (open?.kind === "earlier" && before.marks.some(countsFor(open))) {
-    const { statusDoubt: _ofFunction, ...rest } = filled;
-    const { doubt } = writtenOnPath(before.marks, open);
-    return doubt === undefined ? rest : { ...rest, statusDoubt: doubt };
+  if (open?.kind !== "earlier") {
+    return filled;
   }
-  const unread = sentOnReturn ? firstUnread(before.marks) : null;
-  return unread === null
-    ? filled
-    : { ...filled, statusDoubt: statusDoubtOf(unread) };
+  const { statusDoubt: ofFunction, ...rest } = filled;
+  const { doubt: ofCaller } = writtenOnPath(before.marks, open);
+  const isCallers =
+    open.keeps === "first" && before.marks.some(countsFor(open));
+  const doubt = isCallers ? ofCaller : (ofFunction ?? ofCaller);
+  return doubt === undefined ? rest : { ...rest, statusDoubt: doubt };
 }

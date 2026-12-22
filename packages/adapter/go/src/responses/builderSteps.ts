@@ -1,24 +1,33 @@
 /**
- * Where a function makes a builder, writes its fields, or uses it in a
- * way the reader doesn't follow. The reader plays these steps along each
- * path, so the status a `Write` method sends is the one that path put in
- * the field.
+ * What a function's own body does with everything that keeps the response:
+ * the builders it makes, the fields it writes, and each place it uses the
+ * response, a builder or a function literal that has one. The reader
+ * plays these steps along each path, so the status a `Write` method sends
+ * is the one that path put in the field.
+ *
+ * A use is followed only where `FOLLOWED_IN` says how. Any other may send
+ * a response or change a field, so it leaves an unread step.
  */
 
 import {
   entriesOf,
   fieldNamesOf,
   heldAt,
-  heldUnder,
+  heldByWrite,
+  heldInLocal,
   isNew,
-  localKeyOf,
+  keptByNamesIn,
+  keyOfLocal,
   ownerOf,
-  resultAt,
   sameHeld,
 } from "../builders.js";
 import { BLANK, isNameRead, peeledValue } from "../facts/names.js";
 import { ownNodesOfType } from "../paths/syntax.js";
-import { OWN_VALUE, parameterWritten, valueAt } from "./values.js";
+import { listedMethods } from "../terminals.js";
+import { localDeclarationFor } from "../values/bindings.js";
+import { peelParens } from "../values/nodes.js";
+import { EVERY_BUILDER } from "./state.js";
+import { fieldRead, OWN_VALUE, parameterKeyOf, valueAt } from "./values.js";
 import { WRITING, writesOf } from "./writes.js";
 
 import type { Builder, Held } from "../builders.js";
@@ -39,6 +48,8 @@ export type BuilderStep =
   | { readonly kind: "copied"; readonly from: string; readonly to: string }
   /** The builder's fields may have any value from here on. */
   | { readonly kind: "lost"; readonly id: string }
+  /** Something got a pointer to the field, and can write it at any time after. */
+  | { readonly kind: "pointedTo"; readonly id: string; readonly field: string }
   | {
       readonly kind: "set";
       readonly id: string;
@@ -54,173 +65,197 @@ export interface PlacedStep<Step = BuilderStep> {
 
 /** What the function's own body writes to its parameters. A handler has none, since nothing in the run calls it. */
 export function parameterStepsIn(scope: GoResponseScope): PlacedStep[] {
-  if (scope.passed.size === 0 && scope.outer === undefined) {
+  if (scope.passed.size === 0) {
     return [];
   }
   return ownNodesOfType(scope.fn, WRITING)
     .flatMap(writesOf)
     .flatMap((write): PlacedStep[] => {
-      const id = parameterWritten(write, scope);
-      if (id === null) {
-        return [];
-      }
+      const { statement, target } = write;
+      const id =
+        target.type === "identifier" ? parameterKeyOf(target, scope) : null;
       const value = valueWritten(write, scope);
-      return [
-        {
-          node: write.statement,
-          step: { kind: "set", id, field: OWN_VALUE, value },
-        },
-      ];
+      return id === null
+        ? []
+        : [
+            {
+              node: statement,
+              step: { kind: "set", id, field: OWN_VALUE, value },
+            },
+          ];
     });
 }
 
-function heldByWrite(write: Write, scope: GoResponseScope): Held | null {
-  if (write.value === null) {
-    return null;
-  }
-  return write.result === null
-    ? heldAt(write.value, scope)
-    : resultAt(write.value, write.result, scope);
-}
+/** Whether a pack lists what a call does, for a call on something it got from the response object. */
+export type IsListed = (call: GoNode) => boolean;
 
 /** What the function's own body does to the builders it makes or was given, in no particular order. */
-export function builderStepsIn(scope: GoResponseScope): PlacedStep[] {
+export function builderStepsIn(
+  scope: GoResponseScope,
+  isListed: IsListed,
+): PlacedStep[] {
   const written = ownNodesOfType(scope.fn, WRITING)
     .flatMap(writesOf)
-    .flatMap((write) => stepsOfWrite(write, scope));
-  const literals = ownNodesOfType(scope.fn, LITERALS).flatMap((literal) =>
-    stepsOfLiteral(literal, scope),
+    .flatMap((write) => placedAt(write.statement, stepsOfWrite(write, scope)));
+  // A method runs when its call does, which is later for `defer w.Flush()`.
+  const used = ownNodesOfType(scope.fn, USES).flatMap((node) =>
+    placedAt(
+      (node.parent === null ? null : calledBy(node.parent)) ?? node,
+      stepsOfUse(node, scope, isListed),
+    ),
   );
-  const steps = [...written, ...literals];
-  return steps.length > 0 || keepsBuilder(scope)
-    ? [...steps, ...unfollowedUses(scope)]
-    : steps;
+  return [...written, ...used];
 }
 
-const LITERALS: ReadonlySet<string> = new Set(["composite_literal"]);
-
-const CALLS: ReadonlySet<string> = new Set(["call_expression"]);
-
-/** Whether a name the function can read, or a call it makes, has a builder. */
-function keepsBuilder(scope: GoResponseScope): boolean {
-  const results = ownNodesOfType(scope.fn, CALLS).flatMap(
-    (call) => scope.resultsOf?.(call) ?? [],
-  );
-  return results.some(isBuilder) || namesBuilder(scope);
-}
-
-function namesBuilder(scope: GoResponseScope): boolean {
-  return (
-    [...scope.given.values(), ...scope.kept.found.values()].some(isBuilder) ||
-    (scope.outer !== undefined && namesBuilder(scope.outer))
-  );
-}
-
-/** Whether a value is a builder, or lost, which may be one. */
-function isBuilder(held: Held | null): boolean {
-  return held !== null && held.kind !== "response";
-}
-
-function stepsOfWrite(write: Write, scope: GoResponseScope): PlacedStep[] {
-  const { statement, target } = write;
-  const steps =
-    target.type === "identifier"
-      ? stepsOfName(write, scope)
-      : stepsOfPlace(write, scope);
-  return steps.map((step) => ({
-    node: step.kind === "unread" ? step.call : statement,
-    step,
-  }));
+function placedAt(node: GoNode, steps: readonly BuilderStep[]): PlacedStep[] {
+  return steps.map((step) => ({ node, step }));
 }
 
 /**
- * A write to a name. A pointer that moves to another builder is unread,
- * since a second name can still point to the first one.
+ * What it does to hand these to code the reader doesn't follow. That code
+ * may send a response, now or whenever it runs again, and it can write
+ * every field of a builder it was handed.
+ */
+export function handedOver(at: GoNode, each: readonly Held[]): BuilderStep[] {
+  const ids = new Set(each.flatMap((held) => buildersIn(held)));
+  return [
+    { kind: "unread", call: at },
+    ...[...ids].map((id): BuilderStep => ({ kind: "lost", id })),
+  ];
+}
+
+/** The ids of the builders something is, has in a field, or uses from outside a function literal. A lost value can have any of them. */
+export function buildersIn(
+  held: Held | null,
+  within: ReadonlySet<number> = new Set(),
+): string[] {
+  if (held?.kind === "lost") {
+    return [EVERY_BUILDER];
+  }
+
+  if (held?.kind === "builder") {
+    const inFields = [...held.keeps.values()];
+    return [held.id, ...inFields.flatMap((one) => buildersIn(one, within))];
+  }
+
+  if (held?.kind !== "closure" || within.has(held.literal.id)) {
+    return [];
+  }
+  const inside = new Set([...within, held.literal.id]);
+  return keptByNamesIn(held.literal, held.scope).flatMap((one) =>
+    buildersIn(one, inside),
+  );
+}
+
+function stepsOfWrite(write: Write, scope: GoResponseScope): BuilderStep[] {
+  return write.target.type === "identifier"
+    ? stepsOfName(write, scope)
+    : stepsOfPlace(write, scope);
+}
+
+/**
+ * A write to a name. When it gives the name something else than the
+ * reader takes the name to keep, everything done through the name after
+ * it is in doubt.
  */
 function stepsOfName(write: Write, scope: GoResponseScope): BuilderStep[] {
   const { statement, target, value } = write;
-  const unread: BuilderStep = { kind: "unread", call: statement };
-  const held = heldByWrite(write, scope);
   if (target.text === BLANK) {
     return [];
   }
-  const key = localKeyOf(target, scope);
-  const named = key === null ? null : heldUnder(key, scope);
-  if (named?.kind !== "builder") {
-    return held !== null && named === null ? [unread] : [];
+  const held = heldByWrite(write, scope);
+  const named = heldInLocal(target, scope);
+  if (named === null) {
+    return held === null ? [] : handedOver(statement, [held]);
+  }
+  const declaration = localDeclarationFor(target)?.name;
+  const isMadeHere =
+    named.kind === "builder" &&
+    declaration !== undefined &&
+    named.id === keyOfLocal(declaration, scope.file);
+  if (isMadeHere && held === null && isMadeBy(value, scope)) {
+    return [madeInPlace(named.id, value, scope)];
   }
 
-  if (held?.kind !== "builder") {
-    return named.id === key ? [madeInPlace(named.id, value, scope)] : [];
+  if (value === null || value.type === "nil") {
+    return [];
+  }
+  const both = held === null ? [named] : [named, held];
+  if (held?.kind !== "builder" || named.kind !== "builder") {
+    return held !== null && sameHeld(held, named)
+      ? []
+      : handedOver(statement, both);
   }
 
   if (held.id === named.id) {
     return [];
   }
   return named.pointer
-    ? [unread, { kind: "lost", id: named.id }]
+    ? handedOver(statement, both)
     : [{ kind: "copied", from: held.id, to: named.id }];
 }
 
-/** A name declared with a struct that only later gets the response stored in a field. */
+/** Whether a name declared with this value has a new struct, whose fields the function stores after. */
+function isMadeBy(value: GoNode | null, scope: GoResponseScope): boolean {
+  const written = value === null ? null : peeledValue(scope.names, value);
+  return (
+    written === null || isNew(written) || written.type === "composite_literal"
+  );
+}
+
 function madeInPlace(
   id: string,
   value: GoNode | null,
   scope: GoResponseScope,
 ): BuilderStep {
   const written = value === null ? null : peeledValue(scope.names, value);
-  const known =
-    written === null || isNew(written) || written.type === "composite_literal";
-  return {
-    kind: "made",
-    id,
-    fields:
-      written?.type === "composite_literal"
-        ? literalValues(written, scope)
-        : new Map(),
-    rest: known ? "zero" : "unsettled",
-  };
+  const fields =
+    written?.type === "composite_literal"
+      ? literalValues(written, scope)
+      : new Map<string, SentValue>();
+  return { kind: "made", id, fields, rest: "zero" };
 }
 
 /** A write to a field, an element, or what a pointer points to. */
 function stepsOfPlace(write: Write, scope: GoResponseScope): BuilderStep[] {
-  const { statement, target } = write;
-  const unread: BuilderStep = { kind: "unread", call: statement };
+  const { statement } = write;
+  const target = peelParens(write.target);
   const held = heldByWrite(write, scope);
   const operand = target.childForFieldName("operand");
   const from = operand === null ? null : heldAt(operand, scope);
+  const both = [held, from].flatMap((one) => one ?? []);
   if (target.type !== "selector_expression" || from?.kind !== "builder") {
-    return held !== null ||
-      (target.type === "unary_expression" && from?.kind === "builder")
-      ? [unread]
-      : [];
+    return both.length === 0 ? [] : handedOver(statement, both);
   }
   const field = target.childForFieldName("field")?.text ?? "";
   const owner = ownerOf(from, field);
   const kept = owner?.keeps.get(field) ?? null;
   if (held !== null || kept !== null) {
-    return kept !== null && sameHeld(held, kept) ? [] : [unread];
+    return kept !== null && sameHeld(held, kept)
+      ? []
+      : handedOver(statement, both);
   }
-  return owner === null
-    ? []
-    : [
-        {
-          kind: "set",
-          id: owner.id,
-          field,
-          value: valueWritten(write, scope),
-        },
-      ];
+  const value = valueWritten(write, scope);
+  return owner === null ? [] : [{ kind: "set", id: owner.id, field, value }];
 }
 
-/** The value a write leaves in its target, unsettled for `+=` and for one result of a call. */
+/**
+ * The value a write leaves in its target, unsettled for `+=`, one result
+ * of a call and an element of a list. `a, b = b, a` reads both sides
+ * before it writes either, which steps played one after the other can't.
+ */
 function valueWritten(
-  { target, value, result, replaces }: Write,
+  { statement, target, value, taken }: Write,
   scope: GoResponseScope,
 ): SentValue {
-  return replaces && result === null && value !== null
-    ? valueAt(value, scope)
-    : { kind: "unsettled", text: target.text };
+  const unsettled: SentValue = { kind: "unsettled", text: target.text };
+  if (taken !== null || value === null) {
+    return unsettled;
+  }
+  const written = valueAt(value, scope);
+  return written.kind === "field" && writesOf(statement).length > 1
+    ? unsettled
+    : written;
 }
 
 /** The value a struct literal gives each field that doesn't keep the response. */
@@ -242,83 +277,96 @@ function literalValues(
   );
 }
 
-function stepsOfLiteral(literal: GoNode, scope: GoResponseScope): PlacedStep[] {
-  const held = heldAt(literal, scope);
-  if (held?.kind === "builder") {
-    const fields = literalValues(literal, scope);
-    return [
-      {
-        node: literal,
-        step: { kind: "made", id: held.id, fields, rest: "zero" },
-      },
-    ];
+/** Every kind of expression that can keep the response. */
+const USES: ReadonlySet<string> = new Set([
+  "identifier",
+  "selector_expression",
+  "index_expression",
+  "call_expression",
+  "composite_literal",
+  "func_literal",
+  "parenthesized_expression",
+  "type_assertion_expression",
+  "unary_expression",
+]);
+
+function stepsOfUse(
+  node: GoNode,
+  scope: GoResponseScope,
+  isListed: IsListed,
+): BuilderStep[] {
+  if (node.type === "identifier" && !isNameRead(node)) {
+    return [];
   }
-  return held?.kind === "lost"
-    ? [{ node: literal, step: { kind: "unread", call: literal } }]
+  const held = heldAt(node, scope);
+  if (held === null) {
+    return pointerTaken(node, scope);
+  }
+
+  if (node.type === "composite_literal" && held.kind === "builder") {
+    const fields = literalValues(node, scope);
+    return [{ kind: "made", id: held.id, fields, rest: "zero" }];
+  }
+
+  if (node.type === "composite_literal") {
+    return handedOver(node, keptByNamesIn(node, scope));
+  }
+  const { parent } = node;
+  const isFollowed = FOLLOWED_IN[parent?.type ?? ""];
+  const method = parent === null ? null : calledBy(parent);
+  return isFollowed?.(node, held, scope, isListed) === true
+    ? []
+    : handedOver(method ?? node, [held]);
+}
+
+/** A builder's field that `&b.status` takes the address of, or that a method is called on, which can have a pointer receiver. */
+function pointerTaken(node: GoNode, scope: GoResponseScope): BuilderStep[] {
+  const { parent } = node;
+  const isAddress = node.childForFieldName("operator")?.text === "&";
+  const isMethod =
+    node.type === "selector_expression" &&
+    parent?.type === "call_expression" &&
+    node.fieldName === "function";
+  const pointed =
+    isAddress || isMethod ? node.childForFieldName("operand") : null;
+  const read =
+    pointed === null || heldAt(pointed, scope) !== null
+      ? null
+      : fieldRead(peelParens(pointed), scope);
+  return read?.kind === "field"
+    ? [{ kind: "pointedTo", id: read.id, field: read.field }]
     : [];
 }
 
-const USES: ReadonlySet<string> = new Set([
-  "identifier",
-  "call_expression",
-  "composite_literal",
-  "selector_expression",
-  "func_literal",
-]);
+type IsFollowed = (
+  node: GoNode,
+  held: Held,
+  scope: GoResponseScope,
+  isListed: IsListed,
+) => boolean;
 
-/** The places a builder is used in a way the reader doesn't follow, which count as handing the response to code it didn't read. */
-function unfollowedUses(scope: GoResponseScope): PlacedStep[] {
-  return ownNodesOfType(scope.fn, USES)
-    .filter((node) =>
-      node.type === "func_literal"
-        ? !isPassedOn(node, scope) && capturesBuilder(node, scope)
-        : isUnfollowed(node, scope),
-    )
-    .map((node) => ({ node, step: { kind: "unread", call: node } }));
-}
+const always: IsFollowed = () => true;
 
-/** Whether a function literal is an argument of a call the reader follows, where it is read when that function calls it. */
-function isPassedOn(literal: GoNode, scope: GoResponseScope): boolean {
-  const { parent } = literal;
-  const call = parent?.type === "argument_list" ? parent.parent : null;
-  return call !== null && (scope.resultsOf?.(call) ?? null) !== null;
-}
-
-/** Whether a function literal reads a builder of the function around it. */
-function capturesBuilder(literal: GoNode, scope: GoResponseScope): boolean {
-  return literal
-    .descendantsOfType(["identifier"])
-    .some((name) => isNameRead(name) && isBuilder(heldAt(name, scope)));
-}
-
-function isUnfollowed(node: GoNode, scope: GoResponseScope): boolean {
-  if (node.type === "identifier" && !isNameRead(node)) {
-    return false;
-  }
-  const held = heldAt(node, scope);
-  if (held === null || held.kind === "response") {
-    return false;
-  }
-  return held.kind === "lost"
-    ? node.type !== "composite_literal"
-    : !isFollowed(node, held);
-}
-
-/** The places a builder can be written that the reader reads, by what the expression is written in. */
-const FOLLOWED_IN: Record<string, (node: GoNode, held: Builder) => boolean> = {
-  parenthesized_expression: isFollowedAround,
-  unary_expression: isFollowedAround,
-  literal_element: () => true,
-  argument_list: () => true,
-  expression_statement: () => true,
-  binary_expression: () => true,
-  expression_list: (node) => LISTS.has(node.parent?.parent?.type ?? ""),
-  selector_expression: (node, held) =>
-    node.parent?.parent?.type === "call_expression" &&
-    node.parent.fieldName === "function"
-      ? true
-      : ownerOf(held, node.parent?.childForFieldName("field")?.text ?? "") !==
-        null,
+/**
+ * Whether the reader follows a use, by what the expression is written in.
+ * A wrapper around it keeps the response too and is asked about itself. A
+ * call has a step of its own for what it is handed, and so has a write.
+ */
+const FOLLOWED_IN: Record<string, IsFollowed> = {
+  parenthesized_expression: always,
+  type_assertion_expression: always,
+  unary_expression: always,
+  literal_element: ({ parent }) => parent?.fieldName !== "key",
+  argument_list: always,
+  call_expression: always,
+  expression_statement: always,
+  go_statement: always,
+  defer_statement: always,
+  binary_expression: always,
+  expression_list: ({ parent }) => LISTS.has(parent?.parent?.type ?? ""),
+  selector_expression: (node, held, scope, isListed) =>
+    node.parent !== null &&
+    (SELECTED_FROM[held.kind]?.(node.parent, held, scope, isListed) ?? false),
 };
 
 /** The statements that write or return the values they list. */
@@ -329,10 +377,27 @@ const LISTS: ReadonlySet<string> = new Set([
   "return_statement",
 ]);
 
-function isFollowed(node: GoNode, held: Builder): boolean {
-  return FOLLOWED_IN[node.parent?.type ?? ""]?.(node, held) ?? false;
+/** Whether the reader follows a selector, by what it selects from. Nothing is followed from a value it lost. */
+const SELECTED_FROM: Partial<Record<Held["kind"], IsFollowed>> = {
+  builder: (selector, held) =>
+    calledBy(selector) !== null ||
+    ownerOf(held as Builder, fieldOf(selector)) !== null,
+  response: (selector, held, scope, isListed) => {
+    const call = calledBy(selector);
+    const isParameter = held.kind === "response" && held.through === undefined;
+    return call === null
+      ? isParameter && !listedMethods(scope.patterns).has(fieldOf(selector))
+      : isParameter || isListed(call);
+  },
+};
+
+function fieldOf(selector: GoNode): string {
+  return selector.childForFieldName("field")?.text ?? "";
 }
 
-function isFollowedAround(node: GoNode, held: Builder): boolean {
-  return node.parent !== null && isFollowed(node.parent, held);
+/** The call a selector is the callee of, or null for a field or a method that isn't called there. */
+function calledBy({ parent, fieldName }: GoNode): GoNode | null {
+  return parent?.type === "call_expression" && fieldName === "function"
+    ? parent
+    : null;
 }

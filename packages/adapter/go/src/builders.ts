@@ -2,34 +2,52 @@
  * Where a function keeps the response object, for the response reader.
  * A Go handler often puts its writer in a struct next to the status and
  * sends later, as `New(w).WithStatus(404).Write()` does. Such a struct
- * is a builder here. `heldAt` says which expressions are the response
- * object or a builder.
+ * is a builder here. A function literal that uses the response, or a
+ * builder, keeps it too. `heldAt` says which expressions do.
  */
 
-import { spanOfKey } from "@suss/resolution";
-
-import { goNodeAt } from "./factSource.js";
 import {
   baseOfType,
+  enclosingFunction,
   enclosingScope,
   nameKey,
   nodeKey,
-  valueKeyOf,
+  peeledValue,
 } from "./facts/names.js";
+import {
+  readsVariable,
+  variableAt,
+  writesToFieldsOf,
+  writesToName,
+} from "./responses/writes.js";
 import { localDeclarationFor } from "./values/bindings.js";
 
+import type { TerminalPattern } from "@suss/extractor";
 import type { GoNode } from "./parser.js";
+import type { Write } from "./responses/writes.js";
 import type { ResolveType } from "./tags.js";
 import type { GoResponseScope } from "./terminals.js";
 
 /** What an expression keeps the response in. */
-export type Held = HeldResponse | Builder | Lost;
+export type Held = HeldResponse | Builder | Closure | Lost;
 
 /** The response object itself, with the parameter addresses a pack finds it at. */
 export interface HeldResponse {
   readonly kind: "response";
   readonly addresses: readonly string[];
+  /**
+   * How the expression got to the response, when it isn't the parameter
+   * itself. A pack lists what the parameter's own methods send, so one it
+   * leaves out sends nothing. It says nothing of another type's methods,
+   * so any of those it leaves out may have sent.
+   */
+  readonly through?: Through;
 }
+
+/** A type assertion, a library's wrapper such as a response controller, or a stream encoder with the pattern that found it. */
+export type Through =
+  | { readonly by: "assertion" | "wrapper" }
+  | { readonly by: "encoder"; readonly pattern: TerminalPattern };
 
 /** A struct with the response object in one of its fields. */
 export interface Builder {
@@ -45,6 +63,13 @@ export interface Builder {
   readonly declares: ReadonlySet<string> | null;
 }
 
+/** A function literal that uses something kept outside it, with the scope it is written in. */
+export interface Closure {
+  readonly kind: "closure";
+  readonly literal: GoNode;
+  readonly scope: GoResponseScope;
+}
+
 /** A value that may keep the response object, in a way the reader doesn't follow. */
 export interface Lost {
   readonly kind: "lost";
@@ -52,23 +77,16 @@ export interface Lost {
 
 export const LOST: Lost = { kind: "lost" };
 
-/** What each name and struct literal of a function was found to keep, so each is worked out once. */
+/** What each name and literal of a function was found to keep, so each is worked out once. */
 export interface KeptValues {
   readonly found: Map<string, Held | null>;
   /** The ones being worked out, which two names written from each other ask about again. */
   readonly open: Set<string>;
   readonly askedAgain: Set<string>;
-  /** The parameters the function writes again, or null until something asks. */
-  rewritten: ReadonlySet<string> | null;
 }
 
 export function noKeptValues(): KeptValues {
-  return {
-    found: new Map(),
-    open: new Set(),
-    askedAgain: new Set(),
-    rewritten: null,
-  };
+  return { found: new Map(), open: new Set(), askedAgain: new Set() };
 }
 
 type HeldReader = (node: GoNode, scope: GoResponseScope) => Held | null;
@@ -76,19 +94,19 @@ type HeldReader = (node: GoNode, scope: GoResponseScope) => Held | null;
 const HELD_BY: Record<string, HeldReader> = {
   parenthesized_expression: heldInside,
   literal_element: heldInside,
-  type_assertion_expression: heldInside,
-  unary_expression: (node, scope) => {
-    const operator = node.childForFieldName("operator")?.text;
-    const operand = node.childForFieldName("operand");
-    const held =
-      operand === null || (operator !== "&" && operator !== "*")
-        ? null
-        : heldAt(operand, scope);
-    return held?.kind === "builder"
-      ? { ...held, pointer: operator === "&" }
+  type_assertion_expression: (node, scope) => {
+    const held = heldInside(node, scope);
+    return held?.kind === "response" && held.through === undefined
+      ? { ...held, through: { by: "assertion" } }
       : held;
   },
-  identifier: (node, scope) => heldUnder(valueKeyOf(scope.names, node), scope),
+  unary_expression: (node, scope) => {
+    const operator = node.childForFieldName("operator")?.text ?? "";
+    const operand = node.childForFieldName("operand");
+    const held = operand === null ? null : heldAt(operand, scope);
+    return held === null ? null : (POINTED[operator]?.(held) ?? LOST);
+  },
+  identifier: heldInLocal,
   selector_expression: (node, scope) => {
     const operand = node.childForFieldName("operand");
     const from = operand === null ? null : heldAt(operand, scope);
@@ -98,11 +116,33 @@ const HELD_BY: Record<string, HeldReader> = {
     const field = node.childForFieldName("field")?.text ?? "";
     return ownerOf(from, field)?.keeps.get(field) ?? null;
   },
+  index_expression: (node, scope) => {
+    const operand = node.childForFieldName("operand");
+    return operand === null || heldAt(operand, scope) === null ? null : LOST;
+  },
   call_expression: (node, scope) => resultAt(node, 0, scope),
   composite_literal: (node, scope) =>
     workedOut(nodeKey(scope.file, node), scope.kept, () =>
       literalHeld(node, scope),
     ),
+  func_literal: (node, scope) =>
+    workedOut(nodeKey(scope.file, node), scope.kept, () =>
+      keptByNamesIn(node, scope).length > 0
+        ? { kind: "closure", literal: node, scope }
+        : null,
+    ),
+};
+
+/** What `&x` and `*x` keep, for an `x` that keeps the response. The address of a pointer can be used to move it, so it is lost. */
+const POINTED: Record<string, (held: Held) => Held> = {
+  "&": (held) =>
+    held.kind === "builder" && !held.pointer
+      ? { ...held, pointer: true }
+      : LOST,
+  "*": (held) =>
+    held.kind === "builder" && held.pointer
+      ? { ...held, pointer: false }
+      : LOST,
 };
 
 export function resultAt(
@@ -121,6 +161,13 @@ function heldInside(node: GoNode, scope: GoResponseScope): Held | null {
 /** Whether the expression is the response object or keeps it, and where. Null when it does neither. */
 export function heldAt(node: GoNode, scope: GoResponseScope): Held | null {
   return HELD_BY[node.type]?.(node, scope) ?? null;
+}
+
+/** What the names used in a node keep. A function literal's own names count for nothing outside it. */
+export function keptByNamesIn(node: GoNode, scope: GoResponseScope): Held[] {
+  return node
+    .descendantsOfType(["identifier"])
+    .flatMap((name) => heldInLocal(name, scope) ?? []);
 }
 
 /** What `find` gives, worked out once for the key. A value that keeps the response and is worked out from itself is lost. */
@@ -146,73 +193,178 @@ function workedOut(
   return held;
 }
 
-/** What the name keyed `key` keeps, read in the function that declares it. */
-export function heldUnder(key: string, scope: GoResponseScope): Held | null {
-  const given = scope.given.get(key);
-  if (given !== undefined) {
-    return given;
-  }
-
-  if (declaredWithin(key, scope)) {
-    return workedOut(key, scope.kept, () => heldByName(key, scope));
-  }
-  return scope.outer === undefined ? null : heldUnder(key, scope.outer);
+/** What a local name keeps, asked at any identifier that declares, writes or reads it. */
+export function heldInLocal(
+  identifier: GoNode,
+  scope: GoResponseScope,
+): Held | null {
+  const declaration = localDeclarationFor(identifier)?.name;
+  return declaration === undefined ? null : heldUnder(declaration, scope);
 }
 
-function declaredWithin(key: string, scope: GoResponseScope): boolean {
-  const span = spanOfKey(key.slice(0, key.lastIndexOf("#")));
+/** What the name declared at `declaration` keeps, read in the function that declares it. */
+function heldUnder(declaration: GoNode, scope: GoResponseScope): Held | null {
+  if (enclosingFunction(declaration)?.id !== scope.fn.id) {
+    return scope.outer === undefined
+      ? null
+      : heldUnder(declaration, scope.outer);
+  }
+  const key = keyOfLocal(declaration, scope.file);
   return (
-    span !== null &&
-    span.file === scope.file &&
-    span.start >= scope.fn.startIndex &&
-    span.end <= scope.fn.endIndex
+    scope.given.get(key) ??
+    workedOut(key, scope.kept, () => heldByName(declaration, key, scope))
   );
+}
+
+/** The key a local name is kept under, by the identifier that declares it. */
+export function keyOfLocal(declaration: GoNode, file: string): string {
+  const around = enclosingScope(declaration) ?? declaration;
+  return nameKey(nodeKey(file, around), declaration.text);
 }
 
 /**
- * A local name keeps what every write gives it, and what the function
- * stores in its fields. The facts leave out a write worked out from the
- * name itself, as `b = b.WithStatus(404)` is, and the step for that write
+ * A local name keeps what every write gives it, or what the function
+ * stores in its fields. A write worked out from the name itself, as
+ * `b = b.WithStatus(404)` is, says nothing here. The step for that write
  * checks that it is still the same builder.
  */
-function heldByName(key: string, scope: GoResponseScope): Held | null {
-  const { db } = scope.run;
-  const written = ["binds", "endsHolding", "mayHold"].flatMap((relation) =>
-    db.lookup(relation, 0, key).map((row) => String(row[1])),
+function heldByName(
+  declaration: GoNode,
+  key: string,
+  scope: GoResponseScope,
+): Held | null {
+  const writes = writesToName(declaration).filter(
+    ({ value }) => value !== null && value.type !== "nil",
   );
-  const nodes = written.map((value) => goNodeAt(db, value));
-  const each = written
-    .filter((_, at) => nodes[at]?.type !== "nil")
-    .map((value) => heldByValue(value, scope));
-  const unstated = db.lookup("writesUnstated", 0, key).length > 0;
-  const held = joined(unstated && written.length > 0 ? [...each, null] : each);
-  const stored = storedThrough(key, scope);
-  if (stored.size === 0) {
-    return held?.kind === "builder" && !held.pointer
+  const each = writes
+    .filter(({ value }) => value !== null && !readsVariable(value, declaration))
+    .map((write) => {
+      const held = heldByWrite(write, scope);
+      return held !== null && outlivesItsPass(write, declaration, held)
+        ? LOST
+        : held;
+    });
+  const held = joined(each);
+  if (held !== null) {
+    return held.kind === "builder" && !held.pointer
       ? { ...held, id: key }
       : held;
   }
-  const [only = null, ...more] = nodes;
-  return held !== null || more.length > 0
-    ? LOST
-    : builtInPlace(key, only, stored, scope);
+  const keeps = storedThrough(declaration, scope);
+  return keeps.size === 0
+    ? null
+    : builtInPlace({ declaration, key, writes, keeps }, scope);
 }
 
-/** The struct a name was declared with, when the fields that keep the response are stored one at a time after. */
+/** What a write gives its target. */
+export function heldByWrite(
+  { value, taken }: Write,
+  scope: GoResponseScope,
+): Held | null {
+  if (value === null) {
+    return null;
+  }
+
+  if (taken === null) {
+    return heldAt(value, scope);
+  }
+
+  if (taken.from !== "results") {
+    return heldAt(value, scope) === null ? null : LOST;
+  }
+
+  if (value.type === "call_expression") {
+    return resultAt(value, taken.position, scope);
+  }
+  // `f, ok := w.(http.Flusher)` gives the response first and a bool after it.
+  return taken.position === 0 ? heldAt(value, scope) : null;
+}
+
+const PASSES: ReadonlySet<string> = new Set(["for_statement", "func_literal"]);
+
+const MADE_IN_A_PASS: ReadonlySet<string> = new Set([
+  "call_expression",
+  "composite_literal",
+  "func_literal",
+]);
+
+/**
+ * Whether a write in a loop, or in a function literal, gives a name
+ * declared outside it something made inside. The next pass makes another
+ * one under the same id, while the name still has the last.
+ */
+function outlivesItsPass(
+  { statement, value }: Write,
+  declaration: GoNode,
+  held: Held,
+): boolean {
+  const isCopied = held.kind === "builder" && !held.pointer;
+  const around = outermostPass(statement, declaration);
+  if (held.kind === "response" || isCopied || around === null) {
+    return false;
+  }
+  const parts =
+    value?.descendantsOfType([...MADE_IN_A_PASS, "identifier"]) ?? [];
+  return parts.some(
+    (node) =>
+      MADE_IN_A_PASS.has(node.type) ||
+      isInside(localDeclarationFor(node)?.name, around),
+  );
+}
+
+/** The outermost loop or function literal around a write that the name is declared outside of. */
+function outermostPass(statement: GoNode, declaration: GoNode): GoNode | null {
+  let found: GoNode | null = null;
+  for (
+    let at = statement.parent;
+    at !== null && !isInside(declaration, at);
+    at = at.parent
+  ) {
+    found = PASSES.has(at.type) ? at : found;
+  }
+  return found;
+}
+
+function isInside(node: GoNode | undefined, around: GoNode): boolean {
+  return (
+    node !== undefined &&
+    node.startIndex >= around.startIndex &&
+    node.endIndex <= around.endIndex
+  );
+}
+
+/** A name whose fields get the response one at a time. */
+interface Stored {
+  readonly declaration: GoNode;
+  readonly key: string;
+  readonly writes: readonly Write[];
+  readonly keeps: ReadonlyMap<string, Held>;
+}
+
+const VARIABLES: ReadonlySet<string> = new Set(["expression_list", "var_spec"]);
+
+/**
+ * The struct a name was declared with, when the fields that keep the
+ * response are stored after. Only a struct the function makes there is
+ * followed, since code that already has the struct can send through it.
+ */
 function builtInPlace(
-  key: string,
-  written: GoNode | null,
-  keeps: ReadonlyMap<string, Held>,
+  { declaration, key, writes, keeps }: Stored,
   scope: GoResponseScope,
 ): Held {
-  const type = writtenType(written) ?? scope.source.declaredTypeOf(key);
-  if (type === null) {
+  const [only, ...more] = writes;
+  const value = only?.value ?? null;
+  const written = value === null ? null : peeledValue(scope.names, value);
+  const type =
+    written === null ? scope.source.declaredTypeOf(key) : typeMadeBy(written);
+  const isVariable = VARIABLES.has(declaration.parent?.type ?? "");
+  if (type === null || !isVariable || more.length > 0) {
     return LOST;
   }
   return {
     kind: "builder",
     id: key,
-    pointer: written !== null && (isPointed(written) || isNew(written)),
+    pointer: written !== null && (isNew(written) || written.id !== value?.id),
     type: typeNameOf(type),
     keeps,
     declares: declaredFields(type, scope.source.resolveType),
@@ -226,30 +378,27 @@ export function isNew(node: GoNode): boolean {
   );
 }
 
-/** The type a struct literal or a `new(T)` writes. */
-function writtenType(node: GoNode | null): GoNode | null {
-  if (node?.type === "composite_literal") {
+/** The type a struct literal or a `new(T)` makes a value of. */
+function typeMadeBy(node: GoNode): GoNode | null {
+  if (node.type === "composite_literal") {
     return node.childForFieldName("type");
   }
-  return node !== null && isNew(node)
+  return isNew(node)
     ? (node.childForFieldName("arguments")?.namedChildren[0] ?? null)
     : null;
 }
 
 /** The fields a function stores the response in through a name, as `s.w = w` does. */
 function storedThrough(
-  key: string,
+  declaration: GoNode,
   scope: GoResponseScope,
 ): ReadonlyMap<string, Held> {
   const byField = new Map<string, (Held | null)[]>();
-  for (const [, field, value] of scope.run.db.lookup(
-    "storesProperty",
-    0,
-    key,
-  )) {
-    byField.set(String(field), [
-      ...(byField.get(String(field)) ?? []),
-      heldByValue(String(value), scope),
+  for (const write of writesToFieldsOf(declaration)) {
+    const field = write.target.childForFieldName("field")?.text ?? "";
+    byField.set(field, [
+      ...(byField.get(field) ?? []),
+      heldByWrite(write, scope),
     ]);
   }
   return new Map(
@@ -260,20 +409,61 @@ function storedThrough(
   );
 }
 
-/** What the value a fact gives by key keeps: a name, one result of a call, or an expression. */
-function heldByValue(key: string, scope: GoResponseScope): Held | null {
-  const { db } = scope.run;
-  const node = goNodeAt(db, key);
-  if (node === null) {
-    return heldUnder(key, scope);
+/** How many names or types to follow from one to the next, past any chain a program writes. */
+const MAX_HOPS = 16;
+
+/**
+ * The function literal an expression gives: one written there, one a
+ * local name was declared with, or the one the caller passed for a
+ * parameter. Null for a name written more than once, and for any other
+ * expression.
+ */
+export function literalAt(
+  node: GoNode,
+  scope: GoResponseScope,
+  hops: number = MAX_HOPS,
+): Closure | null {
+  if (node.type === "func_literal") {
+    return { kind: "closure", literal: node, scope };
   }
 
-  if (node.type !== "identifier") {
-    return heldAt(node, scope);
+  if (node.type === "parenthesized_expression") {
+    const [inner] = node.namedChildren;
+    return inner === undefined ? null : literalAt(inner, scope, hops);
   }
-  const [taken] = db.lookup("readsProperty", 0, key);
-  const call = taken === undefined ? null : goNodeAt(db, String(taken[1]));
-  return call === null ? null : resultAt(call, Number(taken?.[2]), scope);
+  const declaration =
+    node.type === "identifier" ? localDeclarationFor(node)?.name : undefined;
+  return declaration === undefined || hops === 0
+    ? null
+    : literalNamed(declaration, scope, hops - 1);
+}
+
+function literalNamed(
+  declaration: GoNode,
+  scope: GoResponseScope,
+  hops: number,
+): Closure | null {
+  if (enclosingFunction(declaration)?.id !== scope.fn.id) {
+    return scope.outer === undefined
+      ? null
+      : literalNamed(declaration, scope.outer, hops);
+  }
+  const written = writesToName(declaration).filter(
+    ({ value, taken }) => value !== null || taken !== null,
+  );
+  const [only, ...more] = written;
+  if (variableAt(declaration)?.addressed === true || more.length > 0) {
+    return null;
+  }
+  const passed = scope.passed.get(keyOfLocal(declaration, scope.file));
+  if (passed !== undefined) {
+    return only === undefined
+      ? literalAt(passed.node, passed.scope, hops)
+      : null;
+  }
+  return only === undefined || only.value === null || only.taken !== null
+    ? null
+    : literalAt(only.value, scope, hops);
 }
 
 /** One answer for several values: what they all keep, or lost when they differ. */
@@ -295,18 +485,31 @@ export function sameHeld(one: Held | null, other: Held): boolean {
   return one !== null && heldKey(one) === heldKey(other);
 }
 
+type KeyOfHeld = {
+  readonly [Kind in Held["kind"]]: (
+    held: Extract<Held, { kind: Kind }>,
+  ) => unknown;
+};
+
+const KEY_OF_HELD: KeyOfHeld = {
+  response: (held) => held,
+  lost: (held) => held,
+  closure: ({ literal }) => ["closure", literal.id],
+  builder: ({ id, pointer, type, keeps, declares }) => {
+    const fields = [...keeps]
+      .map(([field, one]) => `${field}=${heldKey(one)}`)
+      .sort();
+    // Types in two packages can have one name, and different fields.
+    const declared = declares === null ? null : [...declares];
+    return [id, pointer, type, fields, declared];
+  },
+};
+
 /** A text that two values share when they keep the same thing. */
 export function heldKey(held: Held): string {
-  if (held.kind !== "builder") {
-    return JSON.stringify(held);
-  }
-  const { id, pointer, type, keeps, declares } = held;
-  const fields = [...keeps]
-    .map(([field, one]) => `${field}=${heldKey(one)}`)
-    .sort();
-  // Types in two packages can have one name, and different fields.
-  const declared = declares === null ? null : [...declares];
-  return JSON.stringify([id, pointer, type, fields, declared]);
+  // The table gives each kind the value of that kind, which TypeScript can't follow through the lookup.
+  const key = KEY_OF_HELD[held.kind] as (held: Held) => unknown;
+  return JSON.stringify(key(held));
 }
 
 /** The builder whose own field `field` names, going through the builders a struct embeds, as Go promotes their fields. */
@@ -348,18 +551,6 @@ function embeddedIn(builder: Builder): Builder[] {
   );
 }
 
-/** Whether the expression is written under a `&`. The facts key a pointer by the value it points to. */
-function isPointed(node: GoNode): boolean {
-  const { parent } = node;
-  if (parent?.type === "parenthesized_expression") {
-    return isPointed(parent);
-  }
-  return (
-    parent?.type === "unary_expression" &&
-    parent.childForFieldName("operator")?.text === "&"
-  );
-}
-
 interface Entry {
   /** The field a struct literal's entry fills, or null when suss can't tell. */
   readonly field: string | null;
@@ -395,12 +586,7 @@ function literalHeld(literal: GoNode, scope: GoResponseScope): Held | null {
       continue;
     }
 
-    if (field === null || held.kind === "lost" || !isStruct) {
-      return LOST;
-    }
-
-    // A struct kept by value is a copy, and only pointers are followed inside a builder.
-    if (held.kind === "builder" && !held.pointer) {
+    if (field === null || !isStruct || !isKeptInField(held)) {
       return LOST;
     }
     keeps.set(field, held);
@@ -410,11 +596,16 @@ function literalHeld(literal: GoNode, scope: GoResponseScope): Held | null {
     : {
         kind: "builder",
         id: nodeKey(scope.file, literal),
-        pointer: isPointed(literal),
+        pointer: false,
         type: typeNameOf(type),
         keeps,
         declares: declares === null ? null : new Set(declares),
       };
+}
+
+/** Whether a field with the value is followed. A struct kept by value is a copy, and only pointers are followed inside a builder. */
+function isKeptInField(held: Held): boolean {
+  return held.kind === "response" || (held.kind === "builder" && held.pointer);
 }
 
 function heldInElement(element: GoNode, scope: GoResponseScope): Held | null {
@@ -429,9 +620,6 @@ function heldInElement(element: GoNode, scope: GoResponseScope): Held | null {
   );
   return inside ? LOST : null;
 }
-
-/** How many named types to follow, past any chain a program writes. */
-const MAX_HOPS = 16;
 
 const NAMED_TYPES: ReadonlySet<string> = new Set([
   "type_identifier",
@@ -497,25 +685,4 @@ function declaredFields(
 ): ReadonlySet<string> | null {
   const names = fieldNamesOf(type, resolve);
   return names === null ? null : new Set(names);
-}
-
-/** The key a local name is kept under, whether the identifier declares it or writes it again. */
-export function localKeyOf(
-  identifier: GoNode,
-  scope: GoResponseScope,
-): string | null {
-  const declared = localDeclarationFor(identifier)?.name;
-  const around = declared === undefined ? null : enclosingScope(declared);
-  return around === null
-    ? null
-    : nameKey(nodeKey(scope.file, around), identifier.text);
-}
-
-/** What a local name keeps, asked at an identifier that declares it. */
-export function heldInLocal(
-  identifier: GoNode,
-  scope: GoResponseScope,
-): Held | null {
-  const key = localKeyOf(identifier, scope);
-  return key === null ? null : heldUnder(key, scope);
 }

@@ -5,16 +5,14 @@
  * `Followed`, which turns the helper's ids into its caller's.
  */
 
-import { scalarOf } from "@suss/values";
+import { unmodeledFlowCondition } from "@suss/extractor";
 
-import { nodeKey } from "../facts/names.js";
-import { evaluatedValue } from "../values/evaluator.js";
+import { LOST } from "../builders.js";
 import { parameterIn, valueAt } from "./values.js";
 
 import type { RawBranch, RawCondition } from "@suss/extractor";
 import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
-import type { GoRun } from "../paths/bodyPaths.js";
 import type {
   GoResponseScope,
   PassedArgument,
@@ -54,9 +52,15 @@ export interface Returned {
  * mark has the first one it set and the last, and a terminal takes the
  * one its library keeps.
  */
-export type Mark =
-  | StatusMark
-  | { readonly kind: "unread"; readonly call: GoNode };
+export type Mark = StatusMark | UnreadMark;
+
+/** Code that may have sent a status, in a way suss didn't read. */
+export interface UnreadMark {
+  readonly kind: "unread";
+  readonly call: GoNode;
+  /** What to say about a status this puts in doubt, when it isn't that the call was handed the response. */
+  readonly why?: string;
+}
 
 export interface StatusMark {
   readonly kind: "status";
@@ -91,6 +95,8 @@ export interface BuilderFields {
   readonly rest:
     | { readonly kind: "zero" | "unsettled" }
     | { readonly kind: "entry"; readonly id: string };
+  /** The fields a pointer was taken to, which it can write at any time after. */
+  readonly pointedTo: ReadonlySet<string>;
 }
 
 export type Fields = ReadonlyMap<string, BuilderFields>;
@@ -101,26 +107,32 @@ export interface PathState {
   readonly fields: Fields;
   /** The tests under which its calls came back, where some of a function's paths would have ended it. */
   readonly cameBackWhen: readonly RawCondition[];
+  /** What the calls it deferred may do, which they do as the function leaves. */
+  readonly deferred: readonly Step[];
 }
 
 export const AT_START: PathState = {
   marks: [],
   fields: new Map(),
   cameBackWhen: [],
+  deferred: [],
 };
 
 /** What a path passes. `responded` is a response sent where the path goes on, as in the header of an `if`. */
 export type Step =
   | Mark
   | BuilderStep
-  | { readonly kind: "responded" }
-  | { readonly kind: "called"; readonly followed: FollowedRead };
+  | { readonly kind: "responded"; readonly call: GoNode }
+  | { readonly kind: "called"; readonly followed: FollowedRead }
+  | { readonly kind: "deferred"; readonly steps: readonly Step[] };
 
 /** A call that hands the response object or a builder to a function, and what that function does. */
 export interface Followed {
   readonly call: GoNode;
   /** The function's paths, or null when the reader couldn't follow the call. */
   readonly read: BodyRead | null;
+  /** What the call gives the function that keeps the response. */
+  readonly handed: readonly Held[];
   readonly passed: ReadonlyMap<string, PassedArgument>;
   /** The caller's id for each builder the function was given, by the id it is read under there. */
   readonly from: ReadonlyMap<string, string>;
@@ -155,10 +167,31 @@ export function withFields(
   return { ...state, fields: new Map([...state.fields, [id, fields]]) };
 }
 
+/**
+ * The id a step uses to change every builder there is, for code that may
+ * have got hold of any of them. A builder with no fields of its own at a
+ * point of a path has the ones listed under this.
+ */
+export const EVERY_BUILDER = "*";
+
 /** A builder's fields at a point of a path, which are the ones it came with where the path hasn't changed it. */
 export function fieldsOf(fields: Fields, id: string): BuilderFields {
-  return fields.get(id) ?? { set: new Map(), rest: { kind: "entry", id } };
+  return (
+    fields.get(id) ??
+    fields.get(EVERY_BUILDER) ?? {
+      set: new Map(),
+      rest: { kind: "entry", id },
+      pointedTo: new Set(),
+    }
+  );
 }
+
+/** The fields of a builder that can have anything in them. */
+export const UNSETTLED: BuilderFields = {
+  set: new Map(),
+  rest: { kind: "unsettled" },
+  pointedTo: new Set(),
+};
 
 export function resolvedIn(value: SentValue, fields: Fields): SentValue {
   if (value.kind !== "field") {
@@ -202,7 +235,12 @@ export function idByCaller(id: string, followed: FollowedRead): string {
     : (from.get(id) ?? id);
 }
 
+/** What a called function gives back, in its caller's terms. A function literal it wrote itself has names the caller can't read, so that one is lost. */
 export function heldByCaller(held: Held, followed: FollowedRead): Held {
+  if (held.kind === "closure") {
+    return isWrittenIn(held.scope, followed.read.scope.fn) ? LOST : held;
+  }
+
   if (held.kind !== "builder") {
     return held;
   }
@@ -216,15 +254,11 @@ export function heldByCaller(held: Held, followed: FollowedRead): Held {
   };
 }
 
-/** A text two values share when they send the same thing. */
-export function valueKey(value: SentValue, run: GoRun): string {
-  if (value.kind !== "written") {
-    return JSON.stringify(value);
-  }
-  const settled = scalarOf(evaluatedValue(value.node, run.db));
-  return settled === null
-    ? nodeKey(value.file.path, value.node)
-    : JSON.stringify(settled);
+function isWrittenIn(scope: GoResponseScope, fn: GoNode): boolean {
+  return (
+    scope.fn.id === fn.id ||
+    (scope.outer !== undefined && isWrittenIn(scope.outer, fn))
+  );
 }
 
 /** A field a step can change, with null for every field the builder has. */
@@ -243,9 +277,11 @@ const CHANGES_OF: ChangesOf = {
   status: () => [],
   responded: () => [],
   unread: () => [],
+  deferred: () => [],
   made: ({ id }) => [{ id, field: null }],
   copied: ({ to }) => [{ id: to, field: null }],
   lost: ({ id }) => [{ id, field: null }],
+  pointedTo: ({ id, field }) => [{ id, field }],
   set: ({ id, field }) => [{ id, field }],
   called: ({ followed }) =>
     followed.read.returned.flatMap(({ ending }) =>
@@ -278,9 +314,63 @@ export function sharedByAll(
   return rest.reduce(sharedConditions, first);
 }
 
-export function conditionText({ polarity, sourceText }: RawCondition): string {
+export function conditionText({
+  polarity,
+  sourceText,
+}: Pick<RawCondition, "polarity" | "sourceText">): string {
   return `${polarity}:${sourceText}`;
 }
+
+const MADE_INTO_ONE = "several paths of a function were made into one";
+
+/** The condition a branch gets when the ones it has don't say all of when it is taken. */
+const NOT_ALL_OF_IT: RawCondition = {
+  sourceText: unmodeledFlowCondition<never>(MADE_INTO_ONE).sourceText,
+  polarity: "positive",
+  source: "explicit",
+  structured: null,
+};
+
+export function withoutAll(
+  conditions: readonly RawCondition[],
+): RawCondition[] {
+  const marked = conditions.some(
+    (one) => conditionText(one) === conditionText(NOT_ALL_OF_IT),
+  );
+  return marked ? [...conditions] : [...conditions, NOT_ALL_OF_IT];
+}
+
+/**
+ * The conditions several paths share, for one branch in their place. When
+ * that leaves some out, another path of the function can meet the ones
+ * that are left, and then the branch says it doesn't have them all.
+ */
+export function conditionsForOne(
+  paths: readonly (readonly RawCondition[])[],
+  others: readonly (readonly RawCondition[])[],
+): RawCondition[] {
+  const shared = sharedByAll(paths);
+  const isWhole = paths.every((one) => one.length === shared.length);
+  return isWhole || !others.some((other) => canMeet(other, shared))
+    ? [...shared]
+    : withoutAll(shared);
+}
+
+/** Whether no condition of one path is the opposite of one in the other. */
+function canMeet(
+  one: readonly RawCondition[],
+  other: readonly RawCondition[],
+): boolean {
+  const texts = new Set(one.map(conditionText));
+  return !other.some(({ polarity, sourceText }) =>
+    texts.has(conditionText({ polarity: OPPOSITE[polarity], sourceText })),
+  );
+}
+
+const OPPOSITE: Record<RawCondition["polarity"], RawCondition["polarity"]> = {
+  positive: "negative",
+  negative: "positive",
+};
 
 /** Each branch once, since two paths can come out the same once their calls are filled in. */
 export function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {

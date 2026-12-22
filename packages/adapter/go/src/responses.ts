@@ -15,7 +15,7 @@
 import { factSourceOf } from "./factSource.js";
 import { bodyReadingIn } from "./paths/bodyPaths.js";
 import { readBody } from "./responses/body.js";
-import { followingScope } from "./responses/helpers.js";
+import { followingScope, newTrail } from "./responses/helpers.js";
 import { firstUnread, hasSent, withoutCopies } from "./responses/state.js";
 import {
   sentTerminal,
@@ -79,7 +79,7 @@ export function goResponseBranches(
       given: unitObjects(fn, file, parameters, addressesOf(patterns)),
       passed: new Map(),
     },
-    [],
+    newTrail(),
   );
   const read = readBody(scope);
   let unmatchedReturns = 0;
@@ -131,10 +131,5 @@ function unitEnding(
   }
   return pattern === null
     ? null
-    : terminalOf(
-        pattern,
-        ending.at,
-        { status: null, body: null },
-        writtenFor(pattern, null, marks, patterns),
-      );
+    : terminalOf(pattern, ending.at, null, writtenFor(pattern, null, marks));
 }

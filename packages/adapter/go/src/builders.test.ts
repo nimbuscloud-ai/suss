@@ -12,6 +12,10 @@ import type { RawBranch } from "@suss/extractor";
 
 afterEach(removePackProjects);
 
+/** The condition a branch gets where its other ones don't say all of when it is taken. */
+const MERGED =
+  "unmodeled control flow (several paths of a function were made into one)";
+
 /** A builder kept in a package of its own, as most are. */
 const RESPONSE = `package response
 
@@ -259,10 +263,7 @@ func finishNow(p *reply) { p.finish() }
     expect(sent(await handlers("loud"))).toEqual(["202 when always"]);
     expect(sent(await handlers("quiet"))).toEqual(["204 when always"]);
     expect(sent(await handlers("above"))).toEqual(["404 when always"]);
-    expect(sent(await handlers("outside"))).toEqual([
-      "500 when p.status == 0 || p.status > 599",
-      "404 when not p.status == 0 || p.status > 599",
-    ]);
+    expect(sent(await handlers("outside"))).toEqual(["404 when always"]);
     expect(sent(await handlers("fine"))).toEqual(["200 when always"]);
     expect(sent(await handlers("failed"))).toEqual(["500 when always"]);
     expect(sent(await handlers("either"))).toEqual([
@@ -654,16 +655,15 @@ func shifted(w http.ResponseWriter, r *http.Request) {
 `);
 
     expect(sent(await handlers("missing"))).toEqual([
-      '406 when p.r.Header.Get("Accept") == ""',
+      `406 when p.r.Header.Get("Accept") == "", ${MERGED}`,
       '404 when not p.r.Header.Get("Accept") == ""',
     ]);
     expect(sent(await handlers("endless"))).toEqual([
       "unread open(w, r).forever() (unread) when always",
     ]);
     expect(sent(await handlers("retried"))).toEqual([
-      "503 when not left == 0, not left == 1",
-      "503 when left == 0",
-      "unread open(w, r).retry(3) (unread) when not left == 0",
+      `503 when ${MERGED}`,
+      `unread open(w, r).retry(3) (unread) when ${MERGED}`,
     ]);
     // Each reading of shift finds one status more, and suss stops before it has them all.
     expect(sent(await handlers("shifted"))).toEqual([
@@ -896,12 +896,6 @@ func variadic(w http.ResponseWriter, r *http.Request) {
 	replies(&reply{w: w, status: 200})
 }
 
-func captured(w http.ResponseWriter, r *http.Request) {
-	p := &reply{w: w, status: 200}
-	run := func() { p.send() }
-	run()
-}
-
 func either(w http.ResponseWriter, r *http.Request) {
 	p := &reply{w: w, status: 200}
 	if r.Method == "PUT" {
@@ -993,11 +987,9 @@ func sentAway(w http.ResponseWriter, r *http.Request) {
       "inList",
       "byValue",
       "variadic",
-      "captured",
       "either",
       "pointed",
       "asValue",
-      "bareReturn",
       "untyped",
       "circular",
       "swapped",
@@ -1007,6 +999,9 @@ func sentAway(w http.ResponseWriter, r *http.Request) {
       expect(`${handler} ${await unsettled(handler)}`).toBe(`${handler} true`);
       expect((await handlers(handler)).length).toBeGreaterThan(0);
     }
+
+    // A named result is a variable of the helper, which suss follows to a bare return.
+    expect(sent(await handlers("bareReturn"))).toEqual(["200 when always"]);
   });
 });
 
@@ -1034,13 +1029,14 @@ func save(w http.ResponseWriter, r *http.Request) {
 	(&reply{w: w, status: 201}).send(r)
 }
 `);
-    const branches = await handlers("save");
-    const statuses = branches.map(({ terminal }) =>
-      terminal.statusCode?.type === "literal"
-        ? terminal.statusCode.value
-        : null,
+    const noMatch = Array.from(
+      { length: 17 },
+      (_, at) => `not r.ContentLength == ${at}`,
     );
 
-    expect(statuses.sort()).toEqual([201, 413]);
+    expect(sent(await handlers("save"))).toEqual([
+      `413 when ${noMatch.join(", ")}`,
+      `201 when ${MERGED}`,
+    ]);
   });
 });

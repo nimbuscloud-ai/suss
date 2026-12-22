@@ -1,7 +1,7 @@
 /**
- * Reads one function's body: where its steps run, the paths to each
- * response and each return, and what a path has done by then. It follows
- * a call through `scope.follow`, and never reads another function itself.
+ * Reads one function's body: the paths to each response and each return,
+ * and what a path has done by then. It follows a call through
+ * `scope.follow`, and never reads another function itself.
  */
 
 import {
@@ -20,25 +20,26 @@ import { unitConditionReader } from "../paths/bodyPaths.js";
 import { goExitsOf } from "../paths/exits.js";
 import { lowerGoBody } from "../paths/lowering.js";
 import { predicateOf } from "../paths/predicates.js";
+import { askAboutCallsOf, bareTerminal, linesOf } from "../terminals.js";
 import {
-  askAboutCallsOf,
-  bareTerminal,
-  linesOf,
-  ownCalls,
-  runsLater,
-  statusWritesIn,
-  terminalCallsIn,
-} from "../terminals.js";
-import { builderStepsIn, parameterStepsIn } from "./builderSteps.js";
-import { loopsAround, noteFieldTest } from "./fieldTests.js";
+  bodyStepsOf,
+  canPanicAfterSending,
+  endsItsPath,
+  evaluationOrder,
+  isRecovering,
+} from "./bodySteps.js";
+import { buildersIn } from "./builderSteps.js";
+import { needsFailure, noteFieldTest } from "./fieldTests.js";
 import {
   handOffOf,
   landedBranches,
   landingOn,
   stateAfter,
-  stepsUntil,
+  stateLeaving,
 } from "./landings.js";
-import { changedBy, idByCaller, isRead, withoutCopies } from "./state.js";
+import { inDoubt } from "./placing.js";
+import { idByCaller, withMark, withoutCopies } from "./state.js";
+import { isWithinStatementOf, stepsWithoutPaths } from "./withoutPaths.js";
 import { terminalOn } from "./written.js";
 
 import type {
@@ -51,15 +52,13 @@ import type { Held } from "../builders.js";
 import type { GoNode } from "../parser.js";
 import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoLowering } from "../paths/lowering.js";
-import type { GoStatusWrite, GoTerminalCall } from "../terminals.js";
 import type { PlacedStep } from "./builderSteps.js";
 import type { Landing, OnPath } from "./landings.js";
 import type {
   BodyRead,
   Ending,
-  Followed,
+  FollowedRead,
   FollowingScope,
-  Mark,
   PathState,
   Returned,
   Step,
@@ -93,46 +92,32 @@ function conditionReaderOf(run: GoRun): ReturnType<typeof unitConditionReader> {
   return reader;
 }
 
+const PANICKED_AFTER =
+  "a panic can come after another status is sent, and then this one isn't";
+
+const MAY_HAVE_SENT =
+  "the response before it failed, and suss can't tell whether that was after its status was sent";
+
 export function readBody(scope: FollowingScope): BodyRead {
   const { fn, run } = scope;
   askAboutCallsOf(run, scope.file, fn);
-  const terminals = firstPerStatement(terminalCallsIn(scope));
-  const writes = statusWritesIn(scope);
-  const reserved = new IdSet([
-    ...terminals.flatMap((one) => [one.call, one.matched]),
-    ...writes.map((one) => one.call),
-  ]);
   const exits = goExitsOf(fn, scope.names);
-  const followed = ownCalls(fn)
-    .filter((call) => !reserved.has(call))
-    .flatMap((call) => scope.follow(call) ?? []);
-  const handOffs = followed
-    .filter(isRead)
+  const steps = bodyStepsOf(scope, exits);
+  const { sending, placed } = steps;
+  const handOffs = steps.calls
     .flatMap((one) => {
       const handOff = handOffOf(one);
       return handOff === null ? [] : [{ ...handOff, followed: one }];
     })
     .sort((one, other) => evaluationOrder(one.call, other.call));
-  const written: PlacedStep<Step>[] = [
-    ...writes.map((one) => ({ node: one.call, step: stepOfStatus(one) })),
-    ...terminals
-      .filter((one) => !endsItsPath(one))
-      .map((one) => ({ node: one.call, step: { kind: "responded" } as const })),
-    ...followed.map((one) => ({ node: one.call, step: stepOfCall(one) })),
-    ...parameterStepsIn(scope),
-    ...builderStepsIn(scope),
-  ];
-  const placed = [...written, ...loopSteps(written, fn)].sort((one, other) =>
-    evaluationOrder(one.node, other.node),
-  );
   const ownStatements = [
     ...new IdSet([
-      ...terminals.map((one) => one.statement),
+      ...sending.map((one) => one.statement),
       ...exits.map((exit) => exit.statement),
     ]),
   ].sort((one, other) => one.startIndex - other.startIndex);
   const endsByCall = new IdSet([
-    ...terminals.filter(endsItsPath).map((one) => one.statement),
+    ...sending.filter(endsItsPath).map((one) => one.statement),
     ...exits
       .filter((exit) => exit.kind !== "return")
       .map((exit) => exit.statement),
@@ -144,19 +129,38 @@ export function readBody(scope: FollowingScope): BodyRead {
     marks: placed.map((one) => one.node),
     lower: (asked) => lowerGoBody(fn, { terminals: asked, endsByCall }),
   });
-  const stepsAt = new IdMap<GoNode, Step[]>();
-  placed.forEach((one, index) => {
-    const key = enumerated.markKeys[index];
-    if (key !== undefined) {
-      stepsAt.set(key, [...(stepsAt.get(key) ?? []), one.step]);
-    }
-  });
   const unfollowed = unfollowedFlow(enumerated.lowered);
-  // Where no path says it passed a step, what the step changes is unsettled from the start.
-  const isPlaced = unfollowed === null && enumerated.degraded === null;
-  const atStart = placed
-    .filter((_, index) => !isPlaced || enumerated.markKeys[index] === undefined)
-    .flatMap(unsettledBy);
+  const isFollowed = unfollowed === null && enumerated.degraded === null;
+  const stepsAt = new IdMap<GoNode, Step[]>();
+  const unplaced: Step[] = [];
+  placed.forEach(({ node, step }, index) => {
+    const key = enumerated.markKeys[index];
+    if (key === undefined) {
+      // No path says it passed this one, so any of them may have.
+      unplaced.push(...inDoubt(step, node));
+      return;
+    }
+    // Dead code gets the key of a statement around it, which paths pass without running the step.
+    const steps = isWithinStatementOf(node, key) ? [step] : inDoubt(step, node);
+    stepsAt.set(key, [...(stepsAt.get(key) ?? []), ...steps]);
+  });
+  const body = {
+    fn,
+    exits: new IdSet(exits.map(({ statement }) => statement)),
+    gotoLabels: enumerated.lowered.gotoLabels,
+  };
+  /** The steps a path took, up to the step that got it to `at` when it stops there. */
+  const stepsTo = (
+    at: GoNode | null,
+    passed: readonly GoNode[],
+    isLast: (step: Step) => boolean,
+  ): readonly Step[] => {
+    const taken = isFollowed
+      ? [...unplaced, ...passed.flatMap((key) => stepsAt.get(key) ?? [])]
+      : stepsWithoutPaths(at, placed, body);
+    const last = taken.map(isLast).lastIndexOf(true);
+    return last === -1 ? taken : taken.slice(0, last);
+  };
   const pathsTo = (node: GoNode | null): PathsTo => {
     if (unfollowed !== null) {
       return {
@@ -172,56 +176,50 @@ export function readBody(scope: FollowingScope): BodyRead {
         };
   };
   const readCondition = conditionReaderOf(run);
-  const conditionsOf = (path: PathsTo["paths"][number]): RawCondition[] =>
-    path.map((info) => {
-      const condition = readCondition(info);
-      noteFieldTest(condition, info.expression, scope, placed);
-      return condition;
-    });
   const conditionsAt = (
     path: PathsTo["paths"][number],
     { cameBackWhen }: PathState,
-  ): RawCondition[] => [...conditionsOf(path), ...cameBackWhen];
+  ): RawCondition[] => [
+    ...path.map((info) => {
+      const condition = readCondition(info);
+      noteFieldTest(condition, info.expression, scope, placed);
+      return condition;
+    }),
+    ...cameBackWhen,
+  ];
   const placedIn = (node: GoNode | null): Pick<RawBranch, "loopAround"> => {
     const loopAround =
       node === null ? undefined : enumerated.placement.get(node)?.loopAround;
     return loopAround === undefined ? {} : { loopAround };
   };
-  // What a body whose paths weren't followed has still done by a node.
-  const stepsRunBy = (at: GoNode | null): Step[] => {
-    const hasRun = (statement: GoNode) =>
-      hasRunBy(at, statement, fn, enumerated.lowered.gotoLabels);
-    return [
-      ...writes
-        .filter(({ call }) => hasRun(call.parent ?? call))
-        .map(stepOfStatus),
-      ...terminals
-        .filter((one) => endsItsPath(one) && hasRun(one.statement))
-        .map(() => ({ kind: "responded" }) as const),
-    ];
-  };
-  // A path that sent a response earlier sends nothing more. The steps a
-  // terminal's own statement takes count as passed, so its own is left out.
-  const onPaths = (at: GoNode | null): PathAt[] => {
+  /** The paths to `at`, where `sends` picks out the step that responds there. */
+  const onPaths = (
+    at: GoNode | null,
+    sends: ((step: Step) => boolean) | null = null,
+  ): PathAt[] => {
     const { paths, marks } = pathsTo(at);
-    const certain = isPlaced ? [] : stepsRunBy(at);
     return paths.flatMap((path, index) => {
-      const passed = (marks[index] ?? []).flatMap((key) =>
-        (stepsAt.get(key) ?? []).filter(
-          (step) => key.id !== at?.id || step.kind !== "responded",
-        ),
-      );
-      const steps = [...certain, ...passed];
-      const state = steps.some((step) => step.kind === "responded")
+      const passed = stepsTo(at, marks[index] ?? [], sends ?? (() => false));
+      const taken = passed.map((step): Step => {
+        const hasFailed =
+          sends !== null &&
+          step.kind === "responded" &&
+          path.some((info) => needsFailure(step.call, info, scope));
+        return hasFailed
+          ? { kind: "unread", call: step.call, why: MAY_HAVE_SENT }
+          : step;
+      });
+      // A path that sent a response earlier sends nothing more.
+      const state = taken.some(({ kind }) => kind === "responded")
         ? null
-        : stateAfter([...atStart, ...steps], scope);
+        : stateAfter(taken, scope);
       return state === null
         ? []
         : [{ conditions: conditionsAt(path, state), state }];
     });
   };
 
-  const sendingAt = idMapOf(terminals.map((one) => [one.statement, one]));
+  const sendingAt = idMapOf(sending.map((one) => [one.statement, one]));
   const exitAt = idMapOf(exits.map((exit) => [exit.statement, exit]));
   const own: RawBranch[] = [];
   const returnedAt = (statement: GoNode | null, at: GoNode): Returned[] =>
@@ -230,15 +228,17 @@ export function readBody(scope: FollowingScope): BodyRead {
         ...branchOf(conditions, bareTerminal("return", at), at),
         ...placedIn(statement),
       },
-      ending: { statement, at, state },
+      ending: { statement, at, state: stateLeaving(state, scope) },
     }));
   const returned: Returned[] = [];
   for (const statement of ownStatements) {
     const sends = sendingAt.get(statement);
     const exit = exitAt.get(statement);
     if (sends !== undefined) {
+      const isItself = (step: Step) =>
+        step.kind === "responded" && step.call.id === sends.call.id;
       own.push(
-        ...onPaths(statement).map(({ conditions, state }) => ({
+        ...onPaths(statement, isItself).map(({ conditions, state }) => ({
           ...branchOf(conditions, terminalOn(state, sends, scope), sends.call),
           ...placedIn(statement),
         })),
@@ -263,42 +263,40 @@ export function readBody(scope: FollowingScope): BodyRead {
   }
   returned.push(...returnedAt(null, fn));
 
-  // A call past what the lowering placed has no key, and no path reaches it.
-  const pathsToHandOff = handOffs.map((_, index): PathsTo => {
+  const canPanicLate = canPanicAfterSending(steps);
+  const beforeCall = (one: FollowedRead, state: PathState): PathState =>
+    canPanicLate && isRecovering(one)
+      ? withMark(state, { kind: "unread", call: one.call, why: PANICKED_AFTER })
+      : state;
+  // The split takes a call no path gets to for one that every path makes, so it isn't told of those.
+  const reached = handOffs.flatMap((handOff, index) => {
     const key = enumerated.keys[index];
-    return key === undefined ? { paths: [], marks: [] } : pathsTo(key);
+    if (key === undefined || !isWithinStatementOf(handOff.call, key)) {
+      return [];
+    }
+    const { paths } = pathsTo(key);
+    return paths.length === 0 ? [] : [{ ...handOff, key, paths }];
   });
   const landings: Landing[] = [];
-  const reaching = pathsToHandOff.flatMap(({ paths, marks }, index) => {
-    const { site, followed: one } = handOffs[
-      index
-    ] as (typeof handOffs)[number];
-    return paths.flatMap((path, at): OnPath[] => {
-      const steps = (marks[at] ?? []).flatMap(
-        (node) => stepsAt.get(node) ?? [],
-      );
-      const state = stateAfter([...atStart, ...stepsUntil(steps, one)], scope);
-      if (state === null) {
-        return [];
-      }
-      landings.push(landingOn(one, state, scope));
-      return [
-        {
-          conditions: conditionsAt(path, state),
-          ...reachingEnd(site),
-          effects: [],
-          ...placedIn(enumerated.keys[index] ?? null),
-          isDefault: false,
-          landing: landings.length - 1,
-        },
-      ];
+  const reaching = reached.flatMap(({ site, followed: one, key }) => {
+    const isItself = (step: Step) =>
+      step.kind === "called" && step.followed === one;
+    return onPaths(key, isItself).map(({ conditions, state }): OnPath => {
+      landings.push(landingOn(one, beforeCall(one, state), scope));
+      return {
+        conditions,
+        ...reachingEnd(site),
+        effects: [],
+        ...placedIn(key),
+        isDefault: false,
+        landing: landings.length - 1,
+      };
     });
   });
-  const sites = handOffs.map(({ site }, index) => ({
+  const sites = reached.map(({ site, paths }) => ({
     ...site,
-    preconditions: sharedGatingConditions(
-      pathsToHandOff[index]?.paths ?? [],
-      (expression) => predicateOf(expression, run.db),
+    preconditions: sharedGatingConditions(paths, (expression) =>
+      predicateOf(expression, run.db),
     ),
   }));
   const endings = new Map(returned.map((one) => [one.branch.terminal, one]));
@@ -310,8 +308,8 @@ export function readBody(scope: FollowingScope): BodyRead {
     exit.kind === "return" ? [exit.statement] : [],
   );
   const results = resultsIn(returnStatements, scope);
-  const made = madeIn(placed);
-  const givenBack = new Set(results.flatMap(buildersIn));
+  const made = madeIn(steps.written);
+  const givenBack = new Set(results.flatMap((one) => buildersIn(one)));
   const isGoneAfter = (id: string) =>
     scope.passed.has(id) || (made.has(id) && !givenBack.has(id));
   const endingFor = ({ state, ...ending }: Ending): Ending => ({
@@ -341,68 +339,12 @@ export function readBody(scope: FollowingScope): BodyRead {
   };
 }
 
-/** The ids of the builders a result is or has in a field. */
-function buildersIn(held: Held | null): string[] {
-  return held?.kind === "builder"
-    ? [held.id, ...[...held.keeps.values()].flatMap(buildersIn)]
-    : [];
-}
-
-/** Orders two nodes of one function by which runs first: the one written before, or the inner one of two that end together. */
-function evaluationOrder(one: GoNode, other: GoNode): number {
-  return one.endIndex - other.endIndex || other.startIndex - one.startIndex;
-}
-
-/** A status a deferred call sets comes after the others, so where it is written it only puts them in doubt. */
-function stepOfStatus({ call, status, sends }: GoStatusWrite): Mark {
-  return runsLater(call)
-    ? { kind: "unread", call }
-    : { kind: "status", first: status, last: status, sends, at: call };
-}
-
-/**
- * Whether a statement has run by the time a later node does, whatever path
- * led there, for a body whose paths suss didn't follow. That is true of an
- * earlier statement of a block around the node, unless a `goto` can land
- * between the two. A null node is the end of the function.
- */
-function hasRunBy(
-  at: GoNode | null,
-  statement: GoNode,
-  fn: GoNode,
-  gotoLabels: readonly GoNode[],
-): boolean {
-  const { parent: list, endIndex } = statement;
-  const from = at === null ? fn.endIndex : at.startIndex;
-  const isAround =
-    at === null
-      ? list?.parent?.parent?.id === fn.id
-      : from >= endIndex && at.endIndex <= (list?.endIndex ?? endIndex);
-  const isLandedIn = gotoLabels.some(
-    (label) =>
-      label.parent?.id === list?.id &&
-      label.startIndex >= endIndex &&
-      label.startIndex <= from,
-  );
-  return isAround && !isLandedIn;
-}
-
-function stepOfCall(followed: Followed): Step {
-  return isRead(followed)
-    ? { kind: "called", followed }
-    : { kind: "unread", call: followed.call };
-}
-
-/** A response written as a statement of its own ends the path there, and one written in a header or an assignment is remembered. */
-function endsItsPath(terminal: GoTerminalCall): boolean {
-  return terminal.statement.type === "expression_statement";
-}
-
 /** Why the lowering's paths aren't followed, or null when they are. Each place then gets one path under that reason. */
 function unfollowedFlow(lowered: GoLowering): string | null {
   if (lowered.unplacedBreaks.length > 0) {
     return "a break that ends a switch from where its case cannot be followed";
   }
+
   if (lowered.gotoLabels.length > 0) {
     return "a goto, whose paths past its label are not followed here";
   }
@@ -423,18 +365,6 @@ function branchOf(
   };
 }
 
-/** The first terminal written in each statement, since a path ends at the first response it sends. */
-function firstPerStatement(
-  terminals: readonly GoTerminalCall[],
-): GoTerminalCall[] {
-  const seen = new IdSet<GoNode>();
-  return terminals.filter((one) => {
-    const first = !seen.has(one.statement);
-    seen.add(one.statement);
-    return first;
-  });
-}
-
 function idMapOf<V>(entries: readonly [GoNode, V][]): IdMap<GoNode, V> {
   const map = new IdMap<GoNode, V>();
   for (const [node, value] of entries) {
@@ -444,9 +374,9 @@ function idMapOf<V>(entries: readonly [GoNode, V][]): IdMap<GoNode, V> {
 }
 
 /** Every builder the steps make in this function, by the ids it uses. */
-function madeIn(placed: readonly PlacedStep<Step>[]): Set<string> {
+function madeIn(steps: readonly PlacedStep<Step>[]): Set<string> {
   return new Set(
-    placed.flatMap(({ step }) => {
+    steps.flatMap(({ step }) => {
       if (step.kind === "called") {
         const { copied, read } = step.followed;
         return [...copied, ...read.made].map((id) =>
@@ -491,35 +421,5 @@ function resultsIn(
         return held === undefined ? [] : [held];
       }),
     ),
-  );
-}
-
-/**
- * What a loop's body can change, placed at the loop itself. A path past
- * the loop doesn't say how often the body ran, so from there on a field
- * the body sets is one suss can't settle.
- */
-function loopSteps(
-  placed: readonly PlacedStep<Step>[],
-  fn: GoNode,
-): PlacedStep<Step>[] {
-  return placed.flatMap((one) => {
-    const steps = unsettledBy(one);
-    const loops = steps.length === 0 ? [] : loopsAround(one.node, fn);
-    return loops.flatMap((node) => steps.map((step) => ({ node, step })));
-  });
-}
-
-/** Steps that leave each field this one can change unsettled. */
-function unsettledBy({ node, step }: PlacedStep<Step>): Step[] {
-  return changedBy(step).map(({ id, field }) =>
-    field === null
-      ? { kind: "lost", id }
-      : {
-          kind: "set",
-          id,
-          field,
-          value: { kind: "unsettled", text: node.text },
-        },
   );
 }

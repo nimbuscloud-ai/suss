@@ -4,15 +4,31 @@
  * reader is back at the call.
  */
 
-import { heldAt, localKeyOf, ownerOf } from "../builders.js";
-import { goNodeAt } from "../factSource.js";
-import { peeledValue, valueKeyOf } from "../facts/names.js";
-import { WRITING, writesOf } from "./writes.js";
+import { scalarOf } from "@suss/values";
+
+import { heldAt, keyOfLocal, ownerOf } from "../builders.js";
+import {
+  enclosingFunction,
+  FUNCTION_TYPES,
+  nodeKey,
+  peeledValue,
+} from "../facts/names.js";
+import { ownNodesOfType } from "../paths/syntax.js";
+import { bindingNameOf, localDeclarationFor } from "../values/bindings.js";
+import {
+  calledDefinition,
+  evaluatedValue,
+  soundValueOf,
+  writtenNodeOf,
+} from "../values/evaluator.js";
+import { isDerived } from "../values/nodes.js";
+import { writesIn } from "../values/writes.js";
+import { variableAt, writesToName } from "./writes.js";
 
 import type { GoFileNames } from "../facts/names.js";
 import type { GoNode } from "../parser.js";
+import type { GoRun } from "../paths/bodyPaths.js";
 import type { GoResponseScope, WrittenStatusRule } from "../terminals.js";
-import type { Write } from "./writes.js";
 
 /**
  * A value a status or a body is read from. A parameter is what the caller
@@ -78,57 +94,61 @@ export function parameterIn(value: SentValue): string | null {
   return value.kind === "parameter" ? value.key : null;
 }
 
-/** Whether the function writes the parameter again, itself or in a literal, so what the caller passed may be gone. */
-function isRewritten(key: string, scope: GoResponseScope): boolean {
-  const { kept, fn, outer, passed } = scope;
-  if (outer !== undefined && !passed.has(key)) {
-    return isRewritten(key, outer);
-  }
-  kept.rewritten ??= new Set(
-    fn
-      .descendantsOfType([...WRITING])
-      .flatMap(writesOf)
-      .flatMap((write) => parameterWritten(write, scope) ?? []),
-  );
-  return kept.rewritten.has(key);
-}
-
-/** The key of the parameter a write changes, or null for a write to anything else. */
-export function parameterWritten(
-  { target }: Write,
+/** The key of the parameter an identifier writes, or null for any other name. */
+export function parameterKeyOf(
+  identifier: GoNode,
   scope: GoResponseScope,
 ): string | null {
-  const key = target.type === "identifier" ? localKeyOf(target, scope) : null;
+  const declaration = localDeclarationFor(identifier)?.name;
+  const key =
+    declaration === undefined ? null : keyOfLocal(declaration, scope.file);
   return key !== null && isPassed(key, scope) ? key : null;
+}
+
+/** What a parameter gives where the function reads it: what the caller passed, what the path wrote to it, or no one value where a pointer or a function literal can write it. */
+function parameterValue(
+  identifier: GoNode,
+  key: string,
+  text: string,
+): SentValue {
+  const declaration = localDeclarationFor(identifier)?.name;
+  const variable = declaration === undefined ? null : variableAt(declaration);
+  if (variable?.addressed === true || variable?.changedInNested === true) {
+    return { kind: "unsettled", text };
+  }
+  return declaration !== undefined && writesToName(declaration).length > 0
+    ? { kind: "field", id: key, field: OWN_VALUE, text }
+    : { kind: "parameter", key, text };
 }
 
 /** The value an expression gives, left open for a parameter and for a builder's field. */
 export function valueAt(node: GoNode, scope: GoResponseScope): SentValue {
-  const key = valueKeyOf(scope.names, node);
-  if (isPassed(key, scope)) {
-    return isRewritten(key, scope)
-      ? { kind: "field", id: key, field: OWN_VALUE, text: node.text }
-      : { kind: "parameter", key, text: node.text };
+  if (isDereference(node)) {
+    return { kind: "written", node, file: scope.names };
   }
   const value = peeledValue(scope.names, node);
-  const field = fieldRead(value, scope);
-  if (field !== null) {
-    return field;
+  const key = value.type === "identifier" ? parameterKeyOf(value, scope) : null;
+  if (key !== null) {
+    return parameterValue(value, key, node.text);
   }
-  // A name that copies a field has the field's value at the time of the copy, which a later write leaves behind.
-  const copied =
-    value.type === "identifier"
-      ? scope.run.db
-          .lookup("binds", 0, key)
-          .map((row) => goNodeAt(scope.run.db, String(row[1])))
-      : [];
-  return copied.some((one) => one !== null && fieldRead(one, scope) !== null)
-    ? { kind: "unsettled", text: node.text }
-    : { kind: "written", node, file: scope.names };
+  return (
+    fieldRead(value, scope) ?? { kind: "written", node, file: scope.names }
+  );
+}
+
+/** `*p`, which has whatever was last written through any pointer to the same variable. */
+function isDereference(node: GoNode): boolean {
+  return (
+    node.type === "unary_expression" &&
+    node.childForFieldName("operator")?.text === "*"
+  );
 }
 
 /** The builder's field a selector reads, unsettled for one deeper than the builder's own fields. */
-function fieldRead(node: GoNode, scope: GoResponseScope): SentValue | null {
+export function fieldRead(
+  node: GoNode,
+  scope: GoResponseScope,
+): SentValue | null {
   const operand = node.childForFieldName("operand");
   if (node.type !== "selector_expression" || operand === null) {
     return null;
@@ -143,4 +163,153 @@ function fieldRead(node: GoNode, scope: GoResponseScope): SentValue | null {
     fieldRead(peeledValue(scope.names, operand), scope) !== null
     ? { kind: "unsettled", text: node.text }
     : null;
+}
+
+type WrittenValue = Extract<SentValue, { kind: "written" }>;
+
+/** The number, string or bool an expression gives on every run, or null. The sound evaluator only reads locals, so what a package constant is part of is worked out here. */
+export function settledScalar(
+  { node }: WrittenValue,
+  { db }: GoRun,
+): Scalar | null {
+  return settledIn({ db, known: new Map() }, node);
+}
+
+type Scalar = string | number | boolean;
+
+interface Settling {
+  readonly db: GoRun["db"];
+  /** What each expression settled on, and null for one still being settled. */
+  readonly known: Map<number, Scalar | null>;
+}
+
+function settledIn(settling: Settling, node: GoNode): Scalar | null {
+  const { db, known } = settling;
+  const before = known.get(node.id);
+  if (before !== undefined) {
+    return before;
+  }
+  known.set(node.id, null);
+  const settled =
+    scalarOf(soundValueOf(node, db)) ??
+    (SETTLED_BY[node.type] ?? fromParts)(node, settling);
+  known.set(node.id, settled);
+  return settled;
+}
+
+type SettledBy = (node: GoNode, settling: Settling) => Scalar | null;
+
+/** The expressions that can have settled parts without a settled value, or the other way around. */
+const SETTLED_BY: Record<string, SettledBy> = {
+  identifier: (node, settling) => {
+    const declaration = localDeclarationFor(node)?.name;
+    if (declaration !== undefined) {
+      return settledLocal(declaration, settling);
+    }
+    return isPackageVariable(node, settling.db)
+      ? null
+      : evaluated(node, settling);
+  },
+  // `http.StatusOK` and a field are written the same, and only the first starts at a package.
+  selector_expression: (node, settling) => {
+    const operand = node.childForFieldName("operand");
+    return operand?.type !== "identifier" ||
+      localDeclarationFor(operand) !== null ||
+      isPackageVariable(operand, settling.db) ||
+      isPackageVariable(node, settling.db)
+      ? null
+      : evaluated(node, settling);
+  },
+  index_expression: () => null,
+  func_literal: () => null,
+  // What `*p`, `&v` and `<-codes` give isn't worked out from the operand's own value.
+  unary_expression: (node, settling) =>
+    ARITHMETIC.has(node.childForFieldName("operator")?.text ?? "")
+      ? fromParts(node, settling)
+      : null,
+  call_expression: (node, settling) => {
+    const called = calledDefinition(node, settling.db);
+    return called === null
+      ? fromParts(node, settling)
+      : settledResult(called, settling);
+  },
+};
+
+const ARITHMETIC: ReadonlySet<string> = new Set(["+", "-", "!", "^"]);
+
+function evaluated(node: GoNode, { db }: Settling): Scalar | null {
+  return scalarOf(evaluatedValue(node, db));
+}
+
+/** The value of an expression whose parts are all settled. A call's parts are its arguments, since its function's name has no value. */
+function fromParts(node: GoNode, settling: Settling): Scalar | null {
+  const parts =
+    node.childForFieldName("arguments")?.namedChildren ?? node.namedChildren;
+  return parts.every((part) => settledIn(settling, part) !== null)
+    ? evaluated(node, settling)
+    : null;
+}
+
+const RETURNS: ReadonlySet<string> = new Set(["return_statement"]);
+
+/** The value a function gives back when every one of its returns gives the same one. */
+function settledResult(fn: GoNode, settling: Settling): Scalar | null {
+  const [first = null, ...others] = ownNodesOfType(fn, RETURNS).map(
+    ({ namedChildren: [list] }) => {
+      const [only, ...more] =
+        list?.type === "expression_list" ? list.namedChildren : [list];
+      return only === undefined || more.length > 0
+        ? null
+        : settledIn(settling, only);
+    },
+  );
+  return others.every((other) => other === first) ? first : null;
+}
+
+/** The value of a local constant, or of a variable written once, where nothing else can write it through a pointer. */
+function settledLocal(declaration: GoNode, settling: Settling): Scalar | null {
+  if (declaration.parent?.type === "const_spec") {
+    return evaluated(declaration, settling);
+  }
+  const fn = enclosingFunction(declaration);
+  const [only, ...others] = writesToName(declaration);
+  const isPointedTo =
+    fn === null ||
+    writesIn(fn).get(bindingNameOf(declaration))?.addressed !== false;
+  return only === undefined ||
+    others.length > 0 ||
+    only.taken !== null ||
+    only.value === null ||
+    isPointedTo
+    ? null
+    : settledIn(settling, only.value);
+}
+
+/** Whether a name declared outside every function is a variable, which any function of the run can write. */
+function isPackageVariable(node: GoNode, db: GoRun["db"]): boolean {
+  const written = writtenNodeOf(node, db);
+  if (written === null || isDerived(written)) {
+    return false;
+  }
+  for (let at: GoNode | null = written; at !== null; at = at.parent) {
+    if (at.type === "var_spec") {
+      return true;
+    }
+
+    if (FUNCTION_TYPES.has(at.type)) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/** A text two values share when they send the same thing. */
+export function valueKey(value: SentValue, run: GoRun): string {
+  if (value.kind !== "written") {
+    return JSON.stringify(value);
+  }
+  const settled = settledScalar(value, run);
+  return settled === null
+    ? nodeKey(value.file.path, value.node)
+    : JSON.stringify(settled);
 }

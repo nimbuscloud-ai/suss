@@ -14,14 +14,12 @@
  */
 
 import { askResolution } from "@suss/resolution";
-import { scalarOf } from "@suss/values";
 
-import { heldAt } from "./builders.js";
+import { heldAt, LOST } from "./builders.js";
 import { nameKey, nodeKey, valueKeyOf } from "./facts/names.js";
 import { goReadSites } from "./pack.js";
 import { pathKeyOf } from "./paths/lowering.js";
-import { openText, valueAt } from "./responses/values.js";
-import { evaluatedValue } from "./values/evaluator.js";
+import { openText, settledScalar, valueAt } from "./responses/values.js";
 import { argumentsOf } from "./values/expressions.js";
 
 import type {
@@ -129,19 +127,11 @@ export interface WrittenStatusRule {
   readonly onlySent: boolean;
 }
 
-/**
- * The rule for a status written earlier on the path of a terminal whose
- * own status is `own`: from the pattern's `statusFrom`, or from
- * `sendsWrittenStatus`, which keeps the last write the way the TypeScript
- * adapter reads it. Any other terminal is too late once a write has sent
- * a status, as `http.Error(w, "no", 500)` is after `w.WriteHeader(201)`.
- * Null where the library has no such write.
- */
+/** How a terminal whose own status is `own` picks the status its path sends. A status already sent makes one of its own too late. */
 export function writtenStatusRule(
   { statusFrom, extraction }: TerminalPattern,
   own: StatusCode,
-  patterns: GoResponsePatterns,
-): WrittenStatusRule | null {
+): WrittenStatusRule {
   if (own === null && statusFrom !== undefined) {
     return {
       keeps: statusFrom.earlier.keeps,
@@ -153,9 +143,7 @@ export function writtenStatusRule(
   if (own === null && extraction.sendsWrittenStatus === true) {
     return { keeps: "last", otherwise, onlySent: false };
   }
-  return statusWriteRulesOf(patterns).some((write) => write.sends)
-    ? { keeps: "first", otherwise, onlySent: true }
-    : null;
+  return { keeps: "first", otherwise, onlySent: true };
 }
 
 function defaultStatusOf(extraction: TerminalExtraction): StatusCode {
@@ -208,8 +196,6 @@ export type StatusCode = RawTerminal["statusCode"];
 export interface GoTerminalCall {
   /** The call that sends. For a stream encoder built on the writer, the call that encodes. */
   readonly call: GoNode;
-  /** The call the pattern matched, which builds the encoder when that is a different call. */
-  readonly matched: GoNode;
   /** The statement or header the lowering keys the call's paths on. */
   readonly statement: GoNode;
   readonly pattern: TerminalPattern;
@@ -224,13 +210,6 @@ export interface GoStatusWrite {
   readonly status: StatusCode;
   /** Whether the call sends the status itself, so a path that ends after it has responded. */
   readonly sends: boolean;
-}
-
-const LATER: ReadonlySet<string> = new Set(["defer_statement", "go_statement"]);
-
-/** Whether the call runs after the statements below it, or beside them. */
-export function runsLater(call: GoNode): boolean {
-  return LATER.has(call.parent?.type ?? "");
 }
 
 /** The key a parameter address is looked up by. Null for an address into a property of the parameter, which a Go handler has no form of. */
@@ -283,18 +262,6 @@ export function unitObjects(
   return objects;
 }
 
-/** The argument a caller passed for the parameter `node` reads, when `node` is one. */
-export function passedFor(
-  node: GoNode,
-  scope: GoResponseScope,
-): PassedArgument | null {
-  const passed = scope.passed.get(valueKeyOf(scope.names, node));
-  if (passed !== undefined) {
-    return passed;
-  }
-  return scope.outer === undefined ? null : passedFor(node, scope.outer);
-}
-
 /** Whether `node` refers to the response object at the address. */
 function refersToObjectAt(
   node: GoNode,
@@ -313,7 +280,7 @@ function refersToObjectAt(
 /** The status a value gives, or its text where it settles to no number. */
 export function statusOfValue(value: SentValue, run: GoRun): StatusCode {
   if (value.kind === "written") {
-    const settled = scalarOf(evaluatedValue(value.node, run.db));
+    const settled = settledScalar(value, run);
     return typeof settled === "number"
       ? { type: "literal", value: settled }
       : { type: "dynamic", sourceText: value.node.text };
@@ -402,8 +369,6 @@ function chainMatching(
 interface Matched {
   readonly statusCall: GoNode;
   readonly bodyCall: GoNode;
-  /** The call that sends, when it is not the call matched. */
-  readonly sends?: GoNode;
   /** The body, when the match reads it some other way than an argument. */
   readonly body?: RawTerminal["body"];
 }
@@ -478,13 +443,86 @@ export function quietCalleeOf(
   return neverSends.find((callee) => callsLibrary(call, callee, scope)) ?? null;
 }
 
-/** The response object a quiet call was passed and gives back in another type, or null when it gives back something else. */
+/** Go calls a function that builds something `NewEncoder`, and one that writes returns a count and an error, so it isn't one of these. */
+const BUILDS = /^New[A-Z]/;
+
+/**
+ * The stream encoder a call builds on the response object, as
+ * `json.NewEncoder(w)` does, for a pack that lists the call as one that
+ * sends. The call that encodes is the one that sends.
+ */
+function encoderBuiltBy(call: GoNode, scope: GoResponseScope): Held | null {
+  for (const pattern of scope.patterns.terminals) {
+    const { match, extraction } = pattern;
+    if (
+      match.type === "parameterArgumentCall" &&
+      "functionName" in match.callee &&
+      BUILDS.test(match.callee.functionName) &&
+      extraction.statusCode === undefined &&
+      isPassedObjectAt(call, match, scope) &&
+      callsLibrary(call, match.callee, scope)
+    ) {
+      const through = { by: "encoder", pattern } as const;
+      return { kind: "response", addresses: [], through };
+    }
+  }
+  return null;
+}
+
+function isPassedObjectAt(
+  call: GoNode,
+  address: ParameterAddress,
+  scope: GoResponseScope,
+): boolean {
+  return argumentsOf(call).some((argument) =>
+    refersToObjectAt(argument, address, scope),
+  );
+}
+
+/** What a library call gives back that is still the response object: the encoder it built, or the wrapper a quiet call returned. Null for any other call. */
 export function givenBackBy(call: GoNode, scope: GoResponseScope): Held | null {
   if (quietCalleeOf(call, scope)?.returnsResponse !== true) {
-    return null;
+    return encoderBuiltBy(call, scope);
   }
-  const passed = argumentsOf(call).map((one) => heldAt(one, scope));
-  return passed.find((held) => held !== null) ?? null;
+  const held = argumentsOf(call)
+    .map((one) => heldAt(one, scope))
+    .find((one) => one !== null);
+  if (held?.kind !== "response") {
+    return held === undefined ? null : LOST;
+  }
+  return held.through?.by === "encoder"
+    ? LOST
+    : { ...held, through: { by: "wrapper" } };
+}
+
+/** An encoder's `SetIndent` and `SetEscapeHTML` change how it writes, and write nothing. */
+const CONFIGURES = /^Set[A-Z]/;
+
+/** Whether suss knows that a call sends nothing and sets no status: the pack lists it, or it builds or sets up an encoder. */
+export function isQuiet(call: GoNode, scope: GoResponseScope): boolean {
+  const callee = call.childForFieldName("function");
+  const operand = callee?.childForFieldName("operand") ?? null;
+  const method = callee?.childForFieldName("field")?.text ?? "";
+  const isSetUp =
+    CONFIGURES.test(method) &&
+    operand !== null &&
+    encoderAt(operand, scope) !== null;
+  return (
+    isSetUp ||
+    quietCalleeOf(call, scope) !== null ||
+    encoderBuiltBy(call, scope) !== null
+  );
+}
+
+/** The pattern of the call that built the encoder a node gives, or null when it gives none. */
+function encoderAt(
+  node: GoNode,
+  scope: GoResponseScope,
+): TerminalPattern | null {
+  const held = heldAt(node, scope);
+  return held?.kind === "response" && held.through?.by === "encoder"
+    ? held.through.pattern
+    : null;
 }
 
 const MATCHERS: CallMatchers = {
@@ -507,25 +545,16 @@ const MATCHERS: CallMatchers = {
     return { statusCall: first, bodyCall: last };
   },
   functionCall: (call, match, scope) =>
-    callsFunction(call, match.functionName, match.requiresImport, scope)
+    callsFunction(call, match.functionName, match.requiresImport, scope) &&
+    sendsThisResponse(call, scope)
       ? { statusCall: call, bodyCall: call }
       : null,
-  parameterArgumentCall: (call, match, scope) => {
-    const handed = argumentsOf(call).some((argument) =>
-      refersToObjectAt(argument, match, scope),
-    );
-    if (!handed || !callsLibrary(call, match.callee, scope)) {
-      return null;
-    }
-    const encoded = encodingThrough(call, scope);
-    return {
-      statusCall: call,
-      bodyCall: call,
-      ...(encoded === null
-        ? { body: { typeText: null, shape: { type: "unknown" } } }
-        : { sends: encoded.call, body: bodyAt(encoded.value, scope) }),
-    };
-  },
+  parameterArgumentCall: (call, match, scope) =>
+    isPassedObjectAt(call, match, scope) &&
+    callsLibrary(call, match.callee, scope) &&
+    encoderBuiltBy(call, scope) === null
+      ? { statusCall: call, bodyCall: call, body: UNREAD_BODY }
+      : null,
   returnShape: null,
   returnStatement: null,
   throwExpression: null,
@@ -535,37 +564,48 @@ const MATCHERS: CallMatchers = {
   parameterPropertyWrite: null,
 };
 
+const UNREAD_BODY: RawTerminal["body"] = {
+  typeText: null,
+  shape: { type: "unknown" },
+};
+
 /**
- * The call that encodes a value through a stream encoder built at
- * `builder`, as `json.NewEncoder(w).Encode(v)` encodes `v`, chained or
- * through the name the encoder is kept in, and the value it encodes.
+ * Whether a call like `http.Error(w, "no", 500)` is passed the response
+ * object. One that is passed another writer, such as a test's recorder,
+ * sends nothing here. A function that was never given the response object
+ * can't tell, and then the call counts.
  */
-function encodingThrough(
-  builder: GoNode,
+function sendsThisResponse(call: GoNode, scope: GoResponseScope): boolean {
+  return (
+    !isGivenResponse(scope) ||
+    argumentsOf(call).some((argument) => {
+      const held = heldAt(argument, scope);
+      return held?.kind === "response" && held.through?.by !== "encoder";
+    })
+  );
+}
+
+function isGivenResponse({ given, outer }: GoResponseScope): boolean {
+  return given.size > 0 || (outer !== undefined && isGivenResponse(outer));
+}
+
+/** The call that encodes a value with an encoder built on the response object, as `Encode` does in `json.NewEncoder(w).Encode(v)`. */
+function encodingAt(
+  call: GoNode,
   scope: GoResponseScope,
-): { call: GoNode; value: GoNode } | null {
-  const builderKey = nodeKey(scope.file, builder);
-  const encodes = (call: GoNode): GoNode | null => {
-    const found = scope.source.encodedOf?.(nodeKey(scope.file, call)) ?? null;
-    const operand = call
-      .childForFieldName("function")
-      ?.childForFieldName("operand");
-    const builtThere =
-      operand?.id === builder.id ||
-      (operand?.type === "identifier" &&
-        scope.source.writtenAs(valueKeyOf(scope.names, operand)) ===
-          builderKey);
-    return found === null || !builtThere
+): Omit<GoTerminalCall, "statement"> | null {
+  const operand = call
+    .childForFieldName("function")
+    ?.childForFieldName("operand");
+  const pattern =
+    operand === undefined || operand === null
       ? null
-      : (argumentsOf(call)[0] ?? null);
-  };
-  for (const call of ownCalls(scope.fn)) {
-    const value = encodes(call);
-    if (value !== null) {
-      return { call, value };
-    }
-  }
-  return null;
+      : encoderAt(operand, scope);
+  const encoded = scope.source.encodedOf?.(nodeKey(scope.file, call)) ?? null;
+  const [value] = argumentsOf(call);
+  return pattern === null || encoded === null || value === undefined
+    ? null
+    : { call, pattern, status: null, body: bodyAt(value, scope) };
 }
 
 /**
@@ -628,29 +668,29 @@ function bodyOf(
 
 /** Each call in the function's own body that a terminal pattern says sends the response. */
 export function terminalCallsIn(scope: GoResponseScope): GoTerminalCall[] {
-  const found: GoTerminalCall[] = [];
-  for (const call of ownCalls(scope.fn)) {
-    for (const pattern of scope.patterns.terminals) {
-      const matched = matcherFor(pattern.match)?.(call, pattern.match, scope);
-      const sends = matched?.sends ?? call;
-      const statement = pathKeyOf(sends);
-      if (matched === null || matched === undefined || statement === null) {
-        continue;
-      }
+  return ownCalls(scope.fn).flatMap((call) => {
+    const statement = pathKeyOf(call);
+    const found = encodingAt(call, scope) ?? sendingAt(call, scope);
+    return found === null || statement === null
+      ? []
+      : [{ ...found, statement }];
+  });
+}
 
-      found.push({
-        call: sends,
-        matched: call,
-        statement,
-        pattern,
-        status: statusOf(pattern.extraction, matched.statusCall, scope),
-        body:
-          matched.body ?? bodyOf(pattern.extraction, matched.bodyCall, scope),
-      });
-      break;
+function sendingAt(
+  call: GoNode,
+  scope: GoResponseScope,
+): Omit<GoTerminalCall, "statement"> | null {
+  for (const pattern of scope.patterns.terminals) {
+    const { match, extraction } = pattern;
+    const matched = matcherFor(match)?.(call, match, scope) ?? null;
+    if (matched !== null) {
+      const status = statusOf(extraction, matched.statusCall, scope);
+      const body = matched.body ?? bodyOf(extraction, matched.bodyCall, scope);
+      return { call, pattern, status, body };
     }
   }
-  return found;
+  return null;
 }
 
 /** Each call in the function's own body that sets the status a later terminal sends, or sends the status itself. */
@@ -686,22 +726,48 @@ export function statusWritesIn(scope: GoResponseScope): GoStatusWrite[] {
 
 /**
  * The status a call sends by flushing the response, or null when it
- * doesn't flush. A deferred flush comes after every response, so there is
- * nothing left for it to send.
+ * doesn't flush. A flush through a wrapper, such as a response
+ * controller, can fail and send nothing, so that one isn't read here.
  */
 function flushedBy(call: GoNode, scope: GoResponseScope): StatusCode {
   const callee = call.childForFieldName("function");
   const method = callee?.childForFieldName("field")?.text;
   const on = callee?.childForFieldName("operand") ?? null;
+  const held = on === null ? null : heldAt(on, scope);
+  if (held?.kind !== "response" || held.through?.by === "wrapper") {
+    return null;
+  }
   const flush = (scope.patterns.flushes ?? []).find(
     (one) =>
       one.method === method &&
-      on !== null &&
-      refersToObjectAt(on, { parameterRole: one.on }, scope),
+      held.addresses.includes(addressKey({ parameterRole: one.on }) ?? ""),
   );
-  return flush === undefined || runsLater(call)
+  return flush === undefined
     ? null
     : { type: "literal", value: flush.otherwise };
+}
+
+const methodsListed = new WeakMap<GoResponsePatterns, ReadonlySet<string>>();
+
+/** Every method of the response object that a pack lists as sending or setting a status. */
+export function listedMethods(
+  patterns: GoResponsePatterns,
+): ReadonlySet<string> {
+  const known = methodsListed.get(patterns);
+  if (known !== undefined) {
+    return known;
+  }
+  const listed = new Set([
+    ...patterns.terminals.flatMap(({ match }) =>
+      match.type === "parameterMethodCall" ? match.methodChain : [],
+    ),
+    ...statusWritePatternsOf(patterns).flatMap((pattern) =>
+      pattern.type === "parameterMethodCall" ? [pattern.method] : [],
+    ),
+    ...(patterns.flushes ?? []).map(({ method }) => method),
+  ]);
+  methodsListed.set(patterns, listed);
+  return listed;
 }
 
 /** The whole chain a call is the start of,`NewBuilder(w).WithStatus(404).Write()` for `NewBuilder(w)`. */
@@ -735,26 +801,19 @@ export function bareTerminal(
   };
 }
 
-/**
- * What a pattern's terminal sends on a path: the status the path's
- * earlier writes give it, where the library has a rule for one, or its
- * own or the pattern's default.
- */
+/** What a pattern's terminal sends on a path, with the status the path gives it. */
 export function terminalOf(
   pattern: TerminalPattern,
   at: GoNode,
-  own: { status: StatusCode; body: RawTerminal["body"] },
-  written: WrittenStatus | null,
+  body: RawTerminal["body"],
+  { status, doubt }: WrittenStatus,
 ): RawTerminal {
   return {
     ...bareTerminal(pattern.kind, at),
-    statusCode:
-      written === null
-        ? (own.status ?? defaultStatusOf(pattern.extraction))
-        : written.status,
-    body: own.body,
+    statusCode: status,
+    body,
     ...(pattern.producesResponse === true ? { producesResponse: true } : {}),
-    ...(written?.doubt === undefined ? {} : { statusDoubt: written.doubt }),
+    ...(doubt === undefined ? {} : { statusDoubt: doubt }),
   };
 }
 

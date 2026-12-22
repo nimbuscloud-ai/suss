@@ -245,7 +245,7 @@ func show(c *router.Context) error {
     ]);
   });
 
-  it("sends at an encoder the handler builds and never encodes with, with a body suss didn't read", async () => {
+  it("sends what a helper encodes with an encoder the handler built", async () => {
     const project = await packProject({
       "app/app.go": `package app
 
@@ -277,7 +277,7 @@ func list(w http.ResponseWriter, r *http.Request) {
       type: "literal",
       value: 200,
     });
-    expect(branch?.terminal.body?.shape).toEqual({ type: "unknown" });
+    expect(branch?.terminal.body?.shape).toEqual({ type: "literal", value: 1 });
   });
 
   it("finds no response object at a parameter written without a name, or at a property of the parameter", async () => {
@@ -574,7 +574,7 @@ func shadowing(w http.ResponseWriter, r *http.Request) { shadowed(w, 404) }
     expect(await at("func looped")).toEqual(["unread code = 500 when always"]);
     expect(await at("func low")).toEqual(["400 when always"]);
     expect(await at("func high")).toEqual(["404 when always"]);
-    expect(await at("func called")).toEqual(["502 when always"]);
+    expect(await at("func called")).toEqual(["unread code when always"]);
     expect(await at("func sentInside")).toEqual(["500 when always"]);
     expect(await at("func shadowing")).toEqual([
       "503 when code > 0",
@@ -833,10 +833,11 @@ describe("net/http's calls that take the writer and never send", () => {
         requiresImport: ["net/http"],
         returnsResponse: true,
       },
+      { methodName: "SetWriteDeadline" },
     ],
   };
 
-  it("leave the response read, and a flush through the controller sends it", async () => {
+  it("leave the response read, and a flush through the controller, which can fail, leaves the status in doubt", async () => {
     const project = await packProject({
       "app/app.go": `package app
 
@@ -902,11 +903,11 @@ func handedOn(w http.ResponseWriter, r *http.Request) {
     expect(await at("func upload")).toEqual(["200 when always"]);
     expect(await at("func slow")).toEqual(["201 when always"]);
     expect(await at("func events")).toEqual([
-      "200 when err != nil",
-      "200 when not err != nil",
+      "500 (in doubt) when err != nil",
+      "201 (in doubt) when not err != nil",
     ]);
-    expect(await at("func inline")).toEqual(["200 when always"]);
-    expect(await at("func helped")).toEqual(["200 when always"]);
+    expect(await at("func inline")).toEqual(["201 (in doubt) when always"]);
+    expect(await at("func helped")).toEqual(["201 (in doubt) when always"]);
     expect(await at("func handedOn")).toEqual(["201 (in doubt) when always"]);
   });
 });
@@ -1068,7 +1069,7 @@ func audited(w http.ResponseWriter, r *http.Request) {
     ]);
     expect(await at("func audited")).toEqual([
       '202 (in doubt) when r.Method == "PUT"',
-      '409 when not r.Method == "PUT"',
+      '409 (in doubt) when not r.Method == "PUT"',
     ]);
   });
 
@@ -1123,7 +1124,7 @@ func rescued(w http.ResponseWriter, r *http.Request) {
 
     expect(await at("func late")).toEqual([
       '409 when r.Method == "PUT"',
-      '200 (in doubt) when not r.Method == "PUT"',
+      '200 when not r.Method == "PUT"',
     ]);
     expect(await at("func finished")).toEqual(["409 when always"]);
     expect(await at("func always")).toEqual(["409 when always"]);
@@ -1254,7 +1255,7 @@ func show(w http.ResponseWriter, r *http.Request) {
     ]);
   });
 
-  it("gives one branch to several of its paths that sent the same status, and nothing past a call that always sent one", async () => {
+  it("lists each path that sent a status under its own tests, and nothing past a call that always sent one", async () => {
     const project = await packProject({
       "app/app.go": `package app
 
@@ -1290,17 +1291,19 @@ func save(w http.ResponseWriter, r *http.Request) {
     );
 
     expect(sent(branches)).toEqual([
-      "400 when always",
+      '400 when r.Method == ""',
+      '400 when not r.Method == "", r.Host == ""',
       '403 when not r.Method == "", not r.Host == ""',
     ]);
   });
 
-  it("still sends the error a helper writes where encoding the body failed", async () => {
+  it("lists the error written where encoding the body failed, in doubt because the 200 may have been sent first", async () => {
     const project = await packProject({
       "app/app.go": `package app
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 )
 
@@ -1311,17 +1314,50 @@ func show(w http.ResponseWriter, r *http.Request) {
 		fail(w)
 	}
 }
+
+func written(w http.ResponseWriter, r *http.Request) {
+	err := json.NewEncoder(w).Encode("ok")
+	if err != nil && r.Method == "PUT" {
+		http.Error(w, "no", 500)
+		return
+	}
+	log.Println("sent")
+}
+
+func logged(w http.ResponseWriter, r *http.Request) {
+	if err := json.NewEncoder(w).Encode("ok"); err != nil {
+		log.Println(err)
+	}
+}
+
+func ignored(w http.ResponseWriter, r *http.Request) {
+	_, _ = w.Write([]byte("ok"))
+	http.Error(w, "no", 500)
+}
+
+func succeeded(w http.ResponseWriter, r *http.Request) {
+	if err := json.NewEncoder(w).Encode("ok"); err == nil {
+		http.Error(w, "too late", 500)
+	}
+}
 `,
     });
-    const branches = await branchesOf(
-      project,
-      "app/app.go",
-      "func show",
-      NET_HTTP,
-      WRITER,
-    );
+    const at = async (declaration: string) =>
+      sent(
+        await branchesOf(project, "app/app.go", declaration, NET_HTTP, WRITER),
+      );
 
-    expect(sent(branches)).toEqual(["500 when err != nil", "200 when always"]);
+    expect(await at("func show")).toEqual([
+      "500 (in doubt) when err != nil",
+      "200 when always",
+    ]);
+    expect(await at("func written")).toEqual([
+      "200 when always",
+      '500 (in doubt) when err != nil && r.Method == "PUT"',
+    ]);
+    expect(await at("func logged")).toEqual(["200 when always"]);
+    expect(await at("func ignored")).toEqual(["200 when always"]);
+    expect(await at("func succeeded")).toEqual(["200 when always"]);
   });
 
   it("gives way to a status its caller wrote first, on the body a helper sends", async () => {
@@ -1432,6 +1468,10 @@ func save(w http.ResponseWriter, r *http.Request) {
   });
 });
 
+/** The condition a branch gets where its other ones don't say all of when it is taken. */
+const MERGED =
+  "unmodeled control flow (several paths of a function were made into one)";
+
 describe("a helper several handlers call", () => {
   /** What each handler sends, reading them in the order given over one project. */
   async function sentInOrder(
@@ -1498,8 +1538,12 @@ func nine(w http.ResponseWriter, r *http.Request) { deep(w) }
     const backward = await sentInOrder(files, [...handlers].reverse());
 
     expect(Object.fromEntries(forward)).toEqual({
-      start: ["429 when not left == 0, left > 5", "503 when left == 0"],
-      resume: ["503 when not left > 5, left == 0", "429 when left > 5"],
+      start: [`429 when ${MERGED}`, `503 when ${MERGED}`],
+      resume: [
+        `503 when not left == 0, ${MERGED}`,
+        `429 when not left == 0, ${MERGED}`,
+        "503 when left == 0",
+      ],
       eight: ["400 when always"],
       nine: ["unread deep(w) (unread) when always"],
     });
