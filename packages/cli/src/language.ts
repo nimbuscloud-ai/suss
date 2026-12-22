@@ -16,6 +16,7 @@ import path from "node:path";
 import { isSkippedDirectory, SOURCE_SUFFIXES } from "@suss/adapter-typescript";
 import { LANGUAGE_LABEL } from "@suss/ir-core";
 
+/** A language the CLI runs an adapter for. A pack can be listed in one it doesn't run yet, which is what `PackLanguage` covers. */
 export type Language = "typescript" | "python" | "ruby";
 
 export const LANGUAGES: readonly Language[] = ["typescript", "python", "ruby"];

@@ -9,12 +9,14 @@
  */
 
 import { recognizedWithoutPackEntries } from "../init.js";
+import { parseLanguage } from "../language.js";
 
 import type { Language } from "../language.js";
 
 export interface KnownLibrary {
   /** As suss spells it. */
   name: string;
+  /** Null for a library in a language the CLI doesn't run yet. */
   language: Language | null;
 }
 
@@ -61,19 +63,19 @@ async function readKnownLibraries(): Promise<KnownLibraries> {
   const { BUILTIN_FRAMEWORKS, builtinDeclarations, languageOfPack } =
     await import("../extract.js");
   const known = new Map<string, KnownLibrary>(knownLibrariesWithoutPack());
-  const add = (name: string, language: Language): void => {
+  const add = (name: string, pack: string): void => {
     const key = name.toLowerCase();
     if (!known.has(key)) {
-      known.set(key, { name, language });
+      known.set(key, { name, language: parseLanguage(languageOfPack(pack)) });
     }
   };
 
   for (const pack of Object.keys(BUILTIN_FRAMEWORKS)) {
-    add(pack, languageOfPack(pack));
+    add(pack, pack);
   }
   for (const { name, declares } of await builtinDeclarations()) {
     for (const dependency of declares.dependencies) {
-      add(dependency.name, languageOfPack(name));
+      add(dependency.name, name);
     }
   }
   return known;

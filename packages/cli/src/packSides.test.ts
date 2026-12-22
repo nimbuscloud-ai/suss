@@ -26,6 +26,7 @@ import {
   resolvePythonPack,
   resolveRubyPack,
 } from "./extract.js";
+import { parseLanguage } from "./language.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { PackDeclaration, PackSide, Semantics } from "@suss/ir-core";
@@ -56,7 +57,12 @@ const WITHOUT_PATTERNS_YET: ReadonlySet<string> = new Set([
   "grpcio",
 ]);
 
-const sampled = packs.filter((pack) => !WITHOUT_PATTERNS_YET.has(pack));
+/** The packs a sample can be read with, which leaves out one in a language the CLI doesn't run yet. */
+const sampled = packs.filter(
+  (pack) =>
+    !WITHOUT_PATTERNS_YET.has(pack) &&
+    parseLanguage(languageOfPack(pack)) !== null,
+);
 
 const FIXTURES = path.resolve(__dirname, "../../../fixtures");
 
@@ -143,8 +149,13 @@ async function summariesAt(
   pack: string,
   sample: PackSample,
 ): Promise<BehavioralSummary[]> {
+  const language = parseLanguage(languageOfPack(pack));
+  if (language === null) {
+    throw new Error(`The CLI doesn't run ${pack}, so it can't read a sample`);
+  }
+
   const read = (root: string): Promise<BehavioralSummary[]> =>
-    READ[languageOfPack(pack)](
+    READ[language](
       [specOf(pack, sample, root), ...(sample.beside ?? [])],
       root,
     );
@@ -236,7 +247,7 @@ const readable = (side: PackSide): string =>
   [side.semantics, side.role, side.system].filter(Boolean).join(" ");
 
 describe("the sides a pack states", () => {
-  it("has a sample for every pack with patterns", () => {
+  it("has a sample for every pack with patterns that the CLI runs", () => {
     expect(Object.keys(PACK_SAMPLES).sort()).toEqual([...sampled].sort());
   });
 
