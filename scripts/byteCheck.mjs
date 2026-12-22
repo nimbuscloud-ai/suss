@@ -39,6 +39,7 @@ import {
   KEPT_GROUPS,
   keepRun,
   keptRunKey,
+  printOf,
   pruneKept,
   sussEnvironment,
   useKept,
@@ -728,6 +729,11 @@ restoreHidden(inputs);
 // A run of main against itself checks that extraction gives the same
 // summaries twice, so both sides have to extract.
 const keeping = values.self !== true;
+const KEEPING_SCRIPTS = printOf(
+  ["byteCheck.mjs", "keptMainRuns.mjs"].map((name) =>
+    path.join(import.meta.dirname, name),
+  ),
+);
 if (keeping) {
   pruneKept({ print: prints[0] });
 }
@@ -751,6 +757,7 @@ function keptKeyOf(input, base) {
     commit: base.commit,
     state,
     env: sussEnvironment(),
+    scripts: KEEPING_SCRIPTS,
   });
 }
 

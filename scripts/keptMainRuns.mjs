@@ -7,10 +7,10 @@
  * build on a field app is kept under the build's dist fingerprint, keyed
  * by everything the extract reads: the input's command and arguments, the
  * clone's commit and every file its git status lists, Node's version and
- * flags, and the SUSS_ environment. A later run with the same key copies
- * the kept summaries instead of extracting again. Fixture and self inputs
- * are fast, and fixtures come from the checkout under test, so those run
- * every time.
+ * flags, the SUSS_ environment and what these scripts say. A later run
+ * with the same key copies the kept summaries instead of extracting
+ * again. Fixture and self inputs come from the checkout under test and are
+ * fast, so those run every time.
  */
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -25,8 +25,8 @@ export const KEPT_ROOT = path.join(
   "kept-main",
 );
 
-/** How many main builds keep their runs. Main has usually moved past the rest. */
-const KEPT_BUILDS = 3;
+/** How many main builds keep their runs, since branches open at once start from different ones. */
+const KEPT_BUILDS = 8;
 
 /** The groups whose inputs read a pinned clone outside this checkout. */
 export const KEPT_GROUPS = new Set(["field", "extra"]);
@@ -90,6 +90,11 @@ export function keptRunKey(parts) {
     .createHash("sha256")
     .update(JSON.stringify(parts))
     .digest("hex");
+}
+
+/** A hash of what these files say, for a run that depends on the scripts that made it. */
+export function printOf(files) {
+  return keptRunKey(files.map((file) => fs.readFileSync(file, "utf8")));
 }
 
 function keptFiles(root, print, slug, key) {

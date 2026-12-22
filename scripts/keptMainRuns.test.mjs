@@ -9,6 +9,7 @@ import {
   cloneState,
   keepRun,
   keptRunKey,
+  printOf,
   pruneKept,
   sussEnvironment,
   useKept,
@@ -59,6 +60,18 @@ test("an edit, an untracked file and an installed dependency each change the clo
   assert.ok(
     cloneState(dir).some((line) => line.startsWith("src/deep/new.ts ")),
   );
+});
+
+test("a changed script gives another print, and the same text gives the same one", () => {
+  const script = path.join(tempDir(), "check.mjs");
+  fs.writeFileSync(script, "one");
+  const before = printOf([script]);
+  fs.writeFileSync(script, "two");
+  const after = printOf([script]);
+  fs.writeFileSync(script, "one");
+
+  assert.notEqual(before, after);
+  assert.equal(printOf([script]), before);
 });
 
 test("only SUSS_ variables count toward the key", () => {
