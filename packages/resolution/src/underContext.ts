@@ -10,23 +10,11 @@
  * question, the same way the context-free readers need `askResolution`.
  */
 
-import { byFileAndPlace } from "./nodeKey.js";
+import { answersIn, answersUnderSite } from "./answerRows.js";
 import { answersAt, aroundOne, coveringFallback } from "./writtenValue.js";
 
 import type { Database } from "@suss/datalog";
 import type { FallbackRelations } from "./writtenValue.js";
-
-function answersUnder(
-  db: Database,
-  relation: string,
-  key: string,
-  site: string,
-): string[] {
-  return db
-    .lookup(relation, 0, key)
-    .filter((row) => String(row[1]) === site)
-    .map((row) => String(row[2]));
-}
 
 /** Every expression the value was written as under this site. */
 export function isWrittenAsUnder(
@@ -34,7 +22,7 @@ export function isWrittenAsUnder(
   key: string,
   site: string,
 ): string[] {
-  return answersUnder(db, "wantedIsWrittenAsUnder", key, site);
+  return answersUnderSite(db, "wantedIsWrittenAsUnder", key, site);
 }
 
 /** Every function or object the value comes down to under this site. */
@@ -43,7 +31,7 @@ export function comesToUnder(
   key: string,
   site: string,
 ): string[] {
-  return answersUnder(db, "wantedComesToUnder", key, site);
+  return answersUnderSite(db, "wantedComesToUnder", key, site);
 }
 
 /** Every object the value refers to under this site, sites included. */
@@ -52,7 +40,7 @@ export function objectOfUnder(
   key: string,
   site: string,
 ): string[] {
-  return answersUnder(db, "wantedObjectOfUnder", key, site);
+  return answersUnderSite(db, "wantedObjectOfUnder", key, site);
 }
 
 /** Puts each `[key, site]` pair to the rules, the way `askResolutionUnder` does. */
@@ -110,8 +98,5 @@ const UNDER_SITE: FallbackRelations = {
  * put a value question under.
  */
 export function allocationSitesOf(db: Database, cls: string): string[] {
-  return db
-    .lookup("wantedAllocatedAt", 0, cls)
-    .map((row) => String(row[1]))
-    .sort(byFileAndPlace);
+  return answersIn(db, "wantedAllocatedAt", cls);
 }

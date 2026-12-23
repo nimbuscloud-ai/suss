@@ -9,6 +9,7 @@
  * its own way. DESIGN.md has the rules and the reasons.
  */
 
+import { answerRows } from "./answerRows.js";
 import { askResolution, resolutionProgram } from "./program.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
@@ -94,10 +95,15 @@ export function sourceLeavesOf(
 ): SourceLeaf[] {
   const steps = stepsFrom(db, key);
   const parameters = new Map<string, string>();
-  for (const row of db.lookup("wantedSourceParam", 0, key)) {
-    parameters.set(String(row[1]), String(row[2]));
+  for (const [, member = "", of = ""] of answerRows(
+    db,
+    "wantedSourceParam",
+    key,
+  )) {
+    parameters.set(member, of);
   }
 
+  const imports = answerRows(db, "wantedSourceImport", key);
   const leaves: SourceLeaf[] = [];
   const seen = new Set<string>([key]);
   const queue: Array<Omit<SourceLeaf, "end">> = [
@@ -112,7 +118,8 @@ export function sourceLeavesOf(
     }
     const out = steps.get(here.key) ?? [];
     if (out.length === 0 || endsAt(here.key)) {
-      leaves.push({ ...here, end: endOf(db, key, here.key) });
+      const imported = imports.find(([, member]) => member === here.key);
+      leaves.push({ ...here, end: endOf(db, key, here.key, imported) });
       continue;
     }
     for (const step of out) {
@@ -132,12 +139,14 @@ export function sourceLeavesOf(
       });
     }
   }
-  // The steps come in the order the rules derived them, which depends on
-  // the order facts arrived in.
   return leaves.sort((a, b) => a.key.localeCompare(b.key));
 }
 
-/** The chain's steps, by the member each leaves from. */
+/**
+ * The chain's steps, by the member each leaves from. Two steps can lead
+ * to one member, and the walk keeps the path of the first, so their
+ * order decides which path a leaf gets.
+ */
 function stepsFrom(db: Database, key: string): Map<string, Step[]> {
   const steps = new Map<string, Step[]>();
   const add = (from: string, step: Step): void => {
@@ -149,35 +158,36 @@ function stepsFrom(db: Database, key: string): Map<string, Step[]> {
     already.push(step);
   };
   const plain = { property: null, computed: false, conversion: null };
-  for (const row of db.lookup("wantedSourceHop", 0, key)) {
-    add(String(row[1]), { ...plain, to: String(row[2]) });
+  const rows = (relation: string): string[][] => answerRows(db, relation, key);
+  for (const [, from = "", to = ""] of rows("wantedSourceHop")) {
+    add(from, { ...plain, to });
   }
-  for (const row of db.lookup("wantedSourceRead", 0, key)) {
-    add(String(row[1]), {
-      ...plain,
-      to: String(row[2]),
-      property: String(row[3]),
-    });
+  for (const [, from = "", to = "", property = ""] of rows(
+    "wantedSourceRead",
+  )) {
+    add(from, { ...plain, to, property });
   }
-  for (const row of db.lookup("wantedSourceKeyed", 0, key)) {
-    add(String(row[1]), { ...plain, to: String(row[2]), computed: true });
+  for (const [, from = "", to = ""] of rows("wantedSourceKeyed")) {
+    add(from, { ...plain, to, computed: true });
   }
-  for (const row of db.lookup("wantedSourceConverts", 0, key)) {
-    add(String(row[1]), {
-      ...plain,
-      to: String(row[2]),
-      conversion: String(row[3]),
-    });
+  for (const [, from = "", to = "", conversion = ""] of rows(
+    "wantedSourceConverts",
+  )) {
+    add(from, { ...plain, to, conversion });
   }
   return steps;
 }
 
-/** What a member with no step out of it is. An import says most. */
-function endOf(db: Database, key: string, member: string): SourceEnd {
-  for (const row of db.lookup("wantedSourceImport", 0, key)) {
-    if (String(row[1]) === member) {
-      return { is: "import", module: String(row[2]), name: String(row[3]) };
-    }
+/** What a member with no step out of it is. `imported` is its import, which says most. */
+function endOf(
+  db: Database,
+  key: string,
+  member: string,
+  imported: readonly string[] | undefined,
+): SourceEnd {
+  if (imported !== undefined) {
+    const [, , module = "", name = ""] = imported;
+    return { is: "import", module, name };
   }
   if (hasRow(db, "wantedSourceCall", key, member)) {
     return { is: "call" };

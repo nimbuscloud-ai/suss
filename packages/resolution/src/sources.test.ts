@@ -40,6 +40,26 @@ describe("askSources", () => {
     ]);
   });
 
+  it("keeps the same path to a parameter that two reads lead to, whatever order the facts came in", () => {
+    // `const id = flag ? req.query.id : req.body.id`
+    const facts: Array<[string, ...string[]]> = [
+      ["func", "handler"],
+      ["paramOf", "handler", "0", "req"],
+      ["readsProperty", "a.ts:50-59", "req", "query"],
+      ["readsProperty", "a.ts:50-62", "a.ts:50-59", "id"],
+      ["readsProperty", "a.ts:70-78", "req", "body"],
+      ["readsProperty", "a.ts:70-81", "a.ts:70-78", "id"],
+      ["binds", "id", "a.ts:50-62"],
+      ["binds", "id", "a.ts:70-81"],
+    ];
+    const pathsOf = (stated: typeof facts) =>
+      (askSources(databaseOf(stated), ["id"]).get("id") ?? []).map(
+        ({ path }) => path,
+      );
+    expect(pathsOf(facts)).toEqual([["query", "id"]]);
+    expect(pathsOf([...facts].reverse())).toEqual(pathsOf(facts));
+  });
+
   it("goes through a helper's result and stops at the helper's own parameter", () => {
     const db = databaseOf([
       ...HANDLER,

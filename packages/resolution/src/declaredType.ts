@@ -10,6 +10,7 @@
  * back as found. The DESIGN says which callers are checked.
  */
 
+import { answersIn } from "./answerRows.js";
 import { askResolution, resolutionProgram } from "./program.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
@@ -26,17 +27,12 @@ export function declaredTypesOf(
 ): string[] {
   askResolution(db, [key], "wantedType", program);
   const excused = new Set([
-    ...answersOf(db, "wantedPassedTypedAs", key),
-    ...answersOf(db, "wantedPassedParam", key),
+    ...answersIn(db, "wantedPassedTypedAs", key),
+    ...answersIn(db, "wantedPassedParam", key),
   ]);
-  const passed = answersOf(db, "wantedTypePassed", key);
+  const passed = answersIn(db, "wantedTypePassed", key);
   if (passed.some((argument) => !excused.has(argument))) {
     return [];
   }
-  return [...new Set(answersOf(db, "wantedTypedAs", key))];
-}
-
-/** The second column of an answer relation's rows for one key. */
-function answersOf(db: Database, relation: string, key: string): string[] {
-  return db.lookup(relation, 0, key).map((row) => String(row[1]));
+  return [...new Set(answersIn(db, "wantedTypedAs", key))];
 }
