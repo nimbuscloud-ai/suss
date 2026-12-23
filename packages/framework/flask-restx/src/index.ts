@@ -5,9 +5,9 @@
  * that verb.
  *
  * The route table puts the blueprint's prefix, the `Api`'s and the
- * namespace's path in front of a route's own. The README lists the
- * cases where a route keeps its name and gets no path. The pack does not
- * read response marshaling (`@ns.marshal_with`, `@ns.expect`).
+ * namespace's path in front of a route's own. The README lists when a
+ * route's path is in doubt and when it has none. The pack does not read
+ * response marshaling (`@ns.marshal_with`, `@ns.expect`).
  */
 
 import { z } from "zod";
@@ -114,6 +114,7 @@ export function flaskRestxRoutes(
     },
     from: modules,
     joins: "merged",
+    unreadPrefix: "keepsPath",
     loops: ["for"],
     throughWrappers: true,
     roles: {

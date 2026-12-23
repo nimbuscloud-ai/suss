@@ -398,7 +398,7 @@ Every route has a method and a path, and the path doesn't start with a base the 
 
 A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/health`. A call to `/shop/health` reaches it when the deployment sets `ROOT` to `/shop`. The run doesn't say what `ROOT` is. A service with such a route isn't checked.
 
-A route whose path may be missing a prefix, because suss couldn't follow the app's mounts, counts as read. A call to that path under a prefix, such as `/api/orders` for a route written `/orders`, is reported at low confidence, with the mount's file and line in the reason.
+A route whose path may be missing a prefix, because suss couldn't follow the app's mounts, counts as read. A call to that path under a prefix, such as `/api/orders` for a route written `/orders`, is reported at low confidence, with the mount's file and line in the reason. A flask-restx service that has a route like this isn't checked.
 
 There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
 

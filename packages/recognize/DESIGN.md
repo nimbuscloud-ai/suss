@@ -1080,17 +1080,30 @@ A reason about a root or its carrier is said before any reason about
 what is mounted under it, except a scope's own path, since a router is
 built with its prefix whatever it is mounted on.
 
+A table can keep a route's path when one prefix in front of it does not
+read, with `unreadPrefix: "keepsPath"`. The route then comes out with
+the rest of its path and a `doubt`, which has the reason and the value
+it is about. flask-restx's table does this, and its reader gives the
+route low confidence. `KEEPS_PATH` lists the reasons it applies to:
+`prefixUnread`, `prefixUnstated`, `mountUnread`, `rootPrefixUnread`,
+`carrierUnfollowed`, `carrierPrefixUnread` and
+`carrierRegistrationUnread`, which keeps the path the carrier was built
+with. For each of them the path is missing one prefix or has the wrong
+one. The other reasons leave a route in several places, or in none, and
+it has no path under either setting. So does an entry no walk reaches,
+which is `unreached` even when its value's own prefix does not read.
+
 An outcome also says where it is, so a reader can word the reason the
 way the library's users would and run what is registered on the way.
 A route, and an entry whose own path does not read, has the `mounts`
 the walk came down, outermost first, each the mount call and the value
 it mounts, and the `prefix` in front of its own path. Every decorated
 entry has `on`, the value it is made on. An unread one has `router`, the
-value its reason is about: the scope whose path did not read, the value a mount that
-did not read or that a loop rivals mounts, the value a cycle leads
-back into, or the root for a reason about the root or its carrier. A
-decorated entry's unread outcome has its `method`, one for each method
-it would serve.
+value its reason is about: the scope whose path did not read, the value
+a mount that did not read or that a loop rivals mounts, the value a
+cycle leads back into, or the root for a reason about the root or its
+carrier. A decorated entry's unread outcome has its `method`, one for
+each method it would serve.
 
 An entry no walk reaches is read the way a walk would have read it, in
 the order a library stops serving a route: its value's own prefix,

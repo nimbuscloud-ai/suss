@@ -35,6 +35,7 @@ import type {
   MountRole,
   NoValue,
   PairArg,
+  PathDoubt,
   ReceiverUnread,
   ReplayRole,
   RouteGap,
@@ -65,6 +66,7 @@ export type {
   MountHop,
   MountRole,
   NoValue,
+  PathDoubt,
   ReceiverUnread,
   ReplayRole,
   RootRule,
@@ -213,6 +215,33 @@ interface ScopeUnread extends UnreadWhy {
   readonly reason: Exclude<UnreadWhy["reason"], "pathUnread" | "unlistedLoop">;
 }
 
+/**
+ * Whether a table that keeps a path below a prefix that did not read
+ * keeps it for the reason: the path is then missing one prefix or has
+ * the wrong one. For the others the route is in several places, or
+ * nowhere the table knows of.
+ */
+const KEEPS_PATH: Readonly<Record<ScopeUnread["reason"], boolean>> = {
+  prefixUnread: true,
+  prefixUnstated: true,
+  mountUnread: true,
+  rootPrefixUnread: true,
+  carrierUnfollowed: true,
+  carrierPrefixUnread: true,
+  carrierRegistrationUnread: true,
+  carrierSeveral: false,
+  carrierShared: false,
+  carrierNested: false,
+  carrierRegisteredTwice: false,
+  rivalledMount: false,
+  unreached: false,
+  cycle: false,
+};
+
+function keepsPath(reason: ScopeUnread["reason"], walk: Walk): boolean {
+  return walk.table.unreadPrefix === "keepsPath" && KEEPS_PATH[reason];
+}
+
 /** An expansion the walk is inside, with the bases an entry inside it starts from. */
 interface Expansion {
   readonly controllerKey: string;
@@ -255,6 +284,8 @@ interface Scope {
   readonly shallowPath: string;
   /** Why no path inside an enclosing entry is claimed, or null while every path above reads. */
   readonly unread: ScopeUnread | null;
+  /** Why the path here may be wrong, for a table that keeps a path below a prefix that did not read. */
+  readonly doubt: ScopeUnread | null;
   /** The mounts of values the walk went through to get here, outermost first. */
   readonly mounts: readonly MountHop[];
   /** What the scopes around run around every route under them, outermost first. */
@@ -353,6 +384,7 @@ const EMPTY_SCOPE: Scope = {
   shallow: false,
   shallowPath: "",
   unread: null,
+  doubt: null,
   mounts: [],
   wrappers: [],
   frame: null,
@@ -574,10 +606,14 @@ function walkUnreachedRoots(
     inFile(walk, root.displayPath, () => {
       walkChildren(
         root.children,
-        withUnread(rootScope(call, walk), {
-          reason: "unreached",
-          ...(onto === null ? {} : { router: onto }),
-        }),
+        withUnread(
+          rootScope(call, walk),
+          {
+            reason: "unreached",
+            ...(onto === null ? {} : { router: onto }),
+          },
+          walk,
+        ),
         walk,
       );
     });
@@ -875,37 +911,32 @@ function scopeOfRoot(root: CallOps, walk: Walk): Scope {
     rule.carrier === undefined
       ? NO_CARRIER
       : carriedPath(root, rule.carrier, walk);
+  const front = carriedScope(carried, root, walk);
   const rootUnread: ScopeUnread = { reason: "rootPrefixUnread", router: root };
-  const ownBase =
-    carried.kind === "path"
-      ? prefixBase(
-          ownValue,
-          own,
-          { ...EMPTY_SCOPE, pathPrefix: carried.path },
-          walk,
-        )
-      : null;
-  if (own.kind === "unreadable" && ownBase === null) {
-    return { ...EMPTY_SCOPE, unread: rootUnread };
-  }
-  if (carried.kind === "unread") {
-    return { ...EMPTY_SCOPE, unread: { reason: carried.reason, router: root } };
-  }
+  const ownBase = prefixBase(ownValue, own, front, walk);
   if (ownBase !== null) {
     return withBase(EMPTY_SCOPE, ownBase, rootUnread, walk);
   }
-  const front: Scope =
-    carried.kind === "based"
-      ? withBase(
-          EMPTY_SCOPE,
-          carried.base,
-          { reason: "carrierPrefixUnread", router: root },
-          walk,
-        )
-      : { ...EMPTY_SCOPE, pathPrefix: carried.path };
-  return own.kind === "stated"
-    ? { ...front, pathPrefix: joinTablePath(walk, front.pathPrefix, own.value) }
-    : front;
+  if (own.kind === "unreadable") {
+    return withOwnUnread(front, rootUnread, walk);
+  }
+  return own.kind === "stated" ? scopeUnder(front, own.value, walk) : front;
+}
+
+/** The scope in front of a root's own path, which its carrier gives it. */
+function carriedScope(carried: Carried, root: CallOps, walk: Walk): Scope {
+  if (carried.kind === "based") {
+    return withBase(
+      EMPTY_SCOPE,
+      carried.base,
+      { reason: "carrierPrefixUnread", router: root },
+      walk,
+    );
+  }
+  const front = { ...EMPTY_SCOPE, pathPrefix: carried.path };
+  return carried.kind === "path"
+    ? front
+    : withUnread(front, { reason: carried.reason, router: root }, walk);
 }
 
 /** The reasons a carrier gives a root no path. */
@@ -920,13 +951,21 @@ type CarrierUnread = Extract<
   | "carrierRegisteredTwice"
 >;
 
-/** What a root's carrier puts in front of the root's own path, or why it gives the root no path. */
+/** What a root's carrier puts in front of the root's own path, or why that did not read, with the part of it that did. */
 type Carried =
   | { readonly kind: "path"; readonly path: string }
   | { readonly kind: "based"; readonly base: BaseRead }
-  | { readonly kind: "unread"; readonly reason: CarrierUnread };
+  | {
+      readonly kind: "unread";
+      readonly reason: CarrierUnread;
+      readonly path: string;
+    };
 
 const NO_CARRIER: Carried = { kind: "path", path: "" };
+
+function carrierUnread(reason: CarrierUnread, path = ""): Carried {
+  return { kind: "unread", reason, path };
+}
 
 /**
  * What the value a root is built within, or is handed later, puts in
@@ -943,7 +982,7 @@ function carriedPath(root: CallOps, rule: CarrierRule, walk: Walk): Carried {
     (call) => pickedFrom(call, rule.at) ?? [],
   );
   if (candidates.length > 1) {
-    return { kind: "unread", reason: "carrierSeveral" };
+    return carrierUnread("carrierSeveral");
   }
   const [candidate] = candidates;
   if (candidate === undefined) {
@@ -952,36 +991,46 @@ function carriedPath(root: CallOps, rule: CarrierRule, walk: Walk): Carried {
   const built = candidate.asCall?.({ follow: "namesAndFields" }) ?? null;
   if (built === null) {
     const shared = (candidate.asCalls?.() ?? []).length > 0;
-    return {
-      kind: "unread",
-      reason: shared ? "carrierShared" : "carrierUnfollowed",
-    };
+    return carrierUnread(shared ? "carrierShared" : "carrierUnfollowed");
   }
   const name = carrierName(built, rule, walk);
   if (name === null) {
-    return { kind: "unread", reason: "carrierUnfollowed" };
+    return carrierUnread("carrierUnfollowed");
   }
   if (!Object.hasOwn(rule.paths, name)) {
     return NO_CARRIER;
   }
   const registered = registrationOf(built, rule, walk);
   if (registered.kind === "unplaced") {
-    return { kind: "unread", reason: registered.reason };
-  }
-  if (registered.kind === "unreadable") {
-    return { kind: "unread", reason: "carrierRegistrationUnread" };
+    return carrierUnread(registered.reason);
   }
   if (registered.kind === "stated") {
     return { kind: "path", path: registered.value };
   }
-  const value = pickedFrom(built, rule.paths[name] ?? []);
+  const own = carrierOwnPath(built, rule.paths[name] ?? [], rule, walk);
+  return registered.kind === "unreadable"
+    ? carrierUnread(
+        "carrierRegistrationUnread",
+        own.kind === "path" ? own.path : "",
+      )
+    : own;
+}
+
+/** The path a carrier is built with, nothing when it states none. */
+function carrierOwnPath(
+  built: CallOps,
+  picks: readonly EntryPick[],
+  rule: CarrierRule,
+  walk: Walk,
+): Carried {
+  const value = pickedFrom(built, picks);
   const path = prefixRead(value, rule.noValue ?? "unreadable", EMPTY_SCOPE);
   const base = prefixBase(value, path, EMPTY_SCOPE, walk);
   if (base !== null) {
     return { kind: "based", base };
   }
   if (path.kind === "unreadable") {
-    return { kind: "unread", reason: "carrierPrefixUnread" };
+    return carrierUnread("carrierPrefixUnread");
   }
   return { kind: "path", path: path.kind === "stated" ? path.value : "" };
 }
@@ -2383,10 +2432,11 @@ function walkCycle(
   const router = scope.mounts[scope.mounts.length - 1]?.value;
   walkEntries(
     children.entries,
-    withUnread(scope, {
-      reason: "cycle",
-      ...(router === undefined ? {} : { router }),
-    }),
+    withUnread(
+      scope,
+      { reason: "cycle", ...(router === undefined ? {} : { router }) },
+      walk,
+    ),
     walk,
   );
 }
@@ -2396,9 +2446,20 @@ function claimsNoPathForAnotherReason(scope: Scope): boolean {
   return scope.unread !== null && scope.unread.reason !== "cycle";
 }
 
-/** The scope with no path claimed under it, for the first reason found on the way down. */
-function withUnread(scope: Scope, unread: ScopeUnread): Scope {
-  return scope.unread === null ? { ...scope, unread } : scope;
+/**
+ * The scope with no path claimed under it, for the first reason found on
+ * the way down, or with its path in doubt when the table keeps it.
+ */
+function withUnread(scope: Scope, unread: ScopeUnread, walk: Walk): Scope {
+  const known = keepsPath(unread.reason, walk) ? scope.doubt : scope.unread;
+  return known === null ? withOwnUnread(scope, unread, walk) : scope;
+}
+
+/** The same, for a reason that counts ahead of one already found above. */
+function withOwnUnread(scope: Scope, unread: ScopeUnread, walk: Walk): Scope {
+  return keepsPath(unread.reason, walk)
+    ? { ...scope, doubt: unread }
+    : { ...scope, unread };
 }
 
 /**
@@ -2532,7 +2593,7 @@ function readLink(item: LinkItem, scope: Scope, walk: Walk): void {
     kind: "unread",
     file: walk.file,
     name: name ?? item.call.calleeText(),
-    ...(scope.unread === null ? { at: scopePath(scope) } : {}),
+    ...(pathKnown(scope) ? { at: scopePath(scope) } : {}),
   });
   const unread: LinkUnread = {
     kind: "unread",
@@ -2796,7 +2857,10 @@ function readServesDecorated(
   const place = placeOf(scope, own, walk);
   const on = entry.on ?? null;
   if ("unread" in place) {
-    const prefix = scope.unread === null ? { prefix: scopePath(scope) } : {};
+    const prefix =
+      scope.unread === null
+        ? { prefix: scopePath(scope), ...doubtOf(scope) }
+        : {};
     for (const one of served) {
       walk.outcomes.push({
         ...unreadEntry(place.unread, one, entry.source, {
@@ -2821,6 +2885,7 @@ function readServesDecorated(
       mounts: scope.mounts,
       ...(on === null ? {} : { on }),
       prefix: scopePath(scope),
+      ...doubtOf(scope),
       ...made,
     });
   }
@@ -3049,7 +3114,7 @@ function scopeInside(scope: Scope, own: OwnPath, walk: Walk): Scope {
     return scope;
   }
   if (own.kind === "unread") {
-    return { ...scope, unread: { reason: "prefixUnread" } };
+    return withUnread(scope, { reason: "prefixUnread" }, walk);
   }
   if (own.kind === "segment" && own.base !== undefined) {
     return withBase(
@@ -3092,9 +3157,15 @@ function serveValue(
       path: place.path,
       handler,
       entry: entry.source,
+      ...doubtOf(scope),
       ...wrappers,
     });
   }
+}
+
+/** The doubt an outcome under the scope states, left out when its path is certain. */
+function doubtOf(scope: Scope): { doubt?: PathDoubt } {
+  return scope.doubt === null ? {} : { doubt: scope.doubt };
 }
 
 /** The wrappers an outcome under the scope states, left out when none run around it. */
@@ -3495,7 +3566,7 @@ function readScopes(
   if (segments === null) {
     walkChildren(
       children,
-      withUnread(wrapped, { reason: "prefixUnread" }),
+      withUnread(wrapped, { reason: "prefixUnread" }, walk),
       walk,
     );
     return;
@@ -3514,7 +3585,7 @@ function readScopes(
   walkChildren(
     children,
     wordUnread(entry.args, role.path ?? [], wrapped)
-      ? withUnread(inside, { reason: "prefixUnread" })
+      ? withUnread(inside, { reason: "prefixUnread" }, walk)
       : inside,
     walk,
   );
@@ -3553,9 +3624,9 @@ function withWrappers(scope: Scope, wrappers: readonly ValueOps[]): Scope {
 
 /**
  * The scope under a library's router, read the way the library reads its
- * prefix, or under the path its mount states in place of that prefix. One
- * that does not read leaves every route under it unread, ahead of what the
- * mounts above it say, since the router is built with its own prefix.
+ * prefix, or under the path its mount states in place of that prefix. The
+ * reason one does not read counts ahead of what the mounts above say,
+ * since the router is built with its own prefix.
  */
 function prefixedScope(
   role: ScopesRole,
@@ -3584,7 +3655,7 @@ function prefixedScope(
     );
   }
   if (prefix.kind === "unreadable") {
-    return { ...scope, unread: { reason: prefix.reason, ...about } };
+    return withOwnUnread(scope, { reason: prefix.reason, ...about }, walk);
   }
   return prefix.kind === "stated"
     ? scopeUnder(scope, trailingSlashOf(role, prefix.value), walk)
@@ -3740,11 +3811,16 @@ function templateBase(path: string | undefined): BaseRead | null {
   };
 }
 
-/** Whether the scope claims a path, with no base and no path text in front of what it adds. */
+/** Whether every path above the scope read. */
+function pathKnown(scope: Scope): boolean {
+  return scope.unread === null && scope.doubt === null;
+}
+
+/** Whether every path above the scope read, with no base and no path text in front of what it adds. */
 function atFront(scope: Scope): boolean {
   return (
     scope.base === null &&
-    scope.unread === null &&
+    pathKnown(scope) &&
     !addsPath(scope.expansion?.nestedBase ?? scope.pathPrefix)
   );
 }
@@ -4118,7 +4194,7 @@ function mountedPath(
   scope: Scope,
   walk: Walk,
 ): string | null {
-  if (scope.unread !== null) {
+  if (!pathKnown(scope)) {
     return null;
   }
   if (at.base !== null) {
@@ -4136,12 +4212,7 @@ function mountedPath(
   return prefix === "inFront" ? scopePath(scope) : null;
 }
 
-/**
- * The scope a mounted value is walked in: under the path the mount states
- * in front of it, or with no path claimed when that path does not read or
- * when a loop may mount the value instead. A path that replaces the
- * value's own is read where that one would be.
- */
+/** The scope a mounted value is walked in: where its mount puts it, or with no path claimed when a loop may mount the value instead. */
 function mountedScope(
   at: MountAt,
   prefix: "inFront" | "replaces",
@@ -4151,40 +4222,46 @@ function mountedScope(
   walk: Walk,
 ): Scope {
   const mount = entry.source.form === "call" ? entry.source.call : null;
-  const through: Scope =
-    mount === null
-      ? scope
-      : { ...scope, mounts: [...scope.mounts, { call: mount, value }] };
-  const unread: ScopeUnread = { reason: "mountUnread", router: value };
-  if (at.base !== null) {
-    return rivalled(
-      withBase(through, at.base, unread, walk),
-      mount,
-      value,
-      walk,
-    );
+  if (mount === null) {
+    return underMount(at, prefix, value, scope, walk);
   }
-  if (at.read.kind === "unreadable") {
-    return withUnread(through, unread);
-  }
-  const placed =
-    at.read.kind === "stated" && prefix === "inFront"
-      ? scopeUnder(through, at.read.value, walk)
-      : through;
-  return rivalled(placed, mount, value, walk);
-}
-
-/** The scope a mounted value is walked in, with no path claimed when a loop may mount the value instead. */
-function rivalled(
-  placed: Scope,
-  mount: CallOps | null,
-  value: CallOps,
-  walk: Walk,
-): Scope {
-  const loops = mount === null ? [] : rivalsOf(mount, value, walk);
+  const through = {
+    ...scope,
+    mounts: [...scope.mounts, { call: mount, value }],
+  };
+  const placed = underMount(at, prefix, value, through, walk);
+  const loops = rivalsOf(mount, value, walk);
   return loops.length === 0
     ? placed
-    : withUnread(placed, { reason: "rivalledMount", loops, router: value });
+    : withUnread(
+        placed,
+        { reason: "rivalledMount", loops, router: value },
+        walk,
+      );
+}
+
+/**
+ * The scope under the path a mount puts in front of its value, with the
+ * reason when that path does not read. A path that replaces the value's
+ * own is read where that one would be.
+ */
+function underMount(
+  at: MountAt,
+  prefix: "inFront" | "replaces",
+  value: CallOps,
+  scope: Scope,
+  walk: Walk,
+): Scope {
+  const unread: ScopeUnread = { reason: "mountUnread", router: value };
+  if (at.base !== null) {
+    return withBase(scope, at.base, unread, walk);
+  }
+  if (at.read.kind === "unreadable") {
+    return withUnread(scope, unread, walk);
+  }
+  return at.read.kind === "stated" && prefix === "inFront"
+    ? scopeUnder(scope, at.read.value, walk)
+    : scope;
 }
 
 /**
@@ -4244,26 +4321,18 @@ function walkMountedRoot(root: CallOps, scope: Scope, walk: Walk): boolean {
 
 /**
  * The scope under a mount, with the path a root states and its carrier
- * puts in front, or no path claimed when either does not read. A root
- * whose path opens with a base keeps it only when the mount adds no text
- * and the walk above has no base.
+ * puts in front, and the reason either does not read. A root whose path
+ * opens with a base keeps it only when the mount adds no text and the
+ * walk above has no base.
  */
 function underRoot(scope: Scope, own: Scope, walk: Walk): Scope {
-  if (own.unread !== null) {
-    return withUnread(scope, own.unread);
+  if (own.base !== null && atFront(scope)) {
+    return { ...scope, base: own.base, pathPrefix: own.pathPrefix };
   }
-  if (own.base !== null) {
-    return atFront(scope)
-      ? { ...scope, base: own.base, pathPrefix: own.pathPrefix }
-      : withUnread(scope, own.base.unread);
-  }
-  if (own.pathPrefix === "") {
-    return scope;
-  }
-  return {
-    ...scope,
-    pathPrefix: joinTablePath(walk, scope.pathPrefix, own.pathPrefix),
-  };
+  const placed =
+    own.pathPrefix === "" ? scope : scopeUnder(scope, own.pathPrefix, walk);
+  const why = own.unread ?? own.base?.unread ?? own.doubt;
+  return why === null ? placed : withUnread(placed, why, walk);
 }
 
 /**
@@ -4363,7 +4432,8 @@ function sayUnreached(walk: Walk): void {
 /**
  * The scope an entry on a name assigned only roots walks under: the one
  * every such root's entries walk under, when they agree on it, or null
- * when the name is assigned anything else or the roots disagree.
+ * when the name is assigned anything else or the roots disagree. A doubt
+ * about any of them is one about the entry.
  */
 function sharedRootScope(found: ReceiverEntry, walk: Walk): Scope | null {
   if (
@@ -4375,11 +4445,10 @@ function sharedRootScope(found: ReceiverEntry, walk: Walk): Scope | null {
   const scopes = found.shared.map((one) => rootScope(one, walk));
   const [first] = scopes;
   return first !== undefined &&
-    first.unread === null &&
     scopes.every(
       (one) => one.unread === null && scopePath(one) === scopePath(first),
     )
-    ? first
+    ? (scopes.find((one) => one.doubt !== null) ?? first)
     : null;
 }
 
@@ -4389,7 +4458,9 @@ function sharedRootScope(found: ReceiverEntry, walk: Walk): Scope | null {
  * is mounted; then each mount of the value, by the prefix of the value it
  * mounts it onto, its own prefix, and a loop that may mount the value in
  * its place; then the value it is mounted onto, which no walk reached
- * either. A value nothing mounts gives the loops that may mount it.
+ * either. A value nothing mounts gives the loops that may mount it. A
+ * prefix the table would keep a path below is passed over, since the
+ * missing mount is what leaves the entry without one.
  */
 function whyUnreached(found: ReceiverEntry, walk: Walk): UnreadWhy {
   const { value } = found;
@@ -4439,7 +4510,7 @@ function mountUnreadOf(
     role.noValue ?? "unreadable",
     EMPTY_SCOPE,
   );
-  if (at.kind === "unreadable") {
+  if (at.kind === "unreadable" && !keepsPath("mountUnread", walk)) {
     return { reason: "mountUnread", router: value };
   }
   const loops = rivalsOf(mount.call, value, walk);
@@ -4448,7 +4519,7 @@ function mountUnreadOf(
     : { reason: "rivalledMount", loops, router: value };
 }
 
-/** Why a value a scopes role is written as claims no path under it from its own prefix, or null when it is no such value or its prefix reads. */
+/** Why a value a scopes role is written as claims no path under it from its own prefix, or null when it is no such value, its prefix reads, or the table keeps the path. */
 function scopeUnreadOf(value: CallOps, walk: Walk): ScopeUnread | null {
   const name = builtName(value, walk);
   const role =
@@ -4460,7 +4531,7 @@ function scopeUnreadOf(value: CallOps, walk: Walk): ScopeUnread | null {
   }
   const args = callArgs(value, walk.keywords, {});
   const prefix = ownPrefix(role, args, EMPTY_SCOPE);
-  return prefix.kind === "unreadable"
+  return prefix.kind === "unreadable" && !keepsPath(prefix.reason, walk)
     ? { reason: prefix.reason, router: value }
     : null;
 }
