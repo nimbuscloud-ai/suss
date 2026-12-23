@@ -1781,11 +1781,23 @@ export {
   packPathCheck,
   tsconfigCheck,
 } from "./packHealth.js";
-export { NOTHING_UNREAD, type RunUnread, runUnreadOf } from "./runUnread.js";
+export {
+  NOTHING_UNREAD,
+  type RunUnread,
+  runUnreadOf,
+  type SkippedFile,
+  skippedFile,
+} from "./runUnread.js";
 export {
   type SettledCondition,
   withSettledCondition,
 } from "./settledConditions.js";
+export {
+  askedAhead,
+  FileNotOpened,
+  SkippedFiles,
+  withoutFailedFiles,
+} from "./skippedFiles.js";
 export { createTimer, noopTimer } from "./timing.js";
 
 export type {

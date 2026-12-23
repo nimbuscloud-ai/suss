@@ -232,6 +232,7 @@ describe("a cache shared by the worktrees of a repository", () => {
   it("gives a worktree what another checkout could not read, with its own paths", async () => {
     const { main, linked } = repositoryWithWorktree(FILES);
     const unreadIn = (checkout: string): RunUnread => ({
+      ...NOTHING_UNREAD,
       filesWithUnreadableExports: [path.join(checkout, "src/b.ts")],
       failures: [
         {

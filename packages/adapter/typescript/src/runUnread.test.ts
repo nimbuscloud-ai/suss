@@ -128,7 +128,7 @@ beforeAll(async () => {
 
 async function run(
   packs: PatternPack[],
-  { cached = true, project = dir } = {},
+  { cached = true, project = dir, skipFailedFiles = true } = {},
 ): Promise<Run> {
   const reported: RunUnread[] = [];
   const diagnostics: CacheDiagnostic[] = [];
@@ -140,6 +140,7 @@ async function run(
       tsConfigFilePath: path.join(project, "tsconfig.json"),
       projectRoot: project,
       frameworks: packs,
+      skipFailedFiles,
       cacheDir: cached ? path.join(project, ".suss", "cache") : null,
       onRunUnread: (unread) => reported.push(unread),
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
@@ -893,6 +894,215 @@ describe("a generated module hook that throws", () => {
     expect(partial.unread.failures.map((failure) => failure.file)).toContain(
       file("lib"),
     );
+  });
+});
+
+/** The files a run has summaries for. */
+const filesIn = ({ summaries }: Run): string[] => [
+  ...new Set(summaries.map(({ location }) => path.basename(location.file))),
+];
+
+describe("a file suss throws an error on", () => {
+  let broken: boolean;
+
+  /** Throws on the files that import `acme-sdk`, as a bug in suss would. */
+  const throwsOnSome: PatternPack = {
+    ...HANDLERS,
+    name: "some",
+    requiresImport: ["acme-sdk"],
+    get terminals(): PatternPack["terminals"] {
+      if (broken && new Error().stack?.includes("extractFromSourceFile")) {
+        throw new TypeError("Cannot read properties of undefined\nmore");
+      }
+      return HANDLERS.terminals;
+    },
+  };
+  const packs = [HANDLERS, throwsOnSome];
+  beforeEach(() => {
+    broken = true;
+    fs.writeFileSync(
+      file("a.ts"),
+      `import "acme-sdk";\n${handlerCalling("total")}`,
+    );
+    fs.writeFileSync(file("b.ts"), CALLS_HELPER);
+  });
+
+  it("is skipped and reported, and the other files are read", async () => {
+    const read = await run(packs, { cached: false });
+
+    expect(read.unread.filesSkipped).toEqual([
+      {
+        file: file("a.ts"),
+        cause: "threw",
+        message: "Cannot read properties of undefined",
+      },
+    ]);
+    expect(filesIn(read)).toEqual(["b.ts"]);
+  });
+
+  it("is tried again by the next run over the cache", async () => {
+    await run(packs);
+    const second = await partialRun(packs);
+    expect(second.unread.filesSkipped).toHaveLength(1);
+    expect(second.readAgain).toBe(1);
+
+    broken = false;
+    const third = await partialRun(packs);
+
+    expect(third.unread.filesSkipped).toEqual([]);
+    expect(filesIn(third)).toEqual(["a.ts", "b.ts"]);
+    expect((await run(packs)).kind).toBe("hit");
+  });
+
+  it("ends the run when the caller doesn't ask to skip files", async () => {
+    await expect(
+      run(packs, { cached: false, skipFailedFiles: false }),
+    ).rejects.toThrow("Cannot read properties of undefined");
+  });
+});
+
+/** Root can open a file whatever its permissions are. */
+const isRoot = process.getuid?.() === 0;
+
+const PACKS_BY_GATE: Record<string, PatternPack[]> = {
+  "a pack that reads every file": [HANDLERS],
+  "a pack that reads the files importing its library": [
+    { ...HANDLERS, requiresImport: ["acme-sdk"] },
+  ],
+};
+
+describe.each(Object.entries(PACKS_BY_GATE))(
+  "a file whose permissions don't let suss open it, under %s",
+  (_which, packs) => {
+    beforeEach(() => {
+      for (const name of ["shut.ts", "open.ts"]) {
+        fs.writeFileSync(
+          file(name),
+          `import "acme-sdk";\n${handlerCalling("total")}`,
+        );
+      }
+      fs.chmodSync(file("shut.ts"), 0o000);
+    });
+
+    it.skipIf(isRoot)(
+      "is reported with the system's reason, and read once suss can open it",
+      async () => {
+        const first = await run(packs);
+        expect(first.unread.filesSkipped).toEqual([
+          {
+            file: file("shut.ts"),
+            cause: "notOpened",
+            message: "permission denied",
+          },
+        ]);
+        expect(filesIn(first)).toEqual(["open.ts"]);
+
+        const second = await partialRun(packs);
+        expect(second.unread).toEqual(first.unread);
+
+        fs.chmodSync(file("shut.ts"), 0o644);
+        const third = await checkedRun(packs);
+
+        expect(third.unread.filesSkipped).toEqual([]);
+        expect(filesIn(third)).toEqual(["open.ts", "shut.ts"]);
+      },
+    );
+
+    it.skipIf(isRoot)(
+      "ends the run when the caller doesn't ask to skip files",
+      async () => {
+        await expect(
+          run(packs, { cached: false, skipFailedFiles: false }),
+        ).rejects.toThrow(`suss couldn't open ${file("shut.ts")}`);
+      },
+    );
+  },
+);
+
+describe("a file another one imports", () => {
+  const TOTAL = "export function total(): number {\n  return 1;\n}\n";
+  const IMPORTED = {
+    "in the project": { from: "./shut", at: "src/shut.ts" },
+    "outside what the tsconfig includes": {
+      from: "../generated/shut",
+      at: "generated/shut.ts",
+    },
+    "in an installed package": {
+      from: "shut",
+      at: "node_modules/shut/index.ts",
+    },
+  };
+
+  it.skipIf(isRoot).each(Object.entries(IMPORTED))(
+    "%s is reported when suss can't open it, and followed once it can",
+    async (_where, { from, at }) => {
+      const shut = path.join(dir, at);
+      fs.mkdirSync(path.dirname(shut), { recursive: true });
+      fs.writeFileSync(shut, TOTAL);
+      fs.writeFileSync(
+        file("uses.ts"),
+        `import { total } from "${from}";\nexport function handler() {\n  return total();\n}\n`,
+      );
+      const open = await run([HANDLERS], { cached: false });
+      fs.chmodSync(shut, 0o000);
+
+      const first = await run([HANDLERS]);
+      const second = await checkedRun([HANDLERS]);
+      expect(first.unread.filesSkipped).toEqual([
+        { file: shut, cause: "notOpened", message: "permission denied" },
+      ]);
+      expect(second.unread).toEqual(first.unread);
+      expect(filesIn(first)).toEqual(["uses.ts"]);
+      expect(first.summaries).not.toEqual(open.summaries);
+
+      fs.chmodSync(shut, 0o644);
+      const third = await checkedRun([HANDLERS]);
+      expect(third.unread.filesSkipped).toEqual([]);
+      expect(third.summaries).toEqual(open.summaries);
+    },
+  );
+});
+
+describe("a file the caller names", () => {
+  it.skipIf(isRoot)("is reported when suss can't open it", async () => {
+    fs.writeFileSync(file("shut.ts"), CALLS_HELPER);
+    fs.chmodSync(file("shut.ts"), 0o000);
+    const reported: RunUnread[] = [];
+
+    await createTypeScriptAdapter({
+      tsConfigFilePath: path.join(dir, "tsconfig.json"),
+      frameworks: [HANDLERS],
+      cacheDir: null,
+      skipFailedFiles: true,
+      onRunUnread: (unread) => reported.push(unread),
+    }).extractFromFiles([file("shut.ts"), file("gone.ts")]);
+
+    expect(reported[0]?.filesSkipped).toEqual([
+      {
+        file: file("shut.ts"),
+        cause: "notOpened",
+        message: "permission denied",
+      },
+    ]);
+  });
+});
+
+describe("a file a tsconfig lists that isn't there", () => {
+  it("isn't reported, and doesn't keep the cache from serving the run", async () => {
+    fs.writeFileSync(file("a.ts"), CALLS_HELPER);
+    fs.writeFileSync(
+      path.join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { strict: true, noLib: true },
+        files: ["src/a.ts", "src/gone.ts"],
+      }),
+    );
+
+    const first = await run([HANDLERS]);
+    const second = await run([HANDLERS]);
+
+    expect(first.unread.filesSkipped).toEqual([]);
+    expect(second.kind).toBe("hit");
   });
 });
 

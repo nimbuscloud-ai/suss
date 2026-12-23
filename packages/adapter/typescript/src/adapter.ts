@@ -21,7 +21,7 @@ import {
   type CallExpression,
   Node,
   type ParameterDeclaration,
-  Project,
+  type Project,
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
@@ -87,6 +87,7 @@ import {
   runRootOf,
   runUnreadOf,
   type SettledModule,
+  SkippedFiles,
   type StatusWritePattern,
   type SubUnitOpsCarrier,
   stampClaimMetadata,
@@ -136,6 +137,11 @@ import {
   noteRunFileList,
   refreshLoadedProject,
 } from "./bootstrap/refresh.js";
+import {
+  anyOpensNow,
+  openProject,
+  refusedFilesIn,
+} from "./bootstrap/refusedFiles.js";
 import {
   createSourceFileLookup,
   type SourceFileLookup,
@@ -2979,6 +2985,12 @@ export interface TypeScriptAdapterConfig {
   extractorOptions?: ExtractorOptions;
   /** A `library` summary per function reachable by a static call edge. */
   includeReachable?: boolean;
+  /**
+   * Goes on without a file whose walk throws or that can't be opened, and
+   * reports it in `RunUnread.filesSkipped`. Off by default, where the error
+   * ends the run.
+   */
+  skipFailedFiles?: boolean;
   onTiming?: (report: TimingReport) => void;
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   /** Not called on a cache hit, where no stage ran. */
@@ -3144,7 +3156,7 @@ export function createTypeScriptAdapter(
   };
 
   const newProject = (): Project => {
-    const made = new Project(
+    const made = openProject(
       config.tsConfigFilePath !== undefined
         ? {
             ...projectOptionsFor(config.tsConfigFilePath),
@@ -3235,6 +3247,7 @@ export function createTypeScriptAdapter(
     frameworks: config.frameworks,
     options: config.extractorOptions,
     includeReachable: config.includeReachable !== false,
+    skipFailedFiles: config.skipFailedFiles === true,
     sourceFiles,
     projectFileSet,
     runRoot,
@@ -3465,10 +3478,16 @@ export function createTypeScriptAdapter(
 
       // A files-changed miss can still reuse per file, when the entry
       // recorded which file each summary came from.
-      const plan =
+      const stored =
         lookup.diagnostic.missReason === "files-changed"
           ? await timer.timeAsync("cache.plan", () => cache.plan(cacheInput))
           : null;
+      // The entry doesn't say which files import one that wasn't opened, so
+      // once it can be, every file is read again.
+      const plan =
+        stored !== null && anyOpensNow(stored.unread.filesSkipped)
+          ? null
+          : stored;
       if (plan !== null && plan.changed.size === 0 && plan.removed.size === 0) {
         // Stamps moved but every content hash matched: a touch, not an
         // edit. Refresh the stamps so the next run hits on stats alone.
@@ -3660,6 +3679,7 @@ interface FileReading {
   frameworks: PatternPack[];
   options: ExtractorOptions | undefined;
   includeReachable: boolean;
+  skipFailedFiles: boolean;
   /** The files walked for units, which every index is built from. */
   sourceFiles: SourceFile[];
   /** What the closure walk may add to the project, which keeps `node_modules` out. */
@@ -3822,6 +3842,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const summaries: BehavioralSummary[] = [];
   const sinkByRoot = new Map<string, DependencySink>();
   const ownersBySummary = new Map<BehavioralSummary, Set<string>>();
+  const skipped = new SkippedFiles(reading.skipFailedFiles);
   timer.time("extract per-file", () => {
     for (const sourceFile of walkList) {
       const rootPath = sourceFile.getFilePath();
@@ -3835,8 +3856,8 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       if (applicablePacks === undefined) {
         continue;
       }
-      // A module graph too deep for the checker takes the stack down
-      // with it. Reporting the one file costs less than the run.
+      // A module graph too deep for the checker takes the stack down with
+      // it, and any other error is a bug in suss. Either costs one file.
       try {
         const walked = withDependencySink(sink, () => {
           for (const helperFile of projectHelpers.helperFilesFor(sourceFile)) {
@@ -3865,10 +3886,17 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         }
         summaries.push(...walked);
       } catch (error) {
-        if (!(error instanceof RangeError)) {
-          throw error;
+        if (error instanceof RangeError) {
+          noteUnreadableExports(sourceFile);
+          continue;
         }
-        noteUnreadableExports(sourceFile);
+
+        skipped.add(rootPath, error);
+        for (const [key, claim] of claimedUnits) {
+          if (claim.file === rootPath) {
+            claimedUnits.delete(key);
+          }
+        }
       }
     }
   });
@@ -4033,6 +4061,9 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   timer.time("stampExitCodeFrom", () =>
     stampExitCodeFrom(enriched, project, resolution),
   );
+  for (const [file, error] of refusedFilesIn(project)) {
+    skipped.add(file, error);
+  }
 
   return {
     summaries: enriched,
@@ -4045,17 +4076,19 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     closureOwnership,
     closureFacts,
     reusedOwners: merged.reusedOwners,
-    unread: unreadOfWalk(reading, projectHelpers),
+    unread: unreadOfWalk(reading, projectHelpers, skipped),
   };
 }
 
 function unreadOfWalk(
   { frameworks, sourceFiles, tallies }: FileReading,
   projectHelpers: ProjectHelperIndex,
+  skipped: SkippedFiles,
 ): RunUnread {
   const projectRoot = walkedRootOf(sourceFiles);
   return runUnreadOf({
     tallies,
+    filesSkipped: skipped.list(),
     filesWithUnreadableExports: unreadableExportFiles(),
     helpersUnmatched: frameworks.flatMap((pack) =>
       helpersUnmatchedIn(pack, tallies.get(pack.name), {

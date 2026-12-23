@@ -56,23 +56,47 @@ export function edit(file: string, from: string, to: string): void {
   fs.writeFileSync(file, text.replace(from, to));
 }
 
+/** Runs one command where it belongs, with any more arguments, and returns its exit code. */
+export async function exitCodeOf(
+  app: string,
+  command: SummaryCommand,
+  out: string,
+  ...more: string[]
+): Promise<number> {
+  const before = process.cwd();
+  process.chdir(command.cwd ?? app);
+  try {
+    return await quietly([...command.argv(out), ...more]);
+  } finally {
+    process.chdir(before);
+  }
+}
+
+interface MissingRouteReport {
+  findings: Finding[];
+  /** The lines of the report's "Not read" list. */
+  notRead: string[];
+}
+
 /** Runs each command into one summaries folder and returns the missing-route findings. */
 export async function missingRoutes(
   app: string,
   commands: SummaryCommand[],
 ): Promise<Finding[]> {
+  return (await missingRouteReport(app, commands)).findings;
+}
+
+/** `missingRoutes`, with what the report says suss didn't read. */
+export async function missingRouteReport(
+  app: string,
+  commands: SummaryCommand[],
+): Promise<MissingRouteReport> {
   const summaries = path.join(app, ".summaries");
   fs.mkdirSync(summaries, { recursive: true });
-  const before = process.cwd();
-  try {
-    for (const [at, command] of commands.entries()) {
-      process.chdir(command.cwd ?? app);
-      expect(
-        await quietly(command.argv(path.join(summaries, `${at}.json`))),
-      ).toBe(0);
-    }
-  } finally {
-    process.chdir(before);
+  for (const [at, command] of commands.entries()) {
+    expect(
+      await exitCodeOf(app, command, path.join(summaries, `${at}.json`)),
+    ).toBe(0);
   }
   const written = path.join(app, "check.json");
   await quietly([
@@ -88,8 +112,14 @@ export async function missingRoutes(
   ]);
   const report = JSON.parse(fs.readFileSync(written, "utf-8")) as {
     findings: Finding[];
+    unread: Array<{ line: string }>;
   };
-  return report.findings.filter((f) => f.kind === "restMethodOnUnknownPath");
+  return {
+    findings: report.findings.filter(
+      (f) => f.kind === "restMethodOnUnknownPath",
+    ),
+    notRead: report.unread.map(({ line }) => line),
+  };
 }
 
 export function typescript(...packs: string[]) {
@@ -120,4 +150,47 @@ export function python(...packs: string[]) {
 
 export function contract(from: string, file: string) {
   return (out: string) => ["contract", "--from", from, file, "-o", out];
+}
+
+/** Reads the shop's FastAPI app, and the sync job whose Lambda deployment sets the shop's address. */
+export function fastapiAndLambda(app: string): SummaryCommand[] {
+  const sync = path.join(app, "sync");
+  return [
+    { cwd: path.join(app, "shop"), argv: python("fastapi") },
+    { cwd: sync, argv: python("httpx", "aws-lambda-python") },
+    { cwd: sync, argv: contract("serverless", "serverless.yml") },
+  ];
+}
+
+/** Reads the shop's Rails app, and the storefront Worker whose deployment sets the shop's address. */
+export function railsAndWorker(
+  app: string,
+  ...packs: string[]
+): SummaryCommand[] {
+  const config = path.join(app, "suss.rails.json");
+  fs.writeFileSync(
+    config,
+    JSON.stringify({
+      root: path.join(app, "app"),
+      routesFile: path.join(app, "config", "routes.rb"),
+    }),
+  );
+  const web = path.join(app, "web");
+  return [
+    {
+      argv: (out) => [
+        "extract",
+        "--lang",
+        "ruby",
+        "--dir",
+        app,
+        ...[`rails=${config}`, ...packs].flatMap((pack) => ["-f", pack]),
+        "--no-cache",
+        "-o",
+        out,
+      ],
+    },
+    { cwd: web, argv: typescript("fetch") },
+    { cwd: web, argv: contract("wrangler", "wrangler.toml") },
+  ];
 }

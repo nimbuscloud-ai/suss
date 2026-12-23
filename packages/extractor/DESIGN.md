@@ -358,6 +358,14 @@ Two TypeScript hooks are asked once for the whole run: a pack's `declare`, which
 
 Two other TypeScript hooks say which functions are units: a pack's discovery and its `subUnits`. The function can be in a different file from the one the hook was reading, and a file that calls the function is read differently once it's a unit. A hook that throws doesn't say what it would have claimed, and the adapter can't tell which records to mark. It compares the throws of these two hooks with the ones in the entry instead. When they're the same, the same functions are claimed, and the run reuses what it can. When they differ, it drops what it read and reads every file.
 
+### Skipped files
+
+A caller that sets `skipFailedFiles` gets a run that goes on without a file suss throws an error on. The file goes on `RunUnread.filesSkipped`, and the next run over the cache reads it again. Every adapter does the work it can tie to one file through `SkippedFiles`, which records the file and the first line of the error. Without the option it throws the error again.
+
+A file the system doesn't let suss read, because of its permissions for example, goes on the same list with the cause `notOpened` and the system's reason. Nobody should report that as a bug in suss. An error counts as this only when Node gives it a system error number and it's about the file itself. When a pack's code can't open some other file, that's still a bug in suss.
+
+Python and Ruby state the facts of every file before they ask the rules anything. A file that throws in that stage has stated only some of its facts, so `withoutFailedFiles` starts the run again without it, and other files read as if it weren't there. A file that throws later keeps its facts, because a router it mounts or a base class in it still changes what other files do. The run drops the file's summaries before it links and composes the rest. An error in a step that works on every file together, such as putting the route tables together or composing units, still ends the run.
+
 A file whose exports couldn't be followed counts as changed. A partial run reads it again, and every file that read it. The mark can't do this, because the type checker keeps the answer it gave to the first file that asked, and the failure isn't seen again when others ask.
 
 A partial run skips most of the files that call a helper. The TypeScript adapter keeps the helpers each file's walk matched in that file's record, and counts them again for every file it reuses.

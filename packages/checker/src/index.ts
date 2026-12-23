@@ -54,12 +54,14 @@ import {
   severalMethodsUnchecked,
   type UncheckedRoute,
 } from "./unknown-route/unknownRoute.js";
+import { lowForSkippedFiles } from "./unread/skippedFiles.js";
 import { responsesWithoutUnstatedNull } from "./unstatedNull.js";
 
 import type {
   BehavioralSummary,
   BoundaryBinding,
   Finding,
+  UnreadRecord,
   WrapperIndex,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "./pairing/comparedPair.js";
@@ -510,7 +512,11 @@ export function settleFindings(
  * providers describing one boundary produce one finding between them,
  * with `sources` set; `checkPair` on its own does no such collapsing.
  */
-export function checkAll(summaries: BehavioralSummary[]): CheckAllResult {
+export function checkAll(
+  summaries: BehavioralSummary[],
+  /** What the reads behind the summaries left out. A file they skipped lowers what the run says is missing. */
+  { unread = [] }: { unread?: UnreadRecord } = {},
+): CheckAllResult {
   const {
     rest: {
       pairs: restPairs,
@@ -645,14 +651,15 @@ export function checkAll(summaries: BehavioralSummary[]): CheckAllResult {
     return !comparedAtKey.has(comparedAt(key, summaryIdentifier(s)));
   };
 
-  return {
-    findings: settleFindings(
-      dedupeFindings(
-        findings,
-        new Set(production.filter(isContractDocument).map(summaryRef)),
-      ),
-      summaries,
+  const settled = settleFindings(
+    dedupeFindings(
+      findings,
+      new Set(production.filter(isContractDocument).map(summaryRef)),
     ),
+    summaries,
+  );
+  return {
+    findings: lowForSkippedFiles(settled, unread),
     pairs: pairInfo,
     unmatched: {
       providers: unmatched.providers

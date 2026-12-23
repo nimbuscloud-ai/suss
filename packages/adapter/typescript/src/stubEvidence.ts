@@ -9,15 +9,14 @@
 
 import path from "node:path";
 
-import { Project } from "ts-morph";
-
 import { scopeFilesAsModules } from "./bootstrap/moduleScope.js";
-import { projectOptionsFor } from "./bootstrap/tsconfigFile.js";
+import { openProject, openWholeProject } from "./bootstrap/refusedFiles.js";
 import { attributedCalls } from "./discovery/packageImport.js";
 import { ResolutionStore } from "./facts/store.js";
 import { effectArgOf } from "./resolve/invocationEffects.js";
 
 import type { EffectArg } from "@suss/extractor";
+import type { Project } from "ts-morph";
 
 export interface ObservedStubCall {
   readonly file: string;
@@ -73,11 +72,10 @@ export interface StubEvidenceOptions {
 }
 
 export function stubEvidence(options: StubEvidenceOptions): StubCallEvidence[] {
-  const project = new Project(
+  const project =
     options.tsConfigFilePath !== undefined
-      ? projectOptionsFor(options.tsConfigFilePath)
-      : { compilerOptions: { allowJs: true } },
-  );
+      ? openWholeProject(options.tsConfigFilePath)
+      : openProject({ compilerOptions: { allowJs: true } });
   scopeFilesAsModules(project);
   const root =
     options.tsConfigFilePath !== undefined

@@ -103,6 +103,13 @@ describe("the parts of one read", () => {
     const parts = unreadPartsOfRun(
       returned({
         unread: {
+          filesSkipped: [
+            {
+              file: path.join(readRoot, "orders.ts"),
+              cause: "threw",
+              message: "boom",
+            },
+          ],
           filesWithUnreadableExports: [path.join(readRoot, "barrel.ts")],
           failures: [
             {
@@ -122,6 +129,16 @@ describe("the parts of one read", () => {
     );
 
     expect(parts).toEqual([
+      {
+        kind: "fileSkipped",
+        workspace: "@acme/gadget-api",
+        directory: ".",
+        language: "typescript",
+        files: ["src/orders.ts"],
+        sides: PLACE.sides,
+        cause: "threw",
+        message: "boom",
+      },
       {
         kind: "exportsUnread",
         workspace: "@acme/gadget-api",

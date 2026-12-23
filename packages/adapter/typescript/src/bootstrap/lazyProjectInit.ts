@@ -533,6 +533,8 @@ interface FileImports {
   importedModules: string[];
   /** Which of the packs' marks this file's own text contains. */
   marked: boolean;
+  /** Such a file is kept, since any pack could have read it and the run has to say so. */
+  notOpened?: true;
 }
 
 async function selectCandidateFiles(
@@ -573,7 +575,9 @@ async function selectCandidateFiles(
   }
 
   addImportersOfMatches(fileImports, matched, options);
-  return allFiles.filter((p) => matched.has(p));
+  return fileImports.flatMap(({ path: p, notOpened }) =>
+    matched.has(p) || notOpened === true ? [p] : [],
+  );
 }
 
 /**
@@ -693,7 +697,12 @@ async function readImportsConcurrently(
           marked: marks.some((mark) => text.includes(mark)),
         };
       } catch {
-        results[i] = { path: p, importedModules: [], marked: false };
+        results[i] = {
+          path: p,
+          importedModules: [],
+          marked: false,
+          notOpened: true,
+        };
       }
     }
   }
