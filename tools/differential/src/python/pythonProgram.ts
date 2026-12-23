@@ -4,12 +4,9 @@
 // packs read (fastapi's decorated function routes with router
 // mounting, flask-restx's decorated resource classes behind a direct
 // import, a project wrapper module, or a namespace the app mounts)
-// plus the shapes those packs document as abstentions: a path that is
-// not a string literal, a computed prefix, a namespace with no path
-// of its own or a mount that overrides it, a router or namespace
-// variable assigned twice, one mounted twice or never or onto another
-// router, and a registration written inside the function that builds
-// the app, on its own or inside a loop.
+// plus the shapes those packs document as abstentions: a router or
+// namespace variable assigned twice, one that is never mounted, and a
+// Flask blueprint registered inside another one.
 // Rendering produces the program's files and, alongside them,
 // one `PyRouteIntent` per declared route saying where the running app
 // will serve it and whether extraction is expected to claim that path
@@ -63,10 +60,9 @@ export interface FastapiRouteSpec {
 }
 
 /**
- * One registration context for a set of routes. "app" and "mounted"
- * (and the outer half of "nested") are the shapes the pack claims
- * paths for; every other kind is a documented abstention of the
- * router-prefix reading.
+ * One registration context for a set of routes. The pack claims paths
+ * for every kind except "unmounted" and "reassigned", which are the
+ * abstentions the router-prefix reading documents.
  */
 export type FastapiGroupSpec =
   | { type: "app"; routes: FastapiRouteSpec[] }
@@ -174,10 +170,9 @@ export type FlaskMountSite =
   | "loopCall";
 
 /**
- * One namespace, its resources, and how the app mounts it. "mounted"
- * is the shape the pack claims paths for; the rest are the mount
- * readings it documents as abstentions, the same list the FastAPI
- * router groups cover.
+ * One namespace, its resources, and how the app mounts it. The pack
+ * claims paths for "mounted" and "mountedTwice"; the other two are
+ * abstentions it documents, as they are for a FastAPI router.
  */
 export type FlaskNamespaceSpec =
   | {
@@ -629,6 +624,7 @@ function fastapiGroupRenderers(
           `register_routers_${gi}()`,
         ],
         prefixes: `/rf${gi}`,
+        claimable: true,
       }),
     reassigned: (group) => {
       const modelName = groupModelName(gi, [
@@ -963,8 +959,6 @@ interface NamespacePathRendering {
   prelude: string[];
   /** The path the app serves this namespace's resources under. */
   prefix: string;
-  /** Whether the pack reads this path, as opposed to documenting an abstention over it. */
-  readable: boolean;
 }
 
 function namespacePathRenderings(
@@ -975,21 +969,18 @@ function namespacePathRenderings(
       constructorArg: `, path="/ns${k}${path.trailingSlash ? "/" : ""}"`,
       prelude: [],
       prefix: `/ns${k}`,
-      readable: true,
     }),
     root: () => ({
       constructorArg: ', path="/"',
       prelude: [],
       prefix: "",
-      readable: true,
     }),
     // No path at all: the library serves the namespace under a path it
-    // derives from the name, which the pack declines to derive.
+    // derives from the name.
     absent: () => ({
       constructorArg: "",
       prelude: [],
       prefix: `/ns${k}`,
-      readable: false,
     }),
     // A falsy path is no path as far as the library is concerned, so
     // all four spellings serve exactly where the absent one does.
@@ -997,14 +988,11 @@ function namespacePathRenderings(
       constructorArg: `, path=${FLASK_NO_VALUE_SOURCE[path.written]}`,
       prelude: [],
       prefix: `/ns${k}`,
-      readable: false,
     }),
     computed: () => ({
       constructorArg: `, path=NS_PATH_${k}`,
       prelude: [`NS_PATH_${k} = "/c${k}"`, ""],
       prefix: `/c${k}`,
-      // The reader follows a bare name to the string it was assigned.
-      readable: true,
     }),
   };
 }
@@ -1029,8 +1017,6 @@ interface MountPathRendering {
   prelude: string[];
   /** The path the app serves under, when the mount overrides the namespace's own; null when it leaves the namespace where it was. */
   overridePrefix: string | null;
-  /** Whether the pack reads this mount, as opposed to documenting an abstention over it. */
-  readable: boolean;
 }
 
 function mountPathRenderings(
@@ -1041,16 +1027,14 @@ function mountPathRenderings(
       mountArg: "",
       prelude: [],
       overridePrefix: null,
-      readable: true,
     }),
     // The mount states a path of its own, which replaces the
     // namespace's rather than going in front of it. The library does
-    // not strip a trailing slash here, and the pack abstains anyway.
+    // not strip a trailing slash here.
     override: () => ({
       mountArg: `, path="/o${k}"`,
       prelude: [],
       overridePrefix: `/o${k}`,
-      readable: false,
     }),
     // Falsy at the mount is no override at all, so the namespace
     // stays where its constructor put it and the pack composes.
@@ -1058,16 +1042,13 @@ function mountPathRenderings(
       mountArg: `, path=${FLASK_NO_VALUE_SOURCE[mount.written]}`,
       prelude: [],
       overridePrefix: null,
-      readable: true,
     }),
-    // The constant is followed, and flask-restx replaces the
-    // namespace's own prefix with whatever the mount states, which this
-    // reading declines whether the prefix is a literal or a name.
+    // flask-restx replaces the namespace's own path with the mount's
+    // whether the mount writes a literal or a name for a constant.
     computed: () => ({
       mountArg: `, path=OVERRIDE_${k}`,
       prelude: [`OVERRIDE_${k} = "/mo${k}"`, ""],
       overridePrefix: `/mo${k}`,
-      readable: false,
     }),
   };
 }
@@ -1155,8 +1136,7 @@ function namespaceRenderers(
       const prefix = mount.overridePrefix ?? path.prefix;
       // Any one end the pack declines to follow costs the namespace's
       // own readable path too.
-      const claimable =
-        path.readable && mount.readable && site.readable && api.readable;
+      const claimable = site.readable && api.readable;
       return {
         file: file([
           ...path.prelude,
@@ -1400,14 +1380,14 @@ function apiMountRenderings(
         registerLines: ["app.register_blueprint(bp)"],
         readable: true,
       }),
-    // The registration states a prefix of its own, so the blueprint's
-    // routes are served somewhere its construction never said.
+    // The registration states a prefix of its own, which replaces the
+    // one the blueprint was built with.
     blueprintRegisteredElsewhere: () =>
       onBlueprint({
         prefix: { type: "literal", trailingSlash: false },
         registerLines: ['app.register_blueprint(bp, url_prefix="/reg")'],
         prefixOverride: "/reg",
-        readable: false,
+        readable: true,
       }),
     // A blueprint registered inside another is one hop past what the
     // prefix reading follows.
