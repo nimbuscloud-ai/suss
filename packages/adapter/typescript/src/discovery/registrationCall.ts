@@ -1194,25 +1194,26 @@ function placedMountOf(
   const { resolution } = reading;
   const args = argumentsPlaced(call, reader, resolution);
   const prefixArg = args[mount.prefixPosition];
+  // `app.use(router)` has a router in the path's own place. Asking that
+  // first saves following every router as a string and as a list of them.
+  const routerInPlace =
+    prefixArg !== undefined &&
+    routerBehind(prefixArg.value, knownSubjectIds, resolution) !== null;
   const {
     texts: written,
     defaulted,
     changedAt,
-  }: WrittenPaths = prefixArg === undefined
+  }: WrittenPaths = prefixArg === undefined || routerInPlace
     ? { texts: null, defaulted: false }
     : pathsWrittenIn(prefixArg.written, reader, resolution);
   const pathsChangedAt =
     written === null ? undefined : (changedAt ?? prefixArg?.changedAt);
 
-  // With no path read, a router may be in the path's own place.
   const targets = mountTargetsAmong(
     args,
     written === null ? mount.prefixPosition : mount.targetPosition,
     knownSubjectIds,
     resolution,
-  );
-  const routerInPlace = targets.some(
-    (target) => target.index === mount.prefixPosition,
   );
   const middleware =
     prefixArg === undefined ||
@@ -1378,12 +1379,24 @@ function mountTargetsAmong(
   resolution: ResolutionStore | undefined,
 ): MountTarget[] {
   return args.flatMap(({ value, position }, index) => {
-    const resolved =
-      index < targetPosition ? null : writtenNodeOf(value, resolution);
-    return resolved !== null && knownSubjectIds.has(nodeId(resolved))
-      ? [{ node: resolved, index, position }]
-      : [];
+    const node =
+      index < targetPosition
+        ? null
+        : routerBehind(value, knownSubjectIds, resolution);
+    return node === null ? [] : [{ node, index, position }];
   });
+}
+
+/** The `Router()` a value comes from, or null when it isn't one this run tracks. */
+function routerBehind(
+  value: Node,
+  knownSubjectIds: ReadonlySet<string>,
+  resolution: ResolutionStore | undefined,
+): Node | null {
+  const written = writtenNodeOf(value, resolution);
+  return written !== null && knownSubjectIds.has(nodeId(written))
+    ? written
+    : null;
 }
 
 /**
