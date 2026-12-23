@@ -13,7 +13,6 @@
  * framework or a runtime belongs to a pack.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
@@ -22,7 +21,7 @@ import {
   type CallExpression,
   Node,
   type ParameterDeclaration,
-  Project,
+  type Project,
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
@@ -138,6 +137,11 @@ import {
   noteRunFileList,
   refreshLoadedProject,
 } from "./bootstrap/refresh.js";
+import {
+  anyOpensNow,
+  openProject,
+  refusedFilesIn,
+} from "./bootstrap/refusedFiles.js";
 import {
   createSourceFileLookup,
   type SourceFileLookup,
@@ -3057,11 +3061,7 @@ function loadRunFiles(
   project: Project,
   candidatePaths: string[] | null,
   timer: Timer,
-): {
-  sourceFiles: SourceFile[];
-  notLoaded: string[];
-  deep: DeepImportGraphs;
-} {
+): { sourceFiles: SourceFile[]; deep: DeepImportGraphs } {
   if (candidatePaths !== null) {
     const deep = timer.time("loadImportGraphs", () =>
       loadImportGraphsDepthFirstFromPaths(project, candidatePaths),
@@ -3072,10 +3072,7 @@ function loadRunFiles(
         return sf !== undefined && !sf.isDeclarationFile() ? [sf] : [];
       }),
     );
-    const notLoaded = candidatePaths.filter(
-      (p) => project.getSourceFile(p) === undefined,
-    );
-    return { sourceFiles, notLoaded, deep };
+    return { sourceFiles, deep };
   }
 
   // One enumeration, reused by every phase, since per-phase calls
@@ -3087,7 +3084,7 @@ function loadRunFiles(
   const deep = timer.time("loadImportGraphs", () =>
     loadImportGraphsDepthFirst(sourceFiles),
   );
-  return { sourceFiles, notLoaded: [], deep };
+  return { sourceFiles, deep };
 }
 
 /** What this adapter stores in a cached file's opaque `meta` slot. */
@@ -3159,7 +3156,7 @@ export function createTypeScriptAdapter(
   };
 
   const newProject = (): Project => {
-    const made = new Project(
+    const made = openProject(
       config.tsConfigFilePath !== undefined
         ? {
             ...projectOptionsFor(config.tsConfigFilePath),
@@ -3244,7 +3241,7 @@ export function createTypeScriptAdapter(
     sourceFiles: SourceFile[],
     tallies: Map<string, PackTally>,
     timer: Timer,
-    cached: Pick<FileReading, "notLoaded" | "caching" | "plan">,
+    cached: Pick<FileReading, "caching" | "plan">,
   ): FileReading => ({
     project,
     frameworks: config.frameworks,
@@ -3366,7 +3363,6 @@ export function createTypeScriptAdapter(
       const tallies = startRun(config.frameworks);
 
       const sourceFiles: SourceFile[] = [];
-      const notLoaded: string[] = [];
       for (const fp of filePaths) {
         // The caller asked for this file by name, so load it whatever the
         // gate would have decided.
@@ -3375,7 +3371,6 @@ export function createTypeScriptAdapter(
           try {
             sourceFile = project.addSourceFileAtPath(fp);
           } catch {
-            notLoaded.push(fp);
             continue;
           }
         }
@@ -3385,7 +3380,6 @@ export function createTypeScriptAdapter(
       // Read the way a full run reads a file it cannot serve from the
       // cache, so a file gives the same summaries whichever run asked.
       const reading = readingOf(sourceFiles, tallies, timer, {
-        notLoaded,
         caching: false,
         plan: null,
       });
@@ -3484,10 +3478,16 @@ export function createTypeScriptAdapter(
 
       // A files-changed miss can still reuse per file, when the entry
       // recorded which file each summary came from.
-      const plan =
+      const stored =
         lookup.diagnostic.missReason === "files-changed"
           ? await timer.timeAsync("cache.plan", () => cache.plan(cacheInput))
           : null;
+      // The entry doesn't say which files import one that wasn't opened, so
+      // once it can be, every file is read again.
+      const plan =
+        stored !== null && anyOpensNow(stored.unread.filesSkipped)
+          ? null
+          : stored;
       if (plan !== null && plan.changed.size === 0 && plan.removed.size === 0) {
         // Stamps moved but every content hash matched: a touch, not an
         // edit. Refresh the stamps so the next run hits on stats alone.
@@ -3536,7 +3536,7 @@ export function createTypeScriptAdapter(
       if (plan !== null) {
         rememberResolvedImports(project, plan.resolvedImports);
       }
-      const { sourceFiles, notLoaded, deep } = loadRunFiles(
+      const { sourceFiles, deep } = loadRunFiles(
         project,
         candidatePaths,
         timer,
@@ -3546,7 +3546,6 @@ export function createTypeScriptAdapter(
 
       const { reading, read } = readFromPlan(
         readingOf(sourceFiles, tallies, timer, {
-          notLoaded,
           caching: cacheDir !== null,
           plan,
         }),
@@ -3683,8 +3682,6 @@ interface FileReading {
   skipFailedFiles: boolean;
   /** The files walked for units, which every index is built from. */
   sourceFiles: SourceFile[];
-  /** Files the run was asked to walk and the compiler didn't load. */
-  notLoaded: readonly string[];
   /** What the closure walk may add to the project, which keeps `node_modules` out. */
   projectFileSet: ReadonlySet<string> | undefined;
   runRoot: string | undefined;
@@ -3846,11 +3843,6 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const sinkByRoot = new Map<string, DependencySink>();
   const ownersBySummary = new Map<BehavioralSummary, Set<string>>();
   const skipped = new SkippedFiles(reading.skipFailedFiles);
-  // The compiler doesn't say why it left a file out, and opening it does.
-  // A tsconfig can also list a file that isn't there, which isn't unread.
-  for (const file of reading.notLoaded.filter((one) => fs.existsSync(one))) {
-    skipped.read(file, () => fs.readFileSync(file), null);
-  }
   timer.time("extract per-file", () => {
     for (const sourceFile of walkList) {
       const rootPath = sourceFile.getFilePath();
@@ -4069,6 +4061,9 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   timer.time("stampExitCodeFrom", () =>
     stampExitCodeFrom(enriched, project, resolution),
   );
+  for (const [file, error] of refusedFilesIn(project)) {
+    skipped.add(file, error);
+  }
 
   return {
     summaries: enriched,

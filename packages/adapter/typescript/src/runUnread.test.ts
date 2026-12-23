@@ -1001,7 +1001,7 @@ describe.each(Object.entries(PACKS_BY_GATE))(
         expect(second.unread).toEqual(first.unread);
 
         fs.chmodSync(file("shut.ts"), 0o644);
-        const third = await partialRun(packs);
+        const third = await checkedRun(packs);
 
         expect(third.unread.filesSkipped).toEqual([]);
         expect(filesIn(third)).toEqual(["open.ts", "shut.ts"]);
@@ -1018,6 +1018,50 @@ describe.each(Object.entries(PACKS_BY_GATE))(
     );
   },
 );
+
+describe("a file another one imports", () => {
+  const TOTAL = "export function total(): number {\n  return 1;\n}\n";
+  const IMPORTED = {
+    "in the project": { from: "./shut", at: "src/shut.ts" },
+    "outside what the tsconfig includes": {
+      from: "../generated/shut",
+      at: "generated/shut.ts",
+    },
+    "in an installed package": {
+      from: "shut",
+      at: "node_modules/shut/index.ts",
+    },
+  };
+
+  it.skipIf(isRoot).each(Object.entries(IMPORTED))(
+    "%s is reported when suss can't open it, and followed once it can",
+    async (_where, { from, at }) => {
+      const shut = path.join(dir, at);
+      fs.mkdirSync(path.dirname(shut), { recursive: true });
+      fs.writeFileSync(shut, TOTAL);
+      fs.writeFileSync(
+        file("uses.ts"),
+        `import { total } from "${from}";\nexport function handler() {\n  return total();\n}\n`,
+      );
+      const open = await run([HANDLERS], { cached: false });
+      fs.chmodSync(shut, 0o000);
+
+      const first = await run([HANDLERS]);
+      const second = await checkedRun([HANDLERS]);
+      expect(first.unread.filesSkipped).toEqual([
+        { file: shut, cause: "notOpened", message: "permission denied" },
+      ]);
+      expect(second.unread).toEqual(first.unread);
+      expect(filesIn(first)).toEqual(["uses.ts"]);
+      expect(first.summaries).not.toEqual(open.summaries);
+
+      fs.chmodSync(shut, 0o644);
+      const third = await checkedRun([HANDLERS]);
+      expect(third.unread.filesSkipped).toEqual([]);
+      expect(third.summaries).toEqual(open.summaries);
+    },
+  );
+});
 
 describe("a file the caller names", () => {
   it.skipIf(isRoot)("is reported when suss can't open it", async () => {
