@@ -55,6 +55,61 @@ describe("readPythonDependencies", () => {
     expect(names()).toEqual(["fastapi", "flask", "flask-restx", "pydantic"]);
   });
 
+  it("reads a file whose lines list hashes, as pip-compile, poetry and uv write them", () => {
+    write(
+      "requirements.txt",
+      [
+        "fastapi==0.110.0 \\",
+        "    --hash=sha256:0f1e \\",
+        "    --hash=sha256:2d3c",
+        "    # via -r requirements.in",
+        'httpx==0.27.0 ; python_version >= "3.9" \\',
+        "    --hash=sha256:4b5a",
+      ].join("\n"),
+    );
+    expect(readPythonDependencies(dir)).toEqual({
+      named: [
+        { name: "fastapi", where: "requirements.txt" },
+        { name: "httpx", where: "requirements.txt" },
+      ],
+      unread: [],
+    });
+  });
+
+  it.each([
+    "fastapi===0.110.0",
+    "fastapi[standard] === 0.110.0",
+    "fastapi==${FASTAPI_VERSION}",
+    "fastapi>=0.110;",
+    "fastapi --hash=sha256:0f1e",
+    'fastapi==0.110.0 --config-settings "a=b"',
+    "fastapi==0.110.0 -C a=b",
+    "fastapi @ https://example.invalid/fastapi.whl ; python_version > '3'",
+    "git+https://example.invalid/fork.git@main#egg=fastapi",
+    "git+https://example.invalid/fork.git#subdirectory=api&egg=fastapi[all]",
+    "-e git+https://example.invalid/fork.git#egg=fastapi",
+    "--editable=git+https://example.invalid/fork.git#egg=fastapi",
+  ])("reads the name out of `%s`, which the parser refuses", (line) => {
+    write("requirements.txt", `${line}\n`);
+    expect(readPythonDependencies(dir)).toEqual({
+      named: [{ name: "fastapi", where: "requirements.txt" }],
+      unread: [],
+    });
+  });
+
+  it.each([
+    "git+https://example.invalid/fastapi.git@main",
+    "./libs/shared",
+    "libs/shared",
+    "../shared[extra]",
+    "--editable=./libs/shared",
+  ])("reads no name out of `%s`, and says so", (line) => {
+    write("requirements.txt", `${line}\n`);
+    const { named, unread } = readPythonDependencies(dir);
+    expect(named).toEqual([]);
+    expect(unread).toHaveLength(1);
+  });
+
   it("reads a line that continues onto the next", () => {
     write("requirements.txt", "fast\\\napi\n");
     expect(names()).toEqual(["fastapi"]);
@@ -62,6 +117,16 @@ describe("readPythonDependencies", () => {
 
   it("follows an include, and a constraints file too", () => {
     write("requirements.txt", "-r base.txt\n-c constraints.txt\n");
+    write("base.txt", "fastapi\n");
+    write("constraints.txt", "pydantic==2.6.0\n");
+    expect(names()).toEqual(["fastapi", "pydantic"]);
+  });
+
+  it("follows an include written out in full", () => {
+    write(
+      "requirements.txt",
+      "--requirement base.txt\n--constraint=constraints.txt\n",
+    );
     write("base.txt", "fastapi\n");
     write("constraints.txt", "pydantic==2.6.0\n");
     expect(names()).toEqual(["fastapi", "pydantic"]);
