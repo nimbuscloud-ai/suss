@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { createTestProject } from "@suss/test-project";
 
 import { countUnmatchedReturns } from "./assembly.js";
+import { ResolutionStore } from "./facts/store.js";
 import { findTerminals } from "./terminals/index.js";
 
 import type { TerminalPattern } from "@suss/extractor";
@@ -233,5 +234,42 @@ describe("countUnmatchedReturns across terminal shapes", () => {
     // A component that returns JSX with no return statement: the
     // terminal is anchored on the function itself.
     expect(countUnmatchedReturns(func, findTerminals(func, terminals))).toBe(0);
+  });
+
+  it.each([
+    ["const res = json({}); res.set(1); return res;", 0],
+    ["let res = json({}); if (flag) { res = json({ a: 1 }); } return res;", 0],
+    ["const first = json({}); const res = first; return res;", 0],
+    ["let res = json({}); if (flag) { res = other(); } return res;", 1],
+    ["const res = json({}); return res.body;", 1],
+    ["const res = other(); return res;", 1],
+  ])("counts a response built before it is returned: %s", (body, unread) => {
+    const project = createTestProject();
+    const file = project.createSourceFile(
+      "/mod.ts",
+      `declare function json(body: unknown): any;
+       declare function other(): any;
+       export const handler = (flag: boolean) => { ${body} };`,
+    );
+    const func = file
+      .getVariableDeclarationOrThrow("handler")
+      .getInitializerOrThrow() as unknown as FunctionRoot;
+    const terminals = findTerminals(func, [
+      {
+        kind: "response",
+        match: { type: "functionCall", functionName: "json" },
+        extraction: {},
+      },
+    ]);
+
+    expect(
+      countUnmatchedReturns(
+        func,
+        terminals,
+        undefined,
+        undefined,
+        new ResolutionStore(),
+      ),
+    ).toBe(unread);
   });
 });

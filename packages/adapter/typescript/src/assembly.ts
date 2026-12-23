@@ -295,11 +295,15 @@ export function countUnmatchedReturns(
   terminals: FoundTerminal[],
   barriers: DescentBarriers = NO_BARRIERS,
   handOffs: ReadonlySet<Node> = new Set(),
+  resolution?: ResolutionStore,
 ): number {
   const body = func.getBody?.();
   if (body === undefined) {
     return 0;
   }
+  const matched = new Set(terminals.map(({ node }) => node));
+  const isRead = (value: Node): boolean =>
+    handOffs.has(value) || wasMatchedEarlier(value, matched, resolution);
 
   const claimed = new Set<Node>();
   for (const { source } of terminals) {
@@ -327,19 +331,43 @@ export function countUnmatchedReturns(
     }
     // A bare `return;` produces the same result as falling off the end
     // of the function, so nothing was missed by not matching it.
-    if ((node as ReturnStatement).getExpression() === undefined) {
+    const value = (node as ReturnStatement).getExpression();
+    if (value === undefined) {
       return false;
     }
-    const value = (node as ReturnStatement).getExpression();
-    if (
-      !claimed.has(node) &&
-      !(value !== undefined && handOffs.has(peelValue(value)))
-    ) {
+    if (!claimed.has(node) && !isRead(peelValue(value))) {
       unmatched++;
     }
     return false;
   });
   return unmatched;
+}
+
+/**
+ * Whether a name is returned that only ever gets a value some terminal
+ * matched, as in
+ *
+ *   const response = NextResponse.json(body);
+ *   response.cookies.set("seen", "1");
+ *   return response;
+ */
+function wasMatchedEarlier(
+  value: Node,
+  matched: ReadonlySet<Node>,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  if (!Node.isIdentifier(value) || resolution === undefined) {
+    return false;
+  }
+  const sources =
+    resolution.sourcesOf([value], "wantedInputRead").get(value) ?? [];
+  return (
+    sources.length > 0 &&
+    sources.every(
+      ({ leaf, node }) =>
+        leaf.path.length === 0 && node !== null && matched.has(peelValue(node)),
+    )
+  );
 }
 
 /** Every function `isDescentStop` stops at also starts its own scope. */
