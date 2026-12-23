@@ -12,7 +12,7 @@
  * members, so it reads as `integer`.
  */
 
-import { takenOverUnread, writtenLiteralOf } from "@suss/values";
+import { settledLiteralOf } from "@suss/values";
 
 import { children, field } from "./ast.js";
 import { evaluatedValue, moduleOf } from "./values/evaluator.js";
@@ -403,8 +403,7 @@ function settledScalar(
   node: PyNode,
   facts: Database | undefined,
 ): Scalar | undefined {
-  const value = evaluatedValue(node, facts);
-  return takenOverUnread(value) ? undefined : writtenLiteralOf(value);
+  return settledLiteralOf(evaluatedValue(node, facts));
 }
 
 /**
