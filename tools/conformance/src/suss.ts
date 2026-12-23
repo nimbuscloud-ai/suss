@@ -29,9 +29,14 @@ interface Run {
   stderr: string;
 }
 
-function runSuss(args: readonly string[], cwd: string): Run {
+function runSuss(
+  args: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = {},
+): Run {
   const result = spawnSync(process.execPath, [SUSS_BIN, ...args], {
     cwd,
+    env: { ...process.env, ...env },
     encoding: "utf8",
     timeout: 120_000,
     stdio: ["ignore", "pipe", "pipe"],
@@ -54,6 +59,7 @@ export function extractCopy(
   copy: string,
   runner: LanguageRunner,
   out: string,
+  env?: NodeJS.ProcessEnv,
 ): BehavioralSummary[] {
   const file = path.join(out, "summaries.json");
   const args = [
@@ -67,7 +73,7 @@ export function extractCopy(
     file,
     "--no-cache",
   ];
-  const run = runSuss(args, copy);
+  const run = runSuss(args, copy, env);
   if (run.status !== 0) {
     throw failed(`extracting ${copy}`, args, run);
   }
