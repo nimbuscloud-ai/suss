@@ -4775,6 +4775,7 @@ function buildCacheAttribution(args: {
         args.scans,
         args.plan?.validUnits ?? new Map(),
         references,
+        args.filesByKey,
       );
   const unitDeps = new Map(units.map((unit) => [unit.key, unit.deps]));
   const packNamesByPath = new Map<string, string[]>();

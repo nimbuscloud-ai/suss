@@ -8,8 +8,8 @@
  * place of the scan while the body's file and each of those files hash
  * the same. A body in an edited file has new offsets, so its key is new
  * and it is always scanned. The files a record rests on are the ones the
- * scan read, the files its callees and declarations are in, and the files
- * the body's own file imports, the bar a walked file is held to.
+ * scan and the body's summary read, the files its callees and
+ * declarations are in, and the files the body's own file imports.
  */
 
 import { plainKeyOf } from "@suss/resolution";
@@ -225,16 +225,23 @@ export function fromScanRecord(
  * The unit records a write stores for the closure: one per body this run
  * has findings for, then every record still valid that this run did not
  * reach, so a later edit elsewhere can still use it.
+ *
+ * `readFor` has what each body's scan and its summary read. The summary's
+ * part belongs in the record too. A later run can serve the summary for
+ * one file while another file starts to reach the body, and the record is
+ * the only place that second file can learn what the summary rests on.
  */
 export function closureUnitRecords(
   scans: ReadonlyMap<string, RecordedScan>,
   stillValid: ReadonlyMap<string, UnitRecord<ScanRecord>>,
   references: ReferenceIndex,
+  readFor: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ): UnitRecord<ScanRecord>[] {
   const units: UnitRecord<ScanRecord>[] = [];
   for (const [key, scan] of scans) {
+    const read = readFor.get(key) ?? new Set<string>();
     if (scan.kind === "reused") {
-      units.push(scan.unit);
+      units.push(alsoRestingOn(scan.unit, read));
       continue;
     }
 
@@ -243,7 +250,12 @@ export function closureUnitRecords(
       continue;
     }
 
-    const deps = depsOf(file, scan.findings, scan.read, references);
+    const deps = depsOf(
+      file,
+      scan.findings,
+      [...scan.read, ...read],
+      references,
+    );
     const data = reachesASubclass(key, scan.findings)
       ? recordOnSubclass(scan.findings)
       : toScanRecord(scan.findings, [file, ...deps]);
@@ -258,6 +270,18 @@ export function closureUnitRecords(
     }
   }
   return units;
+}
+
+/** The places in a record count into its files, so what is missing goes at the end. */
+function alsoRestingOn(
+  unit: UnitRecord<ScanRecord>,
+  read: ReadonlySet<string>,
+): UnitRecord<ScanRecord> {
+  const known = new Set([unit.file, ...unit.deps]);
+  const missing = [...read].filter((one) => !known.has(one)).sort();
+  return missing.length === 0
+    ? unit
+    : { ...unit, deps: [...unit.deps, ...missing] };
 }
 
 function reachesASubclass(key: string, findings: ScanFindings): boolean {
@@ -303,7 +327,7 @@ function filesNamedBy(findings: ScanFindings): string[] {
 function depsOf(
   file: string,
   findings: ScanFindings,
-  read: ReadonlySet<string>,
+  read: readonly string[],
   references: ReferenceIndex,
 ): string[] {
   const deps = new Set<string>([

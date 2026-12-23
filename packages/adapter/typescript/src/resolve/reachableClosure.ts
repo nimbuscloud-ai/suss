@@ -1672,10 +1672,14 @@ function findingsFor(key: string, ctx: FindingContext): ScanFindings | null {
     receiverClass === undefined
       ? ctx.facts?.previousScans?.get(key)
       : undefined;
+  if (stored !== undefined) {
+    // The body's summary can be served even when its scan has to run again.
+    noteFilesRead(key, ctx.facts, stored.deps);
+  }
+
   const recorded = stored === undefined ? null : fromScanRecord(stored);
   if (stored !== undefined && recorded !== null) {
     ctx.facts?.scans?.set(key, { kind: "reused", unit: stored });
-    noteFilesRead(key, ctx.facts, stored.deps);
     return recorded;
   }
 
