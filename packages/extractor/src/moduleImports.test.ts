@@ -33,6 +33,15 @@ describe("stampModuleImports", () => {
     expect(summary.metadata?.moduleImports).toBeUndefined();
   });
 
+  it("takes away the list an earlier run stamped, and metadata that only had that", () => {
+    const stamped = summaryIn("src/a.ts");
+    const alone = { ...summaryIn("src/b.ts"), metadata: {} };
+    stampModuleImports([stamped, alone], () => ["src/z.ts"]);
+    stampModuleImports([stamped, alone], () => undefined);
+    expect(stamped.metadata).toEqual({ kept: true });
+    expect("metadata" in alone).toBe(false);
+  });
+
   it("asks about each file once and gives every summary in it the same answer", () => {
     const asked: string[] = [];
     const first = summaryIn("src/a.py");

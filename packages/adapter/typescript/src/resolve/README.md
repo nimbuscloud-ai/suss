@@ -64,7 +64,7 @@ A valid record also keeps the body's summary, even when every file that reaches 
 
 - **Its name.** A function without a name of its own gets the one it was first called by. When that is another name now, the summary is built again.
 - **The gap for a call through a parameter.** It depends on what every body in the run passes, so it is worked out again.
-- **What the passes after the closure add**, such as what a caught error can be. Something further down can have changed, so each pass replaces what it wrote in an earlier run.
+- **What the passes after the closure add**, such as what a caught error can be. Something further down can have changed, so each pass in `wholeRunPasses.ts` replaces what it wrote in an earlier run. The test beside it leaves something in every place a pass writes to and expects it to be gone.
 
 A body that a pack's hook threw in gets no record, since its summary is incomplete.
 

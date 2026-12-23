@@ -3,15 +3,16 @@
  *
  * Every adapter records the project files a summary's own file depends
  * on, and a checker rebuilds the module graph from that field to find
- * what runs inside a deployable unit. The adapters differ in where the
- * edges come from (TypeScript resolves import declarations, Python
- * resolves them through facts, Ruby has `require_relative` and constant
- * references), so the stamp takes a lookup and leaves the source to them.
+ * what runs inside a deployable unit. The adapters find those files in
+ * different ways, so the stamp takes a lookup and leaves that to them.
  *
  * The paths a lookup returns must be spelled the way `location.file` is,
  * so both ends of the graph match. An empty list is stamped as one, which
- * makes the file a leaf of the graph; undefined leaves the summary alone.
+ * makes the file a leaf of the graph. Undefined stamps nothing, and takes
+ * away a list that an earlier run stamped.
  */
+
+import { dropMetadata } from "./dropMetadata.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
@@ -32,6 +33,7 @@ export function stampModuleImports(
 
     const imports = byFile.get(file);
     if (imports === undefined) {
+      dropMetadata(summary, "moduleImports");
       continue;
     }
     summary.metadata = {

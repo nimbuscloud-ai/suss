@@ -107,6 +107,7 @@ export {
   failureDeliveryWhenSet,
   redirectDeliveryWhenSet,
 } from "./deliveryOptions.js";
+export { dropMetadata } from "./dropMetadata.js";
 export {
   type BranchEnding,
   type EffectSite,

@@ -14,6 +14,8 @@ import path from "node:path";
 
 import { declarationKey } from "@suss/behavioral-ir";
 
+import { dropMetadata } from "./dropMetadata.js";
+
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
 /**
@@ -54,14 +56,10 @@ function markExitCodeFrom(summary: BehavioralSummary, marked: boolean): void {
     return;
   }
   const { exitCodeFrom: _dropped, ...rest } = process;
-  const { process: _process, ...others } = summary.metadata ?? {};
-  const left =
-    Object.keys(rest).length === 0 ? others : { ...others, process: rest };
-  // A fresh extract of the same unit has no metadata at all, and the
-  // cleared summary has to read the same.
-  if (Object.keys(left).length === 0) {
-    Reflect.deleteProperty(summary, "metadata");
+  if (Object.keys(rest).length === 0) {
+    dropMetadata(summary, "process");
     return;
   }
-  summary.metadata = left;
+
+  summary.metadata = { ...summary.metadata, process: rest };
 }
