@@ -234,13 +234,14 @@ describe("a loop over a call that registers routers", () => {
       files: findPythonFiles(dir),
       packs: [flaskRestxLike],
       roots: [dir],
+      projectRoot: dir,
     });
 
     const gap = (summaries[0]?.gaps ?? [])
       .map((entry) => entry.description)
       .join(" ");
-    expect(gap).toMatch(
-      /is not mounted by name in the files read, and a loop at \S*app\.py:9 mounts routers read out of a call this reading does not follow/,
+    expect(gap).toContain(
+      "is not mounted by name in the files read, and a loop at app.py:9 mounts routers read out of a call this reading does not follow",
     );
   });
 });
