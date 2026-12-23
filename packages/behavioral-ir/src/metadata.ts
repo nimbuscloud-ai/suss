@@ -17,6 +17,7 @@ import { z } from "zod";
 import { TypeShapeSchema } from "@suss/ir-core";
 
 import { CaughtClassesSchema } from "./caughtBy.js";
+import { LibraryOutcomesSchema } from "./libraryWrapper.js";
 import { PredicateSchema } from "./schemas.js";
 
 import type { BehavioralSummary, Transition } from "./index.js";
@@ -271,6 +272,11 @@ const WrapperReferenceSchema = z.object({
    * isn't listed, and a wrapper it rules out isn't one of the unit's.
    */
   conditions: z.array(PredicateSchema).optional(),
+  /**
+   * What a library's own wrapper sends, from its pack. The run has no
+   * summary for one, so without this its outcomes are unread.
+   */
+  library: LibraryOutcomesSchema.optional(),
 });
 
 const WrapperMetadataSchema = z.object({

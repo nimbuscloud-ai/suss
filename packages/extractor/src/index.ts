@@ -141,6 +141,15 @@ export {
   type LibraryEnvVars,
   libraryEnvReadMarkers,
 } from "./libraryEnvReads.js";
+export {
+  type LibraryRefusal,
+  type LibraryRefusals,
+  type LibraryWrapper,
+  type LibraryWrapperReading,
+  libraryOutcomes,
+  type PassedArgument,
+  type PassedValue,
+} from "./libraryWrappers.js";
 export { stampModuleImports } from "./moduleImports.js";
 export { type ModuleInitOptions, moduleInitStructure } from "./moduleInit.js";
 export {

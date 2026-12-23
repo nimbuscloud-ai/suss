@@ -4,6 +4,7 @@ import {
   unfollowedCallGap,
   withWrapperMetadata,
   wrapperIndex,
+  wrapperOutcomesFor,
 } from "@suss/behavioral-ir";
 
 import {
@@ -18,7 +19,7 @@ import {
 } from "../__fixtures__/pairs.js";
 import { checkConsumerSatisfaction } from "./consumerSatisfaction.js";
 
-import type { Predicate } from "@suss/behavioral-ir";
+import type { LibraryOutcomes, Predicate } from "@suss/behavioral-ir";
 
 describe("checkConsumerSatisfaction", () => {
   it("reports no findings when every consumer-expected status is produced", () => {
@@ -215,6 +216,65 @@ describe("checkConsumerSatisfaction", () => {
         wrapperIndex([withAxiom]),
       );
       expect(findings.map((f) => f.kind)).toEqual(["deadConsumerBranch"]);
+    });
+
+    describe("from a library, whose pack lists what it sends", () => {
+      const REFUSED = "the request has no valid credentials";
+      /** The route the way composition leaves it, with the refusal beside its own outcome. */
+      const behind = (library: LibraryOutcomes) => {
+        const basicAuth = {
+          file: "hono/basic-auth",
+          name: "basicAuth",
+          library,
+        };
+        return {
+          ...provider("getUser", [
+            ...(wrapperOutcomesFor(wrapperIndex([]), basicAuth)?.transitions ??
+              []),
+            transition("t-200", { output: response(200), isDefault: true }),
+          ]),
+          metadata: withWrapperMetadata(undefined, { applied: [basicAuth] }),
+        };
+      };
+      const refuses = [{ when: REFUSED, status: 401 }];
+      const finding = (library: LibraryOutcomes, status: number) =>
+        checkConsumerSatisfaction(
+          behind(library),
+          expecting(status),
+          wrapperIndex([]),
+        );
+
+      it("takes the listed status as one the route sends", () => {
+        expect(finding({ refuses }, 401)).toEqual([]);
+      });
+
+      it("calls another failure branch dead at the usual confidence when the list is all of it", () => {
+        const [dead] = finding({ refuses }, 403);
+
+        expect(dead?.kind).toBe("deadConsumerBranch");
+        expect(dead?.confidence?.level).not.toBe("low");
+      });
+
+      it("calls it dead at low confidence when the library may send something else", () => {
+        const mayAlso = "a passport strategy can send another status";
+        const [dead] = finding({ refuses, mayAlso }, 403);
+
+        expect(dead?.confidence).toMatchObject({
+          level: "low",
+          reasons: [
+            "suss did not read all of basicAuth (hono/basic-auth), which runs on the route and may send this status",
+          ],
+        });
+      });
+
+      it("calls it dead at low confidence when the code passes a status suss couldn't read", () => {
+        const [dead] = finding(
+          { refuses: [{ when: REFUSED, status: { unread: "statusFor()" } }] },
+          403,
+        );
+
+        expect(dead?.confidence?.level).toBe("low");
+      });
     });
   });
 

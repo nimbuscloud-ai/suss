@@ -176,6 +176,68 @@ Each hook becomes a separate unit, the way a wrapper does. `continuationParam` i
 
 The object can be written in the call, kept in a variable, spread into another, or imported. When suss can't read part of it, the route is still listed with what suss did read, and the summary says which part is missing.
 
+#### `libraryWrappers`
+
+```typescript
+libraryWrappers?: Array<{
+  module: string;
+  name: string;
+  versions: { library: string; versions: string };
+  refuses: LibraryRefusal[];
+  mayAlso?: string;
+}>
+```
+
+`libraryWrappers` is a field of the pack, next to `discovery`. It lists the guards, pipes and middleware that come with a library and turn requests away, with the statuses they send. Their code isn't in the project, so suss can't read them. Hono's `basicAuth` sends a 401:
+
+```ts
+app.use("/admin/*", basicAuth({ username, password }));
+```
+
+```ts
+libraryWrappers: [
+  {
+    module: "hono/basic-auth",
+    name: "basicAuth",
+    versions: { library: "hono", versions: ">=4.0.0 <5.0.0" },
+    refuses: [
+      {
+        when: "the request has no valid credentials",
+        status: 401,
+        raises: ["hono.HTTPException", "globalThis.Error"],
+        statusFields: ["status"],
+      },
+    ],
+  },
+],
+```
+
+Each route under `/admin/` gets a 401 outcome, with `when` as its condition. If the app has an error handler for a class in `raises`, the route gets what that handler sends instead.
+
+| Field | What it does | Default |
+|---|---|---|
+| `module`, `name` | The module and the export, as the project imports them. | required |
+| `versions` | The versions this was checked with. | required |
+| `refuses` | Each way it turns a request away, in the order it checks them. An empty list is for one that never responds. | required |
+| `mayAlso` | Why it may send something else, such as "a passport strategy can send another status". The route keeps a gap with that reason. | unset, when the list is all it sends |
+
+An export whose statuses changed has an entry for each range of versions. When suss doesn't know which version the project runs, every entry applies. What they disagree on is low confidence, and the reason says which versions send which status.
+
+##### What a refusal says
+
+| Field | What it does | Default |
+|---|---|---|
+| `when` | The request it turns away. Don't reword it later, because it's in the summary of every route behind the wrapper. | required |
+| `status` | The status it sends. | required |
+| `statusFrom` | The argument that sets another status, `{ at: 0, property: ["statusCode"] }`. | unset |
+| `replacedBy` | Arguments that replace the whole response, such as a `handler` function. | unset |
+| `onlyWith` | An argument it needs before it turns anything away. `is` gives the value that counts. | unset |
+| `offWith` | An argument that turns it off, as `auto_error=False` does in FastAPI. | unset |
+| `raises` | The class it throws, then the classes that one extends. By status, `{ 400: [...], 422: [...] }`, where the status picks the class. | unset, for one that writes the response itself |
+| `statusFields` | The fields of the exception that have the status, for an error handler that sends `err.status`. | unset |
+
+When suss can't read an argument that matters, as in `rateLimit(options)`, the listed status stays at low confidence and the reason gives the argument.
+
 #### `registrationLoop`
 
 ```typescript

@@ -26,6 +26,7 @@ import type {
   StatusBounds,
 } from "@suss/behavioral-ir";
 import type { LibraryEnvVars } from "./libraryEnvReads.js";
+import type { LibraryWrapper } from "./libraryWrappers.js";
 import type {
   CallScope,
   Global,
@@ -621,8 +622,8 @@ export interface FileMiddleware {
 }
 
 /**
- * The versions of a library that a rule was checked against. suss
- * doesn't compare them with the version a project uses.
+ * The versions of a library that a rule was checked against. Only
+ * `libraryWrappers` compares them with the version a project uses.
  */
 export interface LibraryVersions {
   library: string;
@@ -2591,12 +2592,6 @@ export interface OtherMethods {
   optionsOnRoutes?: LibraryVersions;
 }
 
-export interface LibraryVersions {
-  library: string;
-  /** As a version range, `>=4.0.0 <6.0.0`. */
-  versions: string;
-}
-
 export interface ServedPages {
   filePattern: string;
   path: Extract<BindingExtraction["path"], { type: "fromFilename" }>;
@@ -2832,6 +2827,12 @@ export interface PatternPack {
    * argument. See `TransparentWrapper`.
    */
   transparentWrappers?: TransparentWrapper[];
+  /**
+   * Guards, pipes and middleware from a library that turn requests away,
+   * such as Hono's `basicAuth`, with the statuses they send. See
+   * `LibraryWrapper`.
+   */
+  libraryWrappers?: readonly LibraryWrapper[];
   /**
    * Where the framework hands a handler's rejected promise to the error
    * handlers only from some version on. A throw in an async route leaves

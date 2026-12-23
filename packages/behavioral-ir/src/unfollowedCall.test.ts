@@ -31,6 +31,7 @@ describe("unfollowed calls", () => {
       unreadBeforeRoute: true,
       unreadAroundRoute: true,
       unreadOnError: true,
+      unlistedInPack: true,
     };
     for (const [reason, expected] of Object.entries(recorded)) {
       expect(worthRecording(reason as UnfollowedReason)).toBe(expected);
@@ -62,6 +63,7 @@ describe("unfollowed calls", () => {
       unreadBeforeRoute: "may respond first",
       unreadAroundRoute: "change what the handler sends",
       unreadOnError: "runs when this route throws",
+      unlistedInPack: "may respond in ways its pack doesn't list",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {
       const gap = unfollowedCallGap({
