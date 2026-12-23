@@ -193,6 +193,38 @@ The throw stays a throw, and the app's own error handlers see it first. When no 
 
 Set `thrownStatusFallback` to the status the framework sends when the thrown value sets none of the fields. Express sends 500, so `throw new Error("broken")` on a route no handler covers sends 500. When suss can't read every value the thrown value may set a field to, as with `new HttpError(code)` for a `code` it can't follow, the fallback status has low confidence.
 
+### `throwingCall`
+
+```typescript
+{
+  type: "throwingCall";
+  functionName: string;
+  importedFrom: string[];
+  errorClass?: string;
+  otherStatusDoubt?: string;
+}
+```
+
+`throwingCall` matches a call to a library function that throws instead of returning, such as `notFound()` from `next/navigation`. Its terminal has `kind: "throw"`, and the path ends at the call the way it ends at a `throw`.
+
+| Field | What it does | Default |
+|---|---|---|
+| `functionName` | The function as the library exports it. | required |
+| `importedFrom` | The modules it comes from, by prefix. | required |
+| `errorClass` | JavaScript's own error class it throws. A `catch` that takes another class lets the error past. | unset, so any `catch` that tests a class may take it |
+| `otherStatusDoubt` | Why the framework may send another status, such as a setting the pack doesn't read. The response has low confidence with this reason. | unset |
+
+```ts
+import { notFound as missing } from "next/navigation";
+
+if (!order) { missing(); }           // 404, and nothing after it runs
+if (!order) { return missing(); }    // the same, with one outcome
+```
+
+The status goes in `extraction.defaultStatusCode`. The call can use another name for the import, a member of the whole module or a project file that re-exports the function. Next.js declares its patterns with `inEveryUnit: true`, because a helper a route calls can throw too. A pattern for the same function among a unit's own terminals replaces the one every unit gets, and that's how a server action's `redirect()` has no status.
+
+A call written inside an expression, as in `order ?? notFound()`, adds its outcome and leaves the rest of the path without the condition.
+
 ### `functionCall`
 
 ```typescript

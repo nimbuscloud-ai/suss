@@ -28,6 +28,29 @@ Three kinds of wrapper are recorded in `metadata.wrappers.applied` without a sum
 
 When any applied wrapper lacks a summary, `@suss/checker` skips findings that require knowing the complete set of statuses the route can return.
 
+## Functions that throw a status
+
+`redirect`, `permanentRedirect`, `notFound`, `forbidden` and `unauthorized` in `next/navigation` throw an error that Next.js turns into a status. What it sends depends on where the throw gets out, so the pack has three lists of patterns for them:
+
+| Where the throw gets out | What Next.js sends |
+|---|---|
+| A route handler under `app` | 307, 308, 404, 403 and 401 |
+| A server action | For a redirect, version 16 sends 303 when a form is posted without JavaScript, and 200 when the browser calls the action and navigates itself. The other three send their own status. |
+| A pages API handler | 500, because only code under `app` reads these errors |
+
+A helper has the statuses of a route handler, since suss reads it once for all its callers. A server action's redirect has no status, because the request decides which one it is.
+
+The statuses for a route handler are right from these versions on:
+
+| Function | From | Before that |
+|---|---|---|
+| `notFound` | 13.2, which added route handlers | |
+| `redirect` | 13.4.3 | a route handler sent 302 |
+| `permanentRedirect` | 13.5.4 | 13.5.0 added it, and a route handler sent 307 |
+| `forbidden`, `unauthorized` | 15.1, which added them | |
+
+The pack doesn't read `next.config.*` for `experimental.authInterrupts`, so 403 and 401 have low confidence with that setting as the reason.
+
 ## Server actions
 
 `"use server"` functions are discovered with `@suss/recognize`'s `marked` pattern (`scopes: ["module", "function"]`, `name: ["assignedName", "countInFile"]`) and become `action` units bound by module and export name:
