@@ -1,9 +1,11 @@
 /**
  * changedCallers.ts: whose callers the edits since a stored run changed.
  *
- * The cache keeps what each file did with the files it imports. An edited
- * file that still does the same with one of them can't have changed what
- * calls into it, so results about it are kept.
+ * An edited file that still does the same with a file it imports can't
+ * have changed what calls into that one, so results about it are kept.
+ * The cache only knows what a file did after a run has read an edit to
+ * it, because a first run would pay for every file and most are never
+ * edited. Until then, everything the edited file imports has changed.
  */
 
 import { ts } from "ts-morph";
@@ -12,6 +14,7 @@ import {
   importTargetsIn,
   programImportsOf,
 } from "../bootstrap/programImports.js";
+import { createPerFileCache } from "../perFileCache.js";
 import { NO_USES, type Uses, usesIn } from "./importUses.js";
 
 import type { PartialPlan } from "@suss/extractor";
@@ -19,8 +22,8 @@ import type { Project } from "ts-morph";
 
 /** What the cache keeps about one file's imports. */
 export interface StoredUses {
-  /** What the file does with its own functions, then with each of its imports in the order the record lists them. */
-  uses: string[];
+  /** What the file does with its own functions, then with each of its imports in the order the record lists them. Left out until the file is edited. */
+  uses?: string[];
 }
 
 type Plan = Pick<
@@ -31,27 +34,52 @@ type Plan = Pick<
 /** What a file does with each file it imports, by path, and with itself. */
 type UsesByFile = ReadonlyMap<string, Uses>;
 
-/** An unedited file whose imports lead where they did keeps what an earlier run worked out. */
+interface Edit {
+  /** Null when no run has worked it out. */
+  readonly before: UsesByFile | null;
+  readonly now: UsesByFile | null;
+  /** The file itself, and each file it imports or did import. */
+  readonly targets: readonly string[];
+}
+
+/** A file nobody edited keeps what an earlier run stored, if it stored anything. */
 export function usesToStore(
   project: Project,
   filePath: string,
   imports: readonly string[],
   plan: Plan | null,
-): string[] {
-  const stored = plan?.changed.has(filePath)
+): StoredUses {
+  if (plan === null) {
+    return {};
+  }
+
+  const stored = plan.changed.has(filePath)
     ? undefined
-    : plan?.roots.get(filePath);
+    : plan.roots.get(filePath);
   if (
     stored !== undefined &&
     stored.imports?.join("\n") === imports.join("\n")
   ) {
-    return stored.meta.uses;
+    const { uses } = stored.meta;
+    return uses === undefined ? {} : { uses };
   }
 
-  const uses = usesNow(project, filePath);
-  return [filePath, ...imports].map((target) =>
-    written(uses.get(target) ?? NO_USES),
-  );
+  return usesOf(project, filePath, imports);
+}
+
+export function usesOf(
+  project: Project,
+  filePath: string,
+  imports: readonly string[],
+): StoredUses {
+  const now = usesNow(project, filePath);
+  return now === null
+    ? {}
+    : {
+        uses: [filePath, ...imports].map((target) =>
+          written(now.get(target) ?? NO_USES),
+        ),
+      };
 }
 
 /**
@@ -63,6 +91,12 @@ export function changedCallersOf(
   project: Project,
   edited: ReadonlySet<string>,
 ): ReadonlySet<string> {
+  const importsOf = (filePath: string): string[] => [
+    ...(edited.has(filePath) ? (plan.roots.get(filePath)?.imports ?? []) : []),
+    ...(plan.removed.has(filePath)
+      ? []
+      : programImportsOf(project, filePath).files),
+  ];
   const edits = new Map(
     [...edited].map((filePath) => [
       filePath,
@@ -71,25 +105,24 @@ export function changedCallersOf(
         now: plan.removed.has(filePath)
           ? new Map<string, Uses>()
           : usesNow(project, filePath),
+        targets: [filePath, ...importsOf(filePath)],
       },
     ]),
   );
   const imported = new Set([
     ...[...edited].filter((filePath) => isSeenByEveryFile(project, filePath)),
     ...[...plan.roots.values()].flatMap(({ imports }) => imports ?? []),
-    ...[...edits].flatMap(([filePath, { now }]) =>
-      [...now.keys()].filter((target) => target !== filePath),
-    ),
+    ...[...edited].flatMap(importsOf),
   ]);
   const handedOutBy = (filePath: string): string[] => {
     const edit = edits.get(filePath);
     const known =
       edit === undefined
-        ? [usesBefore(plan, filePath)]
+        ? [usesBefore(plan, filePath) ?? usesNow(project, filePath)]
         : [edit.before, edit.now];
     return known.flatMap((uses) =>
       uses === null
-        ? [...programImportsOf(project, filePath).files]
+        ? importsOf(filePath)
         : [...uses].flatMap(([target, { handsOut }]) =>
             handsOut && target !== filePath ? [target] : [],
           ),
@@ -114,13 +147,13 @@ function isSeenByEveryFile(project: Project, filePath: string): boolean {
 
 /** The files that an edited file does something else with than it did. */
 function usedDifferently(
-  { before, now }: { before: UsesByFile | null; now: UsesByFile },
+  { before, now, targets }: Edit,
   isImported: boolean,
 ): string[] {
-  if (before === null) {
-    return [...now.keys()];
+  if (before === null || now === null) {
+    return [...targets];
   }
-  return [...new Set([...before.keys(), ...now.keys()])].filter((target) => {
+  return [...new Set(targets)].filter((target) => {
     const was = before.get(target) ?? NO_USES;
     const is = now.get(target) ?? NO_USES;
     // With the same statements, `res.json(load())` starts to hand `load`'s
@@ -133,25 +166,39 @@ function usedDifferently(
   });
 }
 
-function usesNow(project: Project, filePath: string): UsesByFile {
+/** An edited file is compared first and stored later in the same run. */
+const usesByParse = createPerFileCache<UsesByFile>();
+
+/** Null for a file the project hasn't loaded. */
+function usesNow(project: Project, filePath: string): UsesByFile | null {
   const sourceFile = project.getSourceFile(filePath);
-  return sourceFile === undefined
-    ? new Map()
-    : usesIn(sourceFile, importTargetsIn(project, sourceFile));
+  if (sourceFile === undefined) {
+    return null;
+  }
+
+  const known = usesByParse.get(sourceFile);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const found = usesIn(sourceFile, importTargetsIn(project, sourceFile));
+  usesByParse.set(sourceFile, found);
+  return found;
 }
 
-/** What the stored run found, or null when it kept nothing about the file. */
+/** What an earlier run stored about a file, or null when none did. */
 function usesBefore(plan: Plan, filePath: string): UsesByFile | null {
   if (plan.added.has(filePath)) {
     return new Map();
   }
-  const record = plan.roots.get(filePath);
-  return record === undefined
+  const { imports = [], meta } = plan.roots.get(filePath) ?? {};
+  const uses = meta?.uses;
+  return uses === undefined
     ? null
     : new Map(
-        [filePath, ...(record.imports ?? [])].map((target, i) => [
+        [filePath, ...imports].map((target, i) => [
           target,
-          readBack(record.meta.uses[i] ?? ""),
+          readBack(uses[i] ?? ""),
         ]),
       );
 }

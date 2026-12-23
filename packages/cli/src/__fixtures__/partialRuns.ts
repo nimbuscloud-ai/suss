@@ -172,6 +172,26 @@ export async function runBothWays(
   return { empty: { before, after }, reused: { made, undone, again } };
 }
 
+/**
+ * Makes `unrelated` and then the change, with a run over the same cache
+ * after each, and gives back the last run and one with an empty cache. The
+ * run between reads almost nothing, and the last one compares what it stored.
+ */
+export async function runAfterUnrelated(
+  change: Change,
+  unrelated: Files,
+  linked?: readonly string[],
+): Promise<{ readonly empty: Run; readonly reused: Run }> {
+  const root = projectFor(change, linked);
+  const shop = path.join(root, "shop");
+  await runIn(root, "filled-first", change.packs);
+  writeInto(shop, unrelated);
+  await runIn(root, "filled-first", change.packs);
+  writeInto(shop, change.after);
+  const reused = await runIn(root, "filled-first", change.packs);
+  return { empty: await runIn(root, "empty", change.packs), reused };
+}
+
 export function writeInto(root: string, files: Files): void {
   for (const [name, text] of Object.entries(files)) {
     const file = path.join(root, name);

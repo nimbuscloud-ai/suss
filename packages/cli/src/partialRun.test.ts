@@ -25,6 +25,7 @@ import {
   projectFor,
   type Run,
   removeProjects,
+  runAfterUnrelated,
   runBothWays,
   runIn,
   writeInto,
@@ -1083,11 +1084,14 @@ it.each(GUARD_EDITS.map((edit) => [edit.name, edit] as const))(
   },
 );
 
-it.each<{ name: string; edit: Files }>([
+it.each<{ name: string; earlier?: Files; edit: Files }>([
   {
-    name: "a constant is added beside a call",
-    edit: {
+    name: "a constant is added beside a call for the second time",
+    earlier: {
       "src/orders.ts": `${ordersFinding("./find")}export const size = 1;\n`,
+    },
+    edit: {
+      "src/orders.ts": `${ordersFinding("./find")}export const size = 2;\n`,
     },
   },
   {
@@ -1097,7 +1101,7 @@ it.each<{ name: string; edit: Files }>([
         'import type { Found } from "./find";\nexport const basket: Found[] = [];\n',
     },
   },
-])("doesn't read a called file again when $name", async ({ edit }) => {
+])("doesn't read a called file again when $name", async ({ earlier, edit }) => {
   const root = projectFor({
     files: {
       "src/find.ts": `export interface Found {
@@ -1115,10 +1119,43 @@ export function find(id: string) {
     after: edit,
   });
   await runIn(root, "cache");
+  if (earlier !== undefined) {
+    writeInto(path.join(root, "shop"), earlier);
+    await runIn(root, "cache");
+  }
+
   writeInto(path.join(root, "shop"), edit);
-  const second = await runIn(root, "cache");
-  expect([second.cache, second.readAgain]).toEqual(["partial", 1]);
+  const last = await runIn(root, "cache");
+  expect([last.cache, last.readAgain]).toEqual(["partial", 1]);
 });
+
+/** The same files, each with one more constant. */
+const withAConstant = (files: Files): Files =>
+  Object.fromEntries(
+    Object.entries(files).map(([name, text]) => [
+      name,
+      `${text}export const noted = 1;\n`,
+    ]),
+  );
+
+const LATER_EDITS = CALLER_EDITS.flatMap((edit) => [
+  { name: `${edit.name}, made`, edit },
+  {
+    name: `${edit.name}, undone`,
+    edit: { ...edit, before: edit.after, after: edit.before },
+  },
+]);
+
+// What a file does with its imports is only compared from its second edit on.
+it.each(LATER_EDITS)(
+  "gives the same summaries as an empty cache after a second edit: $name",
+  async ({ edit }) => {
+    const earlier = withAConstant(edit.before);
+    const { empty, reused } = await runAfterUnrelated(edit, earlier);
+    expect(reused.cache).toBe("partial");
+    expect(reused.text).toBe(empty.text);
+  },
+);
 
 it("says the same about the app's code when a test runner's setup file starts to run a test helper", async () => {
   const setup = "src/vitest.setup.ts";

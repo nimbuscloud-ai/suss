@@ -16,7 +16,9 @@ send(options);
 
 What suss says about `send` comes from `book.ts`, though `send.ts` never imports it. So a result that looked for the callers of `send.ts` records "callers of `send.ts`", and it goes stale when some file does something else with `send`.
 
-For each file that `book.ts` imports, the cache keeps two hashes of what `book.ts` does with it. An edit to `book.ts` that leaves both hashes for `send.ts` as they were can't have changed what suss says about `send`.
+For each file that `book.ts` imports, suss makes two hashes of what `book.ts` does with it. An edit to `book.ts` that leaves both hashes for `send.ts` as they were can't have changed what suss says about `send`.
+
+The first run doesn't make any hashes. That would cost up to 4% more for every file, and most files are never edited. After the first edit to `book.ts`, the callers of everything it imports count as changed, and the cache stores its hashes. From the second edit on, suss compares them.
 
 ## What goes into a hash
 
@@ -41,7 +43,7 @@ The second hash, `passesOn`, has what matters to a file that imports `book.ts` a
 
 ## Which files' callers changed
 
-`changedCallers.ts` compares the hashes of each edited file. When the one for `send.ts` moved, the callers of `send.ts` changed.
+`changedCallers.ts` compares the hashes of each edited file. When the one for `send.ts` moved, or the cache has none for the edited file, the callers of `send.ts` changed.
 
 A new caller can also get to a function whose file it doesn't import:
 

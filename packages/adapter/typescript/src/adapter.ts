@@ -4843,7 +4843,7 @@ function buildCacheAttribution(args: {
         handedIn: sink.handedIn,
         wrapperAnswers: sink.wrapperAnswers,
         passedOn: passedOnNow(args.project, rootPath),
-        uses: usesToStore(args.project, rootPath, imports, args.plan),
+        ...usesToStore(args.project, rootPath, imports, args.plan),
       },
       packs: packNamesByPath.get(rootPath) ?? [],
       imports,

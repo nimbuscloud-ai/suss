@@ -21,16 +21,12 @@ import {
   extractFileFacts,
 } from "../facts/extract.js";
 import { stateElementsWritten } from "../facts/jsxWrites.js";
-import {
-  changedCallersOf,
-  type StoredUses,
-  usesToStore,
-} from "./changedCallers.js";
+import { changedCallersOf, type StoredUses, usesOf } from "./changedCallers.js";
 
 import type { RootRecord } from "@suss/extractor";
 import type { Project, SourceFile } from "ts-morph";
 
-/** What the cache keeps about the imports of each file. */
+/** What the cache keeps about the imports of each file once it has been edited. */
 export type StoredCallers = Map<string, RootRecord<StoredUses>>;
 
 export function storedCallersOf(project: Project): StoredCallers {
@@ -38,7 +34,6 @@ export function storedCallersOf(project: Project): StoredCallers {
     project.getSourceFiles().map((sourceFile) => {
       const filePath: string = sourceFile.getFilePath();
       const imports = [...programImportsOf(project, filePath).files];
-      const uses = usesToStore(project, filePath, imports, null);
       const record = {
         path: filePath,
         cacheable: true,
@@ -46,7 +41,7 @@ export function storedCallersOf(project: Project): StoredCallers {
         claims: [],
         packs: [],
         imports,
-        meta: { uses },
+        meta: usesOf(project, filePath, imports),
       };
       return [filePath, record];
     }),
