@@ -5,6 +5,7 @@ import { createTestProject } from "@suss/test-project";
 import { ResolutionStore } from "./facts/store.js";
 import { configEntries } from "./servedConfig.js";
 
+import type { ServedBesideEntry } from "@suss/behavioral-ir";
 import type { ConfigWrapper, ServedConfig } from "@suss/extractor";
 
 const versions = { library: "shop-plugins", versions: ">=1.0.0 <2.0.0" };
@@ -68,10 +69,16 @@ const DECLARED: ServedConfig = {
 const CONFIG = `{ async rewrites() { return [{ source: "/old", destination: "/new" }]; } }`;
 
 /** What the config file's entries say, in a file with this source and these beside it. */
-function readFrom(
+function readFrom(...config: Parameters<typeof entriesFrom>): string[] {
+  return entriesFrom(...config).map(
+    (one) => `${one.by} ${one.path ?? one.pattern ?? one.written}`,
+  );
+}
+
+function entriesFrom(
   source: string,
   { file = "/shop.config.ts", beside = {} as Record<string, string> } = {},
-): string[] {
+): ServedBesideEntry[] {
   const project = createTestProject();
   for (const [path, text] of Object.entries(beside)) {
     project.createSourceFile(path, text, { overwrite: true });
@@ -80,12 +87,7 @@ function readFrom(
     overwrite: true,
   });
   const store = new ResolutionStore([...WRAPPERS]);
-  return configEntries(
-    DECLARED,
-    file,
-    { sourceFile, store },
-    "pathToRegexp",
-  ).map((one) => `${one.by} ${one.path ?? one.pattern ?? one.written}`);
+  return configEntries(DECLARED, file, { sourceFile, store }, "pathToRegexp");
 }
 
 describe("the config behind a library function", () => {
@@ -232,7 +234,7 @@ describe("the config behind a library function", () => {
 
 describe("what a file adds to the config after writing it", () => {
   const WRITTEN = "const config: any = { compress: true };";
-  const EVERY_PATH = ["unread the object the config file exports"];
+  const EVERY_PATH = ["config the object the config file exports"];
 
   it.each([
     [
@@ -257,17 +259,17 @@ describe("what a file adds to the config after writing it", () => {
     [
       "a key set to a function suss can't read",
       `import { rules } from "other"; ${WRITTEN} config.redirects = process.env.OLD ? rules : undefined; export default config;`,
-      ["unread the rules redirects returns"],
+      ["redirect the rules redirects returns"],
     ],
     [
       "a key set through another name for it",
       `${WRITTEN} const same = config; same.i18n = {}; export default config;`,
-      ["unread i18n"],
+      ["config i18n"],
     ],
     [
       "a key that moves every route",
       `${WRITTEN} if (process.env.LOCALES) { config["i18n"] = { locales: [] }; } export default config;`,
-      ["unread i18n"],
+      ["config i18n"],
     ],
     [
       "a key no pack asks about",
@@ -277,7 +279,7 @@ describe("what a file adds to the config after writing it", () => {
     [
       "a key suss can't read",
       `import { key } from "other"; ${WRITTEN} config[key] = 1; export default config;`,
-      ["unread a key the config spreads or computes"],
+      ["config a key the config spreads or computes"],
     ],
     [
       "the keys of another object",
@@ -303,13 +305,13 @@ describe("what a file adds to the config after writing it", () => {
       "a key the project's own function sets",
       `function addLocales(config: any) { config.i18n = {}; return config; }
        ${WRITTEN} export default addLocales(config);`,
-      ["unread i18n"],
+      ["config i18n"],
     ],
     [
       "a key set on what a wrapper returned",
       `import { withErrors } from "shop-errors";
        const config: any = withErrors({}); config.i18n = {}; export default config;`,
-      ["unread i18n"],
+      ["config i18n"],
     ],
     [
       "a key of module.exports",
@@ -357,7 +359,7 @@ describe("an object the config is put together from", () => {
         ),
       ).toEqual([
         "redirect /home",
-        "unread a key the config spreads or computes",
+        "config a key the config spreads or computes",
       ]);
     }
   });
@@ -460,7 +462,7 @@ describe("a config passed to a function no pack describes", () => {
   });
 
   it("covers every path when the function isn't passed a config", () => {
-    const everyPath = ["unread the object the config file exports"];
+    const everyPath = ["config the object the config file exports"];
     expect(
       readFrom(
         `import { makeConfig } from "other"; export default makeConfig();`,
@@ -539,7 +541,7 @@ describe("the lists of rules a config returns", () => {
       rules(`return [{ source: process.env.OLD ? "/old" : "/new" }];`),
     ).toEqual(["rewrite /new", "rewrite /old"]);
     expect(rules("return ['/a', '/b'].map((at) => ({ source: at }));")).toEqual(
-      ["unread the rules rewrites returns"],
+      ["rewrite the rules rewrites returns"],
     );
   });
 
@@ -569,19 +571,90 @@ describe("the lists of rules a config returns", () => {
   ])("cover every path when %s suss can't read", (_, returned) => {
     expect(rules(returned)).toEqual([
       "rewrite /preview",
-      "unread the rules rewrites returns",
+      "rewrite the rules rewrites returns",
+    ]);
+  });
+});
+
+describe("a rule that may not serve the requests at its path", () => {
+  const ASKS_MORE =
+    "it asks for more than the path, such as a host or a header";
+  const PATH_UNREAD = "suss couldn't read its path";
+  const PART_UNREAD = "suss couldn't read all of its path";
+  const HOST = `[{ type: "host", value: "docs.example.com" }]`;
+
+  /** Each rule's line, counted from the one that follows the function's name, with its text and why it may not serve a request. */
+  const doubts = (returned: string) =>
+    entriesFrom(
+      `import { legacy, locales } from "other"; export default { async redirects() {\n${returned}\n} };`,
+    ).map(({ line, written, mayNotServe }) => [line - 1, written, mayNotServe]);
+
+  it.each([
+    ["has", `return [{ source: "/a", has: ${HOST}, destination: "/" }];`],
+    ["missing", `return [{ source: "/a", missing: ${HOST} }];`],
+    [
+      "has, under a name",
+      `const has = ${HOST}; return [{ source: "/a", has }];`,
+    ],
+    ["has, from elsewhere", `return [{ source: "/a", has: legacy.has }];`],
+    [
+      "has, on a rule it spreads",
+      `const rule = { source: "/a", has: ${HOST} }; return [...legacy.rules, { ...rule }];`,
+    ],
+    [
+      "has, beside a rule it spreads",
+      `const rule = { source: "/a" }; return [...legacy.rules, { ...rule, has: ${HOST} }];`,
+    ],
+  ])("has conditions in %s", (_, returned) => {
+    expect(doubts(returned)[0]).toEqual([1, "/a", ASKS_MORE]);
+  });
+
+  it.each([
+    ["an empty list", "[]"],
+    ["undefined", "undefined"],
+  ])("serves every one when has is %s", (_, has) => {
+    expect(doubts(`return [{ source: "/a", has: ${has} }];`)).toEqual([
+      [1, "/a", undefined],
     ]);
   });
 
-  it("cover every path when a source can't be read", () => {
-    for (const rule of [
-      "{ source: legacy }",
-      `{ source: "/a", ...legacy }`,
-      `{ source: process.env.AT ?? "/a" }`,
-    ]) {
-      expect(rules(`return [${rule}];`)).toEqual([
-        "unread a rewrite whose source isn't written out",
-      ]);
-    }
+  it("has a path suss couldn't read, or only read in part", () => {
+    expect(
+      doubts(`return [
+        { source: legacy.at },
+        { source: process.env.AT ?? "/a" },
+        {
+          source: "/b",
+          ...legacy.rule,
+        },
+        { source: \`/:locale(\${locales.join("|")})/c\` },
+        { source: "/d{/:rest}?" },
+        { source: \`/\${legacy.at}/e\`, has: ${HOST} },
+      ];`),
+    ).toEqual([
+      [2, "legacy.at", PATH_UNREAD],
+      [3, `process.env.AT ?? "/a"`, PATH_UNREAD],
+      [5, "/b", PATH_UNREAD],
+      [8, `/:locale(\${locales.join("|")})/c`, PART_UNREAD],
+      [9, "/d{/:rest}?", PATH_UNREAD],
+      [10, "/${legacy.at}/e", `${PART_UNREAD}, and ${ASKS_MORE}`],
+    ]);
+  });
+
+  it("is found where the source writes it, also in a list that's changed later", () => {
+    expect(
+      doubts(`const list = [
+        { source: "/a" },
+        { source: "/a", has: ${HOST} },
+      ];
+      if (process.env.OLD) {
+        list.push({ source: "/b" });
+      }
+      return list;`),
+    ).toEqual([
+      [2, "/a", undefined],
+      [3, "/a", ASKS_MORE],
+      [8, "/b", undefined],
+    ]);
   });
 });

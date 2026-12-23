@@ -198,8 +198,8 @@ describe("what a file-convention framework serves beside its routes", () => {
       "shop.config.ts": `import { base } from "shared-config";\nexport default { ...base };\n`,
     });
 
-    expect(moved?.map((entry) => entry.by)).toEqual(["unread"]);
-    expect(spread?.map((entry) => entry.by)).toEqual(["unread"]);
+    expect(moved?.map((entry) => entry.by)).toEqual(["config"]);
+    expect(spread?.map((entry) => entry.by)).toEqual(["config"]);
   });
 
   it("lists the function a config is wrapped in, and where", async () => {
@@ -266,12 +266,12 @@ describe("what a file-convention framework serves beside its routes", () => {
     });
 
     expect(entries?.map((entry) => [entry.by, entry.path ?? null])).toEqual([
-      ["unread", null],
+      ["rewrite", null],
       ["redirect", "/home"],
     ]);
   });
 
-  it("keeps a rule a host, a header or a cookie decides as serving its path", async () => {
+  it("says that a rule a host, a header or a cookie decides may not serve its path", async () => {
     const entries = await statedFor({
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `
@@ -299,9 +299,18 @@ describe("what a file-convention framework serves beside its routes", () => {
       `,
     });
 
-    expect(entries?.map((entry) => [entry.by, entry.path])).toEqual([
-      ["rewrite", "/beta/:path*"],
-      ["redirect", "/docs/:path*"],
+    const mayNotServe =
+      "it asks for more than the path, such as a host or a header";
+    expect(
+      entries?.map(({ by, path, line, mayNotServe }) => ({
+        by,
+        path,
+        line,
+        mayNotServe,
+      })),
+    ).toEqual([
+      { by: "rewrite", path: "/beta/:path*", line: 16, mayNotServe },
+      { by: "redirect", path: "/docs/:path*", line: 6, mayNotServe },
     ]);
   });
 
@@ -320,8 +329,8 @@ describe("what a file-convention framework serves beside its routes", () => {
     });
 
     expect(entries?.map((entry) => [entry.by, entry.path ?? null])).toEqual([
-      ["unread", null],
-      ["unread", null],
+      ["rewrite", null],
+      ["redirect", null],
       ["middleware", "/{path*}"],
     ]);
   });
