@@ -2390,6 +2390,11 @@ every file are compared, not only the edited ones. A file whose own rows
 changed that way counts as changed, so work that read its syntax runs
 again.
 
+A run can also leave out a file suss threw an error on, and the entry it
+stores has no record of that file. `changesBetween` turns that into a
+file that joined or left the set, in whichever direction it moved
+between the two runs, before `replayChanges` looks at it.
+
 One case is not seen: a derivation that joins through a base row and
 uses a key only inside that join, so the key never appears in a
 derived row. The rules cross files through `binds` and `imports` rows,

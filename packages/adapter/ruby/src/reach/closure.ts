@@ -27,7 +27,7 @@ import {
   worthRecording,
 } from "@suss/behavioral-ir";
 import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
-import { assembleSummary } from "@suss/extractor";
+import { askedAhead, assembleSummary } from "@suss/extractor";
 import {
   type Dependencies,
   type DependencyLedger,
@@ -101,6 +101,7 @@ import type {
   ExtractorOptions,
   RawCodeStructure,
   RawParameter,
+  SkippedFiles,
 } from "@suss/extractor";
 import type { BodyReadOptions } from "../discovery.js";
 import type { LibraryException } from "../pack.js";
@@ -133,6 +134,8 @@ export interface ReachOptions extends BodyReadOptions {
   readonly examples?: ExampleReads | undefined;
   /** The exceptions the run's controller packs list, so a raise in a reached method keeps the status the library sends for it. */
   readonly libraryExceptions?: Readonly<Record<string, LibraryException>>;
+  /** The files the run goes on without. A method in one of them is not entered. */
+  readonly skipped: SkippedFiles;
 }
 
 /** A method one scan followed, as a cache stores it. */
@@ -247,7 +250,7 @@ export async function reachedFunctions(
   const passedPositions = new Set<string>();
   const followedKeys = new Set<string>();
 
-  const { replay, ledger } = options;
+  const { replay, ledger, skipped } = options;
   const scans = new Map<string, StoredScan>();
   const charges = new Map<string, Dependencies>();
   const beforeGaps = new Map<string, BehavioralSummary>();
@@ -294,28 +297,41 @@ export async function reachedFunctions(
     // together, so evaluation runs once per round instead of once per body.
     const batched =
       ledger === undefined
-        ? batchedReads(round, options)
+        ? askedAhead(
+            () => batchedReads(round, options),
+            new Map<string, BodyReads>(),
+          )
         : new Map<string, BodyReads>();
+    const scanSource = (source: ReachedFunction, key: string): Scan => {
+      const scan = scanOnce(source, key, options, batched.get(key), charges);
+      // A block a pack claims gets a summary of its own, so the walk
+      // starts from it as it does from a discovered unit.
+      for (const seed of claimedSeeds(source, claimsFactsOf(options))) {
+        if (!functionByKey.has(seed.key)) {
+          seedKeys.add(seed.key);
+          functionByKey.set(seed.key, seed.target);
+          db.add("entry", [seed.key]);
+        }
+      }
+      return scan;
+    };
+    const scanOf = (entry: RoundEntry): Scan | null =>
+      "stored" in entry
+        ? scanFromStored(entry.stored, functionFor)
+        : skipped.read(
+            entry.source.file,
+            () => scanSource(entry.source, entry.key),
+            null,
+          );
 
     for (const entry of round) {
       const key = entry.key;
-      let scan: Scan;
-      if ("stored" in entry) {
-        scan = scanFromStored(entry.stored, functionFor);
-        scans.set(key, entry.stored);
-      } else {
-        scan = scanOnce(entry.source, key, options, batched.get(key), charges);
-        scans.set(key, storedScan(scan));
-        // A block a pack claims gets a summary of its own, so the walk
-        // starts from it as it does from a discovered unit.
-        for (const seed of claimedSeeds(entry.source, claimsFactsOf(options))) {
-          if (!functionByKey.has(seed.key)) {
-            seedKeys.add(seed.key);
-            functionByKey.set(seed.key, seed.target);
-            db.add("entry", [seed.key]);
-          }
-        }
+      const scan = scanOf(entry);
+      if (scan === null) {
+        continue;
       }
+
+      scans.set(key, "stored" in entry ? entry.stored : storedScan(scan));
       if (scan.stops.length > 0) {
         stopsByKey.set(key, scan.stops);
       }
@@ -359,16 +375,16 @@ export async function reachedFunctions(
   const gapHandling = options.gapHandling ?? "permissive";
   // A recording run asks each method's questions in its own charge.
   if (ledger === undefined) {
-    askSourcesOfBodies(
-      db.facts("reachable").flatMap(([keyAtom]) => {
-        const key = String(keyAtom);
-        const target = functionByKey.get(key);
-        return target === undefined || seedKeys.has(key)
-          ? []
-          : [{ file: target.file, method: target.node }];
-      }),
-      options.facts,
-      options.storage,
+    const bodies = db.facts("reachable").flatMap(([keyAtom]) => {
+      const key = String(keyAtom);
+      const target = functionByKey.get(key);
+      return target === undefined || seedKeys.has(key)
+        ? []
+        : [{ file: target.file, method: target.node }];
+    });
+    askedAhead(
+      () => askSourcesOfBodies(bodies, options.facts, options.storage),
+      undefined,
     );
   }
   const placementsOf = (key: string): BodyPlacements => ({
@@ -435,7 +451,7 @@ export async function reachedFunctions(
       placeCalleeParameters(summary, parameterCallsByKey.get(key));
       return summary;
     };
-    const summary =
+    const buildCharged = (): BehavioralSummary =>
       ledger === undefined
         ? build()
         : ledger.charging(chargeOf(charges, key), () => {
@@ -443,6 +459,11 @@ export async function reachedFunctions(
             ledger.readFile(target.file);
             return build();
           });
+    const summary = skipped.read(target.file, buildCharged, null);
+    if (summary === null) {
+      continue;
+    }
+
     if (ledger !== undefined) {
       beforeGaps.set(key, structuredClone(summary));
     }

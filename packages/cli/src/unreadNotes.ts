@@ -165,6 +165,16 @@ export function unreadPartsOfRun(
             ...returned.javascriptLeftOut,
           },
         ]),
+    ...unread.filesSkipped.map(
+      ({ file, cause, message }): UnreadPart => ({
+        kind: "fileSkipped",
+        ...at,
+        files: [inSummaries(file)],
+        sides: [...place.sides],
+        cause,
+        message,
+      }),
+    ),
     ...(unfollowed.length === 0
       ? []
       : [

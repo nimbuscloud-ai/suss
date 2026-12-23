@@ -688,6 +688,26 @@ describe("per-file plan", () => {
       expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
     });
 
+    const skipped =
+      (file: string) =>
+      (dir: string): RunUnread => ({
+        ...NOTHING_UNREAD,
+        filesSkipped: [
+          { file: path.join(dir, file), cause: "threw", message: "boom" },
+        ],
+      });
+
+    it("reads a skipped file again though nothing changed", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(skipped("a.ts"));
+
+      const lookup = await cache.lookup(input);
+      const plan = await cache.plan(input);
+
+      expect(lookup.diagnostic.missReason).toBe("files-changed");
+      expect([...(plan?.changed ?? [])]).toEqual([path.join(dir, "a.ts")]);
+      expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
+    });
+
     it("keeps every file a hook threw on, which the adapter says about each record", async () => {
       const { cache, input, dir } = await writeUnreadEntry(threwOn("b.ts"));
 

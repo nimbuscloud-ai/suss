@@ -1,0 +1,124 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  askedAhead,
+  FileNotOpened,
+  SkippedFiles,
+  withoutFailedFiles,
+} from "./skippedFiles.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
+
+const fails = (): never => {
+  throw new TypeError("cannot read this file\nand more");
+};
+
+const summaryIn = (file: string): BehavioralSummary => ({
+  kind: "handler",
+  location: { file, range: { start: 1, end: 2 }, exportName: null },
+  identity: { name: "handler", exportPath: null, boundaryBinding: null },
+  inputs: [],
+  transitions: [],
+  gaps: [],
+  confidence: { source: "inferred_static", level: "high" },
+});
+
+describe("SkippedFiles", () => {
+  it("records a file with the first line of its error, and doesn't read it again", async () => {
+    const skipped = new SkippedFiles(true);
+
+    expect(skipped.read("/shop/a.py", fails, "nothing")).toBe("nothing");
+    expect(skipped.read("/shop/a.py", () => "read", "nothing")).toBe("nothing");
+    expect(
+      await skipped.readAsync("/shop/a.py", async () => "read", "nothing"),
+    ).toBe("nothing");
+    expect(skipped.read("/shop/b.py", () => "read", "nothing")).toBe("read");
+    expect(skipped.list()).toEqual([
+      {
+        file: "/shop/a.py",
+        cause: "threw",
+        message: "cannot read this file",
+      },
+    ]);
+  });
+
+  it("records a file whose work awaits", async () => {
+    const skipped = new SkippedFiles(true);
+
+    expect(
+      await skipped.readAsync("/shop/a.py", async () => fails(), "nothing"),
+    ).toBe("nothing");
+    expect(skipped.has("/shop/a.py")).toBe(true);
+    expect(await skipped.readAsync("/shop/b.py", async () => "read", "")).toBe(
+      "read",
+    );
+  });
+
+  it("throws the error again when the run can't go on without a file", () => {
+    expect(() =>
+      new SkippedFiles(false).read("/shop/a.py", fails, "nothing"),
+    ).toThrow(TypeError);
+  });
+
+  it("says which file it couldn't open, and why, when the run can't go on without it", () => {
+    const gone = path.join(import.meta.dirname, "gone.py");
+
+    expect(() =>
+      new SkippedFiles(false).read(gone, () => fs.readFileSync(gone), null),
+    ).toThrow(
+      new FileNotOpened({
+        file: gone,
+        cause: "notOpened",
+        message: "no such file or directory",
+      }),
+    );
+  });
+
+  it("drops every summary of a skipped file", () => {
+    const skipped = new SkippedFiles(true);
+    skipped.add("/shop/a.py", new Error("no"));
+
+    expect(
+      skipped.leftFrom(
+        [summaryIn("a.py"), summaryIn("b.py"), summaryIn("a.py")],
+        (file) => file.replace("/shop/", ""),
+      ),
+    ).toEqual([summaryIn("b.py")]);
+  });
+});
+
+describe("withoutFailedFiles", () => {
+  it("starts again without every file that threw before the rules ran, and keeps them on the list", async () => {
+    const starts: string[][] = [];
+
+    const skipped = await withoutFailedFiles(true, async (one) => {
+      const files = ["a", "b", "c"].filter((file) => !one.has(file));
+      starts.push(files);
+      for (const file of files) {
+        one.read(file, file === "c" ? () => file : fails, "");
+      }
+      one.startAgainIfAnyThrew();
+      one.add("c", new Error("later"));
+      return one.list().map(({ file }) => file);
+    });
+
+    expect(starts).toEqual([["a", "b", "c"], ["c"]]);
+    expect(skipped).toEqual(["a", "b", "c"]);
+  });
+
+  it("passes on an error that isn't tied to a file", async () => {
+    await expect(withoutFailedFiles(true, async () => fails())).rejects.toThrow(
+      "cannot read this file",
+    );
+  });
+});
+
+describe("askedAhead", () => {
+  it("leaves an error for the file that asks again", () => {
+    expect(askedAhead(() => 1, 0)).toBe(1);
+    expect(askedAhead(fails, 0)).toBe(0);
+  });
+});

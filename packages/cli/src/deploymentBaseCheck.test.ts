@@ -17,11 +17,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  contract,
   edit,
+  fastapiAndLambda,
   fixtureCopier,
   missingRoutes,
-  python,
+  railsAndWorker,
   typescript,
 } from "./__fixtures__/missingRoute.js";
 
@@ -118,15 +118,8 @@ describe("a route below a base the deployment sets", () => {
         "",
       ].join("\n"),
     );
-    const sync = path.join(app, "sync");
 
-    expect(
-      await missingRoutes(app, [
-        { cwd: path.join(app, "shop"), argv: python("fastapi") },
-        { cwd: sync, argv: python("httpx", "aws-lambda-python") },
-        { cwd: sync, argv: contract("serverless", "serverless.yml") },
-      ]),
-    ).toEqual([]);
+    expect(await missingRoutes(app, fastapiAndLambda(app))).toEqual([]);
   }, 120_000);
 
   it.each([
@@ -175,34 +168,7 @@ describe("a route below a base the deployment sets", () => {
           "",
         ].join("\n"),
       );
-      const config = path.join(app, "suss.rails.json");
-      fs.writeFileSync(
-        config,
-        JSON.stringify({
-          root: path.join(app, "app"),
-          routesFile: path.join(app, "config", "routes.rb"),
-        }),
-      );
-      const web = path.join(app, "web");
-
-      const findings = await missingRoutes(app, [
-        {
-          argv: (out) => [
-            "extract",
-            "--lang",
-            "ruby",
-            "--dir",
-            app,
-            "-f",
-            `rails=${config}`,
-            "--no-cache",
-            "-o",
-            out,
-          ],
-        },
-        { cwd: web, argv: typescript("fetch") },
-        { cwd: web, argv: contract("wrangler", "wrangler.toml") },
-      ]);
+      const findings = await missingRoutes(app, railsAndWorker(app));
 
       expect(findings.map((f) => f.description)).not.toContainEqual(
         expect.stringContaining("/shop/health"),

@@ -15,6 +15,7 @@ import {
   stillValid,
 } from "./dependencyLedger.js";
 import {
+  changesBetween,
   EntryReuse,
   type FileChanges,
   factsKeptFrom,
@@ -243,6 +244,46 @@ function storedRecords(
     [...stored].map(([file, facts]) => [file, { facts }] as const),
   );
 }
+
+describe("changesBetween", () => {
+  const records = new Map([
+    [ORDERS, {}],
+    [BILLING, {}],
+  ]);
+
+  it("is the plan when both runs read every file", () => {
+    const plan = { ...NO_CHANGES, changed: new Set([ORDERS]) };
+
+    expect(changesBetween(plan, records, [ORDERS, BILLING])).toEqual(plan);
+  });
+
+  it("counts a file the stored run left out as added once this run reads it", () => {
+    const plan = { ...NO_CHANGES, changed: new Set([BILLING]) };
+
+    expect(
+      changesBetween(plan, new Map([[ORDERS, {}]]), [ORDERS, BILLING]),
+    ).toEqual({
+      changed: new Set([BILLING]),
+      added: new Set([BILLING]),
+      removed: new Set(),
+    });
+  });
+
+  it("counts a file this run leaves out as removed, beside the ones that were deleted", () => {
+    const deleted = "/project/deleted.rb";
+    const plan = {
+      ...NO_CHANGES,
+      changed: new Set([BILLING]),
+      removed: new Set([deleted]),
+    };
+
+    expect(changesBetween(plan, records, [ORDERS])).toEqual({
+      changed: new Set(),
+      added: new Set(),
+      removed: new Set([deleted, BILLING]),
+    });
+  });
+});
 
 describe("replayChanges", () => {
   const importOf = (target: string): [string, string[]] => [

@@ -49,7 +49,7 @@ A finding decides the run before any run finding does. A run that doesn't pair a
 
 - It didn't produce anything and `--allow-empty` wasn't passed. Under `--out-dir`, that means any one extract entry didn't produce anything.
 - Under `--out-dir`, or a bare extract of several reads, any one read failed.
-- `--gaps strict` recorded a gap.
+- `--gaps strict` recorded a gap, or suss threw an error on a file under it or couldn't open one. In the other modes suss skips that file, and the run doesn't fail because of it.
 - `--fail-on-pack-error` was on and a pack threw, was left out for want of an option, or has a path in its config that doesn't point at anything.
 - The command line or a pack couldn't be used: an unknown pack, a `-p` path without a tsconfig, a `--dir` that doesn't exist, a bad `--lang` or `--gaps` value, or a pack config the pack can't read.
 - Extraction threw.
