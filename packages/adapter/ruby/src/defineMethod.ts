@@ -22,15 +22,16 @@ import {
   type KeySpan,
   spanOfKey,
 } from "@suss/resolution";
-import { hole, literalOf, piecesOf, sequence } from "@suss/values";
+import { hole, literalOf, piecesOf } from "@suss/values";
 
 import {
   BLOCK_TYPES,
-  bodyStatements,
   field,
   LAMBDA_TYPE,
   readCallArgs,
+  receiverlessCallName,
 } from "./ast.js";
+import { argumentsPassedBy, boundParameters } from "./callArguments.js";
 import { BLOCK_WRAPPERS } from "./facts/languageWords.js";
 import {
   RUBY_PROGRAM,
@@ -380,12 +381,12 @@ function readMacroDefinitions(
     }
     const outerLoops = loopsAround(loops, callClassKey, callKey);
     for (const outerTurn of loopTurns(db, rootsByFile, outerLoops)) {
-      const paramBindings = bindCallArguments(
+      const passed = argumentsPassedBy(
         callNode,
-        methodNode,
         db,
-        outerTurn,
+        outerTurn.size === 0 ? undefined : outerTurn,
       );
+      const paramBindings = boundParameters(methodNode, passed, db);
       for (const nameKey of nameKeys) {
         const innerLoops = loopsAround(loops, methodKey, nameKey);
         byClass.set(
@@ -443,21 +444,6 @@ function readMacroDefinitions(
       }
     }
   }
-}
-
-/** The method name of a receiverless or `self.` class-body call, or null for any other node. */
-function receiverlessCallName(node: RbNode): string | null {
-  if (node.type === "identifier") {
-    return node.text;
-  }
-  if (node.type !== "call") {
-    return null;
-  }
-  const receiver = field(node, "receiver");
-  if (receiver !== null && receiver.type !== "self") {
-    return null;
-  }
-  return field(node, "method")?.text ?? null;
 }
 
 /** Forward and reverse inheritance edges built directly from class facts for concern macro lookup. */
@@ -559,107 +545,11 @@ function findClassMethodIn(
 }
 
 /**
- * Binds `methodNode`'s parameters to the evaluated arguments of `callNode`,
- * evaluating defaults for omitted optional or keyword parameters. Parameters
- * whose arguments can't be placed stay unbound so the evaluator treats them
- * as holes and `patternOf` falls back to a pattern.
- */
-function bindCallArguments(
-  callNode: RbNode,
-  methodNode: RbNode,
-  db: Database,
-  outerBindings: ReadonlyMap<string, string>,
-): Map<string, Value> {
-  const bindings = new Map<string, Value>();
-  const paramsNode = field(methodNode, "parameters");
-  if (paramsNode === null) {
-    return bindings;
-  }
-  const argList =
-    callNode.type === "call" ? field(callNode, "arguments") : null;
-  const { positional, keyword } = readCallArgs(argList);
-  const hasHashSplat = positional.some(
-    (arg) => arg.type === "hash_splat_argument",
-  );
-  const plainPositional = positional.filter(
-    (arg) =>
-      arg.type !== "hash_splat_argument" && arg.type !== "block_argument",
-  );
-  const outer = outerBindings.size === 0 ? undefined : outerBindings;
-
-  let posIndex = 0;
-  let sawSplat = false;
-  for (const param of bodyStatements(paramsNode)) {
-    if (param.type === "identifier") {
-      const arg = sawSplat ? undefined : plainPositional[posIndex];
-      posIndex += 1;
-      if (arg === undefined || arg.type === "splat_argument") {
-        sawSplat = true;
-        continue;
-      }
-      bindings.set(param.text, evaluatedValue(arg, db, outer));
-      continue;
-    }
-
-    if (param.type === "optional_parameter") {
-      const name = field(param, "name")?.text;
-      const fallback = field(param, "value");
-      const arg = sawSplat ? undefined : plainPositional[posIndex];
-      posIndex += 1;
-      if (arg?.type === "splat_argument") {
-        sawSplat = true;
-        continue;
-      }
-      if (name === undefined) {
-        continue;
-      }
-      if (arg !== undefined) {
-        bindings.set(name, evaluatedValue(arg, db, outer));
-      } else if (!sawSplat && fallback !== null) {
-        bindings.set(name, evaluatedValue(fallback, db, bindings));
-      }
-      continue;
-    }
-
-    if (param.type === "splat_parameter") {
-      const name = field(param, "name")?.text;
-      const rest = sawSplat ? [] : plainPositional.slice(posIndex);
-      sawSplat = true;
-      if (
-        name !== undefined &&
-        !rest.some((arg) => arg.type === "splat_argument")
-      ) {
-        bindings.set(
-          name,
-          sequence(rest.map((arg) => evaluatedValue(arg, db, outer))),
-        );
-      }
-      continue;
-    }
-
-    if (param.type === "keyword_parameter") {
-      const name = field(param, "name")?.text;
-      const fallback = field(param, "value");
-      if (name === undefined) {
-        continue;
-      }
-      const passed = keyword[name];
-      if (passed !== undefined) {
-        bindings.set(name, evaluatedValue(passed, db, outer));
-      } else if (!hasHashSplat && fallback !== null) {
-        bindings.set(name, evaluatedValue(fallback, db, bindings));
-      }
-    }
-  }
-  return bindings;
-}
-
-/**
  * The pattern a partly read name matches: its literal parts in order,
  * with anything at all where a part went unread. Null when no part was
  * read, since such a pattern would match every name.
  */
-function patternOf(value: Value): RegExp | null {
+export function patternOf(value: Value): RegExp | null {
   const pieces = piecesOf(value);
   let source = "^";
   let readSomething = false;

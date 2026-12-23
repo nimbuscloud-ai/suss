@@ -7,6 +7,10 @@
 
 import {
   bareCallArgumentGroups,
+  bareCalls,
+  bodyStatements,
+  EXTEND_CALL,
+  field,
   INCLUDE_CALL,
   instanceMethodsByName,
   PREPEND_CALL,
@@ -369,6 +373,53 @@ function moduleRefs(
   return refs;
 }
 
+/** The modules a class's bodies extend, each as the chain it brings, by the name of the ancestor that extends them. */
+export type ExtendedModules = ReadonlyMap<string, readonly Ancestry[]>;
+
+/**
+ * The modules each class in the ancestry extends, the last one first,
+ * since Ruby looks there first. A concern extends the class that
+ * includes it from inside a block, so an `extend` written straight in a
+ * module's body, which extends the module itself, is left out.
+ */
+export async function extendedModules(
+  ancestry: Ancestry,
+  lookup: AncestorLookup,
+): Promise<ExtendedModules> {
+  const found = new Map<string, Ancestry[]>();
+  for (const entry of ancestry) {
+    if (entry.type !== "bodies") {
+      continue;
+    }
+    for (const candidates of extendedConstants(entry.blocks)) {
+      const reached = await reachConstant(candidates, lookup);
+      if (reached === null) {
+        continue;
+      }
+      const chain = await ancestryOf(reached.name, reached.blocks, lookup);
+      found.set(entry.name, [chain, ...(found.get(entry.name) ?? [])]);
+    }
+  }
+  return found;
+}
+
+function extendedConstants(blocks: readonly ReachedBody[]): string[][] {
+  return blocks.flatMap(({ info }) => {
+    const body = info.bodyNode;
+    if (body === null) {
+      return [];
+    }
+    return bareCalls(body, EXTEND_CALL)
+      .filter((call) => info.kind === "class" || call.parent?.id !== body.id)
+      .flatMap((call) => {
+        const list = field(call, "arguments");
+        return list === null ? [] : bodyStatements(list).reverse();
+      })
+      .map((module) => constantRefCandidates(module, info.bodyNesting))
+      .filter((candidates) => candidates.length > 0);
+  });
+}
+
 /** The first reopening that declares a superclass decides; Ruby rejects a second one that disagrees. */
 function superclassCandidatesOf(
   blocks: readonly ReachedBody[],
@@ -655,13 +706,21 @@ function definitionIn(
   return { method, block, exactMatches, patternMatches, unreadableDefine };
 }
 
+/** A statement one of the bodies in an ancestry runs. */
+export interface InheritedStatement {
+  readonly block: ReachedBody;
+  readonly statement: RbNode;
+  /** Where the class or module it is written in comes in the ancestry. */
+  readonly at: number;
+}
+
 /** Every statement of every body reached, most distant ancestor first, so a nearer declaration overwrites what it inherits. */
 export function inheritedStatements(
   ancestry: Ancestry,
   blockConfigures?: BlockConfigures,
-): Array<{ block: ReachedBody; statement: RbNode }> {
-  const statements: Array<{ block: ReachedBody; statement: RbNode }> = [];
-  for (const entry of [...ancestry].reverse()) {
+): InheritedStatement[] {
+  const statements: InheritedStatement[] = [];
+  for (const [at, entry] of [...ancestry.entries()].reverse()) {
     if (entry.type !== "bodies") {
       continue;
     }
@@ -671,7 +730,7 @@ export function inheritedStatements(
         continue;
       }
       for (const statement of runStatements(body, blockConfigures)) {
-        statements.push({ block, statement });
+        statements.push({ block, statement, at });
       }
     }
   }

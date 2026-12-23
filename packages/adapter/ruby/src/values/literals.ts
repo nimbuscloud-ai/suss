@@ -87,7 +87,11 @@ function elementOfList(whole: Value): LoopElement {
  * settles, which a caller treats as no names given.
  */
 export function namesOf(node: RbNode, db?: Database): string[] | null {
-  const value = evaluatedValue(node, db);
+  return namesIn(evaluatedValue(node, db));
+}
+
+/** The names `namesOf` reads, for a value that has been evaluated already. */
+export function namesIn(value: Value): string[] | null {
   const single = literalOf(value);
   return single === null ? literalElementsIn(value) : [single];
 }

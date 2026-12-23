@@ -682,7 +682,9 @@ class Lowerer {
   /** The exits an expression can take, as statements in the order Ruby evaluates them. */
   private flowIn(node: RbNode): StatementBlock<RbNode> {
     if (!this.leaves(node)) {
-      return [];
+      return this.terminals.has(node.id)
+        ? [this.attach({ kind: "opaque", exitKind: null }, [node])]
+        : [];
     }
     const response = this.responseCalls.get(node);
     if (response !== undefined) {
@@ -1225,6 +1227,15 @@ export function lowerRubyBody(
     terminalsByStmt: lowerer.terminalsByStmt,
     terminalHome: lowerer.terminalHome,
   };
+}
+
+/**
+ * The node outside a body's statements, where a walk up from a call in
+ * one of them stops. The expression an endless `def` gives back is the
+ * statement itself, so that walk stops at the `def`.
+ */
+export function outsideStatements(body: RbNode): RbNode {
+  return isSoleExpression(body) ? (body.parent ?? body) : body;
 }
 
 /** Whether this body is the expression an endless `def show = render(...)` gives back. */

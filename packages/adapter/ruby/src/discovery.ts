@@ -22,6 +22,7 @@ import { spanOfKey } from "@suss/resolution";
 
 import {
   ancestryOf,
+  extendedModules,
   inheritedStatements,
   methodFileOf,
   methodInAncestry,
@@ -52,12 +53,14 @@ import { createConstantFileCache } from "./constantPath.js";
 import { rubyModuleOps } from "./declaredDiscovery.js";
 import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { nodeId, readKey } from "./facts/values.js";
+import { doubtAbout } from "./filterCoverage.js";
 import {
   controllerFilterChain,
   filterCoversAction,
   filterOf,
   filterReference,
   filterUnit,
+  isLibraryCheck,
   unreadFilterReference,
 } from "./filters.js";
 import {
@@ -775,6 +778,8 @@ async function controllerActionUnits(
     facts: options.facts,
     bodyBlocks: options.bodyBlocks,
     dynamicNames: options.dynamicNames,
+    extended: await extendedModules(ancestry, lookup),
+    nestedModule: pattern.classMethodsModule,
   });
   const filters = chain.flatMap((link) => ("read" in link ? [link.read] : []));
   const units: RawCodeStructure[] = [];
@@ -786,9 +791,10 @@ async function controllerActionUnits(
     ancestry,
     options,
   );
+  const projectFilters = filters.filter((filter) => !isLibraryCheck(filter));
   askSourcesOfBodies(
     [
-      ...filters.map((filter) => ({
+      ...projectFilters.map((filter) => ({
         file: filter.file,
         method: filter.method,
       })),
@@ -807,14 +813,19 @@ async function controllerActionUnits(
         const classes = caught.get(filter);
         return classes === undefined ? [] : [classes];
       });
-  for (const filter of filters) {
-    const displayPath = options.displayPathOf?.(filter.file) ?? filter.file;
+  const displayPath = (file: string): string =>
+    options.displayPathOf?.(file) ?? file;
+  for (const filter of filters.filter(isLibraryCheck)) {
+    const body = { bodyContent: "statements" as const };
+    units.push(filterUnit(filter, pattern, displayPath(filter.file), body));
+  }
+  for (const filter of projectFilters) {
     const body = bodyOfMethod(filter.method, filter.file, {
       ...options,
       formatSwitch: pattern.formatSwitch,
     });
     const handler = filter.filter.onThrow === true;
-    const raw = filterUnit(filter, pattern, displayPath, body, {
+    const raw = filterUnit(filter, pattern, displayPath(filter.file), body, {
       facts: options.facts,
       respondingHelper,
       ...(handler
@@ -841,16 +852,24 @@ async function controllerActionUnits(
     });
   }
 
-  const displayPath = (file: string): string =>
-    options.displayPathOf?.(file) ?? file;
-  const referenceTo = (link: FilterLink): WrapperReference =>
-    "read" in link
+  const referenceTo = (
+    link: FilterLink,
+    actionName: string,
+  ): WrapperReference => {
+    const mayNotRun = doubtAbout(filterOf(link), actionName);
+    return "read" in link
       ? filterReference(
           link.read,
           displayPath(link.read.file),
           caught.get(link.read),
+          mayNotRun,
         )
-      : unreadFilterReference(link.unread, displayPath(link.unread.declaredIn));
+      : unreadFilterReference(
+          link.unread,
+          displayPath(link.unread.declaredIn),
+          mayNotRun,
+        );
+  };
 
   const emitAction = async (
     actionName: string,
@@ -860,7 +879,7 @@ async function controllerActionUnits(
   ) => {
     const around = chain
       .filter((link) => filterCoversAction(filterOf(link), actionName))
-      .map((link) => referenceTo(link));
+      .map((link) => referenceTo(link, actionName));
     const raises: RaisesRead = {
       ...raisesReadIn(method, options),
       handlers: handlersAround(actionName),

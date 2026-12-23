@@ -659,6 +659,12 @@ export interface ControllerActions {
   declaredRoutes?: () => readonly DeclaredRoute[];
   /** The class-level calls that run one of the controller's own methods around its actions, Rails' `before_action` and `rescue_from`. */
   filters?: RbControllerFilter[];
+  /**
+   * The module nested in an included one whose methods the including class
+   * gets as class methods, Rails' `ClassMethods`. A class method can
+   * declare filters or remove them, so the filters are read through it.
+   */
+  classMethodsModule?: string;
 }
 
 /**
@@ -673,15 +679,25 @@ export interface RbControllerFilter {
   /**
    * Where the call takes the method: `argument` for the leading symbol
    * of `before_action :require_login`, `withKeyword` for the `with:` of
-   * `rescue_from ActiveRecord::RecordNotFound, with: :not_found`.
+   * `rescue_from ActiveRecord::RecordNotFound, with: :not_found`. It is
+   * `library` for a call that takes none, because the library makes a
+   * check of its own, as `http_basic_authenticate_with` does.
    */
-  methodFrom: "argument" | "withKeyword";
+  methodFrom: "argument" | "withKeyword" | "library";
+  /** The status the library sends to a request that fails its own check. */
+  rejectsWith?: number;
   /** Set when the library runs the method only for an action that raised, as `rescue_from` does. */
   onThrow?: boolean;
   /** The call that removes the filter again, `skip_before_action` for `before_action`. */
   skippedBy?: string;
   /** The keywords that limit a filter to some of the actions, Rails' `only` and `except`. */
   actionKeywords?: { include: string; exclude: string };
+  /**
+   * The keywords that give a condition to test on each request, Rails'
+   * `if` and `unless`. A skip that passes one leaves the filter in place
+   * for the requests the condition lets through.
+   */
+  conditionKeywords?: string[];
 }
 
 /**
@@ -702,6 +718,12 @@ export interface RbStatusCall {
    * so a default declared here takes precedence over `defaultStatusCode`.
    */
   defaultStatusCode?: number;
+  /**
+   * Set for a call that checks the request and responds only when the
+   * check fails, as Rails' `authenticate_or_request_with_http_basic` does
+   * for missing credentials. The path goes on when the check passes.
+   */
+  checksTheRequest?: boolean;
   /** The keyword whose value the library sends as a JSON body, `json` for Rails' `render json:`. */
   bodyKeyword?: string;
   /**

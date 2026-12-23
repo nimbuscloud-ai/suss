@@ -5,27 +5,52 @@
  * before the action, and the request ends there when that method
  * responds. `rescue_from SomeError, with: :not_found` gives a method it
  * calls when the action raised. Either can take a block in place of the
- * method, which then runs instead. Both are written in the class body,
- * inherited by subclasses, narrowed by `only:` and `except:`, and removed
- * again by `skip_before_action`. Each filter method gets a unit of its
- * own, and each action it covers records a reference to that unit.
+ * method, which then runs instead. Both are written in the class body or
+ * in a class method it calls, inherited by subclasses, narrowed by
+ * `only:` and `except:`, and removed again by `skip_before_action`. Each
+ * filter method gets a unit of its own, and each action it covers records
+ * a reference to that unit.
  */
 
+import { absentReading, writtenReading } from "@suss/extractor";
+import { literalOf } from "@suss/values";
+
 import {
-  inheritedStatements,
   methodFileOf,
   methodInAncestry,
   methodOwnerOf,
   methodPastUnreadAncestors,
 } from "./ancestry.js";
-import { children, field, rangeOf, readCallArgs, spanOf } from "./ast.js";
+import {
+  children,
+  field,
+  LAMBDA_TYPE,
+  NodeMap,
+  NodeSet,
+  rangeOf,
+  receiverlessCallName,
+  spanOf,
+} from "./ast.js";
+import { withOptionsAtTheEnd } from "./callArguments.js";
 import { caughtClassesOf } from "./caughtBy.js";
+import { filterCallsOf } from "./filterCalls.js";
+import {
+  actionsGiven,
+  actionsSkipped,
+  afterSkip,
+  coverageOf,
+  EVERY_ACTION,
+  includesAction,
+  inDoubt,
+} from "./filterCoverage.js";
 import { classesListedIn } from "./listedClasses.js";
 import { withSlotSources } from "./provenance.js";
-import { responseBranches, withEffectsThatRun } from "./responseStatus.js";
+import {
+  checkedByLibrary,
+  responseBranches,
+  withEffectsThatRun,
+} from "./responseStatus.js";
 import { nestingAt } from "./scope.js";
-import { stringValueOf } from "./values/evaluator.js";
-import { namesOf } from "./values/literals.js";
 
 import type { Effect, WrapperReference } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -42,6 +67,10 @@ import type {
   ReachedBody,
 } from "./ancestry.js";
 import type { Range } from "./ast.js";
+import type { PassedArgument, PassedArguments } from "./callArguments.js";
+import type { ClassMethodReading } from "./classMethods.js";
+import type { FilterCall } from "./filterCalls.js";
+import type { Actions, Coverage, Skip } from "./filterCoverage.js";
 import type { ListedClasses } from "./listedClasses.js";
 import type { ControllerActions, RbControllerFilter } from "./pack.js";
 import type { RbNode } from "./parser.js";
@@ -49,7 +78,7 @@ import type { HandlerClasses, RaisesRead } from "./raisedStatuses.js";
 import type { RespondingHelper } from "./responseStatus.js";
 
 /** One filter the ancestry declares, resolved to its method. */
-export interface ControllerFilter {
+export interface ControllerFilter extends Coverage {
   readonly filter: RbControllerFilter;
   /** The method's name, or for a handler written as a block, a label made up from the declaration. */
   readonly methodName: string;
@@ -61,9 +90,6 @@ export interface ControllerFilter {
   readonly enclosingQualifiedName: string;
   /** `Module.nesting` inside the class body the method is written in. */
   readonly nesting: readonly string[];
-  /** The actions it covers. Null means every action of the controller. */
-  readonly only: ReadonlySet<string> | null;
-  readonly except: ReadonlySet<string>;
   readonly rescues: Rescues;
 }
 
@@ -74,16 +100,16 @@ const RESCUES_NOTHING: Rescues = { refs: [], someUnread: false };
 
 /**
  * A filter whose method the run found nowhere, such as a gem's
- * `authenticate_user!`. It still runs around the actions it covers, so
- * they record it, with no summary behind it.
+ * `authenticate_user!`, or whose name it couldn't read. It still runs
+ * around the actions it covers, so they record it, with no summary
+ * behind it.
  */
-export interface UnreadFilter {
+export interface UnreadFilter extends Coverage {
   readonly filter: RbControllerFilter;
+  /** The method's name, or the argument as written when the name wasn't read. */
   readonly methodName: string;
   /** Absolute path of the file the declaration is written in. */
   readonly declaredIn: string;
-  readonly only: ReadonlySet<string> | null;
-  readonly except: ReadonlySet<string>;
 }
 
 /** One filter in the chain the library runs, read or not. */
@@ -94,35 +120,28 @@ export type FilterLink =
 /** A filter declaration, before its method has been looked up. */
 interface Declaration {
   readonly filter: RbControllerFilter;
-  readonly methodName: string;
-  readonly only: ReadonlySet<string> | null;
-  readonly except: ReadonlySet<string>;
+  readonly given: GivenMethod;
+  readonly coverage: Coverage;
   readonly rescues: Rescues;
-  /** Absolute path of the file the declaration is written in. */
-  readonly declaredIn: string;
-  /** The block given in place of a method, read as the filter when no method by that name is found. */
-  readonly inline?: InlineHandler;
-}
-
-interface InlineHandler {
-  readonly block: RbNode;
-  readonly label: string;
+  /** The class or method body the declaration is written in. */
   readonly declaredIn: ReachedBody;
 }
 
-/** A `skip_before_action`, which takes a filter off some or all of the actions. */
-interface Skip {
-  readonly filterName: string;
-  readonly methodName: string;
-  /** The actions it takes the filter off, or null for all of them. */
-  readonly actions: ReadonlySet<string> | null;
-}
+/** What a filter call gives the library to run, with what the chain calls it. */
+type GivenMethod =
+  | { readonly type: "method"; readonly name: string }
+  /** A block or a lambda in place of a method, under a label. */
+  | { readonly type: "block"; readonly name: string; readonly block: RbNode }
+  /** A check the library makes itself, under a label. */
+  | { readonly type: "library"; readonly name: string; readonly call: RbNode }
+  /** An argument whose value couldn't be read, as written. */
+  | { readonly type: "unread"; readonly name: string };
 
 /** Every filter a controller runs whose method the run read, in the order `controllerFilterChain` gives. */
 export function controllerFilters(
   pattern: ControllerActions,
   ancestry: Ancestry,
-  read: BodyReading = {},
+  read: ClassMethodReading = {},
 ): ControllerFilter[] {
   return controllerFilterChain(pattern, ancestry, read).flatMap((link) =>
     "read" in link ? [link.read] : [],
@@ -137,70 +156,49 @@ export function controllerFilters(
 export function controllerFilterChain(
   pattern: ControllerActions,
   ancestry: Ancestry,
-  read: BodyReading = {},
+  read: ClassMethodReading = {},
 ): FilterLink[] {
   const forms = pattern.filters ?? [];
   if (forms.length === 0) {
     return [];
   }
 
-  const byName = new Map(forms.map((form) => [form.name, form]));
-  const skipNames = new Map<string, string>();
-  for (const form of forms) {
-    if (form.skippedBy !== undefined) {
-      skipNames.set(form.skippedBy, form.name);
-    }
-  }
+  const declaring = new Map(forms.map((form) => [form.name, form]));
+  const skipping = new Map(
+    forms.flatMap((form) =>
+      form.skippedBy === undefined ? [] : [[form.skippedBy, form] as const],
+    ),
+  );
+  const labels = blockLabels();
 
   // Built the way the library builds it, in declaration order with
   // ancestors first. A method declared again moves to the end with its
   // new options, and a skip changes only what is in the chain so far.
   let declared: Declaration[] = [];
-  const inlineSeen = new Map<string, number>();
-  for (const { block, statement } of inheritedStatements(ancestry)) {
-    const called = calledName(statement);
-    if (called === null) {
+  const names = new Set([...declaring.keys(), ...skipping.keys()]);
+  for (const call of filterCallsOf(ancestry, names, read)) {
+    if ("unfollowed" in call) {
+      const [written] = call.unfollowed.text.split("\n");
+      const reason = `\`${written}\` may change this filter, and what it runs wasn't read`;
+      declared = declared.map((one) => doubted(one, [EVERY_ACTION], reason));
       continue;
     }
-    const form = byName.get(called);
+    const form = declaring.get(call.name);
     if (form !== undefined) {
-      const inlineKey = `${block.file}\u0000${block.info.qualifiedName}\u0000${form.name}`;
-      const ordinal = inlineSeen.get(inlineKey) ?? 0;
-      const declarations = declarationsOf(
-        statement,
-        form,
-        block,
-        read.facts,
-        ordinal,
-      );
-      if (declarations.some((one) => one.inline !== undefined)) {
-        inlineSeen.set(inlineKey, ordinal + 1);
-      }
-      for (const declaration of declarations) {
-        // A handler named in a second `rescue_from` keeps its first
-        // registration where it was, since the library tries each in turn.
-        const earlier =
-          declaration.filter.onThrow === true
-            ? undefined
-            : declared.find((one) => sameFilter(one, declaration));
-        declared = [...declared.filter((one) => one !== earlier), declaration];
+      const given = withArgumentsAs(form, call);
+      for (const one of declarationsOf(given, form, read.facts, labels)) {
+        declared = withDeclaration(declared, one, call);
       }
       continue;
     }
-    const skipped = skipNames.get(called);
-    if (skipped !== undefined) {
-      declared = applySkips(declared, skipsOf(statement, skipped, read.facts));
+    const skipped = skipping.get(call.name);
+    if (skipped !== undefined && call.runs !== "never") {
+      declared = applySkip(declared, withArgumentsAs(skipped, call), skipped);
     }
   }
 
   const resolved = declared.map((declaration) =>
-    linkFor(
-      declaration,
-      writtenAt(
-        declaration,
-        filterMethod(ancestry, declaration.methodName, read),
-      ),
-    ),
+    linkFor(declaration, writtenAt(declaration, ancestry, read)),
   );
 
   return [
@@ -209,31 +207,58 @@ export function controllerFilterChain(
   ];
 }
 
+/** The call with its arguments as the library reads them. A call that lists its methods can end in a hash of options. */
+function withArgumentsAs(
+  form: RbControllerFilter,
+  call: FilterCall,
+): FilterCall {
+  return form.methodFrom === "argument"
+    ? { ...call, passed: withOptionsAtTheEnd(call.passed) }
+    : call;
+}
+
+/**
+ * The chain with one more declaration. A handler named in a second
+ * `rescue_from` keeps its first registration where it was, since the
+ * library tries each in turn, and so does a filter that is declared
+ * again under a condition.
+ */
+function withDeclaration(
+  declared: readonly Declaration[],
+  declaration: Declaration,
+  call: FilterCall,
+): Declaration[] {
+  if (call.runs === "never") {
+    return [...declared];
+  }
+  if (call.runs === "maybe") {
+    const reason = "this filter is declared under a condition";
+    return [...declared, doubted(declaration, [declaration.coverage], reason)];
+  }
+  const kept =
+    declaration.filter.onThrow === true
+      ? declared
+      : declared.filter((one) => !sameFilter(one, declaration));
+  return [...kept, declaration];
+}
+
 /** The declaration as the chain keeps it: with its code when the run found it, or as an unread filter. */
 function linkFor(
   declaration: Declaration,
   written: WrittenAt | null,
 ): FilterLink {
+  const { filter, coverage, rescues, given } = declaration;
   if (written === null) {
     return {
       unread: {
-        filter: declaration.filter,
-        methodName: declaration.methodName,
-        declaredIn: declaration.declaredIn,
-        only: declaration.only,
-        except: declaration.except,
+        filter,
+        methodName: given.name,
+        declaredIn: declaration.declaredIn.file,
+        ...coverage,
       },
     };
   }
-  return {
-    read: {
-      filter: declaration.filter,
-      ...written,
-      only: declaration.only,
-      except: declaration.except,
-      rescues: declaration.rescues,
-    },
-  };
+  return { read: { filter, ...written, ...coverage, rescues } };
 }
 
 /** The declaration a link was made from, whichever kind it is. */
@@ -257,16 +282,20 @@ type WrittenAt = Pick<
 
 /**
  * Where the code a filter runs is written: the method the declaration
- * gives, or the block a handler was declared with when no method by that
- * name is found.
+ * gives, or its block, unless the block only calls a method the project
+ * defines. Null when neither was read.
  */
 function writtenAt(
-  declaration: Declaration,
-  found: MethodLookup,
+  { given, declaredIn }: Declaration,
+  ancestry: Ancestry,
+  read: BodyReading,
 ): WrittenAt | null {
-  if (found.type === "found") {
+  const methodName = methodRunBy(given);
+  const found =
+    methodName === null ? null : filterMethod(ancestry, methodName, read);
+  if (methodName !== null && found?.type === "found") {
     return {
-      methodName: declaration.methodName,
+      methodName,
       nameKind: "binding",
       method: found.method,
       file: methodFileOf(found),
@@ -279,18 +308,25 @@ function writtenAt(
     };
   }
 
-  const inline = declaration.inline;
-  if (inline === undefined) {
+  if (given.type !== "block" && given.type !== "library") {
     return null;
   }
   return {
-    methodName: inline.label,
+    methodName: given.name,
     nameKind: "label",
-    method: inline.block,
-    file: inline.declaredIn.file,
-    enclosingQualifiedName: inline.declaredIn.info.qualifiedName,
-    nesting: inline.declaredIn.info.bodyNesting,
+    method: given.type === "block" ? given.block : given.call,
+    file: declaredIn.file,
+    enclosingQualifiedName: declaredIn.info.qualifiedName,
+    nesting: declaredIn.info.bodyNesting,
   };
+}
+
+/** The method a filter call gives by name, or the one its block does nothing but call. */
+function methodRunBy(given: GivenMethod): string | null {
+  if (given.type === "block") {
+    return blockHandlerName(given.block);
+  }
+  return given.type === "method" ? given.name : null;
 }
 
 /**
@@ -312,29 +348,29 @@ function filterMethod(
 
 /** Whether the library runs this filter for the given action. */
 export function filterCoversAction(
-  filter: Pick<ControllerFilter, "only" | "except">,
+  filter: Actions,
   actionName: string,
 ): boolean {
-  if (filter.except.has(actionName)) {
-    return false;
-  }
-  return filter.only === null || filter.only.has(actionName);
+  return includesAction(filter, actionName);
 }
 
 /**
  * The reference an action records, which points at the filter's own
- * unit. `caught` gives a handler's exception classes as the run read them.
+ * unit. `caught` gives a handler's exception classes as the run read
+ * them, and `mayNotRun` why the action may not get the filter after all.
  */
 export function filterReference(
   filter: ControllerFilter,
   displayPath: string,
   caught?: HandlerClasses,
+  mayNotRun?: string,
 ): WrapperReference {
   return {
     file: displayPath,
     name: filter.methodName,
     ...(filter.filter.onThrow === true ? { onThrow: true } : {}),
     ...(caught === undefined ? {} : caughtClassesOf(caught)),
+    ...(mayNotRun === undefined ? {} : { mayNotRun }),
   };
 }
 
@@ -347,11 +383,13 @@ export function filterReference(
 export function unreadFilterReference(
   filter: UnreadFilter,
   displayPath: string,
+  mayNotRun?: string,
 ): WrapperReference {
   return {
     file: displayPath,
     name: filter.methodName,
     ...(filter.filter.onThrow === true ? { onThrow: true } : {}),
+    ...(mayNotRun === undefined ? {} : { mayNotRun }),
   };
 }
 
@@ -386,19 +424,7 @@ export function filterUnit(
   reading: FilterReading = {},
 ): RawCodeStructure {
   const range = rangeOf(filter.method);
-  const { respondingHelper, raises } = reading;
-  const branches = responseBranches(
-    filter.method,
-    pattern,
-    body.effects ?? [],
-    body.extraEffects,
-    {
-      fallthrough: "handOn",
-      facts: reading.facts,
-      ...(respondingHelper === undefined ? {} : { respondingHelper }),
-      ...(raises === undefined ? {} : { raises }),
-    },
-  );
+  const branches = filterBranches(filter, pattern, body, reading);
   return {
     identity: {
       name: filter.methodName,
@@ -420,6 +446,40 @@ export function filterUnit(
     dependencyCalls: [],
     declaredContract: null,
   };
+}
+
+/** Whether the library runs a check of its own for this filter, so the project has no body for it. */
+export function isLibraryCheck(filter: ControllerFilter): boolean {
+  return filter.filter.methodFrom === "library";
+}
+
+function filterBranches(
+  filter: ControllerFilter,
+  pattern: ControllerActions,
+  body: FilterBody,
+  { facts, respondingHelper, raises }: FilterReading,
+): RawBranch[] | null {
+  const { method } = filter;
+  if (isLibraryCheck(filter)) {
+    const { name, rejectsWith } = filter.filter;
+    const status =
+      rejectsWith === undefined
+        ? absentReading
+        : writtenReading(rejectsWith, rangeOf(method));
+    return checkedByLibrary(method, name, status, pattern);
+  }
+  return responseBranches(
+    method,
+    pattern,
+    body.effects ?? [],
+    body.extraEffects,
+    {
+      fallthrough: "handOn",
+      facts,
+      ...(respondingHelper === undefined ? {} : { respondingHelper }),
+      ...(raises === undefined ? {} : { raises }),
+    },
+  );
 }
 
 /** The one branch of a filter whose body writes no response at all. */
@@ -447,72 +507,116 @@ function handsOn(range: Range, body: FilterBody): RawBranch {
   );
 }
 
-/** The method a receiverless call statement invokes, such as `before_action`. */
-function calledName(statement: RbNode): string | null {
-  if (statement.type !== "call" || field(statement, "receiver") !== null) {
-    return null;
-  }
-  return field(statement, "method")?.text ?? null;
-}
-
-/** One declaration per method, since `before_action :a, :b` registers two. */
+/** One declaration for each method or block, since `before_action :a, :b` registers two. */
 function declarationsOf(
-  statement: RbNode,
+  call: FilterCall,
   filter: RbControllerFilter,
-  declaredIn: ReachedBody,
   facts: Database | undefined,
-  inlineOrdinal: number,
+  labelFor: BlockLabels,
 ): Declaration[] {
-  const args = readCallArgs(field(statement, "arguments"));
-  const keywords = filter.actionKeywords;
-  const only =
-    keywords === undefined
-      ? null
-      : actionsUnder(args.keyword[keywords.include], facts);
-  const except =
-    keywords === undefined
-      ? null
-      : actionsUnder(args.keyword[keywords.exclude], facts);
+  const coverage = coverageOf(actionsGiven(call.passed, filter));
   const rescues =
     filter.onThrow === true
-      ? rescuedClasses(args, declaredIn.info.bodyNesting, facts)
+      ? rescuedClasses(call.passed, call.block.info.bodyNesting, facts)
       : RESCUES_NOTHING;
-  const inline = inlineHandler(
-    statement,
-    args,
+  return methodsGiven(call, filter, labelFor).map((given) => ({
     filter,
-    declaredIn,
-    inlineOrdinal,
-  );
-  return methodNamesOf(args, filter, facts, inline).map((methodName) => ({
-    filter,
-    methodName,
-    only,
-    except: except ?? new Set<string>(),
+    given,
+    coverage,
     rescues,
-    declaredIn: declaredIn.file,
-    ...(inline === undefined ? {} : { inline }),
+    declaredIn: call.block,
   }));
 }
 
-/**
- * The block a filter is declared with in place of a method. It has no
- * name of its own, so its label counts the blocks declared that way in
- * the class, `rescue_from#0` for the first, and stays the same when the
- * classes it rescues are renamed.
- */
-function inlineHandler(
-  statement: RbNode,
-  args: ReturnType<typeof readCallArgs>,
+/** What a filter call gives the library to run, in order. */
+function methodsGiven(
+  call: FilterCall,
   filter: RbControllerFilter,
-  declaredIn: ReachedBody,
-  ordinal: number,
-): InlineHandler | undefined {
-  const block = blockInPlaceOfMethod(statement, args, filter);
-  if (block === null || blockStatements(block).length === 0) {
-    return undefined;
+  labelFor: BlockLabels,
+): GivenMethod[] {
+  const { positional, unreadList, keyword } = call.passed;
+  if (filter.methodFrom === "library") {
+    const name = labelFor(call.call, call);
+    return [{ type: "library", name, call: call.call }];
   }
-  return { block, label: `${filter.name}#${ordinal}`, declaredIn };
+  if (filter.methodFrom === "withKeyword") {
+    const handler = keyword.with;
+    return handler === undefined
+      ? blockPassed(call, labelFor)
+      : methodGivenBy(handler, call, labelFor);
+  }
+  return [
+    ...positional.flatMap((arg) => methodGivenBy(arg, call, labelFor)),
+    ...(unreadList === null ? [] : [unread(unreadList.node)]),
+    ...blockPassed(call, labelFor),
+  ];
+}
+
+function unread(argument: RbNode): GivenMethod {
+  return { type: "unread", name: argument.text };
+}
+
+/** The block written after the call, or the `&block` it passes on. */
+function blockPassed(call: FilterCall, labelFor: BlockLabels): GivenMethod[] {
+  const written = field(call.call, "block");
+  if (written !== null) {
+    return blockGiven(written, call, labelFor);
+  }
+  const { block } = call.passed;
+  return block === null ? [] : [unread(block)];
+}
+
+function methodGivenBy(
+  arg: PassedArgument,
+  call: FilterCall,
+  labelFor: BlockLabels,
+): GivenMethod[] {
+  if (arg.node.type === LAMBDA_TYPE) {
+    const block = field(arg.node, "body");
+    return block === null ? [] : blockGiven(block, call, labelFor);
+  }
+  const name = literalOf(arg.value());
+  return [name === null ? unread(arg.node) : { type: "method", name }];
+}
+
+/** A block with nothing in it runs nothing, so it isn't a filter. */
+function blockGiven(
+  block: RbNode,
+  call: FilterCall,
+  labelFor: BlockLabels,
+): GivenMethod[] {
+  return blockStatements(block).length === 0
+    ? []
+    : [{ type: "block", name: labelFor(block, call), block }];
+}
+
+type BlockLabels = (code: RbNode, call: FilterCall) => string;
+
+/**
+ * Labels the filters that have no method: a block, or a check the
+ * library makes. The label counts the ones declared the same way in the
+ * class, `rescue_from#0` for the first, and stays the same when the
+ * classes it rescues are renamed. In a class method the count is the
+ * method's, so every controller that calls it gets the same label.
+ */
+function blockLabels(): BlockLabels {
+  const known = new NodeMap<string>();
+  const seen = new Map<string, number>();
+  return (code, call) => {
+    const earlier = known.get(code);
+    if (earlier !== undefined) {
+      return earlier;
+    }
+    const { file, info } = call.block;
+    const form =
+      call.within === null ? call.name : `${call.within}.${call.name}`;
+    const key = [file, info.qualifiedName, form].join("\u0000");
+    const ordinal = seen.get(key) ?? 0;
+    seen.set(key, ordinal + 1);
+    const label = `${form}#${ordinal}`;
+    known.set(code, label);
+    return label;
+  };
 }
 
 /**
@@ -521,62 +625,20 @@ function inlineHandler(
  * class's name.
  */
 function rescuedClasses(
-  args: ReturnType<typeof readCallArgs>,
+  passed: PassedArguments,
   nesting: readonly string[],
   facts: Database | undefined,
 ): Rescues {
-  if (args.positional.length === 0) {
+  // Every element of a `*LIST` has the splat for its node.
+  const nodes = new NodeSet(passed.positional.map((arg) => arg.node));
+  if (passed.unreadList !== null) {
+    nodes.add(passed.unreadList.node);
+  }
+  const listed = [...nodes];
+  if (listed.length === 0) {
     return { refs: [], someUnread: true };
   }
-  return classesListedIn(args.positional, nesting, facts, {
-    acceptStrings: true,
-  });
-}
-
-function methodNamesOf(
-  args: ReturnType<typeof readCallArgs>,
-  filter: RbControllerFilter,
-  facts: Database | undefined,
-  inline: InlineHandler | undefined,
-): string[] {
-  const named =
-    filter.methodFrom === "withKeyword"
-      ? withKeywordName(args, facts)
-      : symbolArgumentNames(args, facts);
-  if (named.length > 0 || inline === undefined) {
-    return named;
-  }
-  return [blockHandlerName(inline.block) ?? inline.label];
-}
-
-function withKeywordName(
-  args: ReturnType<typeof readCallArgs>,
-  facts: Database | undefined,
-): string[] {
-  const named = args.keyword.with;
-  const value = named === undefined ? null : stringValueOf(named, facts);
-  return value === null ? [] : [value];
-}
-
-/**
- * The block a filter is declared with in place of a method: a block in
- * place of `rescue_from`'s `with:`, or a block or lambda in place of a
- * `before_action` symbol.
- */
-function blockInPlaceOfMethod(
-  statement: RbNode,
-  args: ReturnType<typeof readCallArgs>,
-  filter: RbControllerFilter,
-): RbNode | null {
-  if (filter.methodFrom === "withKeyword") {
-    return args.keyword.with === undefined ? field(statement, "block") : null;
-  }
-
-  const lambda = args.positional.find((arg) => arg.type === "lambda");
-  if (lambda !== undefined) {
-    return field(lambda, "body");
-  }
-  return args.positional.length === 0 ? field(statement, "block") : null;
+  return classesListedIn(listed, nesting, facts, { acceptStrings: true });
 }
 
 function blockStatements(block: RbNode): RbNode[] {
@@ -600,34 +662,10 @@ function blockHandlerName(block: RbNode): string | null {
   const parameters = new Set(
     children(field(block, "parameters")).map((parameter) => parameter.text),
   );
-  if (only.type === "identifier") {
-    return parameters.has(only.text) ? null : only.text;
-  }
-  return calledName(only);
-}
-
-/** The method names a class body call passes as leading symbols, `:a` and `:b` in `before_action :a, :b`. */
-export function symbolArgumentNames(
-  args: ReturnType<typeof readCallArgs>,
-  facts: Database | undefined,
-): string[] {
-  return args.positional
-    .map((arg) => stringValueOf(arg, facts))
-    .filter((name): name is string => name !== null);
-}
-
-/** A skip identifies its filters by method name, the same way a filter declaration does. */
-function skipsOf(
-  statement: RbNode,
-  filterName: string,
-  facts: Database | undefined,
-): Skip[] {
-  const args = readCallArgs(field(statement, "arguments"));
-  const actions = actionsUnder(args.keyword.only, facts);
-  return args.positional
-    .map((arg) => stringValueOf(arg, facts))
-    .filter((name): name is string => name !== null)
-    .map((methodName) => ({ filterName, methodName, actions }));
+  const called = receiverlessCallName(only);
+  return only.type === "identifier" && parameters.has(only.text)
+    ? null
+    : called;
 }
 
 /**
@@ -637,55 +675,55 @@ function skipsOf(
  */
 function sameFilter(one: Declaration, other: Declaration): boolean {
   return (
-    namedBySymbol(one) &&
-    namedBySymbol(other) &&
+    one.given.type === "method" &&
+    other.given.type === "method" &&
     one.filter.name === other.filter.name &&
-    one.methodName === other.methodName
+    one.given.name === other.given.name
   );
 }
 
-function namedBySymbol(declaration: Declaration): boolean {
-  return declaration.inline === undefined;
-}
-
-/**
- * What is left once the skips are applied. A skip that lists no actions
- * removes the filter altogether.
- */
-function applySkips(
+/** What is left once a skip has run. It finds the filters by the symbol they were declared with. */
+function applySkip(
   declared: readonly Declaration[],
-  skips: readonly Skip[],
+  call: FilterCall,
+  filter: RbControllerFilter,
 ): Declaration[] {
-  const left: Declaration[] = [];
-  for (const declaration of declared) {
-    const reaching = skips.filter(
-      (skip) =>
-        namedBySymbol(declaration) &&
-        skip.filterName === declaration.filter.name &&
-        skip.methodName === declaration.methodName,
-    );
-    if (reaching.some((skip) => skip.actions === null)) {
-      continue;
+  const { passed } = call;
+  const names = passed.positional.map((arg) => literalOf(arg.value()));
+  const skip: Skip = {
+    given: actionsGiven(passed, filter),
+    conditional: (filter.conditionKeywords ?? []).some(
+      (keyword) => passed.keyword[keyword] !== undefined,
+    ),
+  };
+  const everyNameRead = !names.includes(null) && passed.unreadList === null;
+
+  return declared.flatMap((one) => {
+    if (one.filter !== filter || one.given.type !== "method") {
+      return [one];
     }
-    const except = new Set(declaration.except);
-    for (const skip of reaching) {
-      for (const action of skip.actions ?? []) {
-        except.add(action);
-      }
+    const named = names.includes(one.given.name);
+    if (!named && everyNameRead) {
+      return [one];
     }
-    left.push({ ...declaration, except });
-  }
-  return left;
+    if (!named || skip.given.unread) {
+      const reason = `a \`${call.name}\` whose arguments weren't read may take this filter off`;
+      return [doubted(one, actionsSkipped(skip), reason)];
+    }
+    if (call.runs === "maybe") {
+      const reason = `a \`${call.name}\` written under a condition may take this filter off`;
+      return [doubted(one, actionsSkipped(skip), reason)];
+    }
+    const coverage = afterSkip(one.coverage, skip);
+    return coverage === null ? [] : [{ ...one, coverage }];
+  });
 }
 
-/** The actions a keyword's value comes down to: one symbol, or an array of them. */
-function actionsUnder(
-  node: RbNode | undefined,
-  facts: Database | undefined,
-): ReadonlySet<string> | null {
-  if (node === undefined) {
-    return null;
-  }
-  const found = namesOf(node, facts);
-  return found === null ? null : new Set(found);
+function doubted(
+  declaration: Declaration,
+  actions: readonly Actions[],
+  reason: string,
+): Declaration {
+  const coverage = inDoubt(declaration.coverage, actions, reason);
+  return { ...declaration, coverage };
 }

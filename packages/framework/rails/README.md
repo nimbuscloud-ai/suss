@@ -45,6 +45,38 @@ Framework pack for [Rails](https://rubyonrails.org/) controller actions and the 
   ```
 
   Every action in the project now reports 401 when there is no session, and its own outcomes under the negation of that test. `only:` and `except:` limit a filter to some of the actions, `skip_before_action` removes one again, and a filter on a base class applies to every controller that inherits from it. A `rescue_from ... with: :handler` runs only when the action raised, so what its method responds with is reported on the paths that raise. A `rescue_from` given a block that hands the error to one method, `{ |e| render_denied e }`, is read the same way. A `raise` written in an action or a filter ends its path with a throw, and only the handler Rails would pick for that exception's class is composed in. The pack lists the ActionController and ActiveRecord exceptions with the classes they inherit from, and the status `rescue_responses` gives each, which a raise nothing rescues responds with. A constant from a directory `config/application.rb` adds to the autoloader, such as `lib`, resolves the way Rails resolves it, so a filter inherited past a module there still applies.
+- **Class methods that change the filters**: the login that `bin/rails generate authentication` writes lets a controller open some of its actions through a class method:
+
+  ```ruby
+  module Authentication
+    extend ActiveSupport::Concern
+
+    included do
+      before_action :require_authentication
+    end
+
+    class_methods do
+      def allow_unauthenticated_access(**options)
+        skip_before_action :require_authentication, **options
+      end
+    end
+  end
+
+  class SessionsController < ApplicationController
+    allow_unauthenticated_access only: %i[ new create ]
+  end
+  ```
+
+  `new` and `create` don't report the login redirect, and the other actions do. The adapter follows such a call into a concern's `class_methods do` block, a `ClassMethods` module, a module the controller extends, or a parent class, with the arguments the call passes. It does the same for a class method that calls `before_action` or `rescue_from`. When it can't tell which actions a skip is for, or whether the skip runs at all, the filter stays on those actions, its responses get a low confidence, and the reason is printed beside them.
+- **HTTP authentication**: Rails sends the 401 for its own name and password check, so the pack says which calls make one:
+
+  ```ruby
+  class Admin::ReportsController < ApplicationController
+    http_basic_authenticate_with name: ENV["ADMIN"], password: ENV["PASSWORD"], except: :index
+  end
+  ```
+
+  Every action but `index` now reports a 401 beside its own outcomes. `authenticate_or_request_with_http_basic`, and the `_token` and `_digest` calls beside it, send 401 when the check fails and go on when it passes, in a filter or in an action. `request_http_basic_authentication` and its two siblings always send it. `authenticate_with_http_basic` only returns what its block does, so it adds no response. The condition on the 401 is the call's name without its arguments, which may contain a password.
 - **The methods Rails gives every controller**: when an action uses `params[:id]`, `render`, `head`, `session` or `redirect_to`, it is calling something `ActionController::Base` or `ActionController::API` defines, which the project did not write. The pack declares those methods, and the adapter leaves them out of the action's effects. What remains is what the action reaches in the project: its services, its models and its own helpers. A controller method that a gem defines is a separate case, and a project lists those with `inheritedMethodNames` below.
 - **The naming-convention fallback**: when the routes file this pack was given does not exist, every action named after one of Rails' seven conventional actions (`index`, `show`, `new`, `create`, `edit`, `update`, `destroy`) is bound at the method and path the convention gives it, and the run records one gap saying so. When the routes file does exist, it decides. An action it does not route stays unbound, even if its name looks conventional.
 - **Configuration files rendered at boot**: Rails renders every YAML file it loads from `config/` through ERB before parsing it. That covers `database.yml`, `cable.yml`, `storage.yml` and any file `config_for` loads, and Solid Queue's `queue.yml` and Sidekiq's `sidekiq.yml` are rendered the same way. The pack lists each `.yml` file directly under `config/` as a boot template, and the adapter reads the Ruby in its tags as code that runs when the app loads. `url: <%= ENV['DATABASE_URL'] %>` in `database.yml` is then a read of `DATABASE_URL` on a load-time unit named `database.yml`, and not on any action. Locale files sit in `config/locales` and are not rendered, so they are left out.
@@ -62,7 +94,9 @@ Framework pack for [Rails](https://rubyonrails.org/) controller actions and the 
 - **`respond_to` is treated as a loop.** Each format block gets its own transition, under a condition saying that block ran, and there is one more transition for the path where none of them ran. Reading the source cannot tell which format the request asked for.
 - **A helper called by its bare name is followed.** `render json: visible_items` calls `visible_items` on self, so the action gets an invocation effect for it and the helper gets its own summary, private or not. The Ruby adapter's README explains how a bare name is told apart from a read of a local variable. A method a gem defines on every controller is a call in the same way. The common one is `current_user` from Devise. It shows up on the summary as an invocation that nothing follows until the project lists it under `inheritedMethodNames`.
 - **Visibility is read top to bottom, at the top level only.** A bare `private`/`protected`/`public`, a `private def name; end` and a `private :a, :b` are all read, in the order the class body has them. A visibility call inside an `if` or a block is not read, and a method it would have marked is treated as public.
-- **`around_action` and `after_action` are not read.** The pack only declares the two calls that decide what a request returns. A filter written as a block instead of a method name is not read either, and neither is one whose method comes from a gem, since there is no body to read.
+- **`around_action` and `after_action` are not read.** The pack only declares the two calls that decide what a request returns.
+- **A filter whose method comes from a gem has no body to read.** Every action it covers lists it as a filter suss couldn't read. A class method that a gem defines, such as CanCanCan's `load_and_authorize_resource`, isn't followed, so a filter it adds goes unreported.
+- **Two ways to declare filters are not followed.** One is a concern that writes `def self.included(base)` and calls `base.before_action` in it. The other is `with_options only: :show do`, whose options the filters inside don't get.
 - **`routes.rb` is read once, on its own.** A route path or a `to:` target built from values the file itself sets is read to the string Rails serves. Those values can be a local variable in the draw block, a constant above it, an interpolation, `File.join`, or the default of an `ENV.fetch`. A path built from a value the file does not set, such as `ENV["PREFIX"]` or a method defined elsewhere, is not read, and the action it would have bound stays unbound.
 
 ## Where it fits in suss
