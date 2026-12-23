@@ -22,11 +22,11 @@ import {
   incompletenessPathFor,
   packSidesByName,
   packSpecFrom,
-  splitSpec,
 } from "./extract.js";
 import { withoutIncludedPacks } from "./includedPacks.js";
 import { readerFoundNothing, valuesFor } from "./init.js";
 import { findInitTargets } from "./initTargets.js";
+import { splitSpec } from "./packSpec.js";
 import {
   PROJECT_FILE,
   projectFileFor,

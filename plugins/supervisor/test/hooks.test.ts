@@ -414,6 +414,65 @@ describe("with a stand-in suss the project installs", () => {
     expect(unknown.stdout).toBe("");
     expect(unknown.stderr).toContain('there is no "pre-edit" hook');
   });
+
+  it.each([".suss", ".suss/session"])(
+    "keeps no record when %s is a link out of the repository, and says so once",
+    (at) => {
+      installFakeSuss(project, {});
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), "suss-outside-"));
+      const kept = path.join(outside, SESSION, "state", "notes.txt");
+      fs.mkdirSync(path.dirname(kept), { recursive: true });
+      fs.writeFileSync(kept, "mine");
+      fs.mkdirSync(path.dirname(path.join(project, at)), { recursive: true });
+      fs.symlinkSync(outside, path.join(project, at));
+
+      const start = runHook(event("session-start"), project, {});
+      const others = [
+        event("prompt", { prompt: "add a route" }),
+        edited("src/orders/create.ts"),
+        event("stop"),
+        event("session-end", { reason: "other" }),
+      ].map((one) => runHook(one, project, {}));
+
+      expect(String(start.output?.systemMessage)).toContain(
+        "a link there leads out of the repository",
+      );
+      expect(others.map((one) => [one.stdout, one.stderr])).toEqual(
+        others.map(() => ["", ""]),
+      );
+      expect(fs.readdirSync(outside, { recursive: true })).toEqual([
+        SESSION,
+        path.join(SESSION, "state"),
+        path.join(SESSION, "state", "notes.txt"),
+      ]);
+      fs.rmSync(outside, { recursive: true });
+    },
+  );
+
+  it("keeps no record behind a link into git's own folder", () => {
+    installFakeSuss(project, {});
+    fs.mkdirSync(path.join(project, ".git"));
+    fs.symlinkSync(".git", path.join(project, ".suss"));
+
+    const start = runHook(event("session-start"), project, {});
+
+    expect(String(start.output?.systemMessage)).toContain(
+      "a link there leads out of the repository",
+    );
+    expect(fs.readdirSync(path.join(project, ".git"))).toEqual([]);
+  });
+
+  it("keeps its record behind a link that stays in the repository", () => {
+    installFakeSuss(project, {});
+    fs.mkdirSync(path.join(project, "state"));
+    fs.symlinkSync("state", path.join(project, ".suss"));
+
+    runHook(event("session-start"), project, {});
+
+    expect(fs.existsSync(path.join(project, "state", "session", SESSION))).toBe(
+      true,
+    );
+  });
 });
 
 function verdicts(parts: Partial<IntentCheck> = {}): IntentCheck {

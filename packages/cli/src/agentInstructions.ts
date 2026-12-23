@@ -17,6 +17,7 @@ import { UNREAD_FORMATS } from "@suss/behavioral-ir";
 import rawInstructions from "./agentInstructions.md?raw";
 import { languageOf, readCommands, unnamedLanguages } from "./init.js";
 import { LANGUAGE_LABEL } from "./language.js";
+import { whyLeftAlone } from "./leftAlone.js";
 
 import type { PackSuggestion } from "./init.js";
 import type { InitTarget } from "./initTargets.js";
@@ -160,7 +161,7 @@ const SHELL_ASK_BLOCK = [
 
 export interface AgentInstructionResult {
   file: string;
-  status: "created" | "updated" | "unchanged";
+  status: "created" | "updated" | "unchanged" | "leftAlone";
   text: string;
 }
 
@@ -314,6 +315,10 @@ export function agentInstructionFilesToUpdate(
   const block = renderAgentSection(targets, unread);
   return agentInstructionTargets(root)
     .filter((spec) => {
+      if (whyLeftAlone(root, spec.file) !== null) {
+        return false;
+      }
+
       const full = path.join(root, spec.file);
       const existing = fs.existsSync(full)
         ? fs.readFileSync(full, "utf8")
@@ -323,9 +328,17 @@ export function agentInstructionFilesToUpdate(
     .map((spec) => spec.file);
 }
 
+/** Why `writeAgentInstructions` leaves some files alone, one line for each. */
+export function agentInstructionFilesLeftAlone(root: string): string[] {
+  return agentInstructionTargets(root)
+    .map((spec) => whyLeftAlone(root, spec.file))
+    .filter((why) => why !== null);
+}
+
 /**
  * Writes or refreshes the suss section in every matching agent instruction
- * file under `root`, leaving files whose bytes didn't change untouched.
+ * file under `root`. It doesn't touch a file whose bytes stay the same, or
+ * one behind a link that leads out of the repository.
  */
 export function writeAgentInstructions(
   root: string,
@@ -336,6 +349,12 @@ export function writeAgentInstructions(
   const results: AgentInstructionResult[] = [];
 
   for (const spec of agentInstructionTargets(root)) {
+    const leftAlone = whyLeftAlone(root, spec.file);
+    if (leftAlone !== null) {
+      results.push({ file: spec.file, status: "leftAlone", text: leftAlone });
+      continue;
+    }
+
     const full = path.join(root, spec.file);
     const existing = fs.existsSync(full) ? fs.readFileSync(full, "utf8") : null;
     const next = mergeAgentBlock(existing, block, spec.frontMatter);

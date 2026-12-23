@@ -27,7 +27,7 @@ import {
   renderIntentReminder,
   renderStopReport,
 } from "./report.mjs";
-import { Session } from "./session.mjs";
+import { recordLeadsOut, Session } from "./session.mjs";
 import { findSuss, runSuss, whyItFailed } from "./suss.mjs";
 
 /** @typedef {import("./types.js").HookContext} HookContext */
@@ -53,16 +53,27 @@ const HANDLERS = {
  * @param {string} event
  * @param {HookInput} input
  * @param {HookContext} context
+ * @returns {Promise<HookOutput>}
  */
-export function handleEvent(event, input, context) {
+export async function handleEvent(event, input, context) {
   const handler = HANDLERS[event];
   if (handler === undefined) {
     throw new Error(
       `there is no "${event}" hook. The hooks are ${Object.keys(HANDLERS).join(", ")}.`,
     );
   }
+
+  if (recordLeadsOut(context.projectDir)) {
+    return event === "session-start" ? RECORD_LEADS_OUT : null;
+  }
   return handler(input, context);
 }
+
+/** Said once, at the start, because no record can say that it was said. */
+const RECORD_LEADS_OUT = {
+  systemMessage:
+    "suss doesn't check this session. It keeps its record in .suss/session, and a link there leads out of the repository. Replace the link with a folder and start a new session.",
+};
 
 /**
  * The paths and budgets a hook runs with, from the environment Claude

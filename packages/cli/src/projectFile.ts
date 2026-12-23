@@ -15,6 +15,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { refuseUnnamedPacks } from "./packSpec.js";
+
 import type { InitReport, PackSuggestion } from "./init.js";
 
 /** Written at the project root, next to `.sussignore.json`. */
@@ -28,7 +30,7 @@ export interface ExtractEntry {
   dir?: string;
   /** The tsconfig, for TypeScript, relative to the project root. */
   project?: string;
-  /** Pack names as `-f` takes them. */
+  /** Package names of packs, each with its config after an `=` when it has one. `-f` also takes a path, and this doesn't. */
   packs: string[];
 }
 
@@ -126,12 +128,23 @@ function packSpecFor(
   return `${suggestion.name}=${path.join(directory, file)}`;
 }
 
-/** Null when the project has no `suss.json`, or one that does not parse. */
+/**
+ * Null when the project has no `suss.json`, or one that does not parse.
+ * It throws when the file lists a pack by anything but a package name, so
+ * no command gets as far as loading one.
+ */
 export function readProjectFile(root: string): ProjectFile | null {
+  const file = path.join(root, PROJECT_FILE);
+  const parsed = parsedProjectFile(file);
+  if (parsed !== null) {
+    refuseUnnamedPacks(file, parsed.read);
+  }
+  return parsed;
+}
+
+function parsedProjectFile(file: string): ProjectFile | null {
   try {
-    const parsed = JSON.parse(
-      fs.readFileSync(path.join(root, PROJECT_FILE), "utf8"),
-    ) as ProjectFile;
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as ProjectFile;
     return Array.isArray(parsed?.read) ? parsed : null;
   } catch {
     return null;

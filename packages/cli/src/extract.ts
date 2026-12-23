@@ -65,6 +65,7 @@ import {
 } from "./language.js";
 import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
 import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
+import { splitSpec } from "./packSpec.js";
 import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
 import { formatProjectsBelow, projectsBelow } from "./projectsBelow.js";
@@ -407,18 +408,6 @@ function packsToOffer(): string[] {
   return Object.keys(BUILTIN_FRAMEWORKS).filter(
     (name) => parseLanguage(languageOfPack(name)) !== null,
   );
-}
-
-/** A `-f` spec split at its `=` into the pack name and the config path. */
-export function splitSpec(spec: string): { name: string; configPath?: string } {
-  const separator = spec.indexOf("=");
-  if (separator === -1) {
-    return { name: spec };
-  }
-  return {
-    name: spec.slice(0, separator),
-    configPath: spec.slice(separator + 1),
-  };
 }
 
 /**

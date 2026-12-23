@@ -14,7 +14,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -24,6 +24,7 @@ import {
   CHECKOUTS,
   cacheBudget,
   ENTRY_PREFIX,
+  hasLinkedFolder,
   isEntryDir,
   keepWithinBudget,
   MANIFEST,
@@ -383,6 +384,9 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     run: RunStart,
   ): Promise<CacheLookup> => {
     const place = placeFor(input);
+    if (place.linked) {
+      return missDiag("no-manifest");
+    }
     const manifest = await manifests.readAtRunStart(
       path.join(place.checkoutDir, MANIFEST),
       place.paths,
@@ -449,6 +453,9 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     },
     async plan(input: CacheInput): Promise<PartialPlan<Meta, UnitData> | null> {
       const place = placeFor(input);
+      if (place.linked) {
+        return null;
+      }
       // A checkout with no manifest of its own starts from the one another
       // checkout wrote last, and keeps whatever its files' content matches.
       const own = await manifests.readAgain(
@@ -492,6 +499,9 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
       attribution?: CacheAttribution<Meta, UnitData>,
     ): Promise<void> {
       const place = placeFor(input);
+      if (place.linked) {
+        return;
+      }
       const { entryDir, checkoutDir, paths } = place;
       // Only the file stamps and stored ids are read from the previous entry.
       const previous = await manifests.readAgain(
@@ -550,12 +560,13 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         path.join(checkoutDir, MANIFEST),
         [...documentPieces(manifest)].map(paths.storedPiece),
       );
-      writeFileSync(
-        path.join(checkoutDir, STORED),
+      // Each file is renamed into place, so a link with its name is
+      // replaced and the file behind the link stays as it was.
+      writeFileAtomically(path.join(checkoutDir, STORED), [
         JSON.stringify([...storedIds(manifest), ...storedIds(previous)]),
-      );
+      ]);
       if (place.root !== null) {
-        writeFileSync(path.join(checkoutDir, ROOT), place.root);
+        writeFileAtomically(path.join(checkoutDir, ROOT), [place.root]);
       }
       await evict(cacheDir, checkoutDir);
     },
@@ -573,6 +584,8 @@ interface Place {
   paths: StoredPaths;
   /** The checkout's root, or null for a run outside git. */
   root: string | null;
+  /** Whether a folder of the entry is a link. A run then goes without the cache. */
+  linked: boolean;
 }
 
 function placeOf(cacheDir: string, input: CacheInput): Place {
@@ -587,6 +600,7 @@ function placeOf(cacheDir: string, input: CacheInput): Place {
     ),
     paths,
     root,
+    linked: hasLinkedFolder(entryDir),
   };
 }
 

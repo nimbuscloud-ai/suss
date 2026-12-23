@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { writeFileAtomically } from "@suss/behavioral-ir/files";
 import { mapFolderFor } from "@suss/extractor";
 
 import { checkDirectory } from "../check.js";
@@ -39,6 +40,7 @@ import type {
   UnreadPartOf,
   UnreadRecord,
 } from "@suss/behavioral-ir";
+import type { MapFolder } from "@suss/extractor";
 import type { ReadLimitChoices } from "../readLimits.js";
 import type { Card } from "./mapCards.js";
 import type { MapModel, MapRead } from "./mapModel.js";
@@ -76,10 +78,9 @@ export async function runMap(args: string[]): Promise<number> {
   }
 
   const root = path.resolve(positionals[0] ?? process.cwd());
-  const folder = mapFolderFor(root);
   const summariesDir =
     values.dir === undefined
-      ? await readInto(root, path.join(folder, "summaries"), limits)
+      ? await readInto(root, ownFolder(root).summaries, limits)
       : path.resolve(values.dir);
   if (summariesDir === null) {
     process.stderr.write(
@@ -113,9 +114,10 @@ export async function runMap(args: string[]): Promise<number> {
   });
   const cards = pickCards(model);
   const shown = LINK_TARGETS[links].model(model);
-  const out = path.resolve(
-    values.out ?? path.join(folder, MAP_FORMATS[format].defaultFile),
-  );
+  const out =
+    values.out === undefined
+      ? path.join(ownFolder(root).dir, MAP_FORMATS[format].defaultFile)
+      : path.resolve(values.out);
   const written =
     format === "json"
       ? `${JSON.stringify(mapJson(shown, cards), null, 2)}\n`
@@ -123,13 +125,29 @@ export async function runMap(args: string[]): Promise<number> {
           summariesDir: LINK_TARGETS[links].folder(summariesDir, root),
           sourceLines: sourceReader(model),
         });
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, written);
+  if (values.out === undefined) {
+    // Renamed into place, so a link with the page's name is replaced.
+    writeFileAtomically(out, [written]);
+  } else {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, written);
+  }
 
   process.stdout.write(
     `${[`suss map wrote ${shownPath(out)}`, ...terminalSummary(model), ...failedReadLines(checked.unread)].join("\n")}\n`,
   );
   return 0;
+}
+
+/** The folder map writes to when no flag says where, refused when a link leads it out of the repository. */
+function ownFolder(root: string): MapFolder {
+  const folder = mapFolderFor(root);
+  if (folder === null) {
+    throw new UsageError(
+      `map keeps its page and summaries in ${path.join(root, ".suss")}, and a link there leads out of the repository. Pass --cache-dir <path> to keep them somewhere else.`,
+    );
+  }
+  return folder;
 }
 
 type MapFormat = "page" | "json";

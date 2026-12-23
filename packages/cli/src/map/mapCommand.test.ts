@@ -322,4 +322,50 @@ describe("suss map", () => {
     const repoOfEntry = data.e.map((e) => data.u[e.u[0] as number]?.[7]);
     expect(new Set(repoOfEntry).size).toBe(2);
   });
+
+  it.each([".suss", ".suss/summaries"])(
+    "refuses to write when %s is a link out of the project",
+    async (at) => {
+      const project = path.join(work, "shop");
+      const outside = path.join(work, "outside");
+      write(path.join(outside, "0-extract.json"), "mine");
+      write(path.join(outside, "summaries", "0-extract.json"), "mine");
+      fs.cpSync(path.join(FIXTURES, "express"), project, { recursive: true });
+      readsIn(project, [
+        { kind: "extract", language: "typescript", packs: ["express"] },
+      ]);
+      fs.mkdirSync(path.dirname(path.join(project, at)), { recursive: true });
+      fs.symlinkSync(outside, path.join(project, at));
+
+      const run = await quietly(["map", project]);
+
+      expect(run.exit).toBe(1);
+      expect(run.stderr).toContain("Pass --cache-dir <path>");
+      expect(fs.readdirSync(outside, { recursive: true }).sort()).toEqual([
+        "0-extract.json",
+        "summaries",
+        path.join("summaries", "0-extract.json"),
+      ]);
+    },
+  );
+
+  it("replaces a link that has the page's name", async () => {
+    const project = path.join(work, "shop");
+    const outside = path.join(work, "notes.txt");
+    write(outside, "mine");
+    fs.cpSync(path.join(FIXTURES, "express"), project, { recursive: true });
+    readsIn(project, [
+      { kind: "extract", language: "typescript", packs: ["express"] },
+    ]);
+    fs.mkdirSync(path.join(project, ".suss"));
+    fs.symlinkSync(outside, path.join(project, ".suss", "map.html"));
+
+    const run = await quietly(["map", project]);
+
+    expect(run.exit, run.stderr).toBe(0);
+    expect(fs.readFileSync(outside, "utf8")).toBe("mine");
+    expect(
+      fs.readFileSync(path.join(project, ".suss", "map.html"), "utf8"),
+    ).toContain("<html");
+  });
 });
