@@ -1,12 +1,27 @@
 import { describe, expect, it } from "vitest";
 
-import { type MountEdge, mountedPathsOf } from "./mount.js";
+import { joinMountedPath, type MountEdge, mountedPathsOf } from "./mount.js";
 
 function edgesOf(
   pairs: Record<string, MountEdge[]>,
 ): ReadonlyMap<string, readonly MountEdge[]> {
   return new Map(Object.entries(pairs));
 }
+
+describe("a path joined onto its mount's prefix", () => {
+  it.each([
+    ["/v1", "/orders", "/v1/orders"],
+    ["/v1/", "/orders", "/v1/orders"],
+    // Fastify serves `one.get("orders")` in a plugin at "/v1/" here.
+    ["/v1/", "orders", "/v1/orders"],
+    ["/", "orders", "/orders"],
+    ["/", "/orders", "/orders"],
+    ["/v1", "orders", "/v1orders"],
+    ["/v1/", "", "/v1"],
+  ])("puts %j in front of %j as %j", (prefix, path, joined) => {
+    expect(joinMountedPath(prefix, path)).toBe(joined);
+  });
+});
 
 describe("what mount composition says per edge shape", () => {
   it("an unmounted child composes to the empty prefix", () => {
