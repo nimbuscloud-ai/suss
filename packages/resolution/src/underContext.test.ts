@@ -382,6 +382,22 @@ describe("where a class was made", () => {
     expect(sitesIn(TWO_CLIENTS).sort()).toEqual(["v1Site", "v2Site"]);
   });
 
+  it("lists them by file and place, whatever order the facts came in", () => {
+    const sites = ["app/b.py:5-9", "app/a.py:120-130", "app/a.py:40-60"];
+    const facts: Array<[string, ...string[]]> = [
+      ["objectValue", "Api"],
+      ["initializes", "Api", "Api"],
+      ["binds", "ApiRef", "Api"],
+    ];
+    for (const site of sites) {
+      facts.push(["call", site, "ApiRef"], ["writtenValue", site]);
+    }
+
+    const inOrder = ["app/a.py:40-60", "app/a.py:120-130", "app/b.py:5-9"];
+    expect(sitesIn(facts)).toEqual(inOrder);
+    expect(sitesIn([...facts].reverse())).toEqual(inOrder);
+  });
+
   it("gives nothing for a class nothing constructs", () => {
     expect(
       sitesIn([

@@ -10,6 +10,7 @@
  * question, the same way the context-free readers need `askResolution`.
  */
 
+import { byFileAndPlace } from "./nodeKey.js";
 import { answersAt, aroundOne, coveringFallback } from "./writtenValue.js";
 
 import type { Database } from "@suss/datalog";
@@ -105,9 +106,12 @@ const UNDER_SITE: FallbackRelations = {
 
 /**
  * Every site a class was made at, once `askResolution` has asked
- * `wantedSites` about it. These are the sites to put a value question
- * under.
+ * `wantedSites` about it, one file after another. These are the sites to
+ * put a value question under.
  */
 export function allocationSitesOf(db: Database, cls: string): string[] {
-  return db.lookup("wantedAllocatedAt", 0, cls).map((row) => String(row[1]));
+  return db
+    .lookup("wantedAllocatedAt", 0, cls)
+    .map((row) => String(row[1]))
+    .sort(byFileAndPlace);
 }
