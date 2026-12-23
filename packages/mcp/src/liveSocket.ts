@@ -490,6 +490,7 @@ function normalizeBuildReport(
     empty: stringList(raw.empty),
     configured: raw.configured === true,
     unread: unreadFromWire(raw),
+    configFilesOutside: stringList(raw.configFilesOutside),
   };
 }
 

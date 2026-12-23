@@ -129,6 +129,7 @@ export async function runIn(
   await sleep(20);
   setCacheDir(path.join(root, cache));
   const output = path.join(root, `${cache}.json`);
+  const tsconfig = path.join(root, "shop", "tsconfig.json");
   const said: string[] = [];
   const stderr = vi.spyOn(process.stderr, "write").mockImplementation((one) => {
     said.push(String(one));
@@ -137,7 +138,7 @@ export async function runIn(
   try {
     await extract({
       dir: path.join(root, "shop"),
-      tsconfig: path.join(root, "shop", "tsconfig.json"),
+      ...(fs.existsSync(tsconfig) ? { tsconfig } : {}),
       frameworks: [...packs],
       output,
       timing: true,

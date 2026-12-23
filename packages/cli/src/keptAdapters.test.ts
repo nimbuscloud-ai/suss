@@ -36,6 +36,29 @@ describe("KeptAdapters", () => {
     expect(kept.changedPaths()).toEqual(["src/b.ts"]);
   });
 
+  it("lists the config files of each tsconfig's last read, once each", () => {
+    const kept = new KeptAdapters();
+    kept.noteConfigFiles("api/tsconfig.json", [
+      "api/tsconfig.json",
+      "old.json",
+    ]);
+    kept.noteConfigFiles("api/tsconfig.json", [
+      "api/tsconfig.json",
+      "base.json",
+    ]);
+    kept.noteConfigFiles("web/tsconfig.json", [
+      "web/tsconfig.json",
+      "base.json",
+    ]);
+    kept.release();
+
+    expect(kept.configFiles()).toEqual([
+      "api/tsconfig.json",
+      "base.json",
+      "web/tsconfig.json",
+    ]);
+  });
+
   it("runs each adapter's own preparation, and nothing once they are let go", async () => {
     const kept = new KeptAdapters();
     const prepared: string[] = [];

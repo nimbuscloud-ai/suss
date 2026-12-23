@@ -20,6 +20,7 @@ export class KeptAdapters {
   private readonly slots = new Map<string, Slot>();
   private changed = new Set<string>();
   private changedThisRead: string[] = [];
+  private readonly configFilesOf = new Map<string, readonly string[]>();
 
   /**
    * The value kept in `slot` when it was made with the same `key`, or a
@@ -74,6 +75,20 @@ export class KeptAdapters {
   /** The files noted before the current read started. */
   changedPaths(): readonly string[] {
     return this.changedThisRead;
+  }
+
+  /** The files a read of `tsconfig` got its settings from, in place of what its last read noted. */
+  noteConfigFiles(tsconfig: string, files: readonly string[]): void {
+    this.configFilesOf.set(tsconfig, files);
+  }
+
+  /**
+   * Every config file the reads so far went through. A read that failed
+   * leaves what the one before it noted, since an edit to one of those
+   * files may be what makes the next read work. `release()` leaves them too.
+   */
+  configFiles(): string[] {
+    return [...new Set([...this.configFilesOf.values()].flat())];
   }
 
   /** Drops every adapter, so the memory they use can be reclaimed. */

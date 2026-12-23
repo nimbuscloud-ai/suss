@@ -324,6 +324,121 @@ describe("Project", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }, 60_000);
 
+  it.each([
+    ["in a folder above the project", "../tsconfig.base.json"],
+    ["in node_modules", "node_modules/@tsconfig/shop/tsconfig.json"],
+  ])(
+    "starts a rebuild when the tsconfig it extends %s is added or edited",
+    async (_where, base) => {
+      const repo = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-extends-")),
+      );
+      const root = path.join(repo, "shop");
+      const sendingRouteTo = (file: string): void =>
+        fs.writeFileSync(
+          path.join(root, base),
+          JSON.stringify({
+            compilerOptions: {
+              module: "ESNext",
+              moduleResolution: "Bundler",
+              paths: { "@route": [path.join(root, "src", file)] },
+            },
+          }),
+        );
+      projectWithOneRoute(root, "/unused");
+      fs.mkdirSync(path.dirname(path.join(root, base)), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "tsconfig.json"),
+        JSON.stringify({ extends: `./${base}`, include: ["src"] }),
+      );
+      for (const name of ["orders", "couriers"]) {
+        fs.writeFileSync(
+          path.join(root, `src/${name}.ts`),
+          `export const route = "/${name}";\n`,
+        );
+      }
+      fs.writeFileSync(
+        path.join(root, "src/app.ts"),
+        [
+          'import express from "express";',
+          'import { route } from "@route";',
+          "const app = express();",
+          "app.get(route, (req, res) => {",
+          "  res.status(200).json({ ok: true });",
+          "});",
+        ].join("\n"),
+      );
+      const project = new Project({ root, watch: true, settleMs: 50 });
+      const routes = () => routesIn(project.summaries());
+
+      const first = await project.start();
+      expect(first.configFilesOutside).toEqual([path.join(root, base)]);
+      // The writes above can still reach the watch of the root, which would
+      // start a build that has nothing to do with the config.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await project.settled();
+      expect(routes()).not.toContain("/orders");
+
+      sendingRouteTo("orders.ts");
+      await waitFor(() => routes().includes("/orders"));
+      expect(routes()).toContain("/orders");
+
+      sendingRouteTo("couriers.ts");
+      await waitFor(() => routes().includes("/couriers"));
+      expect(routes()).toContain("/couriers");
+
+      project.close();
+      fs.rmSync(repo, { recursive: true, force: true });
+    },
+    60_000,
+  );
+
+  it.each([
+    ["edited", "{}"],
+    ["added", null],
+  ])(
+    "builds once more when a tsconfig above it was %s while it built",
+    async (_how, before) => {
+      const repo = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-meanwhile-")),
+      );
+      const base = path.join(repo, "tsconfig.base.json");
+      const root = path.join(repo, "shop");
+      fs.mkdirSync(root);
+      if (before !== null) {
+        fs.writeFileSync(base, before);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      const project = new Project({ root, watch: true, settleMs: 50 });
+      let builds = 0;
+      // Each of these builds has read the config by the time it returns.
+      project.buildElsewhere(async (summaryDir) => {
+        builds += 1;
+        if (builds === 1) {
+          fs.writeFileSync(base, '{ "compilerOptions": {} }');
+        }
+        return {
+          summaryDir,
+          ran: [],
+          failed: [],
+          empty: [],
+          configured: true,
+          unread: [],
+          configFilesOutside: [base],
+        };
+      });
+
+      await project.start();
+      await waitFor(() => builds === 2);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      expect(builds).toBe(2);
+
+      project.close();
+      fs.rmSync(repo, { recursive: true, force: true });
+    },
+    60_000,
+  );
+
   it("says a project with no suss.json is not configured", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-bare-"));
     const project = new Project({ root, watch: false });

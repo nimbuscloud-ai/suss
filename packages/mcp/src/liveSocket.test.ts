@@ -532,6 +532,7 @@ describe("LiveSocket", () => {
       empty: [],
       configured: true,
       unread: [],
+      configFilesOutside: [],
     });
     const status = statusTool(project);
     expect(status.structuredContent).not.toHaveProperty("packHealth");

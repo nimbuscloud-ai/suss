@@ -1335,24 +1335,30 @@ async function runTypeScript(
       packs.length > 0 && packs.every((p) => p.discovery.length === 0),
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
-    ...tsconfigLimits(source, runRoot, namedFiles.length > 0),
+    ...tsconfigLimits(source, runRoot, namedFiles.length > 0, kept),
     unread: reports.unread ?? NOTHING_UNREAD,
     unreadManifests: [],
     packSides: packConfig.sides,
   };
 }
 
-/** What the run's tsconfig kept it from reading. A run given its files by name read what it was asked to. */
+/**
+ * What the run's tsconfig kept it from reading. A run given its files by
+ * name read what it was asked to. `kept` gets the config files, for a
+ * server to watch.
+ */
 function tsconfigLimits(
   source: Source,
   runRoot: string,
   filesNamed: boolean,
+  kept: KeptAdapters | undefined,
 ): Pick<LanguageRun, "tsconfigProblems" | "javascriptLeftOut"> {
   if (source.kind === "directory") {
     return { tsconfigProblems: [], javascriptLeftOut: null };
   }
 
   const read = readTsconfig(source.path);
+  kept?.noteConfigFiles(source.path, read.configFiles);
   return {
     tsconfigProblems: read.problems,
     javascriptLeftOut: filesNamed

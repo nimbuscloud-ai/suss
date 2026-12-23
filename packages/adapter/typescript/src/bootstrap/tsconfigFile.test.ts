@@ -116,6 +116,67 @@ describe("a tsconfig that extends a workspace config package nobody installed", 
   });
 });
 
+describe("the config files a tsconfig gets its options from", () => {
+  const at = (relative: string): string => path.join(repo, relative);
+
+  it("lists every config in the chain, in a package or not", () => {
+    write("node_modules/@tsconfig/shop/package.json", {
+      name: "@tsconfig/shop",
+    });
+    write("node_modules/@tsconfig/shop/tsconfig.json", {});
+    write("config/web.json", { extends: "./base.json" });
+    write("config/base.json", {});
+    const tsconfig = write("app/tsconfig.json", {
+      extends: ["@tsconfig/shop", "../config/web"],
+    });
+
+    expect(readTsconfig(tsconfig).configFiles.sort()).toEqual([
+      tsconfig,
+      at("config/base.json"),
+      at("config/web.json"),
+      at("node_modules/@tsconfig/shop/tsconfig.json"),
+    ]);
+  });
+
+  it("lists one that isn't there, written with its ending or without", () => {
+    const tsconfig = write("app/tsconfig.json", {
+      extends: ["../base.json", "../strict"],
+    });
+
+    expect(readTsconfig(tsconfig).configFiles).toEqual([
+      tsconfig,
+      at("base.json"),
+      at("strict.json"),
+    ]);
+  });
+
+  it("lists a workspace package's config where it is, when nobody installed the package", () => {
+    const tsconfig = workspaceExtending("@acme/config/library.json");
+
+    expect(readTsconfig(tsconfig).configFiles).toEqual([
+      tsconfig,
+      at("packages/config/library.json"),
+      at("packages/config/base.json"),
+    ]);
+  });
+
+  it("lists the tsconfigs a solution references, with what they extend", () => {
+    write("app/base.json", {});
+    write("app/src/index.ts", "export const ready = true;\n");
+    write("app/tsconfig.json", { extends: "./base.json", include: ["src"] });
+    const tsconfig = write("tsconfig.json", {
+      files: [],
+      references: [{ path: "./app" }],
+    });
+
+    expect(readTsconfig(tsconfig).configFiles).toEqual([
+      tsconfig,
+      at("app/tsconfig.json"),
+      at("app/base.json"),
+    ]);
+  });
+});
+
 describe("a tsconfig whose extends resolves to nothing", () => {
   it("reads with TypeScript's defaults and reports the file and the extends value", () => {
     const tsconfig = workspaceExtending("@acme/missing/library.json");
