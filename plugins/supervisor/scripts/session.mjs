@@ -385,13 +385,16 @@ export function recordLeadsOut(projectDir) {
 }
 
 /**
+ * Git's own folder doesn't count as a part of the repository here.
+ *
  * @param {string} link
  * @param {string} folder
  */
 function leadsInto(link, folder) {
   try {
     const relative = path.relative(folder, fs.realpathSync(link));
-    return !relative.startsWith("..") && !path.isAbsolute(relative);
+    const inGit = relative.toLowerCase().split(path.sep).includes(".git");
+    return !inGit && !relative.startsWith("..") && !path.isAbsolute(relative);
   } catch {
     return false;
   }

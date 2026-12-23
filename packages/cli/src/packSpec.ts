@@ -57,6 +57,7 @@ function refusal(file: string, position: number, pack: unknown): string {
     `${file}: entry ${position} under "read" lists the pack ${shortened(pack)}, which isn't the name of a package.`,
     `suss loads a pack from this file only by its package name, such as "express" or "@acme/suss-pack".`,
     "Install the pack and write its package name there, or take it out of the file and pass it with -f.",
+    "`suss init --write --overwrite` replaces the whole file with what init finds.",
   ].join("\n");
 }
 

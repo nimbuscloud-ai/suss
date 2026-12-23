@@ -36,10 +36,11 @@ export function entriesIn(dir: string): fs.Dirent[] {
 }
 
 /**
- * The first link on the way from `base` to the folder `inside` it that
- * leads out of the repository `base` is in, or out of `base` itself
+ * The first link on the way from `base` to the file or folder `inside` it
+ * that leads out of the repository `base` is in, or out of `base` itself
  * outside git. Null when there is none. A link to something missing counts,
- * because writing through it would create that.
+ * because writing through it would create that, and so does a link into
+ * git's own folder.
  */
 export function linkLeadingOut(
   base: string,
@@ -63,8 +64,16 @@ function repositoryAround(base: string): string {
 
 function leadsInto(link: string, folder: string): boolean {
   try {
-    return isSameOrUnder(fs.realpathSync(link), folder);
+    const to = fs.realpathSync(link);
+    return (
+      isSameOrUnder(to, folder) && !isInGitFolder(path.relative(folder, to))
+    );
   } catch {
     return false;
   }
+}
+
+/** Ignores case, since a link written `.GIT` leads to the same folder on macOS and Windows. */
+function isInGitFolder(relative: string): boolean {
+  return relative.toLowerCase().split(path.sep).includes(".git");
 }

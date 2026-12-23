@@ -188,6 +188,19 @@ describe("a link at .suss or in it", () => {
     expect(extractionCacheDirFor(main)).toBeNull();
   });
 
+  it.each([".git", ".GIT", ".git/hooks"])(
+    "counts a link into git's own folder as leading out: %s",
+    (to) => {
+      const { main } = gitRepository();
+      fs.mkdirSync(path.join(main, to), { recursive: true });
+      link(path.join(main, ".suss"), to);
+
+      expect(extractionCacheDirFor(main)).toBeNull();
+      expect(mapFolderFor(main)).toBeNull();
+      expect(liveRecordFor(main)).toBeNull();
+    },
+  );
+
   it("is followed while it stays in the repository", () => {
     const { main } = gitRepository();
     fs.mkdirSync(path.join(main, "state"));

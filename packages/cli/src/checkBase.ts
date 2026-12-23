@@ -303,13 +303,20 @@ function useProjectFileFrom(
 
 /**
  * Copies a file into the base's folder. The commit can have links, so a
- * file is left out when its folder there leads out of the base, and a
- * link with the file's own name is replaced. Returns whether it copied.
+ * file is left out, with a line that says so, when its folder there leads
+ * out of the base. A link with the file's own name is replaced. Returns
+ * whether it copied.
  */
 function copyIntoTree(tree: string, from: string, to: string): boolean {
   const folder = path.dirname(to);
-  const inside = path.relative(tree, folder).split(path.sep);
-  if (linkLeadingOut(tree, inside) !== null) {
+  const link = linkLeadingOut(
+    tree,
+    path.relative(tree, folder).split(path.sep),
+  );
+  if (link !== null) {
+    process.stderr.write(
+      `Left ${path.relative(tree, to)} out of the temporary folder, because ${path.relative(tree, link)} is a link there that leads out of it.\n`,
+    );
     return false;
   }
   fs.mkdirSync(folder, { recursive: true });

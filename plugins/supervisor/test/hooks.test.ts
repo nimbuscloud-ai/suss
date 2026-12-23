@@ -449,6 +449,19 @@ describe("with a stand-in suss the project installs", () => {
     },
   );
 
+  it("keeps no record behind a link into git's own folder", () => {
+    installFakeSuss(project, {});
+    fs.mkdirSync(path.join(project, ".git"));
+    fs.symlinkSync(".git", path.join(project, ".suss"));
+
+    const start = runHook(event("session-start"), project, {});
+
+    expect(String(start.output?.systemMessage)).toContain(
+      "a link there leads out of the repository",
+    );
+    expect(fs.readdirSync(path.join(project, ".git"))).toEqual([]);
+  });
+
   it("keeps its record behind a link that stays in the repository", () => {
     installFakeSuss(project, {});
     fs.mkdirSync(path.join(project, "state"));
