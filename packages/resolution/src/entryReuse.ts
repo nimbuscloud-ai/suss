@@ -172,6 +172,30 @@ export interface FileChanges {
 }
 
 /**
+ * The changes between the runs that stored `records` and one that reads
+ * only `files`. A run leaves out a file suss threw an error on, and the
+ * entry it stores has no record of that file. So a file with a record
+ * that this run left out counts as removed, and a changed one without a
+ * record counts as added.
+ */
+export function changesBetween(
+  plan: FileChanges,
+  records: ReadonlyMap<string, unknown>,
+  files: readonly string[],
+): FileChanges {
+  const inRun = new Set(files);
+  const changed = new Set([...plan.changed].filter((file) => inRun.has(file)));
+  return {
+    changed,
+    added: new Set([...changed].filter((file) => !records.has(file))),
+    removed: new Set([
+      ...plan.removed,
+      ...[...records.keys()].filter((file) => !inRun.has(file)),
+    ]),
+  };
+}
+
+/**
  * The files whose own facts a replay compares with the stored ones. Once a
  * file joins or leaves the set, an import in a file nobody edited can
  * resolve to another file, so every file is compared, and a removed one

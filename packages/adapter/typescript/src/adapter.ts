@@ -87,10 +87,9 @@ import {
   runRootOf,
   runUnreadOf,
   type SettledModule,
-  type SkippedFile,
+  SkippedFiles,
   type StatusWritePattern,
   type SubUnitOpsCarrier,
-  skippedFile,
   stampClaimMetadata,
   stampModuleImports,
   stampModules,
@@ -3831,7 +3830,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const summaries: BehavioralSummary[] = [];
   const sinkByRoot = new Map<string, DependencySink>();
   const ownersBySummary = new Map<BehavioralSummary, Set<string>>();
-  const filesSkipped: SkippedFile[] = [];
+  const skipped = new SkippedFiles(reading.skipFailedFiles);
   timer.time("extract per-file", () => {
     for (const sourceFile of walkList) {
       const rootPath = sourceFile.getFilePath();
@@ -3880,11 +3879,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
           continue;
         }
 
-        if (!reading.skipFailedFiles) {
-          throw error;
-        }
-
-        filesSkipped.push(skippedFile(rootPath, error));
+        skipped.add(rootPath, error);
         for (const [key, claim] of claimedUnits) {
           if (claim.file === rootPath) {
             claimedUnits.delete(key);
@@ -4066,19 +4061,19 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     closureOwnership,
     closureFacts,
     reusedOwners: merged.reusedOwners,
-    unread: unreadOfWalk(reading, projectHelpers, filesSkipped),
+    unread: unreadOfWalk(reading, projectHelpers, skipped),
   };
 }
 
 function unreadOfWalk(
   { frameworks, sourceFiles, tallies }: FileReading,
   projectHelpers: ProjectHelperIndex,
-  filesSkipped: readonly SkippedFile[],
+  skipped: SkippedFiles,
 ): RunUnread {
   const projectRoot = walkedRootOf(sourceFiles);
   return runUnreadOf({
     tallies,
-    filesSkipped,
+    filesSkipped: skipped.list(),
     filesWithUnreadableExports: unreadableExportFiles(),
     helpersUnmatched: frameworks.flatMap((pack) =>
       helpersUnmatchedIn(pack, tallies.get(pack.name), {

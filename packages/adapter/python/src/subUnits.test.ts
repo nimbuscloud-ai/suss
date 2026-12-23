@@ -28,6 +28,21 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
+/** Reading a claimed lambda throws when it calls `confusing`, as a bug in suss would. */
+vi.mock("./discovery.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./discovery.js")>();
+  const effectsBesidesCalls: typeof actual.effectsBesidesCalls = (
+    lambda,
+    ...rest
+  ) => {
+    if (lambda.text.includes("confusing(")) {
+      throw new TypeError("cannot read this lambda");
+    }
+    return actual.effectsBesidesCalls(lambda, ...rest);
+  };
+  return { ...actual, effectsBesidesCalls };
+});
+
 import { extractPythonProject } from "./project.js";
 
 import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
@@ -336,6 +351,33 @@ describe("a lambda a declared pack claims", () => {
     expect(
       named(summaries, "fetch_orders.jobs.later#0").identity.boundaryBinding,
     ).toEqual(REACHABLE);
+  });
+
+  it("skips the file when suss throws an error on its lambda, and reads the others", async () => {
+    const { dir, files, packages } = projectOf(
+      sourceOf("def enqueue():", "    jobs.later(lambda: confusing())"),
+      { other: IN_PLACE },
+    );
+
+    const { summaries, unread } = await extractPythonProject({
+      files: [...files],
+      roots: [dir],
+      packs: [LATER_PACK],
+      modules: packages.map((name) => ({ name, root: path.join(dir, name) })),
+      workspaceRoot: dir,
+      cacheDir: null,
+      skipFailedFiles: true,
+    });
+
+    expect(unread.filesSkipped).toEqual([
+      { file: files[0], cause: "threw", message: "cannot read this lambda" },
+    ]);
+    expect(
+      summaries.map(({ location, identity }) => [location.file, identity.name]),
+    ).toEqual([
+      ["other/__init__.py", "enqueue"],
+      ["other/__init__.py", "enqueue.jobs.later#0"],
+    ]);
   });
 
   it("records a function passed by name and makes no summary for it", async () => {

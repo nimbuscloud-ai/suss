@@ -23,6 +23,78 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
+/** One step of a run that throws on each file with a call to `confusing`, as a bug in suss would. */
+const bug = vi.hoisted(() => {
+  const textOf = (arg: unknown): string =>
+    typeof arg === "string"
+      ? arg
+      : ((arg as { text?: string } | undefined)?.text ?? "");
+  const state = { in: "" };
+  return {
+    state,
+    couldBeIn<M extends object>(actual: M, name: keyof M & string): M {
+      const work = actual[name] as (...args: unknown[]) => unknown;
+      const throwing = (...args: unknown[]): unknown => {
+        const isIt = args.some((arg) => textOf(arg).includes("confusing("));
+        if (state.in === name && isIt) {
+          throw new TypeError("cannot read this file\nand more");
+        }
+        return work(...args);
+      };
+      return { ...actual, [name]: throwing };
+    },
+  };
+});
+
+vi.mock("./parser.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./parser.js")>(),
+    "parseRuby",
+  ),
+);
+vi.mock("./facts/values.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./facts/values.js")>(),
+    "emitValueFacts",
+  ),
+);
+vi.mock("./facts.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./facts.js")>(),
+    "emitRequireFacts",
+  ),
+);
+vi.mock("./discovery.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./discovery.js")>(),
+    "discoverUnits",
+  ),
+);
+vi.mock("./stdlib/dispatch.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./stdlib/dispatch.js")>(),
+    "stdlibReads",
+  ),
+);
+vi.mock("./reach/resolveCallee.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./reach/resolveCallee.js")>(),
+    "resolveCallee",
+  ),
+);
+vi.mock("./flags.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./flags.js")>(),
+    "optionParserFlagReads",
+  ),
+);
+vi.mock("./exits.js", async (importOriginal) =>
+  bug.couldBeIn(
+    await importOriginal<typeof import("./exits.js")>(),
+    "exitSites",
+  ),
+);
+
 import { railsTestPack } from "./__fixtures__/railsControllerPattern.js";
 import { extractRubyProject } from "./project.js";
 
@@ -112,6 +184,9 @@ interface Run {
   readAgain: number | undefined;
 }
 
+/** Whether a run goes on without a file suss throws an error on, as the CLI asks. */
+let skipFailedFiles = false;
+
 async function run(
   packs: RubyPack[] = [ENTRIES, BREAKS],
   cache: string | null = cacheDir,
@@ -129,6 +204,7 @@ async function run(
       projectRoot: root,
       workspaceRoot: root,
       cacheDir: cache,
+      skipFailedFiles,
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     });
     return {
@@ -546,6 +622,215 @@ describe("a partial Ruby run after a hook threw in one method of a file", () => 
 
     expect(partial.unread.failures).toEqual(failures("shared.rb"));
     expect(partial.readAgain).toBe(1);
+  });
+});
+
+const CONFUSING =
+  "def handler(event:, context:)\n  Reports.total(event)\nend\n\nclass Reports\n  def self.total(event)\n    confusing(event)\n  end\n\n  def self.confusing(event)\n    event\n  end\nend\n";
+const READABLE = CONFUSING.replaceAll("confusing", "readable");
+
+/** Files that reach the one suss throws on, and one that has nothing to do with it. */
+const AROUND_IT = {
+  "orders.rb": handlerReturning("Shared.base(event)"),
+  "shared.rb":
+    "class Shared\n  def self.base(event)\n    Reports.total(event)\n  end\nend\n",
+  "unrelated.rb": handlerReturning("1"),
+};
+
+/** The function that throws, for each step of a run that reads one file at a time. */
+const STEPS_THAT_THROW: Record<string, string> = {
+  "it is parsed": "parseRuby",
+  "its facts are stated": "emitValueFacts",
+  "its requires are stated": "emitRequireFacts",
+  "its units are found": "discoverUnits",
+  "its reads at load time are listed": "stdlibReads",
+  "a call in it is followed": "resolveCallee",
+  "a method in it gets a summary of its own": "optionParserFlagReads",
+  "its exits are listed": "exitSites",
+};
+
+describe.each(Object.entries(STEPS_THAT_THROW))(
+  "a Ruby file suss throws an error on while %s",
+  (_when, step) => {
+    const packs = [ENTRIES];
+    const skipped = () => [
+      {
+        file: at("reports.rb"),
+        cause: "threw",
+        message: "cannot read this file",
+      },
+    ];
+    const filesIn = ({ summaries }: Run): string[] => [
+      ...new Set(summaries.map((one) => one.location.file)),
+    ];
+
+    beforeEach(() => {
+      bug.state.in = step;
+      skipFailedFiles = true;
+      edit("reports.rb", CONFUSING);
+      for (const [name, text] of Object.entries(AROUND_IT)) {
+        edit(name, text);
+      }
+    });
+
+    afterEach(() => {
+      bug.state.in = "";
+      skipFailedFiles = false;
+    });
+
+    it("is skipped and reported, and the other files are read", async () => {
+      const read = await run(packs, null);
+
+      expect(read.unread.filesSkipped).toEqual(skipped());
+      expect(filesIn(read)).toEqual(
+        expect.arrayContaining(["orders.rb", "shared.rb", "unrelated.rb"]),
+      );
+      expect(filesIn(read)).not.toContain("reports.rb");
+
+      bug.state.in = "";
+      const healthy = await run(packs, null);
+      const ofUnrelated = ({ summaries }: Run) =>
+        summaries.filter(({ location }) => location.file === "unrelated.rb");
+      expect(healthy.unread.filesSkipped).toEqual([]);
+      expect(filesIn(healthy)).toContain("reports.rb");
+      expect(ofUnrelated(read)).toEqual(ofUnrelated(healthy));
+    });
+
+    it("is tried again by the next run, which reuses every other file", async () => {
+      await run(packs);
+      const second = await partialRun(packs);
+      expect(second.unread.filesSkipped).toEqual(skipped());
+      // A file that throws before the rules run isn't counted as read.
+      expect(second.readAgain).toBeLessThanOrEqual(1);
+
+      bug.state.in = "";
+      const third = await partialRun(packs);
+
+      expect(third.unread.filesSkipped).toEqual([]);
+      expect(filesIn(third)).toContain("reports.rb");
+      expect((await run(packs)).kind).toBe("hit");
+    });
+
+    it("leaves the next run with a full run's summaries after another file is edited", async () => {
+      await run(packs);
+      edit("unrelated.rb", handlerReturning("2"));
+
+      expect((await partialRun(packs)).unread.filesSkipped).toEqual(skipped());
+    });
+
+    it("leaves the next run with a full run's summaries after the file is deleted", async () => {
+      await run(packs);
+      fs.rmSync(at("reports.rb"));
+
+      expect((await rerun(packs)).unread.filesSkipped).toEqual([]);
+    });
+
+    it("leaves the next run with a full run's summaries after an edit makes suss throw on it", async () => {
+      edit("reports.rb", READABLE);
+      await run(packs);
+      edit("reports.rb", CONFUSING);
+
+      const second = await partialRun(packs);
+
+      expect(second.unread.filesSkipped).toEqual(skipped());
+      edit("reports.rb", READABLE);
+      expect((await partialRun(packs)).unread.filesSkipped).toEqual([]);
+    });
+
+    it("ends the run when the caller doesn't ask to skip files", async () => {
+      skipFailedFiles = false;
+
+      await expect(run(packs, null)).rejects.toThrow("cannot read this file");
+    });
+  },
+);
+
+/** Root can open a file whatever its permissions are. */
+const isRoot = process.getuid?.() === 0;
+
+describe("a Ruby file whose permissions don't let suss open it", () => {
+  beforeEach(() => {
+    skipFailedFiles = true;
+    edit("reports.rb", READABLE);
+    edit("unrelated.rb", handlerReturning("1"));
+    fs.chmodSync(at("reports.rb"), 0o000);
+  });
+
+  afterEach(() => {
+    skipFailedFiles = false;
+  });
+
+  it.skipIf(isRoot)(
+    "is skipped with the system's reason, and read once suss can open it",
+    async () => {
+      const first = await run([ENTRIES]);
+      expect(first.unread.filesSkipped).toEqual([
+        {
+          file: at("reports.rb"),
+          cause: "notOpened",
+          message: "permission denied",
+        },
+      ]);
+      const filesIn = ({ summaries }: Run): string[] =>
+        summaries.map(({ location }) => location.file);
+      expect(filesIn(first)).toContain("unrelated.rb");
+      expect(filesIn(first)).not.toContain("reports.rb");
+
+      fs.chmodSync(at("reports.rb"), 0o644);
+      const second = await partialRun([ENTRIES]);
+
+      expect(second.unread.filesSkipped).toEqual([]);
+      expect(filesIn(second)).toContain("reports.rb");
+    },
+  );
+
+  it.skipIf(isRoot)(
+    "ends the run when the caller doesn't ask to skip files",
+    async () => {
+      skipFailedFiles = false;
+
+      await expect(run([ENTRIES], null)).rejects.toThrow(
+        `suss couldn't open ${at("reports.rb")}: permission denied.`,
+      );
+    },
+  );
+});
+
+describe("a Ruby base class in a file suss throws an error on after it stated its facts", () => {
+  it("still makes another file's class a controller", async () => {
+    bug.state.in = "resolveCallee";
+    skipFailedFiles = true;
+    edit(
+      "base_controller.rb",
+      "class BaseController < ActionController::Base\n  def shared\n    confusing(1)\n  end\n\n  def confusing(value)\n    value\n  end\nend\n",
+    );
+    edit(
+      "orders_controller.rb",
+      "class OrdersController < BaseController\n  def index\n    render json: 1\n  end\nend\n",
+    );
+    try {
+      const { summaries, unread } = await run(
+        [
+          railsTestPack({
+            root,
+            routesFor: (_controller, action) => [
+              { method: "GET", path: `/${action}` },
+            ],
+          }),
+        ],
+        null,
+      );
+
+      expect(unread.filesSkipped.map(({ file }) => file)).toEqual([
+        at("base_controller.rb"),
+      ]);
+      expect(
+        summaries.map(({ identity }) => identity.boundaryBinding?.semantics),
+      ).toContainEqual(expect.objectContaining({ path: "/index" }));
+    } finally {
+      bug.state.in = "";
+      skipFailedFiles = false;
+    }
   });
 });
 

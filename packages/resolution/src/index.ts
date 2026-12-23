@@ -37,6 +37,7 @@ export {
   readDispatchOutcomes,
 } from "./dispatch.js";
 export {
+  changesBetween,
   EntryReuse,
   type FileChanges,
   factsKeptFrom,

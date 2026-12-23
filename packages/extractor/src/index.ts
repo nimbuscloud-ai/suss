@@ -1792,6 +1792,12 @@ export {
   type SettledCondition,
   withSettledCondition,
 } from "./settledConditions.js";
+export {
+  askedAhead,
+  FileNotOpened,
+  SkippedFiles,
+  withoutFailedFiles,
+} from "./skippedFiles.js";
 export { createTimer, noopTimer } from "./timing.js";
 
 export type {

@@ -49,7 +49,7 @@ suss extract --out-dir <directory> [--dir <project>] [--allow-empty]
 | `-o`, `--output <path>` | Write the summary JSON to a file. Parent directories are created. When `suss.json` lists several reads, the file contains all of them. See [Bare extract](#bare-extract). | stdout |
 | `--out-dir <path>` | Run every read `suss.json` lists, contracts included, and write each one to its own file in this folder. See [Output folder](#the-whole-project-into-a-folder). | none |
 | `--files <f1> <f2> ...` | Read only these files, resolved against the working directory. Bare arguments without a flag in front of them mean the same thing when `--files` is absent. | every file the tsconfig or directory covers |
-| `--gaps <mode>` | `permissive` records in the summary the returns and declared statuses a pack couldn't account for. `strict` records the same and then exits non-zero. `silent` skips gap detection. | `permissive` |
+| `--gaps <mode>` | `permissive` records in the summary the returns and declared statuses a pack couldn't account for. `strict` records the same and then exits non-zero, and it stops at a file suss throws an error on or can't open, where the others skip the file and go on. `silent` skips gap detection. | `permissive` |
 | `--explain` | Print where the summaries came from, file by file and pack by pack. A run that didn't find anything prints it either way. | off |
 | `--timing` | Print how long each phase took, to stderr. | off |
 | `--datalog-profile` | Print what the Datalog evaluator spent its time on, rule by rule, with how many rows its joins read. Use it when `--timing` shows the rules phase is the slow one. | off |

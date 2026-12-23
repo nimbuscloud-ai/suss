@@ -46,6 +46,7 @@ import {
 import { formatProfile, profileEvaluationAsync } from "@suss/datalog";
 import {
   evaluatePackHealth,
+  FileNotOpened,
   formatPackHealth,
   javascriptLeftOutCheck,
   NOTHING_UNREAD,
@@ -1221,6 +1222,11 @@ function testFilesFor(options: ExtractOptions): string[] | undefined {
     : testFilesListedIn(options.intent);
 }
 
+/** `--gaps strict` asks for a run that fails when suss can't read something, so an error on one file ends it. */
+function skipsFailedFiles({ gaps }: ExtractOptions): boolean {
+  return gaps !== "strict";
+}
+
 interface LanguageRunOptions {
   options: ExtractOptions;
   /** The directory the command was pointed at. */
@@ -1276,7 +1282,7 @@ async function runTypeScript(
       projectRoot: runRoot,
       frameworks: packs,
       modules,
-      skipFailedFiles: true,
+      skipFailedFiles: skipsFailedFiles(options),
       ...(extractorOptions !== undefined ? { extractorOptions } : {}),
       ...(options.noCache === true ? { cacheDir: null } : {}),
       onTiming: (report) => {
@@ -1408,6 +1414,7 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
         .map((submodule) => submodule.directory),
       projectRoot: runOptions.root,
       modules: projectModules(runOptions.root),
+      skipFailedFiles: skipsFailedFiles(runOptions.options),
       ...(runOptions.options.gaps !== undefined
         ? { gapHandling: runOptions.options.gaps }
         : {}),
@@ -1492,6 +1499,7 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     ...(keptParses !== undefined ? { keptParses } : {}),
     projectRoot: runOptions.root,
     modules: projectModules(runOptions.root),
+    skipFailedFiles: skipsFailedFiles(runOptions.options),
     ...(runOptions.options.gaps !== undefined
       ? { gapHandling: runOptions.options.gaps }
       : {}),
@@ -1643,7 +1651,11 @@ export async function extract(
   }
 
   const runExtraction = (): Promise<LanguageRun> =>
-    RUN_BY_LANGUAGE[language]({ options, root, submodules });
+    RUN_BY_LANGUAGE[language]({ options, root, submodules }).catch((error) => {
+      throw error instanceof FileNotOpened
+        ? new UsageError(error.message)
+        : error;
+    });
 
   const profiled =
     options.datalogProfile === true
