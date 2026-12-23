@@ -15,6 +15,7 @@ import {
   BUILT_IN_METHODS_LEAVING_VALUES_ALONE,
 } from "../facts/languageWords.js";
 import { localOf, referencesTo } from "../facts/localReads.js";
+import { pathFromRun } from "../summaryIdentity.js";
 import { isAssignedTo } from "../walk/nameWrites.js";
 import { climbSyntax, climbValue, peelSyntax } from "../walk/unwrap.js";
 
@@ -40,6 +41,26 @@ export function placeOf({ at, exported }: ListChange): ChangePlace {
     line: at.getStartLineNumber(),
     exported,
   };
+}
+
+/** A place in the source as a reason writes it, `src/server.ts:234`. */
+export function placeFrom(
+  root: string | undefined,
+  { file, line }: { file: string; line: number },
+): string {
+  const shown = root === undefined ? file : pathFromRun(file, root);
+  return `${shown}:${line}`;
+}
+
+/** A list and what may change it, as a reason writes them. */
+export function mayChange(
+  change: ChangePlace,
+  root: string | undefined,
+): string {
+  const place = placeFrom(root, change);
+  return change.exported
+    ? `a list exported at ${place}, so another file may change it`
+    : `a list that may change at ${place}`;
 }
 
 /**
