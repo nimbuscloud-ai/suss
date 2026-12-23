@@ -1,0 +1,9 @@
+{
+  "requests": [
+    { "producer": "enqueueReceipt", "args": ["pass-1", "Rin"] },
+    { "producer": "enqueueUrgent", "args": ["pass-2", "Rin"] },
+    { "producer": "enqueueDelayed", "args": ["ex-1"] },
+    { "producer": "enqueueBulk", "args": ["ex-2"] },
+    { "producer": "enqueueArchive", "args": ["ex-3"] }
+  ]
+}

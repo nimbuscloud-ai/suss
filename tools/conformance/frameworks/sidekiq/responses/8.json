@@ -1,0 +1,37 @@
+{
+  "packages": { "sidekiq": "8.1.8" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "producer": "enqueueArchive",
+      "channel": "archive#ArchiveExhibitJob",
+      "payload": ["$0"]
+    },
+    {
+      "producer": "enqueueBulk",
+      "channel": "ExhibitAuditJob",
+      "payload": ["$0"]
+    },
+    {
+      "producer": "enqueueDelayed",
+      "channel": "ExhibitAuditJob",
+      "payload": ["$0"]
+    },
+    {
+      "producer": "enqueueReceipt",
+      "channel": "mailers#PassReceiptJob",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "producer": "enqueueUrgent",
+      "channel": "urgent#PassReceiptJob",
+      "payload": ["$0", "$1"]
+    }
+  ],
+  "workers": [
+    { "channel": "ExhibitAuditJob", "receives": ["$0"] },
+    { "channel": "archive#ArchiveExhibitJob", "receives": ["$0"] },
+    { "channel": "mailers#PassReceiptJob", "receives": ["$0", "$1"] }
+  ]
+}
