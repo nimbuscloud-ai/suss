@@ -22,6 +22,7 @@ import type {
   ParenthesizedExpression,
   SatisfiesExpression,
   TypeAssertion,
+  ts,
 } from "ts-morph";
 
 // Peeling is one layer per pass, so an odd AST could in principle nest
@@ -134,6 +135,19 @@ export function peelValue(node: Node): Node {
       break;
     }
     current = inner;
+  }
+  return current;
+}
+
+/** `peelValue` for a walk over the compiler's own nodes. */
+export function peelCompilerValue(node: ts.Node): ts.Node {
+  let current = node;
+  for (let i = 0; i < MAX_LAYERS; i++) {
+    if (!VALUE_WRAPPER_KINDS.has(current.kind)) {
+      break;
+    }
+    // Every kind in the set has its value under `expression`.
+    current = (current as ts.AwaitExpression).expression;
   }
   return current;
 }

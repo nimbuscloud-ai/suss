@@ -32,10 +32,15 @@ export interface FileImports {
   readonly manifests: readonly string[];
 }
 
+interface ResolvedImports extends FileImports {
+  /** The project files each module specifier leads to. A specifier can lead to two. */
+  readonly bySpecifier: ReadonlyMap<string, readonly string[]>;
+}
+
 const NO_IMPORTS: FileImports = { files: [], missing: [], manifests: [] };
 
 /** Lasts as long as the parse, since a kept project starts over when a file joins or leaves it. */
-const importsByParse = createPerFileCache<FileImports>();
+const importsByParse = createPerFileCache<ResolvedImports>();
 
 const rememberedByProject = new WeakMap<Project, Map<string, FileImports>>();
 
@@ -53,6 +58,25 @@ export function programImportsOf(
     return NO_IMPORTS;
   }
 
+  return resolvedImportsOf(project, sourceFile);
+}
+
+/** The project files a file imports, and which of them each specifier in it leads to. */
+export function importTargetsIn(
+  project: Project,
+  sourceFile: SourceFile,
+): {
+  readonly files: readonly string[];
+  leadsTo(specifier: string): readonly string[];
+} {
+  const { files, bySpecifier } = resolvedImportsOf(project, sourceFile);
+  return { files, leadsTo: (specifier) => bySpecifier.get(specifier) ?? [] };
+}
+
+function resolvedImportsOf(
+  project: Project,
+  sourceFile: SourceFile,
+): ResolvedImports {
   const known = importsByParse.get(sourceFile);
   if (known !== undefined) {
     return known;
@@ -121,12 +145,13 @@ export function importLookupsIn(project: Project): {
 function resolveImportsOf(
   project: Project,
   sourceFile: SourceFile,
-): FileImports {
+): ResolvedImports {
   const options = project.getCompilerOptions();
   const host = project.getModuleResolutionHost();
   const cache = resolutionCacheFor(project, options);
   const disk = diskSeenWith(cache, host);
   const files = new Set<string>();
+  const bySpecifier = new Map<string, string[]>();
   const missing = new Set<string>();
   const manifests = new Set<string>();
   for (const { specifier, mode } of importsIn(sourceFile, options)) {
@@ -145,6 +170,10 @@ function resolveImportsOf(
       const resolved = resolution.resolvedModule?.resolvedFileName;
       if (resolved !== undefined && !resolved.includes(NODE_MODULES)) {
         files.add(resolved);
+        const others = bySpecifier.get(specifier) ?? [];
+        if (!others.includes(resolved)) {
+          bySpecifier.set(specifier, [...others, resolved]);
+        }
       }
       const lookups = lookupsOf(resolution, disk);
       for (const tried of lookups.missing) {
@@ -162,6 +191,7 @@ function resolveImportsOf(
   }
   return {
     files: [...files],
+    bySpecifier,
     missing: [...missing],
     manifests: [...manifests],
   };

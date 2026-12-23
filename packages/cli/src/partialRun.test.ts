@@ -20,6 +20,7 @@ import {
   type Change,
   compilerOptions,
   type Direction,
+  type Files,
   json,
   projectFor,
   type Run,
@@ -244,8 +245,269 @@ export function seed() {
 }
 `;
 
+/** A class whose requests go wherever its caller says. */
+const CLIENT = `export class Client {
+  constructor(private readonly path: string) {}
+  load() {
+    return fetch(this.path);
+  }
+}
+`;
+
+const SEND_LATER = `export function sendLater(request: () => any) {
+  const { method, path } = request();
+  return fetch(path, { method });
+}
+`;
+
+/** Changes one file that calls something in another. `send` and `Client` are there to be called. */
+const callerEdit = (
+  name: string,
+  before: string,
+  after: string,
+  { file = "src/book.ts", ...more }: { file?: string; files?: Files } = {},
+): Edit => ({
+  name,
+  files: {
+    "src/send.ts": SEND + SEND_LATER,
+    "src/client.ts": CLIENT,
+    ...more.files,
+  },
+  before: { [file]: before },
+  after: { [file]: after },
+});
+
+const REQUEST = '{ method: "PUT", path: "/parcels" }';
+
+/**
+ * How a caller can come to pass a value. Each is written once with a
+ * parameter nobody fills and once with the value. The first gives suss
+ * nothing to read in the caller, so what it calls has no other reason to
+ * depend on the caller's file.
+ */
+const WAYS_TO_PASS: readonly {
+  readonly name: string;
+  readonly value: string;
+  lines(value: string): string[];
+}[] = [
+  {
+    name: "what a call passes",
+    value: REQUEST,
+    lines: (value) => [`send(${value});`],
+  },
+  {
+    name: "a value on the line above the call, which had none to read",
+    value: REQUEST,
+    lines: (value) => [`const options = ${value};`, "send(options);"],
+  },
+  {
+    name: "part of a spread",
+    value: REQUEST,
+    lines: (value) => [`const usual = ${value};`, "send({ ...usual });"],
+  },
+  {
+    name: "a parameter's default",
+    value: REQUEST,
+    lines: (value) => [
+      `const book = (options = ${value}) => send(options);`,
+      "book();",
+    ],
+  },
+  {
+    name: "an entry in a table",
+    value: REQUEST,
+    lines: (value) => [
+      `const requests = { book: ${value} };`,
+      "send(requests.book);",
+    ],
+  },
+  {
+    name: "what a local function returns",
+    value: REQUEST,
+    lines: (value) => [
+      "const usual = () => {",
+      `  return ${value};`,
+      "};",
+      "send(usual());",
+    ],
+  },
+  {
+    name: "a field assigned before the call",
+    value: REQUEST,
+    lines: (value) => [
+      "const first: any = {};",
+      `first.request = ${value};`,
+      "send(first.request);",
+    ],
+  },
+  {
+    name: "what a function passed to the call returns",
+    value: REQUEST,
+    lines: (value) => [`sendLater(() => (${value}));`],
+  },
+  {
+    name: "what a longer function passed to the call returns",
+    value: REQUEST,
+    lines: (value) => [
+      "sendLater(() => {",
+      `  const request = ${value};`,
+      "  return request;",
+      "});",
+    ],
+  },
+  {
+    name: "a constructor's argument",
+    value: '"/archive"',
+    lines: (value) => [`new Client(${value}).load();`],
+  },
+  {
+    name: "what a subclass passes to super",
+    value: '"/archive"',
+    lines: (value) => [
+      "class Parcels extends Client {",
+      "  constructor() {",
+      `    super(${value});`,
+      "  }",
+      "}",
+      "new Parcels().load();",
+    ],
+  },
+];
+
+const callingWith = (lines: readonly string[]): string =>
+  [
+    'import { Client } from "./client";',
+    'import { send, sendLater } from "./send";',
+    "export function start(unknown: any) {",
+    ...lines,
+    "}",
+    "",
+  ].join("\n");
+
+/** The edits that change what a caller passes, or whether something is called at all. */
+const CALLER_EDITS: readonly Edit[] = [
+  ...WAYS_TO_PASS.map(({ name, value, lines }) =>
+    callerEdit(name, callingWith(lines("unknown")), callingWith(lines(value))),
+  ),
+  callerEdit(
+    "a method that a subclass starts to override",
+    `import { Depot } from "./depot";
+class Broken extends Depot {}
+new Broken().load("a");
+`,
+    `import { Depot } from "./depot";
+class Broken extends Depot {
+  find(id: string): unknown {
+    throw new RangeError("no depot");
+  }
+}
+new Broken().load("a");
+`,
+    {
+      files: {
+        "src/depot.ts": `export class Depot {
+  load(id: string) {
+    return this.find(id);
+  }
+  find(id: string): unknown {
+    return { id };
+  }
+}
+`,
+        "src/orders.ts": `import { Router } from "express";
+import { Depot } from "./depot";
+export const orders = Router();
+const depot = new Depot();
+orders.get("/orders/:id", (req, res) => {
+  res.status(200).json(depot.load(req.params.id));
+});
+`,
+      },
+    },
+  ),
+  callerEdit(
+    "a call whose function's own file is never imported",
+    'import { shop } from "./shop";\nshop;\n',
+    `import { shop } from "./shop";
+shop.parcels.send({ method: "PUT", path: "/parcels/1" });
+`,
+    {
+      files: {
+        "src/shop.ts":
+          'import * as parcels from "./send";\nexport const shop = { parcels };\n',
+      },
+    },
+  ),
+  callerEdit(
+    "what a third file passes on to the function",
+    'import { place } from "./place";\nexport const start = (unknown: any) => place(unknown);\n',
+    `import { place } from "./place";\nexport const start = () => place(${REQUEST});\n`,
+    {
+      files: {
+        "src/place.ts": `import { send } from "./send";
+export function place(options: { method: string; path: string }) {
+  return send(options);
+}
+`,
+      },
+    },
+  ),
+  callerEdit(
+    "the last call, taken out while its import stays",
+    'import { send } from "./send";\nsend({ method: "POST", path: "/parcels" });\n',
+    'import { send } from "./send";\n',
+  ),
+  callerEdit(
+    "a call and its import, taken out",
+    'import { send } from "./send";\nsend({ method: "POST", path: "/parcels" });\n',
+    "export {};\n",
+  ),
+  {
+    // Full runs miss this call today. Once they see it, this shows if reuse does.
+    ...callerEdit(
+      "a call through a table that a third file puts the function in",
+      'import "./plugin";\nimport { couriers } from "./couriers";\ncouriers;\n',
+      `import "./plugin";
+import { couriers } from "./couriers";
+couriers.get("bike")({ method: "PUT", path: "/parcels/1" });
+`,
+      {
+        files: {
+          "src/couriers.ts": COURIERS,
+          "src/plugin.ts":
+            'import { couriers } from "./couriers";\nimport { send } from "./send";\ncouriers.set("bike", send);\n',
+        },
+      },
+    ),
+    unseen: true,
+  },
+  callerEdit(
+    "a call that moves down a line",
+    'import { send } from "./send";\nsend({ method: process.env.METHOD, path: "/parcels" });\n',
+    'import { send } from "./send";\n\nsend({ method: process.env.METHOD, path: "/parcels" });\n',
+  ),
+  callerEdit(
+    "a type in a comment, in a JavaScript file",
+    'import { send } from "./send";\nimport { orders, bikes } from "./hosts";\n/** @param {typeof orders} host */\nconst book = (host) => send(host);\nbook(orders);\n',
+    'import { send } from "./send";\nimport { orders, bikes } from "./hosts";\n/** @param {typeof bikes} host */\nconst book = (host) => send(host);\nbook(bikes);\n',
+    {
+      file: "src/book.js",
+      files: {
+        "tsconfig.json": json({
+          compilerOptions: { ...compilerOptions, allowJs: true },
+          include: ["src"],
+        }),
+        "src/hosts.ts": `export const orders = { method: "POST", path: "/orders" };
+export const bikes = { method: "PUT", path: "/bikes" };
+`,
+      },
+    },
+  ),
+];
+
 const EDITS: readonly Edit[] = [
   ...GUARD_EDITS,
+  ...CALLER_EDITS,
   {
     name: "a route, on an app that a helper passes to a library",
     files: {
@@ -820,6 +1082,43 @@ it.each(GUARD_EDITS.map((edit) => [edit.name, edit] as const))(
     }
   },
 );
+
+it.each<{ name: string; edit: Files }>([
+  {
+    name: "a constant is added beside a call",
+    edit: {
+      "src/orders.ts": `${ordersFinding("./find")}export const size = 1;\n`,
+    },
+  },
+  {
+    name: "a new file uses a type",
+    edit: {
+      "src/basket.ts":
+        'import type { Found } from "./find";\nexport const basket: Found[] = [];\n',
+    },
+  },
+])("doesn't read a called file again when $name", async ({ edit }) => {
+  const root = projectFor({
+    files: {
+      "src/find.ts": `export interface Found {
+  id: string;
+}
+export function find(id: string) {
+  return fetch(id);
+}
+`,
+      "src/orders.ts": ordersFinding("./find"),
+      // An app that mounts the router would be read again along with it.
+      "src/app.ts": null,
+    },
+    before: {},
+    after: edit,
+  });
+  await runIn(root, "cache");
+  writeInto(path.join(root, "shop"), edit);
+  const second = await runIn(root, "cache");
+  expect([second.cache, second.readAgain]).toEqual(["partial", 1]);
+});
 
 it("says the same about the app's code when a test runner's setup file starts to run a test helper", async () => {
   const setup = "src/vitest.setup.ts";

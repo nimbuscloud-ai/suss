@@ -1,0 +1,60 @@
+# callers/
+
+After an edit, suss keeps the summaries that the edit can't have changed. This folder decides that for one kind of change: an edited file that calls something in another file, passes it something else, or stops calling it.
+
+```ts
+// send.ts
+export function send(options) {
+  return fetch(options.path, { method: options.method });
+}
+
+// book.ts
+import { send } from "./send";
+const options = { method: "POST", path: "/parcels" };
+send(options);
+```
+
+What suss says about `send` comes from `book.ts`, though `send.ts` never imports it. So a result that looked for the callers of `send.ts` records "callers of `send.ts`", and it goes stale when some file does something else with `send`.
+
+For each file that `book.ts` imports, the cache keeps two hashes of what `book.ts` does with it. An edit to `book.ts` that leaves both hashes for `send.ts` as they were can't have changed what suss says about `send`.
+
+## What goes into a hash
+
+`importUses.ts` starts from the names an import brings in and follows them through the file. It goes to the names they're assigned to, the tables and lists they're put in, the parameters of local functions they're passed to, what those functions return, and the classes that extend them. Each statement it comes to is in the hash.
+
+`fileText.ts` then adds what decides those statements. For `send(options)` that is the declaration of `options`, each write to it, and the bodies of the local functions it's built with. It adds the statements around them as well, for the condition the call runs under and the function or class it's in. Statements stay in the order the file has them. Another import that one of them uses goes in with its name and the file it leads to.
+
+| Written in `book.ts` | In the hash for `send.ts` |
+|---|---|
+| `send(options)` | yes |
+| `const options = { method: "POST" }`, when a call passes `options` | yes |
+| `if (ready) {` around the call | its condition |
+| `log("sent")` beside the call | no |
+| Comments, blank lines and where a line is | no |
+| The body of a function passed to `send` | no |
+| `router.get("/", handler)`, where Express made `router` | no, unless `handler` comes from the file |
+
+A function's body isn't in the hash when the function is passed. Finding out what runs there goes to the function itself, so that result depends on `book.ts` directly. The same is true of any value that suss read in the caller. The hashes are for a caller that gave a result nothing to read, or that wasn't there.
+
+The second hash, `passesOn`, has what matters to a file that imports `book.ts` and not to `send.ts` itself: a type made from one of its types, or a name exported again. It's only compared when some file imports `book.ts`. A type tells suss which class a value is, so the statements that use a value with an imported type go into the first hash. A name used only as a type calls nothing. The exception is a decorated class's constructor, since NestJS reads those types to decide what to pass in.
+
+## Which files' callers changed
+
+`changedCallers.ts` compares the hashes of each edited file. When the one for `send.ts` moved, the callers of `send.ts` changed.
+
+A new caller can also get to a function whose file it doesn't import:
+
+```ts
+import { shop } from "./shop";
+shop.orders.load("1");
+```
+
+`load` is in `orders.ts`, and `shop.ts` exports a table with it. So each entry also says whether a file that imports `shop.ts` can get something of `orders.ts` from it. If it can, the callers of `orders.ts` changed too, and so on from there. A file can also return what a function in another file gave it, which counts the same way. `"/orders/" + trim(id)` doesn't, since a string can't lead to a function.
+
+## What it doesn't cover
+
+- **A JavaScript file with types in JSDoc comments.** Any comment can change what a name is there, so the hash covers the whole file. So does the one for a file that `/// <reference path>` brings in.
+- **Barrels.** `bootstrap/passedOn.ts` handles a file that starts to export something from another place.
+- **Who decides what a caller is.** The rules in `facts/` do. A hash only has to change whenever their answer could, and changing too often costs time without making a result wrong.
+
+`tools/differential/randomEdits.mjs` checks all of this. It makes random edits to small programs and compares a run that uses the cache with one that doesn't.

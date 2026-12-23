@@ -164,6 +164,11 @@ import {
 } from "./bootstrap/tsconfigFile.js";
 import { readTsconfig } from "./bootstrap/tsconfigRead.js";
 import {
+  changedCallersOf,
+  type StoredUses,
+  usesToStore,
+} from "./callers/changedCallers.js";
+import {
   clientResponseFieldsOfPack,
   clientResponseFieldsThroughWrapper,
   keepsStatusArms,
@@ -3171,7 +3176,7 @@ function loadRunFiles(
 }
 
 /** What this adapter stores in a cached file's opaque `meta` slot. */
-interface TsCacheMeta {
+interface TsCacheMeta extends StoredUses {
   /** Mount prefixes the walk consumed, by mounted router node id. */
   mountPrefixes: Record<string, string>;
   /** Registration helpers the walk matched a call to. */
@@ -4329,11 +4334,12 @@ function joinedByFile(
  * Take out of the plan what a new caller, or one that went away, can have
  * changed. A stored result lists the files it was read from, and a file
  * that starts to call into one of them isn't among those. The result also
- * lists each file whose callers it looked for, so it goes when a changed
- * file imports that one, at any depth. It goes too when the environment
- * or a stream reaches a file it was read from somewhere it didn't before,
- * and when a changed file imports a module that no file imported when the
- * result looked for one.
+ * lists each file whose callers it looked for, so it goes when an edited
+ * file does something else with that one, or with a file that hands its
+ * functions on. It goes too when the environment or a stream reaches a
+ * file it was read from somewhere it didn't before, and when a changed
+ * file imports a module that no file imported when the result looked for
+ * one.
  */
 function dropWhatCallersChanged(
   plan: PartialPlan<TsCacheMeta, ScanRecord>,
@@ -4346,7 +4352,11 @@ function dropWhatCallersChanged(
   const { reachedByFile } = now;
   const importedNow = importedByChangedFiles(plan, project, now.resolution);
   const moved = filesWithMovedImports(plan, project);
-  const imported = filesImportedByChanges(plan, project, moved);
+  const callersChanged = changedCallersOf(
+    plan,
+    project,
+    new Set([...plan.changed, ...plan.removed, ...moved]),
+  );
   const changedIn = new Set([
     ...moved,
     ...filesBehindMovedBarrels(plan, project, moved),
@@ -4357,7 +4367,7 @@ function dropWhatCallersChanged(
   const isChanged = (dependency: string): boolean =>
     changedIn.has(EVERY_FILE) ||
     changedIn.has(dependency) ||
-    imported.has(fileWithCallers(dependency) ?? "") ||
+    callersChanged.has(fileWithCallers(dependency) ?? "") ||
     importedNow(moduleSearchedFor(dependency));
   for (const rootPath of plan.validRoots) {
     const deps = plan.roots.get(rootPath)?.deps ?? [];
@@ -4457,32 +4467,6 @@ function filesBehindMovedBarrels(
 function passedOnNow(project: Project, filePath: string): string {
   const sourceFile = project.getSourceFile(filePath);
   return sourceFile === undefined ? "" : importsPassedOn(sourceFile);
-}
-
-/** Every project file the changed files import, at any depth, now or in the stored run. */
-function filesImportedByChanges(
-  plan: PartialPlan<TsCacheMeta, ScanRecord>,
-  project: Project,
-  moved: readonly string[],
-): Set<string> {
-  const edited = new Set([...plan.changed, ...plan.removed, ...moved]);
-  const importsOf = (filePath: string): string[] => [
-    ...(edited.has(filePath) ? (plan.roots.get(filePath)?.imports ?? []) : []),
-    ...(plan.removed.has(filePath)
-      ? []
-      : programImportsOf(project, filePath).files),
-  ];
-  const imported = new Set<string>();
-  const pending = [...edited];
-  while (pending.length > 0) {
-    for (const target of importsOf(pending.pop() as string)) {
-      if (!imported.has(target)) {
-        imported.add(target);
-        pending.push(target);
-      }
-    }
-  }
-  return imported;
 }
 
 /**
@@ -4844,6 +4828,7 @@ function buildCacheAttribution(args: {
     }
     cacheable = cacheable && !reached.hookThrew;
     deps.delete(rootPath);
+    const imports = [...programImportsOf(args.project, rootPath).files];
     roots.push({
       path: rootPath,
       cacheable,
@@ -4858,9 +4843,10 @@ function buildCacheAttribution(args: {
         handedIn: sink.handedIn,
         wrapperAnswers: sink.wrapperAnswers,
         passedOn: passedOnNow(args.project, rootPath),
+        uses: usesToStore(args.project, rootPath, imports, args.plan),
       },
       packs: packNamesByPath.get(rootPath) ?? [],
-      imports: [...programImportsOf(args.project, rootPath).files],
+      imports,
     });
   }
 
