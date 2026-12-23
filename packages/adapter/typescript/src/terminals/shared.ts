@@ -9,6 +9,7 @@ import {
 
 import { passesValueThrough, peelValue } from "../walk/unwrap.js";
 
+import type { RaisedClass } from "@suss/behavioral-ir";
 import type { RawCondition, RawTerminal, TerminalMatch } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
 
@@ -41,6 +42,8 @@ export interface FoundTerminal {
    * applies on a path that set none.
    */
   sendsWrittenStatus?: "first" | "last";
+  /** On a call that throws, the class of what it throws. A `throw` statement's class is read off the statement. */
+  raised?: RaisedClass;
 }
 
 /**

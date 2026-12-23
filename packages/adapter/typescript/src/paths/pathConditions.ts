@@ -80,6 +80,7 @@ import {
 } from "../walk/descent.js";
 import { forEachDescendantWhere } from "../walk/rawDescent.js";
 import {
+  type Endings,
   type LoweredFunctionBody,
   lowerExpressionBodyCallbacks,
   lowerFunctionBody,
@@ -190,7 +191,7 @@ export function computePathConditions(
   func: FunctionRoot,
   terminalNodes: readonly Node[],
   barriers: DescentBarriers = NO_BARRIERS,
-  endings: ReadonlySet<Node> = NO_ENDINGS,
+  endings: Endings = NO_ENDINGS,
   keepsArms?: KeepsArms<ConditionNode>,
   marks: readonly Node[] = [],
 ): PathConditionsResult {

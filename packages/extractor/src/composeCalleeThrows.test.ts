@@ -8,6 +8,7 @@ import {
 
 import { composeCalleeThrows } from "./composeCalleeThrows.js";
 import { composeUnits } from "./composeUnits.js";
+import { lowConfidence } from "./composeWrappers.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 
 import type {
@@ -221,6 +222,29 @@ describe("composeCalleeThrows", () => {
       { type: "literal", value: 200 },
       { type: "literal", value: 404 },
     ]);
+  });
+
+  it("doubts the route's status where the helper's own throw is in doubt", () => {
+    const doubted = lowConfidence("a setting decides the status");
+    const forbids = (name: string): BehavioralSummary =>
+      unit(name, "library", [
+        {
+          ...ending(`${name}:throw`, {
+            type: "throw",
+            exceptionType: "forbidden",
+            message: null,
+            statusWhenUncaught: 403,
+          }),
+          confidence: doubted,
+        },
+      ]);
+
+    const [composed] = composeCalleeThrows([route("admin"), forbids("admin")]);
+
+    expect(composed?.transitions[1]).toMatchObject({
+      output: respondsWith(403),
+      confidence: doubted,
+    });
   });
 
   it("keeps a helper's throw a throw where the framework never hands the route's rejection on", () => {

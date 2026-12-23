@@ -13,6 +13,7 @@
  */
 
 import {
+  BOUNDARY_ROLE,
   exchangesHttpResponses,
   readHttpMetadata,
   readWrapperMetadata,
@@ -41,6 +42,7 @@ import {
 import type {
   BehavioralSummary,
   BoundaryBinding,
+  CodeUnitKind,
   ConfidenceInfo,
   Gap,
   RejectionReach,
@@ -246,6 +248,18 @@ interface Settling {
   rejections: RejectionReach | undefined;
 }
 
+/** Whether the code serves a route, so a throw nothing catches ends in a response. A client bound to a route doesn't. */
+export function sendsResponses(
+  kind: CodeUnitKind,
+  binding: BoundaryBinding | null,
+): boolean {
+  return (
+    BOUNDARY_ROLE[kind] === "provider" &&
+    binding !== null &&
+    exchangesHttpResponses(binding)
+  );
+}
+
 /**
  * A unit no wrapper of the run runs around, with each throw the
  * framework sends a status for turned into that response, and each
@@ -256,8 +270,7 @@ function settledWithoutWrappers(
   settling: Settling,
   keepGaps: boolean,
 ): BehavioralSummary {
-  const binding = summary.identity.boundaryBinding;
-  if (binding === null || !exchangesHttpResponses(binding)) {
+  if (!sendsResponses(summary.kind, summary.identity.boundaryBinding)) {
     return summary;
   }
   const transitions = settledUncaught(summary.transitions, settling);
