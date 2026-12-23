@@ -8,7 +8,7 @@ import type { KnownGaps } from "./knownGaps.js";
  * How many gaps `knownGaps.json` has, which a fix lowers. They go up when a
  * seed or a rewrite is added, or `noted` does for a gap suss didn't report.
  */
-const COUNTS = { wrong: 21, missing: 573, noted: 323, missingDirectly: 10 };
+const COUNTS = { wrong: 21, missing: 573, noted: 325, missingDirectly: 9 };
 
 const NONE: KnownGaps = {
   wrong: {},
