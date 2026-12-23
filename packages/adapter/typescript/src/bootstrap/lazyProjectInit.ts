@@ -320,6 +320,17 @@ export function forgetImportsOf(
   }
 }
 
+/**
+ * Drop where every import of a project resolves. A caller that supplies
+ * its own project can swap the files in it between two adapters, and an
+ * import would then still resolve to a file that is gone.
+ */
+export function forgetAllImports(project: Project): void {
+  resolutionCachesByProject.delete(project);
+  specifiersByProject.delete(project);
+  depthsByProject.delete(project);
+}
+
 /** Read from the load walk's record, never from the checker. */
 export function importedFilePathsOf(
   project: Project,

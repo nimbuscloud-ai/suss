@@ -132,6 +132,7 @@ import { scopeFilesAsModules } from "./bootstrap/moduleScope.js";
 import { computePackApplicability } from "./bootstrap/preFilter.js";
 import {
   emptyLoadedState,
+  forgetEarlierRuns,
   noteRunFileList,
   refreshLoadedProject,
 } from "./bootstrap/refresh.js";
@@ -3134,8 +3135,14 @@ export function createTypeScriptAdapter(
     pinAutomaticTypes(made);
     return prepared(made);
   };
+  const suppliedProject = (supplied: Project): Project => {
+    forgetEarlierRuns(supplied);
+    return prepared(supplied);
+  };
   let project =
-    config.project === undefined ? newProject() : prepared(config.project);
+    config.project === undefined
+      ? newProject()
+      : suppliedProject(config.project);
   // An adapter that made its project from a tsconfig picks the files it
   // walks on every run, so a later run on a kept project walks the same
   // files a fresh process would.

@@ -13,6 +13,8 @@ import path from "node:path";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 
+import { createTestProject } from "@suss/test-project";
+
 // A run from source turns the cache off. The test that asks for a cache
 // directory needs it on, and the rest pass null.
 vi.mock("../version.js", async (importOriginal) => ({
@@ -314,5 +316,36 @@ describe("an adapter kept between runs", () => {
       reads.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a project the caller gives to one adapter after another", () => {
+  it.each([
+    ["an import", 'import * as status from "./status";'],
+    ["a require", 'const status = require("./status");'],
+  ])("resolves %s among the files it has now", async (_name, loads) => {
+    const readFrom = async (statusPath: string, text: string) => {
+      const project = createTestProject();
+      project.createSourceFile(statusPath, text);
+      project.createSourceFile(
+        "/orders.ts",
+        `${loads}\nexport function get(id: string) { return status.statusFor(id); }`,
+      );
+      const summaries = await createTypeScriptAdapter({
+        project,
+        frameworks: [pack],
+      }).extractAll();
+      return summaries.map((summary) => summary.location.file);
+    };
+
+    await readFrom(
+      "/status.js",
+      "module.exports = { statusFor() { return 200; } };",
+    );
+
+    expect(await readFrom("/status.ts", statusFile(200))).toEqual([
+      "/orders.ts",
+      "/status.ts",
+    ]);
   });
 });

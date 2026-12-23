@@ -18,7 +18,7 @@ import fs from "node:fs";
 import { stampMayMissAWrite } from "@suss/extractor";
 
 import { forgetProgramMemos } from "../programMemo.js";
-import { forgetImportsOf } from "./lazyProjectInit.js";
+import { forgetAllImports, forgetImportsOf } from "./lazyProjectInit.js";
 
 import type { Project, SourceFile } from "ts-morph";
 
@@ -61,6 +61,12 @@ export function noteRunFileList(
     state.configStamp = stampOf(tsConfigFilePath);
   }
   return null;
+}
+
+/** Drops what an earlier adapter worked out over a project the caller supplies. */
+export function forgetEarlierRuns(project: Project): void {
+  forgetAllImports(project);
+  forgetProgramMemos(project);
 }
 
 /**
