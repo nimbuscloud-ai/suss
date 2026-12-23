@@ -579,6 +579,12 @@ describe("Project", () => {
       {},
       { "parts.gql": "fragment Parts on Order { id total }" },
     ],
+    [
+      "a fragment is added to a folder with no source file",
+      SPREADS_PARTS,
+      { "graphql/notes.md": "Fragments go here.\n" },
+      { "graphql/parts.graphql": "fragment Parts on Order { id total }" },
+    ],
   ])(
     "reads the hook again when %s in a file the compiler doesn't have",
     async (_what, query, before, after) => {
@@ -587,7 +593,9 @@ describe("Project", () => {
       );
       const write = (files: object): void => {
         for (const [name, text] of Object.entries(files)) {
-          fs.writeFileSync(path.join(root, "src", name), text);
+          const file = path.join(root, "src", name);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, text);
         }
       };
       projectWithOneRoute(root, "/unused");

@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { isSkippedDirectory } from "./skippedFolders.js";
 import { machineRanOut } from "./systemErrors.js";
 
 export interface FolderEntry {
@@ -20,6 +21,16 @@ export interface FolderEntry {
   isDirectory: boolean;
 }
 
+/**
+ * A listing is written as a glob, in one of four forms:
+ *
+ * - `dir/*` is everything directly in the folder.
+ * - `dir/*.{graphql,gql}` is the files directly in it with those endings.
+ * - `dir/**` is every file at any depth outside `node_modules`.
+ * - `dir/**` followed by `*.{graphql,gql}` is the files with those endings
+ *   that belong to the package in `dir`. Folders that a search for source
+ *   skips are left out, and so is one with a package.json of its own.
+ */
 export class RunReads {
   private readonly read = new Set<string>();
   private readonly hashes = new Map<string, string>();
@@ -37,12 +48,7 @@ export class RunReads {
     this.read.add(filePath);
   }
 
-  /**
-   * What a folder contains: everything directly in it for `dir/*`, the
-   * files with some extensions for `dir/*.{graphql,gql}`, or every file at
-   * any depth outside `node_modules` for `dir/**`. A folder that isn't
-   * there is an empty one.
-   */
+  /** What is there now. A folder that doesn't exist is an empty one. */
   list(glob: string): FolderEntry[] {
     const entries = entriesOf(glob);
     this.hashes.set(glob, hashOfListing(glob, entries));
@@ -67,13 +73,37 @@ function entriesOf(glob: string): FolderEntry[] {
   }
 
   const endings = endingsOf(pattern);
+  const isWanted = (entry: fs.Dirent): boolean =>
+    endings.length === 0 ||
+    (entry.isFile() && endings.some((one) => entry.name.endsWith(one)));
+  if (path.basename(folder) === "**") {
+    return filesOfPackage(path.dirname(folder), isWanted);
+  }
   return directlyIn(folder)
-    .filter(
-      (entry) =>
-        endings.length === 0 ||
-        (entry.isFile() && endings.some((one) => entry.name.endsWith(one))),
-    )
+    .filter(isWanted)
     .map((entry) => entryAt(folder, entry));
+}
+
+function filesOfPackage(
+  folder: string,
+  isWanted: (entry: fs.Dirent) => boolean,
+  entries: readonly fs.Dirent[] = directlyIn(folder),
+): FolderEntry[] {
+  return entries.flatMap((entry) => {
+    if (!entry.isDirectory()) {
+      return isWanted(entry) ? [entryAt(folder, entry)] : [];
+    }
+
+    if (isSkippedDirectory(entry.name)) {
+      return [];
+    }
+
+    const below = path.join(folder, entry.name);
+    const inside = directlyIn(below);
+    return inside.some((one) => one.name === "package.json")
+      ? []
+      : filesOfPackage(below, isWanted, inside);
+  });
 }
 
 /** Node's own recursive listing gives up on every folder when it can't list one of them. */

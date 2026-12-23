@@ -26,7 +26,7 @@ export function unloadedFragmentSources(
     skipLoadingLibFiles: true,
     compilerOptions: { allowJs: true, noLib: true, noResolve: true },
   });
-  for (const file of listedFilesOf(project)) {
+  for (const file of listedFilesOf(project).files) {
     if (loaded.has(file) || !isOwnSourcePath(file)) {
       continue;
     }

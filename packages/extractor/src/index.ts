@@ -1813,6 +1813,7 @@ export {
   SkippedFiles,
   withoutFailedFiles,
 } from "./skippedFiles.js";
+export { isSkippedDirectory, SKIP_DIRECTORIES } from "./skippedFolders.js";
 export { isGone, isRefusal } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
 

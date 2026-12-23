@@ -1,22 +1,25 @@
 import type { Project } from "ts-morph";
 
-const listedByProject = new WeakMap<Project, readonly string[]>();
+export interface ListedFiles {
+  /** The tsconfig's folder, or the one suss was pointed at when there's no tsconfig. */
+  folder?: string;
+  files: readonly string[];
+}
 
-/** Keeps what the run's tsconfig lists, for `listedFilesOf`. */
-export function noteListedFiles(
-  project: Project,
-  files: readonly string[],
-): void {
-  listedByProject.set(project, files);
+const listedByProject = new WeakMap<Project, ListedFiles>();
+
+/** Keeps what the run was asked to read, for `listedFilesOf`. */
+export function noteListedFiles(project: Project, listed: ListedFiles): void {
+  listedByProject.set(project, listed);
 }
 
 /**
- * Every file the run's tsconfig lists, loaded or not. The packs decide which
+ * Every file the run was asked to read, loaded or not. The packs decide which
  * of them a run loads, so code that looks for something anywhere in the
  * project starts from this list. It's empty for a project the caller made.
  */
-export function listedFilesOf(project: Project): readonly string[] {
-  return listedByProject.get(project) ?? [];
+export function listedFilesOf(project: Project): ListedFiles {
+  return listedByProject.get(project) ?? { files: [] };
 }
 
 /**

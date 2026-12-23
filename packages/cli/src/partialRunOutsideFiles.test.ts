@@ -143,6 +143,11 @@ const GRAPHQL_FILES: readonly Case[] = [
     after: { "src/parts/order.graphql": PARTS },
   },
   {
+    name: "a fragment in a folder with no source file",
+    before: { "src/graphql/parts/order.graphql": null },
+    after: { "src/graphql/parts/order.graphql": PARTS },
+  },
+  {
     name: "a field added to a fragment",
     before: { "src/parts/order.gql": PARTS },
     after: { "src/parts/order.gql": PARTS_WITH_TOTAL },
@@ -303,6 +308,23 @@ describe("a fragment in a folder that no import leads to", () => {
       expect(reused.again.text).toBe(empty.after.text);
     },
   );
+});
+
+describe("a project whose packs read no GraphQL", () => {
+  it("takes the whole run from the cache when a .graphql file is added", async () => {
+    const { reused } = await runBothWays(
+      {
+        ...inGraphqlApp({
+          before: { "src/parts/order.graphql": null },
+          after: { "src/parts/order.graphql": PARTS },
+        }),
+        packs: ["fetch", "node"],
+      },
+      [],
+    );
+
+    expect(reused.made.cache).toBe("hit");
+  });
 });
 
 describe("a .graphql file with a fragment no query spreads", () => {

@@ -6,6 +6,8 @@
  * here typechecks.
  */
 
+import path from "node:path";
+
 import {
   ModuleKind,
   ModuleResolutionKind,
@@ -13,6 +15,7 @@ import {
   ScriptTarget,
 } from "ts-morph";
 
+import { noteListedFiles } from "../listedFiles.js";
 import { pinAutomaticTypes } from "./automaticTypes.js";
 import { scopeFilesAsModules } from "./moduleScope.js";
 import { openProject } from "./refusedFiles.js";
@@ -33,6 +36,7 @@ export function createProjectWithoutTsconfig(
 } {
   const project = projectWithoutTsconfig();
   const files = findSourceFiles(rootDir, skipped);
+  noteListedFiles(project, { folder: path.resolve(rootDir), files });
   for (const file of files) {
     try {
       project.addSourceFileAtPath(file);

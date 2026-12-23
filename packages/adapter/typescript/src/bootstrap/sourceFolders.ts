@@ -6,7 +6,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { SkippedFiles } from "@suss/extractor";
+import { isSkippedDirectory, SkippedFiles } from "@suss/extractor";
+
+export { isSkippedDirectory, SKIP_DIRECTORIES } from "@suss/extractor";
 
 /** The suffixes this adapter reads, JavaScript included. */
 export const SOURCE_SUFFIXES = [
@@ -21,38 +23,6 @@ export const SOURCE_SUFFIXES = [
 ] as const;
 
 const SOURCE_EXTENSIONS = new Set<string>(SOURCE_SUFFIXES);
-
-/**
- * Dependencies, build output and other languages' environments. `suss
- * init` skips the same folders, so a file it never saw as source is not
- * read here either. A Python virtualenv can contain thousands of
- * JavaScript files that belong to its packages.
- */
-export const SKIP_DIRECTORIES: ReadonlySet<string> = new Set([
-  "node_modules",
-  "dist",
-  "build",
-  "out",
-  "coverage",
-  ".git",
-  ".turbo",
-  ".next",
-  ".suss",
-  "vendor",
-  "__pycache__",
-  ".venv",
-  "venv",
-  ".tox",
-  "tmp",
-]);
-
-/**
- * Whether a walk for source leaves this entry out: one of the folders
- * above, or anything hidden, such as `.github` or an editor's settings.
- */
-export function isSkippedDirectory(name: string): boolean {
-  return name.startsWith(".") || SKIP_DIRECTORIES.has(name);
-}
 
 /** Every source file under `rootDir`, skipping build output and dependencies. `skipped` gets the folders the system didn't let suss list. */
 export function findSourceFiles(

@@ -30,6 +30,8 @@ describe("RunReads", () => {
     ["public/*.txt", ["robots.txt"]],
     ["public/*.{json,txt}", ["robots.txt"]],
     ["public/**", ["images/logo.svg", "robots.txt"]],
+    ["public/**/*.{svg,txt}", ["images/logo.svg", "robots.txt"]],
+    ["public/**/*.svg", ["images/logo.svg"]],
     ["none/*", []],
   ])("lists %s", (glob, expected) => {
     const found = new RunReads()
@@ -46,7 +48,11 @@ describe("RunReads", () => {
     ["public/*.txt", "public/humans.txt", true],
     ["public/**", "public/images/banner.svg", true],
     ["public/**", "public/node_modules/ui/button.js", false],
+    ["public/**/*.{json,txt}", "public/images/old/orders.json", true],
+    ["public/**/*.{json,txt}", "public/images/banner.svg", false],
+    ["public/**/*.{json,txt}", "public/dist/orders.json", false],
     ["none/*", "none/first.txt", true],
+    ["none/**/*.txt", "none/first/names.txt", true],
   ])(
     "says whether %s lists something else once %s is there",
     (glob, file, changes) => {
@@ -61,6 +67,28 @@ describe("RunReads", () => {
       );
     },
   );
+
+  it("lists the files of one package, without what a search for source skips", () => {
+    for (const name of [
+      "shop/order.graphql",
+      "shop/graphql/parts/order.gql",
+      "shop/build/order.graphql",
+      "shop/.cache/order.graphql",
+      "shop/packages/stock/package.json",
+      "shop/packages/stock/graphql/stock.graphql",
+    ]) {
+      write(name);
+    }
+    const reads = new RunReads();
+    const listed = reads.list(at("shop/**/*.{graphql,gql}"));
+
+    expect(
+      listed.map((entry) => path.relative(at("shop"), entry.path)).sort(),
+    ).toEqual(["graphql/parts/order.gql", "order.graphql"]);
+
+    fs.rmSync(at("shop/packages/stock/package.json"));
+    expect(listingsChanged(reads.listings)).toHaveLength(1);
+  });
 
   it.skipIf(process.getuid?.() === 0)(
     "lists the rest of a folder with one in it that suss can't list",
