@@ -419,7 +419,7 @@ function envRows(summary: BehavioralSummary): EnvRow[] {
 }
 
 /** One row per key, with the columns of rows that share a key put together. */
-function merged<T extends StoreRow | EnvRow | RouteRow>(
+function merged<T extends ConformanceRow>(
   rows: readonly T[],
   keyOf: (row: T) => string,
   merge: (a: T, b: T) => T,
@@ -574,12 +574,13 @@ function fieldsMissing(
 }
 
 /**
- * The status of the response a finding points at, or, for a finding
- * about a branch no response reaches, the statuses that branch needs.
+ * The status of the response a finding points at. When it points at no
+ * response, the statuses the client's branch tests and the route never sends.
  */
 function statusesAbout(
   finding: Finding,
   byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
+  served: readonly RouteRow[],
 ): Status[] {
   const sent = transitionAt(finding.provider, byRef);
   const status = sent === null ? null : statusOf(sent.transition);
@@ -593,10 +594,12 @@ function statusesAbout(
   }
 
   const members = statusMembersOf(readHttpMetadata(branch.summary) ?? {});
+  const label = boundaryLabel(finding.boundary);
+  const route = served.find((row) => `${row.method} ${row.path}` === label);
   return sortedSet(
-    branch.transition.conditions.flatMap((one) =>
-      statusesTested(one, members, "passed"),
-    ),
+    branch.transition.conditions
+      .flatMap((one) => statusesTested(one, members, "passed"))
+      .filter((tested) => !route?.statuses.includes(tested)),
   );
 }
 
@@ -639,21 +642,28 @@ export function findingRows(
 /**
  * The same rows with the client function and the statuses each finding
  * is about. Two findings of one kind on one route would otherwise have
- * the same key, and the comparison would only see one of them.
+ * the same key, and the comparison would only see one of them. A branch
+ * that tests two statuses gets a finding for each, and one row for both.
  */
 export function findingRowsByUnit(
   findings: readonly Finding[],
   summaries: readonly BehavioralSummary[],
 ): FindingRow[] {
   const byRef = summariesByRef(summaries);
-  return findings.map((finding) => {
-    const statuses = statusesAbout(finding, byRef);
+  const served = servedRows(summaries);
+  const rows = findings.map((finding): FindingRow => {
+    const statuses = statusesAbout(finding, byRef, served);
     return {
       ...findingRow(finding, byRef),
       unit: unitName(finding.consumer.summary),
       ...(statuses.length === 0 ? {} : { statuses }),
     };
   });
+  return merged(
+    rows,
+    (row) => JSON.stringify(row),
+    (first) => first,
+  );
 }
 
 /** How many units outside the mismatch client the answer lists, and what kind of summary each one is. */
