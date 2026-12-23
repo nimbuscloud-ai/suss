@@ -41,6 +41,7 @@ import {
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
+import { configEntries, type OpenedFile } from "./servedConfig.js";
 import { patternEntry, type Syntax, unreadEntry } from "./servedPatterns.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
@@ -51,7 +52,6 @@ import type {
   PatternPack,
   RegistrationUnread,
   ServedBesideDeclaration,
-  ServedConfig,
   ServedMiddleware,
   ValueOps,
   WrapperMethodRegistration,
@@ -116,7 +116,13 @@ function stampFrom(
       continue;
     }
     const syntax = declared.patternSyntax ?? "routePath";
-    const read = moduleReader(run);
+    const open = fileOpener(run);
+    const read = (file: string): ModuleOps | null => {
+      const opened = open(file);
+      return opened === null
+        ? null
+        : moduleOpsFor(opened.sourceFile, opened.store);
+    };
     const configFile = firstExisting(run, declared.config?.files ?? []);
     const inProgram = run.sourceFiles.map((one) => one.getFilePath());
     const leftOut = filesTheProgramLeavesOut(pack, declared, inProgram, run);
@@ -127,7 +133,7 @@ function stampFrom(
       ...staticDirectoryEntries(root, declared.staticDirectories ?? [], reads),
       ...(declared.config === undefined || configFile === null
         ? []
-        : configEntries(declared.config, configFile, read, syntax)),
+        : configEntries(declared.config, configFile, open(configFile), syntax)),
       ...(declared.middleware === undefined
         ? []
         : middlewareEntries(declared.middleware, run, read, syntax)),
@@ -593,100 +599,6 @@ function routeFilesLeftOut(
   });
 }
 
-/**
- * The rules the config file's exported object sends requests elsewhere
- * with, and any key that moves every route. A config suss cannot read
- * may do either, so it covers every path.
- */
-function configEntries(
-  declared: ServedConfig,
-  file: string,
-  read: (file: string) => ModuleOps | null,
-  syntax: Syntax,
-): ServedBesideEntry[] {
-  const config = read(file)?.export(["default"])?.object?.() ?? null;
-  if (config === null) {
-    return [unreadEntry(file, "the object the config file exports")];
-  }
-  // A spread the config's own object is written with may bring in the
-  // very keys this reads. One inside another key's value, such as the
-  // `webpack` function's, cannot send a request anywhere.
-  const keys = config.entries("nothing");
-  if (
-    keys.some((entry) => entry.key === null) ||
-    config.spreadsUnread?.() !== false
-  ) {
-    return [unreadEntry(file, "a key the config spreads or computes")];
-  }
-  const moved = declared.unread.filter((key) => config.property(key) !== null);
-  return [
-    ...moved.map((key) => unreadEntry(file, key)),
-    ...declared.rules.flatMap(({ key, by }) => {
-      const rules = config.property(key);
-      return rules === null ? [] : ruleEntries(rules, by, file, syntax);
-    }),
-  ];
-}
-
-/** Every `source` the rules function returns, in each list it returns. */
-function ruleEntries(
-  rules: ValueOps,
-  by: "rewrite" | "redirect",
-  file: string,
-  syntax: Syntax,
-): ServedBesideEntry[] {
-  const lists = ruleLists(rules);
-  if (lists === null) {
-    return [unreadEntry(file, `the rules ${by}s returns`)];
-  }
-  // A rule's `has` and `missing` conditions are left out: a relative
-  // call goes to whatever host serves the app, so the condition may be true.
-  return lists.flatMap((list) =>
-    list.map((rule) => {
-      const source =
-        rule.object?.()?.spreadsUnread?.() === true
-          ? null
-          : (rule.property("source")?.evaluated?.() ?? null);
-      return typeof source === "string"
-        ? patternEntry(by, source, file, syntax)
-        : unreadEntry(file, `a ${by} whose source is not one string`);
-    }),
-  );
-}
-
-/**
- * The lists of rules a rules function returns: one list, or an object
- * of lists such as Next.js's `beforeFiles`, `afterFiles` and `fallback`.
- * Null when it returns anything else.
- */
-function ruleLists(rules: ValueOps): ValueOps[][] | null {
-  const fn = rules.function?.() ?? null;
-  const returned = fn?.returns?.() ?? [];
-  if (returned.length === 0) {
-    return null;
-  }
-  const lists: ValueOps[][] = [];
-  for (const value of returned) {
-    const items = listItems(value);
-    if (items !== null) {
-      lists.push([...items]);
-      continue;
-    }
-    const parts = value.object?.()?.entries("nothing") ?? [];
-    if (parts.length === 0) {
-      return null;
-    }
-    for (const part of parts) {
-      const inner = listItems(part.value);
-      if (part.key === null || inner === null) {
-        return null;
-      }
-      lists.push([...inner]);
-    }
-  }
-  return lists;
-}
-
 /** The items of a list the source writes out, or null for anything else. */
 function listItems(value: ValueOps): readonly ValueOps[] | null {
   const written = value.writtenItems?.() ?? null;
@@ -803,32 +715,32 @@ function firstExisting(
 }
 
 /**
- * The module ops for a file, loading it into the program when the
- * project's own config leaves it out. The checker cannot read a
- * JavaScript file in a program that does not allow JavaScript, so such
- * a file, often the framework's config, is read in a project of its own
- * made the way a codebase with no tsconfig is read.
+ * Opens a file, loading it into the program when the project's own
+ * config leaves it out. The checker cannot read a JavaScript file in a
+ * program that does not allow JavaScript, so such a file, often the
+ * framework's config, is read in a project of its own made the way a
+ * codebase with no tsconfig is read.
  */
-function moduleReader(run: ReadableRun): (file: string) => ModuleOps | null {
+function fileOpener(run: ReadableRun): (file: string) => OpenedFile | null {
   let javascript: { project: Project; store: ResolutionStore } | null = null;
   return (file) => {
     run.reads.file(file);
     if (checkerReads(run.project, file)) {
-      return moduleOpsIn(run.project, run.store, file);
+      return openedIn(run.project, run.store, file);
     }
     javascript ??= {
       project: projectWithoutTsconfig(),
       store: ResolutionStore.forPacks(run.frameworks),
     };
-    return moduleOpsIn(javascript.project, javascript.store, file);
+    return openedIn(javascript.project, javascript.store, file);
   };
 }
 
-function moduleOpsIn(
+function openedIn(
   project: Project,
   store: ResolutionStore,
   file: string,
-): ModuleOps | null {
+): OpenedFile | null {
   let sourceFile = project.getSourceFile(file);
   if (sourceFile === undefined) {
     try {
@@ -837,5 +749,5 @@ function moduleOpsIn(
       return null;
     }
   }
-  return moduleOpsFor(sourceFile, store);
+  return { sourceFile, store };
 }

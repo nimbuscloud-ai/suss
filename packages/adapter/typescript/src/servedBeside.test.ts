@@ -188,7 +188,7 @@ describe("what a file-convention framework serves beside its routes", () => {
     ]);
   });
 
-  it("covers every path when the config moves every route, spreads a key, or is wrapped in a call", async () => {
+  it("covers every path when the config moves every route or spreads a key", async () => {
     const moved = await statedFor({
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `export default { basePath: "/docs" };\n`,
@@ -197,14 +197,25 @@ describe("what a file-convention framework serves beside its routes", () => {
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `import { base } from "shared-config";\nexport default { ...base };\n`,
     });
+
+    expect(moved?.map((entry) => entry.by)).toEqual(["unread"]);
+    expect(spread?.map((entry) => entry.by)).toEqual(["unread"]);
+  });
+
+  it("lists the function a config is wrapped in, and where", async () => {
     const wrapped = await statedFor({
       "app/api/orders/route.ts": ROUTE,
       "shop.config.ts": `import { withPlugin } from "plugin";\nexport default withPlugin({});\n`,
     });
 
-    expect(moved?.map((entry) => entry.by)).toEqual(["unread"]);
-    expect(spread?.map((entry) => entry.by)).toEqual(["unread"]);
-    expect(wrapped?.map((entry) => entry.by)).toEqual(["unread"]);
+    expect(wrapped).toEqual([
+      {
+        by: "wrapper",
+        file: expect.stringMatching(/shop\.config\.ts$/),
+        line: 2,
+        written: "withPlugin",
+      },
+    ]);
   });
 
   it("reads a config written with module.exports, in a program that takes JavaScript and in one that doesn't", async () => {
@@ -245,7 +256,7 @@ describe("what a file-convention framework serves beside its routes", () => {
             return [...shared.headers];
           },
           async rewrites() {
-            return [{ ...legacy, source: "/old/:path*" }];
+            return [{ source: "/old/:path*", ...legacy }];
           },
           async redirects() {
             return [{ source: "/home", destination: "/", permanent: true }];

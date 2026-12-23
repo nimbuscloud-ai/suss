@@ -288,6 +288,34 @@ export function isObjectAssign(node: Node): node is CallExpression {
   );
 }
 
+/**
+ * Every value a file gives `module.exports`, with a null name, or one of
+ * its members, in source order, and then each object it copies onto it. A
+ * later write may replace an earlier one, and may also read it, as
+ * `module.exports = wrap(module.exports)` does.
+ */
+export function givenToExports(
+  sourceFile: SourceFile,
+): readonly Pick<ExportWrite, "name" | "value">[] {
+  const whole = statementsOfKind(sourceFile, SyntaxKind.ExportAssignment).find(
+    (one) => one.isExportEquals(),
+  );
+  return whole === undefined
+    ? [
+        ...exportWritesIn(sourceFile),
+        ...commonJsMergesOf(sourceFile).map((value) => ({ name: null, value })),
+      ]
+    : [{ name: null, value: whole.getExpression() }];
+}
+
+/** Whether a value ends at `exports`, or at `module` with `exports` read off it. */
+export function readsExports(node: Node, path: readonly string[]): boolean {
+  const read = path.length === 0 ? node : node.getParent();
+  return (
+    path.length < 2 && read !== undefined && exportsObjectOf(read) !== null
+  );
+}
+
 const writesByFile = createPerFileCache<readonly ExportWrite[]>();
 
 function exportWritesIn(sourceFile: SourceFile): readonly ExportWrite[] {

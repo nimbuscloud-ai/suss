@@ -69,6 +69,7 @@ import {
   SPREAD_ENTRY,
   settledByKey,
   sourceLeavesOf,
+  sourceMembersOf,
   stateHandedIn,
   type ValueUses,
   writtenAnswersFor,
@@ -932,6 +933,17 @@ export class ResolutionStore {
       }
     });
     return found;
+  }
+
+  /** Every node the walk `sourcesOf` takes from a value steps on, the value first: the names, the calls it goes through, and the places it ends. */
+  sourceMembersOf(value: Node): Node[] {
+    const target = factKeyOf(value);
+    return this.askAboutAll([target], "wantedSource", () => {
+      this.derive();
+      return sourceMembersOf(this.db, nodeId(target)).flatMap(
+        (member) => this.table.byId.get(member) ?? [],
+      );
+    });
   }
 
   /**
