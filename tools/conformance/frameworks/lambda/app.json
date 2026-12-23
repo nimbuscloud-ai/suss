@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["aws-lambda", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "serve.ts"],
+  "packages": ["@types/aws-lambda"],
+  "versions": ["8"]
+}

@@ -1,0 +1,14 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/items/{}" },
+      "adds": { "statuses": [201] },
+      "bug": "One function serves two routes, and it sends 201 only when event.requestContext.http.method is \"POST\". suss gives every status to both routes."
+    },
+    {
+      "row": { "kind": "route", "path": "/items" },
+      "adds": { "statuses": [200, 404] },
+      "bug": "The same function for the POST route, which never gets to the 200 or the 404."
+    }
+  ]
+}

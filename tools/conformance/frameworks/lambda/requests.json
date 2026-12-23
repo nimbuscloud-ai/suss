@@ -1,0 +1,23 @@
+{
+  "requests": [
+    { "route": "GET /hours", "url": "/hours" },
+    { "route": "GET /items/{}", "url": "/items/t1" },
+    {
+      "route": "GET /items/{}",
+      "url": "/items/t1",
+      "headers": { "authorization": "ada" }
+    },
+    {
+      "route": "GET /items/{}",
+      "url": "/items/t9",
+      "headers": { "authorization": "ada" }
+    },
+    { "route": "POST /items", "url": "/items", "body": { "name": "Hat" } },
+    {
+      "route": "POST /items",
+      "url": "/items",
+      "headers": { "authorization": "ada" },
+      "body": { "name": "Hat" }
+    }
+  ]
+}

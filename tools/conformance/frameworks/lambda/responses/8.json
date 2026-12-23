@@ -1,0 +1,8 @@
+{
+  "packages": { "@types/aws-lambda": "8.10.166" },
+  "routes": [
+    { "method": "GET", "path": "/hours", "statuses": [200] },
+    { "method": "POST", "path": "/items", "statuses": [201, 401] },
+    { "method": "GET", "path": "/items/{}", "statuses": [200, 401, 404] }
+  ]
+}
