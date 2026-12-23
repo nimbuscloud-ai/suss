@@ -139,6 +139,12 @@ export const SENDING_METHODS: ReadonlySet<string> = new Set([
   "__send__",
 ]);
 
+/** The methods that define a method with the block they are given, so the block runs each time that method is called. */
+export const METHOD_DEFINERS: ReadonlySet<string> = new Set([
+  "define_method",
+  "define_singleton_method",
+]);
+
 /** Kernel's method that hands back, as an object, the method whose name it is given. */
 export const METHOD_REFERENCE = "method";
 

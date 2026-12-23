@@ -22,6 +22,7 @@ import { spanOfKey } from "@suss/resolution";
 
 import {
   ancestryOf,
+  extendedModules,
   inheritedStatements,
   methodFileOf,
   methodInAncestry,
@@ -52,6 +53,7 @@ import { createConstantFileCache } from "./constantPath.js";
 import { rubyModuleOps } from "./declaredDiscovery.js";
 import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { nodeId, readKey } from "./facts/values.js";
+import { doubtAbout } from "./filterCoverage.js";
 import {
   controllerFilterChain,
   filterCoversAction,
@@ -775,6 +777,8 @@ async function controllerActionUnits(
     facts: options.facts,
     bodyBlocks: options.bodyBlocks,
     dynamicNames: options.dynamicNames,
+    extended: await extendedModules(ancestry, lookup),
+    nestedModule: pattern.classMethodsModule,
   });
   const filters = chain.flatMap((link) => ("read" in link ? [link.read] : []));
   const units: RawCodeStructure[] = [];
@@ -843,14 +847,24 @@ async function controllerActionUnits(
 
   const displayPath = (file: string): string =>
     options.displayPathOf?.(file) ?? file;
-  const referenceTo = (link: FilterLink): WrapperReference =>
-    "read" in link
+  const referenceTo = (
+    link: FilterLink,
+    actionName: string,
+  ): WrapperReference => {
+    const mayNotRun = doubtAbout(filterOf(link), actionName);
+    return "read" in link
       ? filterReference(
           link.read,
           displayPath(link.read.file),
           caught.get(link.read),
+          mayNotRun,
         )
-      : unreadFilterReference(link.unread, displayPath(link.unread.declaredIn));
+      : unreadFilterReference(
+          link.unread,
+          displayPath(link.unread.declaredIn),
+          mayNotRun,
+        );
+  };
 
   const emitAction = async (
     actionName: string,
@@ -860,7 +874,7 @@ async function controllerActionUnits(
   ) => {
     const around = chain
       .filter((link) => filterCoversAction(filterOf(link), actionName))
-      .map((link) => referenceTo(link));
+      .map((link) => referenceTo(link, actionName));
     const raises: RaisesRead = {
       ...raisesReadIn(method, options),
       handlers: handlersAround(actionName),

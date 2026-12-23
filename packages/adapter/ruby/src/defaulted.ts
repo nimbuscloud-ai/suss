@@ -433,6 +433,15 @@ function isBranchWherePresent(
   return taken !== null && isPresentWhen(test, taken, subject);
 }
 
+/**
+ * What the condition of `parent` has to come to for `child` to run, or
+ * null when `parent` has no condition or `child` runs either way.
+ */
+export function outcomeThatRuns(parent: RbNode, child: RbNode): boolean | null {
+  const branches = BRANCHES[parent.type];
+  return branches === undefined ? null : branchTakenBy(parent, child, branches);
+}
+
 /** The outcome of the condition under which `child` runs, or null when it runs either way. */
 function branchTakenBy(
   parent: RbNode,

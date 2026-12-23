@@ -659,6 +659,12 @@ export interface ControllerActions {
   declaredRoutes?: () => readonly DeclaredRoute[];
   /** The class-level calls that run one of the controller's own methods around its actions, Rails' `before_action` and `rescue_from`. */
   filters?: RbControllerFilter[];
+  /**
+   * The module nested in an included one whose methods the including class
+   * gets as class methods, Rails' `ClassMethods`. A class method can
+   * declare filters or remove them, so the filters are read through it.
+   */
+  classMethodsModule?: string;
 }
 
 /**
@@ -682,6 +688,12 @@ export interface RbControllerFilter {
   skippedBy?: string;
   /** The keywords that limit a filter to some of the actions, Rails' `only` and `except`. */
   actionKeywords?: { include: string; exclude: string };
+  /**
+   * The keywords that give a condition to test on each request, Rails'
+   * `if` and `unless`. A skip that passes one leaves the filter in place
+   * for the requests the condition lets through.
+   */
+  conditionKeywords?: string[];
 }
 
 /**
