@@ -604,6 +604,20 @@ describe("mergeReadShapes", () => {
     );
   });
 
+  it.each(["constructor", "toString", "__proto__"])(
+    "keeps a field called %s, which every object inherits, as the one reader reads it",
+    (name) => {
+      const theirs = Object.fromEntries([[name, optionalShape(unknown)]]);
+      const merged = mergeReadShapes(record({ id: unknown }), record(theirs));
+      expect(
+        merged?.type === "record" && Object.entries(merged.properties),
+      ).toEqual([
+        ["id", unknown],
+        [name, optionalShape(unknown)],
+      ]);
+    },
+  );
+
   it("keeps whichever side read anything", () => {
     expect(mergeReadShapes(null, record({ a: unknown }))).toEqual(
       record({ a: unknown }),
