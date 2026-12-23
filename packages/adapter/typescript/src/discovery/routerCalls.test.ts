@@ -165,6 +165,50 @@ describe.each([
     ).toEqual(APART);
   });
 
+  it.each([
+    {
+      by: "module.exports",
+      exported: "module.exports = make;",
+      users: `const make = require("./make"); const users = make("users");`,
+      orders: `const make = require("./make"); const orders = make("orders");`,
+      usersExport: "module.exports = users;",
+      mounted: `const users = require("./users"); app.use("/users", users);`,
+    },
+    {
+      by: "named exports",
+      exported: "exports.make = make;",
+      users: `const { make } = require("./make"); const users = make("users");`,
+      orders: `const lib = require("./make"); const orders = lib.make("orders");`,
+      usersExport: "module.exports = { users };",
+      mounted: `const { users } = require("./users"); app.use("/users", users);`,
+    },
+    {
+      by: "a require at the mount",
+      exported: "module.exports = { make };",
+      users: `const { make } = require("./make"); const users = make("users");`,
+      orders: `const { make } = require("./make"); const orders = make("orders");`,
+      usersExport: "module.exports = users;",
+      mounted: `app.use("/users", require("./users"));`,
+    },
+  ])(
+    "has its own mount when files are loaded with require, by $by",
+    async (one) => {
+      const handler = "(req, res) => { res.json({}); }";
+      expect(
+        await routesOf({
+          "/make.js": `const express = require("express"); const { Router } = require("express");
+          function make(name) { const one = ${made}; return one; }
+          ${one.exported}`,
+          "/users.js": `${one.users} users.get("/me", ${handler}); ${one.usersExport}`,
+          "/orders.js": `${one.orders} orders.get("/list", ${handler}); exports.orders = orders;`,
+          "/app.js": `const express = require("express"); const app = express();
+          ${one.mounted} app.use("/orders", require("./orders").orders);
+          app.listen(3000);`,
+        }),
+      ).toEqual(APART);
+    },
+  );
+
   it("doesn't get another router's prefix through a second function", async () => {
     const second = `import { make } from "./make"; export function second(name: string) { const inner = make(name); return inner; }`;
     const from = (name: string, path: string) =>
