@@ -185,6 +185,28 @@ describe("explainResolutionProof", () => {
     );
   });
 
+  it("surfaces a wrapper that is called on what a call of it returned", () => {
+    const db = evaluated([
+      ["func", "innerFn"],
+      ["unwrapsWhenCalled", "tracing", "traced", "0"],
+      ["call", "configured", "callee"],
+      ["imports", "callee", "tracing", "traced"],
+      ["call", "wrapped", "configured"],
+      ["callArg", "wrapped", "0", "innerFn"],
+    ]);
+
+    // `traced(options)(innerFn)`
+    const proof = proofOf(db, "resolves", ["wrapped", "innerFn"]);
+    const explained = explainResolutionProof(proof, { describe: say });
+
+    expect(explained?.steps[0]?.reason).toBe(
+      "wrapped calls what traced from tracing returned, which passes argument 0 through, so it comes down to innerFn",
+    );
+    expect(explained?.assumptions).toEqual([
+      "what traced from tracing returns passes argument 0 through to its result, as a pack or the language adapter declares",
+    ]);
+  });
+
   it("says a call hands back its receiver, as the language declares", () => {
     const db = evaluated([
       ["func", "handle"],
