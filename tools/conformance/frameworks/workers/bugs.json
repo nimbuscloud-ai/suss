@@ -1,0 +1,19 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/" },
+      "missing": true,
+      "bug": "The fetch handler compares url.pathname with \"/\". suss gives the whole handler one binding without a path."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/links" },
+      "missing": true,
+      "bug": "The same handler compares url.pathname and request.method for this route."
+    },
+    {
+      "row": { "kind": "route", "path": "/go/{}" },
+      "missing": true,
+      "bug": "The same handler tests url.pathname.startsWith(\"/go/\") for this route."
+    }
+  ]
+}

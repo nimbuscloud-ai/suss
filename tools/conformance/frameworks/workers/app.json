@@ -1,0 +1,9 @@
+{
+  "lang": "typescript",
+  "packs": ["cloudflare-workers", "fetch"],
+  "install": "npm",
+  "start": ["npm", "run", "start"],
+  "env": { "CI": "1", "WRANGLER_SEND_METRICS": "false" },
+  "packages": ["wrangler"],
+  "versions": ["4"]
+}
