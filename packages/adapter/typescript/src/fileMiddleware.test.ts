@@ -130,7 +130,9 @@ describe("a file whose function runs in front of the routes beside it", () => {
     );
 
     expect(route?.gaps.map(({ description }) => description)).toEqual([
-      expect.stringContaining("The call to proxy.ts is made by the framework"),
+      expect.stringContaining(
+        "The middleware file proxy.ts runs before this route's handler",
+      ),
     ]);
     expect(
       readWrapperMetadata(route as BehavioralSummary)?.applied,
