@@ -1,0 +1,334 @@
+{
+  "wrong": {
+    "typescript, a URL": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a constructor's argument": "both callers' values",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "typescript, a table": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "typescript, a queue": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "typescript, an environment variable": {
+      "a text the helper compares its argument with": "both callers' values"
+    },
+    "typescript, a status": {
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "typescript, a route": {
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "commonjs, a URL": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "both callers' values"
+    },
+    "commonjs, a table": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values"
+    },
+    "commonjs, a queue": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values"
+    },
+    "commonjs, an environment variable": {
+      "a text the helper compares its argument with": "both callers' values"
+    },
+    "commonjs, a status": {
+      "a text the helper compares its argument with": "both callers' values"
+    },
+    "python, a URL": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a constructor's argument": "both callers' values",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "python, a table": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "python, a queue": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "python, a status": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "python, an environment variable": {
+      "a text the helper compares its argument with": "both callers' values"
+    },
+    "python, a route": {
+      "a field written after the object is made": "a value nobody uses",
+      "a field that a subclass sets again": "a value nobody uses"
+    },
+    "ruby, a URL": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses"
+    },
+    "ruby, a table": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses"
+    },
+    "ruby, a queue": {
+      "an argument the first caller leaves out": "the other caller's value for the first caller",
+      "a text the helper compares its argument with": "both callers' values",
+      "a field written after the object is made": "a value nobody uses"
+    },
+    "ruby, an environment variable": {
+      "a text the helper compares its argument with": "both callers' values"
+    }
+  },
+  "missing": {
+    "typescript, a table": {
+      "an argument": "nothing",
+      "a field of an argument": "nothing",
+      "an argument that a second helper passes on": "nothing",
+      "a loop over both values": "nothing",
+      "a function that another function returns": "nothing",
+      "a constructor's argument": "nothing",
+      "a method that a subclass writes": "nothing"
+    },
+    "typescript, a route": {
+      "an argument the first caller leaves out": "one of the two values"
+    },
+    "commonjs, a table": {
+      "an argument": "nothing",
+      "a field of an argument": "nothing",
+      "an argument that a second helper passes on": "nothing",
+      "a loop over both values": "nothing",
+      "a function that another function returns": "nothing",
+      "a constructor's argument": "nothing",
+      "a field written after the object is made": "nothing",
+      "a field that a subclass sets again": "nothing",
+      "a method that a subclass writes": "nothing"
+    },
+    "commonjs, a route": {
+      "an argument the first caller leaves out": "one of the two values"
+    },
+    "python, a table": {
+      "an argument": "nothing",
+      "a field of an argument": "nothing",
+      "an argument that a second helper passes on": "nothing",
+      "a loop over both values": "nothing",
+      "a function that another function returns": "nothing",
+      "a constructor's argument": "nothing",
+      "a method that a subclass writes": "nothing"
+    },
+    "python, a route": {
+      "an argument the first caller leaves out": "one of the two values"
+    },
+    "python, a URL": {
+      "a function that another function returns": "not reached"
+    },
+    "python, a queue": {
+      "a function that another function returns": "nothing"
+    },
+    "python, an environment variable": {
+      "a function that another function returns": "not reached"
+    },
+    "ruby, a table": {
+      "an argument": "nothing",
+      "a field of an argument": "nothing",
+      "an argument that a second helper passes on": "nothing",
+      "a loop over both values": "nothing",
+      "a function that another function returns": "nothing",
+      "a constructor's argument": "nothing",
+      "a field that a subclass sets again": "nothing",
+      "a method that a subclass writes": "nothing"
+    },
+    "ruby, a URL": {
+      "a function that another function returns": "not reached"
+    },
+    "ruby, a queue": {
+      "a function that another function returns": "nothing"
+    },
+    "ruby, an environment variable": {
+      "a function that another function returns": "not reached"
+    }
+  },
+  "noted": {
+    "typescript, a queue": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "typescript, a route": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "typescript, an environment variable": {
+      "an argument the first caller leaves out": "no value for the first caller",
+      "a field of an argument": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "typescript, a status": {
+      "a field of an argument": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "typescript, a URL": {
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "commonjs, a queue": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "commonjs, a route": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "commonjs, an environment variable": {
+      "an argument the first caller leaves out": "no value for the first caller",
+      "a field of an argument": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "commonjs, a status": {
+      "a field of an argument": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "commonjs, a URL": {
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "python, a URL": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "python, a queue": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "python, a status": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a text the helper compares its argument with": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "python, a route": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a function that another function returns": "no value",
+      "a constructor's argument": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "python, an environment variable": {
+      "an argument the first caller leaves out": "no value for the first caller",
+      "a field of an argument": "no value",
+      "a loop over both values": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "ruby, a URL": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a constructor's argument": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "ruby, a queue": {
+      "an argument": "no value",
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a loop over both values": "no value",
+      "a constructor's argument": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "ruby, an environment variable": {
+      "an argument the first caller leaves out": "no value for the first caller",
+      "a field of an argument": "no value",
+      "a loop over both values": "no value",
+      "a constructor's argument": "no value",
+      "a field written after the object is made": "no value",
+      "a field that a subclass sets again": "no value",
+      "a method that a subclass writes": "no value"
+    },
+    "ruby, a status": {
+      "a field of an argument": "no value",
+      "an argument that a second helper passes on": "no value",
+      "a text the helper compares its argument with": "no value",
+      "a field written after the object is made": "no value"
+    }
+  }
+}

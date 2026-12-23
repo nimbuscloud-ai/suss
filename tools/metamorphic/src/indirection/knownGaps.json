@@ -1,0 +1,1114 @@
+{
+  "wrong": {
+    "nestjs-rest": {
+      "app: a parameter taken apart": "another route, GET /items",
+      "app: a bound method": "another route, GET /items"
+    },
+    "fastapi": {
+      "response: a field of an object": "also 500",
+      "response: a field of an exported object": "also 500",
+      "response: a constructor's parameter": "also 500",
+      "response: an untyped constructor's parameter": "also 500",
+      "response: a context object it is written onto": "also 500",
+      "response: destructuring": "also 500"
+    },
+    "zustand": {
+      "object: another name": "another call",
+      "object: a field of an object": "another call",
+      "object: a field of an exported object": "another call",
+      "object: a field of a class": "another call",
+      "object: a constructor's parameter": "another call",
+      "object: an untyped constructor's parameter": "another call",
+      "object: a context object it is written onto": "another call",
+      "object: destructuring": "another call",
+      "object: a parameter of a helper": "another call",
+      "object: a parameter in another file": "another call",
+      "object: an untyped parameter in another file": "another call",
+      "object: a setter and a getter in another file": "another call",
+      "object: a bound method": "another call"
+    }
+  },
+  "missing": {
+    "express": {
+      "app: another file": "no route",
+      "app: a re-export": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a parameter taken apart": "no route",
+      "app: an untyped parameter in another file": "no route",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "router: a parameter taken apart": "no route",
+      "router: an untyped parameter in another file": "no route",
+      "router: a setter and a getter in another file": "no route",
+      "router: a bound method": "no route",
+      "request: a constructor's parameter": "the condition of 400",
+      "request: an untyped constructor's parameter": "the condition of 400",
+      "request: the return value of a function": "the condition of 400",
+      "response: a constructor's parameter": "no 400",
+      "response: an untyped constructor's parameter": "no 400",
+      "response: a factory with two callers": "no 400"
+    },
+    "express, require": {
+      "app: another file": "no route",
+      "app: a re-export": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a field of a class": "no route",
+      "app: a constructor's parameter": "no route",
+      "app: a parameter taken apart": "no route",
+      "app: an untyped parameter in another file": "no route",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "router: a field of a class": "no route",
+      "router: a constructor's parameter": "no route",
+      "router: a parameter taken apart": "no route",
+      "router: an untyped parameter in another file": "no route",
+      "router: a setter and a getter in another file": "no route",
+      "router: a bound method": "no route",
+      "request: a constructor's parameter": "the condition of 400",
+      "request: the return value of a function": "the condition of 400",
+      "response: a constructor's parameter": "no 400",
+      "response: a factory with two callers": "no 400",
+      "handler: a field of a class": "no route",
+      "handler: a constructor's parameter": "no route",
+      "handler: a setter and a getter in another file": "no route",
+      "middleware: a field of a class": "no 401",
+      "middleware: a constructor's parameter": "no 401"
+    },
+    "fastify": {
+      "app: another file": "no route",
+      "app: a re-export": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "request: a constructor's parameter": "the condition of 400",
+      "request: an untyped constructor's parameter": "the condition of 400",
+      "request: the return value of a function": "the condition of 400",
+      "response: another name": "no 400",
+      "response: a field of an object": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: an untyped constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: destructuring": "no 400",
+      "response: the return value of a function": "no 400",
+      "response: a factory with two callers": "no 400"
+    },
+    "fastify, require": {
+      "app: another file": "no route",
+      "app: a re-export": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a field of a class": "no route",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "request: a constructor's parameter": "the condition of 400",
+      "request: the return value of a function": "the condition of 400",
+      "response: another name": "no 400",
+      "response: a field of an object": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: destructuring": "no 400",
+      "response: the return value of a function": "no 400",
+      "response: a factory with two callers": "no 400",
+      "handler: a field of a class": "no route",
+      "handler: a constructor's parameter": "no route",
+      "handler: a setter and a getter in another file": "no route"
+    },
+    "hono": {
+      "app: another file": "no route",
+      "app: a re-export": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a parameter taken apart": "no route",
+      "app: an untyped parameter in another file": "no route",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "router: a parameter taken apart": "no route",
+      "router: an untyped parameter in another file": "no route",
+      "router: a setter and a getter in another file": "no route",
+      "router: a bound method": "no route",
+      "request: a constructor's parameter": "the condition of 400",
+      "request: an untyped constructor's parameter": "the condition of 400"
+    },
+    "hono, require": {
+      "app: another file": "no route",
+      "app: a re-export": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a field of a class": "no route",
+      "app: a constructor's parameter": "no route",
+      "app: a parameter taken apart": "no route",
+      "app: an untyped parameter in another file": "no route",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "router: a field of a class": "no route",
+      "router: a constructor's parameter": "no route",
+      "router: a parameter taken apart": "no route",
+      "router: an untyped parameter in another file": "no route",
+      "router: a setter and a getter in another file": "no route",
+      "router: a bound method": "no route",
+      "request: a constructor's parameter": "the condition of 400",
+      "handler: a field of a class": "no route",
+      "handler: a constructor's parameter": "no route",
+      "handler: a setter and a getter in another file": "no route",
+      "middleware: a field of a class": "no 401",
+      "middleware: a constructor's parameter": "no 401"
+    },
+    "nestjs-rest": {
+      "request: a constructor's parameter": "the condition of 400",
+      "request: an untyped constructor's parameter": "the condition of 400",
+      "request: the return value of a function": "the condition of 400",
+      "response: another name": "no 400",
+      "response: another file": "no 400",
+      "response: a re-export": "no 400",
+      "response: a field of an object": "no 400",
+      "response: a field of an exported object": "no 400",
+      "response: a field of a class": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: an untyped constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: destructuring": "no 400",
+      "response: a parameter of a helper": "no 400",
+      "response: a parameter taken apart": "no 400",
+      "response: a parameter in another file": "no 400",
+      "response: an untyped parameter in another file": "no 400",
+      "response: the return value of a function": "no 400",
+      "response: a setter and a getter in another file": "no 400",
+      "response: a bound method": "no 400",
+      "handler: the return value of a function": "no route"
+    },
+    "nextjs": {
+      "request: a constructor's parameter": "the condition of 200",
+      "request: an untyped constructor's parameter": "the condition of 200"
+    },
+    "nextjs, require": {
+      "request: a constructor's parameter": "the condition of 200",
+      "handler: another name": "no route",
+      "handler: another file": "no route",
+      "handler: a re-export": "no route",
+      "handler: a field of an object": "no route",
+      "handler: a field of an exported object": "no route",
+      "handler: a field of a class": "no route",
+      "handler: a constructor's parameter": "no route",
+      "handler: a context object it is written onto": "no route",
+      "handler: destructuring": "no route",
+      "handler: a parameter of a helper": "no route",
+      "handler: a parameter taken apart": "no route",
+      "handler: an untyped parameter in another file": "no route",
+      "handler: the return value of a function": "no route",
+      "handler: a setter and a getter in another file": "no route",
+      "handler: a bound method": "no route",
+      "handler: a function written in the export": "no route",
+      "handler: a function written in module.exports.x": "no route",
+      "handler: a function written in the exported object": "no route",
+      "handler: a method of the exported object": "no route"
+    },
+    "react-router": {
+      "request: a constructor's parameter": "the condition of 303",
+      "request: an untyped constructor's parameter": "the condition of 303",
+      "response: a setter and a getter in another file": "no 303"
+    },
+    "aws-lambda": {
+      "request: a constructor's parameter": "the condition of 400",
+      "request: an untyped constructor's parameter": "the condition of 400",
+      "request: the return value of a function": "the condition of 400"
+    },
+    "cloudflare-workers": {
+      "request: a constructor's parameter": "part of an ending",
+      "request: an untyped constructor's parameter": "part of an ending",
+      "env: a field of an object": "no call",
+      "env: an untyped constructor's parameter": "no call",
+      "env: a context object it is written onto": "no call",
+      "env: destructuring": "no call",
+      "env: a parameter taken apart": "no call",
+      "env: an untyped parameter in another file": "no call",
+      "env: the return value of a function": "no call",
+      "env: a bound method": "part of the call",
+      "response: another name": "part of an ending",
+      "response: another file": "part of an ending",
+      "response: a re-export": "part of an ending",
+      "response: a field of an object": "part of an ending",
+      "response: a field of an exported object": "part of an ending",
+      "response: a field of a class": "part of an ending",
+      "response: a constructor's parameter": "part of an ending",
+      "response: an untyped constructor's parameter": "part of an ending",
+      "response: a context object it is written onto": "part of an ending",
+      "response: destructuring": "part of an ending",
+      "response: a parameter of a helper": "part of an ending",
+      "response: a parameter taken apart": "part of an ending",
+      "response: a parameter in another file": "part of an ending",
+      "response: an untyped parameter in another file": "part of an ending",
+      "response: the return value of a function": "part of an ending",
+      "response: a setter and a getter in another file": "part of an ending",
+      "response: a bound method": "part of an ending",
+      "handler: a parameter taken apart": "part of an ending"
+    },
+    "fastapi": {
+      "app: another file": "no 401",
+      "app: a re-export": "no 401",
+      "app: a field of an object": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a field of a class": "no 401",
+      "app: a constructor's parameter": "no route",
+      "app: an untyped constructor's parameter": "no route",
+      "app: a context object it is written onto": "no route",
+      "app: destructuring": "no route",
+      "app: a parameter in another file": "no 401",
+      "app: an untyped parameter in another file": "no 401",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "router: a field of an object": "no route",
+      "router: a field of an exported object": "no route",
+      "router: a constructor's parameter": "no route",
+      "router: an untyped constructor's parameter": "no route",
+      "router: a context object it is written onto": "no route",
+      "router: destructuring": "no route",
+      "router: a setter and a getter in another file": "no route",
+      "router: a bound method": "no route",
+      "handler: another name": "no route",
+      "handler: another file": "no route",
+      "handler: a re-export": "no route",
+      "handler: a field of an object": "no route",
+      "handler: a field of an exported object": "no route",
+      "handler: a field of a class": "no route",
+      "handler: a constructor's parameter": "no route",
+      "handler: an untyped constructor's parameter": "no route",
+      "handler: a context object it is written onto": "no route",
+      "handler: destructuring": "no route",
+      "handler: a parameter taken apart": "no route",
+      "handler: the return value of a function": "no route",
+      "handler: a setter and a getter in another file": "no route",
+      "handler: a bound method": "no route",
+      "middleware: another name": "no 401",
+      "middleware: another file": "no 401",
+      "middleware: a re-export": "no 401",
+      "middleware: a field of an object": "no 401",
+      "middleware: a field of an exported object": "no 401",
+      "middleware: a field of a class": "no 401",
+      "middleware: a constructor's parameter": "no 401",
+      "middleware: an untyped constructor's parameter": "no 401",
+      "middleware: a context object it is written onto": "no 401",
+      "middleware: destructuring": "no 401",
+      "middleware: a parameter taken apart": "no 401",
+      "middleware: the return value of a function": "no 401",
+      "middleware: a setter and a getter in another file": "no 401",
+      "middleware: a bound method": "no 401"
+    },
+    "flask-restx": {
+      "app: another file": "no 401",
+      "app: a re-export": "no 401",
+      "app: a field of an object": "no route",
+      "app: a field of an exported object": "no route",
+      "app: a constructor's parameter": "no route",
+      "app: an untyped constructor's parameter": "no route",
+      "app: a context object it is written onto": "no route",
+      "app: destructuring": "no route",
+      "app: a parameter in another file": "no error handler",
+      "app: an untyped parameter in another file": "no error handler",
+      "app: a setter and a getter in another file": "no route",
+      "app: a bound method": "no route",
+      "router: a field of an object": "no route",
+      "router: a field of an exported object": "no route",
+      "router: a constructor's parameter": "no route",
+      "router: an untyped constructor's parameter": "no route",
+      "router: a context object it is written onto": "no route",
+      "router: destructuring": "no route",
+      "router: a setter and a getter in another file": "no route",
+      "router: a bound method": "no route",
+      "response: another name": "no 400",
+      "response: another file": "no 400",
+      "response: a re-export": "no 400",
+      "response: a field of an object": "no 400",
+      "response: a field of an exported object": "no 400",
+      "response: a field of a class": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: an untyped constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: destructuring": "no 400",
+      "response: a parameter of a helper": "no 400",
+      "response: a parameter taken apart": "no 400",
+      "response: a parameter in another file": "no 400",
+      "response: an untyped parameter in another file": "no 400",
+      "response: the return value of a function": "no 400",
+      "response: a setter and a getter in another file": "no 400",
+      "response: a bound method": "no 400",
+      "handler: another name": "no route",
+      "handler: another file": "no route",
+      "handler: a re-export": "no route",
+      "handler: a field of an object": "no route",
+      "handler: a field of an exported object": "no route",
+      "handler: a field of a class": "no route",
+      "handler: a constructor's parameter": "no route",
+      "handler: an untyped constructor's parameter": "no route",
+      "handler: a context object it is written onto": "no route",
+      "handler: destructuring": "no route",
+      "handler: a parameter taken apart": "no route",
+      "handler: the return value of a function": "no route",
+      "handler: a setter and a getter in another file": "no route",
+      "middleware: another name": "no 401",
+      "middleware: another file": "no 401",
+      "middleware: a re-export": "no 401",
+      "middleware: a field of an object": "no 401",
+      "middleware: a field of an exported object": "no 401",
+      "middleware: a field of a class": "no 401",
+      "middleware: a constructor's parameter": "no 401",
+      "middleware: an untyped constructor's parameter": "no 401",
+      "middleware: a context object it is written onto": "no 401",
+      "middleware: destructuring": "no 401",
+      "middleware: a parameter taken apart": "no 401",
+      "middleware: the return value of a function": "no 401",
+      "middleware: a setter and a getter in another file": "no 401",
+      "middleware: a bound method": "no 401"
+    },
+    "rails": {
+      "app: a field of an object": "no route",
+      "app: destructuring": "no route",
+      "app: the return value of a function": "no route",
+      "app: a bound method": "no route",
+      "response: another name": "no 400",
+      "response: a field of an object": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: the return value of a function": "no 400",
+      "response: a bound method": "no 400",
+      "handler: another name": "no route",
+      "handler: a field of an object": "no route",
+      "handler: a parameter of a helper": "no route",
+      "handler: the return value of a function": "no route",
+      "handler: a bound method": "no route",
+      "middleware: another name": "no 401",
+      "middleware: a field of an object": "no 401",
+      "middleware: destructuring": "no 401",
+      "middleware: a parameter of a helper": "no 401",
+      "middleware: the return value of a function": "no 401",
+      "middleware: a bound method": "no 401"
+    },
+    "axios": {
+      "object: a parameter taken apart": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: a factory with two callers": "no call"
+    },
+    "axios, require": {
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: a setter and a getter in another file": "no call",
+      "object: a factory with two callers": "no call"
+    },
+    "fetch": {
+      "object: the return value of a function": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "openapi-fetch": {
+      "object: a parameter taken apart": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: a factory with two callers": "no call"
+    },
+    "hey-api": {
+      "object: a parameter taken apart": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: a factory with two callers": "no call"
+    },
+    "requests": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: a bound method": "no call"
+    },
+    "httpx": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: a factory with two callers": "no call",
+      "object: a bound method": "no call"
+    },
+    "aiohttp": {
+      "object: a field of an object": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: a bound method": "no call"
+    },
+    "faraday": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a factory with two callers": "no call",
+      "object: a bound method": "no call"
+    },
+    "net-http": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a bound method": "no call"
+    },
+    "pg, require": {
+      "object: a constructor's parameter": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "typeorm": {
+      "object: a parameter taken apart": "no call",
+      "object: the return value of a function": "no call"
+    },
+    "mongoose": {
+      "object: a field of an object": "part of the call",
+      "object: a field of an exported object": "part of the call",
+      "object: a constructor's parameter": "part of the call",
+      "object: an untyped constructor's parameter": "part of the call",
+      "object: a context object it is written onto": "part of the call",
+      "object: destructuring": "part of the call",
+      "object: a parameter of a helper": "part of the call",
+      "object: a parameter taken apart": "part of the call",
+      "object: a parameter in another file": "part of the call",
+      "object: an untyped parameter in another file": "part of the call",
+      "object: the return value of a function": "part of the call",
+      "object: a setter and a getter in another file": "part of the call",
+      "object: a factory with two callers": "part of the call"
+    },
+    "sqlalchemy": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: a bound method": "no call"
+    },
+    "sqlmodel": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: a bound method": "no call"
+    },
+    "bigquery-python": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: a bound method": "no call"
+    },
+    "activerecord": {
+      "object: another name": "no call",
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a setter and a getter in another file": "no call",
+      "object: a factory with two callers": "no call",
+      "object: a bound method": "no call"
+    },
+    "pg-ruby": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a bound method": "no call"
+    },
+    "bigquery-ruby": {
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a bound method": "no call"
+    },
+    "gcs": {
+      "object: an untyped constructor's parameter": "no call",
+      "object: an untyped parameter in another file": "no call"
+    },
+    "aws-sqs": {
+      "object: a parameter taken apart": "no call"
+    },
+    "aws-sns": {
+      "object: a parameter taken apart": "no call"
+    },
+    "aws-eventbridge": {
+      "object: a parameter taken apart": "no call"
+    },
+    "bullmq": {
+      "object: a parameter taken apart": "no call",
+      "object: a factory with two callers": "no call"
+    },
+    "celery": {
+      "object: a bound method": "no call"
+    },
+    "sidekiq": {
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a bound method": "no call"
+    },
+    "activejob": {
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a bound method": "no call"
+    },
+    "nestjs-microservices": {
+      "handler: the return value of a function": "no consumer",
+      "event: a constructor's parameter": "part of an ending",
+      "event: an untyped constructor's parameter": "part of an ending",
+      "event: the return value of a function": "part of an ending"
+    },
+    "aws-lambda-python": {
+      "handler: another file": "no handler",
+      "handler: a re-export": "no handler",
+      "handler: a field of an object": "no handler",
+      "handler: a field of an exported object": "no handler",
+      "handler: a constructor's parameter": "no handler",
+      "handler: an untyped constructor's parameter": "no handler",
+      "handler: a context object it is written onto": "no handler",
+      "handler: destructuring": "no handler"
+    },
+    "aws-lambda-ruby": {
+      "handler: another name": "no handler",
+      "handler: another file": "no handler",
+      "handler: a re-export": "no handler",
+      "handler: a field of an object": "no handler",
+      "handler: a parameter of a helper": "no handler",
+      "handler: the return value of a function": "no handler",
+      "handler: a bound method": "no handler"
+    },
+    "node": {
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: the return value of a function": "no call",
+      "object: a setter and a getter in another file": "no call",
+      "object: a destructured method": "not reached"
+    },
+    "node, require": {
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: the return value of a function": "no call",
+      "object: a setter and a getter in another file": "no call",
+      "object: a destructured method": "not reached"
+    },
+    "environment (Python)": {
+      "object: another name": "no call",
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: a parameter of a helper": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: a parameter in another file": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: a bound method": "no call"
+    },
+    "environment (Ruby)": {
+      "object: another name": "no call",
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a bound method": "no call"
+    },
+    "apollo": {
+      "resolvers: a constructor's parameter": "no resolver",
+      "resolvers: an untyped constructor's parameter": "no resolver",
+      "resolvers: a parameter taken apart": "no resolver",
+      "resolvers: the return value of a function": "no resolver",
+      "resolvers: a setter and a getter in another file": "no resolver",
+      "context: a constructor's parameter": "part of an ending",
+      "context: an untyped constructor's parameter": "part of an ending",
+      "context: the return value of a function": "part of an ending"
+    },
+    "apollo, require": {
+      "resolvers: a field of a class": "no resolver",
+      "resolvers: a constructor's parameter": "no resolver",
+      "resolvers: a parameter taken apart": "no resolver",
+      "resolvers: the return value of a function": "no resolver",
+      "resolvers: a setter and a getter in another file": "no resolver",
+      "handler: a field of a class": "no resolver",
+      "handler: a constructor's parameter": "no resolver",
+      "handler: a setter and a getter in another file": "no resolver",
+      "context: a constructor's parameter": "part of an ending",
+      "context: the return value of a function": "part of an ending"
+    },
+    "nestjs-graphql": {
+      "handler: the return value of a function": "no resolver",
+      "context: a constructor's parameter": "part of an ending",
+      "context: an untyped constructor's parameter": "part of an ending",
+      "context: the return value of a function": "part of an ending"
+    },
+    "graphql-ruby": {
+      "handler: another name": "part of an ending",
+      "handler: a field of an object": "part of an ending",
+      "handler: a parameter of a helper": "part of an ending",
+      "handler: the return value of a function": "part of an ending",
+      "handler: a bound method": "part of an ending"
+    },
+    "apollo-client": {
+      "object: a parameter taken apart": "no call",
+      "document: a field of an object": "part of the call",
+      "document: a field of an exported object": "part of the call",
+      "document: a field of a class": "part of the call",
+      "document: a constructor's parameter": "part of the call",
+      "document: an untyped constructor's parameter": "part of the call",
+      "document: a context object it is written onto": "part of the call",
+      "document: a parameter of a helper": "part of the call",
+      "document: a parameter taken apart": "part of the call",
+      "document: a parameter in another file": "part of the call",
+      "document: an untyped parameter in another file": "part of the call",
+      "document: the return value of a function": "part of the call",
+      "document: a setter and a getter in another file": "part of the call",
+      "document: a bound method": "part of the call",
+      "hook: the return value of a function": "no call",
+      "hook: a setter and a getter in another file": "no call"
+    },
+    "react": {
+      "handler: a parameter of a helper": "no handler",
+      "handler: a parameter in another file": "no handler",
+      "handler: an untyped parameter in another file": "no handler",
+      "props: a constructor's parameter": "part of an ending",
+      "props: an untyped constructor's parameter": "part of an ending",
+      "props: the return value of a function": "part of an ending",
+      "callback: another name": "no handler",
+      "callback: another file": "no handler",
+      "callback: a re-export": "no handler",
+      "callback: a field of an object": "no handler",
+      "callback: a field of an exported object": "no handler",
+      "callback: a field of a class": "no handler",
+      "callback: a constructor's parameter": "no handler",
+      "callback: an untyped constructor's parameter": "no handler",
+      "callback: a context object it is written onto": "no handler",
+      "callback: destructuring": "no handler",
+      "callback: a parameter of a helper": "no handler",
+      "callback: a parameter taken apart": "no handler",
+      "callback: a parameter in another file": "no handler",
+      "callback: an untyped parameter in another file": "no handler",
+      "callback: the return value of a function": "no handler",
+      "callback: a setter and a getter in another file": "no handler",
+      "callback: a bound method": "no handler",
+      "hook: the return value of a function": "no handler",
+      "hook: a setter and a getter in another file": "no handler"
+    },
+    "react-query": {
+      "object: the return value of a function": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "zustand": {
+      "object: a parameter taken apart": "no call"
+    },
+    "package-exports": {
+      "handler: another name": "no library",
+      "handler: another file": "no library",
+      "handler: a field of an object": "no library",
+      "handler: a field of an exported object": "no library",
+      "handler: a field of a class": "no library",
+      "handler: a constructor's parameter": "no library",
+      "handler: an untyped constructor's parameter": "no library",
+      "handler: a context object it is written onto": "no library",
+      "handler: destructuring": "no library",
+      "handler: the return value of a function": "no library",
+      "handler: a setter and a getter in another file": "no library",
+      "handler: a bound method": "no library"
+    }
+  },
+  "noted": {
+    "express": {
+      "request: a field of an object": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400",
+      "response: another name": "no 400, 200",
+      "response: a field of an object": "no 400, 200",
+      "response: a context object it is written onto": "no 400, 200",
+      "response: destructuring": "no 400, 200",
+      "response: the return value of a function": "no 400, 200",
+      "response: a bound method": "no 400",
+      "handler: a parameter taken apart": "no 400, 200",
+      "middleware: a parameter taken apart": "no 401"
+    },
+    "express, require": {
+      "request: a field of an object": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400",
+      "response: another name": "no 400, 200",
+      "response: a field of an object": "no 400, 200",
+      "response: a context object it is written onto": "no 400, 200",
+      "response: destructuring": "no 400, 200",
+      "response: the return value of a function": "no 400, 200",
+      "response: a bound method": "no 400",
+      "handler: a parameter taken apart": "no 400, 200",
+      "middleware: a parameter taken apart": "no 401",
+      "middleware: a setter and a getter in another file": "no 401"
+    },
+    "fastify": {
+      "app: a parameter taken apart": "no route",
+      "app: an untyped parameter in another file": "no route",
+      "request: a field of an object": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400",
+      "response: a bound method": "no 400",
+      "handler: a parameter taken apart": "no 400"
+    },
+    "fastify, require": {
+      "app: a constructor's parameter": "no route",
+      "app: a parameter taken apart": "no route",
+      "app: an untyped parameter in another file": "no route",
+      "request: a field of an object": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400",
+      "response: a bound method": "no 400",
+      "handler: a parameter taken apart": "no 400"
+    },
+    "hono": {
+      "response: another name": "no 400, 200",
+      "response: a field of an object": "no 400, 200",
+      "response: a constructor's parameter": "no 400",
+      "response: an untyped constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400, 200",
+      "response: destructuring": "no 400, 200",
+      "response: the return value of a function": "no 400, 200",
+      "response: a factory with two callers": "no 400",
+      "response: a bound method": "no 400",
+      "handler: a parameter taken apart": "no 400, 200",
+      "middleware: a parameter taken apart": "no 401"
+    },
+    "hono, require": {
+      "response: another name": "no 400, 200",
+      "response: a field of an object": "no 400, 200",
+      "response: a constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400, 200",
+      "response: destructuring": "no 400, 200",
+      "response: the return value of a function": "no 400, 200",
+      "response: a factory with two callers": "no 400",
+      "response: a bound method": "no 400",
+      "handler: a parameter taken apart": "no 400, 200",
+      "middleware: a parameter taken apart": "no 401",
+      "middleware: a setter and a getter in another file": "no 401"
+    },
+    "nestjs-rest": {
+      "request: a field of an object": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400"
+    },
+    "nextjs": {
+      "handler: a parameter taken apart": "no 200"
+    },
+    "react-router": {
+      "response: another name": "no 303",
+      "response: another file": "no 303",
+      "response: a re-export": "no 303",
+      "response: a field of an object": "no 303",
+      "response: a field of an exported object": "no 303",
+      "response: a field of a class": "no 303",
+      "response: a context object it is written onto": "no 303",
+      "response: destructuring": "no 303",
+      "handler: a parameter taken apart": "no 303, 200"
+    },
+    "aws-lambda": {
+      "request: a field of an object": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400",
+      "response: another name": "no 400",
+      "response: another file": "no 400",
+      "response: a re-export": "no 400",
+      "response: a field of an object": "no 400",
+      "response: a field of an exported object": "no 400",
+      "response: a field of a class": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: an untyped constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: destructuring": "no 400",
+      "response: a parameter of a helper": "no 400",
+      "response: a parameter taken apart": "no 400",
+      "response: a parameter in another file": "no 400",
+      "response: an untyped parameter in another file": "no 400",
+      "response: the return value of a function": "no 400",
+      "response: a setter and a getter in another file": "no 400",
+      "handler: a parameter taken apart": "no 400, 200"
+    },
+    "flask-restx": {
+      "app: a field of a class": "no error handler"
+    },
+    "rails": {
+      "request: a field of an object": "the condition of 400",
+      "request: a constructor's parameter": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter of a helper": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400",
+      "request: an untyped parameter in another file": "the condition of 400",
+      "request: the return value of a function": "the condition of 400",
+      "request: a bound method": "the condition of 400",
+      "response: destructuring": "no 400",
+      "response: a parameter of a helper": "no 400",
+      "response: a parameter taken apart": "no 400",
+      "response: an untyped parameter in another file": "no 400"
+    },
+    "axios": {
+      "object: a bound method": "no call",
+      "object: a destructured method": "no call"
+    },
+    "axios, require": {
+      "object: a bound method": "no call",
+      "object: a destructured method": "no call"
+    },
+    "fetch": {
+      "object: another name": "no call",
+      "object: another file": "no call",
+      "object: a re-export": "no call",
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a parameter of a helper": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: a parameter in another file": "no call",
+      "object: an untyped parameter in another file": "no call"
+    },
+    "openapi-fetch": {
+      "object: a bound method": "no call",
+      "object: a destructured method": "no call"
+    },
+    "hey-api": {
+      "object: a bound method": "no call",
+      "object: a destructured method": "no call"
+    },
+    "requests": {
+      "object: destructuring": "no call"
+    },
+    "httpx": {
+      "object: destructuring": "no call"
+    },
+    "aiohttp": {
+      "object: destructuring": "no call"
+    },
+    "pg": {
+      "object: a bound method": "no call"
+    },
+    "pg, require": {
+      "object: a bound method": "no call"
+    },
+    "prisma": {
+      "object: a bound method": "no call"
+    },
+    "typeorm": {
+      "object: a bound method": "no call"
+    },
+    "mongoose": {
+      "object: a bound method": "no call"
+    },
+    "bigquery": {
+      "object: a bound method": "no call"
+    },
+    "sqlalchemy": {
+      "object: destructuring": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "sqlmodel": {
+      "object: destructuring": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "bigquery-python": {
+      "object: destructuring": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "redis": {
+      "object: a bound method": "no call"
+    },
+    "gcs": {
+      "object: a bound method": "no call"
+    },
+    "bullmq": {
+      "object: a bound method": "no call"
+    },
+    "celery": {
+      "object: a field of an object": "part of the call",
+      "object: a field of an exported object": "part of the call",
+      "object: a constructor's parameter": "part of the call",
+      "object: an untyped constructor's parameter": "part of the call",
+      "object: a context object it is written onto": "part of the call",
+      "object: destructuring": "part of the call",
+      "object: a parameter of a helper": "part of the call",
+      "object: a parameter taken apart": "part of the call",
+      "object: a parameter in another file": "part of the call",
+      "object: an untyped parameter in another file": "part of the call",
+      "object: the return value of a function": "part of the call",
+      "object: a setter and a getter in another file": "part of the call",
+      "object: a factory with two callers": "part of the call"
+    },
+    "sidekiq": {
+      "object: another name": "part of the call",
+      "object: a field of an object": "part of the call",
+      "object: a field of an exported object": "part of the call",
+      "object: a field of a class": "part of the call",
+      "object: a constructor's parameter": "part of the call",
+      "object: a context object it is written onto": "part of the call",
+      "object: destructuring": "part of the call",
+      "object: a factory with two callers": "part of the call"
+    },
+    "activejob": {
+      "object: another name": "part of the call",
+      "object: a field of an object": "part of the call",
+      "object: a field of an exported object": "part of the call",
+      "object: a field of a class": "part of the call",
+      "object: a constructor's parameter": "part of the call",
+      "object: a context object it is written onto": "part of the call",
+      "object: destructuring": "part of the call",
+      "object: a factory with two callers": "part of the call"
+    },
+    "nestjs-microservices": {
+      "event: a field of an object": "part of an ending",
+      "event: a context object it is written onto": "part of an ending",
+      "event: destructuring": "part of an ending",
+      "event: a parameter taken apart": "part of an ending"
+    },
+    "environment (Python)": {
+      "object: destructuring": "no call",
+      "object: the return value of a function": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "environment (Ruby)": {
+      "object: a parameter of a helper": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: an untyped parameter in another file": "no call",
+      "object: the return value of a function": "no call",
+      "object: a setter and a getter in another file": "no call"
+    },
+    "apollo": {
+      "handler: a parameter taken apart": "part of an ending",
+      "context: a field of an object": "part of an ending",
+      "context: a context object it is written onto": "part of an ending",
+      "context: destructuring": "part of an ending",
+      "context: a parameter taken apart": "part of an ending"
+    },
+    "apollo, require": {
+      "handler: a parameter taken apart": "part of an ending",
+      "context: a field of an object": "part of an ending",
+      "context: a context object it is written onto": "part of an ending",
+      "context: destructuring": "part of an ending",
+      "context: a parameter taken apart": "part of an ending"
+    },
+    "nestjs-graphql": {
+      "context: a field of an object": "part of an ending",
+      "context: a context object it is written onto": "part of an ending",
+      "context: destructuring": "part of an ending",
+      "context: a parameter taken apart": "part of an ending"
+    },
+    "apollo-client": {
+      "object: a bound method": "no call",
+      "hook: a field of an object": "no call",
+      "hook: a field of an exported object": "no call",
+      "hook: a field of a class": "no call",
+      "hook: a constructor's parameter": "no call",
+      "hook: an untyped constructor's parameter": "no call",
+      "hook: a context object it is written onto": "no call",
+      "hook: destructuring": "no call",
+      "hook: a parameter of a helper": "no call",
+      "hook: a parameter taken apart": "no call",
+      "hook: a parameter in another file": "no call",
+      "hook: an untyped parameter in another file": "no call"
+    },
+    "react": {
+      "handler: a parameter taken apart": "no handler",
+      "props: a field of an object": "part of an ending",
+      "props: a context object it is written onto": "part of an ending",
+      "props: destructuring": "part of an ending",
+      "props: a parameter taken apart": "part of an ending",
+      "hook: another name": "no handler",
+      "hook: a field of an object": "no handler",
+      "hook: a field of an exported object": "no handler",
+      "hook: a field of a class": "no handler",
+      "hook: a constructor's parameter": "no handler",
+      "hook: an untyped constructor's parameter": "no handler",
+      "hook: a context object it is written onto": "no handler",
+      "hook: destructuring": "no handler",
+      "hook: a parameter of a helper": "no handler",
+      "hook: a parameter taken apart": "no handler",
+      "hook: a parameter in another file": "no handler",
+      "hook: an untyped parameter in another file": "no handler"
+    },
+    "react-query": {
+      "object: another name": "no call",
+      "object: a field of an object": "no call",
+      "object: a field of an exported object": "no call",
+      "object: a field of a class": "no call",
+      "object: a constructor's parameter": "no call",
+      "object: an untyped constructor's parameter": "no call",
+      "object: a context object it is written onto": "no call",
+      "object: destructuring": "no call",
+      "object: a parameter of a helper": "no call",
+      "object: a parameter taken apart": "no call",
+      "object: a parameter in another file": "no call",
+      "object: an untyped parameter in another file": "no call"
+    },
+    "zustand": {
+      "object: a destructured method": "no call"
+    },
+    "package-exports": {
+      "handler: a parameter taken apart": "no library"
+    }
+  },
+  "missingDirectly": {
+    "fastify": ["401", "an error handler", "everything, with a router"],
+    "fastify, require": [
+      "401",
+      "an error handler",
+      "everything, with a router"
+    ],
+    "hono": ["401, with a router", "an error handler, with a router"],
+    "hono, require": ["401, with a router", "an error handler, with a router"],
+    "nestjs-rest": ["401", "an error handler"],
+    "nextjs": ["400", "401"],
+    "nextjs, require": ["400", "401"],
+    "ts-rest": ["everything"],
+    "aws-lambda, require": ["everything"],
+    "aws-lambda-python": ["the refusal"],
+    "aws-lambda-ruby": ["the refusal"],
+    "package-exports, require": ["everything"]
+  }
+}
