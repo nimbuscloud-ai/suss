@@ -218,7 +218,7 @@ describe("the checks of ActionController::HttpAuthentication", () => {
     );
     const route = routeAt(read, "/case0/a");
     expect(readWrapperMetadata(route)?.applied).toMatchObject([
-      { mayNotRun: "this filter is declared under a condition" },
+      { mayNotRun: 'this filter is declared under `if ENV["LOCKED"]`' },
     ]);
     const denied = route.transitions.find(({ output }) => {
       return (
