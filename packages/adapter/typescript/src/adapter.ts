@@ -289,6 +289,7 @@ import {
   NO_BARRIERS,
   withDescentStops,
 } from "./walk/descent.js";
+import { moduleFileOf } from "./walk/moduleSpecifier.js";
 import { fileOfOffsetKey, offsetKeyOf } from "./walk/nodeKeys.js";
 import { functionNameOf, memberNameOf } from "./walk/propertyName.js";
 import {
@@ -2357,7 +2358,7 @@ function internalImportsOf(project: Project, file: string): string[] {
     sourceFile,
     SyntaxKind.ExportDeclaration,
   )) {
-    record(exp.getModuleSpecifierSourceFile());
+    record(moduleFileOf(exp));
   }
   return [...targets].sort();
 }

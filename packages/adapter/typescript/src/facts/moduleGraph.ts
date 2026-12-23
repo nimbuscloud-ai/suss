@@ -19,6 +19,7 @@ import { type SourceFile, SyntaxKind } from "ts-morph";
 import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
 
 import { createPerFileCache } from "../perFileCache.js";
+import { moduleFileOf } from "../walk/moduleSpecifier.js";
 import { statementsOfKind } from "../walk/rawDescent.js";
 import { type GeneratedModules, NO_GENERATOR } from "./generatedModules.js";
 import {
@@ -362,7 +363,7 @@ function resolveModuleSpecifiersOf(sourceFile: SourceFile): SourceFile[] {
     sourceFile,
     SyntaxKind.ExportDeclaration,
   )) {
-    const target = exportDecl.getModuleSpecifierSourceFile();
+    const target = moduleFileOf(exportDecl);
     if (target !== undefined) {
       resolved.push(target);
     }
