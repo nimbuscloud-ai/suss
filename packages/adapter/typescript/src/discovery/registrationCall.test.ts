@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { joinMountedPath } from "@suss/resolution";
 import { createTestProject } from "@suss/test-project";
@@ -736,6 +736,30 @@ describe("discoverMountCalls", () => {
     );
     expect(edges).toHaveLength(1);
     expect(edges[0]?.prefix).toBe("/api/orders");
+  });
+
+  it("doesn't ask what string a mounted router is", () => {
+    const sf = sourceFile(`
+      import express, { Router } from "express";
+      const app = express();
+      const router = Router();
+      const BASE = "/api";
+      app.use(router);
+      app.use(BASE, router);
+    `);
+    const store = new ResolutionStore();
+    const evaluated = vi.spyOn(store, "resolveEvaluatedValue");
+
+    const edges = discoverMountCalls(
+      sf,
+      expressAppMatch,
+      useMount,
+      expressSubjectIds(sf),
+      store,
+    );
+
+    expect(edges.map((edge) => edge.prefix)).toEqual(["", "/api"]);
+    expect(evaluated).not.toHaveBeenCalled();
   });
 
   it("records an edge for every argument that resolves to a known subject", () => {
