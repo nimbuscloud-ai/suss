@@ -124,6 +124,8 @@ The second stores the summaries of each commit, and it is why the workflow above
 
 Both caches are keyed on the installed version of `@suss/cli` and on `extract` and `working-directory`, so a new release or a change to the packs starts them again from empty. Set `cache: false` to read everything on every run.
 
+The job's log shows what a run reused. `Cache restored from key: suss-summaries-` means that the base came from the second cache. If `extract` contains `-f`, each read also prints how long it took, and its last line says what the first cache gave.
+
 ## Where this comes from
 
 The action's source is [`.github/actions/inspect-diff`](https://github.com/nimbuscloud-ai/suss/tree/main/.github/actions/inspect-diff) in the suss repository, and each suss release copies it here and tags it. Open issues and pull requests there. [Run suss in CI](https://suss.sh/guides/ci-integration) covers the rest of what suss can do in a workflow, and [`suss inspect`](https://suss.sh/reference/cli/inspect) explains each line of the diff.

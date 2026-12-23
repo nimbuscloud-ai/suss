@@ -129,14 +129,27 @@ runs:
         key: ${{ steps.keys.outputs.files }}${{ github.sha }}
         restore-keys: ${{ steps.keys.outputs.files }}
 
+    # --timing says in the job's log what a read took and what its cache
+    # gave. An extract of several reads refuses it, and -f means one read.
+    - name: Ask for timings
+      id: timing
+      shell: bash
+      env:
+        EXTRACT: ${{ inputs.extract }}
+      run: |
+        case " $EXTRACT " in
+          *" -f "* | *" --framework "*) echo "flag=--timing" >> "$GITHUB_OUTPUT" ;;
+        esac
+
     - name: Read the head
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
         EXTRACT: ${{ inputs.extract }}
+        TIMING: ${{ steps.timing.outputs.flag }}
       run: |
         mkdir -p "$RUNNER_TEMP/suss"
-        suss extract $EXTRACT -o "$RUNNER_TEMP/suss/after.json"
+        suss extract $EXTRACT $TIMING -o "$RUNNER_TEMP/suss/after.json"
 
     - name: Keep the per-file cache
       if: inputs.cache == 'true'
@@ -149,11 +162,18 @@ runs:
 
     # On a push there is nothing to compare against. The summaries are
     # saved under the commit, for the pull requests that branch from it.
+    - name: Give the summaries the name a pull request looks for
+      if: inputs.cache == 'true' && github.event_name != 'pull_request'
+      shell: bash
+      run: cp "$RUNNER_TEMP/suss/after.json" "$RUNNER_TEMP/suss/before.json"
+
+    # actions/cache finds an entry only under the path it was saved with,
+    # whatever the key, so every step that uses this key has this path.
     - name: Keep the summaries of this commit
       if: inputs.cache == 'true' && github.event_name != 'pull_request'
       uses: actions/cache/save@v4
       with:
-        path: ${{ runner.temp }}/suss/after.json
+        path: ${{ runner.temp }}/suss/before.json
         key: ${{ steps.keys.outputs.summaries }}${{ github.sha }}
 
     - name: Look for the base already read
@@ -201,10 +221,11 @@ runs:
       shell: bash
       env:
         EXTRACT: ${{ inputs.extract }}
+        TIMING: ${{ steps.timing.outputs.flag }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: |
         cd "$SUSS_BASE/$WORKING_DIRECTORY"
-        suss extract $EXTRACT -o "$RUNNER_TEMP/suss/before.json"
+        suss extract $EXTRACT $TIMING -o "$RUNNER_TEMP/suss/before.json"
 
     # A later push to the same pull request finds the base here.
     - name: Keep the summaries of the base
