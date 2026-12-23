@@ -29,7 +29,7 @@ concurrency:
 #              conformance suite, which run the CLI over fixtures
 #   test       the unit suite, then the badges it writes and the
 #              coverage floor read from them, and the tests of the
-#              plugins and tools that have no coverage
+#              other plugins and tools, without coverage
 #   behaviour  dogfood and the self check that reads its output
 #
 # The three suites in checks would fit in behaviour by topic, but
@@ -343,8 +343,8 @@ jobs:
         if: steps.prepare.outputs.docs_only != 'true'
         run: npm run check:coverage
 
-      # The coverage run above passes over a plugin or a tool that has no
-      # test:coverage script.
+      # Plugins and tools have no coverage floor, so the run above passes
+      # over them. The three suites over fixtures run in checks.
       - name: Tests of the plugins and tools
         if: steps.prepare.outputs.docs_only != 'true'
         run: npm run test:tools

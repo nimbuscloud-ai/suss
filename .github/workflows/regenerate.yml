@@ -84,6 +84,16 @@ jobs:
         if: steps.guard.outputs.skip == 'false'
         run: npm run test:coverage
 
+      # Plugins and tools have no coverage, so the run above passes over
+      # them.
+      - name: Tests of the plugins and tools
+        if: steps.guard.outputs.skip == 'false'
+        run: npm run test:tools
+
+      - name: Fuzz (fixed seed)
+        if: steps.guard.outputs.skip == 'false'
+        run: npm run check:fuzz
+
       - name: Regenerate badges
         if: steps.guard.outputs.skip == 'false'
         run: npm run badges

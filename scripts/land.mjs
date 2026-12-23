@@ -435,7 +435,8 @@ async function regenerate(branch) {
   await run("npm", ["run", "badges"], { cwd: worktree });
   await run("npm", ["run", "dogfood"], { cwd: worktree });
 
-  for (const gate of ["check:dogfood", "check:coverage"]) {
+  const gates = ["check:dogfood", "check:coverage", "test:tools", "check:fuzz"];
+  for (const gate of gates) {
     if (!(await succeeds("npm", ["run", gate], { cwd: worktree }))) {
       fail(
         `${gate} failed on the rebased tree, so nothing was pushed. origin/${branch} is untouched.`,
