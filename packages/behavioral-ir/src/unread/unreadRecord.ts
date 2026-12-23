@@ -166,6 +166,19 @@ const RECORDED_PARTS = [
     written: z.string(),
     line: z.number(),
   }),
+  /**
+   * A function a deploy manifest says the platform calls, `handler` as it
+   * writes it, that suss found no code for. `files` has the file it should
+   * be in, which suss read (`noFunction`) or left out (`notRead`). There
+   * is none for `noFile`.
+   */
+  part("handlerNotFound", {
+    pack: z.string(),
+    manifest: z.string(),
+    line: z.number().optional(),
+    handler: z.string(),
+    reason: z.enum(["noFunction", "notRead", "noFile"]),
+  }),
   /** A submodule at `directory` that is not checked out. */
   part("submoduleNotCheckedOut", {}),
   /** A project deeper than `init` looks, which these packs would read. */

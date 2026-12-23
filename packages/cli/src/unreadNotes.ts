@@ -33,6 +33,7 @@ import type {
   UnreadSide,
 } from "@suss/behavioral-ir";
 import type {
+  HandlerNotFound,
   PackConfigNeed,
   PackPathMissing,
   RunUnread,
@@ -236,6 +237,7 @@ export function unreadPartsOfRun(
         line: one.line,
       }),
     ),
+    ...unread.handlersNotFound.map((one) => handlerNotFoundPart(one, roots)),
     // Every read in the repository lists each submodule, so the part
     // leaves out the read's service and the reads' parts merge.
     ...returned.missingSubmodules.map(
@@ -256,6 +258,30 @@ export function unreadPartsOfRun(
     ),
     ...returned.formats.map((one) => formatNotReadPart(one, place.workspace)),
   ];
+}
+
+/**
+ * Two reads of one repository can have a manifest in common, so the part
+ * says where the manifest is and leaves out the read's service, and the
+ * reads' parts merge.
+ */
+export function handlerNotFoundPart(
+  one: HandlerNotFound,
+  roots: ReadRoots,
+): UnreadPart {
+  return {
+    kind: "handlerNotFound",
+    directory: pathInProject(path.dirname(one.manifest), roots.read),
+    ...(one.file === undefined
+      ? {}
+      : { files: [pathInProject(one.file, roots.run)] }),
+    sides: one.sides,
+    pack: one.pack,
+    manifest: pathInProject(one.manifest, roots.run),
+    ...(one.line === undefined ? {} : { line: one.line }),
+    handler: one.written,
+    reason: one.reason,
+  };
 }
 
 export function formatNotReadPart(

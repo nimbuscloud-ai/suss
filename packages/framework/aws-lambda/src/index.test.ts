@@ -80,7 +80,7 @@ describe("awsLambdaFramework: pack shape", () => {
   it("declares an HTTP pack whose one discovery pattern reads the template", () => {
     const pack = awsLambdaFramework();
     expect(pack.name).toBe("aws-lambda");
-    expect(pack.version).toBe("2");
+    expect(pack.version).toBe("3");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery.map((pattern) => pattern.match.type)).toEqual([
       "manifest",
