@@ -36,6 +36,7 @@ import type {
 import type { FunctionRoot } from "../conditions.js";
 import type { UnfollowedCall } from "../resolve/unfollowedCall.js";
 import type { GraphqlCallSite } from "./graphqlCallClient.js";
+import type { RouterCalls } from "./routerCalls.js";
 
 export interface ClientCallSite {
   callExpression: CallExpression;
@@ -181,6 +182,8 @@ export interface DiscoveredUnit {
   };
   /** Set when the route's router is mounted at several paths and this unit is one of them. */
   mount?: { siblings: number; prefix: string };
+  /** Which router the route is on, and the full prefix this unit is served under. */
+  onRouter?: { calls: RouterCalls | null; prefix: string };
   /**
    * The file a file convention found this unit in. Its path and export
    * name decide the route, even when the function it exports was written

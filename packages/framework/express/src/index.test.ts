@@ -1642,7 +1642,7 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     },
   );
 
-  it("marks what a handler only some mounts of a router reach sends as low confidence", async () => {
+  it("runs an error handler only for the mounts of a router that come before it", async () => {
     const routes = await routesOf(`
       import express from "express";
       ${GONE}
@@ -1653,21 +1653,220 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
       app.use(${HANDLER});
       app.use("/v2", router);
     `);
-    // Express's own handler sends 410 on the mount the app's handler
-    // doesn't run for, and the throw stays since that handler may not catch it.
-    for (const path of ["/v1/items/:id", "/v2/items/:id"]) {
+    const handlersAt = (path: string) => {
       const route = routeAt(routes, path);
-      expect(outcomes(route)).toEqual([
+      return route === undefined
+        ? undefined
+        : (readWrapperMetadata(route)?.applied?.length ?? 0);
+    };
+
+    expect(handlersAt("/v1/items/:id")).toBe(1);
+    expect(handlersAt("/v2/items/:id")).toBe(0);
+    for (const path of ["/v1/items/:id", "/v2/items/:id"]) {
+      expect(outcomes(routeAt(routes, path))).toEqual([
         "response 200",
         "response 410",
-        "response 410 low",
-        "throw",
       ]);
-      expect(
-        route?.transitions.find((t) => t.confidence?.level === "low")
-          ?.confidence?.reason,
-      ).toContain("mounted in more than one place");
     }
+  });
+
+  describe("middleware passed in the call that mounts a router", () => {
+    const SETUP = `
+      import express from "express";
+      function requireUser(req: any, res: any, next: any) {
+        if (!req.headers.authorization) { return res.status(401).json({}); }
+        next();
+      }
+      function requirePlan(req: any, res: any, next: any) {
+        if (!req.plan) { return res.status(402).json({}); }
+        next();
+      }
+      const app = express();
+      const orders = express.Router();
+      orders.get("/list", (req: any, res: any) => { res.json([]); });
+    `;
+
+    /** For each route's path, its outcomes and the middleware it lists, with the path one is limited to. */
+    async function mounted(app: string) {
+      const routes = await routesOf(`${SETUP}\n${app}`);
+      return Object.fromEntries(
+        routes.map((route) => [
+          (route.identity.boundaryBinding?.semantics as { path: string }).path,
+          {
+            sends: outcomes(route).map((one) => one.replace("response ", "")),
+            lists: (readWrapperMetadata(route)?.applied ?? []).map(
+              ({ name, scope }) =>
+                scope === undefined ? name : `${name} for ${scope}`,
+            ),
+          },
+        ]),
+      );
+    }
+
+    it.each([
+      `app.use("/private", requireUser, orders); app.use("/public", orders);`,
+      `app.use("/public", orders); app.use("/private", requireUser, orders);`,
+    ])("runs only for the routes of that mount in %s", async (mounts) => {
+      expect(await mounted(mounts)).toMatchObject({
+        "/private/list": { sends: ["200", "401"], lists: ["requireUser"] },
+        "/public/list": { sends: ["200"] },
+      });
+      expect((await mounted(mounts))["/public/list"]?.lists).not.toContain(
+        "requireUser",
+      );
+    });
+
+    it("runs for what is registered after it when the call has no path", async () => {
+      expect(
+        await mounted(`
+          app.use("/early", orders);
+          app.use(requireUser, orders);
+          app.use("/public", orders);
+        `),
+      ).toEqual({
+        "/early/list": { sends: ["200"], lists: [] },
+        "/list": { sends: ["200", "401"], lists: ["requireUser"] },
+        "/public/list": { sends: ["200", "401"], lists: ["requireUser"] },
+      });
+    });
+
+    it.each([
+      "requireUser, requirePlan",
+      "[requireUser, requirePlan]",
+      "guards",
+    ])("reads several of them, written as %s", async (guards) => {
+      expect(
+        await mounted(`
+          const guards = [requireUser, requirePlan];
+          app.use("/public", orders);
+          app.use("/private", ${guards}, orders);
+        `),
+      ).toEqual({
+        "/public/list": { sends: ["200"], lists: [] },
+        "/private/list": {
+          sends: ["200", "401", "402"],
+          lists: ["requireUser", "requirePlan"],
+        },
+      });
+    });
+
+    it.each([
+      {
+        list: "const guards = [requireUser, requirePlan];",
+        change: "guards.pop();",
+        sends: ["200", "401 low", "402 low"],
+        lists: ["requireUser", "requirePlan"],
+        place: /a list that may change at \S*app\.ts:\d+$/,
+      },
+      {
+        list: "const guards = [requireUser];",
+        change: "guards.push(requirePlan);",
+        sends: ["200", "401 low"],
+        lists: ["requireUser"],
+        place: /a list that may change at \S*app\.ts:\d+$/,
+      },
+      {
+        list: "export const guards = [requireUser];",
+        change: "",
+        sends: ["200", "401 low"],
+        lists: ["requireUser"],
+        place:
+          /a list exported at \S*app\.ts:\d+, so another file may change it$/,
+      },
+    ])(
+      "has low confidence in a list that may change: $list $change",
+      async ({ list, change, sends, lists, place }) => {
+        const code = `${list} ${change}
+        app.use("/public", orders);
+        app.use("/private", guards, orders);`;
+        expect(await mounted(code)).toEqual({
+          "/public/list": { sends: ["200"], lists: [] },
+          "/private/list": { sends, lists },
+        });
+        const routes = await routesOf(`${SETUP}\n${code}`);
+        const doubted = routeAt(routes, "/private/list")?.transitions.filter(
+          ({ confidence }) => confidence?.level === "low",
+        );
+        expect(doubted).toHaveLength(lists.length);
+        for (const { confidence } of doubted ?? []) {
+          expect(confidence?.reason).toMatch(place);
+        }
+      },
+    );
+
+    it("follows the routers in between", async () => {
+      expect(
+        await mounted(`
+          const account = express.Router();
+          account.use("/orders", orders);
+          app.use("/public", orders);
+          app.use("/private", requireUser, account);
+        `),
+      ).toEqual({
+        "/public/list": { sends: ["200"], lists: [] },
+        "/private/orders/list": {
+          sends: ["200", "401"],
+          lists: ["requireUser"],
+        },
+      });
+    });
+
+    it("keeps two routers one function makes apart", async () => {
+      const routes = await mounted(`
+        const makeItems = () => {
+          const items = express.Router();
+          items.get("/all", (req: any, res: any) => { res.json([]); });
+          return items;
+        };
+        const books = makeItems();
+        books.get("/covers", (req: any, res: any) => { res.json([]); });
+        const films = makeItems();
+        films.get("/posters", (req: any, res: any) => { res.json([]); });
+        app.use("/books", requireUser, books);
+        app.use("/films", requirePlan, films);
+      `);
+      expect(
+        Object.fromEntries(
+          Object.entries(routes).map(([path, { sends }]) => [path, sends]),
+        ),
+      ).toEqual({
+        "/list": ["200"],
+        "/books/all": ["200", "401"],
+        "/films/all": ["200", "402"],
+        "/books/covers": ["200", "401"],
+        "/films/posters": ["200", "402"],
+      });
+    });
+
+    it("runs for every mount when the router registers it itself", async () => {
+      expect(
+        await mounted(`
+          const items = express.Router();
+          items.use(requireUser);
+          items.get("/all", (req: any, res: any) => { res.json([]); });
+          app.use("/a", items);
+          app.use("/b", requirePlan, items);
+        `),
+      ).toMatchObject({
+        "/a/all": { sends: ["200", "401"], lists: ["requireUser"] },
+        "/b/all": {
+          sends: ["200", "401", "402"],
+          lists: ["requirePlan", "requireUser"],
+        },
+      });
+    });
+
+    it("has low confidence on that mount alone when the path doesn't read", async () => {
+      expect(
+        await mounted(`
+          app.use("/public", orders);
+          app.use(process.env.PRIVATE_PATH as string, requireUser, orders);
+        `),
+      ).toEqual({
+        "/public/list": { sends: ["200"], lists: [] },
+        "/list": { sends: ["200", "401 low"], lists: ["requireUser"] },
+      });
+    });
   });
 
   it("keeps an async route's throw from the handler on Express 4", async () => {
