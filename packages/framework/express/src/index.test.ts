@@ -2213,6 +2213,27 @@ describe("expressFramework: a project function the handler hands the response to
     });
   });
 
+  it("ends the route where a guard that already responded returns false", async () => {
+    const statuses = await statusesByPath(`
+      import express from "express";
+      function requireUser(req: any, res: any): boolean {
+        if (!req.headers.authorization) {
+          res.status(401).json({ error: "sign in" });
+          return false;
+        }
+        return true;
+      }
+      const app = express();
+      app.get("/account", (req, res) => {
+        if (!requireUser(req, res)) {
+          return;
+        }
+        res.json({ ok: true });
+      });
+    `);
+    expect(statuses).toEqual({ "/account": [401, 200] });
+  });
+
   it("reads the body the function sends with what the call passed it", async () => {
     const summaries = await summariesOfApp(`
       import express from "express";

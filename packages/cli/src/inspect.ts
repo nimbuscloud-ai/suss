@@ -52,6 +52,7 @@ import {
   moduleLines,
 } from "./diffModules.js";
 import { boundaryReach, entrypointKey, reachChanges } from "./diffReach.js";
+import { MiddlewareListings } from "./middlewareOutcomes.js";
 import { readingPairs, wholeReadings } from "./readingPairs.js";
 import { sentenceList } from "./sentenceList.js";
 import { scopeLines, sharedCauses } from "./sharedCause.js";
@@ -448,6 +449,8 @@ interface RenderCtx {
    * so summaries in every language get the same block.
    */
   reach: ReadonlyMap<BehavioralSummary, readonly ReachedEffect[]>;
+  /** Where the outcomes of middleware too long to print under each route are. */
+  middleware: MiddlewareListings;
 }
 
 /**
@@ -919,10 +922,27 @@ function renderTransitions(
   if (sources.length === 1 && first !== undefined && first.wrapper === null) {
     return renderDecisionTree(first, declares, ctx, baseIndent);
   }
-  return sources.flatMap((source) => [
-    `${baseIndent}${sourceHeading(source.wrapper, summary.kind)}`,
-    ...renderDecisionTree(source, declares, ctx, `${baseIndent}  `),
-  ]);
+  const route = summaryHeaderName(summary, ctx.base, STANDALONE_LAYOUT);
+  return sources.flatMap((source) => {
+    const heading = `${baseIndent}${sourceHeading(source.wrapper, summary.kind)}`;
+    const { wrapper, transitions } = source;
+    const line =
+      wrapper === null
+        ? null
+        : ctx.base.middleware.lineUnder(
+            route,
+            { wrapper, transitions },
+            declares,
+          );
+    if (line !== null) {
+      return [`${heading}: ${line}`];
+    }
+
+    return [
+      heading,
+      ...renderDecisionTree(source, declares, ctx, `${baseIndent}  `),
+    ];
+  });
 }
 
 /** The outcomes one body produced: a wrapper's, or the unit's own when `wrapper` is null. */
@@ -1510,8 +1530,8 @@ export function renderSummaryTrees(
   all: BehavioralSummary[],
   shown: readonly BehavioralSummary[],
 ): RenderedTrees {
-  const ctx = buildRenderCtx(all);
   const printed = new Set(shown);
+  const ctx = buildRenderCtx(all, printed);
 
   // Files print in the order the extractor walked them, and the summaries
   // in each file by line number.
@@ -1566,7 +1586,10 @@ export function summaryCountLine(units: number): string {
   return `\n${plural(units, "summary", "summaries")}.\n`;
 }
 
-function buildRenderCtx(summaries: BehavioralSummary[]): RenderCtx {
+function buildRenderCtx(
+  summaries: BehavioralSummary[],
+  shown: ReadonlySet<BehavioralSummary>,
+): RenderCtx {
   const fileByName = new Map<string, string>();
   // A name that summaries in several files share cannot pick one of them,
   // and a guessed `→` looks the same as a resolved one (#121).
@@ -1678,6 +1701,7 @@ function buildRenderCtx(summaries: BehavioralSummary[]): RenderCtx {
         effects,
       ]),
     ),
+    middleware: new MiddlewareListings(summaries, shown, formatOutput),
   };
 }
 

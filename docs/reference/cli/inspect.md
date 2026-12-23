@@ -195,6 +195,20 @@ The route's own outcomes follow under `from the handler`, and an error handler's
            -> 404
 ```
 
+Middleware with more than three outcomes gets one line under each route, with its statuses and where to read the paths to them:
+
+```
+       from requireSession, before the handler: 302, 400, 401 or 500 (6 paths, listed at src/session.ts:28)
+```
+
+| The line ends with | Where the paths are |
+|---|---|
+| `listed at <file>:<line>` | Under the middleware's own summary, further up or down in the same output. |
+| `see suss inspect --at <file>:<line>` | In the middleware's own summary, which `--at` left out of this output. |
+| `listed under <route>` | Under the first route the middleware runs in front of. suss doesn't have a summary of the middleware with all of these outcomes. |
+
+`!! 406 undeclared` at the end lists the statuses that aren't in the declared contract for the endpoint.
+
 ## One route
 
 `--at` prints only what one target points at, instead of every summary:
@@ -212,7 +226,7 @@ fixtures/express/handlers.ts
 
 | Target | What prints |
 |---|---|
-| A route | The handler that serves it, with the middleware, filters and dependencies that run in front of it, line for line as the full render prints that handler. Anything else at the same boundary prints too, such as a client that calls the route. |
+| A route | The handler that serves it, with the middleware, filters and dependencies that run in front of it, as the full render prints that handler. Only the place where a long middleware's paths are listed can differ. Anything else at the same boundary prints too, such as a client that calls the route. |
 | A file, or a file and a line | The units in it. |
 | A table or a queue | The units that read or write it. |
 
