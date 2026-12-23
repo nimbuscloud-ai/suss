@@ -17,7 +17,11 @@ import type {
   LibraryRefusalRead,
   RaisedClass,
 } from "@suss/behavioral-ir";
-import type { ArgumentPlace, LibraryVersions } from "./framework.js";
+import type {
+  ArgumentPlace,
+  LibraryVersions,
+  WrapperRefusal,
+} from "./framework.js";
 
 /**
  * What one of a library's wrappers sends instead of handing the request
@@ -50,6 +54,12 @@ export interface LibraryWrapper extends LibraryRefusals {
    * is then the builder's class.
    */
   readonly method?: string;
+  /**
+   * The library's decorators that can turn the wrapper off for a route,
+   * `SkipThrottle` for NestJS's `ThrottlerGuard`. What it sends is in
+   * doubt on a route that has one, since the arguments may say otherwise.
+   */
+  readonly turnedOffBy?: readonly string[];
 }
 
 /** One way a library's wrapper turns a request away. */
@@ -314,13 +324,20 @@ function textOf(found: PassedValue): string {
   return found.is === "constant" ? JSON.stringify(found.value) : found.text;
 }
 
+/** The exception the framework throws for a refusal of its own, or undefined when it writes the response itself. */
+export function refusalRaised(
+  refusal: WrapperRefusal,
+): RaisedClass | undefined {
+  return raisedBy(refusal, { status: refusal.status, replaced: false });
+}
+
 /**
  * The exception a refusal throws. It may be of any class where the code
  * replaces the response, or where no class is listed for the status.
  */
 function raisedBy(
-  { raises, statusFields = [] }: LibraryRefusal,
-  { status, replaced }: ResponseSent,
+  { raises, statusFields = [] }: Omit<WrapperRefusal, "status">,
+  { status, replaced }: Omit<ResponseSent, "unread">,
 ): RaisedClass | undefined {
   if (raises === undefined) {
     return undefined;

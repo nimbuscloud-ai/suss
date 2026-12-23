@@ -26,7 +26,7 @@ import type {
   StatusBounds,
 } from "@suss/behavioral-ir";
 import type { LibraryEnvVars } from "./libraryEnvReads.js";
-import type { LibraryWrapper } from "./libraryWrappers.js";
+import type { LibraryRefusal, LibraryWrapper } from "./libraryWrappers.js";
 import type {
   CallScope,
   Global,
@@ -1188,7 +1188,27 @@ export interface WrapperFunctionShape {
    * the wrapper still runs on the ordinary path.
    */
   resultParam?: number;
+  /** Set when what the wrapper returns decides whether the request goes on. */
+  returnDecides?: ReturnDecides;
 }
+
+/**
+ * A wrapper whose returned value decides whether the request goes on, as
+ * a NestJS guard's `canActivate` does. It goes on for a value that counts
+ * as true, or for a promise of one.
+ */
+export interface ReturnDecides {
+  /** What the framework sends for any other value. */
+  refusal: WrapperRefusal;
+  /** Library functions that hand the framework their last argument as the value, rxjs's `of`. */
+  valueGivenBy: { module: string; name: string }[];
+}
+
+/** What a framework sends in place of a handler when a wrapper turns the request away. */
+export type WrapperRefusal = Pick<
+  LibraryRefusal,
+  "status" | "raises" | "statusFields"
+>;
 
 /** A wrapper registered through a method on the routable. */
 export interface WrapperMethodRegistration extends WrapperFunctionShape {
@@ -1386,6 +1406,28 @@ export interface RouteWrapperForm {
     notOn: string[];
     checksClass?: ClassCheck;
   };
+  /**
+   * The method the framework calls on one, `canActivate` for a guard, and
+   * how it works. suss reads that method where the project wrote it. A
+   * form without this leaves a gap on the route for each of the project's.
+   */
+  method?: WrapperMethodShape;
+}
+
+/** A method the framework calls on a wrapper, and what suss doesn't read of one that asks for more than the request. */
+export interface WrapperMethodShape extends WrapperFunctionShape {
+  name: string;
+  /**
+   * The method that gives it the response object, `getResponse`. suss
+   * doesn't read what is sent through that, so the route keeps its gap.
+   */
+  responseFrom: string;
+  /**
+   * The methods that give it the route it runs for. It may let some
+   * routes through because of their decorators, which suss doesn't read,
+   * so what it sends is in doubt.
+   */
+  routeFrom: string[];
 }
 
 /**
@@ -1743,7 +1785,19 @@ export type TerminalMatch =
        * the factory was given.
        */
       ofEnclosingFunction?: boolean;
-    };
+    }
+  | ({
+      /**
+       * What a wrapper returns when the value decides whether the request
+       * goes on. Packs do not declare it; the adapter builds it from
+       * `WrapperFunctionShape.returnDecides`. A return that may be either
+       * gives two terminals, a `delegate` for a value that counts as true
+       * and the refusal for any other.
+       */
+      type: "returnedDecision";
+      /** Why the refusal may not be what is sent, for a wrapper that can respond itself. */
+      doubt?: string;
+    } & ReturnDecides);
 
 /** The number each of a library's status constants is, by export path (`HttpStatus.NO_CONTENT`), and the modules that export them. */
 export interface LibraryStatusConstants {

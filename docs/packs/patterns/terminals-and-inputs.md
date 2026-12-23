@@ -337,6 +337,20 @@ app.use((req, res, next) => {
 
 Packs don't declare this. The adapter builds it from `wraps.continuationParam`. A wrapper path that hands control on ends in a `delegate` output, and a path that responds first doesn't.
 
+### `returnedDecision`
+
+`returnedDecision` matches a return whose value decides whether the request goes on, as in a NestJS guard:
+
+```ts
+canActivate(context: ExecutionContext) {
+  return context.switchToHttp().getRequest().user?.role === "admin";
+}
+```
+
+This return gives two outputs, a `delegate` when the test is true and a 403 when it isn't. A value that always comes out the same way gives one of them. When suss can't read the value, it gives both, with the 403 at low confidence.
+
+Packs don't declare this one either. The adapter builds it from `returnDecides` on a [wrapper's `method`](/packs/patterns/discovery#what-method-says).
+
 ## `TerminalExtraction`
 
 ```typescript

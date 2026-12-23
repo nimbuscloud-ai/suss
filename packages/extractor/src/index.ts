@@ -150,6 +150,7 @@ export {
   libraryOutcomes,
   type PassedArgument,
   type PassedValue,
+  refusalRaised,
 } from "./libraryWrappers.js";
 export { stampModuleImports } from "./moduleImports.js";
 export { type ModuleInitOptions, moduleInitStructure } from "./moduleInit.js";
@@ -374,8 +375,11 @@ export type {
   UnreadSendMatch,
   UnreadSendPattern,
   VersionPlacement,
+  WrapperFunctionShape,
   WrapperMethodRegistration,
+  WrapperMethodShape,
   WrapperOptionRegistration,
+  WrapperRefusal,
   WrapperRegistration,
 } from "./framework.js";
 export type { LanguageAdapter } from "./languageAdapter.js";

@@ -607,6 +607,7 @@ const MATCHERS: CallMatchers = {
   functionFallthrough: null,
   parameterCall: null,
   parameterPropertyWrite: null,
+  returnedDecision: null,
 };
 
 const UNREAD_BODY: RawTerminal["body"] = {
