@@ -211,16 +211,17 @@ const READS_LIBRARY_TYPES: ReadonlySet<string> = new Set(["drizzle", "gcs"]);
 /** Writes a file's source another way. */
 type Spelling = (fileName: string, text: string) => string;
 
-/** Rewrites every source file below a directory that the spelling changes. Installed packages stay as they are. */
+/** Rewrites every source file below a directory that the spelling changes, and returns whether there was one. Installed packages stay as they are. */
 function rewriteBelow(
   directory: string,
   spelling: Spelling,
   asJavaScript: boolean,
-): void {
+): boolean {
+  let changed = false;
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory() && entry.name !== "node_modules") {
-      rewriteBelow(full, spelling, asJavaScript);
+      changed = rewriteBelow(full, spelling, asJavaScript) || changed;
     }
     if (entry.isFile() && /(?<!\.d)\.[jt]sx?$/.test(entry.name)) {
       const written = fs.readFileSync(full, "utf8");
@@ -233,8 +234,10 @@ function rewriteBelow(
         asJavaScript ? full.replace(/\.ts(x?)$/, ".js$1") : full,
         asJavaScript ? withoutTypes(text) : text,
       );
+      changed = true;
     }
   }
+  return changed;
 }
 
 function withoutTypes(text: string): string {
@@ -270,11 +273,12 @@ function boundariesIn(
   return counts;
 }
 
+/** The boundaries of a pack's sample, or null when the spelling leaves every file as it was written. */
 async function boundariesOf(
   pack: string,
   folder: string | null,
   spelling?: Spelling,
-): Promise<Record<string, number>> {
+): Promise<Record<string, number> | null> {
   const sample = PACK_SAMPLES[pack] ?? {};
   return inTemporaryDirectory(async (root) => {
     if (folder === null) {
@@ -285,7 +289,9 @@ async function boundariesOf(
     if (spelling !== undefined) {
       const asJavaScript =
         spelling === withRequires && READS_LIBRARY_TYPES.has(pack);
-      rewriteBelow(root, spelling, asJavaScript);
+      if (!rewriteBelow(root, spelling, asJavaScript)) {
+        return null;
+      }
     }
     const specs = [specOf(pack, sample, root), ...(sample.beside ?? [])];
     const frameworks = await Promise.all(
@@ -325,14 +331,12 @@ describe("a pack's sample with its packages loaded another way", () => {
     "gives $pack the same boundaries, from $folder",
     async ({ pack, folder }) => {
       const written = await boundariesOf(pack, folder);
-      expect(
-        await boundariesOf(pack, folder, withRequires),
-        "loaded by require",
-      ).toEqual(written);
-      expect(
-        await boundariesOf(pack, folder, withRenamedDefaults),
-        "under another default import name",
-      ).toEqual(written);
+      const required = await boundariesOf(pack, folder, withRequires);
+      expect(required ?? written, "loaded by require").toEqual(written);
+      const renamed = await boundariesOf(pack, folder, withRenamedDefaults);
+      expect(renamed ?? written, "under another default import name").toEqual(
+        written,
+      );
     },
   );
 });
