@@ -125,7 +125,48 @@ export function useKept({ root = KEPT_ROOT, print, slug, key, outFile }) {
     summaries: meta.summaries,
     stderrTail: "",
     kept: true,
+    besideOthers: meta.besideOthers === true,
   };
+}
+
+/**
+ * Keep the most memory either build needed for an input, whatever its
+ * group. It goes beside the builds' folders, so a run that keeps no
+ * summaries doesn't count as a build and push another one out.
+ */
+export function keepPeak({ root = KEPT_ROOT, slug, peakBytes }) {
+  const file = path.join(root, `${slug}.peak.json`);
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(
+    `${file}.${process.pid}.partial`,
+    JSON.stringify({ peakBytes }),
+  );
+  fs.renameSync(`${file}.${process.pid}.partial`, file);
+}
+
+/** The memory a kept file says a run needed. Null when it has none, or another check pruned it. */
+function peakIn(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")).peakBytes ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The most memory an input needed in any kept run, of any main build. Null when no run measured it. */
+export function storedPeak({ root = KEPT_ROOT, slug }) {
+  if (!fs.existsSync(root)) {
+    return null;
+  }
+  const isOfInput = (name) =>
+    name.startsWith(`${slug}.`) &&
+    /^([0-9a-f]{16}\.meta|peak)\.json$/.test(name.slice(slug.length + 1));
+  const peaks = fs
+    .readdirSync(root, { recursive: true })
+    .filter((name) => isOfInput(path.basename(name)))
+    .map((name) => peakIn(path.join(root, name)))
+    .filter((peakBytes) => peakBytes !== null);
+  return peaks.length === 0 ? null : Math.max(...peaks);
 }
 
 /** Keep a run of main's build that finished and wrote its summaries. */
@@ -139,6 +180,7 @@ export function keepRun({ root = KEPT_ROOT, print, slug, key, run }) {
     wallMs: run.wallMs,
     peakBytes: run.peakBytes,
     summaries: run.summaries,
+    besideOthers: run.besideOthers === true,
     keptAt: new Date().toISOString(),
   };
   fs.writeFileSync(
