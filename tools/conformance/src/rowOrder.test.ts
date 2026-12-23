@@ -54,6 +54,15 @@ const madeInManyPlaces = {
   },
 };
 
+const writeWithCallbacks = {
+  name: "a write that runs two callbacks",
+  dir: path.resolve(ROOT, "../../fixtures/ruby-rails"),
+  runner: {
+    ...LANGUAGES.ruby,
+    packs: ["rails", 'activerecord={"storageSystem":"postgresql"}'],
+  },
+};
+
 const outputs: string[] = [];
 
 afterAll(() => {
@@ -91,7 +100,7 @@ function textBackwards(dir: string, runner: LanguageRunner): string {
 }
 
 describe("what suss writes", () => {
-  it.each([...copies, madeInManyPlaces])(
+  it.each([...copies, madeInManyPlaces, writeWithCallbacks])(
     "doesn't depend on the order of an answer's rows: $name",
     ({ dir, runner }) => {
       expect(textBackwards(dir, runner)).toBe(textOf(dir, runner));

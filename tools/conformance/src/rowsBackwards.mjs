@@ -16,8 +16,12 @@ import fs from "node:fs";
 
 import { Database } from "@suss/datalog";
 
-/** The order a walk reaches functions in, which decides what an unnamed one is called. */
-const WALK_ORDER = new Set(["reachable"]);
+/**
+ * Relations whose order comes from the source and means something: the
+ * order a walk reaches functions in, and a TypeScript file's exports,
+ * which the store derives again in the order of the file's statements.
+ */
+const IN_SOURCE_ORDER = new Set(["reachable", "wantedModuleExport"]);
 
 const derivedIn = new WeakMap();
 let turnedRound = 0;
@@ -25,7 +29,7 @@ let turnedRound = 0;
 const { addToRelation, facts, lookup } = Database.prototype;
 
 Database.prototype.addToRelation = function (relation, ...rest) {
-  if (this.derivingDepth > 0 && !WALK_ORDER.has(relation.name)) {
+  if (this.derivingDepth > 0 && !IN_SOURCE_ORDER.has(relation.name)) {
     const derived = derivedIn.get(this) ?? new Set();
     derivedIn.set(this, derived.add(relation.name));
   }

@@ -76,9 +76,11 @@ describe("the ActiveRecord pack", () => {
       methods: { from: 0 },
       events: ["create", "update", "destroy"],
       narrowedBy: { keyword: "on" },
+      step: 6,
     });
     expect(body?.calls.before_save).toMatchObject({
       events: ["create", "update"],
+      inFrontWhen: { keyword: "prepend" },
     });
   });
 

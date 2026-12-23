@@ -172,20 +172,32 @@ export function definedMethodsOf(
 }
 
 /**
- * One `classCallback(class, event, method)` for each event a registration
- * covers and each method it registers, the way the library registers each.
+ * One `classCallback(class, event, method, step, turn)` for each event a
+ * registration covers and each method it registers. `turn` counts the
+ * methods the body registers, in the order it registers them, and is
+ * negative for one that goes in front of those before it.
  */
 export function emitClassCallbacks(
   db: Database,
   bodies: ClassBodiesOfFile,
 ): void {
   for (const [classKey, declared] of bodies) {
-    for (const { events, methods } of ofKind(declared, "callback")) {
+    let registered = 0;
+    for (const one of ofKind(declared, "callback")) {
+      const { events, methods, step = 0, inFront } = one;
       for (const event of events) {
-        for (const method of methods) {
-          db.add("classCallback", [classKey, event, method]);
-        }
+        methods.forEach((method, at) => {
+          const turn = registered + at + 1;
+          db.add("classCallback", [
+            classKey,
+            event,
+            method,
+            step,
+            inFront ? -turn : turn,
+          ]);
+        });
       }
+      registered += methods.length;
     }
   }
 }
