@@ -66,7 +66,7 @@ Most Fastify apps keep their routes in plugins, and suss doesn't read those yet.
 - For a plugin, suss lists the `register` call that adds it. It doesn't list the calls inside the plugin.
 - suss doesn't read hooks in a route's options, and it doesn't list them.
 - `suss check` doesn't report a client's call to a route a Fastify app doesn't have, because that route may be in a plugin.
-- After `const app = Fastify().withTypeProvider()`, suss doesn't find any of the app's routes. It lists the `withTypeProvider` call.
+- suss doesn't read a call chained on another route, such as the second one in `app.get("/a", a).get("/b", b)`. It does read a route called on `app.withTypeProvider()`.
 - A bare `return;` or falling off the end of a handler doesn't record a response on that branch. suss only flags the handler with an unrecognized-exit warning when none of its branches sends or returns a response.
 - Fastify 5's two-argument `reply.redirect(url, 301)` puts the URL first, and suss reads that first argument in the status slot instead of recording `301`.
 - When a handler returns a value after calling `reply.hijack()`, suss still records a 200 response for that return even though Fastify ignores it at runtime.

@@ -1990,6 +1990,12 @@ export interface PackWords {
     readonly makes: { readonly module: string; readonly name: string };
   }[];
   /**
+   * Methods that return the object they are called on, whatever it is, as
+   * Fastify's `app.withTypeProvider()` does. List only a name no other
+   * library is likely to use, since suss matches on the name alone.
+   */
+  readonly returnsReceiver?: readonly string[];
+  /**
    * Calling the function `module` exports under `name` reads what it is
    * given and changes none of it. With `returnedAt`, the function is the
    * element at that position of what the export returns, as the setter
@@ -2018,6 +2024,7 @@ export function pooledWords(
       (pack) => pack.words?.givesBackOneOfImport ?? [],
     ),
     makesWhenCalled: packs.flatMap((pack) => pack.words?.makesWhenCalled ?? []),
+    returnsReceiver: packs.flatMap((pack) => pack.words?.returnsReceiver ?? []),
     leavesArgumentsAlone: packs.flatMap(
       (pack) => pack.words?.leavesArgumentsAlone ?? [],
     ),

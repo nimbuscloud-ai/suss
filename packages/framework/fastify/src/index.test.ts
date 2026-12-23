@@ -644,6 +644,58 @@ app.listen({ port: 3000 });
     ]);
   });
 
+  it.each([
+    [
+      "chained on the constructor",
+      "const app = Fastify().withTypeProvider<Zod>();",
+    ],
+    [
+      "called on the app",
+      "const plain = Fastify(); const app = plain.withTypeProvider<Zod>();",
+    ],
+    [
+      "called after another method",
+      "const app = Fastify().withTypeProvider<Zod>().withTypeProvider<Zod>();",
+    ],
+  ])(
+    "reads the routes of an app whose type provider is %s",
+    async (_form, built) => {
+      const { routes, unread } = await run({
+        "orders.ts": ORDERS,
+        "app.ts": `import Fastify from "fastify";
+import { orders } from "./orders.js";
+type Zod = any;
+${built}
+app.get("/health", async () => ({ ok: true }));
+app.withTypeProvider<Zod>().post("/orders", async () => ({ ok: true }));
+app.register(orders, { prefix: "/v1/orders" });
+`,
+      });
+
+      expect(
+        routes.map((route) => route.identity.boundaryBinding?.semantics),
+      ).toMatchObject([
+        { method: "GET", path: "/health" },
+        { method: "POST", path: "/orders" },
+      ]);
+      expect(unread).toEqual(["app.register /shop/src/app.ts:7"]);
+    },
+  );
+
+  it("reads routes in another file that imports such an app", async () => {
+    const { routes } = await run({
+      "app.ts": `import Fastify from "fastify";
+export const app = Fastify().withTypeProvider<any>();
+`,
+      "routes.ts": `import type { FastifyInstance } from "fastify";
+import { app } from "./app.js";
+app.get("/health", async () => ({ ok: true }));
+`,
+    });
+
+    expect(routes).toHaveLength(1);
+  });
+
   it("lists them for an app with no route of its own", async () => {
     const { routes, unread } = await run({
       "orders.ts": ORDERS,
