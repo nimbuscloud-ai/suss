@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
 import { readProcessMetadata } from "@suss/behavioral-ir";
@@ -27,6 +27,11 @@ import type { PatternPack } from "@suss/extractor";
 
 const cliRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(cliRoot, "../..");
+
+// The extraction needs about 45 seconds of CPU time, because `runCheck`
+// reaches most of the CLI. Under coverage, with every core taken, that has
+// lasted 18 minutes.
+vi.setConfig({ testTimeout: 30 * 60_000 });
 
 /** One branch of the `if` chain: `if (command === "check") { return await runCheck(rest); }`. */
 const COMMAND_BRANCH =
