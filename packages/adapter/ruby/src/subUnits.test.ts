@@ -17,6 +17,21 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
+/** Reading a claimed block throws when it calls `confusing`, as a bug in suss would. */
+vi.mock("./discovery.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./discovery.js")>();
+  const effectsBesidesCalls: typeof actual.effectsBesidesCalls = (
+    body,
+    ...rest
+  ) => {
+    if (body.root.text.includes("confusing(")) {
+      throw new TypeError("cannot read this block");
+    }
+    return actual.effectsBesidesCalls(body, ...rest);
+  };
+  return { ...actual, effectsBesidesCalls };
+});
+
 import { Database } from "@suss/datalog";
 import {
   callbacks,
@@ -592,6 +607,44 @@ describe("a pack whose subUnits hook throws", () => {
         `subUnits ${path.join(root, "lib/store.rb")} cannot claim what I was handed`,
       ]),
     );
+  });
+});
+
+describe("a claimed block suss throws an error on", () => {
+  it("makes the run skip the file it is in and read the others", async () => {
+    const dir = fs.mkdtempSync(path.join(root, "skipped-"));
+    const files = ["store.rb", "other.rb"].map((name) => path.join(dir, name));
+    const [store = "", other = ""] = files;
+    fs.writeFileSync(
+      store,
+      "module Store\n  def self.enqueue\n    jobs = Jobs::Queue.new\n    jobs.later { confusing(1) }\n  end\nend\n",
+    );
+    fs.writeFileSync(
+      other,
+      "module Other\n  def self.enqueue\n    jobs = Jobs::Queue.new\n    jobs.later { notify }\n  end\nend\n",
+    );
+
+    const { summaries, unread } = await extractRubyProject({
+      files,
+      packs: [laterPack(true)],
+      modules: ["store", "other"].map((name) => ({
+        name,
+        root: path.join(dir, name),
+      })),
+      workspaceRoot: dir,
+      cacheDir: null,
+      skipFailedFiles: true,
+    });
+
+    expect(unread.filesSkipped).toEqual([
+      { file: store, cause: "threw", message: "cannot read this block" },
+    ]);
+    expect(
+      summaries.map(({ location, identity }) => [location.file, identity.name]),
+    ).toEqual([
+      ["other.rb", "Other.enqueue"],
+      ["other.rb", "Other.enqueue.jobs.later#0"],
+    ]);
   });
 });
 

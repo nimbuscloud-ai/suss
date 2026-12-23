@@ -19,6 +19,7 @@ import { stampMayMissAWrite } from "@suss/extractor";
 
 import { forgetProgramMemos } from "../programMemo.js";
 import { forgetAllImports, forgetImportsOf } from "./lazyProjectInit.js";
+import { isRefused, refusedFilesIn } from "./refusedFiles.js";
 
 import type { Project, SourceFile } from "ts-morph";
 
@@ -85,6 +86,11 @@ export function refreshLoadedProject(
   if (state.configStamp !== null && configStamp !== state.configStamp) {
     return { changed: [], startOver: "the tsconfig changed" };
   }
+  for (const refused of refusedFilesIn(project).keys()) {
+    if (!isRefused(refused)) {
+      return { changed: [], startOver: `${refused} can be opened now` };
+    }
+  }
 
   for (const known of alsoChanged) {
     state.verified.delete(known);
@@ -105,7 +111,11 @@ export function refreshLoadedProject(
     if (state.verified.get(filePath) === stamp) {
       continue;
     }
-    if (readText(filePath) !== sourceFile.getFullText()) {
+    const text = readText(filePath);
+    if (text === null) {
+      return { changed: [], startOver: `${filePath} can't be opened now` };
+    }
+    if (text !== sourceFile.getFullText()) {
       changed.push(sourceFile);
     }
     // Stat'ed before the read, so a later write moves the stamp, unless it

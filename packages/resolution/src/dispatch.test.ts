@@ -60,6 +60,29 @@ const REGISTRY_CLASS: readonly Fact[] = [
 ];
 
 describe("dispatchOutcomes", () => {
+  it("lists the functions by file and place, whatever order the facts came in", () => {
+    const functions = ["b.py:5-9", "a.py:120-130", "a.py:40-60"];
+    const facts: Fact[] = [
+      ["objectValue", "table"],
+      ["binds", "TABLE", "table"],
+      ["choosesEntry", "TABLE[k]", "TABLE"],
+      ["call", "TABLE[k](args)", "TABLE[k]"],
+    ];
+    for (const [at, fn] of functions.entries()) {
+      facts.push(
+        ["func", fn],
+        ["holdsProperty", "table", `name${at}`, fn],
+        ["writtenEntryAt", "table", `${at}`, fn, "value"],
+      );
+    }
+
+    const inOrder = ["a.py:40-60", "a.py:120-130", "b.py:5-9"];
+    for (const stated of [facts, [...facts].reverse()]) {
+      const outcome = outcomeOf(stated, "TABLE[k](args)");
+      expect(outcome?.functions).toEqual(inOrder);
+    }
+  });
+
   it("says a key nothing narrows may run every function in the table", () => {
     const outcome = outcomeOf(
       [

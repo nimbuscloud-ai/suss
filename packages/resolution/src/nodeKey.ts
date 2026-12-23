@@ -43,8 +43,9 @@ export function spanOfKey(key: string): KeySpan | null {
 
 /**
  * Orders node keys the way a walk down the tree reaches their nodes: by
- * where each starts, and a node around another before it. A key that is
- * not a node comes last.
+ * where each starts, and a node around another before it. Two nodes at
+ * the same place in different files go by file, and a key that is not a
+ * node comes last.
  */
 export function bySourceOrder(a: string, b: string): number {
   const left = spanOfKey(a);
@@ -52,7 +53,26 @@ export function bySourceOrder(a: string, b: string): number {
   if (left === null || right === null) {
     return Number(left === null) - Number(right === null) || a.localeCompare(b);
   }
-  return left.start - right.start || right.end - left.end;
+  return (
+    left.start - right.start ||
+    right.end - left.end ||
+    textOrder(left.file, right.file)
+  );
+}
+
+/**
+ * Orders node keys from many files, one file after another. The rows of
+ * an answer come in the order the rules derived them, which depends on
+ * what was asked before, so a list a summary shows is put in this order.
+ */
+export function byFileAndPlace(a: string, b: string): number {
+  return (
+    textOrder(spanFileOf(a) ?? "", spanFileOf(b) ?? "") || bySourceOrder(a, b)
+  );
+}
+
+function textOrder(a: string, b: string): number {
+  return a === b ? 0 : a < b ? -1 : 1;
 }
 
 /**

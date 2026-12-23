@@ -50,9 +50,11 @@ import {
   stampModuleImports,
   stampModules,
   storedPathsOfRun,
+  withoutFailedFiles,
 } from "@suss/extractor";
 import {
   addPackWords,
+  changesBetween,
   DependencyLedger,
   FactLog,
   factsKeptFrom,
@@ -120,6 +122,7 @@ import type {
   RawCodeStructure,
   ReceiverOrigin,
   RunUnread,
+  SkippedFiles,
   Timer,
   TimingReport,
 } from "@suss/extractor";
@@ -144,6 +147,7 @@ import type {
 import type { ModuleBinding } from "./scope.js";
 import type { UnreadManifest } from "./sourceRoots.js";
 import type { StorageLookup } from "./storage.js";
+import type { SubUnitSummary } from "./subUnits.js";
 import type { ArgumentsLeftAloneBy } from "./values/argumentsLeftAlone.js";
 import type {
   DecoratorClosure,
@@ -182,6 +186,11 @@ export interface ExtractPythonOptions {
   modules?: readonly DeclaredModule[];
   /** Parses an earlier run in this process left, for a file whose text is unchanged. */
   keptParses?: KeptPythonParses;
+  /**
+   * Goes on without a file suss throws an error on or can't open, and reports
+   * it in `RunUnread.filesSkipped`. Off by default, where the error ends the run.
+   */
+  skipFailedFiles?: boolean;
 }
 
 /** A file's tree and the scopes bound over it, as a later run can reuse them. */
@@ -515,16 +524,22 @@ export async function extractPythonProject(
     plan === null || claimsLambdas(options.packs)
       ? null
       : recordsToReplay<PythonFileRecord>(plan.roots);
+  const parses = options.keptParses ?? keptPythonParses();
+  const readFiles = (previous: Previous | null): Promise<RunRead> =>
+    withoutFailedFiles(options.skipFailedFiles === true, (skipped) =>
+      runPython(
+        { ...options, keptParses: parses },
+        roots,
+        cache,
+        previous,
+        beforeLookup,
+        skipped,
+      ),
+    );
   let read: RunRead | null = null;
   if (plan !== null && records !== null) {
     try {
-      read = await runPython(
-        options,
-        roots,
-        cache,
-        { plan, records },
-        beforeLookup,
-      );
+      read = await readFiles({ plan, records });
     } catch (error) {
       if (!(error instanceof ReplayFailed)) {
         throw error;
@@ -533,7 +548,7 @@ export async function extractPythonProject(
   }
   if (read === null) {
     options.onCacheDiagnostic?.(lookup.diagnostic);
-    read = await runPython(options, roots, cache, null, beforeLookup);
+    read = await readFiles(null);
   }
   return { ...read, roots, unreadManifests };
 }
@@ -552,19 +567,25 @@ function summaryRootOf(options: ExtractPythonOptions): string | undefined {
 }
 
 async function runPython(
-  options: ExtractPythonOptions,
+  options: ExtractPythonOptions & { keptParses: KeptPythonParses },
   roots: string[],
   cache: RunCache,
   previous: Previous | null,
   beforeLookup: ReadonlyMap<string, PackTally>,
+  skipped: SkippedFiles,
 ): Promise<RunRead> {
   const { timer, cacheDir } = cache;
+  const files = options.files.filter((file) => !skipped.has(file));
+  const changesSince =
+    previous === null
+      ? null
+      : changesBetween(previous.plan, previous.records, files);
   const db = new Database();
   const summaryRoot = summaryRootOf(options);
   if (summaryRoot !== undefined) {
     readTestFilesFrom(db, summaryRoot);
   }
-  const summaries: BehavioralSummary[] = [];
+  let summaries: BehavioralSummary[] = [];
   const gapHandling = options.gapHandling ?? "permissive";
   // With a cache, every question, every read of another file and every hook
   // that throws is charged to the file's discovery or the function's scan
@@ -573,7 +594,7 @@ async function runPython(
     cacheDir === null
       ? null
       : new DependencyLedger(
-          options.files,
+          files,
           storedPathsOfRun(options.files[0]).paths.keyText,
         );
   const tallies = createPackTallies(options.packs, beforeLookup, () =>
@@ -592,15 +613,19 @@ async function runPython(
       : file;
 
   const bound: BoundPythonFile[] = [];
-  const parses = options.keptParses ?? keptPythonParses();
-  for (const file of options.files) {
-    await timer.timeAsync("parse", async () => {
-      const source = fs.readFileSync(file, "utf8");
-      const { root, module } = await parses.parse(file, source, parseAndBind);
-      bound.push({ file, displayPath: displayPathOf(file), root, module });
-    });
+  const parses = options.keptParses;
+  const bindFile = async (file: string): Promise<void> => {
+    const source = fs.readFileSync(file, "utf8");
+    const { root, module } = await parses.parse(file, source, parseAndBind);
+    bound.push({ file, displayPath: displayPathOf(file), root, module });
+  };
+  for (const file of files) {
+    await timer.timeAsync("parse", () =>
+      skipped.readAsync(file, () => bindFile(file), undefined),
+    );
   }
-  options.keptParses?.keepOnly(options.files);
+  parses.keepOnly(options.files);
+  skipped.startAgainIfAnyThrew();
 
   // Every body's environment reads go through the read chains, which ask
   // the value facts, so those are emitted once here for the whole run.
@@ -608,26 +633,36 @@ async function runPython(
   const declaredHooks = packRecognizers(options.packs, tallies);
   // A module's public exports are discovered like a pack's routes.
   const declaredModules = settlePythonModules(options.modules);
-  const envFacts = bound.map((boundFile) =>
-    envFactsIn(boundFile.file, boundFile.root, boundFile.module),
+  const envFacts = bound.flatMap(({ file, root, module }) =>
+    skipped.read(file, () => [envFactsIn(file, root, module)], []),
   );
   // An exit handing over a value is followed back to the functions whose
   // return that value is, which is a question over the value facts too.
-  const exits: FileExits[] = bound.map(({ file, root, module }) => ({
-    file,
-    sites: exitSites(root, module),
-  }));
+  const exits = bound.flatMap(({ file, root, module }) =>
+    skipped.read<FileExits[]>(
+      file,
+      () => [{ file, sites: exitSites(root, module) }],
+      [],
+    ),
+  );
   // Which function a resolved key was written as, so a recognizer can read
   // what it says it returns and the call walk can start from a route.
   const definitions = new Map<string, PyNode>();
   timer.time("discover", () => {
     for (const { file, root, module: moduleBinding } of bound) {
       log?.startFile();
-      emitModuleImportFacts(db, file, moduleBinding, { roots });
-      emitValueFacts(db, file, root);
+      skipped.read(
+        file,
+        () => {
+          emitModuleImportFacts(db, file, moduleBinding, { roots });
+          emitValueFacts(db, file, root);
+          indexDefinitions(definitions, file, root);
+        },
+        undefined,
+      );
       log?.endFile(file);
-      indexDefinitions(definitions, file, root);
     }
+    skipped.startAgainIfAnyThrew();
     log?.startJoined();
     bindEvaluator(
       db,
@@ -674,15 +709,19 @@ async function runPython(
 
   const importedDefinition = importedDefinitionLookup(db, bound);
   const wrapperIndex = timer.time("discover", () =>
-    buildWrapperIndex(bound, {
-      packs: options.packs,
-      roots,
-      facts: db,
-      definitions,
-      storageFor,
-      routes: plainRoutes,
-      importedDefinition,
-    }),
+    buildWrapperIndex(
+      bound,
+      {
+        packs: options.packs,
+        roots,
+        facts: db,
+        definitions,
+        storageFor,
+        routes: plainRoutes,
+        importedDefinition,
+      },
+      skipped,
+    ),
   );
 
   const tests = pythonTestIndex(options.packs, {
@@ -692,12 +731,15 @@ async function runPython(
   });
 
   const reuse: PythonEntryReuse | null =
-    previous === null || log === null || ledger === null
+    previous === null ||
+    changesSince === null ||
+    log === null ||
+    ledger === null
       ? null
       : timer.time("cache.plan", () => {
           const changes = replayChanges({
-            files: options.files,
-            plan: previous.plan,
+            files,
+            plan: changesSince,
             records: previous.records,
             ledger,
             log,
@@ -712,7 +754,7 @@ async function runPython(
           });
           return pythonEntryReuse(
             previous.records,
-            previous.plan.changed,
+            changesSince.changed,
             changes,
           );
         });
@@ -781,7 +823,7 @@ async function runPython(
     ];
     const charge = noDependencies();
     const registrations: StoredRegistration[] = [];
-    const rawUnits = timer.time("discover", () => {
+    const discoverCharged = (): RawCodeStructure[] => {
       if (ledger === null) {
         return discover();
       }
@@ -795,7 +837,10 @@ async function runPython(
           registering = null;
         }
       });
-    });
+    };
+    const rawUnits = timer.time("discover", () =>
+      skipped.read(file, discoverCharged, []),
+    );
     discovered.set(file, rawUnits);
     charges.set(file, charge);
     discoveries.set(file, {
@@ -865,9 +910,9 @@ async function runPython(
     return { summary, seedKey: key };
   };
 
-  for (const boundFile of bound) {
+  /** Assembles a file's units, and returns what its module reads on the way in, or null when a stored record has that. */
+  const assembleFile = (boundFile: BoundPythonFile): Effect[] | null => {
     const { file, root } = boundFile;
-    const displayPath = displayPathOf(file);
     const record = reuse === null ? undefined : reuse.discoveryOf(file);
     if (record !== undefined && discoveries.get(file) === record) {
       for (const unit of record.units) {
@@ -901,12 +946,24 @@ async function runPython(
       assemble(raw, boundFile);
     }
 
-    const loadTimeReads =
-      record !== undefined && discoveries.get(file) === record
-        ? null
-        : timer.time("discover", () =>
-            charged(file, () => stdlibReads(root, db).map((one) => one.effect)),
-          );
+    return record !== undefined && discoveries.get(file) === record
+      ? null
+      : timer.time("discover", () =>
+          charged(file, () => stdlibReads(root, db).map((one) => one.effect)),
+        );
+  };
+
+  for (const boundFile of bound) {
+    const { file, root } = boundFile;
+    const loadTimeReads = skipped.read(
+      file,
+      () => assembleFile(boundFile),
+      undefined,
+    );
+    if (loadTimeReads === undefined) {
+      continue;
+    }
+
     // What a module runs on the way in is a caller like any other, so it
     // joins the walk even when it reads nothing from the environment.
     const moduleKey = nodeId(file, root);
@@ -914,7 +971,7 @@ async function runPython(
       seeds.push({ key: moduleKey, file: boundFile, node: root });
       moduleRoots.push({
         boundFile,
-        displayPath,
+        displayPath: displayPathOf(file),
         key: moduleKey,
         loadTimeReads,
       });
@@ -938,6 +995,7 @@ async function runPython(
         : { replay: new WalkReplay(reuse, definitions, filesByPath) }),
       ...(ledger === null ? {} : { ledger }),
       ...(tests === null ? {} : { tests }),
+      skipped,
     }),
   );
   // Where the functions the body at `key` calls are declared. The walk read
@@ -999,7 +1057,7 @@ async function runPython(
       modules.set(boundFile.file, { seedKey: key, summary: null });
       continue;
     }
-    const summary = timer.time("summarize", () =>
+    const assembleModule = (): BehavioralSummary =>
       assembleSummary(
         moduleInitStructure({
           name: path.basename(displayPath),
@@ -1013,8 +1071,14 @@ async function runPython(
           ],
         }),
         { gapHandling },
-      ),
+      );
+    const summary = timer.time("summarize", () =>
+      skipped.read(boundFile.file, assembleModule, null),
     );
+    if (summary === null) {
+      continue;
+    }
+
     placeWhatItReached(summary, key);
     summaries.push(summary);
     modules.set(boundFile.file, {
@@ -1028,23 +1092,36 @@ async function runPython(
     const boundByDisplayPath = new Map(
       bound.map((one) => [one.displayPath, one]),
     );
-    const claimed = timer.time("summarize", () =>
-      subUnits.summariesFor(summaries, {
-        boundFileOf: (displayPath) => boundByDisplayPath.get(displayPath),
-        storageFor,
-        gapHandling,
-      }),
-    );
+    const claimedIn = (parent: BehavioralSummary): SubUnitSummary[] => {
+      const file = boundByDisplayPath.get(parent.location.file);
+      return file === undefined
+        ? []
+        : skipped.read(
+            file.file,
+            () =>
+              subUnits.summariesFor([parent], {
+                boundFileOf: () => file,
+                storageFor,
+                gapHandling,
+              }),
+            [],
+          );
+    };
+    const claimed = timer.time("summarize", () => summaries.flatMap(claimedIn));
     for (const { summary, parentKey } of claimed) {
       placeCallees(summary, parentKey);
       summaries.push(summary);
     }
   }
+  // Nothing after this reads one file's code, so no more files join these.
+  summaries = skipped.leftFrom(summaries, displayPathOf);
   summaries.push(
     ...libraryEnvReadMarkers(
       options.packs,
       (prefix) =>
-        bound.find((file) => importsModule(file, prefix))?.displayPath,
+        bound.find(
+          (one) => !skipped.has(one.file) && importsModule(one, prefix),
+        )?.displayPath,
     ),
   );
 
@@ -1094,7 +1171,7 @@ async function runPython(
   const walkedFiles = new Map(
     bound.map(({ file, displayPath }) => [displayPath, file]),
   );
-  const unread = runUnreadOf({ tallies });
+  const unread = runUnreadOf({ tallies, filesSkipped: skipped.list() });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is never cached. Serving one would skip the
     // stages that fill the funnel, so a misconfigured project would
@@ -1127,7 +1204,7 @@ async function runPython(
                     record.facts,
                   ]),
                 ),
-                factsKeptFrom(options.files, previous?.plan ?? null),
+                factsKeptFrom(files, changesSince),
               ),
             }),
       );

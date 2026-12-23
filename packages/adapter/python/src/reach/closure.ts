@@ -27,6 +27,7 @@ import {
 } from "@suss/behavioral-ir";
 import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
 import {
+  askedAhead,
   assembleSummary,
   SKIP_CHILDREN,
   walkDescendants,
@@ -103,6 +104,7 @@ import type {
   RawCodeStructure,
   RawEffect,
   RawParameter,
+  SkippedFiles,
 } from "@suss/extractor";
 import type { CalleeOutcome } from "@suss/resolution";
 import type { BoundPythonFile } from "../boundFiles.js";
@@ -140,6 +142,8 @@ export interface ReachOptions {
   readonly tests?: PythonTestIndex;
   /** The calls the run's packs say end a request, so a reached function that raises one says so. */
   readonly statusCalls?: StatusCallsOfRun;
+  /** The files the run goes on without. A function in one of them is not entered. */
+  readonly skipped: SkippedFiles;
 }
 
 /**
@@ -252,7 +256,7 @@ export function reachedFunctions(
   // function or a lambda it writes into. A variable does not count, so a
   // parameter call missing here is a gap even when a caller supplies one.
   const passedPositions = new Set<string>();
-  const { replay, ledger } = options;
+  const { replay, ledger, skipped } = options;
   const scans = new Map<string, StoredScan>();
   const charges = new Map<string, Dependencies>();
   const beforeGaps = new Map<string, BehavioralSummary>();
@@ -295,25 +299,35 @@ export function reachedFunctions(
     });
     // Without a cache recording, every body in this round asks the rules
     // together, so evaluation runs once per round rather than once per body.
-    const batched = ledger === undefined ? batchedReads(round, ctx) : new Map();
+    const batched =
+      ledger === undefined
+        ? askedAhead(() => batchedReads(round, ctx), new Map())
+        : new Map();
+    const scanOf = (entry: RoundEntry): Scan | null =>
+      "stored" in entry
+        ? scanFromStored(entry.stored, functionFor)
+        : skipped.read(
+            entry.source.file.file,
+            () =>
+              scanOnce(
+                entry.source,
+                entry.key,
+                ctx,
+                options,
+                batched.get(entry.key),
+                charges,
+              ),
+            null,
+          );
 
     for (const entry of round) {
       const key = entry.key;
-      let scan: Scan;
-      if ("stored" in entry) {
-        scan = scanFromStored(entry.stored, functionFor);
-        scans.set(key, entry.stored);
-      } else {
-        scan = scanOnce(
-          entry.source,
-          key,
-          ctx,
-          options,
-          batched.get(key),
-          charges,
-        );
-        scans.set(key, storedScan(scan));
+      const scan = scanOf(entry);
+      if (scan === null) {
+        continue;
       }
+
+      scans.set(key, "stored" in entry ? entry.stored : storedScan(scan));
       if (scan.stops.length > 0) {
         stopsByKey.set(key, scan.stops);
       }
@@ -419,7 +433,7 @@ export function reachedFunctions(
       placeReceivers(summary, receiversByKey.get(key));
       return summary;
     };
-    const summary =
+    const buildCharged = (): BehavioralSummary =>
       ledger === undefined
         ? build()
         : ledger.charging(chargeOf(charges, key), () => {
@@ -428,6 +442,11 @@ export function reachedFunctions(
             askWrittenValues(bodyValueNodes(target.node), options.facts);
             return build();
           });
+    const summary = skipped.read(target.file.file, buildCharged, null);
+    if (summary === null) {
+      continue;
+    }
+
     if (ledger !== undefined) {
       beforeGaps.set(key, structuredClone(summary));
     }
@@ -819,7 +838,7 @@ function outsideNestedDef(node: PyNode): boolean {
 function settleBodyValues(
   reached: readonly string[],
   functionByKey: ReadonlyMap<string, ReachedFunction>,
-  options: Pick<ReachOptions, "storageFor" | "facts">,
+  options: Pick<ReachOptions, "storageFor" | "facts" | "skipped">,
 ): void {
   const byFile = new Map<string, ReachedFunction[]>();
   for (const key of reached) {
@@ -832,7 +851,7 @@ function settleBodyValues(
     byFile.set(target.file.file, listed);
   }
   const { facts } = options;
-  for (const targets of byFile.values()) {
+  const settleFile = (targets: readonly ReachedFunction[]): void => {
     askWrittenValues(
       targets.flatMap((target) => bodyValueNodes(target.node)),
       facts,
@@ -845,6 +864,9 @@ function settleBodyValues(
         options.storageFor(first.file),
       );
     }
+  };
+  for (const [file, targets] of byFile) {
+    options.skipped.read(file, () => settleFile(targets), undefined);
   }
 }
 

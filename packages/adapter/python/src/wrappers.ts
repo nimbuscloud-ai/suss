@@ -78,6 +78,7 @@ import type {
   ModuleOps,
   RawBranch,
   RawCodeStructure,
+  SkippedFiles,
   ValueOps,
 } from "@suss/extractor";
 import type { Range } from "./ast.js";
@@ -175,17 +176,21 @@ function describeRegistered(found: readonly Registered[] | undefined): string {
 export function buildWrapperIndex(
   files: readonly BoundPythonFile[],
   options: WrapperIndexOptions,
+  skipped: SkippedFiles,
 ): PythonWrapperIndex {
   const forms = declaredForms(options.packs);
   const filesByPath = new Map(files.map((file) => [file.file, file]));
   const index = new PythonWrapperIndex(options, filesByPath);
   const facts = options.facts;
   if (forms.length > 0 && facts !== undefined) {
-    for (const file of files) {
+    const registerFile = (file: BoundPythonFile): void => {
       const module = pythonModuleOps(file, facts);
       for (const declared of forms) {
         registerFrom({ file, module, declared, index });
       }
+    };
+    for (const file of files) {
+      skipped.read(file.file, () => registerFile(file), undefined);
     }
   }
   return index;

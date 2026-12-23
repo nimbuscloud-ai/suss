@@ -441,8 +441,10 @@ declaresAssociation(c, n, t)  class c declares an association n, and t
                             refers to the class it targets (Ruby)
 fieldCall(c, n, callee, t)  c's field n is given a call of callee, and
                             t refers to the class n is about (Python)
-classCallback(c, event, n)  c's body registers its own method n to run
-                            on event (Ruby)
+classCallback(c, event, n, s, t)  c's body registers its own method n to
+                            run on event, at the event's step s, as the
+                            body's t-th method, with t negative for one
+                            put in front of the others (Ruby)
 classGivesBackOne(c, m)     c's body declares that calling m on c or a
                             class that inherits from or includes c gives
                             back one of that receiver class, as an
@@ -2389,6 +2391,11 @@ in a file nobody edited can resolve to another file, so the own rows of
 every file are compared, not only the edited ones. A file whose own rows
 changed that way counts as changed, so work that read its syntax runs
 again.
+
+A run can also leave out a file suss threw an error on, and the entry it
+stores has no record of that file. `changesBetween` turns that into a
+file that joined or left the set, in whichever direction it moved
+between the two runs, before `replayChanges` looks at it.
 
 One case is not seen: a derivation that joins through a base row and
 uses a key only inside that join, so the key never appears in a

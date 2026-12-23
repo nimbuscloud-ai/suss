@@ -166,6 +166,35 @@ export function mixesIn(
 }
 
 /**
+ * The class and module bodies behind a class, in the order Ruby runs
+ * them: the superclass, then each module mixed in, then the class itself.
+ * What a body registers is registered in this order too. A module mixed
+ * in below some of the class's own calls still counts as before them.
+ */
+export function bodiesInRunOrder(facts: Database, classKey: string): string[] {
+  const entered = new Set<string>();
+  const ran = new Set<string>();
+  const run = (body: string): void => {
+    if (entered.has(body)) {
+      return;
+    }
+    entered.add(body);
+    // These rows are in the order Ruby looks a method up, the reverse of this one.
+    const above = ["prepends", "extends"].flatMap((relation) =>
+      facts.lookup(relation, 0, body).map((row) => String(row[1])),
+    );
+    for (const constant of above.reverse()) {
+      for (const bound of facts.lookup("binds", 0, constant)) {
+        run(String(bound[1]));
+      }
+    }
+    ran.add(body);
+  };
+  run(classKey);
+  return [...ran];
+}
+
+/**
  * The function an instance method runs on a class: the class's own
  * definition, else the one definition its ancestry has. Undefined when
  * nothing defines it, or two ancestors do, since the rules do not say

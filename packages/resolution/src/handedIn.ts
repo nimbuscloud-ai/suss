@@ -8,6 +8,7 @@
  * read chain off `handedIn(name)` then finds every read off it.
  */
 
+import { answersIn } from "./answerRows.js";
 import { askResolution } from "./program.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
@@ -59,11 +60,7 @@ export function handedNamesReaching(
     return [];
   }
   askResolution(db, parameters, "wantedHandedObject", program);
-  return db
-    .lookup("wantedHandedValue", 0, key)
-    .flatMap((row) =>
-      db
-        .lookup("handedIn", 0, String(row[1]))
-        .map((handed) => String(handed[1])),
-    );
+  return answersIn(db, "wantedHandedValue", key).flatMap((parameter) =>
+    db.lookup("handedIn", 0, parameter).map((handed) => String(handed[1])),
+  );
 }

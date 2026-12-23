@@ -63,8 +63,8 @@ import type { ShardContent } from "./cacheShards.js";
 import type { FileStamp, RunStart } from "./cacheStamps.js";
 import type { RunUnread } from "./runUnread.js";
 
-// 13: stamps for the files a run read outside its walk.
-const SCHEMA_VERSION = "13";
+// 14: the files a run skipped, beside what else it could not read.
+const SCHEMA_VERSION = "14";
 
 const INDEX = "index.json";
 
@@ -352,7 +352,9 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     if (!(await sameConfig(manifest.configStamp, run))) {
       return missDiag("config-changed");
     }
+    // A file that was skipped is read again as if it had changed.
     if (
+      manifest.unread.filesSkipped.length > 0 ||
       !(await filesStillMatch(manifest.files, run)) ||
       (await outsideChanged(manifest.outside ?? [], run)).length > 0
     ) {
@@ -725,6 +727,10 @@ async function buildPlan<Meta, UnitData>(
   run: RunStart,
 ): Promise<PartialPlan<Meta, UnitData>> {
   const { changed, added, removed } = await changedSince(manifest, run);
+  // The stored run skipped these, so they are read again like an edited file.
+  for (const { file } of manifest.unread.filesSkipped) {
+    changed.add(file);
+  }
 
   const roots = new Map<string, RootRecord<Meta>>();
   const rootNames = manifest.roots ?? [];

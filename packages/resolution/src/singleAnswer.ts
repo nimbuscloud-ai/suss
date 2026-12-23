@@ -16,6 +16,8 @@
  * DESIGN.md has the detail.
  */
 
+import { answersIn, answersUnderSite } from "./answerRows.js";
+
 import type { Database } from "@suss/datalog";
 
 /** Where the rules list, for a read asked about, the members a nearer declaration overrides. */
@@ -33,8 +35,8 @@ export const WANTED_OVERRIDES: OverrideRelations = {
 };
 
 /**
- * Every answer `key` has in a `[key, answer]` relation, in the order the
- * rows arrive, with placeholders and overridden members set aside. The
+ * Every answer `key` has in a `[key, answer]` relation, one file after
+ * another, with placeholders and overridden members set aside. The
  * read goes through the relation's index on the key, so a caller asking
  * about one key pays for that key's rows and nothing else.
  */
@@ -44,7 +46,7 @@ export function answersFor(
   key: string,
   overrides: OverrideRelations = WANTED_OVERRIDES,
 ): string[] {
-  return settle(db, key, answerColumn(db, relation, key), overrides);
+  return settle(db, key, answersIn(db, relation, key), overrides);
 }
 
 /**
@@ -87,7 +89,7 @@ export function eachWrittenAnswerFor(
   if (hasUnsettledReturn(db, key)) {
     return [];
   }
-  const answers = answerColumn(db, relation, key).filter(
+  const answers = answersIn(db, relation, key).filter(
     (answer) => answer !== key,
   );
   return settle(db, key, answers, WANTED_OVERRIDES);
@@ -104,11 +106,9 @@ export function writtenAnswersUnder(
   key: string,
   site: string,
 ): string[] {
-  const answers = db
-    .lookup(relation, 0, key)
-    .filter((row) => String(row[1]) === site)
-    .map((row) => String(row[2]))
-    .filter((answer) => answer !== key);
+  const answers = answersUnderSite(db, relation, key, site).filter(
+    (answer) => answer !== key,
+  );
   return settle(db, key, answers, null);
 }
 
@@ -123,8 +123,8 @@ export function resolvedFunctions(db: Database, key: string): string[] {
     db,
     key,
     [
-      ...answerColumn(db, "wantedResolves", key),
-      ...answerColumn(db, "wantedGivesBack", key),
+      ...answersIn(db, "wantedResolves", key),
+      ...answersIn(db, "wantedGivesBack", key),
     ],
     WANTED_OVERRIDES,
   );
@@ -184,15 +184,12 @@ function hasUnreadArgument(db: Database, key: string): boolean {
   if (passed.length === 0) {
     return false;
   }
-  const read = new Set([
-    ...answerColumn(db, "wantedArgumentSettled", key),
-    ...answerColumn(db, "wantedArgumentParam", key),
-  ]);
+  const read = new Set(
+    ["wantedArgumentSettled", "wantedArgumentParam"].flatMap((relation) =>
+      db.lookup(relation, 0, key).map((row) => String(row[1])),
+    ),
+  );
   return passed.some((row) => !read.has(String(row[1])));
-}
-
-function answerColumn(db: Database, relation: string, key: string): string[] {
-  return db.lookup(relation, 0, key).map((row) => String(row[1]));
 }
 
 /** Every answer policy, applied to one key's answers. */

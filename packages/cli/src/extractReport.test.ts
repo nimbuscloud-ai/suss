@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { formatExtractionReport, incompletenessPathFor } from "./extract.js";
+import {
+  formatExtractionReport,
+  formatSkippedFiles,
+  incompletenessPathFor,
+} from "./extract.js";
 
 import type { ExtractionReport, PackFunnel } from "@suss/adapter-typescript";
 
@@ -295,6 +299,60 @@ describe("formatExtractionReport", () => {
     expect(output).toContain("/src/barrel0.ts");
     expect(output).not.toContain("/src/barrel7.ts");
     expect(output).toContain("and 3 more");
+  });
+});
+
+describe("formatSkippedFiles", () => {
+  const skipped = (name: string) => ({
+    file: `/shop/src/${name}`,
+    cause: "threw" as const,
+    message: `cannot read ${name}`,
+  });
+  const shut = (name: string) => ({
+    file: `/shop/src/${name}`,
+    cause: "notOpened" as const,
+    message: "permission denied",
+  });
+
+  it("says nothing for a run that read every file", () => {
+    expect(formatSkippedFiles([], "/shop")).toBe("");
+  });
+
+  it.each([
+    [["orders.ts"], "Skipped src/orders.ts because of a bug in suss"],
+    [["a.ts", "b.ts"], "Skipped src/a.ts and 1 more file because"],
+    [["a.ts", "b.ts", "c.ts"], "Skipped src/a.ts and 2 more files because"],
+  ])(
+    "lists %j with the first error and the crash report link",
+    (names, start) => {
+      const output = formatSkippedFiles(names.map(skipped), "/shop");
+
+      expect(output).toContain(start);
+      expect(output).toContain(`: cannot read ${names[0]}\n`);
+      expect(output).toContain("template=crash.yml");
+    },
+  );
+
+  it("says why it couldn't open a file, without the crash report link", () => {
+    expect(formatSkippedFiles([shut("a.ts")], "/shop")).toBe(
+      "Skipped src/a.ts because it couldn't be opened: permission denied\n",
+    );
+    expect(formatSkippedFiles([shut("a.ts"), shut("b.ts")], "/shop")).toBe(
+      "Skipped src/a.ts and 1 more file because they couldn't be opened: permission denied\n",
+    );
+  });
+
+  it("has a line for each when it skipped files for both reasons", () => {
+    const lines = formatSkippedFiles(
+      [skipped("a.ts"), shut("b.ts"), skipped("c.ts")],
+      "/shop",
+    ).split("\n");
+
+    expect(lines.slice(0, 2)).toEqual([
+      "Skipped src/b.ts because it couldn't be opened: permission denied",
+      "Skipped src/a.ts and 1 more file because of a bug in suss: cannot read a.ts",
+    ]);
+    expect(lines[2]).toContain("This looks like a bug in suss.");
   });
 });
 

@@ -137,6 +137,11 @@ const RECORDED_PARTS = [
   part("packPathMissing", packPathMissing),
   part("tsconfigPartlyRead", tsconfigProblem),
   part("javascriptLeftOut", javascriptLeftOut),
+  /** The file in `files`, which suss skipped because it threw `message` on it, or because the system didn't let suss open it. */
+  part("fileSkipped", {
+    cause: z.enum(["threw", "notOpened"]),
+    message: z.string(),
+  }),
   /** Files whose exports TypeScript could not follow, listed in `files`. */
   part("exportsUnread", {}),
   /** A pack's hook that threw on the file in `files`. */

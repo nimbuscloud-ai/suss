@@ -13,10 +13,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  contract,
   edit,
   fixtureCopier,
   missingRoutes,
+  railsAndWorker,
   typescript,
 } from "./__fixtures__/missingRoute.js";
 
@@ -430,33 +430,5 @@ describe("a Rails app a Worker calls through the base URL its deployment sets", 
 
 /** The Rails app's summaries, and the Worker's with its deployment, checked together. */
 async function railsFindings(app: string): Promise<Finding[]> {
-  const config = path.join(app, "suss.rails.json");
-  fs.writeFileSync(
-    config,
-    JSON.stringify({
-      root: path.join(app, "app"),
-      routesFile: path.join(app, "config", "routes.rb"),
-    }),
-  );
-  const web = path.join(app, "web");
-  return missingRoutes(app, [
-    {
-      argv: (out) => [
-        "extract",
-        "--lang",
-        "ruby",
-        "--dir",
-        app,
-        "-f",
-        `rails=${config}`,
-        "-f",
-        "faraday",
-        "--no-cache",
-        "-o",
-        out,
-      ],
-    },
-    { cwd: web, argv: typescript("fetch") },
-    { cwd: web, argv: contract("wrangler", "wrangler.toml") },
-  ]);
+  return missingRoutes(app, railsAndWorker(app, "faraday"));
 }

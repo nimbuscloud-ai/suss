@@ -148,6 +148,32 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read 1 JavaScript file in the project root, setup.js, because tsconfig.json doesn't include it",
     },
   ],
+  fileSkipped: [
+    {
+      part: {
+        kind: "fileSkipped",
+        ...api,
+        files: ["src/orders.ts"],
+        cause: "threw",
+        message: "Cannot read properties of undefined (reading 'kind').",
+      },
+      line: "src/orders.ts: the whole file, because suss threw an error on it: Cannot read properties of undefined (reading 'kind'). This is a bug in suss, and worth reporting.",
+      clause:
+        "suss didn't read src/orders.ts, because suss threw an error on it: Cannot read properties of undefined (reading 'kind')",
+    },
+    {
+      part: {
+        kind: "fileSkipped",
+        ...api,
+        files: ["src/orders.ts"],
+        cause: "notOpened",
+        message: "permission denied",
+      },
+      line: "src/orders.ts: the whole file, because it couldn't be opened: permission denied.",
+      clause:
+        "suss didn't read src/orders.ts, because it couldn't be opened: permission denied",
+    },
+  ],
   exportsUnread: [
     {
       part: { kind: "exportsUnread", ...api, files: ["src/barrel.ts"] },

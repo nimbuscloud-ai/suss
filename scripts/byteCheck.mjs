@@ -426,7 +426,21 @@ function runFailure(run) {
   if (!fs.existsSync(run.outFile)) {
     return "wrote no output";
   }
-  return null;
+  // Both builds can skip the same file and still write the same bytes.
+  const [skipped] = filesSkippedIn(run.outFile);
+  return skipped === undefined
+    ? null
+    : `skipped ${skipped.files.join(", ")}: ${skipped.message}`;
+}
+
+/** The files this extract skipped, from the note beside its output. */
+function filesSkippedIn(outFile) {
+  const note = outFile.replace(/\.json$/, ".incomplete.json");
+  return fs.existsSync(note)
+    ? JSON.parse(fs.readFileSync(note, "utf8")).unread.filter(
+        (part) => part.kind === "fileSkipped",
+      )
+    : [];
 }
 
 /** The first byte where two files part, with a little of each around it. */

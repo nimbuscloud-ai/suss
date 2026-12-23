@@ -12,6 +12,8 @@
  * come back with.
  */
 
+import { answerRows } from "./answerRows.js";
+import { byFileAndPlace } from "./nodeKey.js";
 import { askResolution, resolutionProgram } from "./program.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
@@ -95,15 +97,19 @@ function outcomeOf(
   }
   const functions = [
     ...new Set([...byEntry.values()].flatMap((found) => [...found])),
-  ];
+  ].sort(byFileAndPlace);
   const unresolved = [...byEntry.values()].filter(
     (found) => found.size === 0,
   ).length;
   const through = new Map<string, string[]>();
-  for (const row of db.lookup("wantedDispatchThrough", 0, call)) {
-    const inner = through.get(String(row[1])) ?? [];
-    inner.push(String(row[2]));
-    through.set(String(row[1]), inner);
+  for (const [, outer = "", fn = ""] of answerRows(
+    db,
+    "wantedDispatchThrough",
+    call,
+  )) {
+    const inner = through.get(outer) ?? [];
+    inner.push(fn);
+    through.set(outer, inner);
   }
   return {
     functions,
@@ -185,6 +191,6 @@ function column(
   at: number,
 ): string[] {
   return [
-    ...new Set(db.lookup(relation, 0, key).map((row) => String(row[at]))),
+    ...new Set(answerRows(db, relation, key).map((row) => row[at] ?? "")),
   ];
 }

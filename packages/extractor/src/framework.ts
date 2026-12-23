@@ -2067,6 +2067,13 @@ export interface CallbackMeaning {
   readonly events: readonly string[];
   /** The argument that narrows the events to the ones it lists, as `on: :create` or `on: %i(create update)`. */
   readonly narrowedBy?: ClassBodyArgument;
+  /**
+   * When the library runs these, counted from the first step of an event.
+   * Callbacks of one step run in the order they're registered.
+   */
+  readonly step?: number;
+  /** The argument that puts these in front of the ones registered before them when it's true, as `prepend: true`. */
+  readonly inFrontWhen?: ClassBodyArgument;
 }
 
 /** The call defines a method on the class from a function it is handed, as `scope :recent, -> { ... }`. */
