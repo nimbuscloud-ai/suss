@@ -1,7 +1,7 @@
 // What Nest runs around a route besides its handler. The README says
 // which of these suss reads and which leave a gap on the route.
 
-import type { RouteWrapperForms } from "@suss/extractor";
+import type { ClassCheck, RouteWrapperForms } from "@suss/extractor";
 
 export const NEST_APPLICATION = {
   importModule: "@nestjs/core",
@@ -19,6 +19,32 @@ export const REQUEST_METHODS: Record<number, string> = {
   5: "*",
   6: "OPTIONS",
   7: "HEAD",
+};
+
+const VALIDATION: ClassCheck = {
+  name: "ValidationPipe",
+  on: ["Body", "Query", "Param"],
+  rulesFrom: ["class-validator"],
+  noRulesFrom: [
+    { module: "class-validator", names: ["Allow", "IsOptional"] },
+    { module: "class-transformer" },
+    { module: "@nestjs/swagger" },
+  ],
+  copyRules: {
+    modules: ["@nestjs/mapped-types", "@nestjs/swagger", "@nestjs/graphql"],
+    names: ["PartialType", "PickType", "OmitType", "IntersectionType"],
+  },
+  evenWithoutRules: [
+    [
+      { at: 0, property: ["whitelist"] },
+      { at: 0, property: ["forbidNonWhitelisted"] },
+    ],
+    [{ at: 0, property: ["forbidUnknownValues"] }],
+  ],
+  checksMoreWith: [
+    { at: 0, property: ["expectedType"] },
+    { at: 0, property: ["validateCustomDecorators"] },
+  ],
 };
 
 export const NEST_ROUTE_WRAPPERS: RouteWrapperForms = {
@@ -63,7 +89,7 @@ export const NEST_ROUTE_WRAPPERS: RouteWrapperForms = {
           "Ip",
           "HostParam",
         ],
-        classTypesOn: ["Body", "Query", "Param"],
+        checksClass: VALIDATION,
       },
     },
     {
@@ -106,12 +132,6 @@ export const NEST_ROUTE_WRAPPERS: RouteWrapperForms = {
         ],
       },
       errorHandlerParameters: 4,
-    },
-  },
-  library: {
-    "@nestjs/common": {
-      DefaultValuePipe: "neverResponds",
-      ValidationPipe: "checksClassTypes",
     },
   },
 };

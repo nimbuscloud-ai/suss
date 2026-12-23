@@ -20,6 +20,7 @@ import {
   globalPrefixOf,
   pathUnderGlobalPrefix,
 } from "./globalPrefix.js";
+import { wrapperReadingFor } from "./listedWrappers.js";
 import {
   libraryConstantOf,
   numberValueOf,
@@ -38,6 +39,7 @@ import type {
   DeclaredStatusDecorators,
   DiscoveryPattern,
   LibraryStatusConstants,
+  LibraryWrapper,
   RouteRedirect,
 } from "@suss/extractor";
 import type { Decorator, MethodDeclaration } from "ts-morph";
@@ -276,6 +278,7 @@ export function discoverDecoratedRoutes(
   resolution?: ResolutionStore,
   binding?: DeclaredBinding,
   mountPrefixes?: MountPrefixIndex,
+  libraryWrappers: readonly LibraryWrapper[] = [],
 ): DiscoveredUnit[] {
   // Same gate as decoratedMethod: at least one method-route decorator
   // must be imported from the framework module.
@@ -332,14 +335,14 @@ export function discoverDecoratedRoutes(
           constants,
           resolution,
         );
+  const wrapperReading =
+    resolution === undefined
+      ? null
+      : wrapperReadingFor(match, libraryWrappers, resolution);
   const wrappersOf =
-    match.wrappers === undefined || resolution === undefined
+    wrapperReading === null
       ? () => ({})
-      : routeWrappersIn(
-          sourceFile,
-          { forms: match.wrappers, modules: acceptedModules, resolution },
-          mountPrefixes,
-        );
+      : routeWrappersIn(sourceFile, wrapperReading, mountPrefixes);
 
   const results: DiscoveredUnit[] = [];
   for (const cls of sourceFile.getClasses()) {

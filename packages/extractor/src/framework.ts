@@ -1355,18 +1355,6 @@ export interface RouteWrapperForms {
     valueKeys: string[];
   };
   middleware: RouteMiddlewareForm;
-  /**
-   * The library's own that respond on no route or only on some, by the
-   * module that exports them. `neverResponds` leaves no trace on a route,
-   * and `checksClassTypes` leaves one only where the handler takes a
-   * parameter whose type is a class, NestJS's `ValidationPipe`.
-   */
-  library: Readonly<
-    Record<
-      string,
-      Readonly<Record<string, "neverResponds" | "checksClassTypes">>
-    >
-  >;
 }
 
 /** One kind of thing a framework runs around a route. */
@@ -1396,9 +1384,38 @@ export interface RouteWrapperForm {
     on: string[];
     /** Its others, `Req` for one. */
     notOn: string[];
-    /** Those of `on` where one that `checksClassTypes` looks at the parameter's type. */
-    classTypesOn: string[];
+    checksClass?: ClassCheck;
   };
+}
+
+/**
+ * The library's own that checks a value against the rules on a class, the
+ * one the parameter's type says: NestJS's `ValidationPipe`. It lets any
+ * other value through.
+ */
+export interface ClassCheck {
+  /** Its export, from the module the framework's decorators come from. */
+  name: string;
+  /** The parameter decorators whose value it checks. */
+  on: string[];
+  /** The packages whose decorators put a rule on a field, class-validator's `IsString`. */
+  rulesFrom: string[];
+  /**
+   * Decorators that put none on it: every one a package has, or the ones
+   * in `names`. A decorator from anywhere else may be a rule, so what the
+   * check sends for a class with only that one is low confidence.
+   */
+  noRulesFrom: { module: string; names?: string[] }[];
+  /** Functions that make a class with the rules of the classes they take, `PartialType(CreateCatDto)`. */
+  copyRules: { modules: string[]; names: string[] };
+  /**
+   * The options that turn some values away for a class without rules too.
+   * Each entry is options that do so together, such as `whitelist` and
+   * `forbidNonWhitelisted`.
+   */
+  evenWithoutRules: ArgumentPlace[][];
+  /** The options that make it check other values as well. suss doesn't read what it does with one of these. */
+  checksMoreWith: ArgumentPlace[];
 }
 
 /** How a module puts middleware in front of routes, `consumer.apply(log).exclude("health").forRoutes(CatsController)`. */

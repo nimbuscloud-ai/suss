@@ -35,11 +35,40 @@ export class OrdersController {
 | `throw new NotFoundException()` | the HTTP status for built-in `@nestjs/common` exceptions (such as 404, 400, 401, 403, 409), even when thrown inside a called service |
 | `throw new HttpException(body, 422)` | the status it is given |
 | `@Res()` or `@Next()` | response sends on Express `res` or Fastify `reply` (`{ passthrough: true }` keeps Nest's return response) |
-| a guard, interceptor, pipe, exception filter or middleware | a gap on every route it runs on that says which one it is. See [below](#guards-pipes-filters-and-middleware). |
+| `ParseIntPipe`, `ValidationPipe` or another pipe from `@nestjs/common` | the status it sends for a value it turns away. See [below](#the-pipes-in-nestjscommon). |
+| a guard, interceptor, exception filter or middleware, or a pipe of your own | a gap on every route it runs on that says which one it is. See [below](#guards-filters-middleware-and-pipes-of-your-own). |
 | `@ApiResponse({ status })`, `@ApiNotFoundResponse()` | statuses declared in `@nestjs/swagger`, accepted during OpenAPI contract checks |
 | `@Body()`, `@Param()`, `@Query()`, `@Headers()`, `@Req()`, `@Session()`, `@UploadedFile()` | which parts of the request the handler reads |
 
-## Guards, pipes, filters and middleware
+## The pipes in `@nestjs/common`
+
+```ts
+@Get(":id")
+one(@Param("id", new ParseIntPipe({ errorHttpStatusCode: 422 })) id: number) {}
+```
+
+This route sends a 422 when `id` isn't an integer, and suss records that beside what the handler sends.
+
+| You write | suss records |
+|---|---|
+| `ParseIntPipe`, `ParseFloatPipe`, `ParseBoolPipe`, `ParseUUIDPipe`, `ParseEnumPipe`, `ParseArrayPipe`, `ParseDatePipe` | a 400 |
+| `ParseFilePipe`, or `ParseFilePipeBuilder` and its `build()` | a 400 for a missing file and one for a file that fails a validator |
+| `ValidationPipe` | a 400 where an `@Body()`, `@Query()` or `@Param()` parameter has a class for its type, and a field of that class has a class-validator rule |
+| `errorHttpStatusCode` in the options | that status in place of the 400 |
+| `exceptionFactory` in the options | a response whose status is unread |
+| `DefaultValuePipe` | nothing, since it never turns a value away |
+
+The pipe can be on the parameter, the method, the class or the whole application, in the ways the next section lists for a guard. suss reads these pipes for NestJS 8 to 12. On any other version they leave a gap.
+
+`ValidationPipe` doesn't check a parameter typed `CreateCat | null` when `strictNullChecks` is on, because TypeScript then writes `Object` as its type. suss leaves out the 400 there. An optional `cat?: CreateCat` is checked either way.
+
+When suss can't tell what a pipe does, its status is low confidence and the reason says why. That happens when:
+
+- the options come from code suss can't read
+- a class has only decorators from a package suss doesn't know
+- a parameter's type is `CreateCat | null` and the tsconfig doesn't say whether `strictNullChecks` is on
+
+## Guards, filters, middleware and pipes of your own
 
 suss doesn't read what these send yet. It works out which of them run on a route, and leaves a gap on the route for each one:
 
@@ -54,12 +83,12 @@ A client that handles a status the handler never sends then gets a low-confidenc
 | `@UseGuards(RolesGuard)` on a method, a class, or a class it extends | that method, or every route of the class |
 | `@Admin()`, a decorator of your own that calls `UseGuards` | the same |
 | `app.useGlobalGuards(...)` or `{ provide: APP_GUARD, useClass }` | every route of the application |
-| `@Param("id", ParseIntPipe)` | that method |
+| `@Param("id", TrimPipe)` | that method |
 | `consumer.apply(audit).exclude("health").forRoutes(CatsController)` | the routes it covers. suss reads controllers, paths and `{ path, method }` objects. |
 | `app.use(requireLogin)` | every route of the application |
 | `app.use("/api/cats", requireLogin)` | the routes under that path, with the global prefix counted in |
 
-A pipe counts only on a method with a parameter it runs on, such as `@Body()`. `ValidationPipe` counts only where the type of an `@Body()`, `@Query()` or `@Param()` parameter is a class, and `DefaultValuePipe` never counts.
+A pipe counts only on a method with a parameter it runs on, such as `@Body()`.
 
 When `forRoutes` or `app.use` has a path suss can't read, every route gets the gap.
 
@@ -91,7 +120,8 @@ suss can't see what a decorator from a package does with its arguments. It takes
 - Middleware from a package, such as `helmet()`, leaves no gap.
 - Middleware on an Express app you pass to Nest yourself, as in `new ExpressAdapter(server)`, leaves no gap either.
 - A guard that a package's own decorator applies leaves no gap either, since suss has no source for the decorator.
-- `ValidationPipe` with `validateCustomDecorators` or `expectedType` checks more parameters than suss counts it on.
+- A class of your own that extends one of NestJS's pipes leaves a gap, like any other pipe of yours.
+- `PickType(CreateCat, ["name"])` and `OmitType` count as having a rule when any field of `CreateCat` has one, even if that field isn't in the new class.
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.
 - Route methods declared on a base class without `@Controller` aren't discovered on the base class and are missing from the `@Controller` subclass too.
 

@@ -399,7 +399,7 @@ A route the matcher covers only in part gets the responses at low confidence. Wh
 | `globalPrefix` | The call that puts one path in front of every route. | unset |
 | `versioning` | How a route states an API version and how the application serves one, NestJS's `@Controller({ version })` with `app.enableVersioning()`. | unset |
 | `declaredStatuses` | Decorators on a route or its class that list a status it can respond with, such as `@ApiNotFoundResponse()`. A check doesn't expect a path to produce these. | unset |
-| `wrappers` | What the framework runs around a route besides its handler, NestJS's guards, pipes, exception filters and middleware. Each one that runs on a route leaves a gap on it that says which one it is. | unset |
+| `wrappers` | What the framework runs around a route besides its handler, NestJS's guards, pipes, exception filters and middleware. One that `libraryWrappers` lists adds its statuses to the route. Any other leaves a gap that says which one it is. | unset |
 
 ```ts
 @Controller("users")
@@ -450,7 +450,9 @@ The file has to import at least one of the method decorators from `importModule`
 - `runs` is `before` for one that may respond and stop the request, `around` for one that may also change what the handler sends, and `onThrow` for an error handler.
 - `onParameters` is for one that runs on the handler's parameters. It says which parameter decorators give it a value.
 - `middleware` gives the methods of a chain such as `consumer.apply(log).exclude("health").forRoutes(CatsController)`. Its `onApplication` is for `app.use(path?, ...middleware)`, where the path is the whole path of a request.
-- `library` lists the library's own that respond on no route, or only where a parameter's type is a class.
+- `onParameters.checksClass` is for one that checks a value against the rules on a class, NestJS's `ValidationPipe`. It says which packages' decorators are rules, so the route of a class without any rule doesn't get the status.
+
+The ones that come with a library go in the pack's [`libraryWrappers`](#librarywrappers), with the statuses they send. Any other leaves a gap on the route.
 
 #### `routeTable`
 

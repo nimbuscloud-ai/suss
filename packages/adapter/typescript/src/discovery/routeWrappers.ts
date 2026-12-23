@@ -4,17 +4,20 @@
  * and the exception filters last.
  *
  * Each kind is listed for the whole application, on the controller, on
- * the method, or on a parameter for a pipe. suss doesn't read what one
- * does yet. The route gets a reference to each, which puts the statuses
- * one might send in doubt, and a gap that says which one it is.
+ * the method, or on a parameter for a pipe. The route gets a reference to
+ * each. One the pack lists brings the statuses it sends. suss doesn't
+ * read what any other does yet, so that one puts the route's statuses in
+ * doubt and leaves a gap that says which one it is.
  */
 
 import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
 
 import { routePathAdmits, routePathsMeet } from "@suss/behavioral-ir";
+import { doubtedOutcomes } from "@suss/extractor";
 
 import { classNamed } from "../resolve/exceptionClasses.js";
 import { AppliedDecorators } from "./appliedDecorators.js";
+import { ClassRules, type TypedClass } from "./classRules.js";
 import { segmentsListed } from "./globalPrefix.js";
 import {
   entriesOf,
@@ -30,7 +33,7 @@ import {
 } from "./registeredWrappers.js";
 import { couldNameAValue, writtenNodeOf } from "./resolveValue.js";
 
-import type { UnfollowedReason } from "@suss/behavioral-ir";
+import type { LibraryOutcomes, UnfollowedReason } from "@suss/behavioral-ir";
 import type { RouteWrapperForm } from "@suss/extractor";
 import type { Decorator, ParameterDeclaration } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
@@ -113,27 +116,34 @@ export function routeWrappersIn(
 function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
   const byPlace = new Map<string, ListedWrapper>();
   for (const one of found) {
-    const { file, name } = one.reference;
-    const place = `${file}|${name}`;
+    const { file, name, library } = one.reference;
+    // One library pipe may be listed twice with another status each time.
+    const place = `${file}|${name}|${JSON.stringify(library ?? null)}`;
     byPlace.set(place, byPlace.get(place) ?? one);
   }
   const distinct = [...byPlace.values()];
-  return distinct.length === 0
-    ? {}
-    : {
-        routeWrappers: distinct.map(({ reference }) => reference),
-        routeUnfollowed: distinct.map(({ callee, runs, what }) => ({
-          callee,
-          reason: GAP_REASON[runs],
-          wrapperKind: what,
-        })),
-      };
+  const unread = distinct.filter((one) => one.reference.library === undefined);
+  return {
+    ...(distinct.length === 0
+      ? {}
+      : { routeWrappers: distinct.map(({ reference }) => reference) }),
+    ...(unread.length === 0
+      ? {}
+      : {
+          routeUnfollowed: unread.map(({ callee, runs, what }) => ({
+            callee,
+            reason: GAP_REASON[runs],
+            wrapperKind: what,
+          })),
+        }),
+  };
 }
 
 /** The wrappers decorators list, read once per class. */
 class WrapperDecorators {
   private readonly byFile = new Map<SourceFile, FileDecorators>();
   private readonly byClass = new Map<string, ListedWrapper[]>();
+  private classRules: ClassRules | undefined;
 
   constructor(private readonly reading: WrapperReading) {}
 
@@ -171,7 +181,6 @@ class WrapperDecorators {
     outer: readonly ListedWrapper[],
   ): ListedWrapper[] {
     const notOn = form.onParameters?.notOn ?? [];
-    const classTypesOn = form.onParameters?.classTypesOn ?? [];
     const parameters = func
       .getParameters()
       .map((node) => ({
@@ -182,21 +191,38 @@ class WrapperDecorators {
           .filter(({ name }) => name === null || !notOn.includes(name)),
       }))
       .filter(({ applied }) => applied.length > 0);
-    const reach = (wrapper: ListedWrapper, on: typeof parameters): boolean =>
-      on.some(
-        ({ node, applied }) =>
-          wrapper.checksClassTypes !== true ||
-          (applied.some(({ name }) => classTypesOn.includes(name ?? "")) &&
-            hasClassType(node)),
-      );
     return [
-      ...outer.filter((wrapper) => reach(wrapper, parameters)),
+      ...outer.flatMap((wrapper) => this.runningOn(parameters, wrapper, form)),
       ...parameters.flatMap((parameter) =>
         parameter.applied
           .flatMap((one) => this.wrappersIn(this.pipesIn(one), form))
-          .filter((wrapper) => reach(wrapper, [parameter])),
+          .flatMap((wrapper) => this.runningOn([parameter], wrapper, form)),
       ),
     ];
+  }
+
+  /** The wrapper as it runs for these parameters, or none when it lets every value of theirs through. */
+  private runningOn(
+    parameters: readonly DecoratedParameter[],
+    wrapper: ListedWrapper,
+    form: RouteWrapperForm,
+  ): ListedWrapper[] {
+    const check = form.onParameters?.checksClass;
+    if (parameters.length === 0) {
+      return [];
+    }
+
+    if (wrapper.classCheck === undefined || check === undefined) {
+      return [wrapper];
+    }
+    this.classRules ??= new ClassRules(check, this.reading.resolution);
+    const rules = this.classRules;
+    const classes = parameters
+      .filter(({ applied }) =>
+        applied.some(({ name }) => name !== null && check.on.includes(name)),
+      )
+      .flatMap(({ node }) => rules.typedBy(node) ?? []);
+    return checkingClasses(wrapper, wrapper.classCheck, classes);
   }
 
   private wrappersIn(
@@ -288,14 +314,56 @@ interface ParameterDecorator {
   args: readonly (BoundExpression | undefined)[];
 }
 
-/** Whether a parameter's type is a class, `CreateCatDto` but not `string`, `CatFilter[]` or an interface. */
-function hasClassType(parameter: ParameterDeclaration): boolean {
-  const type = parameter.getTypeNode();
-  return (
-    Node.isTypeReference(type) &&
-    type.getTypeArguments().length === 0 &&
-    classNamed(type.getTypeName()) !== null
+interface DecoratedParameter {
+  node: ParameterDeclaration;
+  applied: readonly ParameterDecorator[];
+}
+
+/** A class check, for the classes of the parameters it runs on. It sends nothing for one without rules, unless an option says so. */
+function checkingClasses(
+  wrapper: ListedWrapper,
+  { withoutRules, checksMoreWith }: NonNullable<ListedWrapper["classCheck"]>,
+  classes: readonly TypedClass[],
+): ListedWrapper[] {
+  const sends = (library: LibraryOutcomes): ListedWrapper[] => [
+    { ...wrapper, reference: { ...wrapper.reference, library } },
+  ];
+  const { library } = wrapper.reference;
+  const surelyClasses = classes.filter((one) => one.unlessNullChecks !== true);
+  if (surelyClasses.some(({ rules }) => rules === "some")) {
+    return [wrapper];
+  }
+
+  if (withoutRules !== null && surelyClasses.length > 0) {
+    return sends(withoutRules);
+  }
+  const maybeChecked = classes.find(
+    ({ rules }) => rules !== "none" || withoutRules !== null,
   );
+  const doubt = doubtAbout(maybeChecked, checksMoreWith);
+  if (doubt === null) {
+    return [];
+  }
+  return library === undefined
+    ? [wrapper]
+    : sends(doubtedOutcomes(library, doubt));
+}
+
+/** Why suss can't tell whether a class check turns anything away, or null when it surely lets everything through. */
+function doubtAbout(
+  maybeChecked: TypedClass | undefined,
+  checksMoreWith: string | undefined,
+): string | null {
+  if (maybeChecked?.unlessNullChecks === true) {
+    return `\`${maybeChecked.name}\` or nothing is checked only without \`strictNullChecks\`, and suss couldn't tell whether that is on`;
+  }
+
+  if (maybeChecked !== undefined) {
+    return `suss couldn't tell whether \`${maybeChecked.name}\` has a rule to check`;
+  }
+  return checksMoreWith === undefined
+    ? null
+    : `\`${checksMoreWith}\` makes it check values suss doesn't follow`;
 }
 
 /** Whether a middleware may run for this route: something it lists may cover it, and nothing it leaves out surely does. */

@@ -32,6 +32,7 @@ import {
   isGlobalPrefixKey,
 } from "./globalPrefix.js";
 import { mayChange, placeFrom } from "./listChanges.js";
+import { wrapperReadingFor } from "./listedWrappers.js";
 import { packageValuesIn } from "./packageValues.js";
 import {
   describePluginApps,
@@ -76,11 +77,11 @@ import type {
   GlobalPrefixCall,
   PatternPack,
   RouteVersioning,
-  RouteWrapperForms,
   ServingCall,
 } from "@suss/extractor";
 import type { SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+import type { WrapperReading } from "./listedWrappers.js";
 import type { MountBeside } from "./mountBeside.js";
 
 export type { MountBeside } from "./mountBeside.js";
@@ -128,8 +129,7 @@ interface VersioningWork {
 }
 
 interface WrapperWork {
-  forms: RouteWrapperForms;
-  modules: string[];
+  reading: WrapperReading;
   files: Set<SourceFile>;
 }
 
@@ -219,15 +219,18 @@ export function buildMountPrefixIndex(
             modules: [pattern.match.importModule].flat(),
           });
         }
-        if (
-          pattern.match.type === "decoratedRoute" &&
-          pattern.match.wrappers !== undefined
-        ) {
-          const forms = pattern.match.wrappers;
-          const key = wrapperRegistrationsKey(forms);
+        const reading =
+          pattern.match.type === "decoratedRoute"
+            ? wrapperReadingFor(
+                pattern.match,
+                pack.libraryWrappers ?? [],
+                resolution,
+              )
+            : null;
+        if (reading !== null) {
+          const key = wrapperRegistrationsKey(reading.forms);
           const work = wrapperWork.get(key) ?? {
-            forms,
-            modules: [pattern.match.importModule].flat(),
+            reading,
             files: new Set<SourceFile>(),
           };
           work.files.add(sourceFile);
@@ -366,8 +369,8 @@ export function buildMountPrefixIndex(
   const globalPrefixes = agreedGlobalPrefixes(globalPrefixWork, resolution);
   const versionings = agreedVersionings(versioningWork, resolution);
   const wrapperRegistrations = new Map<string, WrapperRegistrations>();
-  for (const [key, { files, ...forms }] of wrapperWork) {
-    const found = wrapperRegistrationsIn([...files], { ...forms, resolution });
+  for (const [key, { files, reading }] of wrapperWork) {
+    const found = wrapperRegistrationsIn([...files], reading);
     if (found !== null) {
       wrapperRegistrations.set(key, found);
     }
