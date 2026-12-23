@@ -233,15 +233,14 @@ export type DiscoveryMatch =
        * Methods with one of `methodDecorators` on a class with one of
        * `classDecorators`, the way NestJS declares resolvers. At least one
        * method decorator has to be imported from `importModule`, so a
-       * project decorator that only shares a name does not match. A NestJS
-       * GraphQL pack sets `classDecorators: ["Resolver"]` and
-       * `methodDecorators: ["Query", "Mutation", "ResolveField", "Subscription"]`.
+       * project decorator that only shares a name does not match.
        *
        * The binding comes out as `graphql-resolver(typeName, fieldName)`.
        * `typeName` comes from `methodDecoratorTypeMap` when the method
        * decorator is in it, and otherwise from the class decorator's first
        * argument (`@Resolver(() => User)` gives `"User"`). `fieldName` comes
-       * from the method decorator's `{ name }` option, or the method name.
+       * from the method decorator's string or `{ name }` option, or the
+       * method name.
        */
       type: "decoratedMethod";
       /**
@@ -268,6 +267,12 @@ export type DiscoveryMatch =
        * than claiming a field the schema does not have.
        */
       methodDecoratorTypeMap: Record<string, string>;
+      /**
+       * The decorators that make a class a type of the schema, such as
+       * NestJS's `@ObjectType("Recipe")`. A string as the first argument
+       * is the type's name, and without one the class's own name is.
+       */
+      typeDecorators?: string[];
     }
   | {
       /**
