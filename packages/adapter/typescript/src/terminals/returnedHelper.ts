@@ -204,7 +204,7 @@ export function patternsInHelper(
   func: FunctionRoot,
 ): TerminalPattern[] {
   return patterns.flatMap((pattern) =>
-    pattern.kind === "response"
+    pattern.kind === "response" || pattern.kind === "delegate"
       ? (IN_HELPER[pattern.match.type]?.(pattern, call, func) ?? [])
       : [],
   );

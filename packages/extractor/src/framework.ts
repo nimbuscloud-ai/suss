@@ -2753,6 +2753,12 @@ export interface ServedMiddleware {
   /** The export that states the matcher, and its property, `config` and `matcher` for Next.js. */
   export: string;
   property: string;
+  /**
+   * The calls the function hands a request on under another path with,
+   * `NextResponse.rewrite` for Next.js, spelled as the pack's `delegate`
+   * terminals match them.
+   */
+  rewriteCalls?: readonly string[];
 }
 
 export interface ServingCall {

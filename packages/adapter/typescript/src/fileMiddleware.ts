@@ -17,7 +17,8 @@ import { recordFileDependency } from "./depTracking.js";
 import { moduleOpsFor } from "./discovery/declared.js";
 import { discoverFileConventions } from "./discovery/fileConvention.js";
 import { askedOnce } from "./readOnce.js";
-import { matcherWrittenIn, pathToRegexpSource } from "./servedBeside.js";
+import { matcherWrittenIn } from "./servedBeside.js";
+import { pathToRegexpSource } from "./servedPatterns.js";
 
 import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
 import type { FileMiddleware, PatternPack } from "@suss/extractor";
@@ -45,6 +46,14 @@ export interface FileRoute {
 
 export interface FileMiddlewareReader {
   inFrontOf(route: FileRoute, pack: PatternPack): InFrontOfRoute | null;
+  /**
+   * The functions a middleware file exports, outermost first, or null
+   * when the pack reads no function from a file with that name.
+   */
+  functionsOf(
+    file: string,
+    pack: PatternPack,
+  ): readonly WrapperReference[] | null;
 }
 
 type Runs = "always" | "never" | { maybe: string };
@@ -91,6 +100,13 @@ export function createFileMiddlewareReader(
         }
       }
       return null;
+    },
+    functionsOf(file, pack) {
+      const name = path.basename(file);
+      const declared = middlewareDeclaredBy(pack).find(({ match }) =>
+        match.runsInFrontOf.files.includes(name),
+      );
+      return declared === undefined ? null : read(file, declared).references;
     },
   };
 }

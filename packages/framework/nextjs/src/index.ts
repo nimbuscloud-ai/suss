@@ -267,6 +267,9 @@ const MIDDLEWARE_FILES = MIDDLEWARE_NAMES.flatMap(middlewareFiles).flatMap(
 
 const MIDDLEWARE_MATCHER = { export: "config", property: "matcher" };
 
+/** What sends a request to another path, which may not be one of the app's own. */
+const REWRITE_CALLS = ["NextResponse.rewrite"];
+
 /**
  * What the function in front of the routes does with a request. It sends
  * a response, or hands the request on: with `next()` to the route, with
@@ -275,7 +278,7 @@ const MIDDLEWARE_MATCHER = { export: "config", property: "matcher" };
  * `next/navigation` throw there.
  */
 const MIDDLEWARE_TERMINALS: TerminalPattern[] = [
-  ...["NextResponse.next", "NextResponse.rewrite"].map(
+  ...["NextResponse.next", ...REWRITE_CALLS].map(
     (functionName): TerminalPattern => ({
       kind: "delegate",
       match: {
@@ -343,7 +346,11 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
     unread: ["basePath", "i18n", "pageExtensions", "exportPathMap"],
     wrappers: CONFIG_WRAPPERS,
   },
-  middleware: { files: MIDDLEWARE_FILES, ...MIDDLEWARE_MATCHER },
+  middleware: {
+    files: MIDDLEWARE_FILES,
+    ...MIDDLEWARE_MATCHER,
+    rewriteCalls: REWRITE_CALLS,
+  },
   patternSyntax: "pathToRegexp",
   // A route file that exports GET serves HEAD with it, and one that
   // doesn't export OPTIONS gets a 204 listing the methods it does.
