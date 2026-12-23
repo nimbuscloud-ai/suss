@@ -6,14 +6,18 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { readGraphqlMetadata } from "@suss/behavioral-ir";
+
 import {
   type BothWays,
   type Change,
   compilerOptions,
   type Files,
   json,
+  projectFor,
   removeProjects,
   runBothWays,
+  runIn,
 } from "./__fixtures__/partialRuns.js";
 
 interface Case extends Change {
@@ -172,22 +176,105 @@ const GRAPHQL_FILES: readonly Case[] = [
   },
 ].map(inGraphqlApp);
 
+/** Alone, the Apollo pack loads the files that import Apollo and what they import. The node pack loads every file. */
+const WITH_APOLLO_ALONE = GRAPHQL_FILES.map((one) => ({
+  ...one,
+  name: `${one.name}, with the Apollo pack alone`,
+  packs: ["apollo-client"],
+}));
+
+const PACK_CHOICES = [
+  { packs: ["apollo-client"] },
+  { packs: ["apollo-client", "node"] },
+];
+
+const partsInTypeScript = (fragment: string): Files => ({
+  "src/parts/order.ts": `import { graphql } from "../gql";
+export const parts = graphql(\`${fragment.trim()}\`);
+`,
+});
+
 afterAll(removeProjects);
 
-describe.each(GRAPHQL_FILES.map((one) => [one.name, one] as const))(
-  "%s",
-  (_name, change) => {
-    it("reads the hook again, and nothing else", async () => {
-      const { empty, reused } = await runBothWays(change, []);
+describe.each(
+  [...GRAPHQL_FILES, ...WITH_APOLLO_ALONE].map(
+    (one) => [one.name, one] as const,
+  ),
+)("%s", (_name, change) => {
+  it("reads the hook again, and nothing else", async () => {
+    const { empty, reused } = await runBothWays(change, []);
 
-      expect(empty.after.text).not.toBe(empty.before.text);
+    expect(empty.after.text).not.toBe(empty.before.text);
+    expect(reused.made.text).toBe(empty.after.text);
+    expect(reused.undone.text).toBe(empty.before.text);
+    expect(reused.again.text).toBe(empty.after.text);
+    expect([reused.made.readAgain, reused.undone.readAgain]).toEqual([1, 1]);
+  });
+});
+
+describe("a fragment in a folder that no import leads to", () => {
+  it.each([
+    ["a .graphql file", { "src/parts/order.graphql": PARTS_WITH_TOTAL }],
+    ["a TypeScript file", partsInTypeScript(PARTS_WITH_TOTAL)],
+    [
+      "a TypeScript file with a test that has its own copy",
+      {
+        ...partsInTypeScript(PARTS_WITH_TOTAL),
+        "src/parts/order.test.ts":
+          partsInTypeScript(PARTS)["src/parts/order.ts"] ?? null,
+      },
+    ],
+    [
+      "a .graphql file with a mock that has its own copy",
+      {
+        "src/parts/order.graphql": PARTS_WITH_TOTAL,
+        "src/parts/__mocks__/plain.ts": "export const plain = 2;\n",
+        "src/parts/__mocks__/order.graphql": PARTS,
+      },
+    ],
+  ])("is found in %s, whichever packs run", async (_where, written) => {
+    const root = projectFor(inGraphqlApp({ before: written, after: {} }), []);
+    const documents: string[][] = [];
+    for (const { packs } of PACK_CHOICES) {
+      const run = await runIn(root, packs.join("-"), packs);
+      documents.push(
+        run.summaries.flatMap(
+          (summary) => readGraphqlMetadata(summary)?.document ?? [],
+        ),
+      );
+    }
+
+    expect(documents[0]).toEqual([expect.stringContaining("total")]);
+    expect(documents[1]).toEqual(documents[0]);
+  });
+
+  const PARTS_FILE_BEFORE = [
+    { how: "a field is added", before: partsInTypeScript(PARTS) },
+    { how: "it is written", before: { "src/parts/order.ts": "export {};\n" } },
+    { how: "its file is added", before: { "src/parts/order.ts": null } },
+  ];
+
+  it.each(
+    PACK_CHOICES.flatMap(({ packs }) =>
+      PARTS_FILE_BEFORE.map((one) => ({ ...one, packs })),
+    ),
+  )(
+    "is followed in a TypeScript file when $how, with $packs",
+    async ({ before, packs }) => {
+      const after = partsInTypeScript(PARTS_WITH_TOTAL);
+      const { empty, reused } = await runBothWays(
+        { ...inGraphqlApp({ before, after }), packs },
+        [],
+      );
+
+      expect(empty.after.text).toContain("total");
+      expect(empty.before.text).not.toContain("total");
       expect(reused.made.text).toBe(empty.after.text);
       expect(reused.undone.text).toBe(empty.before.text);
       expect(reused.again.text).toBe(empty.after.text);
-      expect([reused.made.readAgain, reused.undone.readAgain]).toEqual([1, 1]);
-    });
-  },
-);
+    },
+  );
+});
 
 describe("a .graphql file with a fragment no query spreads", () => {
   // Any partial run reads a file with a GraphQL operation again, since the

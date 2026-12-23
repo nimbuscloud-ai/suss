@@ -72,6 +72,25 @@ const gatedPack: PatternPack = {
   inputMapping: { type: "positionalParams", params: [] },
 };
 
+const documentPack: PatternPack = {
+  ...gatedPack,
+  name: "test-documents",
+  discovery: [
+    {
+      kind: "client",
+      match: {
+        type: "graphqlHookCall",
+        importModule: "@gated/lib",
+        hooks: [{ hookName: "useQuery", operationType: "query" }],
+      },
+      requiresImport: ["@gated/lib"],
+    },
+  ],
+};
+
+const names = (files: readonly string[], dir: string): string[] =>
+  files.map((file) => path.relative(dir, file)).sort();
+
 const ungatedPack: PatternPack = {
   name: "test-ungated",
   protocol: "http",
@@ -321,6 +340,63 @@ describe("createLazyProject", () => {
     const result = await createLazyProject(tsconfigPath, [recognizerOnlyPack]);
     expect(result.candidatePaths).toHaveLength(2);
   });
+
+  it.each([
+    ["a pack that reads documents", documentPack, ["src/parts/order.ts"]],
+    ["a pack that reads none", gatedPack, []],
+  ])(
+    "lists the unasked files that could define a fragment for %s",
+    async (_what, pack, expected) => {
+      const { dir, tsconfigPath } = await makeTempProject({
+        "src/useOrder.ts":
+          'import { useQuery } from "@gated/lib";\nuseQuery;\n',
+        "src/useCart.ts":
+          'import { useQuery } from "@gated/lib";\nuseQuery(`fragment Cart on Order { id }`);\n',
+        "src/parts/order.ts":
+          "export const parts = graphql(`fragment Parts on Order { id }`);\n",
+        "src/parts/plain.ts": 'export const kind = "fragment";\n',
+      });
+      const { candidatePaths, fragmentPaths } = await createLazyProject(
+        tsconfigPath,
+        [pack],
+      );
+
+      expect(names(candidatePaths, dir)).toEqual([
+        "src/useCart.ts",
+        "src/useOrder.ts",
+      ]);
+      expect(names(fragmentPaths, dir)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["the packs choose the files", [documentPack]],
+    ["a pack accepts every file", [documentPack, ungatedPack]],
+  ])(
+    "lists the files outside the walked directory that could define a fragment when %s",
+    async (_when, packs) => {
+      const fragment = "useQuery(`fragment Parts on Order { id }`);\n";
+      const { dir, tsconfigPath } = await makeTempProject({
+        "hooks/useOrder.ts": `import { useQuery } from "@gated/lib";\n${fragment}`,
+        "parts/asked.ts": `import { useQuery } from "@gated/lib";\n${fragment}`,
+        "parts/unasked.ts": fragment,
+        "parts/plain.ts": "export const plain = 1;\n",
+        "parts/types.d.ts": `/** ${fragment.trim()} */\nexport declare const typed: 1;\n`,
+      });
+      const { candidatePaths, fragmentPaths } = await createLazyProject(
+        tsconfigPath,
+        packs,
+        undefined,
+        path.join(dir, "hooks"),
+      );
+
+      expect(names(candidatePaths, dir)).toEqual(["hooks/useOrder.ts"]);
+      expect(names(fragmentPaths, dir)).toEqual([
+        "parts/asked.ts",
+        "parts/unasked.ts",
+      ]);
+    },
+  );
 
   it("populates projectFileSet with every tsconfig include file", async () => {
     const { tsconfigPath } = await makeTempProject({

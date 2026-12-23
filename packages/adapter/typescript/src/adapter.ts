@@ -3099,17 +3099,21 @@ export interface RefreshReport {
  * pass inserts each file after everything it imports with the
  * candidates last, so the compiler's program build never descends a
  * whole re-export chain from its top (#211). The walked list is the
- * candidates either way; the files loaded under them are reachable,
- * never walked for units.
+ * candidates either way. The files loaded under them are reachable and
+ * `alsoLoaded` can be read, and neither is walked for units.
  */
 function loadRunFiles(
   project: Project,
   candidatePaths: string[] | null,
+  alsoLoaded: string[],
   timer: Timer,
 ): { sourceFiles: SourceFile[]; deep: DeepImportGraphs } {
   if (candidatePaths !== null) {
     const deep = timer.time("loadImportGraphs", () =>
-      loadImportGraphsDepthFirstFromPaths(project, candidatePaths),
+      loadImportGraphsDepthFirstFromPaths(project, [
+        ...alsoLoaded,
+        ...candidatePaths,
+      ]),
     );
     const sourceFiles = timer.time("project.getSourceFiles", () =>
       candidatePaths.flatMap((p) => {
@@ -3365,7 +3369,12 @@ export function createTypeScriptAdapter(
       config.walkedDirectory,
     );
     projectFileSet = lazy.projectFileSet;
-    const { deep } = loadRunFiles(project, lazy.candidatePaths, noopTimer());
+    const { deep } = loadRunFiles(
+      project,
+      lazy.candidatePaths,
+      lazy.fragmentPaths,
+      noopTimer(),
+    );
     warmExportChains(deep.deepRoots);
     project.getTypeChecker().compilerObject;
     programLoaded = true;
@@ -3573,6 +3582,7 @@ export function createTypeScriptAdapter(
       }
 
       let candidatePaths: string[] | null = null;
+      let fragmentPaths: string[] = [];
       if (tsconfig !== null) {
         const lazy = await timer.timeAsync("lazyProjectInit", () =>
           createLazyProject(
@@ -3584,6 +3594,7 @@ export function createTypeScriptAdapter(
           ),
         );
         candidatePaths = lazy.candidatePaths;
+        fragmentPaths = lazy.fragmentPaths;
         projectFileSet = lazy.projectFileSet;
       }
 
@@ -3596,6 +3607,7 @@ export function createTypeScriptAdapter(
       const { sourceFiles, deep } = loadRunFiles(
         project,
         candidatePaths,
+        fragmentPaths,
         timer,
       );
       timer.time("warmExportChains", () => warmExportChains(deep.deepRoots));

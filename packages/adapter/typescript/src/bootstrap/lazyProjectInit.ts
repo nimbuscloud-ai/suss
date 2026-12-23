@@ -24,11 +24,14 @@ import { matchesTestFileName } from "@suss/extractor";
 import { generatedModulesOf } from "../facts/generatedModules.js";
 import { namesAnyPackage } from "../facts/moduleGraph.js";
 import { specifiersInText } from "../facts/moduleLoads.js";
+import { couldDefineFragment } from "../fragmentText.js";
+import { isOwnSourcePath, noteListedFiles } from "../listedFiles.js";
 import {
   collectPackGates,
   collectPackMarks,
   collectPackNameGates,
   packIsUngated,
+  readsGraphqlDocuments,
 } from "./preFilter.js";
 import { readTsconfig, type TsconfigRead } from "./tsconfigRead.js";
 
@@ -39,6 +42,11 @@ export type { Project } from "ts-morph";
 export interface LazyProjectInit {
   /** Files matching a pack's gate. The run walks these and only these. */
   candidatePaths: string[];
+  /**
+   * Listed files that aren't candidates and could define a GraphQL fragment.
+   * The run loads them, so a query finds its fragments whichever packs run.
+   */
+  fragmentPaths: string[];
   /** Every file in the tsconfig include set, loaded or not. */
   projectFileSet: ReadonlySet<string>;
 }
@@ -56,20 +64,42 @@ export async function createLazyProject(
   tallies?: ReadonlyMap<string, PackTally>,
 ): Promise<LazyProjectInit> {
   const allFiles = parsed.fileNames;
-  const candidates = await selectCandidateFiles(
+  const { candidates, read } = await selectCandidateFiles(
     allFiles,
     packs,
     parsed.options,
     tallies,
   );
 
+  const candidatePaths =
+    walkedDirectory === undefined
+      ? candidates
+      : filesUnder(candidates, walkedDirectory);
+
   return {
-    candidatePaths:
-      walkedDirectory === undefined
-        ? candidates
-        : filesUnder(candidates, walkedDirectory),
+    candidatePaths,
+    fragmentPaths: packs.some(readsGraphqlDocuments)
+      ? await fragmentFilesLeftOut(allFiles, candidatePaths, read)
+      : [],
     projectFileSet: new Set(allFiles),
   };
+}
+
+/** `read` is what choosing the candidates already read, which spares reading a file twice. */
+async function fragmentFilesLeftOut(
+  allFiles: ReadonlyArray<string>,
+  candidatePaths: ReadonlyArray<string>,
+  read: ReadonlyArray<FileImports> | undefined,
+): Promise<string[]> {
+  const candidates = new Set(candidatePaths);
+  const isLeftOut = (file: string): boolean =>
+    !candidates.has(file) && isOwnSourcePath(file);
+  const texts =
+    read ??
+    (await readImportsConcurrently(allFiles.filter(isLeftOut), [], true));
+  return texts
+    .filter((file) => file.definesFragment && isLeftOut(file.path))
+    .map((file) => file.path);
 }
 
 function filesUnder(files: ReadonlyArray<string>, directory: string): string[] {
@@ -423,15 +453,16 @@ function readFileText(project: Project, filePath: string): string | null {
 }
 
 /**
- * Give the project the options that decide which listed files the
- * compiler takes in. The project reads its options from the tsconfig
- * file itself, which for a solution-style tsconfig leaves out what its
- * references allow.
+ * Tell the project which files the tsconfig lists, and give it the options
+ * that decide which of them the compiler takes in. The project reads its
+ * options from the tsconfig file itself, which for a solution-style
+ * tsconfig leaves out what its references allow.
  */
 export function admitListedFiles(
   project: Project,
   tsconfig: TsconfigRead,
 ): void {
+  noteListedFiles(project, tsconfig.fileNames);
   if (
     tsconfig.options.allowJs === true &&
     project.getCompilerOptions().allowJs !== true
@@ -445,6 +476,7 @@ interface FileImports {
   importedModules: string[];
   /** Which of the packs' marks this file's own text contains. */
   marked: boolean;
+  definesFragment: boolean;
   /** Such a file is kept, since any pack could have read it and the run has to say so. */
   notOpened?: true;
 }
@@ -454,11 +486,11 @@ async function selectCandidateFiles(
   packs: ReadonlyArray<PatternPack>,
   options: ts.CompilerOptions,
   tallies: ReadonlyMap<string, PackTally> | undefined,
-): Promise<string[]> {
+): Promise<{ candidates: string[]; read?: ReadonlyArray<FileImports> }> {
   // One pack matching every file leaves nothing to pre-filter.
   const ungatedExists = packs.some(packIsUngated);
   if (ungatedExists) {
-    return [...allFiles];
+    return { candidates: [...allFiles] };
   }
   const gates = unionOver(packs, collectPackGates);
   const marks = unionOver(packs, collectPackMarks);
@@ -470,10 +502,14 @@ async function selectCandidateFiles(
     named.length === 0 &&
     !generated.declared
   ) {
-    return [];
+    return { candidates: [] };
   }
 
-  const fileImports = await readImportsConcurrently(allFiles, marks);
+  const fileImports = await readImportsConcurrently(
+    allFiles,
+    marks,
+    packs.some(readsGraphqlDocuments),
+  );
   const matched = new Set<string>();
   for (const { path: p, importedModules, marked } of fileImports) {
     if (
@@ -487,9 +523,12 @@ async function selectCandidateFiles(
   }
 
   addImportersOfMatches(fileImports, matched, options);
-  return fileImports.flatMap(({ path: p, notOpened }) =>
-    matched.has(p) || notOpened === true ? [p] : [],
-  );
+  return {
+    candidates: fileImports.flatMap(({ path: p, notOpened }) =>
+      matched.has(p) || notOpened === true ? [p] : [],
+    ),
+    read: fileImports,
+  };
 }
 
 /**
@@ -591,6 +630,7 @@ const READ_CONCURRENCY = 32;
 async function readImportsConcurrently(
   paths: ReadonlyArray<string>,
   marks: ReadonlyArray<string>,
+  lookForFragments: boolean,
 ): Promise<FileImports[]> {
   const results: FileImports[] = new Array(paths.length);
   let next = 0;
@@ -607,12 +647,14 @@ async function readImportsConcurrently(
           path: p,
           importedModules: specifiersInText(text),
           marked: marks.some((mark) => text.includes(mark)),
+          definesFragment: lookForFragments && couldDefineFragment(text),
         };
       } catch {
         results[i] = {
           path: p,
           importedModules: [],
           marked: false,
+          definesFragment: false,
           notOpened: true,
         };
       }

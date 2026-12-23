@@ -203,6 +203,15 @@ export function collectPackNameGates(pack: PatternPack): string[] {
   );
 }
 
+/** Whether a pack reads GraphQL documents, which can spread a fragment from any file of the project. */
+export function readsGraphqlDocuments(pack: PatternPack): boolean {
+  return pack.discovery.some(
+    ({ match }) =>
+      match.type === "graphqlHookCall" ||
+      match.type === "graphqlImperativeCall",
+  );
+}
+
 /** Every import specifier that makes a gated pack applicable to a file. */
 export function collectPackGates(pack: PatternPack): string[] {
   const gates = new Set<string>();

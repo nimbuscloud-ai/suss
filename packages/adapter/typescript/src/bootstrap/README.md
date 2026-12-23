@@ -8,7 +8,7 @@ Bootstrap runs once at the start of an extraction. Before discovery dispatches, 
 
 ## Key files
 
-- `lazyProjectInit.ts:createLazyProject` builds the `Project`, plus the `projectFileSet` that the closure pass uses to tell files "in" the project from files in node_modules.
+- `lazyProjectInit.ts:createLazyProject` builds the `Project`, plus the `projectFileSet` that the closure pass uses to tell files "in" the project from files in node_modules. When a pack reads GraphQL documents it also lists `fragmentPaths`, the other listed files that could define a fragment. A run loads those without walking them, so the packs don't decide which fragments a query finds.
 - `lazyProjectInit.ts:lazyAddSourceFile` adds a file on demand. It always calls `addSourceFileAtPath`, even when `getSourceFile` succeeds, because type-checker symbol resolution can surface files that `project.getSourceFiles()` does not list until they are added again.
 - `sourceFolders.ts`, `tsconfigFile.ts`, `tsconfigRead.ts` and `refusedFolders.ts` find a project's files and read its tsconfig. The CLI imports them through `@suss/adapter-typescript/project-files` in commands that may never read any TypeScript, so they import only types from `ts-morph` and get the compiler from `compiler.ts` when they need it.
 - `bootstrap/preFilter.ts:computePackApplicability` is the per-file dispatch gate. It asks `facts/moduleLoads.ts` which modules a file loads, so `require("p")` and `import("p")` count the same as an import statement. `requiresImport: []` means "ungated", so every file qualifies. Sub-path imports match by prefix.
