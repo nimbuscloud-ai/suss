@@ -1015,6 +1015,12 @@ export const FindingSideSchema = z.object({
    * out by.
    */
   field: z.string().optional(),
+  /**
+   * What has to be true of a request for the outcomes this side cites,
+   * when the wrapper that adds them is registered under a condition. It
+   * is written as the code writes it: `signed_in? && !(admin?)`.
+   */
+  onlyWhen: z.string().optional(),
   location: SourceLocationSchema,
 });
 

@@ -15,6 +15,7 @@ import { readWrapperMetadata } from "@suss/behavioral-ir";
 import { confidenceOf } from "./confidence.js";
 import { isContractDocument } from "./contract/declaredContract.js";
 import {
+  citedOutcomes,
   type SummariesByRef,
   summariesAtSide,
   summariesByRef,
@@ -201,29 +202,15 @@ interface OutcomeOrigin {
  * path, comes from a contract document, or cites a transition the run
  * does not have. A consumer path is part of what such a finding says.
  */
-function outcomeCause(
-  f: Finding,
-  providers: ReadonlyMap<string, readonly BehavioralSummary[]>,
-): FindingCause[] {
+function outcomeCause(f: Finding, providers: SummariesByRef): FindingCause[] {
   const cited =
-    f.provider.transitionIds ??
-    (f.provider.transitionId === undefined ? [] : [f.provider.transitionId]);
-  if (cited.length === 0 || f.consumer.transitionId !== undefined) {
+    f.consumer.transitionId === undefined ? citedOutcomes(f, providers) : null;
+  if (cited === null || isContractDocument(cited.summary)) {
     return [];
   }
-
-  const summary = providerOf(f, cited, providers.get(f.provider.summary) ?? []);
-  if (summary === undefined || isContractDocument(summary)) {
-    return [];
-  }
-  const origins: OutcomeOrigin[] = [];
-  for (const id of cited) {
-    const transition = summary.transitions.find((t) => t.id === id);
-    if (transition === undefined) {
-      return [];
-    }
-    origins.push(originOf(transition, summary));
-  }
+  const origins = cited.transitions.map((transition) =>
+    originOf(transition, cited.summary),
+  );
   const written = origins.map((o) => `${o.name} (${o.file}:${o.line})`);
   const first = origins[0] as OutcomeOrigin;
   return [
@@ -235,25 +222,6 @@ function outcomeCause(
       location: first,
     },
   ];
-}
-
-/** The summary a finding's provider side refers to, out of those sharing its reference. */
-function providerOf(
-  f: Finding,
-  cited: readonly string[],
-  candidates: readonly BehavioralSummary[],
-): BehavioralSummary | undefined {
-  const hasAll = candidates.filter((s) =>
-    cited.every((id) => s.transitions.some((t) => t.id === id)),
-  );
-  const key = boundaryKeyOf(f.boundary);
-  return (
-    hasAll.find(
-      (s) =>
-        s.identity.boundaryBinding !== null &&
-        boundaryKeyOf(s.identity.boundaryBinding) === key,
-    ) ?? hasAll[0]
-  );
 }
 
 function originOf(

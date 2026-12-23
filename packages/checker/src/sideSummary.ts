@@ -7,7 +7,14 @@
 
 import { summaryRef } from "@suss/behavioral-ir";
 
-import type { BehavioralSummary, FindingSide } from "@suss/behavioral-ir";
+import { boundaryKeyOf } from "./since/findingIdentity.js";
+
+import type {
+  BehavioralSummary,
+  Finding,
+  FindingSide,
+  Transition,
+} from "@suss/behavioral-ir";
 
 export type SummariesByRef = ReadonlyMap<string, readonly BehavioralSummary[]>;
 
@@ -44,4 +51,39 @@ export function summariesAtSide(
       summary.location.range.end === side.location.range.end,
   );
   return there.length > 0 ? there : named;
+}
+
+/** Provider outcomes a finding cites, in the order it lists them, and the summary they're in. */
+export interface CitedOutcomes {
+  readonly summary: BehavioralSummary;
+  readonly transitions: readonly Transition[];
+}
+
+/** The outcomes a finding's provider side cites, or null when it cites none, or one that the run doesn't have. */
+export function citedOutcomes(
+  { provider, boundary }: Finding,
+  byRef: SummariesByRef,
+): CitedOutcomes | null {
+  const cited =
+    provider.transitionIds ??
+    (provider.transitionId === undefined ? [] : [provider.transitionId]);
+  if (cited.length === 0) {
+    return null;
+  }
+
+  const key = boundaryKeyOf(boundary);
+  const found = (byRef.get(provider.summary) ?? []).flatMap((summary) => {
+    const transitions = cited.flatMap(
+      (id) => summary.transitions.find((one) => one.id === id) ?? [],
+    );
+    return transitions.length === cited.length
+      ? [{ summary, transitions }]
+      : [];
+  });
+  const atBoundary = found.find(
+    ({ summary: { identity } }) =>
+      identity.boundaryBinding !== null &&
+      boundaryKeyOf(identity.boundaryBinding) === key,
+  );
+  return atBoundary ?? found[0] ?? null;
 }
