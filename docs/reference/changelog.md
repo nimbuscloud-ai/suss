@@ -7,6 +7,316 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.42.2 (2026-12-23)
+
+0.42.2 reads more of the everyday ways people write a service: Express apps that use `require`, routers mounted more than once, clients that test a status in Python or Ruby, and the responses a FastAPI or Flask-RESTX route builds.
+
+### Before you upgrade
+
+**Saved summaries change once.** Some paths, statuses, conditions and arguments come out differently for code you didn't touch. If you keep a file from `suss extract` to compare later runs with, write it again after you upgrade. `suss check --base` reads both revisions with the version you have installed, so it doesn't report these changes as new.
+
+**Some `.sussignore` rules for Express need a new name.** suss used to give a middleware without a name of its own, such as the function that `requireRole("admin")` returns, a name made from the route that lists it. The name now comes from the function that returns it, and a rule with the old one stops matching ([#1814](https://github.com/nimbuscloud-ai/suss/pull/1814)):
+
+```yaml
+# 0.42.1
+provider: { transitionId: "get@GET /users:response:403:c4f7b43" }
+# 0.42.2
+provider: { transitionId: "requireRole:response:403:c4f7b43" }
+```
+
+`suss check` prints the new rule under the finding.
+
+**SQLModel tables have the name SQLModel gives them.** When a model such as `HeroTeamLink` doesn't set `__tablename__`, suss now records its table as `heroteamlink`. A `.sussignore` rule that contains the class's name needs the new one ([#1808](https://github.com/nimbuscloud-ai/suss/pull/1808)).
+
+**You may see new findings on code that didn't change.** suss now sees routes, statuses and callers it used to miss. For example, a caller that tests for 404 and 410 together gets a `deadConsumerBranch` warning when the route never sends 410.
+
+**A large read may use more memory than before.** The limit was 8 GB. It's now 11 GB on a machine with 16 GB, and 16 GB on one with 32 GB or more, which can slow down a laptop that has other programs open. To go back, pass `--read-memory 8192` to `suss check` or `suss map`, or set `NODE_OPTIONS=--max-old-space-size=8192`.
+
+### Express apps that use `require`
+
+suss looked only at `import` statements to decide which files use a library. When an app loads its packages with `require`, it didn't find any of the app's routes, requests or stores:
+
+```js
+// server.js
+const express = require("express");
+const app = express();
+
+app.use("/orders", require("./orders"));
+
+app.get("/health", (req, res) => {
+  res.status(200).json({ ok: true });
+});
+```
+
+On this app, `suss check` in 0.42.1 failed because it didn't have anything to compare. 0.42.2 finds `/health`, the route in `orders.js` with its `/orders` prefix, and the axios client that calls it ([#1810](https://github.com/nimbuscloud-ai/suss/pull/1810)). This is part of what `suss inspect` prints:
+
+```
+client.js
+└─ GET /orders/{id}  (axios client | line 3)
+       -> return
+         + axios.get
+
+orders.js
+└─ GET /orders/{id}  (express handler | line 6)
+       if  !orders.get()
+         -> 404 { error }
+           + orders.get
+       else
+         -> 200 order
+           + orders.get
+```
+
+This works for every JavaScript and TypeScript library suss reads. It also covers `await import()`, the `require` calls a compiler writes, and a `require` of your own file from TypeScript ([#1799](https://github.com/nimbuscloud-ai/suss/pull/1799)). Express, Fastify, axios and graphql-tag can now be imported under any name, as in `import server from "express"`.
+
+### Express routers with several mounts, and middleware that routes share
+
+When an app mounted a router twice, suss gave its routes the path written in the router, which nobody serves:
+
+```ts
+app.use("/v1", orders); // orders has GET /list
+app.use("/v2", orders);
+```
+
+0.42.1 reported a client that works:
+
+```
+[ERROR] restMethodOnUnknownPath
+  listOrders calls GET /v1/list, and shop, the service it calls, does not serve that path. Every call gets a 404.
+```
+
+0.42.2 gives the route both paths, and reports the client that does get a 404 ([#1816](https://github.com/nimbuscloud-ai/suss/pull/1816)):
+
+```
+[ERROR] restMethodOnUnknownPath
+  listOrdersOld calls GET /list, and shop, the service it calls, does not serve that path. Every call gets a 404.
+```
+
+A list of paths and a loop over mounts work too. When suss can't read a prefix, as in `app.use(config.basePath, orders)`, the route keeps the path written in the router, at low confidence.
+
+suss also lost what a middleware sends when several routes share it:
+
+```ts
+const adminOnly = requireRole("admin"); // sends a 403
+
+app.get("/users", adminOnly, listUsers);
+app.get("/orders", adminOnly, listOrders);
+```
+
+In 0.42.1, `GET /orders` had only the 200. Both routes now have the 403 ([#1814](https://github.com/nimbuscloud-ai/suss/pull/1814)):
+
+```
+└─ GET /orders  (express handler | line 20 | wrapped by requireRole (src/app.ts))
+       from requireRole, before the handler
+         if  req.header("x-role") !== role
+           -> 403 { error }
+             + req.header
+       from the handler
+         -> 200 [any]
+```
+
+### Clients that test a status in Python and Ruby
+
+Both of these functions handle the 404 that the orders route sends:
+
+```python
+def fetch_order(order_id):
+    response = requests.get(f"/orders/{order_id}")
+    if response.status_code == HTTPStatus.NOT_FOUND:
+        return None
+    return response.json()
+
+
+def fetch_order_or_raise(order_id):
+    response = httpx.get(f"/orders/{order_id}")
+    response.raise_for_status()
+    return response.json()
+```
+
+0.42.1 understood little more than a status compared with a number, and said that neither one does:
+
+```
+[WARNING] unhandledProviderCase
+  Provider produces status 404 but no consumer branch handles it
+  provider: service.py::show_order (service.py:9)
+  consumer: client.py::fetch_order (client.py:7)
+```
+
+0.42.2 doesn't report either of them ([#1813](https://github.com/nimbuscloud-ai/suss/pull/1813), [#1818](https://github.com/nimbuscloud-ai/suss/pull/1818)). These are the main forms it now reads:
+
+| Python (requests, httpx, aiohttp) | Ruby (Faraday, Net::HTTP) |
+|---|---|
+| `r.status_code == HTTPStatus.NOT_FOUND` | `r.is_a?(Net::HTTPSuccess)` |
+| `r.status_code in (400, 404)` | `[404, 410].include?(r.status)` |
+| `400 <= r.status_code < 500` | `(200..299).cover?(r.status)` |
+| `r.status_code // 100 == 4` | `r.code == "404"` |
+| `r.json() if r.ok else None` | `r.success? ? r.body : nil` |
+| `r.raise_for_status()` | `when Net::HTTPNotFound` |
+
+We wrote 14 Python callers that each handle a 404 in a different way, and nine in Ruby. 0.42.1 said that all 14 and eight of the nine don't handle it. 0.42.2 says so about one, which tests `if not r:`. It also doesn't read aiohttp's `ClientSession(raise_for_status=True)`, Net::HTTP's `r.value` or Faraday's `:raise_error` middleware yet.
+
+### Statuses that FastAPI and Flask-RESTX routes send
+
+When a Python route built its own response, suss often gave it the route's default status:
+
+```python
+@app.get("/latest")
+def latest():
+    return RedirectResponse("/orders/1")
+
+
+@app.get("/legacy")
+def legacy():
+    return JSONResponse({"error": "gone"}, 410)
+
+
+@app.get("/users/{name}")
+def show_user(name: str):
+    return {"name": name}
+```
+
+0.42.1 said that the first two routes send a 200, and that `/users/{name}` can send a 422. 0.42.2 has the statuses FastAPI sends:
+
+```
+├─ GET /latest  (fastapi handler | line 11)
+│      -> 307
+│        + RedirectResponse
+│
+├─ GET /legacy  (fastapi handler | line 16)
+│      -> 410 { error }
+│        + JSONResponse
+│
+└─ GET /users/{name}  (fastapi handler | line 21)
+       -> 200 { name }
+```
+
+- **Responses.** suss reads the status of every response class in FastAPI and Starlette. When it can't tell the status, it says why and leaves it out. In Flask-RESTX, it reads `ns.abort(404)`, `api.abort(404)`, `redirect(...)` and `Response(..., status=404)` ([#1802](https://github.com/nimbuscloud-ai/suss/pull/1802)).
+- **The 422.** A FastAPI route has one only when an input can fail validation. Any text is a valid `str` in a path, so `/users/{name}` never sends it. The inputs of a `Depends(...)` count too ([#1804](https://github.com/nimbuscloud-ai/suss/pull/1804)).
+- **Templates.** A status passed by position to `templates.TemplateResponse(...)` has low confidence, because the order of the arguments depends on the version of Starlette ([#1812](https://github.com/nimbuscloud-ai/suss/pull/1812)).
+
+### Large projects can use the memory the machine has
+
+The 0.42.1 notes said that `suss extract` ran out of memory on the largest Rails app we test, and that a fix was on the way. suss stopped every read at 8 GB, whatever the machine had. It now works out the limit from the memory of the machine or the container ([#1801](https://github.com/nimbuscloud-ai/suss/pull/1801)):
+
+| Memory | Limit for one read |
+|---:|---:|
+| 8 GB | 5 GB |
+| 16 GB | 11 GB |
+| 32 GB | 16 GB |
+| 64 GB | 16 GB |
+
+That Rails app now finishes on a 32 GB machine, with the cache on, and uses 13.7 GB at its peak.
+
+When `suss check` reads several packages at once, they share the memory. A read that runs out beside others gets one more try after they finish. If the system kills a read for using too much memory, suss now says so ([#1783](https://github.com/nimbuscloud-ai/suss/pull/1783)).
+
+### suss says which JavaScript it left out
+
+A `tsconfig.json` leaves JavaScript files out unless it sets `allowJs`. When most of an app was JavaScript, suss read the few TypeScript files and didn't mention the rest. `suss check`, `suss extract` and `suss init` now say what was left out and how to read it ([#1815](https://github.com/nimbuscloud-ai/suss/pull/1815)):
+
+```
+Not read (1):
+  the project root: 1 JavaScript file, src/index.js, which package.json points to, because tsconfig.json doesn't include it. To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.
+```
+
+In Python, suss couldn't read a `requirements.txt` whose lines list hashes, such as the ones `pip-compile --generate-hashes` and `uv export` write. It said that it didn't find anything to read in the project. Now it finds the libraries, and running `suss check` there can report findings for the first time ([#1817](https://github.com/nimbuscloud-ai/suss/pull/1817)).
+
+### Performance
+
+A full read of a TypeScript project takes up to 7.5% more CPU instructions than in 0.42.1. The Python and Ruby projects take about the same:
+
+| Project | Billion instructions, 0.42.1 | Billion instructions, 0.42.2 | Change |
+|---|---:|---:|---:|
+| A Next.js web app | 853 | 917 | +7.5% |
+| A second Next.js web app | 946 | 963 | +1.8% |
+| A NestJS server | 535 | 542 | +1.4% |
+| A larger NestJS server | 2,149 | 2,256 | +5.0% |
+| A NestJS GraphQL server | 92.7 | 95.8 | +3.3% |
+| A Rails app | 236 | 236 | 0% |
+| A FastAPI app | 138 | 138 | -0.4% |
+
+These are full reads with no cache, one for each version of suss. We count instructions instead of time, because other programs running on the machine change the count much less. Peak memory was lower on some of these projects and higher on others, from 19% less to 23% more.
+
+Two kinds of project take much more work to read than in 0.42.1:
+
+- An app that uses `require`, because suss now reads code it used to skip. One Express app takes about twice as many instructions.
+- An Express app with hundreds of mounts, because suss compares each middleware with every mount. A project we generated, with 300 mounts and about four middleware on each, takes 38% more. A fix is written for 0.42.3, and with it the same project takes fewer than in 0.42.1.
+
+### Fixes and improvements
+
+**Routes and middleware**
+
+- When two mounts of an Express router have different middleware, each route gets only the middleware on the way to its own path. suss also reads a list of middleware, as in `app.use("/admin", [needUser, needAdmin], orders)`. On a mount whose path suss can't read, the middleware has low confidence ([#1824](https://github.com/nimbuscloud-ai/suss/pull/1824)).
+- A FastAPI route that returns `JSONResponse(..., status_code=404)` in one branch and a dict in another now has a 200 for the dict. suss used to leave that status out ([#1823](https://github.com/nimbuscloud-ai/suss/pull/1823)).
+- A router that a test file mounts no longer changes the paths of production's routes, in Express ([#1816](https://github.com/nimbuscloud-ai/suss/pull/1816)) and in Python ([#1819](https://github.com/nimbuscloud-ai/suss/pull/1819)). When only tests mount a router, its FastAPI routes don't get a path, and suss says why. Its Express routes get the path written in the router, at low confidence.
+- `suss check` no longer reports a `providerContractViolation` error on a ts-rest route, or a Hono route made with `createRoute`, because the handler makes a call suss can't follow ([#1803](https://github.com/nimbuscloud-ai/suss/pull/1803)).
+
+**Calls and values**
+
+- When a name in TypeScript or JavaScript can be one of two functions, as with a `let` that an `if` replaces, suss stops at the call and says that it has more than one possible source. It used to follow the first function as if that were certain ([#1798](https://github.com/nimbuscloud-ai/suss/pull/1798)).
+- `suss inspect` says which functions a call such as `HANDLERS[kind](payload)` may run, and marks what it reaches through them as possible ([#1793](https://github.com/nimbuscloud-ai/suss/pull/1793)).
+- In Python, the first argument of a call to a `@staticmethod` goes to its first parameter. suss used to read that parameter as `self` ([#1811](https://github.com/nimbuscloud-ai/suss/pull/1811)).
+- After `kind = COLUMNS.get(name) or "UNKNOWN"` in Python, suss reads `if kind == "UNKNOWN"` as a test of `kind`. It used to compare `"UNKNOWN"` with itself ([#1820](https://github.com/nimbuscloud-ai/suss/pull/1820)).
+- In Python and Ruby, an argument with a default, such as `send(kind or "id")`, is kept as it's written. suss used to record `send("id")` ([#1821](https://github.com/nimbuscloud-ai/suss/pull/1821)).
+
+**Cache and commands**
+
+- A bare `suss check` and the MCP server's `suss_check` now apply the `.sussignore` in your project. They used to ignore it, so a run that failed before can pass now. When a rule isn't valid, suss prints what is wrong with it, where it used to print a stack trace. In a package of a monorepo with its own `package.json`, suss doesn't look for the file above the package ([#1825](https://github.com/nimbuscloud-ai/suss/pull/1825)).
+- A run with the cache notices when you change a dependency's version in `package.json`, such as a move from Express 4 to 5 ([#1796](https://github.com/nimbuscloud-ai/suss/pull/1796)).
+- In Ruby, when a file starts to define a constant called `ENV`, a run with the cache reads every method that uses it again ([#1806](https://github.com/nimbuscloud-ai/suss/pull/1806)).
+- `suss feedback slow` drafts a report about a run that takes too long, and the link to its form. It doesn't post anything ([#1805](https://github.com/nimbuscloud-ai/suss/pull/1805)).
+
+### Known limits
+
+**Wrong findings on code that works.** All four are in 0.42.1 too. The first three are `misreadProviderResponse` errors, which make `suss check` exit 1:
+
+- One handler serves several methods and sends a different status and body for each, such as a 201 for POST and a 200 for GET. A client of one method gets an error about the other method's body. This happens with a Next.js `pages/api` handler, and with a Lambda that has two HttpApi events. When both methods send a 200, the clients can get wrong `unhandledProviderCase` warnings instead.
+- A Next.js `proxy.ts` sends a 401, and the route sends a 401 with another body. A client that reads the body from `proxy.ts` gets an error.
+- A client function is written on one line. suss uses line numbers to match what the function reads to its branches, so it can mix up the bodies. Put the function on several lines.
+- A client puts the test in a variable first, as in `const missing = res.status === 404; if (missing) ...`. It gets an `unhandledProviderCase` warning for the 404, in TypeScript, Python and Ruby. Test the status in the `if`.
+
+If you can't change the code, accept the finding. Put the rule that `suss check` prints under it in a `.sussignore.yml` file next to your `package.json`, with your reason, and run `suss check` again:
+
+```yaml
+version: 1
+rules:
+  - kind: misreadProviderResponse
+    boundary: "* /api/orders"
+    provider: { transitionId: "handler:response:200:7d1be67" }
+    reason: POST and GET send different bodies, and each client reads its own
+```
+
+**Old summaries from the cache.** After some edits to a TypeScript project, a run with the cache still uses summaries from before the edit, and nothing in the output tells you. This happens in 0.42.1 too. These are the edits you're most likely to make:
+
+- You change the middleware on an app that mounts a router. For example, after you add `needUser` to `app.use("/orders", needUser, orders)`, the routes in the router's file still don't have its 401.
+- You add a call to a function in another file, from a new file or from one you already had.
+- You change a path in a tsconfig that the project's own `tsconfig.json` extends.
+- You change `main` in the `package.json` of a workspace package.
+- You edit a SAM or Serverless template while the MCP server runs. Here, stop the server, delete `.suss/cache`, and start it again.
+
+A few rarer edits have the same problem. In every case, it helps to delete `.suss/cache` and run suss again. In a git worktree, that folder is in the main checkout. 0.42.3 follows soon and fixes this.
+
+**Frameworks.** suss misses these routes and statuses, or gets them wrong. They are in 0.42.1 too, and 0.42.3 works on them. A client that handles one of the statuses in the last column can get a wrong `deadConsumerBranch` warning.
+
+| Framework | Routes that are missing or have a wrong path | Statuses that are missing or wrong |
+|---|---|---|
+| Fastify | routes in a plugin, `app.register(orders, { prefix })`; `app.route({ ... })` | the 401 from a `preHandler` hook; the 301 in `reply.redirect(url, 301)` |
+| Hono | `new Hono().get(...).post(...)`; `new Hono().basePath("/api")`; `app.on([...], path, handler)` | the 401 from `basicAuth`, or from middleware made with `createMiddleware` |
+| Express | `app.route("/book").get(...)`; a list of paths or a regular expression as the path; `require("./admin")(app)` in plain JavaScript; the prefix of a sub-app that your own function around `express()` makes | the 500 after `next(err)` |
+| Flask-RESTX | `api.namespace(...)`; `api.add_resource(...)` | |
+| React Router | `Component:` in a route object; paths in `app/routes.ts`; a child of `path: "/"`, which comes out as `//about` | `data(body, { status: 404 })`, which has a 200 |
+| Rails | `to: redirect(...)` | the 401 from `http_basic_authenticate_with`; a 302 on public routes that use `allow_unauthenticated_access`, which they never send |
+| FastAPI | two routers made by one function, which get each other's paths | the 401 from `OAuth2PasswordBearer` |
+| ts-rest | the prefix in `pathPrefix: "/api"` | |
+| NestJS | | what `@UseGuards`, `ParseIntPipe`, `@UseFilters` and middleware added with `forRoutes` send; `@Redirect(url, 301)`, which has a 200 |
+| Next.js | | the 401 from `proxy.ts`; the 404 from `notFound()`; the 307 from `redirect()` |
+
+Until then, suss reads these spellings:
+
+- **Express:** a file that exports a router, which the app mounts, and a sub-app made by calling `express()` directly.
+- **Flask-RESTX:** `Namespace("todos", path="/todos")` with `api.add_namespace(ns)`.
+- **FastAPI:** a separate `APIRouter()` for each router.
+
+Upgrade with `npm install -D @suss/cli@0.42.2`, or run `npx @suss/cli@0.42.2`.
+
 ## 0.42.1 (2026-12-21)
 
 0.42.1 reads projects in less time, follows a base class's calls into the methods its subclasses override, and is more careful about which values can come from a response.
