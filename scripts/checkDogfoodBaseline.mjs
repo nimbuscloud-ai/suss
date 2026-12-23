@@ -27,6 +27,7 @@ import {
 } from "./dogfoodBaseline.mjs";
 import { compareCounts, parseDeclarations } from "./dogfoodCompare.mjs";
 import { COUNTS_REL_PATH } from "./dogfoodOutputs.mjs";
+import { COUNTS_IN_RECORD, recordRef } from "./dogfoodRecords.mjs";
 import { ROOT } from "./workspacePackages.mjs";
 
 const { values } = parseArgs({
@@ -73,11 +74,10 @@ function gitOrFail(args, message) {
  * ref the other checkouts of the repository share.
  */
 function recordedCounts(tree) {
-  const ref = `refs/dogfood/${tree}`;
-  if (!git(["fetch", "--quiet", "--no-tags", "origin", ref]).ok) {
+  if (!git(["fetch", "--quiet", "--no-tags", "origin", recordRef(tree)]).ok) {
     return null;
   }
-  const raw = git(["show", "FETCH_HEAD:counts.json"]);
+  const raw = git(["show", `FETCH_HEAD:${COUNTS_IN_RECORD}`]);
   if (!raw.ok) {
     return null;
   }

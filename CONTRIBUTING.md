@@ -30,7 +30,7 @@ npm run check:dogfood   # compare its counts with where your branch left main
 
 If your change deletes exports, moves them between packages, inlines a private helper, or narrows a recognizer that was firing too often, the check fails and prints one line for each count that moved, such as `Dogfood: @suss/cli internal -12`. Add those lines to a commit message on your branch, where a reviewer reads them. A count that falls further than its line says still fails. `design/docs-internal/dogfooding.md` has the full table of what fails and what to do about it.
 
-The check reads the base's counts from `refs/dogfood/<tree>` on origin, where CI records the counts of every tree it passed. When no run recorded that tree, the check builds the base in a worktree under the temp directory and runs its dogfood there, which takes a few minutes the first time and is reused after that.
+The check reads the base's counts from `refs/dogfood/<tree>` on origin, where CI records the counts of every tree it measured. After each merge, `.github/workflows/dogfood-counts.yml` records the commits CI didn't measure, which takes a few minutes. If the record isn't there yet, the check builds the base in a worktree under the temp directory and runs its dogfood there, which takes a few minutes the first time and is reused after that.
 
 Line coverage is still a committed floor. Each package under the coverage gate commits a `coverage/coverage-summary.json`, and `npm run check:coverage` fails when a package comes out below the committed number. Lowering coverage on purpose means running `npm run test:badges` and committing the refreshed summaries and badges, so the drop appears in your diff.
 
