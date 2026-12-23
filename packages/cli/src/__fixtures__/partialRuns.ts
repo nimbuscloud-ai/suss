@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { vi } from "vitest";
 
@@ -123,6 +124,9 @@ export async function runIn(
   cache: string,
   packs: readonly string[] = PACKS,
 ): Promise<Run> {
+  // A run takes a package installed in the 10 ms before it for one
+  // installed while it runs, and the next run then starts over.
+  await sleep(20);
   setCacheDir(path.join(root, cache));
   const output = path.join(root, `${cache}.json`);
   const said: string[] = [];

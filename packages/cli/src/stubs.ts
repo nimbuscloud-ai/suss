@@ -17,9 +17,6 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
-import { GRAPHQL_RUBY_ROOT_CLASS_NAMES } from "@suss/packs/graphql-ruby";
-import { RAILS_ROOT_CLASS_NAMES } from "@suss/packs/rails";
-
 import { UsageError } from "./usageError.js";
 
 const StatementSchema = z.discriminatedUnion("kind", [
@@ -208,8 +205,20 @@ const CALL_CONSUMERS: Record<
   },
 };
 
-const GRAPHQL_RUBY_ROOTS = new Set(GRAPHQL_RUBY_ROOT_CLASS_NAMES);
-const RAILS_ROOTS = new Set(RAILS_ROOT_CLASS_NAMES);
+/**
+ * The framework classes each Ruby pack reads down from. The packs load
+ * the Ruby adapter, so only a stub about a Ruby class loads them.
+ */
+export async function rubyRootClassNames(): Promise<
+  Record<"graphql-ruby" | "rails", readonly string[]>
+> {
+  const graphqlRuby = await import("@suss/packs/graphql-ruby");
+  const rails = await import("@suss/packs/rails");
+  return {
+    "graphql-ruby": graphqlRuby.GRAPHQL_RUBY_ROOT_CLASS_NAMES,
+    rails: rails.RAILS_ROOT_CLASS_NAMES,
+  };
+}
 
 /**
  * The Ruby packs that get a stub's base class, chosen by the root class
@@ -217,16 +226,10 @@ const RAILS_ROOTS = new Set(RAILS_ROOT_CLASS_NAMES);
  * list, both packs get the class. The pack whose framework the class does
  * not descend from never matches it, so the extra entry is harmless.
  */
-function rubyPacksExtending(rootClassName: string): string[] {
-  if (GRAPHQL_RUBY_ROOTS.has(rootClassName)) {
-    return ["graphql-ruby"];
-  }
-
-  if (RAILS_ROOTS.has(rootClassName)) {
-    return ["rails"];
-  }
-
-  return ["graphql-ruby", "rails"];
+async function rubyPacksExtending(rootClassName: string): Promise<string[]> {
+  const roots = Object.entries(await rubyRootClassNames());
+  const owner = roots.find(([, names]) => names.includes(rootClassName));
+  return owner === undefined ? roots.map(([pack]) => pack) : [owner[0]];
 }
 
 const RE_EXPORT_CONSUMERS: Record<string, string> = {
@@ -234,26 +237,26 @@ const RE_EXPORT_CONSUMERS: Record<string, string> = {
   flask_restx: "flask-restx",
 };
 
-export function stubOverlayOf(stubs: StubFile[]): StubOverlay {
+export async function stubOverlayOf(stubs: StubFile[]): Promise<StubOverlay> {
   const overlay: StubOverlay = new Map();
   for (const stub of stubs) {
-    stub.statements.forEach((statement, index) => {
+    for (const [index, statement] of stub.statements.entries()) {
       const site = {
         stub: stub.file ?? `the stub for ${stub.package}`,
         statement: index,
       };
-      routeStatement(overlay, stub, statement, site);
-    });
+      await routeStatement(overlay, stub, statement, site);
+    }
   }
   return overlay;
 }
 
-function routeStatement(
+async function routeStatement(
   overlay: StubOverlay,
   stub: StubFile,
   statement: StubStatement,
   site: StatementSite,
-): void {
+): Promise<void> {
   if (statement.kind === "composes-decorator") {
     const key = `${statement.composes.module} ${statement.composes.name}`;
     for (const pack of DECORATOR_CONSUMERS[key] ?? []) {
@@ -263,7 +266,7 @@ function routeStatement(
   }
 
   if (statement.kind === "extends-base") {
-    for (const pack of rubyPacksExtending(statement.extends)) {
+    for (const pack of await rubyPacksExtending(statement.extends)) {
       append(overlay, pack, "baseClassNames", statement.class, site);
     }
     return;

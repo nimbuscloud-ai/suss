@@ -90,7 +90,14 @@ An interactive run ends with one line on stderr when a newer suss is on the regi
 
 A command that extracts keeps a cache so the next run reads only what changed. It goes in `.suss/cache` under the folder being read, with a `.gitignore` inside it.
 
-In a git worktree, it goes in the same folder of the main checkout instead, so every worktree of a repository shares one cache. A new worktree's first run reads again only the files that differ from what another checkout stored.
+In a git worktree, it goes in the same folder of the main checkout instead, so every worktree of a repository shares one cache. A new worktree's first run reads again only the files that differ from what another checkout stored, as long as both have the same packages installed.
+
+After you install, update or remove a package that a TypeScript project imports, the next run reads the whole project again. suss looks at the package's `package.json` to notice, so it can miss two changes:
+
+- somebody edits a file inside `node_modules`
+- a package is installed again with other contents under the same version
+
+To read everything once, pass `--no-cache` to `suss extract`, or delete `.suss/cache`.
 
 ### Moving the cache
 
