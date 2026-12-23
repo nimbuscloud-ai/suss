@@ -12,8 +12,10 @@
 import {
   BOUNDARY_ROLE,
   boundaryInputReads,
+  readGraphqlMetadata,
   readHttpMetadata,
   readRequestSpellingMetadata,
+  readWrapperMetadata,
   refEndsInMember,
   statusMembersOf,
   summaryRef,
@@ -42,9 +44,13 @@ import type {
   ConformanceRow,
   EnvRow,
   FindingRow,
+  ResolverOutcome,
+  ResolverRow,
   RouteRow,
+  SendRow,
   Status,
   StoreRow,
+  WorkerRow,
 } from "./rows.js";
 import type { AskJson } from "./suss.js";
 
@@ -516,6 +522,248 @@ export function clientCalls(
       ? []
       : [{ method: route.method, path: route.path }];
   });
+}
+
+const ROOT_GRAPHQL_TYPES = new Set(["Query", "Mutation", "Subscription"]);
+
+/**
+ * graphql-ruby declares object types in Ruby classes, so every `field` call
+ * produces a resolver summary even when no method backs it and graphql-ruby
+ * reads the attribute off the parent value. Those have no transitions and
+ * carry the extractor's absent-body reason.
+ */
+function isPassiveObjectField(
+  summary: BehavioralSummary,
+  typeName: string | null,
+): boolean {
+  return (
+    typeName !== null &&
+    !ROOT_GRAPHQL_TYPES.has(typeName) &&
+    summary.transitions.length === 0 &&
+    summary.confidence.reason === "it is a declaration without a body to read"
+  );
+}
+
+function resolverArgs(summary: BehavioralSummary): string[] {
+  const contract = readGraphqlMetadata(summary)?.declaredContract;
+  if (contract !== undefined) {
+    return sortedSet(contract.args.map((arg) => arg.name));
+  }
+
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  return sortedSet(
+    spelledOut.inputs.flatMap((input) =>
+      input.type === "parameter" &&
+      input.role === "args" &&
+      input.shape?.type === "record"
+        ? Object.keys(input.shape.properties)
+        : [],
+    ),
+  );
+}
+
+function shapeOutcomes(shape: TypeShape | null): ResolverOutcome[] {
+  if (shape === null || shape.type === "null" || shape.type === "undefined") {
+    return ["null"];
+  }
+
+  if (shape.type === "union") {
+    return shape.variants.flatMap(shapeOutcomes);
+  }
+
+  return ["value"];
+}
+
+function resolverOutcomes(summary: BehavioralSummary): ResolverOutcome[] {
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  return sortedSet(
+    spelledOut.transitions.flatMap((transition): ResolverOutcome[] => {
+      if (transition.output.type === "throw") {
+        return readWrapperMetadata(transition)?.caught === true
+          ? []
+          : ["error"];
+      }
+
+      if (transition.output.type === "return") {
+        return shapeOutcomes(transition.output.value);
+      }
+
+      return [];
+    }),
+  );
+}
+
+/** The GraphQL resolvers suss read, with their arguments and outcomes. */
+export function resolverRows(
+  summaries: readonly BehavioralSummary[],
+): ResolverRow[] {
+  const rows = summaries.flatMap((summary): ResolverRow[] => {
+    const semantics = summary.identity.boundaryBinding?.semantics;
+    if (
+      summary.kind !== "resolver" ||
+      semantics?.name !== "graphql-resolver" ||
+      isPassiveObjectField(summary, semantics.typeName)
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        kind: "resolver",
+        type: semantics.typeName ?? "unread",
+        field: semantics.fieldName === "" ? "unread" : semantics.fieldName,
+        args: resolverArgs(summary),
+        outcomes: resolverOutcomes(summary),
+      },
+    ];
+  });
+  return merged(
+    rows,
+    (row) => `${row.type}.${row.field}`,
+    (a, b) => ({
+      ...a,
+      args: sortedSet([...a.args, ...b.args]),
+      outcomes: sortedSet([...(a.outcomes ?? []), ...(b.outcomes ?? [])]),
+    }),
+  );
+}
+
+function isObjectBody(
+  body: unknown,
+): body is { kind: "object"; fields: Record<string, unknown> } {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { kind?: unknown }).kind === "object" &&
+    typeof (body as { fields?: unknown }).fields === "object" &&
+    (body as { fields?: unknown }).fields !== null
+  );
+}
+
+function isArrayBody(
+  body: unknown,
+): body is { kind: "array"; items: readonly unknown[] } {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { kind?: unknown }).kind === "array" &&
+    Array.isArray((body as { items?: unknown }).items)
+  );
+}
+
+/**
+ * Field names or positional slots (`$0`, `$1`) from a `message-send` body.
+ * Celery pairs positional args and kwargs as `[array, object]`.
+ */
+export function payloadKeysOf(body: unknown): string[] {
+  if (isObjectBody(body)) {
+    return sortedSet(Object.keys(body.fields));
+  }
+
+  if (isArrayBody(body)) {
+    const [first, second] = body.items;
+    if (body.items.length === 2 && isArrayBody(first) && isObjectBody(second)) {
+      return sortedSet([
+        ...first.items.map((_, index) => `$${index}`),
+        ...Object.keys(second.fields),
+      ]);
+    }
+
+    return sortedSet(body.items.map((_, index) => `$${index}`));
+  }
+
+  return [];
+}
+
+/** The message-bus sends suss read across all units outside the mismatch client. */
+export function sendRows(summaries: readonly BehavioralSummary[]): SendRow[] {
+  const rows = summaries.flatMap((summary): SendRow[] => {
+    if (inMismatchClient(summary.location.file)) {
+      return [];
+    }
+
+    const producer = unitName(summary.identity.name);
+    return effectsOf(summary).flatMap((effect): SendRow[] => {
+      if (
+        effect.type !== "interaction" ||
+        effect.interaction.class !== "message-send" ||
+        effect.binding.semantics.name !== "message-bus"
+      ) {
+        return [];
+      }
+
+      const job = effect.interaction.routingKey;
+      return [
+        {
+          kind: "send",
+          producer,
+          channel: effect.binding.semantics.channel ?? "unread",
+          ...(job !== undefined && job !== "" ? { job } : {}),
+          payload: payloadKeysOf(effect.interaction.body),
+        },
+      ];
+    });
+  });
+
+  return merged(
+    rows,
+    (row) => `${row.producer}|${row.channel}|${row.job ?? ""}`,
+    (a, b) => ({ ...a, payload: sortedSet([...a.payload, ...b.payload]) }),
+  );
+}
+
+function workerReceives(summary: BehavioralSummary, bus: string): string[] {
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  const params = spelledOut.inputs.filter(
+    (input) => input.type === "parameter",
+  );
+  if (bus === "bullmq") {
+    const job = params.find((input) => input.role === "job");
+    const data =
+      job?.shape?.type === "record" ? job.shape.properties.data : null;
+    return data?.type === "record"
+      ? sortedSet(Object.keys(data.properties))
+      : [];
+  }
+
+  if (bus === "nats" || bus === "kafka") {
+    const message = params.find((input) => input.role === "message");
+    return message?.shape?.type === "record"
+      ? sortedSet(Object.keys(message.shape.properties))
+      : [];
+  }
+
+  return sortedSet(params.map((_, index) => `$${index}`));
+}
+
+/** The message-bus consumers suss read, with the payload keys or positional slots they receive. */
+export function workerRows(
+  summaries: readonly BehavioralSummary[],
+): WorkerRow[] {
+  const rows = summaries.flatMap((summary): WorkerRow[] => {
+    const semantics = summary.identity.boundaryBinding?.semantics;
+    if (
+      summary.kind !== "consumer" ||
+      semantics?.name !== "message-bus" ||
+      inMismatchClient(summary.location.file)
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        kind: "worker",
+        channel: semantics.channel ?? "unread",
+        receives: workerReceives(summary, semantics.messageBus),
+      },
+    ];
+  });
+
+  return merged(
+    rows,
+    (row) => row.channel,
+    (a, b) => ({ ...a, receives: sortedSet([...a.receives, ...b.receives]) }),
+  );
 }
 
 function boundaryLabel(binding: BoundaryBinding): string {

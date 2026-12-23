@@ -14,15 +14,24 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { channelsPair } from "@suss/ir-core";
+
 import { changesKind, rowProblems, whatEntrySays } from "./compare.js";
 import { expectedRows, readJson } from "./expectations.js";
 
 import type { RowChange } from "./expectations.js";
 import type { LanguageRunner } from "./languages.js";
-import type { ConformanceRow } from "./rows.js";
+import type { ConformanceRow, ResolverOutcome } from "./rows.js";
 
 /** `app.json`: how suss reads the app, and how the script runs it. */
 export interface AppConfig extends LanguageRunner {
+  readonly protocol?: "http" | "graphql" | "queue";
+  /** The path a GraphQL server listens on, `/graphql` when unset. */
+  readonly endpoint?: string;
+  /** True when `responses.ts` should start a temporary `redis-server` for the app. */
+  readonly redis?: boolean;
+  /** Any part of the framework's runtime behavior the recording harness does not cover. */
+  readonly note?: string;
   readonly install: "npm" | "pip" | "bundler";
   /** The command that starts the app on the port in `PORT`. */
   readonly start: readonly string[];
@@ -52,16 +61,71 @@ export interface RouteRequest extends OnVersions {
   readonly form?: Readonly<Record<string, string>>;
 }
 
+/** One GraphQL probe request, and the `Type.field` resolver it exercises. */
+export interface GraphqlRequest extends OnVersions {
+  readonly field: string;
+  /** Path in `data` and `errors[].path`, `[fieldName]` when left out. */
+  readonly at?: ReadonlyArray<string | number>;
+  readonly query: string;
+  readonly variables?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly url?: string;
+}
+
+/** One queue trigger request, naming the producer function to invoke and its arguments. */
+export interface QueueRequest extends OnVersions {
+  readonly producer: string;
+  readonly args?: readonly unknown[];
+  readonly url?: string;
+}
+
+export type AppRequest = RouteRequest | GraphqlRequest | QueueRequest;
+
+export function isGraphqlRequest(
+  request: AppRequest,
+): request is GraphqlRequest {
+  return "field" in request;
+}
+
+export function isQueueRequest(request: AppRequest): request is QueueRequest {
+  return "producer" in request;
+}
+
 export interface RouteResponses {
   readonly method: string;
   readonly path: string;
   readonly statuses: number[];
 }
 
+export interface ResolverResponses {
+  readonly type: string;
+  readonly field: string;
+  readonly args: string[];
+  /** Left out when no probe request covered this resolver. */
+  readonly outcomes?: ResolverOutcome[];
+}
+
+export interface SendResponses {
+  readonly producer: string;
+  readonly channel: string;
+  readonly job?: string;
+  readonly payload: string[];
+}
+
+export interface WorkerResponses {
+  readonly channel: string;
+  readonly receives: string[];
+}
+
 export interface Responses {
   /** The exact version of each package in `app.json`. */
   readonly packages: Readonly<Record<string, string>>;
+  /** Broker version or stand-in used while recording a queue app. */
+  readonly broker?: string;
   readonly routes: readonly RouteResponses[];
+  readonly resolvers?: readonly ResolverResponses[];
+  readonly sends?: readonly SendResponses[];
+  readonly workers?: readonly WorkerResponses[];
 }
 
 export interface FrameworkBug extends RowChange, OnVersions {
@@ -75,7 +139,7 @@ export interface FrameworkApp {
   readonly version: string;
   readonly dir: string;
   readonly config: AppConfig;
-  readonly requests: readonly RouteRequest[];
+  readonly requests: readonly AppRequest[];
   readonly responses: Responses;
   readonly bugs: readonly FrameworkBug[];
 }
@@ -112,7 +176,7 @@ export function readFrameworkApp(dir: string): FrameworkApp[] {
   const config = JSON.parse(
     fs.readFileSync(file("app.json"), "utf8"),
   ) as AppConfig;
-  const { requests } = readJson<{ requests: RouteRequest[] }>(
+  const { requests } = readJson<{ requests: AppRequest[] }>(
     file("requests.json"),
     { requests: [] },
   );
@@ -161,10 +225,29 @@ export function pathFits(routePath: string, url: string): boolean {
   return new RegExp(`^${pattern}/?$`).test(pathname);
 }
 
-/** The rows a framework app is compared by. */
+/** The rows an HTTP framework app is compared by. */
 export const FRAMEWORK_ROWS = ["route", "call", "finding"] as const;
 
-type FrameworkRow = (typeof FRAMEWORK_ROWS)[number];
+export const GRAPHQL_FRAMEWORK_ROWS = ["resolver", "finding"] as const;
+
+export const QUEUE_FRAMEWORK_ROWS = ["send", "worker", "finding"] as const;
+
+export type FrameworkRow =
+  | (typeof FRAMEWORK_ROWS)[number]
+  | (typeof GRAPHQL_FRAMEWORK_ROWS)[number]
+  | (typeof QUEUE_FRAMEWORK_ROWS)[number];
+
+export function frameworkRowsFor(app: FrameworkApp): readonly FrameworkRow[] {
+  if (app.config.protocol === "graphql") {
+    return GRAPHQL_FRAMEWORK_ROWS;
+  }
+
+  if (app.config.protocol === "queue") {
+    return QUEUE_FRAMEWORK_ROWS;
+  }
+
+  return FRAMEWORK_ROWS;
+}
 
 /** The rows of an app that suss reads without a mistake. */
 const WITHOUT_BUGS: Record<
@@ -178,6 +261,23 @@ const WITHOUT_BUGS: Record<
       kind: "call",
       method,
       path: served,
+    })),
+  resolver: (app) =>
+    (app.responses.resolvers ?? []).map(({ outcomes, ...resolver }) => ({
+      kind: "resolver",
+      ...resolver,
+      ...(outcomes === undefined ? {} : { outcomes }),
+    })),
+  send: (app) =>
+    (app.responses.sends ?? []).map(({ job, ...send }) => ({
+      kind: "send",
+      ...send,
+      ...(job === undefined ? {} : { job }),
+    })),
+  worker: (app) =>
+    (app.responses.workers ?? []).map((worker) => ({
+      kind: "worker",
+      ...worker,
     })),
   finding: () => [],
 };
@@ -196,15 +296,92 @@ function routesIn(app: FrameworkApp, kind: "route" | "call"): string[] {
   );
 }
 
+const GRAPHQL_ROOT_TYPES = new Set(["Query", "Mutation", "Subscription"]);
+
+function hasGraphqlConsumerPack(app: FrameworkApp): boolean {
+  return app.config.packs.some(
+    (pack) => pack === "apollo-client" || pack.startsWith("apollo-client="),
+  );
+}
+
 /**
  * What `check` says about the run itself. It pairs a route with the
- * client when suss reads both sides at the same path.
+ * client when suss reads both sides at the same path, and pairs a
+ * GraphQL operation when a consumer pack and a root resolver meet.
  */
 export function expectedRun(app: FrameworkApp): string[] {
+  if (app.config.protocol === "graphql") {
+    if (!hasGraphqlConsumerPack(app)) {
+      return ["nothingPaired"];
+    }
+
+    const { rows } = expectedRows(
+      WITHOUT_BUGS.resolver(app),
+      bugsAbout(app, "resolver"),
+    );
+    return rows.some(
+      (row) => row.kind === "resolver" && GRAPHQL_ROOT_TYPES.has(row.type),
+    )
+      ? []
+      : ["nothingPaired"];
+  }
+
+  if (app.config.protocol === "queue") {
+    const sends = expectedRows(
+      WITHOUT_BUGS.send(app),
+      bugsAbout(app, "send"),
+    ).rows;
+    const workers = expectedRows(
+      WITHOUT_BUGS.worker(app),
+      bugsAbout(app, "worker"),
+    ).rows;
+    const paired = sends.some(
+      (send) =>
+        send.kind === "send" &&
+        send.channel !== "unread" &&
+        workers.some(
+          (worker) =>
+            worker.kind === "worker" &&
+            worker.channel !== "unread" &&
+            channelsPair(send.channel, worker.channel),
+        ),
+    );
+    return paired ? [] : ["nothingPaired"];
+  }
+
   const called = new Set(routesIn(app, "call"));
   return routesIn(app, "route").some((route) => called.has(route))
     ? []
     : ["nothingPaired"];
+}
+
+/** Drops outcomes on fields no probe request covered, so unprobed fields count as not recorded rather than as differences. */
+function comparableActualRows(
+  app: FrameworkApp,
+  kind: FrameworkRow,
+  rows: readonly ConformanceRow[],
+): ConformanceRow[] {
+  const ofKind = rows.filter((row) => row.kind === kind);
+  if (kind !== "resolver") {
+    return ofKind;
+  }
+
+  const unrecorded = new Set(
+    (app.responses.resolvers ?? [])
+      .filter((resolver) => resolver.outcomes === undefined)
+      .map((resolver) => `${resolver.type}.${resolver.field}`),
+  );
+  return ofKind.map((row) => {
+    if (
+      row.kind !== "resolver" ||
+      !unrecorded.has(`${row.type}.${row.field}`)
+    ) {
+      return row;
+    }
+
+    const { outcomes: _, ...withoutOutcomes } = row;
+    return withoutOutcomes;
+  });
 }
 
 /**
@@ -219,7 +396,7 @@ export function frameworkProblems(
   return rowProblems(
     WITHOUT_BUGS[kind](app),
     bugsAbout(app, kind),
-    rows.filter((row) => row.kind === kind),
+    comparableActualRows(app, kind, rows),
     {
       outOfDate: (entry) =>
         `bugs.json lists this bug, and suss now reads the app as if it were fixed: ${entry.bug} Take the entry out, or limit it to the versions that still have the bug.`,
@@ -245,16 +422,63 @@ export function calledRows(
   );
 }
 
-/** The routes that are requested and have no recorded response, or the other way round. */
+/** The routes or resolvers that are requested and have no recorded response, or the other way round. */
 export function routesOutOfStep(app: FrameworkApp): string[] {
-  const requested = new Set(app.requests.map((request) => request.route));
+  if (app.config.protocol === "graphql") {
+    const requested = new Set(
+      app.requests.filter(isGraphqlRequest).map((request) => request.field),
+    );
+    const resolvers = app.responses.resolvers ?? [];
+    const probed = new Set(
+      resolvers
+        .filter((resolver) => resolver.outcomes !== undefined)
+        .map((resolver) => `${resolver.type}.${resolver.field}`),
+    );
+    const unrecorded = resolvers
+      .filter(
+        (resolver) =>
+          resolver.type !== "Subscription" && resolver.outcomes === undefined,
+      )
+      .map((resolver) => `${resolver.type}.${resolver.field}`);
+    return sortedOutOfStep([
+      ...[...requested].filter((field) => !probed.has(field)),
+      ...[...probed].filter((field) => !requested.has(field)),
+      ...unrecorded,
+    ]);
+  }
+
+  if (app.config.protocol === "queue") {
+    const requested = new Set(
+      app.requests.filter(isQueueRequest).map((request) => request.producer),
+    );
+    const recordedSends = new Set(
+      (app.responses.sends ?? []).map((send) => send.producer),
+    );
+    return sortedOutOfStep([
+      ...[...requested].filter((producer) => !recordedSends.has(producer)),
+      ...[...recordedSends].filter((producer) => !requested.has(producer)),
+    ]);
+  }
+
+  const requested = new Set(
+    app.requests
+      .filter(
+        (request): request is RouteRequest =>
+          !isGraphqlRequest(request) && !isQueueRequest(request),
+      )
+      .map((request) => request.route),
+  );
   const sent = new Set(
     app.responses.routes.map((route) => `${route.method} ${route.path}`),
   );
-  return [
+  return sortedOutOfStep([
     ...[...requested].filter((route) => !sent.has(route)),
     ...[...sent].filter((route) => !requested.has(route)),
-  ].sort();
+  ]);
+}
+
+function sortedOutOfStep(items: readonly string[]): string[] {
+  return [...new Set(items)].sort();
 }
 
 function recorded(app: FrameworkApp): string {

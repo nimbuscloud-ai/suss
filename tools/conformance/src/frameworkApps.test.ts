@@ -9,14 +9,22 @@ import {
   copySource,
   expectedRun,
   frameworkProblems,
+  frameworkRowsFor,
   pathFits,
   readFrameworkApp,
   routesOutOfStep,
 } from "./frameworkApps.js";
+import { outcomeAtPath } from "./responses.js";
 import { removeRunDirectory, runDirectory } from "./suss.js";
 
 import type { FrameworkApp, FrameworkBug } from "./frameworkApps.js";
-import type { FindingRow, RouteRow } from "./rows.js";
+import type {
+  FindingRow,
+  ResolverRow,
+  RouteRow,
+  SendRow,
+  WorkerRow,
+} from "./rows.js";
 
 const WIDGET: RouteRow = {
   kind: "route",
@@ -232,5 +240,173 @@ describe("routesOutOfStep", () => {
 
     expect(routesOutOfStep(app())).toEqual([]);
     expect(routesOutOfStep(requested)).toEqual(["POST /widgets"]);
+  });
+
+  it("flags an unprobed non-Subscription GraphQL resolver as out of step, while allowing unprobed Subscription resolvers", () => {
+    const graphqlApp: FrameworkApp = {
+      name: "museum-gql",
+      version: "1",
+      dir: "/nowhere/museum-gql",
+      config: {
+        protocol: "graphql",
+        lang: "typescript",
+        packs: ["apollo", "apollo-client"],
+        install: "npm",
+        start: [],
+        packages: ["@apollo/server"],
+        versions: ["1"],
+      },
+      requests: [
+        { field: "Query.exhibit", query: '{ exhibit(id: "1") { id } }' },
+      ],
+      responses: {
+        packages: { "@apollo/server": "5.0.0" },
+        routes: [],
+        resolvers: [
+          {
+            type: "Query",
+            field: "exhibit",
+            args: ["id"],
+            outcomes: ["null", "value"],
+          },
+          {
+            type: "Subscription",
+            field: "exhibitUpdated",
+            args: ["wing"],
+          },
+        ],
+      },
+      bugs: [],
+    };
+    const actual: ResolverRow[] = [
+      {
+        kind: "resolver",
+        type: "Query",
+        field: "exhibit",
+        args: ["id"],
+        outcomes: ["null", "value"],
+      },
+      {
+        kind: "resolver",
+        type: "Subscription",
+        field: "exhibitUpdated",
+        args: ["wing"],
+        outcomes: ["value"],
+      },
+    ];
+
+    expect(frameworkRowsFor(graphqlApp)).toEqual(["resolver", "finding"]);
+    expect(expectedRun(graphqlApp)).toEqual([]);
+    expect(routesOutOfStep(graphqlApp)).toEqual([]);
+    expect(frameworkProblems(graphqlApp, "resolver", actual)).toEqual([]);
+
+    const missingProbe: FrameworkApp = {
+      ...graphqlApp,
+      responses: {
+        ...graphqlApp.responses,
+        resolvers: [
+          ...(graphqlApp.responses.resolvers ?? []),
+          { type: "Exhibit", field: "gallery", args: [] },
+        ],
+      },
+    };
+    expect(routesOutOfStep(missingProbe)).toEqual(["Exhibit.gallery"]);
+  });
+});
+
+describe("outcomeAtPath", () => {
+  it("treats null at a parent with an error at a non-null child's path as error for that child", () => {
+    expect(
+      outcomeAtPath(
+        {
+          data: { exhibit: null },
+          errors: [{ message: "Gallery closed", path: ["exhibit", "gallery"] }],
+        },
+        "Exhibit.gallery",
+        ["exhibit", "gallery"],
+      ),
+    ).toBe("error");
+    expect(
+      outcomeAtPath({ data: { exhibit: null } }, "Query.exhibit", ["exhibit"]),
+    ).toBe("null");
+    expect(
+      outcomeAtPath({ data: { exhibit: { id: "1" } } }, "Query.exhibit", [
+        "exhibit",
+      ]),
+    ).toBe("value");
+  });
+});
+
+describe("queue framework apps", () => {
+  const queueApp: FrameworkApp = {
+    name: "museum-queue",
+    version: "1",
+    dir: "/nowhere/museum-queue",
+    config: {
+      protocol: "queue",
+      lang: "typescript",
+      packs: ["node", "bullmq"],
+      install: "npm",
+      start: [],
+      packages: ["bullmq"],
+      versions: ["1"],
+      redis: true,
+    },
+    requests: [{ producer: "queueReceipt", args: ["pass-1"] }],
+    responses: {
+      packages: { bullmq: "6.9.1" },
+      broker: "redis 8.12.2",
+      routes: [],
+      sends: [
+        {
+          producer: "queueReceipt",
+          channel: "receipts",
+          job: "receipt",
+          payload: ["passId"],
+        },
+      ],
+      workers: [{ channel: "receipts", receives: ["passId"] }],
+    },
+    bugs: [],
+  };
+
+  it("compares send, worker, and finding rows and pairs matching channels", () => {
+    const sends: SendRow[] = [
+      {
+        kind: "send",
+        producer: "queueReceipt",
+        channel: "receipts",
+        job: "receipt",
+        payload: ["passId"],
+      },
+    ];
+    const workers: WorkerRow[] = [
+      { kind: "worker", channel: "receipts", receives: ["passId"] },
+    ];
+
+    expect(frameworkRowsFor(queueApp)).toEqual(["send", "worker", "finding"]);
+    expect(expectedRun(queueApp)).toEqual([]);
+    expect(routesOutOfStep(queueApp)).toEqual([]);
+    expect(frameworkProblems(queueApp, "send", sends)).toEqual([]);
+    expect(frameworkProblems(queueApp, "worker", workers)).toEqual([]);
+  });
+
+  it("expects nothingPaired when every send targets a different queue than the worker", () => {
+    const mismatched: FrameworkApp = {
+      ...queueApp,
+      responses: {
+        ...queueApp.responses,
+        sends: [
+          {
+            producer: "queueReceipt",
+            channel: "wrong-queue",
+            job: "receipt",
+            payload: ["passId"],
+          },
+        ],
+      },
+    };
+
+    expect(expectedRun(mismatched)).toEqual(["nothingPaired"]);
   });
 });

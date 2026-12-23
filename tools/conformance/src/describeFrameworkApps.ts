@@ -15,16 +15,23 @@ import {
   calledRows,
   copySource,
   expectedRun,
-  FRAMEWORK_ROWS,
   FRAMEWORKS_DIR,
   frameworkHeading,
   frameworkProblems,
+  frameworkRowsFor,
   outOfStepHeading,
   readFrameworkApps,
   routesOutOfStep,
 } from "./frameworkApps.js";
 import { INSTALLERS } from "./installers.js";
-import { clientCalls, findingRowsByUnit, servedRows } from "./project.js";
+import {
+  clientCalls,
+  findingRowsByUnit,
+  resolverRows,
+  sendRows,
+  servedRows,
+  workerRows,
+} from "./project.js";
 import {
   checkSummaries,
   extractCopy,
@@ -57,6 +64,9 @@ function describeApp(app: FrameworkApp): void {
       rows = [
         ...servedRows(summaries),
         ...calledRows(app, clientCalls(summaries)),
+        ...resolverRows(summaries),
+        ...sendRows(summaries),
+        ...workerRows(summaries),
         ...findingRowsByUnit(check.findings, summaries),
       ];
     });
@@ -86,7 +96,7 @@ function describeApp(app: FrameworkApp): void {
       ).toEqual(expectedRun(app));
     });
 
-    it.each(FRAMEWORK_ROWS)("gives the %s rows", (kind) => {
+    it.each(frameworkRowsFor(app))("gives the %s rows", (kind) => {
       expect(
         frameworkProblems(app, kind, rows),
         frameworkHeading(app, kind),

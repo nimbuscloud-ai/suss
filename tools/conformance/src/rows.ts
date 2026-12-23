@@ -9,6 +9,8 @@
 
 export type Status = number | "unread";
 
+export type ResolverOutcome = "error" | "null" | "value";
+
 export interface RouteRow {
   kind: "route";
   method: string;
@@ -47,6 +49,35 @@ export interface CallRow {
   kind: "call";
   method: string;
   path: string;
+}
+
+/** One GraphQL field with a resolver of its own, its arguments, and the outcomes it produces. */
+export interface ResolverRow {
+  kind: "resolver";
+  type: string;
+  field: string;
+  args: string[];
+  /** Left out when no probe request covered this field. */
+  outcomes?: ResolverOutcome[];
+}
+
+/** One background job or message send a producer makes. */
+export interface SendRow {
+  kind: "send";
+  producer: string;
+  channel: string;
+  /** Routing key or job name when distinct from the channel. */
+  job?: string;
+  /** Payload field names, or `$0`, `$1` for positional arguments. */
+  payload: string[];
+}
+
+/** One background worker or message consumer on a channel. */
+export interface WorkerRow {
+  kind: "worker";
+  channel: string;
+  /** Payload field names, or `$0`, `$1` for positional arguments, that arrive in the handler. */
+  receives: string[];
 }
 
 export interface StoreRow {
@@ -90,6 +121,9 @@ export type ConformanceRow =
   | BodyRow
   | ClientRow
   | CallRow
+  | ResolverRow
+  | SendRow
+  | WorkerRow
   | StoreRow
   | EnvRow
   | FindingRow
@@ -119,6 +153,10 @@ const KEY_OF: KeyOf = {
   body: (row) => `body ${row.method} ${row.path} ${row.field}`,
   client: (row) => `client ${row.unit} ${row.method} ${row.path}`,
   call: (row) => `call ${row.method} ${row.path}`,
+  resolver: (row) => `resolver ${row.type}.${row.field}`,
+  send: (row) =>
+    `send ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
+  worker: (row) => `worker ${row.channel}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,
