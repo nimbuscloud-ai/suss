@@ -31,10 +31,10 @@ import {
 } from "./byteCheckInputs.mjs";
 import {
   binFor,
-  buildAt,
-  describeBuild,
-  git,
+  buildFromBin,
+  fail,
   heapFlags,
+  resolveBuild,
 } from "./comparisonBuild.mjs";
 import {
   cloneState,
@@ -55,18 +55,20 @@ import {
   runCommand,
   undoWhenStopped,
 } from "./stoppable.mjs";
+import {
+  compareOutputs,
+  megabytes,
+  runFailure,
+  runSuss,
+  seconds,
+} from "./summaryRuns.mjs";
 import { ROOT } from "./workspacePackages.mjs";
 
-const PEAK_HOOK = path.join(ROOT, "scripts", "peakMemory.cjs");
 // The first-run scorecard apps, then the apps that each exercise one
 // library, which stay out of the scorecard so its count stays comparable.
 const REPO_LISTS = ["repos.json", "libraryRepos.json"].map((name) =>
   path.join(ROOT, "tools", "first-run", name),
 );
-
-// The largest field extract takes about two minutes. One that runs ten
-// times longer has hung.
-const EXTRACT_TIMEOUT_MS = 20 * 60 * 1000;
 
 // Long enough to name every unit a typical change moves, and short enough
 // that one input's report does not push the rest of the table off screen.
@@ -138,11 +140,6 @@ if (values.help === true) {
   process.exit(0);
 }
 
-function fail(message) {
-  process.stderr.write(`${message}\n`);
-  process.exit(1);
-}
-
 /** How many characters of `inspect --diff` to print, or null to print none. */
 function diffBudget(text) {
   if (text === undefined) {
@@ -182,32 +179,6 @@ const room = roomFor(values.together);
 // ---------------------------------------------------------------------------
 // Builds
 // ---------------------------------------------------------------------------
-
-/** A build given as a bin.js: a suss checkout's, or an installed CLI's. */
-function buildFromBin(bin, label) {
-  const checkout = path.resolve(path.dirname(bin), "..", "..", "..");
-  const isCheckout =
-    fs.existsSync(path.join(checkout, "packages", "cli", "package.json")) &&
-    fs.existsSync(path.join(checkout, ".git"));
-  if (isCheckout) {
-    return { ...describeBuild(checkout, label), bin };
-  }
-  return { label, dir: null, sha: "installed", dirty: false, bin };
-}
-
-function resolveBuild(spec, label) {
-  if (spec.endsWith(".js")) {
-    if (!fs.existsSync(spec)) {
-      fail(`No CLI at ${spec}.`);
-    }
-    return buildFromBin(path.resolve(spec), label);
-  }
-  if (values.fetch === true) {
-    git(["fetch", "--quiet", "origin"]);
-  }
-  const built = buildAt(spec);
-  return { ...built, label, bin: binFor(built.dir) };
-}
 
 /** Every built JavaScript file the CLI can load from this build. */
 function distFiles(build) {
@@ -398,121 +369,20 @@ function cloneOf(input) {
 // One extract
 // ---------------------------------------------------------------------------
 
-function summaryCount(file) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (Array.isArray(parsed)) {
-      return parsed.length;
-    }
-    return Array.isArray(parsed.summaries) ? parsed.summaries.length : null;
-  } catch {
-    return null;
-  }
-}
-
-function readPeak(file) {
-  try {
-    return Number(fs.readFileSync(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
 function outFileOf(input, build) {
   return path.join(values.out, build.label, `${slugOf(input)}.json`);
 }
 
-async function runOnce(input, build, base, args, nodeFlags) {
-  const outFile = outFileOf(input, build);
-  const peakFile = `${outFile}.peak`;
-  fs.mkdirSync(path.dirname(outFile), { recursive: true });
-  fs.rmSync(outFile, { force: true });
-  fs.rmSync(peakFile, { force: true });
-
+function runOnce(input, build, base, args, nodeFlags) {
   const command = input.command ?? "extract";
   const cache = command === "extract" ? ["--no-cache"] : [];
-  const argv = [
-    ...nodeFlags,
-    "--require",
-    PEAK_HOOK,
-    build.bin,
-    command,
-    ...args,
-    ...cache,
-    "-o",
-    outFile,
-  ];
-  const started = performance.now();
-  const res = await runCommand(process.execPath, argv, {
+  return runSuss({
+    build,
+    args: [command, ...args, ...cache],
     cwd: base,
-    env: { ...process.env, PEAK_MEMORY_FILE: peakFile },
-    timeoutMs: EXTRACT_TIMEOUT_MS,
+    outFile: outFileOf(input, build),
+    nodeFlags,
   });
-  const wallMs = performance.now() - started;
-  const peakBytes = readPeak(peakFile);
-  fs.rmSync(peakFile, { force: true });
-  return {
-    outFile,
-    exit: res.status,
-    timedOut: res.timedOut,
-    wallMs,
-    peakBytes,
-    summaries: fs.existsSync(outFile) ? summaryCount(outFile) : null,
-    stderrTail: res.stderr.trim().split("\n").slice(-6).join("\n"),
-  };
-}
-
-function runFailure(run) {
-  if (run.timedOut) {
-    return `timed out after ${seconds(EXTRACT_TIMEOUT_MS)}`;
-  }
-  if (run.exit !== 0) {
-    return `exit ${run.exit}: ${run.stderrTail}`;
-  }
-  if (!fs.existsSync(run.outFile)) {
-    return "wrote no output";
-  }
-  // Both builds can skip the same file and still write the same bytes.
-  const [skipped] = filesSkippedIn(run.outFile);
-  return skipped === undefined
-    ? null
-    : `skipped ${skipped.files.join(", ")}: ${skipped.message}`;
-}
-
-/** The files this extract skipped, from the note beside its output. */
-function filesSkippedIn(outFile) {
-  const note = outFile.replace(/\.json$/, ".incomplete.json");
-  return fs.existsSync(note)
-    ? JSON.parse(fs.readFileSync(note, "utf8")).unread.filter(
-        (part) => part.kind === "fileSkipped",
-      )
-    : [];
-}
-
-/** The first byte where two files part, with a little of each around it. */
-function compareOutputs(left, right) {
-  const a = fs.readFileSync(left);
-  const b = fs.readFileSync(right);
-  if (a.equals(b)) {
-    return null;
-  }
-  const limit = Math.min(a.length, b.length);
-  let offset = 0;
-  while (offset < limit && a[offset] === b[offset]) {
-    offset++;
-  }
-  let line = 1;
-  for (let i = 0; i < offset; i++) {
-    if (a[i] === 0x0a) {
-      line++;
-    }
-  }
-  const around = (buf) =>
-    buf
-      .subarray(Math.max(0, offset - 60), offset + 60)
-      .toString("utf8")
-      .replace(/\s+/g, " ");
-  return { offset, line, context: [around(a), around(b)] };
 }
 
 /**
@@ -591,17 +461,9 @@ function verdict(runs, base) {
 // Formatting
 // ---------------------------------------------------------------------------
 
-function seconds(ms) {
-  return `${(ms / 1000).toFixed(2)}s`;
-}
-
 /** A run's time, marked when other apps ran beside it. */
 function timeOf(run) {
   return `${seconds(run.wallMs)}${run.besideOthers ? "~" : ""}`;
-}
-
-function megabytes(bytes) {
-  return bytes === null ? "?" : `${Math.round(bytes / (1024 * 1024))}MB`;
 }
 
 const RESULT_TEXT = {
@@ -653,7 +515,9 @@ if (values.list === true) {
   process.exit(0);
 }
 
-const main = resolveBuild(values.main, "main");
+const main = resolveBuild(values.main, "main", {
+  fetch: values.fetch === true,
+});
 if (values["build-only"] === true) {
   process.stdout.write(`${main.bin}\n`);
   process.exit(0);
@@ -729,8 +593,8 @@ for (const input of inputs) {
 // summaries twice, so both sides have to extract.
 const keeping = values.self !== true;
 const KEEPING_SCRIPTS = printOf(
-  ["byteCheck.mjs", "keptMainRuns.mjs", "stoppable.mjs"].map((name) =>
-    path.join(import.meta.dirname, name),
+  ["byteCheck.mjs", "keptMainRuns.mjs", "stoppable.mjs", "summaryRuns.mjs"].map(
+    (name) => path.join(import.meta.dirname, name),
   ),
 );
 if (keeping) {

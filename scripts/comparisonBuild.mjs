@@ -17,7 +17,7 @@ import { pathToFileURL } from "node:url";
 
 import { ROOT } from "./workspacePackages.mjs";
 
-function fail(message) {
+export function fail(message) {
   process.stderr.write(`${message}\n`);
   process.exit(1);
 }
@@ -69,6 +69,36 @@ export function buildAt(ref) {
     });
   }
   return describeBuild(dir, sha);
+}
+
+/** A build given as a bin.js: a suss checkout's, or an installed CLI's. */
+export function buildFromBin(bin, label) {
+  const checkout = path.resolve(path.dirname(bin), "..", "..", "..");
+  const isCheckout =
+    fs.existsSync(path.join(checkout, "packages", "cli", "package.json")) &&
+    fs.existsSync(path.join(checkout, ".git"));
+  if (isCheckout) {
+    return { ...describeBuild(checkout, label), bin };
+  }
+  return { label, dir: null, sha: "installed", dirty: false, bin };
+}
+
+/**
+ * The build a command line asks for: a CLI's bin.js, or a git ref, which is
+ * built when it hasn't been. `fetch` updates origin before reading a ref.
+ */
+export function resolveBuild(spec, label, { fetch = false } = {}) {
+  if (spec.endsWith(".js")) {
+    if (!fs.existsSync(spec)) {
+      fail(`No CLI at ${spec}. Run \`npm run build\` first.`);
+    }
+    return buildFromBin(path.resolve(spec), label);
+  }
+  if (fetch) {
+    git(["fetch", "--quiet", "origin"]);
+  }
+  const built = buildAt(spec);
+  return { ...built, label, bin: binFor(built.dir) };
 }
 
 function runOrFail(cwd, command, args, env = {}) {
