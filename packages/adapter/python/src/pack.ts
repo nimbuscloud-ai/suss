@@ -608,6 +608,13 @@ export interface PyDecoratedWrapperForm {
    * passes it on. Flask's `before_request` works this way.
    */
   returnedValueResponds?: boolean;
+  /**
+   * Set when the library runs the wrapper outside its error handling, so
+   * only the handlers for these classes get what it raises, and an
+   * `HTTPException` isn't sent with its own status. Starlette runs
+   * middleware this way, and there only a handler for `Exception` gets it.
+   */
+  outsideErrorHandlers?: { exceptFor: readonly string[] };
   /** The parameter position the raised exception is passed at. Set on an exception handler, which runs only when the route raised. */
   throwParam?: number;
   /**

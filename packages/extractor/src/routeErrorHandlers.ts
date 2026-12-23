@@ -64,6 +64,32 @@ export function whereTheyRun({
   };
 }
 
+/**
+ * What gets an exception raised in a wrapper, or in the unit itself when
+ * `from` is undefined. One raised outside the framework's error handling
+ * goes past the framework and most of the app's handlers.
+ */
+export function reachedFrom(
+  catchers: RouteCatchers,
+  from: WrapperReference | undefined,
+): RouteCatchers {
+  const outside = from?.outsideErrorHandlers;
+  if (outside === undefined) {
+    return catchers;
+  }
+  const { handlers, framework } = catchers;
+  return {
+    handlers: handlers.filter(
+      ({ reference: { catches, mayCatchAny } }) =>
+        catches === undefined ||
+        mayCatchAny === true ||
+        catches.some((one) => outside.exceptFor.includes(one)),
+    ),
+    framework:
+      framework === undefined ? undefined : { ...framework, catches: [] },
+  };
+}
+
 /** One that is tried for an exception, with the classes it catches. */
 type Tried =
   | { by: "app"; listed: WrapperReference; handler: ResolvedWrapper }
@@ -73,11 +99,13 @@ type Tried =
 /**
  * A throw that ends a path, and whether it surely leaves the unit: a
  * handler around a call may have caught it. `doubt` is set where the
- * framework may not hand it to the error handlers at all.
+ * framework may not hand it to the error handlers at all, and `from` to
+ * the wrapper it was raised in.
  */
 export interface Throw {
   exception: ExceptionRead;
   sure: boolean;
+  from?: WrapperReference | undefined;
   doubt?: ConfidenceInfo;
 }
 
@@ -293,7 +321,9 @@ function triedFor(catchers: RouteCatchers, exception: ExceptionRead): Tried[] {
   const registered = registeredOn(catchers);
   const inOrder = registered.filter((one) => !picksNearestClass(one));
   const own = (turn: FrameworkCatches["turn"]): Tried[] =>
-    framework?.turn === turn ? [{ by: "framework", listed: framework }] : [];
+    framework?.turn === turn && framework.catches?.length !== 0
+      ? [{ by: "framework", listed: framework }]
+      : [];
   return [
     ...inOrder.filter(listsClasses),
     ...own("beforeDefault"),

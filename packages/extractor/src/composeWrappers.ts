@@ -45,6 +45,7 @@ import {
   pathRuns,
   type ResolvedWrapper,
   type RouteCatchers,
+  reachedFrom,
   type Throw,
   unreadCatcher,
 } from "./routeErrorHandlers.js";
@@ -226,9 +227,9 @@ function settledUncaught(
   transitions: Transition[],
   settling: Settling,
 ): Transition[] {
-  const { catchers } = settling;
   let changed = false;
   const settled = transitions.flatMap((transition): Transition[] => {
+    const catchers = reachedFrom(settling.catchers, raisedIn(transition));
     const handled = raisedResponseSettled(transition, catchers);
     if (handled !== null) {
       changed = true;
@@ -348,9 +349,9 @@ function settledWithoutWrappers(
 function withUnreadRaises(
   gaps: Gap[],
   transitions: readonly Transition[],
-  { framework }: RouteCatchers,
+  catchers: RouteCatchers,
 ): Gap[] {
-  if (framework === undefined) {
+  if (catchers.framework === undefined) {
     return gaps;
   }
   const places = transitions.flatMap((transition) => {
@@ -360,7 +361,7 @@ function withUnreadRaises(
       output.type !== "throw" ||
       raisedAtCalls === true ||
       recorded?.caught === true ||
-      !classUnread(exceptionOf(transition))
+      !mayGoAnywhere(transition, catchers)
     ) {
       return [];
     }
@@ -386,6 +387,24 @@ function withUnreadRaises(
           }),
         ),
       ];
+}
+
+/**
+ * Whether the run can't say what gets a raise, since its class didn't
+ * read. One outside the error handling that no handler gets is an error
+ * nothing catches, whatever its class.
+ */
+function mayGoAnywhere(
+  transition: Transition,
+  catchers: RouteCatchers,
+): boolean {
+  const from = raisedIn(transition);
+  const exception = exceptionOf(transition);
+  return (
+    classUnread(exception) &&
+    (from?.outsideErrorHandlers === undefined ||
+      caughtOnRoute(reachedFrom(catchers, from), exception) !== "no")
+  );
 }
 
 /**
@@ -514,16 +533,43 @@ function catchersOn(
  * the way is in the summary the chain points at.
  */
 function respondedInstead(wrappers: readonly ResolvedWrapper[]): Transition[] {
-  return wrappers.flatMap((wrapper) =>
-    wrapper.reference.onThrow === true
-      ? []
-      : attribute(
-          wrapper.summary.transitions.filter(
-            (t) => t.output.type !== "delegate",
-          ),
-          wrapper,
-        ),
-  );
+  return wrappers.flatMap((wrapper) => {
+    const { reference, summary } = wrapper;
+    if (reference.onThrow === true) {
+      return [];
+    }
+    const outcomes = attribute(
+      summary.transitions.filter((t) => t.output.type !== "delegate"),
+      wrapper,
+    );
+    return reference.outsideErrorHandlers === undefined
+      ? outcomes
+      : outcomes.map(withoutItsStatus);
+  });
+}
+
+/** A raise the framework never sees, so the status it has for the exception isn't sent. Any other outcome is as it was. */
+function withoutItsStatus(transition: Transition): Transition {
+  const { output, raised } = transition;
+  if (output.type === "throw") {
+    const { statusWhenUncaught: _never, ...thrown } = output;
+    return { ...transition, output: thrown };
+  }
+  return output.type === "response" && raised !== undefined
+    ? {
+        ...transition,
+        output: {
+          type: "throw",
+          exceptionType: raised.exceptionType,
+          message: null,
+        },
+      }
+    : transition;
+}
+
+/** The wrapper a transition was raised in, or undefined for one of the unit's own. */
+function raisedIn(transition: Transition): WrapperReference | undefined {
+  return readWrapperMetadata(transition)?.from;
 }
 
 /**
@@ -548,6 +594,7 @@ function thrownBy(
       {
         exception: exceptionOf(t),
         sure: !mayBeCaught(t),
+        from: raisedIn(t),
         ...(doubt === undefined ? {} : { doubt }),
       },
     ];
@@ -603,7 +650,7 @@ function handledThrows(
 ): Transition[] {
   const catching = thrown.map((one) => ({
     one,
-    by: catchersFor(catchers, one),
+    by: catchersFor(reachedFrom(catchers, one.from), one),
   }));
   const chosen = oncePerHandler(
     catchers.handlers,

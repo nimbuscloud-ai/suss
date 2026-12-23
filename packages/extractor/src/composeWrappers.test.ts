@@ -1651,6 +1651,65 @@ describe("composeWrappers and a raise the framework may respond to itself", () =
     expect(route?.transitions.map((one) => one.output)).toEqual([http.output]);
     expect(route?.gaps).toEqual([]);
   });
+
+  describe("in a wrapper outside its error handling", () => {
+    const GUARD: WrapperReference = {
+      file: "app/guard.py",
+      name: "guard",
+      outsideErrorHandlers: { exceptFor: ["Exception"] },
+    };
+    const ON_HTTP: WrapperReference = { ...ON_ANY, catches: [HTTP] };
+
+    it("leaves a gap only where a handler it reaches may or may not get it", () => {
+      const gapsWith = (...handlers: WrapperReference[]) =>
+        composed([responds("ok", 200)], [GUARD, ...handlers])?.gaps;
+      expect(gapsWith()).toEqual([]);
+      expect(gapsWith(ON_HTTP)).toEqual([]);
+      expect(gapsWith(ON_ANY)).toEqual([]);
+      expect(
+        gapsWith({ ...ON_ANY, catches: ["app.Unread"], mayCatchAny: true }),
+      ).toEqual([gapFor("`guard` raises on line 3")]);
+    });
+
+    it("sends no status of the framework's for what is raised there", () => {
+      const raising = (output: Transition["output"]): Transition => ({
+        ...throws("guard:refused"),
+        output,
+        raised: { exceptionType: HTTP, exceptionAncestors: ["Exception"] },
+      });
+      const refusals = [
+        raising(responds("refused", 401).output),
+        raising({
+          type: "throw",
+          exceptionType: HTTP,
+          message: null,
+          statusWhenUncaught: 401,
+        }),
+      ];
+      for (const refused of refusals) {
+        const [route] = composeWrappers(
+          [
+            unit("read", "app/main.py", [responds("ok", 200)], {
+              path: "/items",
+              wrappers: [GUARD, ON_HTTP],
+            }),
+            unit("on_any", "app/main.py", [responds("any", 500)]),
+            unit("guard", "app/guard.py", [
+              refused,
+              responds("busy", 503),
+              continues("next"),
+            ]),
+          ],
+          FRAMEWORK,
+        );
+        expect(route?.transitions.map((one) => one.output)).toEqual([
+          { type: "throw", exceptionType: HTTP, message: null },
+          responds("busy", 503).output,
+          responds("ok", 200).output,
+        ]);
+      }
+    });
+  });
 });
 
 describe("composeWrappers and what the framework does with a throw nothing catches", () => {

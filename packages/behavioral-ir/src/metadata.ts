@@ -286,6 +286,13 @@ const WrapperReferenceSchema = z.object({
    */
   picksNearestClass: z.literal(true).optional(),
   /**
+   * For a wrapper the framework runs outside its error handling, as
+   * Starlette runs middleware, the classes whose error handlers still get
+   * what the wrapper raises. No other handler gets it, and the framework
+   * doesn't send the status it has for the exception.
+   */
+  outsideErrorHandlers: z.object({ exceptFor: z.array(z.string()) }).optional(),
+  /**
    * The path pattern the registration narrowed the wrapper to, if any,
    * under whatever prefix its router was mounted at, so it reads in the
    * same terms as the paths of the routes it covers.

@@ -43,7 +43,11 @@ import {
   returnedStatusExpression,
   withBodyEffects,
 } from "./discovery.js";
-import { caughtByStatus, classesListed } from "./exceptionClasses.js";
+import {
+  caughtByStatus,
+  classesListed,
+  classPathsInPack,
+} from "./exceptionClasses.js";
 import { factSourceOf } from "./factSource.js";
 import { callArguments, nameKeyIn } from "./facts/values.js";
 import {
@@ -393,6 +397,7 @@ export class PythonWrapperIndex {
       file: target.file.displayPath,
       name: target.name,
       ...(isThrowForm(declared.form) ? { onThrow: true, ...handles } : {}),
+      ...raisedOutside(declared.form, this.options.facts),
     };
     if (mayReplaceResponse(target.node, declared.form, this.options.facts)) {
       this.replacing.add(referenceKey(reference));
@@ -916,6 +921,22 @@ function parameterNamesOf(definition: PyNode): string[] {
 
 function isThrowForm(form: PyWrapperForm): boolean {
   return form.type === "decoratedWrapper" && form.throwParam !== undefined;
+}
+
+/** For a wrapper the library runs outside its error handling, the classes whose handlers still get what it raises. */
+function raisedOutside(
+  form: PyWrapperForm,
+  facts: Database | undefined,
+): Pick<WrapperReference, "outsideErrorHandlers"> {
+  const outside =
+    form.type === "decoratedWrapper" ? form.outsideErrorHandlers : undefined;
+  return outside === undefined
+    ? {}
+    : {
+        outsideErrorHandlers: {
+          exceptFor: classPathsInPack(outside.exceptFor, facts),
+        },
+      };
 }
 
 /**
