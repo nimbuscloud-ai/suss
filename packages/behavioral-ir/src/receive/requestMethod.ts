@@ -34,39 +34,93 @@ import type { HttpMetadata } from "../metadata.js";
  * `methods` can take. A condition that is true for every one of them is
  * dropped from its path, since it doesn't tell two of the paths left
  * apart. The same summary comes back when no condition tests either.
+ *
+ * `extracted` is the summary a caller made `handler` from without
+ * changing its paths or their conditions. The decision is kept with it, so
+ * a caller that copies a handler for each of its clients makes it once.
  */
 export function servingMethods(
   handler: BehavioralSummary,
   methods: readonly string[],
+  extracted: BehavioralSummary = handler,
 ): BehavioralSummary {
+  const left = conditionsLeft(extracted, methods);
+  return left === null
+    ? handler
+    : {
+        ...handler,
+        transitions: handler.transitions.flatMap((transition, at) =>
+          withConditions(transition, left[at] ?? null),
+        ),
+      };
+}
+
+/** For each path of a handler, the conditions a request doesn't settle, or null for a path it can't take. */
+type ConditionsLeft = readonly (readonly Predicate[] | null)[];
+
+/** By handler, then by the methods a client sends. Null when the request settles none of the handler's conditions. */
+const decided = new WeakMap<
+  BehavioralSummary,
+  Map<string, ConditionsLeft | null>
+>();
+
+function conditionsLeft(
+  handler: BehavioralSummary,
+  methods: readonly string[],
+): ConditionsLeft | null {
+  const byMethods = decided.get(handler) ?? new Map();
+  decided.set(handler, byMethods);
+  const key = methods.join();
+  const known = byMethods.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const left = decideConditions(handler, methods);
+  byMethods.set(key, left);
+  return left;
+}
+
+function decideConditions(
+  handler: BehavioralSummary,
+  methods: readonly string[],
+): ConditionsLeft | null {
   const reads = requestReadsOf(readHttpMetadata(handler));
   if (reads === null) {
-    return handler;
+    return null;
   }
 
   const route = reads.route ? oneRouteOf(handler) : null;
   if (methods.length === 0 && route === null) {
-    return handler;
+    return null;
   }
 
-  const decide = (condition: Predicate): Tri =>
-    agreed(
-      requestsTested(condition, methods, route).map((request) =>
-        evalPredicate(
-          replacePredicateRefs(condition, (ref) =>
-            withRequest(handler, ref, reads, request),
+  // A path repeats the conditions of the ones before it, and each path of
+  // a parsed summary has a copy of its own.
+  const answers = new Map<string, Tri>();
+  const decide = (condition: Predicate): Tri => {
+    const text = JSON.stringify(condition);
+    const answer =
+      answers.get(text) ??
+      agreed(
+        requestsTested(condition, methods, route).map((request) =>
+          evalPredicate(
+            replacePredicateRefs(condition, (ref) =>
+              withRequest(handler, ref, reads, request),
+            ),
+            {},
           ),
-          {},
         ),
-      ),
-    );
-  const transitions = handler.transitions.flatMap((transition) =>
-    pathTaken(transition, decide),
+      );
+    answers.set(text, answer);
+    return answer;
+  };
+  const left = handler.transitions.map(({ conditions }) =>
+    unsettled(conditions, decide),
   );
-  const unchanged =
-    transitions.length === handler.transitions.length &&
-    transitions.every((one, at) => one === handler.transitions[at]);
-  return unchanged ? handler : { ...handler, transitions };
+  const unchanged = handler.transitions.every(
+    ({ conditions }, at) => left[at]?.length === conditions.length,
+  );
+  return unchanged ? null : left;
 }
 
 /** The one answer every request gives, or unknown when two differ. */
@@ -75,24 +129,27 @@ function agreed(answers: readonly Tri[]): Tri {
   return answers.every((answer) => answer === first) ? first : "unknown";
 }
 
-function pathTaken(
-  transition: Transition,
+/** The conditions that aren't true for certain, or null when one is false. */
+function unsettled(
+  conditions: readonly Predicate[],
   decide: (condition: Predicate) => Tri,
+): Predicate[] | null {
+  const answers = conditions.map(decide);
+  return answers.includes("false")
+    ? null
+    : conditions.filter((_, at) => answers[at] !== "true");
+}
+
+function withConditions(
+  transition: Transition,
+  conditions: readonly Predicate[] | null,
 ): Transition[] {
-  const decided = transition.conditions.map(decide);
-  if (decided.includes("false")) {
+  if (conditions === null) {
     return [];
   }
-  return decided.includes("true")
-    ? [
-        {
-          ...transition,
-          conditions: transition.conditions.filter(
-            (_, at) => decided[at] !== "true",
-          ),
-        },
-      ]
-    : [transition];
+  return conditions.length === transition.conditions.length
+    ? [transition]
+    : [{ ...transition, conditions: [...conditions] }];
 }
 
 /** What a handler can read off the request as text, each undefined when suss can't tell. */
