@@ -81,6 +81,7 @@ function runPattern(
       expandedElsewhere,
       routeWrapperPattern,
       packMethods,
+      pattern.routeOptions,
     );
   }
   if (pattern.match.type === "registrationTemplate") {

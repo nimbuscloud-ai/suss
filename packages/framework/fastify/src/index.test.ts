@@ -35,9 +35,9 @@ describe("fastifyFramework: pack shape", () => {
     const pack = fastifyFramework();
     expect(pack.name).toBe("fastify");
     expect(pack.languages).toEqual(["typescript", "javascript"]);
-    // Default-import and named-import call patterns, plus the loop
-    // pattern every HTTP pack gets, plus `addHook` for each import.
-    expect(pack.discovery).toHaveLength(5);
+    // For the default and the named import, the verb calls, `.route` and
+    // `.addHook`, plus the loop pattern every HTTP pack gets.
+    expect(pack.discovery).toHaveLength(7);
     expect(pack.contractReading).toBeUndefined();
     expect(pack.inputMapping.type).toBe("positionalParams");
   });
@@ -45,7 +45,10 @@ describe("fastifyFramework: pack shape", () => {
   it("registers all standard HTTP method verbs", () => {
     const pack = fastifyFramework();
     const calls = pack.discovery.filter(
-      (one) => one.match.type === "registrationCall" && one.wraps === undefined,
+      (one) =>
+        one.match.type === "registrationCall" &&
+        one.wraps === undefined &&
+        !one.match.registrationChain.includes(".route"),
     );
     expect(calls.length).toBeGreaterThan(0);
     for (const discovery of calls) {
@@ -618,7 +621,7 @@ describe("fastifyFramework: the calls suss doesn't read", () => {
     }
   `;
 
-  it("lists each plugin, route object and hook that may respond, with its file and line", async () => {
+  it("lists each plugin and hook that may respond, with its file and line", async () => {
     const { routes, unread } = await run({
       "orders.ts": ORDERS,
       "app.ts": `import Fastify from "fastify";
@@ -635,10 +638,9 @@ app.listen({ port: 3000 });
 `,
     });
 
-    expect(routes).toHaveLength(1);
+    expect(routes).toHaveLength(2);
     expect(unread).toEqual([
       'app.addHook("preHandler") /shop/src/app.ts:4',
-      "app.route /shop/src/app.ts:7",
       "app.register /shop/src/app.ts:8",
       "app.setErrorHandler /shop/src/app.ts:9",
     ]);

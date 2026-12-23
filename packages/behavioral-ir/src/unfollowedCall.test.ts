@@ -26,6 +26,7 @@ describe("unfollowed calls", () => {
       unsettledJob: true,
       handedBlock: true,
       unreadHook: true,
+      unfollowedHook: true,
     };
     for (const [reason, expected] of Object.entries(recorded)) {
       expect(worthRecording(reason as UnfollowedReason)).toBe(expected);
@@ -52,6 +53,7 @@ describe("unfollowed calls", () => {
       unsettledJob: "couldn't work out which job",
       handedBlock: "decides whether the block runs",
       unreadHook: "may respond before this route's handler does",
+      unfollowedHook: "is a hook this route sets",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {
       const gap = unfollowedCallGap({

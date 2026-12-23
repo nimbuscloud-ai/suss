@@ -1283,6 +1283,45 @@ export interface WrapperOptionRegistration extends WrapperFunctionShape {
   targetPosition: number;
 }
 
+/**
+ * An object among a registration call's arguments that sets what the
+ * route does, as Fastify's `app.route({ method, url, handler })` and
+ * `app.get(url, { preHandler }, handler)` do.
+ *
+ * `method` and `path` are for a call whose object states the whole route.
+ * A call that leaves them out states its route through the pattern's
+ * `bindingExtraction`, and its object only adds to it.
+ */
+export interface RouteOptions {
+  /** Argument position of the object. */
+  position: number;
+  /**
+   * The keys that lead to the handler when it isn't the call's last
+   * argument: `["handler"]`, or `["options", "handler"]` for one inside
+   * another object.
+   */
+  handler: readonly string[];
+  /** The key for the method, or for a list of them. */
+  method?: string;
+  /** The keys the path can be under, in the order the library looks for them. */
+  path?: readonly string[];
+  /** The functions that run around the handler, in the order they run. */
+  hooks: readonly RouteHook[];
+}
+
+/** One option that takes a function, or a list of them, to run around a route's handler. */
+export interface RouteHook {
+  /** The key it is under, e.g. "preHandler". */
+  option: string;
+  /** Parameter position of the callback it hands control on with. */
+  continuationParam: number;
+  /**
+   * How to read the hook's body, in place of the pack's own terminals.
+   * What a hook returns is not a response, so a pack leaves that out.
+   */
+  terminals: TerminalPattern[];
+}
+
 export interface DiscoveryPattern {
   /** The kind of code unit this discovers: "handler", "loader", "action", "component", etc. */
   kind: string;
@@ -1330,6 +1369,12 @@ export interface DiscoveryPattern {
    * the resolution store cannot follow contributes nothing.
    */
   wraps?: WrapperRegistration;
+  /**
+   * Where the registration call takes an object that sets the route's
+   * handler and hooks. It only applies when `match.type` is
+   * `"registrationCall"`.
+   */
+  routeOptions?: RouteOptions;
   /**
    * Run this pattern only on files that import one of these module
    * specifiers or a sub-path of one, so `"@nestjs/graphql"` also matches

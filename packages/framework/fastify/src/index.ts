@@ -8,8 +8,10 @@ import {
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import type {
+  DiscoveryPattern,
   ParameterAddress,
   PatternPack,
+  RouteHook,
   StatusWritePattern,
   TerminalPattern,
   UnreadSendPattern,
@@ -151,20 +153,56 @@ export function fastifyUnreadSends(
 const APP = { importModule: "fastify", importNames: ["fastify", "default"] };
 
 /**
- * The hooks Fastify runs before a route's handler. Any of them can send
- * a response, and the handler then never runs.
+ * throw httpErrors.notFound(). Fastify error libraries differ too much
+ * to map a status here, so the throw does not record one.
  */
-const HOOKS_BEFORE_HANDLER = [
-  "onRequest",
-  "preParsing",
-  "preValidation",
-  "preHandler",
+const THROWN: TerminalPattern = {
+  kind: "throw",
+  match: { type: "throwExpression" },
+  extraction: {},
+};
+
+/** A hook that runs to its end without replying lets the request go on. */
+const GOES_ON: TerminalPattern = {
+  kind: "delegate",
+  match: { type: "functionFallthrough" },
+  extraction: {},
+};
+
+const MAY_REPLY = [...fastifyReplyTerminals(REPLY), THROWN, GOES_ON];
+const MAY_THROW = [THROWN, GOES_ON];
+const AFTER_THE_REPLY = [GOES_ON];
+
+/**
+ * The hooks a route's own options can set, in the order Fastify runs
+ * them. The first four run before the handler and can reply in its
+ * place. The next ones run on the way out, where a throw still becomes
+ * an error response, and the last run once the client has its response
+ * or is gone. `onError` can't change what is sent either.
+ */
+const HOOKS: readonly RouteHook[] = [
+  { option: "onRequest", continuationParam: 2, terminals: MAY_REPLY },
+  { option: "preParsing", continuationParam: 3, terminals: MAY_REPLY },
+  { option: "preValidation", continuationParam: 2, terminals: MAY_REPLY },
+  { option: "preHandler", continuationParam: 2, terminals: MAY_REPLY },
+  { option: "preSerialization", continuationParam: 3, terminals: MAY_THROW },
+  { option: "onSend", continuationParam: 3, terminals: MAY_THROW },
+  { option: "onError", continuationParam: 3, terminals: AFTER_THE_REPLY },
+  { option: "onResponse", continuationParam: 2, terminals: AFTER_THE_REPLY },
+  { option: "onTimeout", continuationParam: 2, terminals: AFTER_THE_REPLY },
+  {
+    option: "onRequestAbort",
+    continuationParam: 1,
+    terminals: AFTER_THE_REPLY,
+  },
 ];
 
-/** A plugin registers routes of its own, and `route` registers one from an object. */
+const HOOKS_BEFORE_HANDLER = HOOKS.filter(
+  (hook) => hook.terminals === MAY_REPLY,
+).map((hook) => hook.option);
+
 const REGISTERS_UNREAD = [
   "register",
-  "route",
   "addHttpMethod",
   "setErrorHandler",
   "setNotFoundHandler",
@@ -186,7 +224,12 @@ export function fastifyFramework(
     // The app factory is the package's default export and also its
     // `fastify` export, and both register routes the same way.
     discovery: [
-      ...httpRouteDiscovery({ ...APP, methods: METHODS }),
+      ...httpRouteDiscovery({
+        ...APP,
+        methods: METHODS,
+        // app.get(url, { preHandler }, handler), or the handler in there too
+        routeOptions: { position: 1, handler: ["handler"], hooks: HOOKS },
+      }),
       ...wrapperDiscovery({
         ...APP,
         wraps: [
@@ -197,6 +240,26 @@ export function fastifyFramework(
           },
         ],
       }),
+      ...APP.importNames.map(
+        (importName): DiscoveryPattern => ({
+          // app.route({ method, url, handler })
+          kind: "handler",
+          match: {
+            type: "registrationCall",
+            importModule: "fastify",
+            importName,
+            registrationChain: [".route"],
+          },
+          routeOptions: {
+            position: 0,
+            method: "method",
+            path: ["url", "path"],
+            handler: ["handler"],
+            hooks: HOOKS,
+          },
+          requiresImport: ["fastify"],
+        }),
+      ),
     ],
 
     registersUnread: REGISTERS_UNREAD,
@@ -211,13 +274,7 @@ export function fastifyFramework(
 
     terminals: [
       ...fastifyReplyTerminals(REPLY),
-      {
-        // throw httpErrors.notFound(). Fastify error libraries differ too
-        // much to map a status here, so the throw does not record one.
-        kind: "throw",
-        match: { type: "throwExpression" },
-        extraction: {},
-      },
+      THROWN,
       {
         // `return user`: Fastify sends the value as a 200 body. Without
         // `excludeCallReturns`, `return reply.send(...)` would match here

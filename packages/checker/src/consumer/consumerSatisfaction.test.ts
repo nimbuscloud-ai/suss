@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { withWrapperMetadata, wrapperIndex } from "@suss/behavioral-ir";
+import {
+  unfollowedCallGap,
+  withWrapperMetadata,
+  wrapperIndex,
+} from "@suss/behavioral-ir";
 
 import {
   consumer,
@@ -235,6 +239,38 @@ describe("checkConsumerSatisfaction", () => {
       .sort();
     expect(expectedStatuses).toEqual(["ct-410", "ct-418"]);
   });
+
+  it.each([
+    [401, "low"],
+    [204, "high"],
+  ])(
+    "with a hook it didn't read on the route, reports a branch on %s at %s confidence",
+    (status, level) => {
+      const p = {
+        ...provider("getUser", [
+          transition("t-200", { output: response(200), isDefault: true }),
+        ]),
+        gaps: [
+          unfollowedCallGap({
+            callee: "app.authenticate",
+            reason: "unfollowedHook",
+          }),
+        ],
+      };
+      const c = consumer("UserPage", [
+        transition("ct", {
+          conditions: [statusEq(status)],
+          output: { type: "return", value: null },
+        }),
+      ]);
+      const [finding] = checkConsumerSatisfaction(p, c);
+      expect(finding?.kind).toBe("deadConsumerBranch");
+      expect(finding?.confidence?.level ?? "high").toBe(level);
+      expect(finding?.confidence?.reasons ?? []).toEqual(
+        level === "low" ? [expect.stringContaining("app.authenticate")] : [],
+      );
+    },
+  );
 
   it("recognises pack-defined status accessors via metadata", () => {
     // Consumer comes from a hypothetical pack whose response object exposes

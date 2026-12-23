@@ -314,6 +314,8 @@ export type {
   ResponseDelivery,
   ResponsePropertyMapping,
   ResponsePropertyMeaning,
+  RouteHook,
+  RouteOptions,
   RouteTableMatch,
   RouteVersioning,
   RpcClaim,
