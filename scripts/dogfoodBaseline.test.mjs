@@ -6,6 +6,7 @@ import { afterEach, test } from "node:test";
 
 import {
   assembleBaseline,
+  isPartial,
   readCounts,
   writeCounts,
 } from "./dogfoodBaseline.mjs";
@@ -94,6 +95,37 @@ test("what a dogfood run writes reads back as the same counts", () => {
     read.value,
     assembleBaseline({ packages: PACKAGES, shared: SHARED }),
   );
+});
+
+test("a partial run's counts read back as partial, without totals", () => {
+  const root = makeRoot();
+  const { "packages/values": values } = PACKAGES;
+  writeCounts({
+    root,
+    packages: { "packages/values": values },
+    shared: {},
+    requested: ["packages/values"],
+  });
+  const { value } = readCounts(root);
+  assert.deepEqual(value, {
+    totals: {},
+    packages: { "packages/values": values },
+    requested: ["packages/values"],
+  });
+  assert.equal(isPartial(value), true);
+});
+
+test("a partial run that was left with no package is still partial", () => {
+  const root = makeRoot();
+  writeCounts({ root, packages: {}, shared: {}, requested: [] });
+  assert.equal(isPartial(readCounts(root).value), true);
+});
+
+test("a complete run after a partial one leaves nothing marked partial", () => {
+  const root = makeRoot();
+  writeCounts({ root, packages: {}, shared: {}, requested: [] });
+  writeCounts({ root, packages: PACKAGES, shared: SHARED });
+  assert.equal(isPartial(readCounts(root).value), false);
 });
 
 test("a root no dogfood run wrote to has no counts", () => {

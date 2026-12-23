@@ -134,7 +134,7 @@ function unpairedConsumers(pairing) {
  * all of them together.
  */
 export function evaluateInvariants({ packages, pairing }) {
-  return [
+  const withinPackages = [
     {
       name: "every declared export produces a summary",
       violations: missingProviders(packages),
@@ -143,6 +143,14 @@ export function evaluateInvariants({ packages, pairing }) {
       name: "every recognised boundary carries a pairing key",
       violations: bindingsWithoutIdentity(packages),
     },
+  ];
+  // A partial run pairs nothing, because it leaves out most providers.
+  if (pairing === null) {
+    return withinPackages;
+  }
+
+  return [
+    ...withinPackages,
     {
       name: "every consumer pairs with the provider in front of it",
       violations: unpairedConsumers(pairing),
