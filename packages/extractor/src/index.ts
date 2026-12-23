@@ -420,6 +420,7 @@ export type {
   Reading,
   SourceRange,
 } from "./reading.js";
+export type { FrameworkCatches } from "./routeErrorHandlers.js";
 export type {
   BaseRole,
   CarrierRule,

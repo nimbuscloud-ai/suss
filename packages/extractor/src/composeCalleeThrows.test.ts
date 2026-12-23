@@ -306,6 +306,33 @@ describe("composeCalleeThrows", () => {
     ]);
   });
 
+  it("keeps a throw for a handler that lists its class and may not run, whose status is then low confidence", () => {
+    const helper = unit("check", "library", [
+      ending("check:throw:busy", {
+        type: "throw",
+        exceptionType: "Busy",
+        message: null,
+        exceptionAncestors: ["StandardError"],
+      }),
+    ]);
+    const [handled] = composeUnits([
+      route("check", [{ ...ON_BUSY, mayNotRun: "one app registers it" }]),
+      helper,
+      unit("on_busy", "middleware", [ending("on_busy:503", respondsWith(503))]),
+    ]);
+
+    expect(outputsOf(handled)).toEqual([
+      { type: "literal", value: 200 },
+      "throw",
+      { type: "literal", value: 503 },
+    ]);
+    expect(handled?.transitions.at(-1)?.confidence).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "one app registers it",
+    });
+  });
+
   it("keeps a throw where an error handler registered for any class tests for its class on every path", () => {
     const busy: Transition = {
       ...ending("check:throw:busy", {

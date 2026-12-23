@@ -168,12 +168,16 @@ export function fastapiWrappers(modules: readonly string[]): PyWrapperForm[] {
       attribute: "exception_handler",
       // Starlette looks the handler up along the exception's MRO.
       registrars: [
-        { made: app, covers: "everyRoute", picksNearestClass: true },
+        { made: app, covers: "rootRoutes", picksNearestClass: true },
       ],
       // `async def h(request, exc)`.
       throwParam: 1,
-      // `@app.exception_handler(NotFound)`.
+      // `@app.exception_handler(NotFound)`, or a status in its place.
       catchesArgument: 0,
+      statusHandlers: {
+        errorsOf: HTTP_EXCEPTION,
+        forClasses: { 500: ["Exception"] },
+      },
       registeringCalls: {
         add_exception_handler: {
           function: [{ at: 1 }, { keyword: "handler" }],
@@ -685,16 +689,22 @@ export const RESPONSE_MODEL_OPTIONS: ResponseModelOptions = {
   sentAsWritten: RESPONSE_CONSTRUCTORS.map(({ callee }) => callee),
 };
 
-/** FastAPI's exception and Starlette's, which it inherits from. */
+const HTTP_EXCEPTION = "starlette.exceptions.HTTPException";
+
+/** What FastAPI raises for a request input that doesn't validate. */
+const VALIDATION_ERROR = "fastapi.exceptions.RequestValidationError";
+
+/** FastAPI's exception, Starlette's, which it inherits from, and the one for a request that doesn't validate. */
 const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
-  "starlette.exceptions.HTTPException": {
+  [HTTP_EXCEPTION]: {
     alsoAt: ["fastapi.exceptions.StarletteHTTPException"],
     statusAttribute: "status_code",
   },
   "fastapi.HTTPException": {
-    extends: "starlette.exceptions.HTTPException",
+    extends: HTTP_EXCEPTION,
     alsoAt: ["fastapi.exceptions.HTTPException"],
   },
+  [VALIDATION_ERROR]: {},
 };
 
 export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
@@ -729,6 +739,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
         // FastAPI checks every declared request input before the handler
         // runs, and responds to a bad one itself.
         validationFailureStatus: 422,
+        validationFailureRaises: VALIDATION_ERROR,
         requestChecks: REQUEST_CHECKS,
         statusCodeConstants: STATUS_CONSTANTS,
         responseModelKeyword: "response_model",
@@ -752,6 +763,12 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
           },
         ],
         libraryExceptions: LIBRARY_EXCEPTIONS,
+        // FastAPI registers a handler for each of these, so one of the
+        // app's for `Exception` never gets them.
+        handledByLibrary: {
+          classes: [HTTP_EXCEPTION, VALIDATION_ERROR],
+          turn: "nearestClass",
+        },
         responseConstructors: RESPONSE_CONSTRUCTORS,
         // `response.status_code = 202` on the `Response` FastAPI hands a
         // route is the status of whatever the route returns, ahead of the

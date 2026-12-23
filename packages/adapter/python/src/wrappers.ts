@@ -43,7 +43,7 @@ import {
   returnedStatusExpression,
   withBodyEffects,
 } from "./discovery.js";
-import { classesListed } from "./exceptionClasses.js";
+import { caughtByStatus, classesListed } from "./exceptionClasses.js";
 import { factSourceOf } from "./factSource.js";
 import { callArguments, nameKeyIn } from "./facts/values.js";
 import {
@@ -65,11 +65,7 @@ import {
   resolutionKeyOf,
 } from "./values/evaluator.js";
 
-import type {
-  CaughtClasses,
-  HandedError,
-  WrapperReference,
-} from "@suss/behavioral-ir";
+import type { HandedError, WrapperReference } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   CallOps,
@@ -85,6 +81,7 @@ import type {
 import type { Range } from "./ast.js";
 import type { BoundPythonFile } from "./boundFiles.js";
 import type { RouteDecorator } from "./discovery.js";
+import type { RegisteredFor } from "./exceptionClasses.js";
 import type { ImportedDefinitionLookup } from "./importedDefinitions.js";
 import type {
   PyDecoratedWrapperForm,
@@ -113,6 +110,8 @@ export interface WrapperIndexOptions {
   routes?: DeclaredRouteIndex;
   /** Where a name a file imports is defined, so an annotation alias imported from another module can be read. */
   importedDefinition?: ImportedDefinitionLookup;
+  /** A file's path the way a reason is to write it, the same on every machine. */
+  pathInText: (file: string) => string;
 }
 
 /** The route asking which wrappers reach it: the decorator it was found by, and where that decorator was read. */
@@ -156,22 +155,36 @@ export interface FormOf {
   form: PyWrapperForm;
 }
 
-/** Which exceptions an exception handler's registration hands it, and how its object picks among its handlers. */
-type HandlerRegistration = CaughtClasses &
-  Pick<WrapperReference, "picksNearestClass">;
+/** Which exceptions an exception handler's registration hands it, how its object picks among its handlers, and why it may not run. */
+type HandlerRegistration = RegisteredFor &
+  Pick<WrapperReference, "picksNearestClass" | "mayNotRun">;
+
+/** What the app or a router registered for every route of a root of the route table. */
+interface OnRoot {
+  /** The construction key of the object it is registered on. */
+  key: string;
+  /** Whether that object is a root itself, or a router mounted on one. */
+  isRoot: boolean;
+  registered: Registered;
+}
 
 const EVERY_ROUTE = "wrapEvery ";
 const OWN_ROUTES = "wrapOwn ";
 const MOUNTED = "wrapMounted ";
-const MOUNTED_SEPARATOR = "\u0000";
+const ON_ROOT = "wrapRoot ";
+const KEY_SEPARATOR = "\u0000";
 
+/** Why a handler registered on this object may not run for a route, by what the route table says. */
+const ROOT_DOUBTS = {
+  some: (on: string) =>
+    `this route is also served without this error handler, which is registered on ${on}`,
+  unread: (on: string) =>
+    `suss couldn't tell whether this route is served through ${on}, which this error handler is registered on`,
+} as const;
+
+/** What a route's summary records of these, so a cached one is read again when a handler's classes change in another file. */
 function describeRegistered(found: readonly Registered[] | undefined): string {
-  return (found ?? [])
-    .map(
-      ({ reference }) =>
-        `${reference.file}:${reference.name}:${reference.onThrow === true}`,
-    )
-    .join(",");
+  return JSON.stringify((found ?? []).map(({ reference }) => reference));
 }
 
 export function buildWrapperIndex(
@@ -211,6 +224,8 @@ export class PythonWrapperIndex {
   private readonly everyRoute = new Map<string, Registered[]>();
   /** By construction key: what a router or a blueprint registered. */
   private readonly ownRoutes = new Map<string, Registered[]>();
+  /** By pack name: what a root or a router mounted on it registered for all the root's routes. */
+  private readonly onRoots = new Map<string, OnRoot[]>();
   private readonly unitsByKey = new Map<string, RawCodeStructure>();
   /** By pack name: the app constructions its routes run under. */
   private readonly appCalls = new Map<
@@ -256,16 +271,39 @@ export class PythonWrapperIndex {
       );
     }
     if (id.startsWith(MOUNTED)) {
-      const [packName, position, key] = id
-        .slice(MOUNTED.length)
-        .split(MOUNTED_SEPARATOR);
-      const pack = this.options.packs.find((one) => one.name === packName);
-      const pattern = pack?.discovery[Number(position)];
-      return pack === undefined || pattern === undefined || key === undefined
-        ? describeRegistered([])
-        : describeRegistered(this.registeredAbove(pack, pattern, key));
+      const router = this.routerNoted(id.slice(MOUNTED.length));
+      return describeRegistered(
+        router === null
+          ? []
+          : this.registeredAbove(router.pack, router.pattern, router.key),
+      );
+    }
+    if (id.startsWith(ON_ROOT)) {
+      const router = this.routerNoted(id.slice(ON_ROOT.length));
+      return describeRegistered(
+        router === null
+          ? []
+          : this.registeredOnRoot(router.pack, router.pattern, router.key),
+      );
     }
     return null;
+  }
+
+  /** The id a router's lookups are noted under: its pack, the place of its pattern there, and its key, empty for a route on no one router. */
+  private routerId(query: RouteWrapperQuery, key: string): string {
+    const position = query.pack.discovery.indexOf(query.pattern);
+    return [query.pack.name, position, key].join(KEY_SEPARATOR);
+  }
+
+  private routerNoted(
+    id: string,
+  ): { pack: PythonPack; pattern: PythonDiscoveryPattern; key: string } | null {
+    const [packName, position, key] = id.split(KEY_SEPARATOR);
+    const pack = this.options.packs.find((one) => one.name === packName);
+    const pattern = pack?.discovery[Number(position)];
+    return pack === undefined || pattern === undefined || key === undefined
+      ? null
+      : { pack, pattern, key };
   }
 
   private noted(
@@ -312,20 +350,23 @@ export class PythonWrapperIndex {
   }
 
   register(
-    covers:
-      | { kind: "everyRoute"; pack: string }
-      | { kind: "ownRoutes"; key: string },
+    covers: Coverage,
     target: ReachedFunction,
     declared: FormOf,
     handles?: HandlerRegistration,
   ): void {
     const registered = this.registered(target, declared, handles);
-    const table =
-      covers.kind === "everyRoute" ? this.everyRoute : this.ownRoutes;
-    const key = covers.kind === "everyRoute" ? covers.pack : covers.key;
-    const list = table.get(key) ?? [];
-    list.push(registered);
-    table.set(key, list);
+    if (covers.kind === "everyRoute") {
+      addTo(this.everyRoute, covers.pack, registered);
+      return;
+    }
+
+    if (covers.kind === "ownRoutes") {
+      addTo(this.ownRoutes, covers.key, registered);
+      return;
+    }
+    const { pack, key, isRoot } = covers;
+    addTo(this.onRoots, pack, { key, isRoot, registered });
   }
 
   /**
@@ -368,15 +409,19 @@ export class PythonWrapperIndex {
    * where a dependency runs only once a route has matched.
    */
   decoratedOnApp(pack: string): AppWrapper[] {
-    return (this.everyRoute.get(pack) ?? []).flatMap(({ form, reference }) =>
-      form.type === "decoratedWrapper"
-        ? [
-            {
-              reference,
-              mayReplaceResponse: this.replacing.has(referenceKey(reference)),
-            },
-          ]
-        : [],
+    const onRoots = (this.onRoots.get(pack) ?? []).flatMap((one) =>
+      one.isRoot ? [one.registered] : [],
+    );
+    return [...(this.everyRoute.get(pack) ?? []), ...onRoots].flatMap(
+      ({ form, reference }) =>
+        form.type === "decoratedWrapper"
+          ? [
+              {
+                reference,
+                mayReplaceResponse: this.replacing.has(referenceKey(reference)),
+              },
+            ]
+          : [],
     );
   }
 
@@ -461,6 +506,7 @@ export class PythonWrapperIndex {
         query.pack.name,
         this.everyRoute.get(query.pack.name),
       ),
+      ...this.onRootOf(query),
       ...(own === null ? [] : this.mountedAbove(query, own.key)),
       ...(own?.registered ?? []),
     ];
@@ -488,13 +534,20 @@ export class PythonWrapperIndex {
     }
 
     // A wrapper registered twice on the way to a route, on the router and
-    // on the route say, runs once at the outer registration.
+    // on the route say, runs once at the outer registration. One function
+    // may handle several errors, each through a registration of its own.
     const seen = new Set<string>();
     const ordered: WrapperReference[] = [];
     for (const wrapper of [...found].sort(
       (a, b) => runOrder(a.form) - runOrder(b.form),
     )) {
-      const key = `${wrapper.reference.file}::${wrapper.reference.name}::${wrapper.reference.onThrow === true}`;
+      const { reference } = wrapper;
+      const key = JSON.stringify([
+        referenceKey(reference),
+        reference.onThrow === true,
+        reference.catches,
+        reference.catchesStatus?.status,
+      ]);
       if (seen.has(key)) {
         continue;
       }
@@ -604,15 +657,65 @@ export class PythonWrapperIndex {
    * the dependencies an `include_router` call lists, and those of each
    * router it is mounted onto, outermost first, the order they run in.
    */
-  private mountedAbove(query: RouteWrapperQuery, key: string): Registered[] {
-    const position = query.pack.discovery.indexOf(query.pattern);
-    return [
-      ...this.noted(
-        MOUNTED,
-        [query.pack.name, position, key].join(MOUNTED_SEPARATOR),
-        this.registeredAbove(query.pack, query.pattern, key),
-      ),
-    ];
+  private mountedAbove(
+    query: RouteWrapperQuery,
+    key: string,
+  ): readonly Registered[] {
+    return this.noted(
+      MOUNTED,
+      this.routerId(query, key),
+      this.registeredAbove(query.pack, query.pattern, key),
+    );
+  }
+
+  /** What is registered for every route of the root the route is served from. */
+  private onRootOf(query: RouteWrapperQuery): readonly Registered[] {
+    const key = query.classification.router ?? "";
+    return (query.pattern.wrappers ?? []).some(reachesARoot)
+      ? this.noted(
+          ON_ROOT,
+          this.routerId(query, key),
+          this.registeredOnRoot(query.pack, query.pattern, key),
+        )
+      : [];
+  }
+
+  /**
+   * The root's own registrations first, and then those of the routers
+   * mounted on it. A later one for the same class takes the place of an
+   * earlier one, or goes before it when the later one may not run.
+   */
+  private registeredOnRoot(
+    pack: PythonPack,
+    pattern: PythonDiscoveryPattern,
+    router: string,
+  ): Registered[] {
+    const all = this.onRoots.get(pack.name) ?? [];
+    const found: Registered[] = [];
+    for (const one of [
+      ...all.filter(({ isRoot }) => isRoot),
+      ...all.filter(({ isRoot }) => !isRoot),
+    ]) {
+      const reached =
+        this.options.routes?.servedFromRootOf(pattern, router, one) ?? "yes";
+      if (reached === "no") {
+        continue;
+      }
+      const registered =
+        reached === "yes"
+          ? one.registered
+          : doubted(one.registered, ROOT_DOUBTS[reached](this.madeAt(one.key)));
+      const earlier = found.findIndex((other) =>
+        catchesTheSame(other.reference, registered.reference),
+      );
+      const replaces = registered.reference.mayNotRun === undefined ? 1 : 0;
+      found.splice(
+        earlier === -1 ? found.length : earlier,
+        earlier === -1 ? 0 : replaces,
+        registered,
+      );
+    }
+    return found;
   }
 
   private registeredAbove(
@@ -677,11 +780,22 @@ export class PythonWrapperIndex {
     this.routersAsked.set(query.pattern, asked);
     const owned =
       asked.get(router) ??
-      (query.pattern.wrappers ?? []).some(
-        (form) => registrarOf(call, form.registrars)?.covers === "ownRoutes",
-      );
+      (query.pattern.wrappers ?? []).some((form) => {
+        const covers = registrarOf(call, form.registrars)?.covers;
+        return covers === "ownRoutes" || covers === "mountedRootRoutes";
+      });
     asked.set(router, owned);
     return owned ? router : null;
+  }
+
+  /** What was constructed at a key and where, "the `FastAPI` at app/main.py:6". */
+  private madeAt(key: string): string {
+    const node = nodeOfResolutionKey(key, this.options.facts);
+    const file = this.callAt(key)?.file?.() ?? null;
+    const callee = node === null ? null : field(node, "function");
+    return node === null || callee === null || file === null
+      ? "another object"
+      : `the \`${callee.text}\` at ${this.options.pathInText(file)}:${rangeOf(node).start}`;
   }
 
   /** The call at a key, as the module ops read it. */
@@ -741,6 +855,38 @@ function referenceKey(reference: WrapperReference): string {
   return `${reference.file}::${reference.name}`;
 }
 
+function addTo<T>(table: Map<string, T[]>, key: string, one: T): void {
+  const list = table.get(key) ?? [];
+  list.push(one);
+  table.set(key, list);
+}
+
+/** Whether one of the form's registrars registers for every route of a root. */
+function reachesARoot(form: PyWrapperForm): boolean {
+  return form.registrars.some(
+    ({ covers }) => covers === "rootRoutes" || covers === "mountedRootRoutes",
+  );
+}
+
+function doubted(registered: Registered, why: string): Registered {
+  const { reference, form } = registered;
+  return { reference: { mayNotRun: why, ...reference }, form };
+}
+
+/** Whether two error handlers are registered for the same class, which the later of the two then takes. */
+function catchesTheSame(
+  one: WrapperReference,
+  other: WrapperReference,
+): boolean {
+  return (
+    one.catches !== undefined &&
+    JSON.stringify(one.catches) === JSON.stringify(other.catches) &&
+    one.catchesStatus?.status === other.catchesStatus?.status &&
+    one.mayCatchAny !== true &&
+    other.mayCatchAny !== true
+  );
+}
+
 /** Whether a pack in the run reads decorators from this module itself. */
 function readByAPack(module: string, options: WrapperIndexOptions): boolean {
   return options.packs.some((pack) =>
@@ -796,18 +942,32 @@ function registrarOf(
   return registrars.find((registrar) => call.isFrom(registrar.made)) ?? null;
 }
 
+/** Which routes a registration reaches, as the index keeps it. */
 type Coverage =
   | { kind: "everyRoute"; pack: string }
-  | { kind: "ownRoutes"; key: string };
+  | { kind: "ownRoutes"; key: string }
+  | { kind: "onRoot"; pack: string; key: string; isRoot: boolean };
+
+const COVERAGE: Readonly<
+  Record<PyWrapperRegistrar["covers"], (pack: string, key: string) => Coverage>
+> = {
+  everyRoute: (pack) => ({ kind: "everyRoute", pack }),
+  ownRoutes: (_pack, key) => ({ kind: "ownRoutes", key }),
+  rootRoutes: (pack, key) => ({ kind: "onRoot", pack, key, isRoot: true }),
+  mountedRootRoutes: (pack, key) => ({
+    kind: "onRoot",
+    pack,
+    key,
+    isRoot: false,
+  }),
+};
 
 function coverageOf(
   registrar: PyWrapperRegistrar,
   construction: CallOps,
   pack: PythonPack,
 ): Coverage {
-  return registrar.covers === "everyRoute"
-    ? { kind: "everyRoute", pack: pack.name }
-    : { kind: "ownRoutes", key: construction.site?.() ?? "" };
+  return COVERAGE[registrar.covers](pack.name, construction.site?.() ?? "");
 }
 
 /** One file, its module ops, and one form to read its registrations through. */
@@ -906,21 +1066,42 @@ function registerDecorated({
       continue;
     }
     const registrar = registrarOf(by.on, form.registrars);
-    if (registrar === null) {
+    const caught = caughtByDecorator(
+      by.decorator,
+      declared,
+      index.options.facts,
+    );
+    if (registrar === null || neverRuns(registrar, caught)) {
       continue;
     }
     index.register(
       coverageOf(registrar, by.on, declared.pack),
       { file, node, name: unit.name, exportPath: [unit.name] },
       declared,
-      {
-        ...caughtByDecorator(by.decorator, declared, index.options.facts),
-        ...(registrar.picksNearestClass === true
-          ? { picksNearestClass: true }
-          : {}),
-      },
+      registeredFor(registrar, caught),
     );
   }
+}
+
+/** Whether a handler registered on this object for no class never gets an exception. */
+function neverRuns(
+  registrar: PyWrapperRegistrar,
+  caught: RegisteredFor | undefined,
+): boolean {
+  return registrar.needsClass === true && caught === undefined;
+}
+
+/** The classes a registration lists, with what its registrar says about when the handler runs. */
+function registeredFor(
+  registrar: PyWrapperRegistrar,
+  caught: RegisteredFor | undefined,
+): HandlerRegistration {
+  const { picksNearestClass, mayNotRun } = registrar;
+  return {
+    ...caught,
+    ...(picksNearestClass === undefined ? {} : { picksNearestClass }),
+    ...(mayNotRun === undefined ? {} : { mayNotRun }),
+  };
 }
 
 /** The classes an exception handler's decorator lists, read as `caughtBy` reads them. */
@@ -928,7 +1109,7 @@ function caughtByDecorator(
   decorator: Decorator,
   declared: FormOf,
   facts: Database | undefined,
-): CaughtClasses | undefined {
+): RegisteredFor | undefined {
   const form = declared.form as PyDecoratedWrapperForm;
   const site = decorator.form === "call" ? decorator.call.site?.() : undefined;
   const call =
@@ -942,29 +1123,30 @@ function caughtByDecorator(
 }
 
 /**
- * The classes a registration lists for an exception handler. Undefined,
- * for a handler that catches anything, when it lists nothing or lists
- * 500, which registers the handler for any exception no other handler
- * takes. Any other status registers it for an HTTP error with that
- * status, which a raise with no status of its own never is.
+ * The classes a registration lists for an exception handler, or what the
+ * status it lists in their place means. Undefined for a handler that
+ * catches anything, as when it lists nothing.
  */
 function caughtBy(
   listed: PyNode | null,
   declared: FormOf,
   facts: Database | undefined,
-): CaughtClasses | undefined {
+): RegisteredFor | undefined {
   if (listed === null) {
     return undefined;
   }
-  const status = statusNumberOf(listed, {
-    module: moduleOf(listed),
-    facts,
-    constants: declared.pattern.statusCodeConstants ?? {},
-  });
-  if (status !== null) {
-    return status === 500 ? undefined : { catches: [] };
-  }
-  return classesListed([listed], facts);
+  const { statusHandlers } = declared.form as PyDecoratedWrapperForm;
+  const status =
+    statusHandlers === undefined
+      ? null
+      : statusNumberOf(listed, {
+          module: moduleOf(listed),
+          facts,
+          constants: declared.pattern.statusCodeConstants ?? {},
+        });
+  return statusHandlers === undefined || status === null
+    ? classesListed([listed], facts)
+    : caughtByStatus(status, statusHandlers, facts);
 }
 
 /**
@@ -995,19 +1177,15 @@ function registerHandedOver({
         handed.function.type === "identifier"
           ? index.functionCalled(file.file, handed.function.text)
           : null;
-      if (target === null) {
+      const caught = caughtBy(handed.catches, declared, index.options.facts);
+      if (target === null || neverRuns(handed.registrar, caught)) {
         continue;
       }
       index.register(
         coverageOf(handed.registrar, handed.construction, declared.pack),
         target,
         declared,
-        {
-          ...caughtBy(handed.catches, declared, index.options.facts),
-          ...(handed.registrar.picksNearestClass === true
-            ? { picksNearestClass: true }
-            : {}),
-        },
+        registeredFor(handed.registrar, caught),
       );
     }
   }

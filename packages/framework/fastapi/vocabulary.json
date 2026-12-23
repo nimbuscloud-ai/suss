@@ -62,6 +62,8 @@
   "decoratedWrapper": "suss: PyWrapperForm variant tag, defined in @suss/adapter-python; a function registered through a decorator attribute on the app",
   "everyRoute": "suss: PyWrapperRegistrar coverage, defined in @suss/adapter-python; a registration on the app reaches every route of the pack",
   "ownRoutes": "suss: PyWrapperRegistrar coverage, defined in @suss/adapter-python; a registration on a router reaches the routes decorated on that router",
+  "rootRoutes": "suss: PyWrapperRegistrar coverage, defined in @suss/adapter-python; a registration on an app reaches the routes served from that app",
+  "nearestClass": "suss: a turn in PyHandledByLibrary, defined in @suss/adapter-python; the library's own handler is one more of the app's, for the classes it lists",
   "openapi_url": "FastAPI: the app keyword that moves the OpenAPI document, /openapi.json when it is not passed, or turns it off with None",
   "docs_url": "FastAPI: the app keyword that moves the Swagger UI page, /docs when it is not passed, or turns it off with None",
   "redoc_url": "FastAPI: the app keyword that moves the ReDoc page, /redoc when it is not passed, or turns it off with None",

@@ -20,6 +20,7 @@ import {
   readWrapperMetadata,
   type WrapperIndex,
   withWrapperMetadata,
+  wrapperFor,
   wrapperIndex,
 } from "@suss/behavioral-ir";
 
@@ -33,7 +34,7 @@ import {
 } from "./caughtOnTheWay.js";
 import {
   lowConfidence,
-  resolvedHandlersOf,
+  routeCatchersOf,
   sendsResponses,
   uncaughtResponse,
   withContractStatusGaps,
@@ -45,7 +46,11 @@ import {
   raisedByHelper,
   raiseGetsOut,
 } from "./helperRaises.js";
-import { handlerCatches, type ResolvedWrapper } from "./routeErrorHandlers.js";
+import {
+  caughtOnRoute,
+  type RouteCatchers,
+  whereTheyRun,
+} from "./routeErrorHandlers.js";
 import {
   anyFrameworkSendsFor,
   statusSentOn,
@@ -76,10 +81,11 @@ interface AtCall {
   whyMaybeCaught?: string;
 }
 
-/** A route's error handlers: every one registered, and the ones the run has a summary for. */
+/** A route's error handlers: how many are registered, the ones the run has no summary for, and the rest beside what the framework catches. */
 interface RouteHandlers {
-  registered: readonly WrapperReference[];
-  read: readonly ResolvedWrapper[];
+  registered: number;
+  unread: readonly WrapperReference[];
+  read: RouteCatchers;
 }
 
 /** The unit whose calls are being read, with its error handlers. */
@@ -125,13 +131,17 @@ function withCalleeThrows(
   chain: WrapperIndex,
   options: ComposeOptions,
 ): BehavioralSummary {
+  const registered = (readWrapperMetadata(unit)?.applied ?? []).filter(
+    (reference) => reference.onThrow === true,
+  );
   const caller: Caller = {
     unit,
     handlers: {
-      registered: (readWrapperMetadata(unit)?.applied ?? []).filter(
-        (reference) => reference.onThrow === true,
+      registered: registered.length,
+      unread: registered.filter(
+        (reference) => wrapperFor(chain, reference) === undefined,
       ),
-      read: resolvedHandlersOf(unit, chain),
+      read: routeCatchersOf(unit, chain, options),
     },
     options,
   };
@@ -359,7 +369,7 @@ function outputAtCall(
   if (rejections?.reachHandlers === "no") {
     return { output };
   }
-  if (handlers.registered.length > 0) {
+  if (handlers.registered > 0) {
     return read === undefined
       ? { output }
       : { output: { ...output, statusWhenUncaught: read } };
@@ -381,32 +391,26 @@ function exceptionOfRaise(raise: HelperRaise): ExceptionRead {
 function mayBeHandled(raise: HelperRaise, caller: Caller): boolean {
   return (
     raise.exception !== null &&
-    caller.handlers.read.some(
-      (handler) => handlerCatches(handler, exceptionOfRaise(raise)) !== "no",
-    )
+    caughtOnRoute(caller.handlers.read, exceptionOfRaise(raise)) !== "no"
   );
 }
 
 /**
- * Whether an error handler on the route surely responds to the exception.
- * One the run has no summary for counts only when it lists the class,
- * since composition has nothing of it to add for a throw.
+ * Whether an error handler on the route surely responds to the exception
+ * where it runs. One that may not run counts, so what it sends is there
+ * at low confidence. One the run has no summary for counts only when it
+ * lists the class, since composition has nothing of it to add for a throw.
  */
 function surelyHandled(
-  handlers: RouteHandlers,
+  { unread, read }: RouteHandlers,
   exception: ExceptionRead,
 ): boolean {
-  const read = new Set(handlers.read.map((handler) => handler.reference));
-  const unread = handlers.registered.filter((handler) => !read.has(handler));
   return (
     unread.some(
       (handler) =>
         handler.catches !== undefined &&
         catchMatch(handler, exception) === "yes",
-    ) ||
-    handlers.read.some(
-      (handler) => handlerCatches(handler, exception) === "yes",
-    )
+    ) || caughtOnRoute(whereTheyRun(read), exception) === "sure"
   );
 }
 

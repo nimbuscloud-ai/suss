@@ -81,7 +81,11 @@ import {
 } from "./diagnostics.js";
 import { discoverUnits } from "./discovery.js";
 import { bindEnvFacts, envFactsIn, settleNamedParameters } from "./envReads.js";
-import { bindExceptions, statusCallsOf } from "./exceptionClasses.js";
+import {
+  bindExceptions,
+  handledByLibraries,
+  statusCallsOf,
+} from "./exceptionClasses.js";
 import { exitSites, type FileExits, markExitCodeFunctions } from "./exits.js";
 import { emitValueFacts, nodeId } from "./facts/values.js";
 import { emitModuleImportFacts } from "./facts.js";
@@ -484,6 +488,7 @@ export async function extractPythonProject(
   const composed = (stored: readonly BehavioralSummary[]) =>
     composeUnits(stored, {
       gapHandling: options.gapHandling ?? "permissive",
+      frameworkCatches: handledByLibraries(options.packs),
     });
   if (lookup.kind === "hit") {
     options.onCacheDiagnostic?.(lookup.diagnostic);
@@ -732,6 +737,7 @@ async function runPython(
         storageFor,
         routes: plainRoutes,
         importedDefinition,
+        pathInText,
       },
       skipped,
     ),
@@ -1179,7 +1185,10 @@ async function runPython(
     // Before the cache write and over every summary, reused ones included:
     // only a run with every file unchanged serves the stored marks.
     markExitCodeFunctions(summaries, exits, db, options.workspaceRoot);
-    return composeUnits(summaries, { gapHandling });
+    return composeUnits(summaries, {
+      gapHandling,
+      frameworkCatches: handledByLibraries(options.packs),
+    });
   });
 
   const walkedFiles = new Map(

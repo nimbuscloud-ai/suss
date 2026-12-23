@@ -19,6 +19,7 @@ import type {
   ClassBodyDeclaration,
   DeclaredDiscoveryPattern,
   EntryPick,
+  FrameworkCatches,
   InvocationRecognizer,
   LibraryEnvVars,
   LibraryVersions,
@@ -412,6 +413,8 @@ export interface RouteConventions {
    * that raises one catches it when it lists the class or one above it.
    */
   libraryExceptions?: Record<string, PyLibraryException>;
+  /** The exceptions the library sends a response for by itself, ahead of some of the project's error handlers. */
+  handledByLibrary?: PyHandledByLibrary;
   /**
    * The library's own classes that are sent as the response when a body
    * returns an instance, and where each takes the status, as in Starlette's
@@ -441,6 +444,8 @@ export interface RouteConventions {
    * sends 422. Unset means the library checks nothing on its own.
    */
   validationFailureStatus?: number;
+  /** The exception it raises to send that, by its path in `libraryExceptions`, so an error handler registered for it sends its own response. */
+  validationFailureRaises?: string;
   /** What the library checks a declared input against, so a route whose inputs all take any text isn't given that status. */
   requestChecks?: RequestChecks;
   /** The decorators that have the library check a request before it calls the function under them. */
@@ -451,6 +456,23 @@ export interface RouteConventions {
    * for a project read without the library installed.
    */
   statusCodeConstants?: Record<string, number>;
+}
+
+/**
+ * The exceptions a library sends a response for by itself. FastAPI
+ * registers a handler for `HTTPException`, so a project's handler for
+ * `Exception` never gets one.
+ */
+export interface PyHandledByLibrary {
+  /** The classes, by their paths in `libraryExceptions`. */
+  classes: readonly string[];
+  /**
+   * When the library's turn comes. `nearestClass` hands an exception to
+   * the handler for the class nearest it, the library's and the project's
+   * alike. `beforeDefault` comes after the project's handlers for a
+   * class, and before the one registered for none.
+   */
+  turn: FrameworkCatches["turn"];
 }
 
 /** The part of the request a parameter declared with one callable is read from. */
@@ -526,8 +548,17 @@ export interface PyWrapperRegistrar {
    * `everyRoute` for the app, whose registration reaches every route of
    * the pack in the run. `ownRoutes` for a router or a blueprint, whose
    * registration reaches the routes decorated on that same object.
+   * `rootRoutes` for a root of the route table, whose registration
+   * reaches the routes served from it and not another root's.
+   * `mountedRootRoutes` for a router whose registration reaches every
+   * route of each root it is mounted on, as an error handler on a
+   * flask-restx `Namespace` does.
    */
-  covers: "everyRoute" | "ownRoutes";
+  covers: "everyRoute" | "ownRoutes" | "rootRoutes" | "mountedRootRoutes";
+  /** For an exception handler, when it only runs under a setting of the app: why it may not run, as a sentence without its period. */
+  mayNotRun?: string;
+  /** For an exception handler, true when one registered here for no class never runs. */
+  needsClass?: true;
   /**
    * For an exception handler, true when this object hands an exception to
    * the handler for the class nearest it in its ancestry, as Starlette and
@@ -581,11 +612,11 @@ export interface PyDecoratedWrapperForm {
   throwParam?: number;
   /**
    * The decorator argument that lists the classes an exception handler
-   * catches, 0 for `@app.exception_handler(NotFound)`. A status written
-   * there instead registers the handler for an HTTP error with that
-   * status, and 500 for any exception no other handler takes.
+   * catches, 0 for `@app.exception_handler(NotFound)`.
    */
   catchesArgument?: number;
+  /** What a handler gets when a status is written where its classes go. Unset, suss can't tell what such a handler gets. */
+  statusHandlers?: PyStatusHandlers;
   /**
    * The methods on a registrar that register a function of this form
    * without the decorator, by method name, as in
@@ -598,6 +629,17 @@ export interface PyDecoratedWrapperForm {
    * `FastAPI(exception_handlers={NotFound: handler})`.
    */
   registeringKeyword?: string;
+}
+
+/** What an error handler registered for a status gets, as in `@app.exception_handler(404)`. */
+export interface PyStatusHandlers {
+  /** The class whose errors it gets when they have the status, by its path in `libraryExceptions`. */
+  errorsOf: string;
+  /**
+   * The statuses that mean classes instead, as 500 means `Exception` in
+   * Starlette. An empty list is for what no other handler takes.
+   */
+  forClasses?: Record<number, readonly string[]>;
 }
 
 /** Where a registering call takes the function, and what it says the function catches, read the way `catchesArgument` is. */
