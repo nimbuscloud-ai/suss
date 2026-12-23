@@ -18,7 +18,7 @@ What suss says about `send` comes from `book.ts`, though `send.ts` never imports
 
 For each file that `book.ts` imports, suss makes two hashes of what `book.ts` does with it. An edit to `book.ts` that leaves both hashes for `send.ts` as they were can't have changed what suss says about `send`.
 
-The first run doesn't make any hashes. That would cost up to 4% more for every file, and most files are never edited. After the first edit to `book.ts`, the callers of everything it imports count as changed, and the cache stores its hashes. From the second edit on, suss compares them.
+The first run makes the hashes of every file, which adds up to 3.5% to it. Most files are never edited, but nearly every edit is the first one to its file, and without a hash to compare it with, the callers of everything `book.ts` imports would count as changed. On an app with 3,175 files, that is the difference between reading about 45 files again and about 600. A run with `--no-cache` makes no hashes, since it doesn't store anything.
 
 ## What goes into a hash
 

@@ -26,7 +26,7 @@ import { changedCallersOf, type StoredUses, usesOf } from "./changedCallers.js";
 import type { RootRecord } from "@suss/extractor";
 import type { Project, SourceFile } from "ts-morph";
 
-/** What the cache keeps about the imports of each file once it has been edited. */
+/** What the cache keeps about the imports of each file. */
 export type StoredCallers = Map<string, RootRecord<StoredUses>>;
 
 export function storedCallersOf(project: Project): StoredCallers {

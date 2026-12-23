@@ -1086,7 +1086,13 @@ it.each(GUARD_EDITS.map((edit) => [edit.name, edit] as const))(
 
 it.each<{ name: string; earlier?: Files; edit: Files }>([
   {
-    name: "a constant is added beside a call for the second time",
+    name: "a constant is added beside a call",
+    edit: {
+      "src/orders.ts": `${ordersFinding("./find")}export const size = 1;\n`,
+    },
+  },
+  {
+    name: "the file with the call was edited before",
     earlier: {
       "src/orders.ts": `${ordersFinding("./find")}export const size = 1;\n`,
     },
@@ -1146,7 +1152,7 @@ const LATER_EDITS = CALLER_EDITS.flatMap((edit) => [
   },
 ]);
 
-// What a file does with its imports is only compared from its second edit on.
+// The second edit is compared with what the run after the first one stored.
 it.each(LATER_EDITS)(
   "gives the same summaries as an empty cache after a second edit: $name",
   async ({ edit }) => {

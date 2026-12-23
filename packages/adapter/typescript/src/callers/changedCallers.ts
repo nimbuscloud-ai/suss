@@ -3,9 +3,8 @@
  *
  * An edited file that still does the same with a file it imports can't
  * have changed what calls into that one, so results about it are kept.
- * The cache only knows what a file did after a run has read an edit to
- * it, because a first run would pay for every file and most are never
- * edited. Until then, everything the edited file imports has changed.
+ * The first run stores what every file does, so that the first edit to
+ * a file can be compared too.
  */
 
 import { ts } from "ts-morph";
@@ -22,7 +21,7 @@ import type { Project } from "ts-morph";
 
 /** What the cache keeps about one file's imports. */
 export interface StoredUses {
-  /** What the file does with its own functions, then with each of its imports in the order the record lists them. Left out until the file is edited. */
+  /** What the file does with its own functions, then with each of its imports in the order the record lists them. Left out when the project hasn't loaded the file. */
   uses?: string[];
 }
 
@@ -42,26 +41,22 @@ interface Edit {
   readonly targets: readonly string[];
 }
 
-/** A file nobody edited keeps what an earlier run stored, if it stored anything. */
+/** A file nobody edited keeps what an earlier run stored, unless one of its imports leads somewhere else now. */
 export function usesToStore(
   project: Project,
   filePath: string,
   imports: readonly string[],
   plan: Plan | null,
 ): StoredUses {
-  if (plan === null) {
-    return {};
-  }
-
-  const stored = plan.changed.has(filePath)
+  const stored = plan?.changed.has(filePath)
     ? undefined
-    : plan.roots.get(filePath);
+    : plan?.roots.get(filePath);
+  const uses = stored?.meta.uses;
   if (
-    stored !== undefined &&
-    stored.imports?.join("\n") === imports.join("\n")
+    uses !== undefined &&
+    stored?.imports?.join("\n") === imports.join("\n")
   ) {
-    const { uses } = stored.meta;
-    return uses === undefined ? {} : { uses };
+    return { uses };
   }
 
   return usesOf(project, filePath, imports);
