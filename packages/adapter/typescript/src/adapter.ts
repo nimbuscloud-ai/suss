@@ -4404,6 +4404,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     listedMounts: mountPrefixes.listedMounts ?? new Set(),
     pluginsFollowed: mountPrefixes.pluginsFollowed ?? new Set(),
     helpers: projectHelpers,
+    fileMiddleware,
   };
   timer.time("stampServedBeside", () => stampServedBesideOn(enriched, beside));
   timer.time("liftSchemasOntoDocuments", () =>

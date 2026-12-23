@@ -210,7 +210,12 @@ servedBeside: {
       },
     ],
   },
-  middleware: { files: ["middleware.ts"], export: "config", property: "matcher" },
+  middleware: {
+    files: ["middleware.ts"],
+    export: "config",
+    property: "matcher",
+    rewriteCalls: ["NextResponse.rewrite"],
+  },
   servingCalls: [{ module: "express", names: ["static"], by: "static" }],
   patternSyntax: "pathToRegexp",
   otherMethods: {
@@ -225,7 +230,8 @@ servedBeside: {
 | `staticDirectories` | The directories whose files are served at their own path. | unset |
 | `config` | Which config file to read (`files`), the keys whose function returns rules with a `source` (`rules`), and the keys suss doesn't read (`unread`), any of which makes every path uncertain. | unset |
 | `config.wrappers` | The library functions a config is passed through, as `export default withSentryConfig(config)` does. `argument` is the config, and `serves` lists the paths the function adds, each in pieces of text and options. `whenUnset` is what an option comes to when the caller leaves it out. `plugins` is the argument with a list of other wrappers. List them in `transparentWrappers` too. | unset, and such a function gives a missing route low confidence |
-| `middleware` | Which file exports a matcher for the function that runs in front of the routes. A file without a matcher covers every path. | unset |
+| `middleware` | Which file exports a matcher for the function that runs in front of the routes. A file without a matcher covers every path. When the pack also reads the function (`runsInFrontOf`), the file covers its paths only if the function may serve a request. | unset |
+| `middleware.rewriteCalls` | The calls the function hands a request on to another path with, such as `NextResponse.rewrite`. A function that makes one may serve any path it runs for. | none |
 | `servingCalls` | The library functions whose result serves requests when the pack's mount method is handed it. A mount of anything else the pack can't follow covers its prefix. `methods` lists the ones it responds to, as `cors()` responds to OPTIONS. | unset |
 | `otherMethods` | The methods that get a response at a route's path though the route doesn't list them. `headOnGet` is for a framework that serves HEAD with the GET handler, and `optionsOnRoutes` for one that responds to OPTIONS itself. Each says which versions of the library do it. | unset, so a call with either method is reported |
 | `patternSyntax` | How `config` and `middleware` write a path. | `"routePath"`, the pack's own route syntax |

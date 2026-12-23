@@ -38,7 +38,7 @@ export async function GET(
 | `res.status(404).json(body)`, `res.send(body)`, `res.end()` | Pages API responses, using an earlier `res.status(...)` or `res.writeHead(...)` (or 200) |
 | `"use server"` at the top of a file or inside a function | a server action summary recording what the function calls, returns, and throws |
 | `proxy.ts` or `middleware.ts` beside `app` or `pages` | what it sends itself, such as a 401, on every route its `matcher` covers |
-| `app/**/page.tsx`, `public/**`, `middleware.ts` / `proxy.ts`, `next.config.*` `rewrites` and `redirects` | non-API paths the app serves, preventing false missing-route findings on callers |
+| `app/**/page.tsx`, `public/**`, `next.config.*` `rewrites` and `redirects`, and a `proxy.ts` or `middleware.ts` that may serve a request itself | non-API paths the app serves, preventing false missing-route findings on callers |
 
 ## Proxy and middleware
 
@@ -57,6 +57,8 @@ export function proxy(request: NextRequest) {
 
 - The matcher covers some of the route's paths, tests a header or a cookie with `has` or `missing`, or isn't written out in the file.
 - The function tests `request.nextUrl.pathname` or `request.url` before it sends the 401. suss doesn't work out which routes pass that test.
+
+The function above never serves a route that isn't there, so `check` reports a client's call to `/api/orders/archive` when no route takes it. A function that calls `NextResponse.rewrite` or sends a success may serve that call, and then `check` leaves it out. When the function redirects some requests, or suss couldn't read all of it, the report is at low confidence.
 
 ## Next.js versions
 
