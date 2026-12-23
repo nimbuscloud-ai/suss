@@ -30,7 +30,7 @@ import {
   localNamesIn,
   localsVisibleIn,
 } from "./bareCalls.js";
-import { type Catchers, lowerRubyBody } from "./lowering.js";
+import { type Catchers, lowerRubyBody, outsideStatements } from "./lowering.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -516,7 +516,7 @@ function sitesIn(
 ): StatementSites<RbNode, RbNode> {
   const { body } = read;
   return statementSites(nodes, {
-    body,
+    body: outsideStatements(body),
     lower: (terminals) =>
       lowerRubyBody(body, terminals, {
         claimed: read.claimed,
