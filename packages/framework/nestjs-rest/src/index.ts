@@ -14,6 +14,11 @@ import {
 } from "@suss/framework-fastify";
 
 import { HTTP_STATUS_CONSTANTS } from "./httpStatus.js";
+import {
+  NEST_APPLICATION,
+  NEST_ROUTE_WRAPPERS,
+  REQUEST_METHODS,
+} from "./routeWrappers.js";
 
 import type { ParameterAddress, PatternPack } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
@@ -35,24 +40,6 @@ export const optionsSchema = z
   .strict();
 
 export type NestjsRestPackOptions = z.infer<typeof optionsSchema>;
-
-const NEST_APPLICATION = {
-  importModule: "@nestjs/core",
-  importName: "NestFactory",
-  factory: "create",
-};
-
-// The numbers `RequestMethod` in `@nestjs/common` gives each verb.
-const REQUEST_METHODS: Record<number, string> = {
-  0: "GET",
-  1: "POST",
-  2: "PUT",
-  3: "DELETE",
-  4: "PATCH",
-  5: "*",
-  6: "OPTIONS",
-  7: "HEAD",
-};
 
 // `@Res()` hands a handler the response object of the library Nest runs
 // on, wherever the parameter is.
@@ -195,6 +182,7 @@ export function nestjsRestFramework(
             pathPrefix: { key: "prefix", default: "v" },
             defaultVersionKey: "defaultVersion",
           },
+          wrappers: NEST_ROUTE_WRAPPERS,
         },
         requiresImport: ["@nestjs/common"],
       },

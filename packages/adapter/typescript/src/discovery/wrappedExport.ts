@@ -293,7 +293,7 @@ function unreadLayer(
  * The project file a wrapper is written in, or the module it is
  * imported from when the run has no source for it.
  */
-function declaredIn(written: Node, resolution: ResolutionStore): string {
+export function declaredIn(written: Node, resolution: ResolutionStore): string {
   const behind = resolution.resolveWrittenValue(written);
   if (behind !== null && !isInExternalCode(behind.getSourceFile())) {
     return behind.getSourceFile().getFilePath();
@@ -306,7 +306,7 @@ function declaredIn(written: Node, resolution: ResolutionStore): string {
 }
 
 /** `Sentry` in `Sentry.wrapRouteHandler`, the name an import binds. */
-function leftmostName(written: Node): string {
+export function leftmostName(written: Node): string {
   if (Node.isPropertyAccessExpression(written)) {
     return leftmostName(written.getExpression());
   }

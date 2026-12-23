@@ -174,6 +174,23 @@ export function specifierImportedAs(
   return load?.specifier ?? null;
 }
 
+/** Whether the name is a file's own import from a package, which the run has no source for. */
+export function importedFromPackage(
+  sourceFile: SourceFile,
+  local: string,
+): boolean {
+  const load = moduleLoadsOf(sourceFile).find((one) =>
+    one.names.some((name) => name.local === local),
+  );
+  if (load === undefined || /^\.{0,2}\//.test(load.specifier)) {
+    return false;
+  }
+  const file = loadedFileOf(load);
+  return (
+    file === undefined || file.isInNodeModules() || file.isDeclarationFile()
+  );
+}
+
 /** Every place the file loads one of `modules`, by an import or a `require`. */
 export function loadsOfModules(
   sourceFile: SourceFile,

@@ -375,6 +375,14 @@ export function routeVersionSegments(
   return versionSegmentsOf(app, stated);
 }
 
+/** Whether this is the segment of the application's default version, or may be, when suss can't tell which version that is. */
+export function mayBeDefaultVersion(
+  { app }: RouteVersions,
+  segment: string | null,
+): boolean {
+  return versionSegmentsOf(app, UNSTATED)?.includes(segment) ?? true;
+}
+
 /** What the version decorator on the route's own method states, when it has one. */
 function methodVersionOf(
   routeDecorator: Node,

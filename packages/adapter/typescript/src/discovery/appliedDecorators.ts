@@ -9,13 +9,12 @@
  * the run has no source for it.
  */
 
-import { loadedFileOf, moduleLoadsOf } from "../facts/moduleLoads.js";
-import { isInExternalCode } from "../resolve/unfollowedCall.js";
 import { importedDecoratorLocals } from "./decoratedMembers.js";
 import {
   type AppliedDecorator,
   decoratorsAppliedBy,
 } from "./decoratorComposition.js";
+import { importedFromPackage, specifierImportedAs } from "./importScan.js";
 
 import type { Decorator, SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
@@ -78,14 +77,12 @@ export class AppliedDecorators {
 
   /** Whether a package other than the framework exports the decorator. */
   private isFromPackage(decorator: Decorator): boolean {
-    const [root] = decorator.getFullName().split(".");
-    const load = moduleLoadsOf(this.sourceFile).find((one) =>
-      one.names.some((name) => name.local === root),
+    const [root = ""] = decorator.getFullName().split(".");
+    const specifier = specifierImportedAs(this.sourceFile, root);
+    return (
+      specifier !== null &&
+      !this.modules.includes(specifier) &&
+      importedFromPackage(this.sourceFile, root)
     );
-    if (load === undefined || this.modules.includes(load.specifier)) {
-      return false;
-    }
-    const file = loadedFileOf(load);
-    return file === undefined || isInExternalCode(file);
   }
 }

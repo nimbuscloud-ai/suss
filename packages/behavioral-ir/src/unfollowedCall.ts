@@ -43,7 +43,13 @@ export type UnfollowedReason =
   | "behindUnreadAncestor"
   | "selfCallInMixin"
   | "unsettledJob"
-  | "handedBlock";
+  | "handedBlock"
+  /** Something the framework runs before a route's handler, such as a guard, that no summary describes. */
+  | "unreadBeforeRoute"
+  /** The same, for something that runs before the handler and again on what it sends. */
+  | "unreadAroundRoute"
+  /** The same, for something that runs only after an error. */
+  | "unreadOnError";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
@@ -54,6 +60,8 @@ export interface UnfollowedCall {
   readonly candidates?: number;
   /** True when every place the unit makes this call uses its result as a value. */
   readonly usedAsValue?: boolean;
+  /** What the framework calls something it runs around a route, such as "guard". */
+  readonly wrapperKind?: string;
 }
 
 /**
@@ -79,6 +87,9 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   selfCallInMixin: true,
   unsettledJob: true,
   handedBlock: true,
+  unreadBeforeRoute: true,
+  unreadAroundRoute: true,
+  unreadOnError: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -144,6 +155,12 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} enqueues a background job, and suss couldn't work out which job. What the job does is missing from this summary`,
   handedBlock: ({ callee }) =>
     `The call to ${callee} is in a block the file hands to another method as it loads, and that method decides whether the block runs. What runs there is missing from this summary`,
+  unreadBeforeRoute: ({ callee, wrapperKind }) =>
+    `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`,
+  unreadAroundRoute: ({ callee, wrapperKind }) =>
+    `The ${wrapperKind ?? "wrapper"} ${callee} runs around this route's handler, and may respond first or change what the handler sends. suss didn't read it, so what it does is missing from this summary`,
+  unreadOnError: ({ callee, wrapperKind }) =>
+    `The ${wrapperKind ?? "error handler"} ${callee} runs when this route throws, and may change what the route sends. suss didn't read it, so what it sends is missing from this summary`,
 };
 
 export function unfollowedCallGap(stop: UnfollowedCall): Gap {

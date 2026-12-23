@@ -102,6 +102,8 @@ export {
   referenceOf,
   resourceNameIn,
   restBinding,
+  routePathAdmits,
+  routePathsMeet,
   rpcBinding,
   rpcIdentityKey,
   rpcNamesMeet,

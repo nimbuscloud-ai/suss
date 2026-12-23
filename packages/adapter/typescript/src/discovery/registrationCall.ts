@@ -67,6 +67,7 @@ import type {
 } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
 import type { GlobalPrefix } from "./globalPrefix.js";
+import type { WrapperRegistrations } from "./registeredWrappers.js";
 import type { AppVersioning } from "./routeVersioning.js";
 import type { DiscoveredUnit } from "./shared.js";
 
@@ -106,6 +107,8 @@ export interface MountPrefixIndex {
   globalPrefixes?: ReadonlyMap<string, GlobalPrefix>;
   /** How the run's applications serve API versions, keyed by `routeVersioningKey`. */
   versionings?: ReadonlyMap<string, AppVersioning>;
+  /** What the run's applications and modules put around routes, keyed by `wrapperRegistrationsKey`. */
+  wrapperRegistrations?: ReadonlyMap<string, WrapperRegistrations>;
   /** By pack, the mount calls that serve requests beside the routes suss read. */
   servedBeside?: ReadonlyMap<string, readonly MountBeside[]>;
   /** By pack that states what it serves beside its routes, the creation site of every app and router it builds. */
