@@ -617,12 +617,13 @@ function readAndCheck(
       sourceFile.set(summary, one.file);
     }
   }
+  const unread = unreadRecordOf(dir, notes);
   return {
     summaries,
     sourceFile,
     skipped,
-    rawResult: checkAll(summaries),
-    unread: unreadRecordOf(dir, notes),
+    rawResult: checkAll(summaries, { unread }),
+    unread,
   };
 }
 
