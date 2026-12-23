@@ -7,6 +7,41 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.42.3 (2026-12-23)
+
+0.42.3 fixes two security problems. Please upgrade if you run suss on code that other people can change, such as pull requests from outside your team or repositories you cloned to try something.
+
+### Who is affected
+
+Both problems need a repository that somebody prepared on purpose. We found both ourselves, and we don't know of any case where one was used.
+
+| Problem | Versions |
+|---|---|
+| suss could delete folders outside the repository | 0.39.0 to 0.42.2 |
+| suss could run code from the repository it reads | 0.33.0 to 0.42.2 |
+
+### Deleting folders outside the repository
+
+suss keeps a cache in `.suss/cache` and deletes the oldest parts when it grows past 1 GB. A repository could contain a link inside that folder, and the cleanup then deleted what was behind the link.
+
+suss now leaves links inside its cache alone. If `.suss` or `.suss/cache` is a link that leads out of the repository, suss reads without a cache and says so. To keep the cache in another place, pass `--cache-dir <path>` or set `SUSS_CACHE_DIR`.
+
+`suss map`, `suss init --write`, `suss check --base`, the MCP server and the Claude Code plugin also wrote files through such links. They don't any more, and each one says when it leaves a file out because of a link.
+
+To see whether a repository contains links at or under `.suss`, ask git for them:
+
+```sh
+git ls-files --stage | grep -E '^120000.*\.suss(/|$)'
+```
+
+### Running code from the repository
+
+`suss.json` lists the packs a project uses. A pack is a program, and suss loaded whatever the file gave as its name, including a path or an address with the code in it.
+
+`suss.json` can now list a pack only by its package name, such as `express` or `@acme/suss-pack`. For anything else, suss stops and says which entry it is. If your `suss.json` has a path to a pack of your own, install that pack as a package and list its name.
+
+Upgrade with `npm install -D @suss/cli@0.42.3`, or run `npx @suss/cli@0.42.3`.
+
 ## 0.42.2 (2026-12-23)
 
 0.42.2 reads more of the everyday ways people write a service: Express apps that use `require`, routers mounted more than once, clients that test a status in Python or Ruby, and the responses a FastAPI or Flask-RESTX route builds.

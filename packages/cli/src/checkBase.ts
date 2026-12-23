@@ -19,11 +19,13 @@ import os from "node:os";
 import path from "node:path";
 
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
+import { linkLeadingOut } from "@suss/extractor";
 
-import { isInlineConfig, packSpecFrom, splitSpec } from "./extract.js";
+import { isInlineConfig, packSpecFrom } from "./extract.js";
 import { acquireFolderLock, releaseFolderLock } from "./folderLock.js";
 import { languageOfFile } from "./language.js";
 import { nothingMatchedMessage } from "./nothingMatched.js";
+import { splitSpec } from "./packSpec.js";
 import { PROJECT_FILE } from "./projectFile.js";
 import { commandFor, declaredReads, readProjectInto } from "./projectRead.js";
 import { UsageError } from "./usageError.js";
@@ -229,7 +231,7 @@ async function readIntoTree(
   const present = reads.reads.filter((entry) =>
     fs.existsSync(path.resolve(baseRoot, inputOf(entry))),
   );
-  useProjectFileFrom(project, baseRoot);
+  useProjectFileFrom(project, tree, baseRoot);
   process.stderr.write(
     `Reading ${revision.ref} at ${revision.commit.slice(0, 7)} into a temporary folder, with the same reads:\n${present.map((entry) => `  ${commandFor(entry)}`).join("\n")}\n`,
   );
@@ -287,12 +289,40 @@ function configTextsOf(
  * the working tree's copy, which is often not committed yet, so a read
  * of either side finds the same file.
  */
-function useProjectFileFrom(project: string, baseRoot: string): void {
+function useProjectFileFrom(
+  project: string,
+  tree: string,
+  baseRoot: string,
+): void {
   const own = path.join(project, PROJECT_FILE);
   if (!fs.existsSync(own) || !fs.existsSync(baseRoot)) {
     return;
   }
-  fs.copyFileSync(own, path.join(baseRoot, PROJECT_FILE));
+  copyIntoTree(tree, own, path.join(baseRoot, PROJECT_FILE));
+}
+
+/**
+ * Copies a file into the base's folder. The commit can have links, so a
+ * file is left out, with a line that says so, when its folder there leads
+ * out of the base. A link with the file's own name is replaced. Returns
+ * whether it copied.
+ */
+function copyIntoTree(tree: string, from: string, to: string): boolean {
+  const folder = path.dirname(to);
+  const link = linkLeadingOut(
+    tree,
+    path.relative(tree, folder).split(path.sep),
+  );
+  if (link !== null) {
+    process.stderr.write(
+      `Left ${path.relative(tree, to)} out of the temporary folder, because ${path.relative(tree, link)} is a link there that leads out of it.\n`,
+    );
+    return false;
+  }
+  fs.mkdirSync(folder, { recursive: true });
+  fs.rmSync(to, { force: true });
+  fs.copyFileSync(from, to);
+  return true;
 }
 
 /** The folder an extract reads, or the file a contract reads, relative to the project root. */
@@ -337,9 +367,7 @@ function packSpecCopied(top: string, tree: string, spec: string): string {
     return spec;
   }
   const copy = path.join(tree, path.relative(top, configPath));
-  fs.mkdirSync(path.dirname(copy), { recursive: true });
-  fs.copyFileSync(configPath, copy);
-  return `${name}=${copy}`;
+  return copyIntoTree(tree, configPath, copy) ? `${name}=${copy}` : spec;
 }
 
 /**

@@ -305,6 +305,20 @@ describe("a note a read of the whole project moves under the read's folder", () 
     ]);
   });
 
+  it("replaces a link that has the note's name", () => {
+    const outside = path.join(scratch, "notes.txt");
+    const note = path.join(scratch, "0-extract.incomplete.json");
+    fs.writeFileSync(outside, "mine");
+    fs.symlinkSync(outside, note);
+
+    writeUnreadNote(note, { directory: "." }, [
+      contractUnreadPart("openapi", "docs/api.yaml", "it is empty"),
+    ]);
+
+    expect(fs.readFileSync(outside, "utf8")).toBe("mine");
+    expect(fs.lstatSync(note).isSymbolicLink()).toBe(false);
+  });
+
   it("removes a note an earlier read left when this read read everything", () => {
     const note = path.join(scratch, "0-extract.incomplete.json");
     writeUnreadNote(note, { directory: "." }, [

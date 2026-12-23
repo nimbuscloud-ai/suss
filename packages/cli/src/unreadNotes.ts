@@ -21,7 +21,11 @@ import {
   SUMMARY_SCHEMA_VERSION,
   unreadPartsOfNote,
 } from "@suss/behavioral-ir";
-import { isSameOrUnder, pathInProject } from "@suss/behavioral-ir/files";
+import {
+  isSameOrUnder,
+  pathInProject,
+  writeFileAtomically,
+} from "@suss/behavioral-ir/files";
 
 import type {
   JavaScriptLeftOut,
@@ -311,7 +315,8 @@ export function writeUnreadNote(
     ...(read === null ? {} : { read }),
     unread: parts,
   };
-  fs.writeFileSync(file, `${JSON.stringify(note, null, 2)}\n`);
+  // Nobody gives this file's name, so a link that has it is replaced.
+  writeFileAtomically(file, [`${JSON.stringify(note, null, 2)}\n`]);
 }
 
 /**

@@ -133,8 +133,7 @@ export function storedFilesOf(
   entryDir: string,
 ): { id: string; file: string }[] {
   const found: { id: string; file: string }[] = [];
-  for (const kind of [SHARDS_DIR, RECORDS_DIR]) {
-    const root = path.join(entryDir, kind);
+  for (const root of storeFoldersOf(entryDir)) {
     for (const prefix of namesIn(root)) {
       for (const name of namesIn(path.join(root, prefix))) {
         if (STORED_ID.test(name)) {
@@ -147,6 +146,11 @@ export function storedFilesOf(
     }
   }
   return found;
+}
+
+/** The two folders of an entry that every checkout writing to it shares. */
+export function storeFoldersOf(entryDir: string): string[] {
+  return [SHARDS_DIR, RECORDS_DIR].map((kind) => path.join(entryDir, kind));
 }
 
 /** When the file was last written, or now for one already gone. */

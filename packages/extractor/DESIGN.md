@@ -455,6 +455,8 @@ A cache directory keeps 1 GiB unless `SUSS_CACHE_MAX_MB` sets another budget. Af
 
 A checkout's folder time says when it was last used: a write renames its manifest into it, and a hit touches it. An entry an older layout wrote, with no checkout folders, counts as one checkout of its whole size. An entry that lost a checkout deletes the shards and records none of its remaining checkouts lists, waiting `SHARED_GRACE_MS` on new ones in case another process is writing to it, and an entry left with no checkout is deleted.
 
+suss doesn't make links in the cache, so what is behind one isn't the cache's to change. The cleanup leaves an entry with a linked folder as it is, and a run whose own entry has one goes without the cache. On the way to the cache, at `.suss` or `.suss/cache`, a link is followed as long as it stays in the repository. `linkedFolders.ts` has both checks.
+
 Counting each checkout on its own lets many worktrees of one repository share an entry, each keeping the shards it reads, and lets a pair of builds alternate without either losing its entry, as long as both fit.
 
 ## Loading a tree-sitter grammar

@@ -21,6 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { writeFileAtomically } from "@suss/behavioral-ir/files";
 import {
   checkDir,
   checkDirectory,
@@ -96,7 +97,7 @@ export class LiveSocket {
     const server = this.server;
     this.server = null;
     const record = liveRecordFor(this.project.root);
-    if (readRecord(record)?.pid === process.pid) {
+    if (record !== null && readRecord(record)?.pid === process.pid) {
       fs.rmSync(record, { force: true });
     }
     // Closing a server unlinks the path it listened on. When another
@@ -144,13 +145,16 @@ export class LiveSocket {
     }
     this.project.buildElsewhere(null);
     const record = liveRecordFor(this.project.root);
+    if (record === null) {
+      process.stderr.write(
+        "[suss] The plugin's hooks run the CLI instead of asking this server, because .suss or .suss/live is a link that leads out of the repository. Pass --cache-dir <path> to keep the server's record somewhere else.\n",
+      );
+      return;
+    }
     makeIgnoredDirectory(path.dirname(record));
-    const temporary = `${record}.${process.pid}`;
-    fs.writeFileSync(
-      temporary,
+    writeFileAtomically(record, [
       JSON.stringify({ socket: this.socketPath, pid: process.pid }),
-    );
-    fs.renameSync(temporary, record);
+    ]);
   }
 
   /**
