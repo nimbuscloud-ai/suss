@@ -33,7 +33,9 @@ export interface MountReading {
 
 /** A mount call that serves requests beside the routes suss read. */
 export interface MountBeside {
-  by: "proxy" | "static" | "mount";
+  by: ServingCall["by"] | "mount";
+  /** The methods it responds to itself, when the pack lists them. */
+  methods?: readonly string[];
   /** The prefix it is mounted at, or null when that did not read. */
   prefix: string | null;
   file: string;
@@ -79,9 +81,9 @@ export function noteUnprefixedMount(
     return;
   }
   for (const arg of args) {
-    const by = servingCallOf(arg, beside.servingCalls, reading.resolution);
-    if (by !== null) {
-      beside.found(besideAt(call, by, "/"));
+    const serving = servingCallOf(arg, beside.servingCalls, reading.resolution);
+    if (serving !== null) {
+      beside.found(servedBy(serving, call, "/"));
     }
   }
 }
@@ -103,9 +105,9 @@ export function noteMountedBeside(
     if (written !== null && routers.has(nodeId(written))) {
       continue;
     }
-    const by = servingCallOf(arg, beside.servingCalls, resolution);
-    if (by !== null) {
-      beside.found(besideAt(call, by, prefix));
+    const serving = servingCallOf(arg, beside.servingCalls, resolution);
+    if (serving !== null) {
+      beside.found(servedBy(serving, call, prefix));
       continue;
     }
     if (!plainMiddleware(arg, reading)) {
@@ -192,6 +194,17 @@ function besideAt(
   };
 }
 
+function servedBy(
+  { by, methods }: ServingCall,
+  call: CallExpression,
+  prefix: string,
+): MountBeside {
+  return {
+    ...besideAt(call, by, prefix),
+    ...(methods === undefined ? {} : { methods }),
+  };
+}
+
 function writtenAsString(value: Node): boolean {
   return (
     Node.isStringLiteral(value) ||
@@ -270,12 +283,12 @@ function isFunction(
   );
 }
 
-/** What a call to one of the pack's serving functions serves, or null for any other value. */
+/** The serving function of the pack's that the value is a call to, or null for any other value. */
 function servingCallOf(
   value: Node,
   servingCalls: readonly ServingCall[],
   resolution: ResolutionStore | undefined,
-): ServingCall["by"] | null {
+): ServingCall | null {
   if (!Node.isCallExpression(value) || resolution === undefined) {
     return null;
   }
@@ -283,7 +296,7 @@ function servingCallOf(
   for (const serving of servingCalls) {
     const names = resolution.importedNamesOf(callee, [serving.module]);
     if (names.some((name) => serving.names.includes(name))) {
-      return serving.by;
+      return serving;
     }
   }
   return null;

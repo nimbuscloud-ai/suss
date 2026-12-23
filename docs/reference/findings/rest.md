@@ -352,6 +352,8 @@ A call that doesn't pair with anything is reported only when suss read enough to
 3. It read the service's whole route table.
 4. The service doesn't have a route that can take the call, whatever its parameters are. A call to `/workspaces/{id}/{kind}` may reach `/workspaces/{id}/invites`.
 
+A GET route also takes a HEAD call in Express, Next.js, Flask and Rails, and the first three respond to OPTIONS at a route's path. FastAPI sends a 405 for both, so suss reports them there.
+
 A call that meets everything but the first goes under `unchecked.routes` in the JSON, with the reason, and the text report lists it.
 
 That keeps "suss checked and didn't find anything" apart from "suss couldn't tell which service the call goes to". The usual case is a relative call from a frontend package that doesn't serve any routes itself and reaches the API through a proxy.

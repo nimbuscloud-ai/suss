@@ -19,7 +19,7 @@ describe("flaskRestxFramework", () => {
   it("accepts flask_restx's own module by default", () => {
     const pack = flaskRestxFramework();
     expect(pack.name).toBe("flask-restx");
-    expect(pack.version).toBe("7");
+    expect(pack.version).toBe("8");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -303,14 +303,14 @@ describe("what a flask-restx app serves beside its resources", () => {
     ]);
 
     expect(beside).toEqual([
-      "static GET,HEAD /static/{path*}",
-      "page GET,HEAD /swagger.json",
-      "page GET,HEAD /api/swagger.json",
-      "page GET,HEAD /api/orders/swagger.json",
+      "static GET,HEAD,OPTIONS /static/{path*}",
+      "page GET,HEAD,OPTIONS /swagger.json",
+      "page GET,HEAD,OPTIONS /api/swagger.json",
+      "page GET,HEAD,OPTIONS /api/orders/swagger.json",
       "mount * /reports/{path*}",
-      "unread GET,POST /health",
-      "unread GET /reports/{name+}",
-      "unread GET any",
+      "unread GET,POST,HEAD,OPTIONS /health",
+      "unread GET,HEAD,OPTIONS /reports/{name+}",
+      "unread GET,HEAD,OPTIONS any",
       "unread * any",
     ]);
   });
@@ -329,13 +329,13 @@ describe("what a flask-restx app serves beside its resources", () => {
       await at(
         'app = Flask(__name__, static_folder="../web/dist", static_url_path="")',
       ),
-    ).toEqual(["static GET,HEAD /{path*}"]);
+    ).toEqual(["static GET,HEAD,OPTIONS /{path*}"]);
     expect(await at('app = Flask(__name__, static_folder="assets")')).toEqual([
-      "static GET,HEAD /assets/{path*}",
+      "static GET,HEAD,OPTIONS /assets/{path*}",
     ]);
     expect(await at("app = Flask(__name__, static_folder=None)")).toEqual([]);
     expect(await at("app = Flask(__name__, static_folder=FOLDER)")).toEqual([
-      "static GET,HEAD any",
+      "static GET,HEAD,OPTIONS any",
     ]);
   });
 

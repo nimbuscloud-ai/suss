@@ -34,5 +34,6 @@
   "on": "Express: the app method that listens for an event, such as `mount`",
   "createServer": "Node: the http and https function that serves a request handler, such as an Express app",
   "https": "Node: the module that serves HTTPS",
-  "supertest": "supertest: the test client package, whose default export calls an app in place"
+  "supertest": "supertest: the test client package, whose default export calls an app in place",
+  "cors": "cors: the CORS middleware package, whose default export responds to every OPTIONS request"
 }

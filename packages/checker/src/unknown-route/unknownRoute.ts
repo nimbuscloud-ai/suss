@@ -365,11 +365,7 @@ function missingRouteFinding(
   // has a hole where the route writes a segment, and pairing does not
   // guess that the two are equal. A method suss couldn't read may be any.
   const { method } = call;
-  if (
-    meeting.some(
-      (route) => method === null || methodsAgree(routeMethod(route), method),
-    )
-  ) {
+  if (meeting.some((route) => method === null || respondsTo(route, method))) {
     return [];
   }
   const otherMethods = [
@@ -418,7 +414,20 @@ function mayServeUnder(route: BehavioralSummary, call: RestCall): boolean {
   return (
     prefixLength > 0 &&
     routePathsMeet(path, `/${called.slice(prefixLength).join("/")}`) &&
-    (call.method === null || methodsAgree(routeMethod(route), call.method))
+    (call.method === null || respondsTo(route, call.method))
+  );
+}
+
+/**
+ * Whether a request with this method to the route's path gets a response,
+ * from the route or from its framework. A HEAD does where the route
+ * serves GET, in most frameworks.
+ */
+function respondsTo(route: BehavioralSummary, method: string): boolean {
+  const { alsoServes = [], answeredFor = [] } = readHttpMetadata(route) ?? {};
+  return (
+    methodsAgree(routeMethod(route), method) ||
+    [...alsoServes, ...answeredFor].includes(method.toUpperCase())
   );
 }
 

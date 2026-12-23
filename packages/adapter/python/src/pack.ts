@@ -22,6 +22,8 @@ import type {
   EntryPick,
   InvocationRecognizer,
   LibraryEnvVars,
+  LibraryVersions,
+  OtherMethods,
   PackWords,
   PatternPack,
   ReceiverOrigin,
@@ -137,6 +139,8 @@ export interface PyServedBeside {
    * library call may serve any path.
    */
   runners?: readonly ReceiverOrigin[];
+  /** The methods that get a response at a route's path though the route doesn't list them. */
+  otherMethods?: OtherMethods;
 }
 
 export interface PyServer {
@@ -205,6 +209,8 @@ export interface PyRouteCall {
   methods:
     | readonly string[]
     | { pick: EntryPick; unstated?: readonly string[] };
+  /** Set where a route this call adds for GET also serves HEAD, though the framework's own routes don't. */
+  headOnGet?: LibraryVersions;
 }
 
 /** Another app, a blueprint or a static file server mounted at a path. */

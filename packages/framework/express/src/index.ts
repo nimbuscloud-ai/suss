@@ -205,7 +205,20 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
       by: "proxy",
     },
     { module: "express-http-proxy", names: ["default"], by: "proxy" },
+    // Sends a 204 for every OPTIONS request, whether or not a route is there.
+    {
+      module: "cors",
+      names: ["default"],
+      by: "middleware",
+      methods: ["OPTIONS"],
+    },
   ],
+  // Express calls a GET handler for HEAD, and responds to OPTIONS with the
+  // methods a path has when no handler there does.
+  otherMethods: {
+    headOnGet: { library: "express", versions: ">=4.0.0 <6.0.0" },
+    optionsOnRoutes: { library: "express", versions: ">=4.0.0 <6.0.0" },
+  },
 };
 
 /** The express pack takes no options, so the CLI refuses any key. */

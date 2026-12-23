@@ -774,6 +774,8 @@ What each server serves:
 | `middleware` call | every path, unless the class is one the library ships that serves nothing of its own | `app.add_middleware(MetricsMiddleware)` |
 | `errorHandler` call | every path, when it may be registered for the library's not-found error | `app.add_exception_handler(404, f)` |
 
+`otherMethods` says which methods get a response at a route's path without being listed there, and in which versions of the library. Flask adds HEAD to a GET route and responds to OPTIONS itself, so flask-restx states both. FastAPI sends a 405 for each, so its pack leaves `otherMethods` out. A route added with Starlette's `add_route` does serve HEAD with GET, which that call's own `headOnGet` says.
+
 A mount whose value the pack's route table reads as the carrier of a root, the blueprint a flask-restx `Api` is built on, adds nothing, since the table puts the root's routes under the same path.
 
 Two parts come from the run rather than the pack. A mount the route table could not follow, such as `include_router` of a router a library builds, serves everything under the path it is mounted at, or any path when that did not read. And a middleware, a `before_request` hook or an error handler registered on the app by a decorator runs whether or not a route matches, so one that responds itself with anything but a 4xx or 5xx status it states may serve any path. So may a middleware that sends something other than what its continuation returned, such as a page in place of a 404, since its unit stops reading at the call.

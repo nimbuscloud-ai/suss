@@ -25,7 +25,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "4";
+const VERSION = "5";
 
 const ROUTE_METHODS = [
   "GET",
@@ -203,6 +203,12 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
     property: "matcher",
   },
   patternSyntax: "pathToRegexp",
+  // A route file that exports GET serves HEAD with it, and one that
+  // doesn't export OPTIONS gets a 204 listing the methods it does.
+  otherMethods: {
+    headOnGet: { library: "next", versions: ">=13.2.0 <17.0.0" },
+    optionsOnRoutes: { library: "next", versions: ">=13.2.0 <17.0.0" },
+  },
 };
 
 /** The config file beside each file the run reads, which decides what the app serves besides its routes. */

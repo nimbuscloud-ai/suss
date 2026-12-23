@@ -64,6 +64,7 @@
   "docs_url": "FastAPI: the app keyword that moves the Swagger UI page, /docs when it is not passed, or turns it off with None",
   "redoc_url": "FastAPI: the app keyword that moves the ReDoc page, /redoc when it is not passed, or turns it off with None",
   "swagger_ui_oauth2_redirect_url": "FastAPI: the app keyword that moves the Swagger UI's OAuth2 redirect page, /docs/oauth2-redirect when it is not passed",
+  "starlette": "Starlette: the package FastAPI is built on, whose routes serve HEAD with GET",
   "app": "Starlette: the keyword on mount(...) that takes the app mounted at the path",
   "StaticFiles": "Starlette: the static file server, which FastAPI re-exports from fastapi.staticfiles",
   "add_api_route": "FastAPI: the app and router method that adds a route by a call, GET when it lists no methods",
