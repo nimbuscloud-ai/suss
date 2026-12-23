@@ -24,12 +24,15 @@ concurrency:
 # on each other. Wall clock is now the slowest of the three.
 #
 #   checks     lint, typecheck, build, every check: script that reads
-#              the tree rather than running it, and the client URL check
+#              the tree rather than running it, the client URL check,
+#              and the fuzzers, the acceptance journeys and the
+#              conformance suite, which run the CLI over fixtures
 #   test       the unit suite, then the badges it writes and the
 #              coverage floor read from them
-#   behaviour  dogfood and the self check that reads its output, the
-#              fuzzers, the acceptance journeys and the conformance
-#              suite, which run the CLI over fixtures
+#   behaviour  dogfood and the self check that reads its output
+#
+# The three suites in checks would fit in behaviour by topic, but
+# behaviour is the longer of the two jobs even without them.
 #
 # `ci` is the required check. It stays a job of its own, needing the
 # other three, so the name a branch ruleset asks for keeps reporting.
@@ -49,13 +52,14 @@ jobs:
   # rewords or squashes commits has the same tree as the push before it,
   # so the three jobs skip and ci reports the earlier pass.
   #
-  # behaviour is skipped on a narrower condition: refs/behaved/ records
-  # a hash of only what the behaviour job reads, packages and fixtures,
+  # behaviour is skipped on a narrower condition, and so are the three
+  # suites in checks that run the CLI over fixtures: refs/behaved/ records
+  # a hash of only what those read, packages and fixtures,
   # the scripts that drive them, and the intent documents the self check
   # compares against. Tests, READMEs and coverage output
   # are left out. A push that only adds a test or edits a README keeps
   # the same behaviour hash even though the tree changed, so behaviour
-  # skips while checks and test still run over the new tree.
+  # skips while test and the rest of checks still run over the new tree.
   guard:
     runs-on: ubuntu-latest
     if: ${{ !github.event.pull_request.draft }}
@@ -225,6 +229,24 @@ jobs:
       - name: Documented examples
         run: npm run check:examples
 
+      # These three run the built CLI over fixtures, so they skip when the
+      # guard found that nothing they read has changed since a pass, as the
+      # behaviour job does.
+      - name: Fuzz (fixed seed)
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        run: npm run check:fuzz
+
+      - name: Acceptance journeys
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        run: npm run test:acceptance
+
+      # One app written in every language suss reads, extracted and
+      # checked through the built CLI, so it runs here beside the
+      # journeys rather than in the unit suite.
+      - name: Conformance across languages
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        run: npm run test:conformance
+
       # The client URL check asks httpx, aiohttp, Faraday, Net::HTTP and
       # axios for the URL each builds and compares it with the client
       # pack's. It runs last, so the docs checks never read the gems.
@@ -328,26 +350,11 @@ jobs:
       - uses: ./.github/actions/prepare
         id: prepare
 
-      # These run the CLI over fixtures rather than going through turbo,
-      # so nothing else here would build what they load.
+      # Dogfood loads the built adapter without going through turbo, so
+      # nothing else here would build it.
       - name: Build
         if: steps.prepare.outputs.docs_only != 'true'
         run: npm run build
-
-      - name: Fuzz (fixed seed)
-        if: steps.prepare.outputs.docs_only != 'true'
-        run: npm run check:fuzz
-
-      - name: Acceptance journeys
-        if: steps.prepare.outputs.docs_only != 'true'
-        run: npm run test:acceptance
-
-      # One app written in every language suss reads, extracted and
-      # checked through the built CLI, so it runs here beside the
-      # journeys rather than in the unit suite.
-      - name: Conformance across languages
-        if: steps.prepare.outputs.docs_only != 'true'
-        run: npm run test:conformance
 
       # The count check reads what the dogfood run wrote, so the two
       # stay in order in the one job.
@@ -403,9 +410,9 @@ jobs:
   # its behaviour inputs under refs/behaved/, which is what the guard
   # looks up next time. The two hashes cover different things: tested
   # is the whole tree, so it clears every job at once on a reworded or
-  # squashed push; behaved is only what the behaviour job reads, so it
-  # clears only that job on a push that only touches a test or a
-  # README. It also records the dogfood counts the behaviour job
+  # squashed push; behaved is only what the behaviour job and the suites
+  # over fixtures in checks read, so it clears only those on a push that
+  # only touches a test or a README. It also records the dogfood counts the behaviour job
   # measured under refs/dogfood/<tree>. A pull request from a fork has a
   # read-only token, so its passes are not recorded.
   ci:
