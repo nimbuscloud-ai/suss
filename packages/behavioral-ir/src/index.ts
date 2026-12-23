@@ -140,6 +140,7 @@ export {
   sameDeclarations,
   TargetPlacements,
 } from "./callLinks.js";
+export { excludeEachOther, leftToTest } from "./conditionLogic.js";
 export {
   type BoundaryCall,
   type BoundaryGuard,
@@ -153,6 +154,12 @@ export {
   polarityOf,
   truthTestSubject,
 } from "./conditions.js";
+export {
+  formatCondition,
+  formatConditions,
+  formatRef,
+  onOneLine,
+} from "./conditionText.js";
 export { dropIdleReceivers, withConstructions } from "./constructions.js";
 export { sameUnit, withDeclaredDelivery } from "./declaredDelivery.js";
 export {
@@ -387,6 +394,7 @@ export {
   unreadWords,
 } from "./unread/unreadWords.js";
 export {
+  registrationConditions,
   type WrapperIndex,
   wrapperChain,
   wrapperFor,

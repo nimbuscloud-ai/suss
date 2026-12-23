@@ -18,12 +18,11 @@ import {
   boundaryGuardsOf,
   dispatchByType,
   displayLabel,
+  formatRef,
   groundBinding,
   guardSubject,
   polarityOf,
 } from "@suss/behavioral-ir";
-
-import { formatRef } from "./inspect.js";
 
 import type {
   BehavioralSummary,

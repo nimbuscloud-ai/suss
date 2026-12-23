@@ -17,6 +17,7 @@ import { z } from "zod";
 import { TypeShapeSchema } from "@suss/ir-core";
 
 import { CaughtClassesSchema } from "./caughtBy.js";
+import { PredicateSchema } from "./schemas.js";
 
 import type { BehavioralSummary, Transition } from "./index.js";
 
@@ -261,6 +262,14 @@ const WrapperReferenceSchema = z.object({
    * function the framework runs, so nothing says what the wrapper sends.
    */
   unresolved: z.literal(true).optional(),
+  /**
+   * What the registration tests on each request before it runs the
+   * wrapper. All of them have to be true, and then the wrapper runs for
+   * certain. Composition puts them in front of the conditions of each
+   * outcome the wrapper adds. A test the unit's own registration settles
+   * isn't listed, and a wrapper it rules out isn't one of the unit's.
+   */
+  conditions: z.array(PredicateSchema).optional(),
 });
 
 const WrapperMetadataSchema = z.object({

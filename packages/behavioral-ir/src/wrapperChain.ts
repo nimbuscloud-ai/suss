@@ -10,7 +10,12 @@
 
 import { readWrapperMetadata } from "./metadata.js";
 
-import type { BehavioralSummary, WrapperReference } from "./index.js";
+import type {
+  BehavioralSummary,
+  Predicate,
+  Transition,
+  WrapperReference,
+} from "./index.js";
 
 /** A run's summaries keyed by file and name, the two fields a wrapper reference gives. */
 export type WrapperIndex = ReadonlyMap<string, BehavioralSummary[]>;
@@ -65,6 +70,46 @@ export function wrapperChain(
   summary: BehavioralSummary,
 ): readonly WrapperReference[] {
   return readWrapperMetadata(summary)?.applied ?? [];
+}
+
+/**
+ * What the registration of a wrapper tests before it runs the wrapper,
+ * for one outcome of it on this unit. Empty for a wrapper that runs for
+ * every request, and for an outcome of the unit's own. An outcome lists
+ * these ahead of its own conditions. A wrapper can be registered twice,
+ * and then the outcome belongs to the registration it starts with.
+ */
+export function registrationConditions(
+  unit: BehavioralSummary,
+  outcome: Transition,
+): readonly Predicate[] {
+  const from = readWrapperMetadata(outcome)?.from;
+  if (from === undefined) {
+    return [];
+  }
+  const registered = wrapperChain(unit)
+    .filter(
+      (one) =>
+        one.file === from.file &&
+        one.name === from.name &&
+        one.line === from.line &&
+        one.onThrow === from.onThrow,
+    )
+    .map((one) => one.conditions ?? [])
+    .filter((conditions) => startsWith(outcome.conditions, conditions));
+  return registered.reduce(
+    (longest, one) => (one.length > longest.length ? one : longest),
+    [],
+  );
+}
+
+function startsWith(
+  conditions: readonly Predicate[],
+  first: readonly Predicate[],
+): boolean {
+  return (
+    JSON.stringify(conditions.slice(0, first.length)) === JSON.stringify(first)
+  );
 }
 
 /**
