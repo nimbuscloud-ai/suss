@@ -49,7 +49,10 @@ export function packageConfig(options: PackageOptions = {}): ViteUserConfig {
   return toolConfig({
     ...test,
     coverage: {
-      provider: "v8",
+      // The v8 provider counts every script in the worker, TypeScript's
+      // compiler among them, which tripled the time of an extraction.
+      // Istanbul counts only the files in `include`.
+      provider: "istanbul",
       reporter: ["text", "json-summary"],
       include: ["src/**/*.ts"],
       exclude: [

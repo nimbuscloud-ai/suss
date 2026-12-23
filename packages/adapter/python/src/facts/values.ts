@@ -92,11 +92,11 @@ export function nodeAt(
     .split("-")
     .map((part) => Number.parseInt(part, 10));
   // Every key the rules hand back was written by `nodeId`.
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (start === undefined || end === undefined || Number.isNaN(start * end)) {
     return null;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
 
   let found: PyNode | null = root.descendantForIndex(
     start,
@@ -425,11 +425,11 @@ function emitCall(emitter: Emitter, call: PyNode): void {
   const callee = calleeKey(emitter, call);
   const args = field(call, "arguments");
   // The grammar writes both fields on every call.
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (callee === null || args === null) {
     return;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   const callKey = nodeId(emitter.filePath, call);
   addCall(emitter, callKey, callee);
   if (!emitter.insideMethod) {
@@ -685,11 +685,11 @@ function rowsOf(emitter: Emitter): AddRow {
 function emitAttribute(emitter: Emitter, attribute: PyNode): void {
   const object = field(attribute, "object");
   const property = field(attribute, "attribute");
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (object === null || property === null) {
     return;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   add(
     emitter,
     "readsProperty",
@@ -932,11 +932,11 @@ function orBranches(node: PyNode): PyNode[] | null {
   }
   const left = field(node, "left");
   const right = field(node, "right");
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (left === null || right === null) {
     return null;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   return [left, right];
 }
 
@@ -986,11 +986,11 @@ const STORE_TARGETS: Partial<
   attribute: (emitter, target, value, at) => {
     const object = field(target, "object");
     const property = field(target, "attribute");
-    /* v8 ignore start */
+    /* istanbul ignore start */
     if (object === null || property === null) {
       return;
     }
-    /* v8 ignore stop */
+    /* istanbul ignore stop */
     if (emitter.placedWrites.has(at)) {
       return;
     }
@@ -1543,11 +1543,11 @@ function emitFunctionFacts(
   };
   emitScopeWrites(inside, reading, false);
 
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (body === null) {
     return funcKey;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
 
   emitNestedDefinitions(inside, body);
 
@@ -2554,11 +2554,11 @@ interface WriteSink {
 function readAssignment(node: PyNode, sink: WriteSink): void {
   const left = field(node, "left");
   const right = field(node, "right");
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (left === null) {
     return;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   sink.recordThrough(left, node);
   const written = right === null ? null : assignedValue(right);
   const names = targetNames(left);
@@ -2593,11 +2593,11 @@ function readAugmentedAssignment(node: PyNode, sink: WriteSink): void {
 /** A loop target takes one element per turn, and the element is written nowhere. */
 function readIterationTarget(node: PyNode, sink: WriteSink): void {
   const left = field(node, "left");
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (left === null) {
     return;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   for (const name of targetNames(left)) {
     sink.record(name.text, {
       value: null,

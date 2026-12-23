@@ -5,7 +5,7 @@ export default toolConfig({
   // generated program; give the fuzz suites generous headroom.
   testTimeout: 120_000,
   coverage: {
-    provider: "v8",
+    provider: "istanbul",
     // text only: no json-summary. This package deliberately stays out
     // of the committed-coverage / badge / regression-gate machinery
     // (scripts/coverage-packages.mjs); emitting coverage-summary.json

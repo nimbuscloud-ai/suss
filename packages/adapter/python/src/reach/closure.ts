@@ -787,11 +787,11 @@ function bodyOf(source: ReachedFunction): BodyCalls {
   // A module has no body field, so its own statements are the body.
   const body = isModule(node) ? node : field(node, "body");
   // The grammar writes a body on every def.
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (body === null) {
     return { body, written: [] };
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   return {
     body,
     written: callsWritten(
@@ -888,11 +888,11 @@ function scanBody(
   const { file, node } = source;
   const { written, spellings } = read;
 
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (read.body === null) {
     return EMPTY_SCAN;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
 
   const ownParameters = callParameterNames(node, source.exportPath.length > 1);
 
