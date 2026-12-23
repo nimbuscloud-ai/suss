@@ -1,0 +1,154 @@
+{
+  "requests": [
+    { "route": "GET /", "url": "/" },
+    { "route": "GET /", "url": "/", "headers": { "x-cleaning": "on" } },
+    { "route": "GET /pumps/{}", "url": "/pumps/kelp" },
+    { "route": "GET /pumps/{}", "url": "/pumps/reef" },
+    {
+      "route": "GET /pumps/{}",
+      "url": "/pumps/kelp",
+      "headers": { "x-cleaning": "on" }
+    },
+    { "route": "GET /map", "url": "/map" },
+    { "route": "GET /map", "url": "/map", "headers": { "x-cleaning": "on" } },
+    { "route": "GET /shop", "url": "/shop" },
+    { "route": "GET /shop", "url": "/shop", "headers": { "x-cleaning": "on" } },
+    { "route": "GET /tides", "url": "/tides" },
+    {
+      "route": "GET /tides",
+      "url": "/tides",
+      "headers": { "x-cleaning": "on" }
+    },
+    {
+      "route": "GET /api/tanks",
+      "url": "/api/tanks/",
+      "headers": { "x-station": "reef-desk" }
+    },
+    {
+      "route": "GET /api/tanks",
+      "url": "/api/tanks/",
+      "headers": { "x-station": "bus-stop" }
+    },
+    { "route": "GET /api/tanks", "url": "/api/tanks/" },
+    {
+      "route": "GET /api/tanks",
+      "url": "/api/tanks/",
+      "headers": { "x-cleaning": "on" }
+    },
+    {
+      "route": "GET /api/tanks/{}",
+      "url": "/api/tanks/reef",
+      "headers": { "x-station": "reef-desk" }
+    },
+    {
+      "route": "GET /api/tanks/{}",
+      "url": "/api/tanks/bath",
+      "headers": { "x-station": "reef-desk" }
+    },
+    {
+      "route": "GET /api/tanks/{}",
+      "url": "/api/tanks/reef",
+      "headers": { "x-station": "bus-stop" }
+    },
+    { "route": "GET /api/tanks/{}", "url": "/api/tanks/reef" },
+    {
+      "route": "GET /api/tanks/{}",
+      "url": "/api/tanks/reef",
+      "headers": { "x-cleaning": "on" }
+    },
+    {
+      "route": "POST /api/tanks",
+      "url": "/api/tanks/",
+      "headers": { "x-station": "reef-desk" },
+      "body": { "name": "Jellyfish" }
+    },
+    {
+      "route": "POST /api/tanks",
+      "url": "/api/tanks/",
+      "headers": { "x-station": "reef-desk" },
+      "body": { "litres": 40 }
+    },
+    {
+      "route": "POST /api/tanks",
+      "url": "/api/tanks/",
+      "headers": { "x-station": "bus-stop" },
+      "body": { "name": "Jellyfish" }
+    },
+    {
+      "route": "POST /api/tanks",
+      "url": "/api/tanks/",
+      "headers": { "x-cleaning": "on" },
+      "body": { "name": "Jellyfish" }
+    },
+    {
+      "route": "DELETE /api/tanks/{}",
+      "url": "/api/tanks/kelp",
+      "headers": { "x-station": "reef-desk" }
+    },
+    {
+      "route": "DELETE /api/tanks/{}",
+      "url": "/api/tanks/kelp",
+      "headers": { "x-station": "bus-stop" }
+    },
+    { "route": "DELETE /api/tanks/{}", "url": "/api/tanks/kelp" },
+    {
+      "route": "DELETE /api/tanks/{}",
+      "url": "/api/tanks/kelp",
+      "headers": { "x-cleaning": "on" }
+    },
+    {
+      "route": "GET /keepers/me",
+      "url": "/keepers/me",
+      "headers": { "authorization": "Bearer ada" }
+    },
+    {
+      "route": "GET /keepers/me",
+      "url": "/keepers/me",
+      "headers": { "authorization": "Bearer visitor" }
+    },
+    { "route": "GET /keepers/me", "url": "/keepers/me" },
+    {
+      "route": "GET /keepers/me",
+      "url": "/keepers/me",
+      "headers": { "x-cleaning": "on" }
+    },
+    {
+      "route": "GET /keepers/badge",
+      "url": "/keepers/badge",
+      "headers": { "authorization": "Bearer ada" }
+    },
+    { "route": "GET /keepers/badge", "url": "/keepers/badge" },
+    {
+      "route": "GET /keepers/badge",
+      "url": "/keepers/badge",
+      "headers": { "x-cleaning": "on" }
+    },
+    { "route": "GET /keepers/{}", "url": "/keepers/7" },
+    { "route": "GET /keepers/{}", "url": "/keepers/seven" },
+    {
+      "route": "GET /keepers/{}",
+      "url": "/keepers/7",
+      "headers": { "x-cleaning": "on" }
+    },
+    { "route": "GET /stock", "url": "/stock/?skip=1" },
+    { "route": "GET /stock", "url": "/stock/?skip=some" },
+    {
+      "route": "GET /stock",
+      "url": "/stock/",
+      "headers": { "x-cleaning": "on" }
+    },
+    { "route": "GET /feeds/today", "url": "/feeds/today" },
+    {
+      "route": "GET /feeds/today",
+      "url": "/feeds/today",
+      "headers": { "x-cleaning": "on" }
+    },
+    { "route": "POST /visits", "url": "/visits/?people=4" },
+    { "route": "POST /visits", "url": "/visits/" },
+    {
+      "route": "POST /visits",
+      "url": "/visits/?people=4",
+      "headers": { "x-cleaning": "on" }
+    }
+  ]
+}
