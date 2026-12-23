@@ -40,7 +40,7 @@ export interface FilesRead {
   /** The files the run read, absolute. */
   files: readonly string[];
   /** The ones it went on without, which the run reports by themselves. */
-  skipped: ReadonlySet<string>;
+  skipped: Pick<ReadonlySet<string>, "has">;
   /** The extensions of the run's language, each with its dot. */
   extensions: readonly string[];
   /** The folder the summaries' files are relative to. */
