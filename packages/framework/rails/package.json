@@ -55,6 +55,7 @@
   "devDependencies": {
     "@suss/behavioral-ir": "*",
     "@suss/checker": "*",
+    "@suss/framework-activerecord": "*",
     "tsup": "*",
     "typescript": "*",
     "vitest": "*"
