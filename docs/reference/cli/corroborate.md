@@ -9,6 +9,8 @@ description: Run each handler against the claims suss derived for it, and record
 
 It writes the same summaries `extract` writes, with a verdict added to each claim it was able to test.
 
+The handlers run with the permissions of whoever starts the command, and suss doesn't limit what they can do. Use it only on code you would run yourself.
+
 ```
 $ suss corroborate --experimental --dir fixtures/express -f express
 Ran 4 of 4 summaries against their own code.
@@ -42,8 +44,10 @@ suss corroborate --experimental [-p <tsconfig> | --dir <directory>] [-f <pack> .
 It runs a normal extraction. Then, for every summary in scope, it does three things:
 
 1. It generates request inputs that satisfy a transition's own extracted conditions.
-2. It executes the handler in a sandbox with a stub response object.
+2. It executes the handler with a stub response object.
 3. It compares the status it observed with the one the summary claimed.
+
+suss runs the handler's own function without the rest of its file. The output calls that the sandbox, and a claim stays untried when the handler needs something from outside it.
 
 The verdict lands on `transition.confidence.corroboration`:
 
