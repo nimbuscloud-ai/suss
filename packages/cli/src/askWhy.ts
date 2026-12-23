@@ -13,9 +13,6 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { PythonWhySession, preloadPythonGrammar } from "@suss/adapter-python";
-import { preloadRubyGrammar, RubyWhySession } from "@suss/adapter-ruby";
-import { TypeScriptWhySession } from "@suss/adapter-typescript";
 import { summaryIdentifier } from "@suss/behavioral-ir";
 import {
   boundariesTouchedBy,
@@ -29,6 +26,7 @@ import { gapCaveats } from "./askCaveats.js";
 import { groundedTouchesAt } from "./askGrounding.js";
 import { checkedOutSubmodules } from "./gitSubmodules.js";
 import { LANGUAGE_LABEL, LANGUAGES, languageOfFile } from "./language.js";
+import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
 import { functionsSpelled } from "./reachTarget.js";
 import { resolveTarget } from "./target.js";
 import { NO_WHY_PACKS, unloadedPackCaveats, whyPacksFor } from "./whyPacks.js";
@@ -69,35 +67,60 @@ interface WhySessionLike {
   explain(value: unknown, options?: { maxDepth?: number }): WhyExplained | null;
 }
 
-const SESSION_FOR: Record<
-  Language,
-  (options: { dir: string; whyPacks: WhyPacks }) => WhySessionLike
-> = {
-  typescript: ({ dir, whyPacks }) =>
-    new TypeScriptWhySession({ dir, packs: whyPacks.packs.typescript }),
-  python: ({ dir, whyPacks }) =>
-    new PythonWhySession({
-      dir,
-      additionalRoots: checkedOutSubmodules(path.resolve(dir)),
-      packs: whyPacks.packs.python,
-    }),
-  ruby: ({ dir, whyPacks }) =>
-    new RubyWhySession({ dir, packs: whyPacks.packs.ruby }),
+type OpenSession = (options: {
+  dir: string;
+  whyPacks: WhyPacks;
+}) => WhySessionLike;
+
+/** Loads a language's adapter and its grammar, and gives back what opens a session with them. */
+const LOAD_SESSION: Record<Language, () => Promise<OpenSession>> = {
+  typescript: async () => {
+    const { TypeScriptWhySession } = await LANGUAGE_ADAPTERS.typescript();
+    return ({ dir, whyPacks }) =>
+      new TypeScriptWhySession({ dir, packs: whyPacks.packs.typescript });
+  },
+  python: async () => {
+    const { PythonWhySession, preloadPythonGrammar } =
+      await LANGUAGE_ADAPTERS.python();
+    await preloadPythonGrammar();
+    return ({ dir, whyPacks }) =>
+      new PythonWhySession({
+        dir,
+        additionalRoots: checkedOutSubmodules(path.resolve(dir)),
+        packs: whyPacks.packs.python,
+      });
+  },
+  ruby: async () => {
+    const { RubyWhySession, preloadRubyGrammar } =
+      await LANGUAGE_ADAPTERS.ruby();
+    await preloadRubyGrammar();
+    return ({ dir, whyPacks }) =>
+      new RubyWhySession({ dir, packs: whyPacks.packs.ruby });
+  },
 };
 
-/** Loading a grammar is async and opening a session is not, so grammars load ahead of time. The TypeScript parser needs none. */
-const PRELOAD: Record<Language, (() => Promise<void>) | null> = {
-  typescript: null,
-  python: preloadPythonGrammar,
-  ruby: preloadRubyGrammar,
-};
+const loadedSessions = new Map<Language, OpenSession>();
 
 /**
- * Loads every language's parser before a why question runs, because
- * `askWhy` has to stay synchronous for its other callers.
+ * Loads every language's adapter and parser before a why question runs,
+ * because `askWhy` has to stay synchronous for its other callers.
  */
 export async function preloadWhySessions(): Promise<void> {
-  await Promise.all(LANGUAGES.map((language) => PRELOAD[language]?.()));
+  await Promise.all(
+    LANGUAGES.map(async (language) => {
+      loadedSessions.set(language, await LOAD_SESSION[language]());
+    }),
+  );
+}
+
+function loadedSession(language: Language): OpenSession {
+  const open = loadedSessions.get(language);
+  if (open === undefined) {
+    throw new Error(
+      "A why question reads the source, and the parsers aren't loaded. Await preloadForQuestion before asking one.",
+    );
+  }
+  return open;
 }
 
 /** Loads the parsers and the packs a why question about the source under `root` needs. */
@@ -189,10 +212,11 @@ function answerWhyResolves(
   const whyPacks = options.whyPacks ?? NO_WHY_PACKS;
   const packCaveats = unloadedPackCaveats(whyPacks, new Set([language]));
 
+  const open = loadedSession(language);
   let value: unknown | null;
   let explained: WhyExplained | null;
   try {
-    const session = SESSION_FOR[language]({ dir: root, whyPacks });
+    const session = open({ dir: root, whyPacks });
     value = session.findExpression(at.file, at.line, question.subject);
     explained = value === null ? null : session.explain(value);
   } catch (error) {
@@ -691,8 +715,9 @@ function openSession(
   root: string,
   whyPacks: WhyPacks,
 ): WhySessionLike | null {
+  const open = loadedSession(language);
   try {
-    return SESSION_FOR[language]({ dir: root, whyPacks });
+    return open({ dir: root, whyPacks });
   } catch {
     return null;
   }

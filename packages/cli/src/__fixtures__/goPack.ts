@@ -3,6 +3,8 @@
  * tests of a pack in a language the CLI doesn't run.
  */
 
+import { DECLARATIONS } from "@suss/packs/declarations";
+
 import { BUILTIN_FRAMEWORKS, PACK_LANGUAGE } from "../extract.js";
 
 import type { PackDeclaration } from "@suss/ir-core";
@@ -26,10 +28,13 @@ export default function acmeRouter(): { name: string } {
 
 /** Lists the pack the way a shipped one is, and returns what takes it off again. */
 export function listGoPack(): () => void {
+  const declarations = DECLARATIONS as Record<string, PackDeclaration>;
   BUILTIN_FRAMEWORKS[GO_PACK] = import.meta.url;
   PACK_LANGUAGE[GO_PACK] = "go";
+  declarations[import.meta.url] = declares;
   return () => {
     delete BUILTIN_FRAMEWORKS[GO_PACK];
     delete PACK_LANGUAGE[GO_PACK];
+    delete declarations[import.meta.url];
   };
 }

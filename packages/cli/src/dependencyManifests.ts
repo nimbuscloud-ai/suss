@@ -18,8 +18,8 @@ import path from "node:path";
 
 import { parsePipRequirementsLine } from "pip-requirements-js";
 
-import { readTomlFile, tableAt } from "@suss/adapter-python";
-import { readGemfileLock } from "@suss/adapter-ruby";
+import { readTomlFile, tableAt } from "@suss/adapter-python/project-files";
+import { readGemfileLock } from "@suss/adapter-ruby/project-files";
 import {
   absentReading,
   unreadableReading,

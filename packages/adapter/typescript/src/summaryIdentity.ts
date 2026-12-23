@@ -29,7 +29,7 @@ import {
   projectNameOf,
 } from "@suss/behavioral-ir/files";
 
-import { findNearestTsconfig } from "./bootstrap/noTsconfigProject.js";
+import { findNearestTsconfig } from "./bootstrap/sourceFolders.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 

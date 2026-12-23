@@ -4,26 +4,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  extractPythonProject,
-  findPythonFiles,
-  keptPythonParses,
-  parsePythonAhead,
-} from "@suss/adapter-python";
-import {
-  extractRubyProject,
-  findRubyFiles,
-  keptRubyParses,
-  parseRubyAhead,
-} from "@suss/adapter-ruby";
-import {
-  createProjectWithoutTsconfig,
-  createTypeScriptAdapter,
   findNearestTsconfig,
   pathFromRun,
   placeOutsideRun,
   readTsconfig,
   workspaceRootFor,
-} from "@suss/adapter-typescript";
+} from "@suss/adapter-typescript/project-files";
 import {
   describeJavaScriptLeftOut,
   dropIdleReceivers,
@@ -77,6 +63,7 @@ import {
   languageOfProject,
   parseLanguage,
 } from "./language.js";
+import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
 import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
 import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
@@ -253,41 +240,33 @@ function canonicalize(value: unknown): string {
 export async function builtinDeclarations(): Promise<
   Array<{ name: string; declares: PackDeclaration }>
 > {
-  const found: Array<{ name: string; declares: PackDeclaration }> = [];
-  for (const [name, specifier] of Object.entries(BUILTIN_FRAMEWORKS)) {
-    const mod = (await import(specifier)) as { declares?: PackDeclaration };
-    if (mod.declares !== undefined) {
-      found.push({ name, declares: mod.declares });
-    }
-  }
-  return found;
+  const { DECLARATIONS } = await import("@suss/packs/declarations");
+  return Object.entries(BUILTIN_FRAMEWORKS).flatMap(([name, specifier]) => {
+    const declares = DECLARATIONS[specifier];
+    return declares === undefined ? [] : [{ name, declares }];
+  });
 }
 
 /** A pack that doesn't declare itself could read anything. */
-function sidesOfModule(mod: PackModule): readonly PackSide[] {
-  return mod.declares === undefined ? EVERY_PACK_SIDE : packSides(mod.declares);
+function sidesOf(declares: PackDeclaration | undefined): readonly PackSide[] {
+  return declares === undefined ? EVERY_PACK_SIDE : packSides(declares);
 }
 
 /**
- * The sides each of these packs reads, by its `-f` name, for a process
- * that knows a read's packs without having loaded them, such as one whose
- * read failed. It imports only the packs it is asked about. A pack suss
- * doesn't ship could read anything.
+ * The sides each pack reads, by its `-f` name, for a process that knows a
+ * read's packs without having loaded them, such as one whose read failed.
+ * A pack suss doesn't ship could read anything.
  */
-export async function packSidesByName(
-  names: readonly string[],
-): Promise<(name: string) => readonly PackSide[]> {
-  const declared = new Map<string, readonly PackSide[]>();
-  for (const name of new Set(names)) {
+export async function packSidesByName(): Promise<
+  (name: string) => readonly PackSide[]
+> {
+  const { DECLARATIONS } = await import("@suss/packs/declarations");
+  return (name) => {
     const specifier = BUILTIN_FRAMEWORKS[name];
-    if (specifier !== undefined) {
-      declared.set(
-        name,
-        sidesOfModule((await import(specifier)) as PackModule),
-      );
-    }
-  }
-  return (name) => declared.get(name) ?? EVERY_PACK_SIDE;
+    return specifier === undefined
+      ? EVERY_PACK_SIDE
+      : sidesOf(DECLARATIONS[specifier]);
+  };
 }
 
 /**
@@ -815,7 +794,7 @@ async function loadPackFactory(
         configFile,
         projectRoot,
       ),
-      sides: sidesOfModule(mod),
+      sides: sidesOf(mod.declares),
       includes: mod.declares?.includes ?? [],
     };
   };
@@ -1154,6 +1133,12 @@ function tsconfigSource(tsconfig: string, walked: string): Source {
  */
 export function adapterSourceOf(
   source: Source,
+  {
+    createProjectWithoutTsconfig,
+  }: Pick<
+    typeof import("@suss/adapter-typescript"),
+    "createProjectWithoutTsconfig"
+  >,
   skipped?: SkippedFiles,
 ): Pick<
   TypeScriptAdapterConfig,
@@ -1268,11 +1253,12 @@ async function runTypeScript(
   runOptions: LanguageRunOptions,
 ): Promise<LanguageRun> {
   const { options } = runOptions;
+  const typescript = await LANGUAGE_ADAPTERS.typescript();
   const source = resolveSource(options);
   // Ids and the written summaries' paths are both relative to this root,
   // so a reader can rebuild an id from a summary's own fields.
   const runRoot = workspaceRootFor(source.root);
-  const stubOverlay = stubOverlayOf(loadStubs(runRoot));
+  const stubOverlay = await stubOverlayOf(loadStubs(runRoot));
   const testFiles = testFilesFor(options);
   const { configured, ...packConfig } = await packsToReadWith(
     options.frameworks,
@@ -1292,8 +1278,8 @@ async function runTypeScript(
 
   const make = (): ReportingAdapter => {
     const reports = clearReports({});
-    const adapter = createTypeScriptAdapter({
-      ...adapterSourceOf(source, runOptions.foldersSkipped),
+    const adapter = typescript.createTypeScriptAdapter({
+      ...adapterSourceOf(source, typescript, runOptions.foldersSkipped),
       projectRoot: runRoot,
       frameworks: packs,
       modules,
@@ -1392,7 +1378,13 @@ function tsconfigLimits(
 }
 
 async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
-  const stubOverlay = pythonStubOverlay(runOptions);
+  const {
+    extractPythonProject,
+    findPythonFiles,
+    keptPythonParses,
+    parsePythonAhead,
+  } = await LANGUAGE_ADAPTERS.python();
+  const stubOverlay = await stubOverlayOf(loadStubs(runOptions.root));
   const testFiles = testFilesFor(runOptions.options);
   const { configured, ...packConfig } = await packsToReadWith(
     runOptions.options.frameworks,
@@ -1483,7 +1475,9 @@ export function formatUnreadManifests(
 }
 
 async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
-  const stubOverlay = pythonStubOverlay(runOptions);
+  const { extractRubyProject, findRubyFiles, keptRubyParses, parseRubyAhead } =
+    await LANGUAGE_ADAPTERS.ruby();
+  const stubOverlay = await stubOverlayOf(loadStubs(runOptions.root));
   const testFiles = testFilesFor(runOptions.options);
   const { configured, ...packConfig } = await packsToReadWith(
     runOptions.options.frameworks,
@@ -2504,9 +2498,4 @@ export function relativizeRenderTargets(
   for (const child of root.children) {
     relativizeRenderTargets(child, projectRoot);
   }
-}
-
-/** The stub overlay for a Python or Ruby run, loaded from the run's root. */
-function pythonStubOverlay(runOptions: LanguageRunOptions): StubOverlay {
-  return stubOverlayOf(loadStubs(runOptions.root));
 }

@@ -15,7 +15,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { findNearestTsconfig, TSCONFIG_NAMES } from "@suss/adapter-typescript";
+import {
+  findNearestTsconfig,
+  TSCONFIG_NAMES,
+} from "@suss/adapter-typescript/project-files";
 import {
   describeJavaScriptLeftOut,
   isLeftOutWorthSaying,

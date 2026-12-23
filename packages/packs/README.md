@@ -19,6 +19,11 @@ import express from "@suss/packs/express";
 The CLI resolves `-f mongoose` to `@suss/packs/mongoose` itself, so you
 do not need an import to run `suss`.
 
+`@suss/packs/declarations` exports what every pack declares about itself:
+the libraries it reads, the sides of a boundary it covers, and the
+configuration it takes. The build writes that file from the packs, so
+reading it doesn't load all of them.
+
 ## Why one package
 
 npm issues a publishing credential through a trusted publisher, and each

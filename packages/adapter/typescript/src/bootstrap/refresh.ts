@@ -25,8 +25,8 @@ import { isRefused, refusedFilesIn } from "./refusedFiles.js";
 import { compilerSettingsText } from "./tsconfigFile.js";
 
 import type { Project, SourceFile } from "ts-morph";
-import type { TsconfigRead } from "./lazyProjectInit.js";
 import type { PackagesSeen } from "./packageLookups.js";
+import type { TsconfigRead } from "./tsconfigRead.js";
 
 /** What the project was last checked against, kept by the adapter. */
 export interface LoadedState {

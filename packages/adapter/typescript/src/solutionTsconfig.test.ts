@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { createTypeScriptAdapter } from "./adapter.js";
-import { readTsconfig } from "./bootstrap/lazyProjectInit.js";
+import { readTsconfig } from "./bootstrap/tsconfigRead.js";
 
 import type { PatternPack } from "@suss/extractor";
 

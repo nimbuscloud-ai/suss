@@ -13,13 +13,16 @@
 
 import path from "node:path";
 
-import { findNearestTsconfig, readTsconfig } from "@suss/adapter-typescript";
+import {
+  findNearestTsconfig,
+  readTsconfig,
+} from "@suss/adapter-typescript/project-files";
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
 
 import { filesOfProject, isProjectSourcePath } from "./projectSource.js";
 import { readJson } from "./workspaces.js";
 
-import type { TsconfigRead } from "@suss/adapter-typescript";
+import type { TsconfigRead } from "@suss/adapter-typescript/project-files";
 import type { JavaScriptLeftOut } from "@suss/behavioral-ir";
 
 const JAVASCRIPT = /\.[cm]?jsx?$/;

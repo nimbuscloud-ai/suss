@@ -264,6 +264,21 @@ When it loads the pack, the CLI checks each listed path and reports any that doe
 
 A pack works as soon as the CLI can import it. `-f @acme/suss-pack-itty-router` imports the package as written. A pack published under your own scope, or linked into `node_modules`, runs without further setup.
 
+suss imports your pack only in a run that reads the pack's language, and that run loads the language's adapter as well. Importing the adapter or `ts-morph` at the top of the pack therefore adds nothing to the run. For any other large library, such as a parser that one hook uses, load it inside the hook. A hook is synchronous, so use `createRequire`:
+
+```ts
+import { createRequire } from "node:module";
+
+const load = createRequire(import.meta.url);
+
+function readRoutes(file: string) {
+  const { parse } = load("some-parser");
+  // ...
+}
+```
+
+A pack in `@suss/packs` has one more rule. `suss init` and `suss check` read what every pack there declares, and a declaration with a function in it, such as `readFromProject`, is imported from its pack. That pack can't import an adapter or `ts-morph` at the top, because every `check` would then load it. `packages/cli/src/loadedModules.test.ts` fails when one does.
+
 Contributing the pack to suss takes a few more edits. A check fails for each one you miss, except the coverage entry:
 
 | Edit | What reads it |

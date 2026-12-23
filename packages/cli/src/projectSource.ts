@@ -19,7 +19,7 @@ import path from "node:path";
 import {
   findNearestTsconfig,
   readTsconfigFileList,
-} from "@suss/adapter-typescript";
+} from "@suss/adapter-typescript/project-files";
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
 
 import {

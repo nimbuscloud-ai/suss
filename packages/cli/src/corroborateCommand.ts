@@ -12,10 +12,7 @@
 
 import path from "node:path";
 
-import {
-  createTypeScriptAdapter,
-  workspaceRootFor,
-} from "@suss/adapter-typescript";
+import { workspaceRootFor } from "@suss/adapter-typescript/project-files";
 
 import { corroborateSummary } from "./corroborate.js";
 import {
@@ -25,6 +22,7 @@ import {
   resolveSource,
 } from "./extract.js";
 import { writeSummaries } from "./jsonStream.js";
+import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
@@ -171,8 +169,9 @@ export async function corroborate(
     options.frameworks.map((one) => resolveFramework(one, undefined, runRoot)),
   );
 
-  const adapter = createTypeScriptAdapter({
-    ...adapterSourceOf(source),
+  const typescript = await LANGUAGE_ADAPTERS.typescript();
+  const adapter = typescript.createTypeScriptAdapter({
+    ...adapterSourceOf(source, typescript),
     projectRoot: runRoot,
     frameworks: packs,
     // The sandbox needs the files loaded into the same Project that
