@@ -11,7 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { functionOf, readCallFacts, touchesOfUnits } from "@suss/checker";
@@ -19,6 +19,7 @@ import fastapiFramework from "@suss/packs/fastapi";
 import sqlalchemyFramework from "@suss/packs/sqlalchemy";
 
 import { answerQuestion } from "./ask.js";
+import { preloadWhySessions } from "./askWhy.js";
 import { relativizeSummaryPaths } from "./extract.js";
 
 import type { DeclaredRoutes, PythonPack } from "@suss/adapter-python";
@@ -48,6 +49,10 @@ const fastapiLike: PythonPack = {
 };
 
 let dir: string;
+
+beforeAll(async () => {
+  await preloadWhySessions();
+});
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-python-reach-cli-"));

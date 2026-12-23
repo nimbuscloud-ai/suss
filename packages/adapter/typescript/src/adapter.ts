@@ -127,7 +127,6 @@ import {
   type DeepImportGraphs,
   loadImportGraphsDepthFirst,
   loadImportGraphsDepthFirstFromPaths,
-  readTsconfig,
   rememberResolvedImports,
 } from "./bootstrap/lazyProjectInit.js";
 import { shareLibraryFiles } from "./bootstrap/libraryFiles.js";
@@ -162,6 +161,7 @@ import {
   compilerSettingsText,
   projectOptionsFor,
 } from "./bootstrap/tsconfigFile.js";
+import { readTsconfig } from "./bootstrap/tsconfigRead.js";
 import {
   clientResponseFieldsOfPack,
   clientResponseFieldsThroughWrapper,
@@ -347,7 +347,7 @@ import type {
   UnfollowedCall,
   ValueRef,
 } from "@suss/behavioral-ir";
-import type { TsconfigRead } from "./bootstrap/lazyProjectInit.js";
+import type { TsconfigRead } from "./bootstrap/tsconfigRead.js";
 import type { FunctionRoot } from "./conditions.js";
 import type { RolePositions } from "./parameterRoles.js";
 import type { ReachableCandidate } from "./resolve/functionBehind.js";

@@ -15,8 +15,6 @@
 
 import vm from "node:vm";
 
-import { Node, type Project, ts } from "ts-morph";
-
 import {
   type BehavioralSummary,
   evalConditions,
@@ -24,6 +22,8 @@ import {
   type Transition,
   type ValueRef,
 } from "@suss/behavioral-ir";
+
+import type { Node, Project } from "ts-morph";
 
 // ---------------------------------------------------------------------------
 // Sampling inputs from the paths and literals in the summary's conditions
@@ -236,6 +236,7 @@ const SUPPORTED_RECOGNITION = new Set(["express", "fastify"]);
 function locateFunctionText(
   summary: BehavioralSummary,
   project: Project,
+  isFunction: (node: Node) => boolean,
 ): string | null {
   const file = project
     .getSourceFiles()
@@ -250,9 +251,7 @@ function locateFunctionText(
       return;
     }
     if (
-      (Node.isArrowFunction(node) ||
-        Node.isFunctionExpression(node) ||
-        Node.isFunctionDeclaration(node)) &&
+      isFunction(node) &&
       node.getStartLineNumber() === summary.location.range.start &&
       node.getEndLineNumber() === summary.location.range.end
     ) {
@@ -302,7 +301,17 @@ export async function corroborateSummary(
   );
   const requestName =
     requestInput?.type === "parameter" ? requestInput.name : "req";
-  const text = locateFunctionText(summary, project);
+  // The library entry exports this function, and importing it there
+  // shouldn't load the compiler.
+  const { Node, ts } = await import("ts-morph");
+  const text = locateFunctionText(
+    summary,
+    project,
+    (node) =>
+      Node.isArrowFunction(node) ||
+      Node.isFunctionExpression(node) ||
+      Node.isFunctionDeclaration(node),
+  );
   if (text === null) {
     return false;
   }

@@ -20,6 +20,7 @@ import { functionOf, readCallFacts, touchesOfUnits } from "@suss/checker";
 import railsFramework from "@suss/packs/rails";
 
 import { answerQuestion } from "./ask.js";
+import { preloadWhySessions } from "./askWhy.js";
 import { relativizeSummaryPaths } from "./extract.js";
 
 import type { RubyPack } from "@suss/adapter-ruby";
@@ -140,6 +141,7 @@ describe("what a Rails controller action reaches", () => {
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, "code.json"), JSON.stringify(summaries));
 
+    await preloadWhySessions();
     const { exitCode } = answerQuestion({
       question: "why does GET /orders reach postgresql:Order",
       dir: out,
