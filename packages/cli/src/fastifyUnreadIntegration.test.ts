@@ -1,7 +1,7 @@
 /**
- * What `suss check` says about a Fastify app whose routes are in a
- * plugin, a route object and behind a hook, none of which the pack
- * reads. A client of those routes must not be told they are missing.
+ * What `suss check` says about a Fastify app with a hook and a plugin
+ * the pack can't read. A client of the routes behind them must not be
+ * told they are missing, or that they never send a status.
  */
 
 import fs from "node:fs";
@@ -107,8 +107,8 @@ import { orders } from "./orders.js";
 const app = Fastify();
 app.addHook("preHandler", async (request, reply) => reply.code(401).send({}));
 app.get("/health", async () => ({ ok: true }));
-app.route({ method: "GET", url: "/users", handler: async () => [] });
 app.register(orders, { prefix: "/v1/orders" });
+app.register(import("some-routes-package"));
 `);
 
     expect(report).toContain(
@@ -157,9 +157,9 @@ app.get("/account", async () => ({ ok: true }));
 
   it("lists them when the app has no other route", async () => {
     const report = await checked(`import Fastify from "fastify";
-import { orders } from "./orders.js";
+import autoload from "@fastify/autoload";
 const app = Fastify();
-app.register(orders, { prefix: "/v1/orders" });
+app.register(autoload, { dir: "plugins" });
 `);
 
     expect(report).toContain(

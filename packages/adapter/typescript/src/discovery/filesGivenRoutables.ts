@@ -20,6 +20,7 @@ import {
 } from "./registrationCall.js";
 
 import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
+import type { HeldUses } from "@suss/resolution";
 import type { ResolutionStore } from "../facts/store.js";
 
 type RegistrationMatch = Extract<
@@ -89,22 +90,36 @@ function routablesOf(
   return [...ids];
 }
 
-/**
- * The files that call one of `methods` on a value built at one of `keys`.
- * A function the value is passed to may pass it on again, so its file is
- * read and the question asked once more until no new file turns up.
- */
+/** The files that call one of `methods` on a value built at one of `keys`. */
 function filesRegisteringOn(
   keys: readonly string[],
   methods: ReadonlySet<string>,
   resolution: ResolutionStore,
 ): Set<SourceFile> {
   const { nodeOf } = resolution.factAccess();
+  return new Set(
+    [...settledUsesOf(keys, resolution).values()]
+      .flatMap((one) => one.calls)
+      .filter(({ method }) => methods.has(method))
+      .flatMap(({ call }) => nodeOf(call)?.getSourceFile() ?? []),
+  );
+}
+
+/**
+ * Where the value built at each key goes. A function it is passed to may
+ * pass it on again, so that function's file is read and the question
+ * asked once more until no new file turns up.
+ */
+export function settledUsesOf(
+  keys: readonly string[],
+  resolution: ResolutionStore,
+): ReadonlyMap<string, HeldUses> {
+  const { nodeOf } = resolution.factAccess();
   const read = new Set<SourceFile>();
   const followed = new Set<string>();
   while (keys.length > 0) {
-    const uses = [...resolution.heldUsesOf(keys).values()];
-    const passedTo = uses
+    const uses = resolution.heldUsesOf(keys);
+    const passedTo = [...uses.values()]
       .flatMap((one) => one.arguments)
       .filter((call) => !followed.has(call));
     const callees = passedTo.flatMap((call) => {
@@ -116,12 +131,7 @@ function filesRegisteringOn(
       .flatMap((func) => (func === null ? [] : [func.getSourceFile()]))
       .filter((file) => !read.has(file) && isProjectSource(file));
     if (files.length === 0) {
-      return new Set(
-        uses
-          .flatMap((one) => one.calls)
-          .filter(({ method }) => methods.has(method))
-          .flatMap(({ call }) => nodeOf(call)?.getSourceFile() ?? []),
-      );
+      return uses;
     }
 
     for (const file of files) {
@@ -129,7 +139,7 @@ function filesRegisteringOn(
     }
     resolution.extractFiles(files);
   }
-  return new Set();
+  return new Map();
 }
 
 function isProjectSource(file: SourceFile): boolean {

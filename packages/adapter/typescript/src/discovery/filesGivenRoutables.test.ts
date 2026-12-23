@@ -81,6 +81,7 @@ function write(files: Record<string, string>): void {
 async function routes(
   options: {
     walkedDirectory?: string;
+    frameworks?: PatternPack[];
     cacheDir?: string;
     onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   } = {},
@@ -200,5 +201,46 @@ describe("a file that registers on an app and imports no framework", () => {
     }
     // Each run after the first reused what the edit left alone.
     expect(seen.filter((kind) => kind === "partial")).toHaveLength(3);
+  });
+
+  it("reads a plugin's file again when another file changes how it's registered", async () => {
+    const registering: PatternPack = {
+      ...pack,
+      plugins: {
+        method: "register",
+        targetPosition: 0,
+        appParameter: 0,
+        optionsPosition: 1,
+        prefix: "prefix",
+      },
+    };
+    const cacheDir = path.join(root, ".suss/cache");
+    const server = (body: string): string => `
+      import express from "express";
+      import tasks from "./tasks";
+      ${LIST}
+      const app: any = express();
+      app.get("/health", list);
+      ${body}
+    `;
+    write({
+      "src/server.ts": server(""),
+      "src/tasks.ts": `import type { Express } from "express"; ${LIST} export default function (one: any) { one.get("/tasks", list); }`,
+    });
+    const edits: [string, string[]][] = [
+      ["", ["GET /health"]],
+      ["app.register(tasks);", ["GET /health", "GET /tasks"]],
+      [
+        `app.register(tasks, { prefix: "/v1" });`,
+        ["GET /health", "GET /v1/tasks"],
+      ],
+      ["", ["GET /health"]],
+    ];
+    for (const [body, expected] of edits) {
+      write({ "src/server.ts": server(body) });
+      const frameworks = [registering];
+      expect(await routes({ cacheDir, frameworks })).toEqual(expected);
+      expect(await routes({ frameworks })).toEqual(expected);
+    }
   });
 });

@@ -305,6 +305,7 @@ export type {
   Patchers,
   PatternPack,
   PlatformPatterns,
+  PluginRegistration,
   RaisesOnFailure,
   RedirectDelivery,
   RedirectOption,

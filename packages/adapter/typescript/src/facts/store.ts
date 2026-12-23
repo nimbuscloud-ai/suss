@@ -261,6 +261,14 @@ const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
   .filter((one) => one.relation === "overriddenIn" && one.bound[0] === true)
   .map((one) => one.demand);
 
+export interface GivenApp {
+  /** What makes the app, or the parameter of a plugin that gets one of its own. */
+  node: Node;
+  /** The import that made the app it comes from, so one pattern of a pack reads it. */
+  importModule: string;
+  importName: string;
+}
+
 export interface ExplainCallableOptions {
   /** A second file to walk out from; see `resolveCallable`. */
   alsoFrom?: SourceFile;
@@ -482,6 +490,9 @@ export class ResolutionStore {
   /** See `notePossibleCallers`. */
   private readonly possibleCallers = new Set<SourceFile>();
   private readonly givenRoutables = new Set<SourceFile>();
+  /** See `noteGivenApp`, by the id of the call or the parameter. */
+  private readonly givenApps = new Map<string, readonly GivenApp[]>();
+  private readonly givenAppsByFile = new Map<string, Set<string>>();
   /** See `readPossibleCallersOf`, by the path of the file the function is in. */
   private readonly callerFiles = new Map<string, readonly SourceFile[]>();
   /** How many times any question has read some function's callers, or used an answer that did. See `settledSince`. */
@@ -2106,6 +2117,47 @@ export class ResolutionStore {
 
   isGivenRoutable(sourceFile: SourceFile): boolean {
     return this.givenRoutables.has(sourceFile);
+  }
+
+  /** Record that a call in a plugin is made on `app`, or that a plugin's parameter is it. */
+  noteGivenApp(at: Node, app: GivenApp): void {
+    const id = nodeId(at);
+    const file = at.getSourceFile().getFilePath();
+    const known = this.givenApps.get(id) ?? [];
+    if (!known.some((one) => one.node === app.node)) {
+      this.givenApps.set(id, [...known, app]);
+    }
+
+    const here = this.givenAppsByFile.get(file) ?? new Set<string>();
+    here.add(id);
+    this.givenAppsByFile.set(file, here);
+  }
+
+  /** The apps a call in a plugin may be on, for its receiver, or those a plugin's parameter may be. */
+  givenAppsAt(value: Node): readonly GivenApp[] {
+    if (this.givenApps.size === 0) {
+      return [];
+    }
+
+    const call = value.getParent()?.getParent();
+    const called =
+      Node.isCallExpression(call) && call.getExpression() === value.getParent()
+        ? this.givenApps.get(nodeId(call))
+        : undefined;
+    return (
+      called ??
+      (Node.isIdentifier(value)
+        ? this.givenApps.get(nodeId(this.sharedDeclarationFor(value)))
+        : undefined) ??
+      []
+    );
+  }
+
+  givenAppsIn(file: string): { at: string; apps: readonly GivenApp[] }[] {
+    return [...(this.givenAppsByFile.get(file) ?? [])].map((at) => ({
+      at,
+      apps: this.givenApps.get(at) ?? [],
+    }));
   }
 
   /**

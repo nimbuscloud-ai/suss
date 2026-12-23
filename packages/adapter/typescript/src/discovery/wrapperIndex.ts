@@ -244,9 +244,33 @@ export function buildWrapperIndex(
   };
   return {
     wrappersFor: (unit) => wrappersAround(unit, stacks),
-    unfollowedFor: (subjectId) => unfollowedBySubject.get(subjectId) ?? [],
+    unfollowedFor: (subjectId) => [
+      ...(unfollowedBySubject.get(subjectId) ?? []),
+      ...hooksAbove(subjectId, unfollowedBySubject, stacks.mountCalls),
+    ],
     unitsIn: (file, pack) => unitsByFile.get(unitKey(file, pack)) ?? [],
   };
+}
+
+/** The unread hooks on every app that mounts this one. They run for its routes wherever they're registered. */
+function hooksAbove(
+  subjectId: string,
+  unfollowed: ReadonlyMap<string, readonly UnfollowedCall[]>,
+  mountCalls: MountCallsByRouter,
+): UnfollowedCall[] {
+  if (unfollowed.size === 0 || !mountCalls.has(subjectId)) {
+    return [];
+  }
+
+  const chains = mountChains(
+    { subjectId, calls: null, anchor: undefined },
+    mountCalls,
+  );
+  const above = new Set(chains.flat().map((step) => step.subjectId));
+  above.delete(subjectId);
+  return [...above].flatMap((id) =>
+    (unfollowed.get(id) ?? []).filter((stop) => stop.reason === "unreadHook"),
+  );
 }
 
 /** One routable a unit's request passes through, and the registration on it that leads there. */

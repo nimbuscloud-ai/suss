@@ -264,6 +264,17 @@ export function fastifyFramework(
 
     registersUnread: REGISTERS_UNREAD,
 
+    // app.register(orders, { prefix: "/v1" }), and app.register(fp(auth))
+    plugins: {
+      method: "register",
+      targetPosition: 0,
+      appParameter: 0,
+      optionsPosition: 1,
+      prefix: "prefix",
+      sharedBy: "fastify-plugin",
+      encapsulate: "encapsulate",
+    },
+
     // Most of an app's methods return the app too. They're left out because
     // suss matches on the name alone, and other libraries have a `get`.
     words: { returnsReceiver: ["withTypeProvider"] },

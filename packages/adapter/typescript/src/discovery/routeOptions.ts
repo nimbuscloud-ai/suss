@@ -153,7 +153,7 @@ function unreadPartOf(
   path: string | null,
   resolution: ResolutionStore | undefined,
 ): string | null {
-  if (spreadsSomethingUnread(object, resolution, new Set())) {
+  if (spreadsSomethingUnread(object, resolution)) {
     return "This route's options spread something suss couldn't read, which may set its hooks or replace what else they say";
   }
   if (!statesRoute(options)) {
@@ -168,10 +168,10 @@ function unreadPartOf(
     : `suss couldn't read the ${parts.join(" and ")} in this route's options`;
 }
 
-function spreadsSomethingUnread(
+export function spreadsSomethingUnread(
   object: ObjectLiteralExpression,
   resolution: ResolutionStore | undefined,
-  within: ReadonlySet<Node>,
+  within: ReadonlySet<Node> = new Set(),
 ): boolean {
   if (within.has(object)) {
     return false;
