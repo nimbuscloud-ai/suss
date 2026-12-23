@@ -102,6 +102,32 @@ export const RAILS_ROOT_CLASS_NAMES: readonly string[] = [
   "ActionController::API",
 ];
 
+/** What the methods of `ActionController::HttpAuthentication` send when the credentials are missing or wrong. */
+const UNAUTHORIZED = 401;
+
+/**
+ * `authenticate_or_request_with_http_token { |token| ... }` sends 401
+ * when its block turns the request down, and goes on otherwise.
+ * `request_http_token_authentication` always sends it.
+ */
+const HTTP_AUTH_CALLS = [
+  ...[
+    "http_basic_authenticate_or_request_with",
+    "authenticate_or_request_with_http_basic",
+    "authenticate_or_request_with_http_digest",
+    "authenticate_or_request_with_http_token",
+  ].map((name) => ({
+    name,
+    defaultStatusCode: UNAUTHORIZED,
+    checksTheRequest: true,
+  })),
+  ...[
+    "request_http_basic_authentication",
+    "request_http_digest_authentication",
+    "request_http_token_authentication",
+  ].map((name) => ({ name, defaultStatusCode: UNAUTHORIZED })),
+];
+
 /**
  * A redirect with no status sends 302, where `render` and `head` send 200.
  * `to_json` and `as_json` on a hash leave it as `render json:` sends it.
@@ -116,6 +142,7 @@ const RESPONSE_STATUS_CALLS = [
   { name: "head", statusArgument: 0, statusKeyword: "status" },
   { name: "redirect_to", statusKeyword: "status", defaultStatusCode: 302 },
   { name: "redirect_back", statusKeyword: "status", defaultStatusCode: 302 },
+  ...HTTP_AUTH_CALLS,
 ];
 
 /**
@@ -139,20 +166,29 @@ const ASKS_FOR_METHOD = [
   { path: ["request", "options?"], method: "OPTIONS" },
 ];
 
+const ACTION_KEYWORDS = { include: "only", exclude: "except" };
+
 /**
  * A `before_action` runs before the action and ends the request when its
  * method responds. `only:` and `except:` limit it to some actions, and
  * `skip_before_action` removes it again, or removes it for the requests
- * its `if:` or `unless:` picks out. A `rescue_from` handler runs only
- * after the action raised.
+ * its `if:` or `unless:` picks out. `http_basic_authenticate_with` adds
+ * one that checks the name and password. A `rescue_from` handler runs
+ * only after the action raised.
  */
 const CONTROLLER_FILTERS = [
   {
     name: "before_action",
     methodFrom: "argument" as const,
     skippedBy: "skip_before_action",
-    actionKeywords: { include: "only", exclude: "except" },
+    actionKeywords: ACTION_KEYWORDS,
     conditionKeywords: ["if", "unless"],
+  },
+  {
+    name: "http_basic_authenticate_with",
+    methodFrom: "library" as const,
+    rejectsWith: UNAUTHORIZED,
+    actionKeywords: ACTION_KEYWORDS,
   },
   {
     name: "rescue_from",

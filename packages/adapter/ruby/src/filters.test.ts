@@ -616,6 +616,60 @@ end
     ]);
   });
 
+  it("rejects with the pack's status or hands on, for a check the library makes itself", async () => {
+    const filters = await filtersOf(
+      `
+class OrdersController < ApplicationController
+  password_protect "admin", "let-me-in", only: %i[show]
+  password_protect "admin", "let-me-in", only: %i[edit]
+end
+`,
+      {
+        filters: [
+          {
+            name: "password_protect",
+            methodFrom: "library",
+            rejectsWith: 401,
+            actionKeywords: { include: "only", exclude: "except" },
+          },
+        ],
+      },
+    );
+
+    expect(
+      filters.map((filter) => [
+        filter.methodName,
+        filterCoversAction(filter, "show"),
+        filterCoversAction(filter, "edit"),
+      ]),
+    ).toEqual([
+      ["password_protect#0", true, false],
+      ["password_protect#1", false, true],
+    ]);
+    const unit = filterUnit(
+      filters[0] as never,
+      controllerActionsPattern(RAILS_LIKE),
+      "app/controllers/orders.rb",
+      { bodyContent: "statements" },
+    );
+    expect(
+      unit.branches.map(({ terminal, statusCodeReading, conditions }) => ({
+        kind: terminal.kind,
+        reading: statusCodeReading?.reading,
+        conditions: conditions.map(
+          (one) => `${one.polarity} ${one.sourceText}`,
+        ),
+      })),
+    ).toMatchObject([
+      {
+        kind: "response",
+        reading: { kind: "written", value: 401 },
+        conditions: ["negative password_protect"],
+      },
+      { kind: "delegate", conditions: ["positive password_protect"] },
+    ]);
+  });
+
   it("hands on at a bare return, which writes no response", async () => {
     const filters = await filtersOf(`
 class OrdersController < ApplicationController
