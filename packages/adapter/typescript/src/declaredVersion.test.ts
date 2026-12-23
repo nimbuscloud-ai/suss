@@ -5,6 +5,7 @@ import { createTestProject } from "@suss/test-project";
 import {
   createVersionReader,
   majorOf,
+  runsOneOf,
   yamlCatalogEntry,
 } from "./declaredVersion.js";
 import { createDependencySink, withDependencySink } from "./depTracking.js";
@@ -84,6 +85,36 @@ describe("yamlCatalogEntry", () => {
     expect(
       yamlCatalogEntry("catalog: [express", "default", "express"),
     ).toBeUndefined();
+  });
+});
+
+describe("runsOneOf", () => {
+  const listed = (range: string) => ({
+    range,
+    major: majorOf(range),
+    packageDir: "/repo",
+  });
+
+  it.each([
+    ["^11.0.0", "yes"],
+    ["11.2.15", "yes"],
+    ["^10.4.0 || ^11.0.0", "yes"],
+    ["12.0.0-next.1", "yes"],
+    ["npm:@nestjs/common@^11.0.0", "yes"],
+    ["^7.6.0", "no"],
+    ["^13.0.0", "no"],
+    [">=7", "unknown"],
+    ["*", "unknown"],
+    ["", "unknown"],
+    ["latest", "unknown"],
+    ["workspace:*", "unknown"],
+    ["catalog:nest", "unknown"],
+  ])("says for %s whether every version is from 8 to 12: %s", (range, runs) => {
+    expect(runsOneOf(listed(range), ">=8.0.0 <13.0.0")).toBe(runs);
+  });
+
+  it("doesn't know for a package nothing lists", () => {
+    expect(runsOneOf(null, ">=8.0.0 <13.0.0")).toBe("unknown");
   });
 });
 
