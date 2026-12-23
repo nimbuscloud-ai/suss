@@ -722,10 +722,10 @@ const EXAMPLE_PACK_FLAGS: Record<Language, string> = {
 /**
  * For a command given no summaries to read: extract the project into a
  * temporary directory, print the commands that ran, and pass the
- * directory to the command.
+ * directory to the command, with the project it was read from.
  */
 async function withProjectRead(
-  run: (dir: string) => number,
+  run: (dir: string, projectRoot: string) => number,
   root = process.cwd(),
   nothingMatched: (root: string) => number = sayNothingMatched,
   limits: ReadLimitChoices = readLimitChoices({}),
@@ -741,7 +741,7 @@ async function withProjectRead(
       return 1;
     }
     process.stderr.write("\n");
-    return run(dir);
+    return run(dir, root);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1313,13 +1313,14 @@ export async function runCheck(args: string[]): Promise<number> {
   const project = await projectForBase(values);
   const earlier = await earlierRunFor(values, project?.root ?? process.cwd());
 
-  const checkFolder = (dir: string): number => {
+  const checkFolder = (dir: string, projectRoot?: string): number => {
+    const from = projectRoot === undefined ? { dir } : { dir, projectRoot };
     if (values.at !== undefined) {
-      const scoped = checkAt({ dir, at: values.at, ...shared });
+      const scoped = checkAt({ ...from, at: values.at, ...shared });
       return exitCodeOf(scoped.hasErrors ? "findings" : "passed");
     }
     const result = checkDir({
-      dir,
+      ...from,
       ...shared,
       ...all,
       ...(values.intent !== undefined ? { intent: values.intent } : {}),

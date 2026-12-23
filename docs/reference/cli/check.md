@@ -105,7 +105,7 @@ Without files or `--dir`, `check` reads the project it's run in first. See [Read
 | `--allow-empty` | Exit `0` from a run that didn't compare anything. See [Exit codes](#exit-codes). | off |
 | `--fail-on-unpaired <N\|N%>` | Fail when more boundaries went unpaired than a count (`25`) or a share of all boundaries (`50%`). | off |
 | `--fail-on-unreadable` | Fail when a file in `--dir` couldn't be read as summaries, instead of skipping it with a warning. | off |
-| `--sussignore <path>` | Read this suppressions file instead of searching for one. | the nearest `.sussignore` |
+| `--sussignore <path>` | Read this suppressions file instead of searching for one. [File location](/guides/accept-a-finding#file-location) says where the search starts. | the nearest `.sussignore` |
 | `--no-suppressions` | Report every finding, ignoring any `.sussignore`. | off |
 | `--cache-dir <path>` | Where the extraction cache goes when `check` reads the project itself. See [Where suss writes](/reference/cli/#where-suss-writes). | `.suss/cache` under the project, or `SUSS_CACHE_DIR` |
 | `--jobs <n>` | How many reads run at once when `check` reads the project itself. They split the memory, so a higher number gives each one a smaller heap. | up to 4 |
@@ -429,6 +429,7 @@ suss check --dir .suss/after --since .suss/before --changed-files changed.txt
 - `git archive` writes the base into a temporary folder. Your checkout, its index and its list of worktrees are left alone.
 - The base shares the working tree's `node_modules` folders. It gets a copy of the working tree's `suss.json` and pack config files, even when those aren't committed yet.
 - Each copy goes where the file is in your checkout. A path in a pack config, such as the `root` in `suss.rails.json`, points into the base. A pack config outside the repository is read where it is.
+- The base is checked with the working tree's `.sussignore`. A rule you add on the branch accepts the finding on both sides.
 - The base is read with the same reads as the working tree: what `suss.json` lists, or what `init` would pick. A read whose folder didn't exist at the base is skipped. When none of them existed, everything in the working tree counts as new.
 - A read that fails at the base stops the run, because every unit it covers would otherwise look new.
 

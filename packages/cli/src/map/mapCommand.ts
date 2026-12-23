@@ -92,7 +92,10 @@ export async function runMap(args: string[]): Promise<number> {
     return 1;
   }
 
-  const checked = checkDirectory({ dir: summariesDir });
+  const checked = checkDirectory({
+    dir: summariesDir,
+    ...(values.dir === undefined ? { projectRoot: root } : {}),
+  });
   const { reads, readOf } = readsOf(
     root,
     checked.summaries,

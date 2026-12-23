@@ -331,6 +331,7 @@ async function checkSince(
     const result = checkDir({
       dir: path.resolve(cwd, dir),
       since: path.resolve(cwd, since),
+      cwd,
       json: true,
       output,
     });

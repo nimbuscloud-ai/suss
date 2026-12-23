@@ -57,10 +57,15 @@ Most people keep it at the project root, beside `package.json`. suss walks up fr
 
 | Command | Where the search starts |
 |---|---|
+| `suss check`, which reads the project first | The working directory |
 | `suss check --dir summaries/` | Inside `summaries/` |
 | `suss check provider.json consumer.json` | The working directory |
 
-Either search stops at the first directory that has a `package.json` or a `.git` in it. suss never picks up a file from outside your project.
+Every search stops at the first directory that has a `package.json` or a `.git` in it. suss never picks up a file from a parent project.
+
+A summaries folder outside your project, such as a temporary folder in CI, has neither of those above it. When suss doesn't find a file there, it searches again from the working directory.
+
+With `--since` or `--base`, the same file applies to both runs that suss compares. The MCP server searches from the root of the project it serves.
 
 In each directory suss takes the first of these it finds:
 

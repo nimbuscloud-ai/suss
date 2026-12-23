@@ -37,8 +37,9 @@ import {
 
 import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
 import type { CheckAllResult, ComparedPair } from "@suss/checker";
+import type { SuppressionOptions } from "./check.js";
 
-export interface CheckAtOptions {
+export interface CheckAtOptions extends SuppressionOptions {
   dir: string;
   /** The file, file and line, boundary, or summary id to report on. */
   at: string;
@@ -47,8 +48,6 @@ export interface CheckAtOptions {
   failOn?: FailOn;
   /** `high` leaves the low-confidence findings out of the report and the exit code. */
   confidence?: ConfidenceFilter;
-  sussignore?: string;
-  noSuppressions?: boolean;
 }
 
 export interface CheckAtResult {
