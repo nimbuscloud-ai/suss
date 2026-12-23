@@ -18,6 +18,7 @@ import type {
   AppFiles,
   KnownBug,
   KnownDifference,
+  RowChange,
 } from "./expectations.js";
 import type { Language } from "./languages.js";
 import type { ConformanceRow } from "./rows.js";
@@ -86,9 +87,18 @@ function differences(
   return found;
 }
 
-function whatEntrySays(entry: Adjustment): string {
+/** What an entry changes, on one line. */
+export function whatEntrySays(entry: RowChange): string {
   const { row, adds, removes, instead, missing, extra } = entry;
   return printed({ row, adds, removes, instead, missing, extra });
+}
+
+/** Whether an entry is about rows of this kind. */
+export function changesKind(
+  entry: RowChange,
+  kind: ConformanceRow["kind"],
+): boolean {
+  return (entry.row?.kind ?? entry.extra?.kind) === kind;
 }
 
 function isBug(entry: Adjustment): entry is KnownBug {
@@ -104,31 +114,50 @@ function outOfDate(entry: KnownBug | KnownDifference): string {
 }
 
 /**
- * The entry whose change alone explains the differences on the rows it
- * touches: with it left out, those rows match. That is how a fixed bug
- * looks, so the line says which entry to take out.
+ * The entries whose change alone explains the differences on the rows
+ * they touch: with one left out, those rows match. That is how a fixed
+ * bug looks, so the line says which entry to take out.
  */
-function explainedBy(
-  entries: ReadonlyArray<KnownBug | KnownDifference>,
+function explainedBy<Entry extends RowChange>(
+  entries: readonly Entry[],
   expect: readonly ConformanceRow[],
   actual: readonly ConformanceRow[],
   found: readonly Difference[],
-): string[] {
-  return entries.flatMap((entry) => {
+): Entry[] {
+  return entries.filter((entry) => {
     const touched = keysTouched(entry, expect);
     if (!found.some((one) => touched.has(one.key))) {
-      return [];
+      return false;
     }
 
     const without = expectedRows(
       expect,
       entries.filter((other) => other !== entry),
     ).rows;
-    const remaining = differences(without, actual).filter((one) =>
-      touched.has(one.key),
-    );
-    return remaining.length === 0 ? [outOfDate(entry)] : [];
+    return !differences(without, actual).some((one) => touched.has(one.key));
   });
+}
+
+/** What to print about an entry that no longer matches what suss reads. */
+interface EntryLines<Entry> {
+  outOfDate: (entry: Entry) => string;
+  idle: (entry: Entry) => string;
+}
+
+/** Every way the rows suss gave differ from the expected rows with each entry's change made. */
+export function rowProblems<Entry extends RowChange>(
+  expect: readonly ConformanceRow[],
+  entries: readonly Entry[],
+  actual: readonly ConformanceRow[],
+  lines: EntryLines<Entry>,
+): string[] {
+  const expected = expectedRows(expect, entries);
+  const found = differences(expected.rows, actual);
+  return [
+    ...found.map((one) => one.line),
+    ...explainedBy(entries, expect, actual, found).map(lines.outOfDate),
+    ...expected.idle.map(lines.idle),
+  ];
 }
 
 /**
@@ -142,24 +171,17 @@ export function copyProblems(
   rows: readonly ConformanceRow[],
 ): string[] {
   const forThisCopy = (entry: Adjustment) =>
-    entry.language === language &&
-    (entry.row?.kind ?? entry.extra?.kind) === kind;
-  const entries = [
-    ...app.known.filter(forThisCopy),
-    ...app.bugs.filter(forThisCopy),
-  ];
-  const expect = app.expect.filter((row) => row.kind === kind);
-  const actual = rows.filter((row) => row.kind === kind);
-  const expected = expectedRows(expect, entries);
-  const found = differences(expected.rows, actual);
-  return [
-    ...found.map((one) => one.line),
-    ...explainedBy(entries, expect, actual, found),
-    ...expected.idle.map(
-      (entry) =>
+    entry.language === language && changesKind(entry, kind);
+  return rowProblems<KnownBug | KnownDifference>(
+    app.expect.filter((row) => row.kind === kind),
+    [...app.known.filter(forThisCopy), ...app.bugs.filter(forThisCopy)],
+    rows.filter((row) => row.kind === kind),
+    {
+      outOfDate,
+      idle: (entry) =>
         `An entry for ${language} changes nothing in expect.json, because its row is not there or already reads that way: ${whatEntrySays(entry)}`,
-    ),
-  ];
+    },
+  );
 }
 
 /** The message a failing comparison prints above its lines. */

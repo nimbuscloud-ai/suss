@@ -2,6 +2,8 @@
 
 Each small app is written once per language, and every adapter has to describe its copy the same way: the same routes and statuses, the same client calls, the same store accesses and environment reads, the same findings from `check`, and the same answers from `suss ask`. A new adapter passes when `check` finds the same planted bug in its copy that it finds in the others.
 
+A second set of apps, one per web framework, is compared with [what each framework sends](#the-framework-apps).
+
 ```bash
 npm run test:conformance
 ```
@@ -71,6 +73,51 @@ The body a client sends is not a column. Nothing in the summaries records it in 
 An entry picks rows with `row`, a partial row, and changes them with `adds` and `removes` for a list column, `instead` for any other column, or `missing: true` for a row the language does not produce. `extra` adds a whole row. Entries apply in order, so a bug can take away what a framework adds, and Python's `bodyRequired` reads that way until the bug is fixed.
 
 A difference no entry explains fails the test, with a line per missing row, extra row and differing column. When a bug is fixed, the test fails with a line saying which `bugs.json` entry to take out. An entry that changes nothing fails too.
+
+## The framework apps
+
+`frameworks/` has one small app per web framework, written the way the framework's own guides show. Each one is compared with what the framework sends when the app runs:
+
+| file | contents |
+|---|---|
+| `app/` | the server, its manifest with exact versions, and a client that calls every route and handles every status |
+| `app.json` | the language and packs suss reads the app with, how to install and start it, and the major versions it runs on |
+| `app-<version>/` | the files one version needs in another form, including its manifest |
+| `requests.json` | each request to send, and the route that takes it |
+| `responses/<version>.json` | the statuses each route gave on that version. The script writes these files. |
+| `bugs.json` | what suss gets wrong today |
+
+The suite never starts an app. For each version it copies `app/` to a temporary folder, puts that version's own files over it, reads the copy without installed packages, and fails when:
+
+- suss has a wrong path or status, or misses one, and `bugs.json` doesn't list it
+- `check` reports anything about the client that `bugs.json` doesn't list
+- an entry in `bugs.json` is fixed, or changes nothing
+- suss doesn't read a client call to one of the routes
+- the recorded responses are for other requests, or another version, than the app has
+
+Entries in `bugs.json` work as they do for the other apps, without a `language`. An `extra` finding has the client function in `unit` and the statuses it's about in `statuses`. A limit that a pack's README states goes in as well, so the file has everything a user of that framework would run into. When you fix a bug, take its entries out in the same commit.
+
+A route that takes every method has `*` for its method, and each request to it gives its own. `{}` in a path is a parameter or a wildcard.
+
+### More than one version
+
+`app/` is written for the newest version in `app.json`. A form that another version spells differently goes in a file of its own, and that version's folder has the other spelling. Express 5 has `/*page` in `app/src/scans.ts`, and `app-4/src/scans.ts` has `/*`.
+
+`versions` on a request or on an entry in `bugs.json` limits it to those versions. Express 4 never responds when an async route throws, so the request that makes one throw is for version 5 only.
+
+### Recording the responses
+
+```bash
+npm run -w @suss/conformance responses express
+```
+
+Run it after changing an app or its requests, and after adding a version. For each version it installs the packages in a temporary folder without their install scripts, starts the app, sends the requests in order, and writes the version's file in `responses/`. It needs a network, so CI doesn't run it.
+
+### Adding a framework
+
+1. Write `frameworks/<name>/app/` yourself. Don't copy files out of a framework's starter template. Start the server on the port in `PORT`.
+2. Write `app.json` and `requests.json`, with a request for every status each route can send, and record the responses.
+3. Run the suite. Put each difference in `bugs.json` with a sentence that says what the framework does and what suss does.
 
 ## Adding a language
 

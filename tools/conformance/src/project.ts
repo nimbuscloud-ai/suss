@@ -293,23 +293,27 @@ export function bodyRows(summaries: readonly BehavioralSummary[]): BodyRow[] {
   });
 }
 
+/** `passed` leaves out the statuses a condition rules out. */
+type StatusTests = "every" | "passed";
+
 /** The statuses a condition compares the response's status with. */
 function statusesTested(
   predicate: Predicate,
   members: StatusMembers,
+  tests: StatusTests = "every",
 ): number[] {
   if (predicate.type === "negation") {
-    return statusesTested(predicate.operand, members);
+    return tests === "every" ? statusesTested(predicate.operand, members) : [];
   }
 
   if (predicate.type === "compound") {
-    return predicate.operands.flatMap((one) => statusesTested(one, members));
+    return predicate.operands.flatMap((one) =>
+      statusesTested(one, members, tests),
+    );
   }
 
-  if (
-    predicate.type !== "comparison" ||
-    (predicate.op !== "eq" && predicate.op !== "neq")
-  ) {
+  const comparisons = tests === "every" ? ["eq", "neq"] : ["eq"];
+  if (predicate.type !== "comparison" || !comparisons.includes(predicate.op)) {
     return [];
   }
 
@@ -414,7 +418,7 @@ function envRows(summary: BehavioralSummary): EnvRow[] {
 }
 
 /** One row per key, with the columns of rows that share a key put together. */
-function merged<T extends StoreRow | EnvRow>(
+function merged<T extends StoreRow | EnvRow | RouteRow>(
   rows: readonly T[],
   keyOf: (row: T) => string,
   merge: (a: T, b: T) => T,
@@ -458,6 +462,38 @@ export function summaryRows(
     (a, b) => (a.read === "required" ? a : b),
   );
   return [...rows, ...stores, ...envs];
+}
+
+/** The routes suss read, with the columns a framework's own responses give. Two handlers on one route share a row. */
+export function servedRows(
+  summaries: readonly BehavioralSummary[],
+): RouteRow[] {
+  const rows = summaries.flatMap((summary): RouteRow[] => {
+    const route = restRouteOf(summary.identity.boundaryBinding);
+    if (route === null || summary.kind !== "handler") {
+      return [];
+    }
+
+    const { kind, method, path, statuses } = routeRow(summary, route);
+    return [{ kind, method, path, statuses }];
+  });
+  return merged(
+    rows,
+    (row) => `${row.method} ${row.path}`,
+    (a, b) => ({ ...a, statuses: sortedSet([...a.statuses, ...b.statuses]) }),
+  );
+}
+
+/** The method and path of every client call suss read. */
+export function clientCalls(
+  summaries: readonly BehavioralSummary[],
+): Array<{ method: string; path: string }> {
+  return summaries.flatMap((summary) => {
+    const route = restRouteOf(summary.identity.boundaryBinding);
+    return route === null || summary.kind !== "client"
+      ? []
+      : [{ method: route.method, path: route.path }];
+  });
 }
 
 function boundaryLabel(binding: BoundaryBinding): string {
@@ -515,26 +551,85 @@ function fieldsMissing(
   );
 }
 
-export function findingRows(
-  findings: readonly Finding[],
+/**
+ * The status of the response a finding points at, or, for a finding
+ * about a branch no response reaches, the statuses that branch needs.
+ */
+function statusesAbout(
+  finding: Finding,
+  byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
+): Status[] {
+  const sent = transitionAt(finding.provider, byRef);
+  const status = sent === null ? null : statusOf(sent.transition);
+  if (status !== null) {
+    return [status];
+  }
+
+  const branch = transitionAt(finding.consumer, byRef);
+  if (branch === null) {
+    return [];
+  }
+
+  const members = statusMembersOf(readHttpMetadata(branch.summary) ?? {});
+  return sortedSet(
+    branch.transition.conditions.flatMap((one) =>
+      statusesTested(one, members, "passed"),
+    ),
+  );
+}
+
+function summariesByRef(
   summaries: readonly BehavioralSummary[],
-): FindingRow[] {
+): Map<string, BehavioralSummary[]> {
   const byRef = new Map<string, BehavioralSummary[]>();
   for (const summary of summaries) {
     const ref = summaryRef(summary);
     byRef.set(ref, [...(byRef.get(ref) ?? []), summary]);
   }
+  return byRef;
+}
+
+function findingRow(
+  finding: Finding,
+  byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
+): FindingRow {
+  const missing = sortedSet(fieldsMissing(finding, byRef));
+  return {
+    kind: "finding",
+    from: inMismatchClient(finding.consumer.location.file)
+      ? "mismatch"
+      : "client",
+    finding: finding.kind,
+    boundary: boundaryLabel(finding.boundary),
+    severity: finding.severity,
+    ...(missing.length === 0 ? {} : { field: missing.join(", ") }),
+  };
+}
+
+export function findingRows(
+  findings: readonly Finding[],
+  summaries: readonly BehavioralSummary[],
+): FindingRow[] {
+  const byRef = summariesByRef(summaries);
+  return findings.map((finding) => findingRow(finding, byRef));
+}
+
+/**
+ * The same rows with the client function and the statuses each finding
+ * is about. Two findings of one kind on one route would otherwise have
+ * the same key, and the comparison would only see one of them.
+ */
+export function findingRowsByUnit(
+  findings: readonly Finding[],
+  summaries: readonly BehavioralSummary[],
+): FindingRow[] {
+  const byRef = summariesByRef(summaries);
   return findings.map((finding) => {
-    const missing = sortedSet(fieldsMissing(finding, byRef));
+    const statuses = statusesAbout(finding, byRef);
     return {
-      kind: "finding",
-      from: inMismatchClient(finding.consumer.location.file)
-        ? "mismatch"
-        : "client",
-      finding: finding.kind,
-      boundary: boundaryLabel(finding.boundary),
-      severity: finding.severity,
-      ...(missing.length === 0 ? {} : { field: missing.join(", ") }),
+      ...findingRow(finding, byRef),
+      unit: unitName(finding.consumer.summary),
+      ...(statuses.length === 0 ? {} : { statuses }),
     };
   });
 }
