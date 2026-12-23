@@ -99,6 +99,37 @@ describe("what a file does with a file it imports", () => {
     expect(after.calls).not.toBe(before.calls);
   });
 
+  it.each([
+    ["require", 'const { find } = require("./orders");\nfind("1");'],
+    [
+      "require, as one value",
+      'const orders = require("./orders");\norders.find("1");',
+    ],
+    [
+      "import and require",
+      'import orders = require("./orders");\norders.find("1");',
+    ],
+    [
+      "import, while the program runs",
+      'const orders = await import("./orders");\norders.find("1");',
+    ],
+    [
+      "what a compiler writes",
+      'const orders_1 = __importDefault(require("./orders"));\n(0, orders_1.find)("1");',
+    ],
+    [
+      "a require it made itself",
+      'import { createRequire } from "node:module";\nimport { limits } from "./orders";\nconst load = createRequire(import.meta.url);\nload("./orders").find("1");',
+    ],
+  ])(
+    "changes with the value when the file is loaded with %s",
+    (_name, text) => {
+      const before = usesOf(text);
+      expect(before.calls).not.toBe("");
+      expect(usesOf(text.replace('"1"', '"2"')).calls).not.toBe(before.calls);
+    },
+  );
+
   const CALL = "export function run(id: string) {\n  return find(id);\n}\n";
 
   it.each([

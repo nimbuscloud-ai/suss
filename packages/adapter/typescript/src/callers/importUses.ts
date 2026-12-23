@@ -50,7 +50,7 @@ export function usesIn(
     passesOn: "",
     handsOut: true,
   });
-  if (typesAreInComments(sourceFile)) {
+  if (typesAreInComments(sourceFile) || makesItsOwnRequire(sourceFile)) {
     return new Map(
       [filePath, ...imports.files].map((one) => [one, whole()] as const),
     );
@@ -241,6 +241,11 @@ function canBeTakenFromOutside(name: Name): boolean {
   return name.isMember && name.declaredBy.size === 0
     ? true
     : [...name.declaredBy].some((one) => one.isExported);
+}
+
+/** With `const load = createRequire(import.meta.url)`, any call to `load` can bring in a file. */
+function makesItsOwnRequire(sourceFile: SourceFile): boolean {
+  return sourceFile.getFullText().includes("createRequire");
 }
 
 /** A JavaScript file that says in comments what type its names have. */

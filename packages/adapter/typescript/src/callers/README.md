@@ -57,7 +57,7 @@ shop.orders.load("1");
 
 ## What it doesn't cover
 
-- **A JavaScript file with types in JSDoc comments.** Any comment can change what a name is there, so the hash covers the whole file. So does the one for a file that `/// <reference path>` brings in.
+- **A JavaScript file with types in JSDoc comments.** Any comment can change what a name is there, so the hash covers the whole file. So does the one for a file that `/// <reference path>` brings in, and every one in a file that calls `createRequire`.
 - **Barrels.** `bootstrap/passedOn.ts` handles a file that starts to export something from another place.
 - **Another call that gets the same object.** In `fill(options); return send(options)`, `fill` could write to `options`, and the hash for `send.ts` doesn't have that call. With it, an edit to any call that gets `options` would count for all of them. A result that read `options` depends on `book.ts` directly, so it goes stale anyway.
 - **Who decides what a caller is.** The rules in `facts/` do. A hash only has to change whenever their answer could, and changing too often costs time without making a result wrong.
