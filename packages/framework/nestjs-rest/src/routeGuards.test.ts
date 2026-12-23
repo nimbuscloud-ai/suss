@@ -1,8 +1,8 @@
 /**
  * What a route sends because of the guards in front of it. The statuses
- * for a project's own guards come from routes like these in running apps,
- * on NestJS 10.4.22, 11.2.15 and 12.7.6. Those of `AuthGuard` and
- * `ThrottlerGuard` come from the published source of their packages.
+ * come from routes like these in running apps, on NestJS 10.4.22, 11.2.15
+ * and 12.7.6, with `@nestjs/passport` 10.0.3, 11.0.5 and 12.0.3 and
+ * `@nestjs/throttler` 5.2.0, 6.4.0 and 6.8.0.
  */
 
 import { describe, expect, it } from "vitest";
