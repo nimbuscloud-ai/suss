@@ -1,0 +1,25 @@
+{
+  "requests": [
+    { "route": "GET /", "url": "/" },
+    { "route": "GET /till", "url": "/till" },
+    {
+      "route": "GET /till",
+      "url": "/till",
+      "headers": { "authorization": "staff" }
+    },
+    { "route": "GET /price-lists/{}", "url": "/price-lists/may" },
+    { "route": "GET /price-lists/{}", "url": "/price-lists/june" },
+    { "route": "GET /plants", "url": "/plants" },
+    { "route": "GET /plants/{}", "url": "/plants/fern" },
+    { "route": "GET /plants/{}", "url": "/plants/cactus" },
+    { "route": "DELETE /plants/{}", "url": "/plants/fern" },
+    {
+      "route": "DELETE /plants/{}",
+      "url": "/plants/fern",
+      "headers": { "authorization": "staff" }
+    },
+    { "route": "GET /seeds", "url": "/seeds" },
+    { "route": "POST /seeds", "url": "/seeds", "body": { "name": "poppy" } },
+    { "route": "POST /seeds", "url": "/seeds", "body": {} }
+  ]
+}

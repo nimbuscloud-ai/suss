@@ -1,0 +1,13 @@
+{
+  "packages": { "express": "5.3.0" },
+  "routes": [
+    { "method": "GET", "path": "/", "statuses": [200] },
+    { "method": "GET", "path": "/plants", "statuses": [200] },
+    { "method": "DELETE", "path": "/plants/{}", "statuses": [204, 401] },
+    { "method": "GET", "path": "/plants/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/price-lists/{}", "statuses": [200, 500] },
+    { "method": "GET", "path": "/seeds", "statuses": [200] },
+    { "method": "POST", "path": "/seeds", "statuses": [201, 400] },
+    { "method": "GET", "path": "/till", "statuses": [200, 401] }
+  ]
+}
