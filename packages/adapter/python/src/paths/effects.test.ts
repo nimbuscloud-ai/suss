@@ -82,6 +82,24 @@ describe("python invocation effects", () => {
     ]);
   });
 
+  it("keeps an argument as written when it's a default over a value suss couldn't read", async () => {
+    const effects = await effectsFor([
+      "def get(self, kind):",
+      '    name = kind or "id"',
+      '    publish(name, kind or "id", f"by-{name}", size=kind or 10)',
+    ]);
+    const [effect] = effects;
+    expect(effect?.type === "invocation" && effect.args).toEqual([
+      { kind: "identifier", name: "name" },
+      { kind: "identifier", name: 'kind or "id"' },
+      { kind: "identifier", name: 'f"by-{name}"' },
+      {
+        kind: "keywords",
+        fields: { size: { kind: "identifier", name: "kind or 10" } },
+      },
+    ]);
+  });
+
   it("reads a nested call as an argument of its own", async () => {
     const effects = await effectsFor([
       "def get(self):",

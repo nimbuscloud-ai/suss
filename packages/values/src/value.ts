@@ -415,6 +415,13 @@ export function settledConstantOf(value: Value): Constant | undefined {
   return takenOverUnread(value) ? undefined : constantOf(value);
 }
 
+/** The one literal a value settles on. The default in `found or "UNKNOWN"` doesn't count when suss couldn't read `found`. */
+export function settledLiteralOf(
+  value: Value,
+): ReturnType<typeof writtenLiteralOf> {
+  return takenOverUnread(value) ? undefined : writtenLiteralOf(value);
+}
+
 /**
  * Whether a condition is settled, and which way, or null when it is not.
  * The plain rows for `||` and `&&` still read a value's truth this way;
