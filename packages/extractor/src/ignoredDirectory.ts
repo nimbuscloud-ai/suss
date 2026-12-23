@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Creates `dir` and a `.gitignore` of `*` in it. A `.gitignore` already there is kept. */
+/** Creates `dir` with a `.gitignore` of `*` in it. A `.gitignore` already there is kept. */
 export function makeIgnoredDirectory(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
   const ignore = path.join(dir, ".gitignore");
