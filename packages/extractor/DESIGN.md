@@ -475,6 +475,14 @@ The Python and Ruby adapters hash what each piece of work depended on, and those
 
 A write drops the folder of a checkout whose root is gone, as after `git worktree remove`, and keeps the eight most recent checkouts. It deletes only the shards and records that no kept checkout lists. While more than one checkout shares the entry, it also leaves anything written in the last minute, since another checkout may be between writing its shards and writing its manifest.
 
+### A folder in another repository
+
+`suss.json` and a workspace file can list a folder outside the repository, by its path or through a link. suss writes only into the repository it was started for, so `cachePlaceFor` puts the cache of such a folder in the project's own, at `.suss/cache/<hash>/`. That is where `--cache-dir <project>/.suss` puts it, and a read in its own process gets that flag.
+
+The project's own entries and the other folder's don't affect each other. Finding an entry, planning from another checkout's and keeping to the budget all look at `key-<hash>` folders straight in the cache directory they were given, and the folder for another project has no such name. Each has a budget of its own.
+
+A folder the user typed keeps its cache with it, because the user pointed suss there. When a link on the way to it leads out of the repository the link is in, the run goes without a cache and says so, since the path alone doesn't show where it leads. Outside git, the folder suss was started in counts as the repository.
+
 ### Known gaps
 
 A TypeScript summary records every project file that decides a type in it, and every file whose functions it followed. When another file assigns a function to a field of an imported object, as in `hooks.book = book`, a cached summary that calls `hooks.book` doesn't notice the assignment. A dependency upgrade under `node_modules` invalidates nothing, because the pack and adapter hashes stand in for knowledge of the libraries. Stage two of #422 closes these gaps by recording what each answer read, per answer.

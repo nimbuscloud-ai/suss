@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   CACHE_DIR_ENV,
+  cachePlaceFor,
   extractionCacheDirFor,
   liveRecordFor,
   mapFolderFor,
+  repeatCacheIsOff,
 } from "./cacheLocation.js";
 
 const before = process.env[CACHE_DIR_ENV];
@@ -181,6 +183,19 @@ describe("a link at .suss or in it", () => {
     ]);
   });
 
+  it("says it once too when other processes printed it, without the rest of their output", () => {
+    const { parent, main } = gitRepository();
+    link(path.join(main, ".suss"), parent);
+    extractionCacheDirFor(main);
+    const [line] = said;
+    const other = line.replaceAll(main, path.join(parent, "sibling"));
+
+    repeatCacheIsOff(`Reading 3 files\n${line}${other}Done\n`);
+    repeatCacheIsOff(other);
+
+    expect(said).toEqual([line, other]);
+  });
+
   it("leaves suss without a place to write when .suss is a file, and gives that as the reason", () => {
     const { main } = gitRepository();
     const at = path.join(main, ".suss");
@@ -262,5 +277,138 @@ describe("a link at .suss or in it", () => {
     expect(mapFolderFor(main)).not.toBeNull();
     expect(liveRecordFor(main)).not.toBeNull();
     expect(said).toEqual([]);
+  });
+
+  describe("for a folder a project has suss read", () => {
+    /** Where the cache goes when `project` asks for `folder`, checked against `--cache-dir`. */
+    function placeBeside(project: string, folder: string): string {
+      const place = cachePlaceFor(folder, project);
+      if (place.kind !== "inProject") {
+        throw new Error(`The cache is ${place.kind}, not in the project.`);
+      }
+      process.env[CACHE_DIR_ENV] = place.root;
+      expect(extractionCacheDirFor(folder)).toBe(place.dir);
+      delete process.env[CACHE_DIR_ENV];
+      return place.dir;
+    }
+
+    it("stays with that folder in the same repository", () => {
+      const { main } = gitRepository();
+      const shared = path.join(main, "shared");
+      fs.mkdirSync(shared);
+
+      expect(cachePlaceFor(shared, path.join(main, "api"))).toEqual({
+        kind: "own",
+      });
+      expect(said).toEqual([]);
+    });
+
+    it("goes beside the project's own cache when the folder is in another repository", () => {
+      const { main } = gitRepository();
+      const other = gitRepository().main;
+      const cache = path.join(main, "api", ".suss", "cache");
+
+      const api = placeBeside(path.join(main, "api"), path.join(other, "api"));
+      const whole = placeBeside(path.join(main, "api"), other);
+
+      expect(path.dirname(api)).toBe(cache);
+      expect(path.dirname(whole)).toBe(cache);
+      expect(api).not.toBe(whole);
+      expect(said).toEqual([]);
+    });
+
+    it("goes beside the project's own cache when the folder is a link out of the repository", () => {
+      const { parent, main } = gitRepository();
+      const elsewhere = path.join(parent, "elsewhere");
+      fs.mkdirSync(elsewhere);
+      const at = link(path.join(main, "web"), elsewhere);
+
+      expect(path.dirname(placeBeside(main, at))).toBe(
+        path.join(main, ".suss", "cache"),
+      );
+      expect(said).toEqual([]);
+    });
+
+    it("goes to the main checkout from a worktree", () => {
+      const { parent, main } = gitRepository();
+      const worktree = path.join(parent, "linked");
+      git(main, "worktree", "add", "-q", worktree);
+      const sibling = path.join(parent, "sibling");
+      fs.mkdirSync(sibling);
+
+      expect(path.dirname(placeBeside(worktree, sibling))).toBe(
+        path.join(main, ".suss", "cache"),
+      );
+    });
+
+    it("has nowhere to go when the project's own cache doesn't, and says why once", () => {
+      const { parent, main } = gitRepository();
+      const sibling = path.join(parent, "sibling");
+      fs.mkdirSync(sibling);
+      const at = link(path.join(main, ".suss"), parent);
+
+      expect(cachePlaceFor(sibling, main)).toEqual({ kind: "none" });
+      expect(cachePlaceFor(sibling, main)).toEqual({ kind: "none" });
+      expect(said).toEqual([
+        `[suss] extraction cache off: ${at} is a link that leads out of the repository. Pass --cache-dir <path> to keep the cache somewhere else.\n`,
+      ]);
+    });
+
+    it("has nowhere to go when its own place there is a link out", () => {
+      const { parent, main } = gitRepository();
+      const sibling = path.join(parent, "sibling");
+      fs.mkdirSync(sibling);
+      const dir = placeBeside(main, sibling);
+      link(dir, parent);
+
+      expect(cachePlaceFor(sibling, main)).toEqual({ kind: "none" });
+      expect(said.join("")).toContain(`extraction cache off: ${dir} is a link`);
+    });
+
+    it("goes to the folder the user chose", () => {
+      const { parent, main } = gitRepository();
+      link(path.join(main, ".suss"), parent);
+      process.env[CACHE_DIR_ENV] = path.join(parent, "state");
+
+      expect(cachePlaceFor(parent, main)).toEqual({ kind: "own" });
+      expect(said).toEqual([]);
+    });
+  });
+
+  describe("for a folder the user typed", () => {
+    it("stays with that folder, wherever it is", () => {
+      const { parent, main } = gitRepository();
+      const sibling = path.join(parent, "sibling");
+      fs.mkdirSync(sibling);
+
+      for (const folder of [main, path.join(main, "api"), sibling]) {
+        expect(cachePlaceFor(folder, folder)).toEqual({ kind: "own" });
+      }
+      expect(said).toEqual([]);
+    });
+
+    it("is off when a link on the way leads out of the repository", () => {
+      const { parent, main } = gitRepository();
+      const elsewhere = path.join(parent, "elsewhere");
+      fs.mkdirSync(path.join(elsewhere, "src"), { recursive: true });
+      const at = link(path.join(main, "web"), elsewhere);
+      const typed = path.join(at, "src");
+
+      expect(cachePlaceFor(typed, typed)).toEqual({ kind: "none" });
+      expect(said).toEqual([
+        `[suss] extraction cache off: ${at} is a link that leads out of the repository. Pass --cache-dir <path> to keep the cache somewhere else.\n`,
+      ]);
+    });
+
+    it("stays with it through a link in the repository to another part of it, or a link to the repository", () => {
+      const { parent, main } = gitRepository();
+      const inside = link(path.join(main, "web"), "api");
+      const toMain = link(path.join(parent, "shortcut"), main);
+
+      for (const folder of [inside, path.join(toMain, "api")]) {
+        expect(cachePlaceFor(folder, folder)).toEqual({ kind: "own" });
+      }
+      expect(said).toEqual([]);
+    });
   });
 });

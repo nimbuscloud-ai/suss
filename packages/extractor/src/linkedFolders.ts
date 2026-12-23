@@ -88,7 +88,7 @@ export function obstacleOnTheWay(
   let folder = path.resolve(base);
   for (const part of inside) {
     const at = path.join(folder, part);
-    const obstacle = obstacleAt(at, base);
+    const obstacle = obstacleAt(at, () => repositoryAround(base));
     if (obstacle !== null) {
       return obstacle;
     }
@@ -97,10 +97,38 @@ export function obstacleOnTheWay(
   return null;
 }
 
-function obstacleAt(at: string, base: string): Obstacle | null {
+/**
+ * The first link on the way to `folder` that leads out of the repository
+ * the link is in, or null. Outside git, that is the folder suss was started
+ * in, and a link of the machine's own, such as `/tmp` on macOS, doesn't
+ * count.
+ */
+export function linkOutOnTheWayTo(folder: string): Obstacle | null {
+  const full = path.resolve(folder);
+  let above = path.parse(full).root;
+  for (const part of path.relative(above, full).split(path.sep)) {
+    const at = path.join(above, part);
+    const obstacle = mayBeLink(at) ? linkOutAt(at, above) : null;
+    if (obstacle !== null) {
+      return obstacle;
+    }
+    above = at;
+  }
+  return null;
+}
+
+function linkOutAt(link: string, above: string): Obstacle | null {
+  if (checkoutOf(above) !== null) {
+    return obstacleAt(link, () => repositoryAround(above));
+  }
+  const started = process.cwd();
+  return leadsInto(above, started) ? obstacleAt(link, () => started) : null;
+}
+
+function obstacleAt(at: string, repository: () => string): Obstacle | null {
   return orWhenRefused<Obstacle | null>(
     () =>
-      isLink(at) && !leadsInto(at, repositoryAround(base))
+      isLink(at) && !leadsInto(at, repository())
         ? { at, why: "is a link that leads out of the repository" }
         : null,
     (error) => ({
@@ -108,6 +136,11 @@ function obstacleAt(at: string, base: string): Obstacle | null {
       why: `can't be opened as a folder (${systemWordsFor(error)})`,
     }),
   );
+}
+
+/** Whether `folder` really is in the repository around `base`, past every link. */
+export function isInRepositoryOf(base: string, folder: string): boolean {
+  return leadsInto(folder, repositoryAround(base));
 }
 
 function repositoryAround(base: string): string {

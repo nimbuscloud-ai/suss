@@ -1787,11 +1787,14 @@ export { createCacheLayer, ownersWhereWritten } from "./cache.js";
 export { CACHE_BUDGET_ENV, DEFAULT_CACHE_BUDGET } from "./cacheEviction.js";
 export {
   CACHE_DIR_ENV,
+  type CachePlace,
+  cachePlaceFor,
   chosenCacheRoot,
   extractionCacheDirFor,
   liveRecordFor,
   type MapFolder,
   mapFolderFor,
+  repeatCacheIsOff,
 } from "./cacheLocation.js";
 export { storedPathsOfRun } from "./cachePaths.js";
 export { earliestFileTime, stampMayMissAWrite } from "./cacheStamps.js";

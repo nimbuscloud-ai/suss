@@ -31,6 +31,7 @@ import {
 } from "@suss/behavioral-ir/files";
 import { formatProfile, profileEvaluationAsync } from "@suss/datalog";
 import {
+  cachePlaceFor,
   evaluatePackHealth,
   FileNotOpened,
   formatPackHealth,
@@ -111,6 +112,7 @@ import type {
 } from "@suss/behavioral-ir";
 import type {
   CacheDiagnostic,
+  CachePlace,
   EmptyStage,
   ExtractionReport,
   OnFilesRead,
@@ -1038,6 +1040,8 @@ export interface ExtractOptions {
   datalogProfile?: boolean;
   /** Skip the on-disk extraction cache for this run. */
   noCache?: boolean;
+  /** The project whose `suss.json`, or whose workspace, says what to read here. Left out, the user said it. */
+  askedBy?: string;
   /**
    * Print the extraction funnel even when the run produced summaries.
    * A run that produced nothing prints it either way.
@@ -1117,6 +1121,58 @@ function tsconfigSource(tsconfig: string, walked: string): Source {
         root: tsconfigRoot,
         walkedDirectory: walked,
       };
+}
+
+/** Where an extract's cache goes, unless `--no-cache` turned it off. */
+export function cachePlaceOf(
+  language: string,
+  options: Pick<ExtractOptions, "tsconfig" | "dir" | "askedBy">,
+): CachePlace {
+  const folder = cachedFolderOf(language, options);
+  return folder === null
+    ? { kind: "own" }
+    : cachePlaceFor(folder, options.askedBy ?? folder);
+}
+
+/**
+ * The folder an adapter keeps the cache for, or null when it keeps none:
+ * for TypeScript without a tsconfig, or with one that isn't there.
+ */
+function cachedFolderOf(
+  language: string,
+  options: Pick<ExtractOptions, "tsconfig" | "dir">,
+): string | null {
+  if (language !== "typescript") {
+    return path.resolve(options.dir ?? process.cwd());
+  }
+
+  const { tsconfig } = options;
+  if (tsconfig !== undefined && !fs.existsSync(path.resolve(tsconfig))) {
+    return null;
+  }
+  const source = resolveSource(options);
+  return source.kind === "directory"
+    ? null
+    : (source.walkedDirectory ?? source.root);
+}
+
+type CacheSetting = Pick<TypeScriptAdapterConfig, "cacheDir">;
+
+/** What the adapters take. Without a setting, each one puts the cache in its usual place. */
+const CACHE_SETTING: {
+  [K in CachePlace["kind"]]: (
+    place: Extract<CachePlace, { kind: K }>,
+  ) => CacheSetting;
+} = {
+  own: () => ({}),
+  inProject: ({ dir }) => ({ cacheDir: dir }),
+  none: () => ({ cacheDir: null }),
+};
+
+function cacheSettingFor(place: CachePlace): CacheSetting {
+  return (CACHE_SETTING[place.kind] as (place: CachePlace) => CacheSetting)(
+    place,
+  );
 }
 
 /**
@@ -1228,6 +1284,7 @@ interface LanguageRunOptions {
   submodules: readonly Submodule[];
   /** Gets the folders the system doesn't let the run's walk list. */
   foldersSkipped: SkippedFiles;
+  cachePlace: CachePlace;
 }
 
 /**
@@ -1285,7 +1342,7 @@ async function runTypeScript(
       modules,
       skipFailedFiles: skipsFailedFiles(options),
       ...(extractorOptions !== undefined ? { extractorOptions } : {}),
-      ...(options.noCache === true ? { cacheDir: null } : {}),
+      ...cacheSettingFor(runOptions.cachePlace),
       ...listenerOf(options),
       onTiming: (report) => {
         reports.timing = report;
@@ -1318,7 +1375,7 @@ async function runTypeScript(
             packs: packs.map((pack) => [pack.name, pack.version]),
             modules,
             gaps: options.gaps ?? null,
-            noCache: options.noCache === true,
+            cachePlace: runOptions.cachePlace,
           }),
           make,
           ({ adapter: held }) => held.loadProgram(),
@@ -1432,7 +1489,7 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
       ...(runOptions.options.gaps !== undefined
         ? { gapHandling: runOptions.options.gaps }
         : {}),
-      ...(runOptions.options.noCache === true ? { cacheDir: null } : {}),
+      ...cacheSettingFor(runOptions.cachePlace),
       ...listenerOf(runOptions.options),
       onTiming: (report) => {
         timingReport = report;
@@ -1520,7 +1577,7 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     ...(runOptions.options.gaps !== undefined
       ? { gapHandling: runOptions.options.gaps }
       : {}),
-    ...(runOptions.options.noCache === true ? { cacheDir: null } : {}),
+    ...cacheSettingFor(runOptions.cachePlace),
     ...listenerOf(runOptions.options),
     onTiming: (report) => {
       timingReport = report;
@@ -1669,12 +1726,17 @@ export async function extract(
   }
 
   const foldersSkipped = new SkippedFiles(skipsFailedFiles(options));
+  const cachePlace: CachePlace =
+    options.noCache === true
+      ? { kind: "none" }
+      : cachePlaceOf(language, options);
   const runExtraction = (): Promise<LanguageRun> =>
     RUN_BY_LANGUAGE[language]({
       options,
       root,
       submodules,
       foldersSkipped,
+      cachePlace,
     }).catch((error) => {
       throw error instanceof FileNotOpened
         ? new UsageError(error.message)
