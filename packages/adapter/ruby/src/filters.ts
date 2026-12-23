@@ -12,6 +12,7 @@
  * a reference to that unit.
  */
 
+import { absentReading, writtenReading } from "@suss/extractor";
 import { literalOf } from "@suss/values";
 
 import {
@@ -44,7 +45,11 @@ import {
 } from "./filterCoverage.js";
 import { classesListedIn } from "./listedClasses.js";
 import { withSlotSources } from "./provenance.js";
-import { responseBranches, withEffectsThatRun } from "./responseStatus.js";
+import {
+  checkedByLibrary,
+  responseBranches,
+  withEffectsThatRun,
+} from "./responseStatus.js";
 import { nestingAt } from "./scope.js";
 
 import type { Effect, WrapperReference } from "@suss/behavioral-ir";
@@ -127,6 +132,8 @@ type GivenMethod =
   | { readonly type: "method"; readonly name: string }
   /** A block or a lambda in place of a method, under a label. */
   | { readonly type: "block"; readonly name: string; readonly block: RbNode }
+  /** A check the library makes itself, under a label. */
+  | { readonly type: "library"; readonly name: string; readonly call: RbNode }
   /** An argument whose value couldn't be read, as written. */
   | { readonly type: "unread"; readonly name: string };
 
@@ -301,13 +308,13 @@ function writtenAt(
     };
   }
 
-  if (given.type !== "block") {
+  if (given.type !== "block" && given.type !== "library") {
     return null;
   }
   return {
     methodName: given.name,
     nameKind: "label",
-    method: given.block,
+    method: given.type === "block" ? given.block : given.call,
     file: declaredIn.file,
     enclosingQualifiedName: declaredIn.info.qualifiedName,
     nesting: declaredIn.info.bodyNesting,
@@ -417,19 +424,7 @@ export function filterUnit(
   reading: FilterReading = {},
 ): RawCodeStructure {
   const range = rangeOf(filter.method);
-  const { respondingHelper, raises } = reading;
-  const branches = responseBranches(
-    filter.method,
-    pattern,
-    body.effects ?? [],
-    body.extraEffects,
-    {
-      fallthrough: "handOn",
-      facts: reading.facts,
-      ...(respondingHelper === undefined ? {} : { respondingHelper }),
-      ...(raises === undefined ? {} : { raises }),
-    },
-  );
+  const branches = filterBranches(filter, pattern, body, reading);
   return {
     identity: {
       name: filter.methodName,
@@ -451,6 +446,40 @@ export function filterUnit(
     dependencyCalls: [],
     declaredContract: null,
   };
+}
+
+/** Whether the library runs a check of its own for this filter, so the project has no body for it. */
+export function isLibraryCheck(filter: ControllerFilter): boolean {
+  return filter.filter.methodFrom === "library";
+}
+
+function filterBranches(
+  filter: ControllerFilter,
+  pattern: ControllerActions,
+  body: FilterBody,
+  { facts, respondingHelper, raises }: FilterReading,
+): RawBranch[] | null {
+  const { method } = filter;
+  if (isLibraryCheck(filter)) {
+    const { name, rejectsWith } = filter.filter;
+    const status =
+      rejectsWith === undefined
+        ? absentReading
+        : writtenReading(rejectsWith, rangeOf(method));
+    return checkedByLibrary(method, name, status, pattern);
+  }
+  return responseBranches(
+    method,
+    pattern,
+    body.effects ?? [],
+    body.extraEffects,
+    {
+      fallthrough: "handOn",
+      facts,
+      ...(respondingHelper === undefined ? {} : { respondingHelper }),
+      ...(raises === undefined ? {} : { raises }),
+    },
+  );
 }
 
 /** The one branch of a filter whose body writes no response at all. */
@@ -506,6 +535,10 @@ function methodsGiven(
   labelFor: BlockLabels,
 ): GivenMethod[] {
   const { positional, unreadList, keyword } = call.passed;
+  if (filter.methodFrom === "library") {
+    const name = labelFor(call.call, call);
+    return [{ type: "library", name, call: call.call }];
+  }
   if (filter.methodFrom === "withKeyword") {
     const handler = keyword.with;
     return handler === undefined
@@ -557,20 +590,20 @@ function blockGiven(
     : [{ type: "block", name: labelFor(block, call), block }];
 }
 
-type BlockLabels = (block: RbNode, call: FilterCall) => string;
+type BlockLabels = (code: RbNode, call: FilterCall) => string;
 
 /**
- * Names the blocks filters are declared with. A block has no name of its
- * own, so its label counts the blocks declared that way in the class,
- * `rescue_from#0` for the first, and stays the same when the classes it
- * rescues are renamed. In a class method the count is the method's, so
- * every controller that calls it gets the same label.
+ * Labels the filters that have no method: a block, or a check the
+ * library makes. The label counts the ones declared the same way in the
+ * class, `rescue_from#0` for the first, and stays the same when the
+ * classes it rescues are renamed. In a class method the count is the
+ * method's, so every controller that calls it gets the same label.
  */
 function blockLabels(): BlockLabels {
   const known = new NodeMap<string>();
   const seen = new Map<string, number>();
-  return (block, call) => {
-    const earlier = known.get(block);
+  return (code, call) => {
+    const earlier = known.get(code);
     if (earlier !== undefined) {
       return earlier;
     }
@@ -581,7 +614,7 @@ function blockLabels(): BlockLabels {
     const ordinal = seen.get(key) ?? 0;
     seen.set(key, ordinal + 1);
     const label = `${form}#${ordinal}`;
-    known.set(block, label);
+    known.set(code, label);
     return label;
   };
 }

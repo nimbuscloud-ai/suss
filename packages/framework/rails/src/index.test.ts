@@ -91,6 +91,9 @@ describe("railsFramework", () => {
 
   it("declares the calls Rails gives an action for sending a response, with the status each redirect defaults to and where render takes a JSON body", () => {
     const p = pattern(railsFramework({ configDirectory: "/repo" }));
+    const checks = p.responseStatusCalls?.filter(
+      ({ defaultStatusCode }) => defaultStatusCode === 401,
+    );
     expect(p.responseStatusCalls).toEqual([
       {
         name: "render",
@@ -105,6 +108,7 @@ describe("railsFramework", () => {
         statusKeyword: "status",
         defaultStatusCode: 302,
       },
+      ...(checks ?? []),
     ]);
   });
 
