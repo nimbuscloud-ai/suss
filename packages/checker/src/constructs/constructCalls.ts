@@ -33,6 +33,7 @@ import {
   rule,
   variable as v,
 } from "@suss/datalog";
+import { ownValue } from "@suss/ir-core";
 
 import { writtenFunctionOf } from "../calls/callFacts.js";
 import { argumentForParameter } from "../calls/passedArguments.js";
@@ -359,8 +360,10 @@ function argumentFor(
   if (arg === undefined) {
     return undefined;
   }
-  if (arg?.kind === "object" && parameter.name in arg.fields) {
-    return arg.fields[parameter.name];
+  const field =
+    arg?.kind === "object" ? ownValue(arg.fields, parameter.name) : undefined;
+  if (field !== undefined) {
+    return field;
   }
   return parameter.sharing > 1 ? undefined : arg;
 }

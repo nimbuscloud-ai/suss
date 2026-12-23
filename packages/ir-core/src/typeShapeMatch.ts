@@ -13,6 +13,8 @@
  * can say which field differs and how.
  */
 
+import { ownValue } from "./ownValues.js";
+
 import type { TypeShape } from "./schemas.js";
 
 /**
@@ -176,7 +178,7 @@ function walk(
     const results: MatchResult[] = [];
     for (const [key, declaredValue] of Object.entries(declared.properties)) {
       const field = atField(place, key, declared);
-      const actualValue = actual.properties[key];
+      const actualValue = ownValue(actual.properties, key);
       if (actualValue === undefined) {
         if (allowsUndefined(declaredValue)) {
           continue;
@@ -293,7 +295,7 @@ function givesOneOf(
   out: ShapeDifference[],
 ): MatchResult {
   const given = keys.flatMap((key) => {
-    const value = actual.properties[key];
+    const value = ownValue(actual.properties, key);
     return value === undefined ? [] : [value];
   });
   if (given.some((value) => !allowsUndefined(value))) {

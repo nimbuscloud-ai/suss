@@ -14,6 +14,7 @@
 
 import { z } from "zod";
 
+import { ownValue, setOwnValue } from "./ownValues.js";
 import { SemanticsSchema } from "./semantics/registry.js";
 
 // The `@suss/ir-core/schemas` subpath is public, so it re-exports each
@@ -312,7 +313,7 @@ export function withDefinitionsInlined(
     if (key === null) {
       return shape;
     }
-    const defined = definitions[key];
+    const defined = ownValue(definitions, key);
     // A ref missing from the table stays a ref, so a reader still sees
     // the name. A key already on this path stays a ref too, or a
     // recursive type would never finish.
@@ -341,7 +342,7 @@ const CHILD_REBUILDS: { [K in TypeShape["type"]]?: ChildRebuild } = {
     }
     const properties: Record<string, TypeShape> = {};
     for (const [name, value] of Object.entries(shape.properties)) {
-      properties[name] = each(value);
+      setOwnValue(properties, name, each(value));
     }
     return { ...shape, properties };
   },

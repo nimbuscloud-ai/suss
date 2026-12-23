@@ -41,7 +41,7 @@ import {
   readDeclaredContract,
   summaryWithDefinitionsInlined,
 } from "@suss/checker";
-import { labelWithDetail } from "@suss/ir-core";
+import { labelWithDetail, ownValue } from "@suss/ir-core";
 
 import { changeNoClientSees } from "./caughtThrowChange.js";
 import { declarationChanges } from "./declaredEnvironment.js";
@@ -2356,7 +2356,7 @@ function markedBody(before: Transition, after: Transition): string | null {
   }
 
   const marked = fieldNames(was, now).flatMap((field) =>
-    markedField(field, was[field], now[field]),
+    markedField(field, ownValue(was, field), ownValue(now, field)),
   );
   return marked.some((field) => field.moved)
     ? `{ ${trimmed(marked).join(", ")} }`
@@ -2374,7 +2374,9 @@ function fieldNames(
   was: Record<string, TypeShape>,
   now: Record<string, TypeShape>,
 ): string[] {
-  const gone = Object.keys(was).filter((field) => now[field] === undefined);
+  const gone = Object.keys(was).filter(
+    (field) => ownValue(now, field) === undefined,
+  );
   return [...Object.keys(now), ...gone];
 }
 
@@ -2425,8 +2427,8 @@ function changedLeaves(
   const leaves = fieldNames(inside.was, inside.now).flatMap((field) =>
     changedLeaves(
       `${path}${inside.separator}${field}`,
-      inside.was[field],
-      inside.now[field],
+      ownValue(inside.was, field),
+      ownValue(inside.now, field),
     ),
   );
   // Two records with the same fields in another order differ as JSON and

@@ -10,7 +10,7 @@
  * to tell the two apart.
  */
 
-import { type DispatchTable, dispatchByType } from "@suss/ir-core";
+import { type DispatchTable, dispatchByType, ownValue } from "@suss/ir-core";
 
 import { bodyPathOf } from "../body/bodyPath.js";
 import { withoutNull } from "../body/unionVariants.js";
@@ -270,7 +270,7 @@ export function fieldIsFalsy(body: TypeShape, field: string): boolean {
   if (shape.type !== "record") {
     return false;
   }
-  const declared = shape.properties[field];
+  const declared = ownValue(shape.properties, field);
   if (declared === undefined) {
     return (shape.spreads?.length ?? 0) === 0;
   }

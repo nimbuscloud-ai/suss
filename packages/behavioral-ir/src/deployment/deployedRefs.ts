@@ -13,6 +13,8 @@
  * in question runs in.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 import { readRuntimeContractMetadata } from "../metadata.js";
 import { type DeploymentScope, deploymentScope } from "./deploymentScope.js";
 import { runsIn } from "./unitScope.js";
@@ -44,7 +46,7 @@ export function deployedRefs(
   return (summary, variable) => {
     const found = new Set<string>();
     for (const { scope, targets } of runtimes) {
-      const target = targets[variable];
+      const target = ownValue(targets, variable);
       if (target !== undefined && runsIn(summary, scope, byFile)) {
         found.add(target.logicalId);
       }

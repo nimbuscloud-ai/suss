@@ -12,6 +12,8 @@
  * difference and the children after it do not all shift.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 type Step = string | number;
 
 interface ValueDifference {
@@ -69,7 +71,9 @@ function recordDifferences(
       valueDifferences(before[key], after[key], [...path, key]),
     );
 
-  const came = keysOf(after).filter((key) => before[key] === undefined);
+  const came = keysOf(after).filter(
+    (key) => ownValue(before, key) === undefined,
+  );
   for (const key of keysOf(before).filter((one) => !kept.has(one))) {
     const renamed = came.findIndex((one) => sameJson(before[key], after[one]));
     const to = came[renamed];
