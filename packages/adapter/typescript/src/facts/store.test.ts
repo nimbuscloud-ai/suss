@@ -3016,17 +3016,12 @@ describe("a dependency a factory built", () => {
     });
   }
 
-  /**
-   * The entry file goes in as the second file to walk out from, which is
-   * what the closure hands in: nothing service.ts imports says where the
-   * factory it was handed lives.
-   */
+  /** Nothing service.ts imports says where the factory is, so the answer comes from reading its callers. */
   function daoFrom(project: Project): string | null {
-    const resolved = new ResolutionStore().resolveCallable(
+    return resolvedBody(
+      new ResolutionStore(),
       calleeIn(project, "/service.ts", "forCustomer"),
-      project.getSourceFileOrThrow("/entry.ts"),
     );
-    return resolved === null ? null : resolved.getText().replace(/\s+/g, " ");
   }
 
   it("follows a call to the class a factory returns, with the return type declared", () => {

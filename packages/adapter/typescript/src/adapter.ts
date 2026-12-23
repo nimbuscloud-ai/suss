@@ -32,8 +32,6 @@ import {
   readGraphqlMetadata,
   readSourceDocumentMetadata,
   restBinding,
-  withGraphqlMetadata,
-  withSourceDocumentMetadata,
 } from "@suss/behavioral-ir";
 import { isSameOrUnder, readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
@@ -62,7 +60,6 @@ import {
   type InputMappingPattern,
   type InvocationRecognizer,
   type LanguageAdapter,
-  libraryEnvReadMarkers,
   mergeReadShapes,
   type OnFilesRead,
   type PackRecognizer,
@@ -93,7 +90,6 @@ import {
   type StatusWritePattern,
   type SubUnitOpsCarrier,
   stampClaimMetadata,
-  stampModuleImports,
   stampModules,
   storedPathsOfRun,
   type TerminalPattern,
@@ -164,6 +160,11 @@ import {
 } from "./bootstrap/tsconfigFile.js";
 import { readTsconfig } from "./bootstrap/tsconfigRead.js";
 import {
+  changedCallersOf,
+  type StoredUses,
+  usesToStore,
+} from "./callers/changedCallers.js";
+import {
   clientResponseFieldsOfPack,
   clientResponseFieldsThroughWrapper,
   keepsStatusArms,
@@ -195,7 +196,6 @@ import {
 } from "./diagnostics.js";
 import { routePathFromFile } from "./discovery/filenameRoute.js";
 import { clientChosenAt } from "./discovery/graphqlCallClient.js";
-import { stampGraphqlClientRefs } from "./discovery/graphqlClientConstruction.js";
 import {
   buildProjectHelperIndex,
   DECLARE_HOOK,
@@ -211,7 +211,6 @@ import {
   buildMountPrefixIndex,
   type MountPrefixIndex,
 } from "./discovery/mountPrefix.js";
-import { readRegisteringFiles } from "./discovery/registrationCall.js";
 import {
   expandRestWrapperCallers,
   parametersAsHoles,
@@ -232,14 +231,12 @@ import {
   everyUnitDeclarationsOf,
   NOTHING_IN_EVERY_UNIT,
 } from "./everyUnit.js";
-import { stampExitCodeFrom } from "./exitCode.js";
 import {
   forgetReassignedNamesUnstated,
   nodeId,
   reassignedNamesUnstated,
 } from "./facts/extract.js";
 import { DIRS_HOOK } from "./facts/generatedModules.js";
-import { loadedFileOf, moduleLoadsOf } from "./facts/moduleLoads.js";
 import { ResolutionStore } from "./facts/store.js";
 import { flagReads } from "./flagReads.js";
 import { deriveGraphqlContract } from "./graphqlContract.js";
@@ -283,9 +280,9 @@ import {
   expandReachableClosure,
   functionAtKey,
   recognizerOnlyRoots,
+  summariesToKeep,
   thrownStatusesOf,
 } from "./resolve/reachableClosure.js";
-import { enrichRethrows } from "./resolve/rethrowEnrichment.js";
 import { sourceDeclarationsBehind } from "./resolve/sourceDeclaration.js";
 import { typeOf } from "./resolve/typeOrigins.js";
 import { unfollowedCallGap } from "./resolve/unfollowedCall.js";
@@ -295,7 +292,6 @@ import {
   type ResponseHandOffOptions,
 } from "./responseHandOff.js";
 import { runReadsOf } from "./runReads.js";
-import { stampServedBesideOn } from "./servedBeside.js";
 import { addedDeclarationsIn, EVERY_FILE } from "./shapes/addedDeclarations.js";
 import { withDefinitions } from "./shapes/definitions.js";
 import { collectClientFieldAccesses } from "./shapes/fieldAccesses.js";
@@ -327,13 +323,10 @@ import {
   NO_BARRIERS,
   withDescentStops,
 } from "./walk/descent.js";
-import { moduleFileOf } from "./walk/moduleSpecifier.js";
 import { fileOfOffsetKey, offsetKeyOf } from "./walk/nodeKeys.js";
 import { functionNameOf, memberNameOf } from "./walk/propertyName.js";
-import {
-  forEachDescendantOfKinds,
-  statementsOfKind,
-} from "./walk/rawDescent.js";
+import { forEachDescendantOfKinds } from "./walk/rawDescent.js";
+import { addFromWholeRun } from "./wholeRunPasses.js";
 import {
   expandWorkspacePatterns,
   workspaceExpansionStamp,
@@ -2358,101 +2351,6 @@ function unfollowedStopsOf(
   return [...stops, ...wrappers.unfollowedFor(unit.registrationSubjectId)];
 }
 
-/** The first project file that loads a module starting with the prefix. */
-function fileImporting(
-  project: Project,
-  modulePrefix: string,
-): string | undefined {
-  for (const sourceFile of project.getSourceFiles()) {
-    if (sourceFile.isInNodeModules() || sourceFile.isDeclarationFile()) {
-      continue;
-    }
-
-    if (
-      moduleLoadsOf(sourceFile).some((load) =>
-        load.specifier.startsWith(modulePrefix),
-      )
-    ) {
-      return sourceFile.getFilePath();
-    }
-  }
-  return undefined;
-}
-
-/**
- * Move each schema onto one summary standing for the document that
- * declares it, and leave every resolver pointing at that document.
- *
- * A server's `typeDefs` is one schema however many resolvers it
- * declares, and repeating it on each of them makes the artifact grow
- * with the schema times the field count. The checker reads it back
- * through the same label.
- */
-function liftSchemasOntoDocuments(summaries: BehavioralSummary[]): void {
-  const sdlByDocument = new Map<string, string>();
-  for (const summary of summaries) {
-    const label = readSourceDocumentMetadata(summary)?.label;
-    const graphql = readGraphqlMetadata(summary);
-    if (label === undefined || graphql?.schemaSdl === undefined) {
-      continue;
-    }
-    sdlByDocument.set(label, graphql.schemaSdl);
-    const { schemaSdl: _movedToTheDocument, ...rest } = graphql;
-    summary.metadata = withGraphqlMetadata(summary.metadata, rest);
-  }
-  for (const [label, schemaSdl] of sdlByDocument) {
-    summaries.push(schemaDocumentSummary(label, schemaSdl));
-  }
-}
-
-/** Binds to no boundary: a client crosses `Query.users`, not a schema. */
-function schemaDocumentSummary(
-  label: string,
-  schemaSdl: string,
-): BehavioralSummary {
-  return {
-    kind: "library",
-    location: { file: label, range: { start: 0, end: 0 }, exportName: null },
-    identity: { name: label, exportPath: null, boundaryBinding: null },
-    inputs: [],
-    transitions: [],
-    gaps: [],
-    confidence: { source: "declared", level: "high" },
-    metadata: withGraphqlMetadata(
-      withSourceDocumentMetadata(undefined, { label }),
-      { schemaSdl },
-    ),
-  };
-}
-
-function internalImportsOf(project: Project, file: string): string[] {
-  const sourceFile = project.getSourceFile(file);
-  if (sourceFile === undefined) {
-    return [];
-  }
-  const targets = new Set<string>();
-  const record = (target: SourceFile | undefined): void => {
-    if (
-      target !== undefined &&
-      !target.isInNodeModules() &&
-      !target.isDeclarationFile()
-    ) {
-      targets.add(target.getFilePath());
-    }
-  };
-  for (const load of moduleLoadsOf(sourceFile)) {
-    record(loadedFileOf(load));
-  }
-
-  for (const exp of statementsOfKind(
-    sourceFile,
-    SyntaxKind.ExportDeclaration,
-  )) {
-    record(moduleFileOf(exp));
-  }
-  return [...targets].sort();
-}
-
 // A wrapper is a client function whose path or method comes from one of
 // its own parameters, so the callers that write a literal are what pin
 // down a boundary.
@@ -3172,7 +3070,7 @@ function loadRunFiles(
 }
 
 /** What this adapter stores in a cached file's opaque `meta` slot. */
-interface TsCacheMeta {
+interface TsCacheMeta extends StoredUses {
   /** Mount prefixes the walk consumed, by mounted router node id. */
   mountPrefixes: Record<string, string>;
   /** Registration helpers the walk matched a call to. */
@@ -3861,12 +3759,6 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     computePackApplicability(sourceFiles, frameworks, resolution, tallies),
   );
 
-  // An app built in one file and registered on in another is joined
-  // by facts in the file that passed it, which no query reaches.
-  timer.time("registeringFiles", () =>
-    readRegisteringFiles(packsByFile, resolution),
-  );
-
   // Where a question about a parameter looks for the calls that
   // filled it.
   resolution.notePossibleCallers(packsByFile.keys());
@@ -3924,11 +3816,11 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     );
   }
   const validRoots = new Set<string>();
-  if (
+  const summariesCanStay =
     plan !== null &&
     !runWideHookThrew(tallies) &&
-    !changesWatchedWrite(plan, resolution)
-  ) {
+    !changesWatchedWrite(plan, resolution);
+  if (summariesCanStay) {
     const packNamesByPath = new Map<string, string>();
     for (const [sf, packs] of packsByFile) {
       packNamesByPath.set(
@@ -4153,6 +4045,16 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             ]),
           ),
         }),
+    ...(summariesCanStay
+      ? {
+          keptSummaries: summariesToKeep(
+            plan
+              .allSummaries()
+              .filter((summary) => !readsRunLevelJoins(summary)),
+            plan.validUnits,
+          ),
+        }
+      : {}),
   };
   const withClosure = includeReachable
     ? timer.time("expandReachableClosure", () =>
@@ -4166,8 +4068,8 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             ...bodyRecognizersOf(frameworks, tallies, projectHelpers),
             thrownStatuses: thrownStatusesOf(frameworks),
             resolution,
-            resolveCallableSources: (value, alsoFrom) =>
-              resolution.resolveCallableSources(value, alsoFrom),
+            resolveCallableSources: (value) =>
+              resolution.resolveCallableSources(value),
             sourceDeclarationsBehind: (declaration) =>
               sourceDeclarationsBehind(declaration, resolution),
           },
@@ -4194,9 +4096,8 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         )
       : null;
 
-  // The passes below read across the whole summary set, so reused
-  // summaries join before them. What they recompute on a reused
-  // summary is the same function of the same unchanged subtree.
+  // The passes below read across the whole summary set, so reused ones
+  // join before them.
   const merged = timer.time("cache.merge", () =>
     mergeWithReused(
       reused,
@@ -4206,57 +4107,25 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     ),
   );
 
-  // Runs after the closure, so that every callee's throw terminals
-  // exist to read a rethrow's possible sources from.
-  const enriched = timer.time("enrichRethrows", () =>
-    enrichRethrows(merged.summaries, project, closureFacts),
-  );
-
-  // Absolute paths here; the CLI makes them relative beside `location.file`.
-  // A leaf file stays unstamped, as it always has for TypeScript.
-  timer.time("stampModuleImports", () =>
-    stampModuleImports(enriched, (file) => {
-      const imports = internalImportsOf(project, file);
-      return imports.length === 0 ? undefined : imports;
-    }),
-  );
-  timer.time("emitLibraryEnvReadMarkers", () =>
-    enriched.push(
-      ...libraryEnvReadMarkers(frameworks, (prefix) =>
-        fileImporting(project, prefix),
-      ),
-    ),
-  );
-  timer.time("stampServedBeside", () =>
-    stampServedBesideOn(enriched, {
-      frameworks,
-      project,
-      store: resolution,
-      root: reading.runRoot,
-      sourceFiles,
-      mounts: mountPrefixes.servedBeside ?? new Map(),
-      servers: mountPrefixes.servers ?? new Map(),
-      listedMounts: mountPrefixes.listedMounts ?? new Set(),
-      helpers: projectHelpers,
-    }),
-  );
-  timer.time("liftSchemasOntoDocuments", () =>
-    liftSchemasOntoDocuments(enriched),
-  );
-  timer.time("stampGraphqlClientRefs", () =>
-    stampGraphqlClientRefs(enriched, sourceFiles, frameworks, resolution),
-  );
-  // Before the cache write, over reused summaries too: a hit serves
-  // what this run marks, and only a run with every file unchanged hits.
-  timer.time("stampExitCodeFrom", () =>
-    stampExitCodeFrom(enriched, project, resolution),
-  );
+  const summariesWithRun = addFromWholeRun(merged.summaries, {
+    closureFacts,
+    timer,
+    frameworks,
+    project,
+    store: resolution,
+    root: reading.runRoot,
+    sourceFiles,
+    mounts: mountPrefixes.servedBeside ?? new Map(),
+    servers: mountPrefixes.servers ?? new Map(),
+    listedMounts: mountPrefixes.listedMounts ?? new Set(),
+    helpers: projectHelpers,
+  });
   for (const [file, error] of refusedFilesIn(project)) {
     skipped.add(file, error);
   }
 
   return {
-    summaries: enriched,
+    summaries: summariesWithRun,
     walkList,
     packsByFile,
     reachedByFile,
@@ -4336,11 +4205,12 @@ function joinedByFile(
  * Take out of the plan what a new caller, or one that went away, can have
  * changed. A stored result lists the files it was read from, and a file
  * that starts to call into one of them isn't among those. The result also
- * lists each file whose callers it looked for, so it goes when a changed
- * file imports that one, at any depth. It goes too when the environment
- * or a stream reaches a file it was read from somewhere it didn't before,
- * and when a changed file imports a module that no file imported when the
- * result looked for one.
+ * lists each file whose callers it looked for, so it goes when an edited
+ * file does something else with that one, or with a file that hands its
+ * functions on. It goes too when the environment or a stream reaches a
+ * file it was read from somewhere it didn't before, and when a changed
+ * file imports a module that no file imported when the result looked for
+ * one.
  */
 function dropWhatCallersChanged(
   plan: PartialPlan<TsCacheMeta, ScanRecord>,
@@ -4353,7 +4223,11 @@ function dropWhatCallersChanged(
   const { reachedByFile } = now;
   const importedNow = importedByChangedFiles(plan, project, now.resolution);
   const moved = filesWithMovedImports(plan, project);
-  const imported = filesImportedByChanges(plan, project, moved);
+  const callersChanged = changedCallersOf(
+    plan,
+    project,
+    new Set([...plan.changed, ...plan.removed, ...moved]),
+  );
   const changedIn = new Set([
     ...moved,
     ...filesBehindMovedBarrels(plan, project, moved),
@@ -4364,7 +4238,7 @@ function dropWhatCallersChanged(
   const isChanged = (dependency: string): boolean =>
     changedIn.has(EVERY_FILE) ||
     changedIn.has(dependency) ||
-    imported.has(fileWithCallers(dependency) ?? "") ||
+    callersChanged.has(fileWithCallers(dependency) ?? "") ||
     importedNow(moduleSearchedFor(dependency));
   for (const rootPath of plan.validRoots) {
     const deps = plan.roots.get(rootPath)?.deps ?? [];
@@ -4464,32 +4338,6 @@ function filesBehindMovedBarrels(
 function passedOnNow(project: Project, filePath: string): string {
   const sourceFile = project.getSourceFile(filePath);
   return sourceFile === undefined ? "" : importsPassedOn(sourceFile);
-}
-
-/** Every project file the changed files import, at any depth, now or in the stored run. */
-function filesImportedByChanges(
-  plan: PartialPlan<TsCacheMeta, ScanRecord>,
-  project: Project,
-  moved: readonly string[],
-): Set<string> {
-  const edited = new Set([...plan.changed, ...plan.removed, ...moved]);
-  const importsOf = (filePath: string): string[] => [
-    ...(edited.has(filePath) ? (plan.roots.get(filePath)?.imports ?? []) : []),
-    ...(plan.removed.has(filePath)
-      ? []
-      : programImportsOf(project, filePath).files),
-  ];
-  const imported = new Set<string>();
-  const pending = [...edited];
-  while (pending.length > 0) {
-    for (const target of importsOf(pending.pop() as string)) {
-      if (!imported.has(target)) {
-        imported.add(target);
-        pending.push(target);
-      }
-    }
-  }
-  return imported;
 }
 
 /**
@@ -4782,6 +4630,8 @@ function buildCacheAttribution(args: {
         args.scans,
         args.plan?.validUnits ?? new Map(),
         references,
+        args.filesByKey,
+        args.keysHooksThrewIn,
       );
   const unitDeps = new Map(units.map((unit) => [unit.key, unit.deps]));
   const packNamesByPath = new Map<string, string[]>();
@@ -4850,6 +4700,7 @@ function buildCacheAttribution(args: {
     }
     cacheable = cacheable && !reached.hookThrew;
     deps.delete(rootPath);
+    const imports = [...programImportsOf(args.project, rootPath).files];
     roots.push({
       path: rootPath,
       cacheable,
@@ -4864,9 +4715,10 @@ function buildCacheAttribution(args: {
         handedIn: sink.handedIn,
         wrapperAnswers: sink.wrapperAnswers,
         passedOn: passedOnNow(args.project, rootPath),
+        ...usesToStore(args.project, rootPath, imports, args.plan),
       },
       packs: packNamesByPath.get(rootPath) ?? [],
-      imports: [...programImportsOf(args.project, rootPath).files],
+      imports,
     });
   }
 

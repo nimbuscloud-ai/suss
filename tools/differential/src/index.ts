@@ -7,6 +7,10 @@
 // properties and corpus.test.ts for the permanent counterexample corpus.
 
 export * from "./differential.js";
+export * from "./edits/editPrograms.js";
+export * from "./edits/editRuns.js";
+export * from "./edits/factsAgainstHash.js";
+export * from "./edits/statementEdits.js";
 export * from "./execute.js";
 export * from "./extract.js";
 export * from "./generators.js";

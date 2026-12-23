@@ -33,6 +33,7 @@
 import { Node, type Project } from "ts-morph";
 
 import { Database, evaluate, lit, rule, variable } from "@suss/datalog";
+import { dropMetadata } from "@suss/extractor";
 
 import { createSourceFileLookup } from "../bootstrap/sourceFileLookup.js";
 import { endLineOf, startLineOf } from "../lines.js";
@@ -126,6 +127,12 @@ export function enrichRethrows(
   let siteCounter = 0;
 
   for (const summary of summaries) {
+    // A kept summary has the sources an earlier run found, and what it
+    // calls can throw something else since.
+    for (const transition of summary.transitions) {
+      dropMetadata(transition, "rethrow");
+    }
+
     // Re-throws live inside catch blocks, which bare-throw an
     // identifier: only summaries with a `throw` transition can host
     // one or contribute sources. Skipping the rest cuts the per-summary

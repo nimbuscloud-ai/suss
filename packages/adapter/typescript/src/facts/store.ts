@@ -90,13 +90,11 @@ import { inTestFile } from "../testCode.js";
 import { commonJsExportsOf, WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
 import {
+  canBeAsked,
   createNodeTable,
   dottedPathOf,
-  emitAssignedValue,
-  emitBindingElementFacts,
+  emitAskedValue,
   emitClassFacts,
-  emitFunctionDeclaration,
-  emitValue,
   environmentObjectsIn,
   extractCallFacts,
   extractExportFacts,
@@ -262,8 +260,6 @@ const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
   .map((one) => one.demand);
 
 export interface ExplainCallableOptions {
-  /** A second file to walk out from; see `resolveCallable`. */
-  alsoFrom?: SourceFile;
   /** How many derived nodes deep the proof walk goes; see `proofOf`. */
   maxDepth?: number;
 }
@@ -538,15 +534,9 @@ export class ResolutionStore {
     );
   }
 
-  /**
-   * `alsoFrom` is a second file to walk out from, for a caller that
-   * knows where the value it is asking about was set up. The walk
-   * follows imports outward from the value's own file, so a file that
-   * imports it, and passed something to the constructor, is somewhere
-   * the walk never reaches on its own.
-   */
-  resolveCallable(value: Node, alsoFrom?: SourceFile): Node | null {
-    return onlySource(this.resolveCallableSources(value, alsoFrom));
+  /** The one function the value comes down to, or null when it has none or several. */
+  resolveCallable(value: Node): Node | null {
+    return onlySource(this.resolveCallableSources(value));
   }
 
   /**
@@ -555,17 +545,11 @@ export class ResolutionStore {
    * possible source, which a caller says at the site rather than
    * folding into the same nothing as a chain that went nowhere.
    */
-  resolveCallableSources(value: Node, alsoFrom?: SourceFile): Node[] {
+  resolveCallableSources(value: Node): Node[] {
     const target = factKeyOf(value);
-    const key = `sources|${nodeId(target)}|${alsoFrom?.getFilePath() ?? ""}`;
     return [
-      ...this.remembered(key, () =>
-        this.askAbout(
-          target,
-          "wanted",
-          () => this.lookupSources(target),
-          alsoFrom,
-        ),
+      ...this.remembered(`sources|${nodeId(target)}`, () =>
+        this.askAbout(target, "wanted", () => this.lookupSources(target)),
       ),
     ];
   }
@@ -600,7 +584,7 @@ export class ResolutionStore {
     value: Node,
     options: ExplainCallableOptions = {},
   ): ExplainedResolution | null {
-    const resolved = this.resolveCallable(value, options.alsoFrom);
+    const resolved = this.resolveCallable(value);
     if (resolved === null) {
       return null;
     }
@@ -834,8 +818,8 @@ export class ResolutionStore {
       this.derive();
       values.forEach((value, i) => {
         const key = nodeId(targets[i] ?? value);
-        const passed = this.answersFor(PASSED_THROUGH_ANSWER, key).flatMap(
-          (one) => this.table.byId.get(one) ?? [],
+        const passed = this.nodesFor(
+          this.answersFor(PASSED_THROUGH_ANSWER, key),
         );
         if (passed.some(loadsProjectFile)) {
           found.set(value, passed);
@@ -884,14 +868,14 @@ export class ResolutionStore {
           value,
           sourceLeavesOf(this.db, nodeId(target), endsAtKey).map((leaf) => ({
             leaf,
-            node: this.table.byId.get(leaf.key) ?? null,
+            node: this.nodeGiven(leaf.key) ?? null,
             computedAt:
               leaf.computedAt === null
                 ? null
-                : (this.table.byId.get(leaf.computedAt) ?? null),
+                : (this.nodeGiven(leaf.computedAt) ?? null),
             parameterOf:
               leaf.end.is === "parameter"
-                ? (this.table.byId.get(leaf.end.of) ?? null)
+                ? (this.nodeGiven(leaf.end.of) ?? null)
                 : null,
           })),
         );
@@ -958,7 +942,10 @@ export class ResolutionStore {
       [...asked.values()],
       "wantedWritten",
       () => {
-        const read = new Map<string, Omit<WrittenAnswer, "settled">>();
+        const read = new Map<
+          string,
+          Omit<WrittenAnswer, "settled" | "walked">
+        >();
         for (const [key, target] of asked) {
           const written = this.lookupWritten(target);
           read.set(key, {
@@ -968,7 +955,6 @@ export class ResolutionStore {
                 ? null
                 : (this.fallbackAround(target) ?? written),
             writtenClass: this.lookupWrittenClass(target),
-            walked: this.lastQueryWalked,
             extractedAt: this.fullyExtracted.size,
           });
         }
@@ -976,8 +962,9 @@ export class ResolutionStore {
       },
     );
     const settled = this.settledSince(callerReads);
+    const walked = this.lastQueryWalked;
     for (const [key, answer] of answers) {
-      this.writtenValues.set(key, { ...answer, settled });
+      this.writtenValues.set(key, { ...answer, settled, walked });
     }
     for (const [value, key] of keyOf) {
       found.set(value, this.writtenValues.get(key)?.[wanted] ?? null);
@@ -1032,7 +1019,7 @@ export class ResolutionStore {
 
   /** The expression at a fact key, unless it is the value asked about. */
   private expressionAt(key: string | null, asked: Node): Node | null {
-    const node = key === null ? null : (this.table.byId.get(key) ?? null);
+    const node = key === null ? null : (this.nodeGiven(key) ?? null);
     return node === null || node === asked || !Node.isExpression(node)
       ? null
       : node;
@@ -1084,8 +1071,8 @@ export class ResolutionStore {
         nodeId(parameter),
       )) {
         const [callId = "", argumentId = ""] = tupleKeyParts(pair);
-        const call = this.table.byId.get(callId);
-        const argument = this.table.byId.get(argumentId);
+        const call = this.nodeGiven(callId);
+        const argument = this.nodeGiven(argumentId);
         if (call !== undefined && argument !== undefined) {
           found.push({ call, argument });
         }
@@ -1196,10 +1183,20 @@ export class ResolutionStore {
   }
 
   private nodesFor(keys: readonly string[]): Node[] {
-    return keys.flatMap((key) => {
-      const node = this.table.byId.get(key);
-      return node === undefined ? [] : [node];
-    });
+    return keys.flatMap((key) => this.nodeGiven(key) ?? []);
+  }
+
+  /**
+   * The node behind a fact key, for an answer that gives it out. Whoever
+   * asked goes on to read the node, so they depend on its file, even when
+   * the rules only came to that file for a call it makes.
+   */
+  private nodeGiven(key: string): Node | undefined {
+    const node = this.table.byId.get(key);
+    if (node !== undefined) {
+      recordFileDependency(node.getSourceFile().getFilePath());
+    }
+    return node;
   }
 
   /**
@@ -1680,7 +1677,7 @@ export class ResolutionStore {
       this.extractDemanded(siteFiles);
       this.derive();
       for (const [, fn] of this.db.facts("wantedExitCodeFrom")) {
-        const node = this.table.byId.get(String(fn));
+        const node = this.nodeGiven(String(fn));
         if (node !== undefined) {
           found.set(String(fn), node);
         }
@@ -2057,9 +2054,9 @@ export class ResolutionStore {
       for (const key of keys) {
         this.wantKey(HOLDERS_QUESTION, key);
       }
-      this.extractDemanded(
-        [...files].flatMap((file) => this.readPossibleCallersOf(file)),
-      );
+      this.extractDemanded([], {
+        callers: [...files].flatMap((file) => this.readPossibleCallersOf(file)),
+      });
       return new Map(keys.map((key) => [key, readHeldUses(this.db, key)]));
     } finally {
       this.forgetQuery();
@@ -2347,7 +2344,7 @@ export class ResolutionStore {
   private calleeTextOf(callId: string): string | null {
     const first = this.db.lookup("call", 0, callId)[0];
     const callee =
-      first === undefined ? undefined : this.table.byId.get(String(first[1]));
+      first === undefined ? undefined : this.nodeGiven(String(first[1]));
     return callee === undefined ? null : callee.getText();
   }
 
@@ -2531,16 +2528,16 @@ export class ResolutionStore {
     }
 
     const callerReads = this.callerReads;
-    const walked = this.askAboutAll(
+    this.askAboutAll(
       pending.map((one) => one.target),
       "wantedCallOrigin",
       () => {
         for (const one of pending) {
           results.set(one.value, this.lookupImportOrigins(one.target, modules));
         }
-        return this.lastQueryWalked;
       },
     );
+    const walked = this.lastQueryWalked;
     const settled = this.settledSince(callerReads);
     for (const one of pending) {
       this.importOrigins.set(one.key, {
@@ -2634,13 +2631,8 @@ export class ResolutionStore {
     };
   }
 
-  private askAbout<T>(
-    value: Node,
-    question: Question,
-    read: () => T,
-    alsoFrom?: SourceFile,
-  ): T {
-    return this.askAboutAll([value], question, read, alsoFrom);
+  private askAbout<T>(value: Node, question: Question, read: () => T): T {
+    return this.askAboutAll([value], question, read);
   }
 
   /**
@@ -2652,7 +2644,6 @@ export class ResolutionStore {
     values: readonly Node[],
     question: Question,
     read: () => T,
-    alsoFrom?: SourceFile,
   ): T {
     try {
       for (const value of values) {
@@ -2660,10 +2651,12 @@ export class ResolutionStore {
         this.seedValue(value);
       }
       const files = values.map((value) => value.getSourceFile());
-      this.extractDemanded(
-        alsoFrom === undefined ? files : [...files, alsoFrom],
-      );
-      return read();
+      const { value: answer, reads: walked } = withReadsNoted(() => {
+        this.extractDemanded(files);
+        return read();
+      });
+      this.lastQueryWalked = walked;
+      return answer;
     } finally {
       this.forgetQuery();
     }
@@ -2678,19 +2671,16 @@ export class ResolutionStore {
    */
   private extractDemanded(
     seeds: readonly SourceFile[],
-    state: (sourceFile: SourceFile) => void = (sourceFile) =>
-      this.extractFile(sourceFile),
+    {
+      state = (sourceFile) => this.extractFile(sourceFile),
+      callers = [],
+    }: {
+      state?: (sourceFile: SourceFile) => void;
+      /** Files read for the calls they make, whose search is already recorded. */
+      callers?: readonly SourceFile[];
+    } = {},
   ): void {
-    this.lastQueryWalked = withReadsNoted(() =>
-      this.readDemanded(seeds, state),
-    ).reads;
-  }
-
-  private readDemanded(
-    seeds: readonly SourceFile[],
-    state: (sourceFile: SourceFile) => void,
-  ): void {
-    const project = seeds[0]?.getProject();
+    const project = (seeds[0] ?? callers[0])?.getProject();
     if (project === undefined) {
       return;
     }
@@ -2700,43 +2690,46 @@ export class ResolutionStore {
     const considered = new Set<string>();
     const callersRead = new Set<string>();
     let pending: SourceFile[] = [...seeds];
+    let pendingCallers: SourceFile[] = [...callers];
     // Stating a caller's calls can leave every file it needs read already,
     // and the rules still have to run over what was stated.
-    while (pending.length > 0 || this.stale) {
-      const readThisRound: SourceFile[] = [];
+    while (pending.length + pendingCallers.length > 0 || this.stale) {
+      // Even an empty answer read these files: their content decided there
+      // was nothing to find, so a change to any of them can change it. The
+      // search already covers what a caller passes.
       for (const sourceFile of pending) {
+        recordFileDependency(sourceFile.getFilePath());
+      }
+      const readThisRound: SourceFile[] = [];
+      for (const sourceFile of [...pending, ...pendingCallers]) {
         const filePath = sourceFile.getFilePath();
         if (read.has(filePath)) {
           continue;
         }
         read.add(filePath);
         readThisRound.push(sourceFile);
-        // Even an empty answer read these files: their content decided
-        // there was nothing to find, so a change to any of them can
-        // change the answer.
-        recordFileDependency(filePath);
         state(sourceFile);
       }
       this.derive();
 
       pending = [];
+      pendingCallers = [];
       for (const moduleKey of this.demandedModules(readThisRound)) {
         if (considered.has(moduleKey)) {
           continue;
         }
         considered.add(moduleKey);
         const sourceFile = sourceFileFor(project, moduleKey);
-        if (sourceFile !== undefined && !read.has(sourceFile.getFilePath())) {
+        if (sourceFile !== undefined) {
           pending.push(sourceFile);
         }
       }
       for (const target of this.demandedCallees(readThisRound)) {
         const targetPath = target.getFilePath();
-        if (callersRead.has(targetPath)) {
-          continue;
+        if (!callersRead.has(targetPath)) {
+          callersRead.add(targetPath);
+          pendingCallers.push(...this.readPossibleCallersOf(target));
         }
-        callersRead.add(targetPath);
-        pending.push(...this.readPossibleCallersOf(target));
       }
     }
   }
@@ -2829,10 +2822,7 @@ export class ResolutionStore {
    * through a JSX tag or a framework that discovers it some other way.
    */
   private seedValue(value: Node): void {
-    const declared =
-      Node.isFunctionDeclaration(value) || Node.isMethodDeclaration(value);
-    const bound = Node.isBindingElement(value);
-    if (!declared && !bound && !Node.isExpression(value)) {
+    if (!canBeAsked(value)) {
       return;
     }
     const id = nodeId(value);
@@ -2841,16 +2831,7 @@ export class ResolutionStore {
     }
     this.seededValues.add(id);
     this.stale = true;
-    if (declared) {
-      emitFunctionDeclaration(this.db, this.table, value);
-      return;
-    }
-    if (bound) {
-      emitBindingElementFacts(this.db, this.table, value);
-      return;
-    }
-    emitValue(this.db, this.table, value);
-    emitAssignedValue(this.db, this.table, value);
+    emitAskedValue(this.db, this.table, value);
   }
 
   private lookupObject(value: Node): Node | null {
@@ -2866,14 +2847,11 @@ export class ResolutionStore {
   private lookupComesTo(value: Node): Node[] {
     this.derive();
 
-    const found = new Set<Node>();
-    for (const target of this.answersFor("wantedComesTo", nodeId(value))) {
-      const node = this.table.byId.get(target);
-      if (node !== undefined) {
-        found.add(node);
-      }
-    }
-    return [...found];
+    return [
+      ...new Set(
+        this.nodesFor(this.answersFor("wantedComesTo", nodeId(value))),
+      ),
+    ];
   }
 
   /**
@@ -2891,7 +2869,7 @@ export class ResolutionStore {
   private singleFunctionIn(relation: string, value: Node): Node | null {
     const candidates = new Set<Node>();
     for (const target of this.answersFor(relation, nodeId(value))) {
-      const node = this.table.byId.get(target);
+      const node = this.nodeGiven(target);
       if (node === undefined || !isFunctionRoot(node)) {
         continue;
       }
@@ -2920,7 +2898,7 @@ export class ResolutionStore {
     const fromProduction = !inTestFile(value);
     let fromTests = 0;
     for (const target of writtenAnswersFor(this.db, "wantedIsWrittenAs", key)) {
-      const node = this.table.byId.get(target);
+      const node = this.nodeGiven(target);
       if (node === undefined || !Node.isExpression(node)) {
         continue;
       }
@@ -2945,7 +2923,7 @@ export class ResolutionStore {
       }
       this.derive();
     });
-    const node = fallback === null ? null : this.table.byId.get(fallback);
+    const node = fallback === null ? null : this.nodeGiven(fallback);
     return node === undefined ||
       node === null ||
       (fromProduction && inTestFile(node))
@@ -2961,7 +2939,7 @@ export class ResolutionStore {
       "wantedIsWrittenAs",
       nodeId(value),
     )) {
-      const node = this.table.byId.get(target);
+      const node = this.nodeGiven(target);
       if (
         node !== undefined &&
         (Node.isClassDeclaration(node) || Node.isClassExpression(node))
@@ -2986,7 +2964,7 @@ export class ResolutionStore {
   } {
     return {
       db: this.db,
-      nodeOf: (key) => this.table.byId.get(key),
+      nodeOf: (key) => this.nodeGiven(key),
       state: (node) => {
         this.extractFile(node.getSourceFile());
         this.seedValue(node);
@@ -3050,7 +3028,7 @@ export class ResolutionStore {
       this.derive();
       const found: Node[] = [];
       for (const id of this.answersFor("wantedAnchorCall", nodeId(target))) {
-        const node = this.table.byId.get(id);
+        const node = this.nodeGiven(id);
         if (node !== undefined && matches(node)) {
           found.push(node);
         }
@@ -3086,15 +3064,14 @@ export class ResolutionStore {
     const filePath = sourceFile.getFilePath();
     try {
       this.wantExportsOf(filePath);
-      this.extractDemanded([sourceFile], (file) => this.stateExports(file));
+      this.extractDemanded([sourceFile], {
+        state: (file) => this.stateExports(file),
+      });
       this.rederiveExportsOf(filePath);
       return this.db
         .lookup("wantedModuleExport", 0, filePath)
         .filter((row) => row[1] === name)
-        .flatMap((row) => {
-          const node = this.table.byId.get(String(row[2]));
-          return node === undefined ? [] : [node];
-        });
+        .flatMap((row) => this.nodeGiven(String(row[2])) ?? []);
     } finally {
       this.forgetQuery();
     }
@@ -3108,7 +3085,7 @@ export class ResolutionStore {
 
     const exports = new Map<string, Node[]>();
     for (const tuple of this.db.lookup("wantedModuleExport", 0, filePath)) {
-      const node = this.table.byId.get(String(tuple[2]));
+      const node = this.nodeGiven(String(tuple[2]));
       if (node === undefined) {
         continue;
       }
@@ -3137,7 +3114,7 @@ export class ResolutionStore {
 
     const candidates = new Set<Node>();
     for (const target of this.answersFor("wantedResolves", nodeId(value))) {
-      const resolved = this.table.byId.get(target);
+      const resolved = this.nodeGiven(target);
       if (resolved === undefined) {
         continue;
       }

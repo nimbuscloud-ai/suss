@@ -7,6 +7,15 @@ export {
 export { extractRawBranches } from "./assembly.js";
 export { createProjectWithoutTsconfig } from "./bootstrap/noTsconfigProject.js";
 export { projectOptionsFor } from "./bootstrap/tsconfigFile.js";
+// What the cache says an edit changed, and what a file states, for a test
+// that edits the file and compares the two.
+export {
+  callersChangedBy,
+  factsStatedIn,
+  type StatedFact,
+  type StoredCallers,
+  storedCallersOf,
+} from "./callers/callersBesideFacts.js";
 export { collectAncestorBranches } from "./conditions.js";
 export { readContract, readContractForClientCall } from "./contract.js";
 // One file as the module ops a declared reader asks, for a test that

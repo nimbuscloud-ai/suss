@@ -74,7 +74,6 @@ import {
   fromScanRecord,
   type ParameterCall,
   type RecordedScan,
-  recordValidFrom,
   type ScanFindings,
   type ScanRecord,
 } from "./closureRecords.js";
@@ -92,6 +91,7 @@ import {
   resolveDecl,
 } from "./functionBehind.js";
 import {
+  keyFromLocation,
   recordParameterGaps,
   servedParameterUse,
   servedSummariesByKey,
@@ -161,6 +161,12 @@ export interface ClosureFacts {
    * recorded files are unchanged. A body found here is not scanned.
    */
   previousScans?: ReadonlyMap<string, UnitRecord<ScanRecord>>;
+  /**
+   * What an earlier run wrote for bodies whose record is still valid, by
+   * key. A body here isn't read again, even when every file it was
+   * reached from is.
+   */
+  keptSummaries?: ReadonlyMap<string, BehavioralSummary>;
   /** For each file served from the cache, the bodies its units start at. */
   servedStarts?: ReadonlyMap<string, readonly string[]>;
   /** The closure puts here the served summaries that a unit of this run replaces. */
@@ -205,6 +211,31 @@ const reachablePack: PatternPack = {
 /** Whether the closure wrote the summary for a function it reached, and no pack did for a unit. */
 function isReachedUnit(summary: BehavioralSummary): boolean {
   return summary.identity.boundaryBinding?.recognition === reachablePack.name;
+}
+
+/**
+ * For `ClosureFacts.keptSummaries`: the summaries an earlier run wrote
+ * for reached functions whose record is still valid. One for a method on
+ * a subclass is left out, since the walk decides again whether that needs
+ * its own summary.
+ */
+export function summariesToKeep(
+  stored: readonly BehavioralSummary[],
+  stillValid: ReadonlyMap<string, UnitRecord<ScanRecord>>,
+): Map<string, BehavioralSummary> {
+  const kept = new Map<string, BehavioralSummary>();
+  for (const summary of stored) {
+    const key = keyFromLocation(summary);
+    if (
+      key !== null &&
+      stillValid.has(key) &&
+      isReachedUnit(summary) &&
+      summary.receiverClass === undefined
+    ) {
+      kept.set(key, summary);
+    }
+  }
+  return kept;
 }
 
 /**
@@ -419,10 +450,7 @@ function resolveCalleeExpression(
     Node.isPropertyAccessExpression(callee) &&
     declarations.some(isDeclaredShape)
   ) {
-    if (scan.sourcesAsked !== undefined) {
-      scan.sourcesAsked.asked = true;
-    }
-    const sources = resolveSources(callee, scan.reachedFrom);
+    const sources = resolveSources(callee);
     const only = sources.length === 1 ? sources[0] : undefined;
     const resolved = only === undefined ? null : resolveDecl(only, runName);
     if (resolved !== null) {
@@ -822,25 +850,21 @@ function isCallOnOtherValue(call: Node): boolean {
 // that's also reached directly.
 
 /**
- * What one pass over a function's body has to hand. `reachedFrom` is
- * the file of whoever called this function, which is where a dependency
- * it was handed was constructed. `scanning` is the function whose body
- * this pass is reading, which says whose parameters a callee could be.
+ * What one pass over a function's body has to hand. `scanning` is the
+ * function whose body this pass is reading, which says whose parameters a
+ * callee could be.
  */
 interface ScanContext {
   resolution?: ResolutionStore;
   /** What the store said about each callee declaration, for the whole walk. */
   storeAnswers?: Map<Node, StoreAnswer>;
-  resolveCallableSources?: (value: Node, alsoFrom?: SourceFile) => Node[];
+  resolveCallableSources?: (value: Node) => Node[];
   sourceDeclarationsBehind?: (declaration: Node) => Node[];
-  reachedFrom?: SourceFile;
   scanning?: FunctionRoot;
   /** The functions discovered as units, by file path. */
   units?: ReadonlyMap<string, readonly Node[]>;
   /** The subclass the scanned method runs on, when it is not the class the method is written in. */
   receiverClass?: TsSubclass;
-  /** Set once the scan asks which class a declared shape was given. */
-  sourcesAsked?: { asked: boolean };
 }
 
 /** The key a (callee function, parameter position) pair is tracked under. */
@@ -1254,10 +1278,9 @@ export interface ClosureRecognizers {
    * Every function a callee comes down to, for a call the type checker
    * only takes as far as an interface. One is followed; several is a
    * value with more than one possible source, said as a gap at the call
-   * site. `alsoFrom` is the file the walk came in from, which is where
-   * the dependency was constructed.
+   * site.
    */
-  resolveCallableSources?: (value: Node, alsoFrom?: SourceFile) => Node[];
+  resolveCallableSources?: (value: Node) => Node[];
   /**
    * The source declarations behind one a sibling workspace package
    * publishes as a built declaration file, so a call the walk stops at
@@ -1388,9 +1411,6 @@ export function expandReachableClosure(
   const passedPositions = new Set<string>();
   const summariesByKey = new Map<string, BehavioralSummary[]>();
 
-  // The file a function was reached from, which is where whoever called
-  // it built the dependencies it works through.
-  const reachedFrom = new Map<string, string>();
   const receiverByKey = new Map<string, TsSubclass>();
   const callsByKey = new Map<string, readonly string[]>();
   const units = new Map<string, Node[]>();
@@ -1402,7 +1422,6 @@ export function expandReachableClosure(
     storeAnswers: new Map<Node, StoreAnswer>(),
     funcByKey,
     moduleByKey,
-    reachedFrom,
     receiverByKey,
     units,
   };
@@ -1502,7 +1521,6 @@ export function expandReachableClosure(
       for (const position of found.passedPositions) {
         passedPositions.add(position);
       }
-      const callerFile = fileOfOffsetKey(plainKeyOf(key));
       // A method reached on a subclass is reached on its own class first,
       // so its own summary is there for callers its variant gets none for.
       const calledHere = found.calls.flatMap((call) =>
@@ -1523,9 +1541,6 @@ export function expandReachableClosure(
         }
         if (call.receiverClass !== undefined) {
           receiverByKey.set(call.key, call.receiverClass);
-        }
-        if (callerFile !== null && !reachedFrom.has(call.key)) {
-          reachedFrom.set(call.key, callerFile);
         }
         db.add("calls", [key, call.key]);
         called.push(call.key);
@@ -1552,6 +1567,8 @@ export function expandReachableClosure(
     })),
   );
   const reached: BehavioralSummary[] = [];
+  // Apart from the others, since these already have what the steps below add.
+  const keptByKey = new Map<string, BehavioralSummary[]>();
   const pack = reachablePackFor(recognizers.thrownStatuses);
   for (const [keyAtom] of db.facts("reachable")) {
     const key = String(keyAtom);
@@ -1574,6 +1591,15 @@ export function expandReachableClosure(
     if (projectFileSet !== undefined) {
       lazyAddSourceFile(project, projectFileSet, file);
     }
+    const kept = facts?.keptSummaries?.get(key);
+    // It has the name of the call that reached it first, which can be another one now.
+    if (kept !== undefined && kept.identity.name === name) {
+      facts?.unitKeyBySummary.set(kept, key);
+      rememberSummary(keptByKey, key, kept);
+      reached.push(kept);
+      continue;
+    }
+
     const func = funcByKey.get(key) ?? functionAtKey(plainKeyOf(key), lookup);
     if (func === undefined) {
       continue;
@@ -1606,6 +1632,7 @@ export function expandReachableClosure(
       servedParameterUse(served.bodies);
     const passed = new Set([...passedPositions, ...servedPasses]);
     recordParameterGaps(parameterCallsByKey, summariesByKey, passed);
+    recordParameterGaps(parameterCallsByKey, keptByKey, passed);
     recordParameterGaps(
       servedCalls,
       servedSummariesByKey(alreadySummarized, servedCalls, lookup),
@@ -1672,7 +1699,6 @@ interface FindingContext {
   storeAnswers: Map<Node, StoreAnswer>;
   funcByKey: ReadonlyMap<string, FunctionRoot>;
   moduleByKey: ReadonlyMap<string, SourceFile>;
-  reachedFrom: ReadonlyMap<string, string>;
   /** The subclass each variant's method runs on, by the variant's key. */
   receiverByKey: ReadonlyMap<string, TsSubclass>;
   /** The functions discovered as units, by file path. */
@@ -1681,23 +1707,23 @@ interface FindingContext {
 
 /**
  * What one body calls. An earlier run's record serves when the cache
- * kept it and the body was reached from the same file; otherwise the
- * body is scanned. Null when the body cannot be found.
+ * kept it; otherwise the body is scanned. Null when the body cannot be
+ * found.
  */
 function findingsFor(key: string, ctx: FindingContext): ScanFindings | null {
-  const cameFrom = ctx.reachedFrom.get(key);
   const receiverClass = ctx.receiverByKey.get(key);
   const stored =
     receiverClass === undefined
       ? ctx.facts?.previousScans?.get(key)
       : undefined;
-  const recorded =
-    stored !== undefined && recordValidFrom(stored.data, cameFrom)
-      ? fromScanRecord(stored)
-      : null;
+  if (stored !== undefined) {
+    // The body's summary can be served even when its scan has to run again.
+    noteFilesRead(key, ctx.facts, stored.deps);
+  }
+
+  const recorded = stored === undefined ? null : fromScanRecord(stored);
   if (stored !== undefined && recorded !== null) {
     ctx.facts?.scans?.set(key, { kind: "reused", unit: stored });
-    noteFilesRead(key, ctx.facts, stored.deps);
     return recorded;
   }
 
@@ -1711,22 +1737,14 @@ function findingsFor(key: string, ctx: FindingContext): ScanFindings | null {
 
   const { resolution, resolveCallableSources, sourceDeclarationsBehind } =
     ctx.recognizers;
-  const reachedFrom =
-    cameFrom === undefined
-      ? undefined
-      : (ctx.lookup.byPath(cameFrom) ?? ctx.project.getSourceFile(cameFrom));
-  const sourcesAsked = { asked: false };
   const scan: ScanContext = {
     ...(resolution === undefined
       ? {}
       : { resolution, storeAnswers: ctx.storeAnswers }),
-    ...(resolveCallableSources === undefined
-      ? {}
-      : { resolveCallableSources, sourcesAsked }),
+    ...(resolveCallableSources === undefined ? {} : { resolveCallableSources }),
     ...(sourceDeclarationsBehind === undefined
       ? {}
       : { sourceDeclarationsBehind }),
-    ...(reachedFrom === undefined ? {} : { reachedFrom }),
     ...(receiverClass === undefined ? {} : { receiverClass }),
     units: ctx.units,
   };
@@ -1735,12 +1753,7 @@ function findingsFor(key: string, ctx: FindingContext): ScanFindings | null {
     return null;
   }
   const { result, read } = scanned;
-  ctx.facts?.scans?.set(key, {
-    kind: "fresh",
-    findings: result,
-    from: sourcesAsked.asked ? (cameFrom ?? null) : undefined,
-    read,
-  });
+  ctx.facts?.scans?.set(key, { kind: "fresh", findings: result, read });
   return result;
 }
 

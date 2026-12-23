@@ -60,11 +60,7 @@ import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
 import { wrapperNameOf } from "./wrapperName.js";
 
 import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
-import type {
-  BindingExtraction,
-  DiscoveryPattern,
-  PatternPack,
-} from "@suss/extractor";
+import type { BindingExtraction, DiscoveryPattern } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
 import type { GlobalPrefix } from "./globalPrefix.js";
 import type { AppVersioning } from "./routeVersioning.js";
@@ -565,34 +561,6 @@ export function routePlacements(
     });
   }
   return placed;
-}
-
-/**
- * Read the facts of every file a pack that registers handlers applies
- * to, before anything asks which routable a registration was made on.
- *
- * What joins a route registered on a parameter to the app behind it is
- * the call that passed the app, and that call is in a file importing
- * this one. A store query widens the other way, along the imports of
- * the file it starts in, so the caller is somewhere it never arrives.
- * A run whose packs register nothing reads nothing here.
- */
-export function readRegisteringFiles(
-  packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>,
-  resolution: ResolutionStore,
-): void {
-  const files: SourceFile[] = [];
-  for (const [sourceFile, packs] of packsByFile) {
-    const registers = packs.some((pack) =>
-      pack.discovery.some(
-        (pattern) => pattern.match.type === "registrationCall",
-      ),
-    );
-    if (registers) {
-      files.push(sourceFile);
-    }
-  }
-  resolution.extractFiles(files);
 }
 
 /**

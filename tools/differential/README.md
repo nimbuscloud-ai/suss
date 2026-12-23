@@ -44,6 +44,9 @@ connected, and the sound-tier property runs against both.
 | `ruby/`, `node/` | the Ruby and JavaScript clients the client URL check asks, each pinned in its own manifest |
 | `longrun.mjs` | exploratory random-seed sessions (`node longrun.mjs jsx 800 3`) |
 | `fuzzPython.mjs` | the Python differential run (`node fuzzPython.mjs 200 42`); needs python3 with `python/requirements.txt` installed |
+| `src/edits/*` | random edits to small projects: a run that uses the cache has to say what a run without one says (see below) |
+| `randomEdits.mjs` | as many random edits as you like, at any seed (`node randomEdits.mjs 500 42`) |
+| `randomFactEdits.mjs` | the same edits, checking that the cache notices each one that changes the facts about an import (`node randomFactEdits.mjs 5000 42`) |
 
 ## The families under `src/shape`
 
@@ -79,6 +82,31 @@ node longFuzz.mjs 4000                  # the scheduled run, every family
 node fuzzPython.mjs 200                 # the Python differential (needs python3 + python/requirements.txt)
 npm run check:client-urls               # from the repo root, after npm run build
 ```
+
+## Random edits and the cache
+
+After an edit, suss reads some files again and takes the rest of its
+summaries from the cache. This check makes one small edit to a small
+project, such as moving a statement or changing a name, and compares
+the summaries with a run that has no cache. It does the same with an
+adapter that stays in memory between runs, as the MCP server keeps one.
+Then it undoes the edit and compares again.
+
+`npx vitest run src/edits` makes 60 edits at a fixed seed. Other seeds
+still find a few edits that suss gets wrong, so run more with
+`node randomEdits.mjs <edits> <seed>` before and after a change to the
+cache, and look at the ones that only fail after it. Each failure
+prints the numbers that picked the edit, and
+`node randomEdits.mjs --draw '<numbers>'` runs that edit alone.
+
+The TypeScript adapter keeps a hash of what a file does with each file
+it imports, and `node randomFactEdits.mjs <edits> <seed>` checks those
+hashes. It makes the same edits and compares two things for each
+import: the facts that lead from it, and whether the cache notices the
+edit. An edit fails when the facts change and the cache doesn't notice,
+even if no rule uses those facts yet. An edit whose text TypeScript
+can't parse is skipped. `npx vitest run src/edits` makes 1,000 of these
+at a fixed seed, and it takes about ten seconds.
 
 ## The client URL check
 

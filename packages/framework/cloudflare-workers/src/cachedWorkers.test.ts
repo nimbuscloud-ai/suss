@@ -167,6 +167,33 @@ describe("a cached run of a project with a Worker", () => {
     },
   );
 
+  it("agrees when a Worker stops passing its env to a function two handlers call, after one of them was edited", async () => {
+    const handler =
+      'import { size } from "./size";\nexport function get(given: any) {\n  return size(given);\n}\n';
+    const dir = projectOf({
+      "src/size.ts":
+        "export function size(env: any) {\n  return env.SIZE;\n}\n",
+      "src/bikes.ts": handler,
+      "src/orders.ts": handler,
+      "src/worker.ts": workerRunning(
+        'import { size } from "./size";',
+        "size(env);",
+      ),
+    });
+    const cacheDir = path.join(dir, ".suss", "cache");
+    await run(dir, cacheDir);
+    // This run takes what it says about `size` from the cache.
+    writeInto(dir, { "src/bikes.ts": `${handler}export const more = 1;\n` });
+    const before = await run(dir, cacheDir);
+    writeInto(dir, { "src/worker.ts": NO_WORKER });
+
+    const cached = await run(dir, cacheDir);
+    const cold = await run(dir, null);
+
+    expect(cold).not.toBe(before);
+    expect(JSON.parse(cached)).toEqual(JSON.parse(cold));
+  });
+
   // The Worker's file is walked before or after the handler's, by name.
   it.each(["src/late.ts", "src/worker.ts"])(
     "agrees when only the handler is edited and the Worker is in %s",
