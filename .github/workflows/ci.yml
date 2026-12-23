@@ -457,27 +457,8 @@ jobs:
           path: dogfood-counts
 
       # The next branch's count check reads its merge base's counts from
-      # these refs instead of building it. A ref has to point at a commit,
-      # and a record that fails to push only costs that branch a build.
+      # these refs instead of building it. A push that fails here doesn't
+      # fail the check, because another workflow fills the gap after a merge.
       - name: Record the dogfood counts by tree
         if: needs.guard.outputs.tested != 'true' && github.event.pull_request.head.repo.full_name == github.repository && needs.behaviour.outputs.dogfood_counts == 'success'
-        env:
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-          GIT_COMMITTER_NAME: github-actions[bot]
-          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-        run: |
-          for file in dogfood-counts/*.json; do
-            TREE=$(basename "$file" .json)
-            if ! echo "$TREE" | grep -qxE '[0-9a-f]{40}'; then
-              continue
-            fi
-            if git ls-remote --exit-code origin "refs/dogfood/$TREE" >/dev/null; then
-              echo "Tree $TREE already has its counts recorded."
-              continue
-            fi
-            BLOB=$(git hash-object -w "$file")
-            HOLDER=$(printf '100644 blob %s\tcounts.json\n' "$BLOB" | git mktree)
-            COMMIT=$(git commit-tree "$HOLDER" -m "dogfood counts for tree $TREE")
-            git push origin "$COMMIT:refs/dogfood/$TREE" || echo "Could not record the counts for tree $TREE."
-          done
+        run: node scripts/recordDogfoodCounts.mjs --dir dogfood-counts || echo "Could not record the counts."

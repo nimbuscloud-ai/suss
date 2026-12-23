@@ -1,0 +1,62 @@
+name: Dogfood counts
+
+# check:dogfood compares a branch with the counts recorded for the commit
+# it left main at. When that commit has no record, the check builds it and
+# runs its dogfood, which takes five to eight minutes in every pull request
+# and every local check that starts from there.
+#
+# CI records the counts of the tree a pull request passed on. Main gets a
+# different tree when the branch was behind, and CI skips the measurement
+# when a pull request changes only docs, so some commits on main have no
+# record. This runs after each merge and fills those in. It copies the
+# counts of a recent commit where dogfood reads the same files, and
+# measures only when there is none. Two merges in a row each need a
+# record, so there is no concurrency group to cancel the earlier run.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 40
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Copy counts to commits where dogfood reads the same files
+        id: copy
+        run: node scripts/recordDogfoodCounts.mjs
+
+      - name: Install dependencies
+        if: steps.copy.outputs.measure == 'true'
+        run: npm ci
+
+      - uses: ./.github/actions/turbo-cache
+        if: steps.copy.outputs.measure == 'true'
+        with:
+          name: behaviour
+
+      - name: Build
+        if: steps.copy.outputs.measure == 'true'
+        run: npm run build
+
+      - name: Dogfood
+        id: dogfood
+        if: steps.copy.outputs.measure == 'true'
+        run: npm run dogfood
+
+      # A dogfood run that breaks an invariant still writes its counts, and
+      # check:dogfood would compare with the same ones after building this.
+      - name: Record the counts
+        if: ${{ !cancelled() && (steps.dogfood.outcome == 'success' || steps.dogfood.outcome == 'failure') }}
+        run: node scripts/recordDogfoodCounts.mjs --counts scripts/dogfood-counts.json
