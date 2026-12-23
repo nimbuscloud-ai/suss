@@ -29,6 +29,7 @@ import { toFunctionRoot } from "./shared.js";
 
 export { propertyNameOf } from "../walk/propertyName.js";
 
+import type { LibraryStatusConstants } from "@suss/extractor";
 import type {
   ArrayLiteralExpression,
   CallExpression,
@@ -432,6 +433,21 @@ export function libraryExportPathsOf(
   return resolution
     .importOriginsOf(asked, modules)
     .map((origin) => [...origin.path, ...member].join("."));
+}
+
+/**
+ * The number a library constant is equal to, when the value is one of the
+ * library's exports the pack lists.
+ */
+export function libraryConstantOf(
+  value: Node,
+  { modules, values }: LibraryStatusConstants,
+  resolution: ResolutionStore | undefined,
+): number | null {
+  const listed = libraryExportPathsOf(value, modules, resolution).find(
+    (path) => values[path] !== undefined,
+  );
+  return listed === undefined ? null : values[listed];
 }
 
 /** The one string, number or boolean this value comes to, or null when it does not settle to one. */

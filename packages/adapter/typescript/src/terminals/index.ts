@@ -172,10 +172,18 @@ export function findTerminals(
         substitutions,
       ),
     returnStatement: (node, pattern) => {
-      const arms = tryMatchReturnedChoice(node, pattern, func, patterns);
+      const arms = tryMatchReturnedChoice(
+        node,
+        pattern,
+        func,
+        patterns,
+        resolution,
+      );
       return arms.length > 0
         ? arms
-        : foundOrNone(tryMatchReturnStatement(node, pattern, func, patterns));
+        : foundOrNone(
+            tryMatchReturnStatement(node, pattern, func, patterns, resolution),
+          );
     },
     jsxReturn: (node, pattern) =>
       foundOrNone(tryMatchJsxReturn(node, pattern, resolution)),
@@ -289,7 +297,13 @@ export function findTerminals(
           continue;
         }
         if (pattern.match.type === "returnStatement") {
-          found = tryMatchReturnStatement(func, pattern, func, patterns);
+          found = tryMatchReturnStatement(
+            func,
+            pattern,
+            func,
+            patterns,
+            resolution,
+          );
         } else if (pattern.match.type === "jsxReturn") {
           found = tryMatchJsxReturn(func, pattern, resolution);
         }

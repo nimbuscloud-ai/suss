@@ -338,6 +338,8 @@ export type DiscoveryMatch =
        * path to produce them.
        */
       declaredStatuses?: DeclaredStatusDecorators;
+      /** A decorator that makes a route redirect, NestJS's `@Redirect`. */
+      redirect?: RouteRedirect;
     }
   | {
       /**
@@ -1329,6 +1331,20 @@ export interface RouteVersioning {
   defaultVersionKey: string;
 }
 
+/**
+ * A decorator that makes a route redirect whatever its handler returns,
+ * NestJS's `@Redirect("/docs", 301)`. A handler that returns an object
+ * with `statusKey` in it sends that status instead.
+ */
+export interface RouteRedirect {
+  decorator: string;
+  /** Which of the decorator's arguments is the status, from 0. */
+  statusPosition: number;
+  /** The status when neither gives one. */
+  defaultStatus: number;
+  statusKey: string;
+}
+
 /** A wrapper handed to the routable's constructor as an option. */
 export interface WrapperOptionRegistration extends WrapperFunctionShape {
   /** The option the wrapper is under, e.g. "defaultHook". */
@@ -1601,11 +1617,32 @@ export type TerminalMatch =
       ofEnclosingFunction?: boolean;
     };
 
+/** The number each of a library's status constants is, by export path (`HttpStatus.NO_CONTENT`), and the modules that export them. */
+export interface LibraryStatusConstants {
+  modules: string[];
+  values: Readonly<Record<string, number>>;
+}
+
 export interface TerminalExtraction {
   statusCode?:
     | { from: "property"; name: string } // { status: 200 } → name: "status"
     | { from: "argument"; position: number; minArgs?: number } // res.status(200) → position: 0
-    | { from: "constructor"; codes: Record<string, number> } // throw new NotFound() → 404 via { NotFound: 404 }
+    | {
+        // throw new NotFound() → 404 via { NotFound: 404 }
+        from: "constructor";
+        codes: Record<string, number>;
+        /**
+         * The classes given their status when they are made, by which
+         * argument it is: `new HttpException(body, 403)` is
+         * `{ HttpException: 1 }`.
+         */
+        statusArgument?: Record<string, number>;
+        /**
+         * The library's own constants a status can be written with, such as
+         * `HttpStatus.FORBIDDEN`, for when the library isn't installed.
+         */
+        statusConstants?: LibraryStatusConstants[];
+      }
     | {
         // NextResponse.json(body, { status: 404 }): the status is on a
         // property of the argument at `position`, rather than being the
@@ -1638,6 +1675,20 @@ export interface TerminalExtraction {
    * was set.
    */
   sendsWrittenStatus?: boolean;
+  /**
+   * What the source writes for the default status, when a decorator on
+   * the route sets one that doesn't settle to a number, as
+   * `@HttpCode(config.created)` does. The adapter sets this, and a pack
+   * leaves it out.
+   */
+  unreadStatus?: string;
+  /**
+   * The field of a returned object that is sent as the status in place of
+   * the default, as `{ url, statusCode: 301 }` is from a NestJS handler
+   * with `@Redirect()`. The adapter sets this on the routes it applies
+   * to, and a pack leaves it out.
+   */
+  statusInReturned?: string;
   /**
    * The response is sent by code suss didn't read, such as a helper the
    * handler handed its response object to. It comes out with `statusText`

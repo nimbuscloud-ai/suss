@@ -345,7 +345,12 @@ Packs don't declare this. The adapter builds it from `wraps.continuationParam`. 
     | { from: "property"; name: string }
     | { from: "argument"; position: number; minArgs?: number }
     | { from: "argumentProperty"; position: number; name: string }
-    | { from: "constructor"; codes: Record<string, number> }
+    | {
+        from: "constructor";
+        codes: Record<string, number>;
+        statusArgument?: Record<string, number>;
+        statusConstants?: { modules: string[]; values: Record<string, number> }[];
+      }
     | { from: "argumentConstructor"; position: number; codes: Record<string, number> };
   body?:
     | { from: "property"; name: string; unwrapJsonStringify?: boolean }
@@ -373,7 +378,9 @@ Both fields are optional. Not every terminal has a body, and not every one has a
 
 `from: "constructor"` maps constructor names to status codes, for error libraries that encode the code in the exception type. Resolution tries the full text first and then the last dot-segment. `throw new HttpError.NotFound()` looks up `codes["HttpError.NotFound"]`, then `codes["NotFound"]`.
 
-That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` and `createError.NotFound`. `argumentConstructor` is the same thing one level in, reading the class off the argument at `position`. Both sources apply only to a `throwExpression` match, and return null anywhere else.
+That lets a pack write `{ NotFound: 404 }` once and cover both `NotFoundError` and `createError.NotFound`. `statusArgument` is for a class that takes its status as an argument, by the argument's position: with `{ HttpException: 1 }`, `new HttpException(body, 403)` sends 403. `statusConstants` lists the library's own constants for one, for when the library isn't installed.
+
+`argumentConstructor` is the same thing one level in, reading the class off the argument at `position`. Both sources apply only to a `throwExpression` match, and return null anywhere else.
 
 `unwrapJsonStringify` unwraps a `JSON.stringify(x)` initializer back to the type of `x`. That covers the Lambda-proxy convention, where `body` contains the serialized payload instead of the payload itself. It's off by default.
 

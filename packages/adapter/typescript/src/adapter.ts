@@ -1200,7 +1200,7 @@ function terminalsFor(
       ).filter((pattern) => pattern.inEveryUnit !== true),
       parameters.responseTakenBy,
     ),
-    unit.defaultStatusCode,
+    unit,
   );
   const declared = [
     ...withoutCallsReadBy(own, everyUnitTerminals),
@@ -1244,27 +1244,38 @@ function throwingCallListed({ match }: TerminalPattern): string | null {
  */
 function withRouteDefaultStatus(
   patterns: TerminalPattern[],
-  status: number | undefined,
+  route: DiscoveredUnit,
 ): TerminalPattern[] {
-  if (status === undefined) {
+  if (
+    route.defaultStatusCode === undefined &&
+    route.unreadStatus === undefined
+  ) {
     return patterns;
   }
-  const replaced: TerminalPattern[] = [];
-  for (const pattern of patterns) {
-    if (
-      pattern.kind !== "response" ||
-      pattern.extraction.defaultStatusCode === undefined ||
-      pattern.extraction.sendsWrittenStatus !== true
-    ) {
-      replaced.push(pattern);
-      continue;
-    }
-    replaced.push({
-      ...pattern,
-      extraction: { ...pattern.extraction, defaultStatusCode: status },
-    });
+  return patterns.map((pattern) =>
+    pattern.kind === "response" &&
+    pattern.extraction.defaultStatusCode !== undefined &&
+    pattern.extraction.sendsWrittenStatus === true
+      ? { ...pattern, extraction: declaredByRoute(pattern.extraction, route) }
+      : pattern,
+  );
+}
+
+function declaredByRoute(
+  extraction: TerminalPattern["extraction"],
+  { defaultStatusCode, unreadStatus, redirectStatusKey }: DiscoveredUnit,
+): TerminalPattern["extraction"] {
+  const declared = {
+    ...extraction,
+    ...(defaultStatusCode === undefined ? {} : { defaultStatusCode }),
+    ...(unreadStatus === undefined ? {} : { unreadStatus }),
+  };
+  if (redirectStatusKey === undefined) {
+    return declared;
   }
-  return replaced;
+  // A redirect writes its own status over one the handler set.
+  const { sendsWrittenStatus: _, ...redirect } = declared;
+  return { ...redirect, statusInReturned: redirectStatusKey };
 }
 
 function readCodeStructure(

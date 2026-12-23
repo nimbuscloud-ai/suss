@@ -106,6 +106,47 @@ export function classDecoratorStandingFor(
   return null;
 }
 
+/** A framework decorator that applying some decorator applies, and the arguments it gets. */
+export interface AppliedDecorator {
+  name: string;
+  args: readonly (BoundExpression | undefined)[];
+  /** The decorator as the code applies it, a project's own when that calls the framework's. */
+  from: Decorator;
+}
+
+/**
+ * Every decorator of `names` that a project's own one applies, in the
+ * order it lists them: both of `@Auth()` written as
+ * `applyDecorators(UseGuards(AuthGuard), HttpCode(204))`.
+ */
+export function decoratorsAppliedBy(
+  decorator: Decorator,
+  names: readonly string[],
+  modules: string[],
+  resolution: ResolutionStore,
+): AppliedDecorator[] {
+  const asked: StandsFor = (callee, reach) =>
+    resolution[reach](callee, modules).some((name) => names.includes(name));
+  return frameworkCallsIn(
+    writtenAs(decorator, resolution),
+    [],
+    asked,
+    resolution,
+  ).flatMap(({ call, calls }) => {
+    const known = resolution.importedAsOf(call.getExpression(), modules);
+    const name = names.find((one) => known.includes(one));
+    return name === undefined
+      ? []
+      : [
+          {
+            name,
+            args: boundArguments(call, calls, resolution),
+            from: decorator,
+          },
+        ];
+  });
+}
+
 /**
  * What the framework's decorator was given. A wrapper the run can't see
  * into, such as one a stub declares, is taken to pass on what the class
