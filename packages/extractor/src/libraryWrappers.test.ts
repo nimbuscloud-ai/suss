@@ -9,7 +9,7 @@ import {
 
 import { composeUnits } from "./composeUnits.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
-import { libraryOutcomes } from "./libraryWrappers.js";
+import { doubtedOutcomes, libraryOutcomes } from "./libraryWrappers.js";
 
 import type {
   BehavioralSummary,
@@ -408,6 +408,33 @@ describe("libraryOutcomes", () => {
 
     it("leaves the export unread on a version outside every range", () => {
       expect(outcomes([BASIC_AUTH], {}, { ">=4.0.0 <5.0.0": "no" })).toBeNull();
+    });
+  });
+});
+
+describe("doubtedOutcomes", () => {
+  it("adds the adapter's reason to every refusal, beside one it has already", () => {
+    const sent: LibraryOutcomes = {
+      refuses: [
+        { when: "a field is wrong", status: 400 },
+        { when: "a field is missing", status: 422, doubt: "it may be off" },
+      ],
+      mayAlso: "a plugin can send another status",
+    };
+    expect(doubtedOutcomes(sent, "the class may have no rules")).toEqual({
+      refuses: [
+        {
+          when: "a field is wrong",
+          status: 400,
+          doubt: "the class may have no rules",
+        },
+        {
+          when: "a field is missing",
+          status: 422,
+          doubt: "it may be off, and the class may have no rules",
+        },
+      ],
+      mayAlso: "a plugin can send another status",
     });
   });
 });

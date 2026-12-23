@@ -44,6 +44,12 @@ export interface LibraryRefusals {
 export interface LibraryWrapper extends LibraryRefusals {
   readonly module: string;
   readonly name: string;
+  /**
+   * The method that gives the wrapper, for one built in steps: `build` in
+   * `new ParseFilePipeBuilder().addMaxSizeValidator(...).build()`. `name`
+   * is then the builder's class.
+   */
+  readonly method?: string;
 }
 
 /** One way a library's wrapper turns a request away. */
@@ -365,6 +371,17 @@ function unreadTexts(read: readonly Given[]): string[] {
 function unreadReason(texts: readonly string[], may: string): string {
   const quoted = [...new Set(texts)].map((text) => `\`${text}\``).join(" or ");
   return `suss couldn't read ${quoted}, which may ${may}`;
+}
+
+/** The same refusals at low confidence for this reason, where only an adapter can tell whether they happen. */
+export function doubtedOutcomes(
+  outcomes: LibraryOutcomes,
+  reason: string,
+): LibraryOutcomes {
+  return {
+    ...outcomes,
+    refuses: outcomes.refuses.map((refusal) => withReason(refusal, reason)),
+  };
 }
 
 /** The refusal at low confidence for this reason, beside any it has already. */
