@@ -500,6 +500,89 @@ export function Page() {
 `,
 });
 
+/** Lists what `callee` can throw, and returns nothing that would lead further down. */
+const throwingAgain = (
+  name: string,
+  callee: string,
+): string => `import { ${callee} } from "./${callee}";
+export const ${name} = {
+  run(id: string) {
+    try {
+      ${callee}.run(id);
+    } catch (err) {
+      throw err;
+    }
+  },
+};
+`;
+
+/**
+ * A chain of calls, where the summary at the top says something about the
+ * bottom. The functions are in objects, since an exported function that
+ * a pack can read something in belongs to its own file.
+ */
+const CHAIN = project("chain", {
+  "src/guarded.ts": throwingAgain("guarded", "find"),
+  "src/find.ts": throwingAgain("find", "read"),
+  "src/read.ts": throwingAgain("read", "check"),
+  "src/check.ts": `import { limits } from "./limits";
+import { retries } from "./retries";
+export const check = {
+  run(id: string) {
+    if (id === "") {
+      throw new RangeError("no id");
+    }
+    limits.need("SIZE");
+    retries.again((one: string) => one);
+  },
+};
+`,
+  "src/limits.ts": `export const limits = {
+  need(name: string) {
+    if (name === "NONE") {
+      throw new TypeError("no limit");
+    }
+    return process.env[name];
+  },
+};
+`,
+  "src/retries.ts": `export const retries = {
+  again(run: any) {
+    return run("a");
+  },
+};
+`,
+  "src/orders.ts": `import { Router } from "express";
+import { guarded } from "./guarded";
+export const orders = Router();
+orders.get("/orders/:id", (req, res) => {
+  guarded.run(req.params.id);
+  res.status(200).json({ id: req.params.id });
+});
+`,
+  "src/codes.ts": `import { guarded } from "./guarded";
+import { ends } from "./ends";
+export const codes = {
+  run(id: string) {
+    guarded.run(id);
+    return ends.code(id);
+  },
+};
+`,
+  "src/ends.ts": `export const ends = {
+  code(id: string) {
+    return id === "" ? 1 : 0;
+  },
+};
+`,
+  "src/main.ts": `import { codes } from "./codes";
+export function main() {
+  process.exit(codes.run("a"));
+}
+main();
+`,
+});
+
 export const EDIT_PROGRAMS: readonly EditProgram[] = [
   { name: "passed values", files: PASSED_VALUES, packs: expressPacks },
   { name: "router types", files: ROUTER_TYPES, packs: reactPacks },
@@ -522,4 +605,5 @@ export const EDIT_PROGRAMS: readonly EditProgram[] = [
     files: COMPONENTS,
     packs: reactPacks,
   },
+  { name: "chain", files: CHAIN, packs: expressPacks },
 ];
