@@ -113,6 +113,11 @@ function composeOne(
   });
   const settling: Settling = {
     wrappers,
+    unreadHandlers: covering.filter(
+      (reference) =>
+        reference.onThrow === true &&
+        !wrappers.some((wrapper) => wrapper.reference === reference),
+    ),
     sentUncaught: (thrown, raised) =>
       uncaughtStatusOn(summary, thrown, raised, options),
     rejections: recorded?.rejections,
@@ -168,7 +173,9 @@ function beside(
  * throw the framework responds to by itself, such as a missing record
  * Rails sends as 404, is turned into that response where no handler
  * catches it. Where a handler only may catch it, the throw and the
- * response both stay. The same array comes back when nothing changed.
+ * response both stay, and the response is low confidence if the run has
+ * no summary of that handler. The same array comes back when nothing
+ * changed.
  */
 function settledUncaught(
   transitions: Transition[],
@@ -179,7 +186,11 @@ function settledUncaught(
   );
   let changed = false;
   const settled = transitions.flatMap((transition): Transition[] => {
-    const handled = raisedResponseSettled(transition, handlers);
+    const handled = raisedResponseSettled(
+      transition,
+      handlers,
+      settling.unreadHandlers,
+    );
     if (handled !== null) {
       changed = true;
       return handled;
@@ -209,7 +220,9 @@ function settledUncaught(
       return [markedCaught(transition)];
     }
 
-    const caught = caughtOnRoute(handlers, exceptionOf(transition));
+    const exception = exceptionOf(transition);
+    const caught = caughtOnRoute(handlers, exception);
+    const unread = unreadHandlerFor(settling.unreadHandlers, exception);
     if (caught === "sure") {
       changed = true;
       return [withDoubt(markedCaught(transition), doubt)];
@@ -224,14 +237,13 @@ function settledUncaught(
     }
 
     changed = true;
-    const response = withDoubt(
-      withDoubt(
-        { ...transition, output: uncaughtResponse(uncaught.status) },
-        uncaught.doubt,
-      ),
-      doubt,
-    );
-    return caught === "uncertain" ? [transition, response] : [response];
+    const response = [uncaught.doubt, doubt, unread].reduce(withDoubt, {
+      ...transition,
+      output: uncaughtResponse(uncaught.status),
+    });
+    return caught === "uncertain" || unread !== undefined
+      ? [transition, response]
+      : [response];
   });
   return changed ? settled : transitions;
 }
@@ -239,6 +251,8 @@ function settledUncaught(
 /** What settling a unit's throws needs: its wrappers, the status the framework sends for one nothing catches, and what the unit says of rejections. */
 interface Settling {
   wrappers: readonly ResolvedWrapper[];
+  /** The error handlers the run has no summary for. */
+  unreadHandlers: readonly WrapperReference[];
   sentUncaught: (
     thrown: ThrowOutput,
     raised: Transition["raised"],
@@ -284,13 +298,15 @@ function settledWithoutWrappers(
 function raisedResponseSettled(
   transition: Transition,
   handlers: readonly ResolvedWrapper[],
+  unreadHandlers: readonly WrapperReference[],
 ): Transition[] | null {
   const { output, raised } = transition;
   if (output.type !== "response" || raised === undefined) {
     return null;
   }
   const caught = caughtOnRoute(handlers, raised);
-  if (caught === "no") {
+  const unread = unreadHandlerFor(unreadHandlers, raised);
+  if (caught === "no" && unread === undefined) {
     return null;
   }
   const status = output.statusCode;
@@ -305,7 +321,28 @@ function raisedResponseSettled(
         : {}),
     },
   };
-  return caught === "sure" ? [markedCaught(thrown)] : [transition, thrown];
+  return caught === "sure"
+    ? [markedCaught(thrown)]
+    : [withDoubt(transition, unread), thrown];
+}
+
+/**
+ * Why a status the framework sends for this exception is in doubt, when
+ * the route has an error handler that may catch it and the run has no
+ * summary of what that one sends.
+ */
+function unreadHandlerFor(
+  handlers: readonly WrapperReference[],
+  exception: ExceptionRead,
+): ConfidenceInfo | undefined {
+  const catching = handlers.find(
+    (handler) => catchMatch(handler, exception) !== "no",
+  );
+  return catching === undefined
+    ? undefined
+    : lowConfidence(
+        `suss didn't read ${catching.name}, which may catch this error and send something else`,
+      );
 }
 
 /** The response the framework sends for a throw nothing catches. */
