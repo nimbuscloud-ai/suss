@@ -911,6 +911,22 @@ const HttpHandlerPointerSchema = z.object({
 });
 
 /**
+ * Where a handler that several routes share reads which of them the
+ * request matched, as a Lambda with several events does. Each place is
+ * the parameter's role and the path below it.
+ */
+const RequestRouteReadsSchema = z.object({
+  /** The route's method and path in one text, `POST /orders/{id}`. */
+  key: z.array(z.array(z.string())).optional(),
+  /** The route's path as it is declared, `/orders/{id}`. */
+  template: z.array(z.array(z.string())).optional(),
+  /** The path the request used, `/orders/7`, which may have a stage in front of it. */
+  path: z.array(z.array(z.string())).optional(),
+});
+
+export type RequestRouteReads = z.infer<typeof RequestRouteReadsSchema>;
+
+/**
  * What an HTTP contract reader records beside a summary's binding: the
  * declared response contract, the accessors a consumer's response
  * wrapper uses to reach the body and the status code, a pointer to the
@@ -1005,6 +1021,8 @@ export const HttpMetadataSchema = z.object({
   requestMethodTests: z
     .array(z.object({ path: z.array(z.string()), method: z.string() }))
     .optional(),
+  /** Where a handler that several routes share reads which of them the request matched. */
+  requestRoute: RequestRouteReadsSchema.optional(),
   /** Code that implements this declared route, when the manifest says which. */
   implementingHandler: HttpHandlerPointerSchema.optional(),
   /** The range spec ("2XX", "5xx", and so on) this transition's response covers. */

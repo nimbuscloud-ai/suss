@@ -77,6 +77,7 @@ The rest of the pack's fields:
 | [`servedBeside`](#servedbeside) | what a framework serves besides its routes |
 | [`requestSpelling`](#requestspelling) | where a REST handler reads each part of the request |
 | [`requestMethod`](#requestmethod) | where a REST handler reads which method the request used |
+| [`requestRoute`](#requestroute) | where a handler that several routes share reads which one matched |
 | [Declared calls](/packs/patterns/calls-and-hooks#declared-calls) | the calls a library offers: queries, sends, requests and callbacks |
 | [`responseSemantics`, `failureDelivery`](/packs/patterns/calls-and-hooks#responsesemantics-and-failuredelivery) | what a client's response members mean, and how it hands back a refusal |
 | [`invocationRecognizers`, `accessRecognizers`](/packs/patterns/calls-and-hooks#recognizers) | a call or a property access that a builder doesn't describe |
@@ -116,6 +117,7 @@ interface PatternPack {
   contractReading?: ContractPattern;
   requestSpelling?: RequestSpellingMetadata;
   requestMethod?: string[][];
+  requestRoute?: RequestRouteReads;
   servedBeside?: ServedBesideDeclaration;
   responseSemantics?: ResponsePropertyMapping[];
   failureDelivery?: "response" | "exception";
@@ -267,3 +269,34 @@ requestMethodTests: [{ path: ["request", "post?"], method: "POST" }],
 ```
 
 The Next.js, Express, Fastify, Hono, NestJS, Lambda, FastAPI, flask-restx and Rails packs state `requestMethod`.
+
+### `requestRoute`
+
+```typescript
+requestRoute?: {
+  key?: string[][];
+  template?: string[][];
+  path?: string[][];
+};
+```
+
+Several routes can share one handler, which then tests the route that matched. A Lambda with an event for each route does this:
+
+```ts
+export const handler = async (event) => {
+  if (event.routeKey === "POST /orders") {
+    return { statusCode: 201, body: "{}" };
+  }
+  return { statusCode: 200, body: JSON.stringify({ id: event.pathParameters.id }) };
+};
+```
+
+Each field lists the places a handler can read one text, in the same words as `requestMethod`:
+
+| Field | The text there | Lambda reads it at |
+|---|---|---|
+| `key` | the route's method and path, `GET /orders/{id}` | `event.routeKey` |
+| `template` | the route's path as it's declared, `/orders/{id}` | `event.resource` |
+| `path` | the path the request used, `/orders/7` | `event.path`, `event.rawPath` |
+
+`check` compares a client of `GET /orders/{id}` with the 200 and leaves the 201 out. A test on `path` can stay undecided. `/orders/7` may or may not be the request's path, so suss keeps both responses.

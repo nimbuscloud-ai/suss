@@ -7,6 +7,7 @@
  */
 
 import { servingMethods, summaryIdentifier } from "@suss/behavioral-ir";
+import { routeOf } from "@suss/ir-core";
 
 import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
 import type { SummaryPair } from "./pairing/pairing.js";
@@ -82,17 +83,8 @@ function methodsSent(
   return sent === "HEAD" ? ["HEAD", "GET"] : [sent];
 }
 
-/** The one method of a REST boundary, or null for every method and for one suss couldn't read. */
 function oneMethodOf(binding: BoundaryBinding | null): string | null {
-  const semantics = binding?.semantics;
-  if (
-    semantics?.name !== "rest" ||
-    semantics.method === null ||
-    semantics.method === "*"
-  ) {
-    return null;
-  }
-  return semantics.method.toUpperCase();
+  return routeOf(binding?.semantics)?.method ?? null;
 }
 
 function sendsAResponse(summary: BehavioralSummary): boolean {

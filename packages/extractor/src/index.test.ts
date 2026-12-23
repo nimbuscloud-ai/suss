@@ -236,6 +236,7 @@ describe("assembleSummary: optional metadata plumbing", () => {
       redirectDelivery: "followed",
       declaredStatuses: [400, 401],
       requestMethod: [["request", "method"]],
+      requestRoute: { key: [["event", "routeKey"]] },
       graphqlDocument: "query Q { me { id } }",
       graphqlSchemaSdl: "type Query { me: User }",
       sourceDocumentLabel: "server.ts",
@@ -264,6 +265,7 @@ describe("assembleSummary: optional metadata plumbing", () => {
       redirectDelivery: "followed",
       declaredStatuses: [400, 401],
       requestMethod: [["request", "method"]],
+      requestRoute: { key: [["event", "routeKey"]] },
     });
     expect(summary.metadata?.graphql).toMatchObject({
       document: "query Q { me { id } }",

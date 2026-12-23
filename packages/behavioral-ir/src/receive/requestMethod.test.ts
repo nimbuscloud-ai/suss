@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { restBinding } from "@suss/ir-core";
+
 import { withHttpMetadata } from "../metadata.js";
 import { servingMethods } from "./requestMethod.js";
 
@@ -190,5 +192,79 @@ describe("servingMethods", () => {
 
     const untested = handler([path("cached", [cached]), path("rest", [])]);
     expect(servingMethods(untested, ["POST"])).toBe(untested);
+  });
+});
+
+describe("servingMethods for a handler that several routes share", () => {
+  /** The ids of the paths left for one route, tested the way `left` does. */
+  function leftFor(
+    route: { method: string; path: string },
+    condition: Predicate,
+  ): string[] {
+    const shared = handler([
+      path("then", [condition]),
+      path("else", [not(condition)]),
+    ]);
+    return servingMethods(
+      {
+        ...shared,
+        identity: {
+          ...shared.identity,
+          boundaryBinding: restBinding({
+            transport: "http",
+            recognition: "test",
+            ...route,
+          }),
+        },
+        metadata: withHttpMetadata(undefined, {
+          requestRoute: {
+            key: [["request", "routeKey"]],
+            template: [["request", "resource"]],
+            path: [["request", "path"]],
+          },
+        }),
+      },
+      [],
+    ).transitions.map((one) => one.id);
+  }
+
+  const order = { method: "GET", path: "/orders/{id}" };
+  const orders = { method: "GET", path: "/orders" };
+  const seen = read(request, "path");
+
+  it("decides a test of the route's method and path in one text", () => {
+    const key = read(request, "routeKey");
+    expect(leftFor(order, is(key, "GET /orders/{id}"))).toEqual(["then"]);
+    expect(leftFor(order, is(key, "POST /orders/{id}"))).toEqual(["else"]);
+    expect(leftFor(order, is(key, "GET /orders"))).toEqual(["else"]);
+    expect(leftFor(order, is(key, "$default"))).toEqual(["else"]);
+  });
+
+  it("decides a test of the route's own path", () => {
+    const template = read(request, "resource");
+    expect(leftFor(order, is(template, "/orders/{id}"))).toEqual(["then"]);
+    expect(leftFor(order, is(template, "/orders"))).toEqual(["else"]);
+  });
+
+  it("decides a test of the path the request used when no other path fits the route", () => {
+    expect(leftFor(orders, is(seen, "/orders"))).toEqual(["then"]);
+    expect(leftFor(orders, is(seen, "/health"))).toEqual(["else"]);
+    expect(leftFor(order, is(seen, "/orders"))).toEqual(["else"]);
+  });
+
+  it("keeps both paths of a test on a path the request may have used", () => {
+    expect(leftFor(order, is(seen, "/orders/7"))).toEqual(["then", "else"]);
+    expect(leftFor(orders, is(seen, "/prod/orders"))).toEqual(["then", "else"]);
+    expect(
+      leftFor({ method: "GET", path: "/{proxy+}" }, is(seen, "/orders/7")),
+    ).toEqual(["then", "else"]);
+  });
+
+  it("keeps both paths when the summary has no one route", () => {
+    const key = is(read(request, "routeKey"), "GET /orders");
+    expect(leftFor({ method: "*", path: "/orders" }, key)).toEqual([
+      "then",
+      "else",
+    ]);
   });
 });

@@ -29,6 +29,8 @@ The checker depends only on `@suss/behavioral-ir`. The extractor, adapters and f
 
 A Next.js API route or an Express `app.all` serves every method and tests `req.method` itself, so its summary has the responses for all of them. `checkPair` settles those tests for the method the client sends, in `servedTo`, and compares the client with the paths left. A test suss can't decide keeps its path.
 
+A Lambda with an event for each route has a summary for each of them, and its code tests `event.httpMethod` or `event.routeKey`. The route a summary is for settles those tests the same way.
+
 Two things still look at every path. A declared contract covers the whole handler, and a status the handler sends for another method is one it produces, so the client's branch for it isn't reported as dead.
 
 A HEAD client counts as a GET client too, because Next.js and Express send HEAD to the code written for GET. When no response is left for the client's method, `checkAll` lists the call under `unchecked.routes`.

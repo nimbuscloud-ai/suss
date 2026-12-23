@@ -222,6 +222,7 @@ export {
   type ProcessMetadata,
   type ReactMetadata,
   type RejectionReach,
+  type RequestRouteReads,
   type RequestSectionSpelling,
   type RequestSpellingMetadata,
   RequestSpellingMetadataSchema,

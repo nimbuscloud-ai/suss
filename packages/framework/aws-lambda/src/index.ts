@@ -118,6 +118,23 @@ export function awsLambdaFramework(
       ["event", "requestContext", "httpMethod"],
       ["event", "requestContext", "http", "method"],
     ],
+    // `rawPath` and `requestContext.path` can start with the stage.
+    requestRoute: {
+      key: [
+        ["event", "routeKey"],
+        ["event", "requestContext", "routeKey"],
+      ],
+      template: [
+        ["event", "resource"],
+        ["event", "requestContext", "resourcePath"],
+      ],
+      path: [
+        ["event", "path"],
+        ["event", "rawPath"],
+        ["event", "requestContext", "path"],
+        ["event", "requestContext", "http", "path"],
+      ],
+    },
 
     // Powertools reads these variables from inside node_modules, where no
     // walk over the project goes, so without this entry they look unread.
