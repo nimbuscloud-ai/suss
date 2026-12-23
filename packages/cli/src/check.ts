@@ -2484,8 +2484,8 @@ function renderDirHuman(
 }
 
 /**
- * REST calls suss read in full whose service it could not settle, so no
- * one judged whether the route they call exists.
+ * REST calls suss didn't compare with a route. Each line has its own
+ * reason, because the fix depends on it.
  */
 function uncheckedRouteLines(
   unchecked: readonly UncheckedRoute[],
@@ -2498,7 +2498,7 @@ function uncheckedRouteLines(
   const shown = all ? unchecked : unchecked.slice(0, DIAGNOSTIC_LIMIT);
   return [
     "",
-    `${unchecked.length} REST call${one ? " was" : "s were"} not checked against the routes ${one ? "it goes" : "they go"} to, because suss could not tell which service that is:`,
+    `${unchecked.length} REST call${one ? " was" : "s were"} not checked against the routes ${one ? "it goes" : "they go"} to:`,
     ...shown.map((u) => `  ${u.consumer} (${u.call}): ${u.reason}`),
     ...(shown.length < unchecked.length
       ? [

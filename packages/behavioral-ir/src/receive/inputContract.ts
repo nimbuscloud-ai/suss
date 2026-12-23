@@ -188,6 +188,34 @@ export function readPathOf(
 }
 
 /**
+ * Where a chain of named reads ends, from the role of the parameter it
+ * starts at. Null when a step has no name, so `req.method.trim()` is not
+ * taken for `req.method`.
+ */
+export function namedReadPathOf(
+  summary: BehavioralSummary,
+  ref: ValueRef,
+): string[] | null {
+  // A handler reads Rails' or Flask's `request` without being handed it.
+  if (ref.type === "input" && !isParameter(summary, ref.inputRef)) {
+    return [ref.inputRef, ...ref.path];
+  }
+
+  if (ref.type !== "derived") {
+    return readPathOf(summary, ref, EVERY_PARAMETER);
+  }
+  const step = stepNamed(ref.derivation);
+  const from = step === null ? null : namedReadPathOf(summary, ref.from);
+  return step === null || from === null ? null : [...from, step];
+}
+
+function isParameter(summary: BehavioralSummary, name: string): boolean {
+  return summary.inputs.some(
+    (input) => input.type === "parameter" && input.name === name,
+  );
+}
+
+/**
  * The paths in the read set that no sender supplies. One sender that
  * sets a field is enough, because the receiver cannot tell which of
  * them sent the value it is handling.

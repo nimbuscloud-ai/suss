@@ -76,6 +76,8 @@ The rest of the pack's fields:
 | [`protocol`](#protocol) | the transport class the boundary crosses |
 | [`servedBeside`](#servedbeside) | what a framework serves besides its routes |
 | [`requestSpelling`](#requestspelling) | where a REST handler reads each part of the request |
+| [`requestMethod`](#requestmethod) | where a REST handler reads which method the request used |
+| [`requestRoute`](#requestroute) | where a handler that several routes share reads which one matched |
 | [Declared calls](/packs/patterns/calls-and-hooks#declared-calls) | the calls a library offers: queries, sends, requests and callbacks |
 | [`responseSemantics`, `failureDelivery`](/packs/patterns/calls-and-hooks#responsesemantics-and-failuredelivery) | what a client's response members mean, and how it hands back a refusal |
 | [`invocationRecognizers`, `accessRecognizers`](/packs/patterns/calls-and-hooks#recognizers) | a call or a property access that a builder doesn't describe |
@@ -114,6 +116,8 @@ interface PatternPack {
   version?: string;
   contractReading?: ContractPattern;
   requestSpelling?: RequestSpellingMetadata;
+  requestMethod?: string[][];
+  requestRoute?: RequestRouteReads;
   servedBeside?: ServedBesideDeclaration;
   responseSemantics?: ResponsePropertyMapping[];
   failureDelivery?: "response" | "exception";
@@ -238,3 +242,61 @@ requestSpelling: {
 Leave a section out when the framework doesn't have a path for it. Set `saysWhichField: false` when a read under the path never says which field it wanted. Lambda hands the body over as a string the handler parses, and Hono puts a header's name in a call argument.
 
 Express, Fastify, Hono, Lambda, FastAPI, flask-restx and Rails state it. A `PythonPack` and a `RubyPack` take the same field.
+
+### `requestMethod`
+
+```typescript
+requestMethod?: string[][];
+```
+
+One handler can serve every method at a path and test the method itself, as a Next.js API route does:
+
+```ts
+export default function handler(req, res) {
+  if (req.method === "POST") {
+    return res.status(201).json({ id: 1 });
+  }
+  return res.status(200).json({ orders: [] });
+}
+```
+
+`requestMethod` says where a handler reads the method: the parameter's role, then the path below it. The Next.js pack states `[["request", "method"]]`. `check` then compares a GET client with the 200 and leaves the 201 out. List each place when a framework has several, as Lambda does for its two event formats.
+
+A Rails action usually asks a question instead, `request.post?`. A `RubyPack` lists each question in `requestMethodTests`, with the method that makes it true:
+
+```typescript
+requestMethodTests: [{ path: ["request", "post?"], method: "POST" }],
+```
+
+The Next.js, Express, Fastify, Hono, NestJS, Lambda, FastAPI, flask-restx and Rails packs state `requestMethod`.
+
+### `requestRoute`
+
+```typescript
+requestRoute?: {
+  key?: string[][];
+  template?: string[][];
+  path?: string[][];
+};
+```
+
+Several routes can share one handler, which then tests the route that matched. A Lambda with an event for each route does this:
+
+```ts
+export const handler = async (event) => {
+  if (event.routeKey === "POST /orders") {
+    return { statusCode: 201, body: "{}" };
+  }
+  return { statusCode: 200, body: JSON.stringify({ id: event.pathParameters.id }) };
+};
+```
+
+Each field lists the places a handler can read one text, in the same words as `requestMethod`:
+
+| Field | The text there | Lambda reads it at |
+|---|---|---|
+| `key` | the route's method and path, `GET /orders/{id}` | `event.routeKey` |
+| `template` | the route's path as it's declared, `/orders/{id}` | `event.resource` |
+| `path` | the path the request used, `/orders/7` | `event.path`, `event.rawPath` |
+
+`check` compares a client of `GET /orders/{id}` with the 200 and leaves the 201 out. A test on `path` can stay undecided. `/orders/7` may or may not be the request's path, so suss keeps both responses.

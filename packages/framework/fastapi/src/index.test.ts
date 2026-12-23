@@ -28,7 +28,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("11");
+    expect(pack.version).toBe("12");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -44,6 +44,14 @@ describe("fastapiFramework", () => {
           "fastapi.BackgroundTasks",
           "starlette.requests.Request",
         ]),
+        requestParameters: {
+          types: [
+            "fastapi.Request",
+            "fastapi.requests.Request",
+            "starlette.requests.Request",
+          ],
+          role: "request",
+        },
         parameterSources: {
           Header: { role: "headers", underscoresAs: "-" },
           Query: { role: "queryParams" },

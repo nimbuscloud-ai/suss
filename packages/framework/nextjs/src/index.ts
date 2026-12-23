@@ -353,6 +353,7 @@ export function nextjsFramework(): PatternPack {
         { position: 1, role: "context" },
       ],
     },
+    requestMethod: [["request", "method"]],
 
     declarations: { declarations: [describeDiscovery(SERVER_ACTIONS)] },
   };

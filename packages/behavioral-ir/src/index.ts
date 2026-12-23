@@ -222,6 +222,7 @@ export {
   type ProcessMetadata,
   type ReactMetadata,
   type RejectionReach,
+  type RequestRouteReads,
   type RequestSectionSpelling,
   type RequestSpellingMetadata,
   RequestSpellingMetadataSchema,
@@ -732,3 +733,4 @@ export {
   readsBesideTheRequest,
   type StandDown,
 } from "./receive/inputContract.js";
+export { servingMethods } from "./receive/requestMethod.js";

@@ -1173,6 +1173,12 @@ function buildControllerActionUnit(
     ...(pack.requestSpelling === undefined
       ? {}
       : { requestSpelling: pack.requestSpelling }),
+    ...(pack.requestMethod === undefined
+      ? {}
+      : { requestMethod: pack.requestMethod }),
+    ...(pack.requestMethodTests === undefined
+      ? {}
+      : { requestMethodTests: pack.requestMethodTests }),
   };
 }
 

@@ -268,6 +268,10 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
       params: { path: ["context", "req", "param"], saysWhichField: false },
       body: { path: ["context", "req", "json"], saysWhichField: false },
     },
+    requestMethod: [
+      ["context", "req", "method"],
+      ["context", "req", "raw", "method"],
+    ],
   };
 }
 

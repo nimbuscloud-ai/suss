@@ -19,6 +19,7 @@ import type {
   DeployableUnit,
   Effect,
   MessageBusSemantics,
+  RequestRouteReads,
   RequestSpellingMetadata,
   RpcMetadata,
   RpcTransport,
@@ -2323,6 +2324,19 @@ export interface PatternPack {
    * leave a section out when the framework has no path for it.
    */
   requestSpelling?: RequestSpellingMetadata;
+  /**
+   * For a REST pack, where a handler reads which method the request used,
+   * in the same words: `[["request", "method"]]` for Express. A handler
+   * can serve every method and test it, and `check` then compares a client
+   * with the responses for the method it sends.
+   */
+  requestMethod?: string[][];
+  /**
+   * The same for the route, on a pack where several routes can share one
+   * handler, as Lambda's `event.routeKey` is for a function with several
+   * events.
+   */
+  requestRoute?: RequestRouteReads;
   /**
    * For a REST framework, what else serves a request that no route in
    * the table matches, and where the pack reads each one. A check reports

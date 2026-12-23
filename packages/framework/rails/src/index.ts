@@ -128,6 +128,17 @@ const STATUS_WRITES = [
   { receiver: "self", attribute: "status" },
 ];
 
+/** What Rack's request responds to for each method. Each is true for that method alone, so `get?` is false for a HEAD. */
+const ASKS_FOR_METHOD = [
+  { path: ["request", "get?"], method: "GET" },
+  { path: ["request", "head?"], method: "HEAD" },
+  { path: ["request", "post?"], method: "POST" },
+  { path: ["request", "put?"], method: "PUT" },
+  { path: ["request", "patch?"], method: "PATCH" },
+  { path: ["request", "delete?"], method: "DELETE" },
+  { path: ["request", "options?"], method: "OPTIONS" },
+];
+
 /**
  * A `before_action` runs before the action and ends the request when its
  * method responds. `only:` and `except:` limit it to some actions, and
@@ -349,6 +360,11 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
       headers: { path: ["request", "headers"], saysWhichField: true },
       params: { path: ["params"], saysWhichField: true },
     },
+    requestMethod: [
+      ["request", "request_method"],
+      ["request", "method"],
+    ],
+    requestMethodTests: ASKS_FOR_METHOD,
     bootTemplates: () => configTemplates(railsRoot),
     // These files change an action's binding without being walked, so the
     // cache key has to list them. This runs before the grammar loads, so

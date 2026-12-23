@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import { servingMethods } from "@suss/behavioral-ir";
 import { createFixtureProject, createTestProject } from "@suss/test-project";
 
 import { nextjsFramework } from "./index.js";
@@ -370,6 +371,135 @@ describe("a pages API route that sets the status before res.json", () => {
 
     expect(summaries.map(statusesOf)).toEqual([[200, 202, 204, 400, 405]]);
     expect(summaries[0]?.confidence.level).toBe("high");
+  });
+});
+
+describe("a pages API route that tests the request's method", () => {
+  const GET = "res.status(200).json({ orders: [] })";
+  const POST = "res.status(201).json({ id: 1 })";
+  const OTHER = "res.status(405).end()";
+  const SPLIT = { GET: [200], POST: [201], DELETE: [405] };
+
+  const byMethod = (get: string, post: string): string =>
+    `if (${get}) { return ${GET}; } if (${post}) { return ${POST}; } return ${OTHER};`;
+
+  async function handler(
+    body: string,
+    parameters = "req: NextApiRequest",
+  ): Promise<BehavioralSummary> {
+    const summaries = await extract({
+      "/pages/api/orders.ts": `
+        import type { NextApiRequest, NextApiResponse } from "next";
+
+        const handlers = {
+          GET: (req: NextApiRequest, res: NextApiResponse) => ${GET},
+          POST: (req: NextApiRequest, res: NextApiResponse) => ${POST},
+        };
+
+        export default function handler(${parameters}, res: NextApiResponse) {
+          ${body}
+        }
+      `,
+    });
+    return summaries.find(isRoute) as BehavioralSummary;
+  }
+
+  function statusesFor(summary: BehavioralSummary): Record<string, number[]> {
+    return Object.fromEntries(
+      Object.keys(SPLIT).map((method) => [
+        method,
+        statusesOf(servingMethods(summary, [method])),
+      ]),
+    );
+  }
+
+  it.each([
+    ["===", byMethod('req.method === "GET"', '"POST" === req.method')],
+    [
+      "!==",
+      `if (req.method !== "GET" && req.method !== "POST") { return ${OTHER}; }
+       if (req.method !== "GET") { return ${POST}; }
+       return ${GET};`,
+    ],
+    [
+      "else if",
+      `if (req.method === "GET") { ${GET}; } else if (req.method === "POST") { ${POST}; } else { ${OTHER}; }`,
+    ],
+    [
+      "a switch",
+      `switch (req.method) { case "GET": return ${GET}; case "POST": return ${POST}; default: return ${OTHER}; }`,
+    ],
+    [
+      "a const",
+      `const method = req.method; ${byMethod('method === "GET"', 'method === "POST"')}`,
+    ],
+    [
+      "a destructured name",
+      `const { method } = req; ${byMethod('method === "GET"', 'method === "POST"')}`,
+    ],
+    [
+      "a renamed one",
+      `const { method: verb } = req; ${byMethod('verb === "GET"', 'verb === "POST"')}`,
+    ],
+    [
+      "toUpperCase",
+      `const method = req.method?.toUpperCase(); ${byMethod('method === "GET"', 'method === "POST"')}`,
+    ],
+    [
+      "toLowerCase",
+      byMethod(
+        'req.method!.toLowerCase() === "get"',
+        'req.method!.toLowerCase() === "post"',
+      ),
+    ],
+    [
+      "includes",
+      byMethod(
+        '["GET", "HEAD"].includes(req.method!)',
+        '["POST"].includes(req.method!)',
+      ),
+    ],
+  ])("splits its responses by method through %s", async (_, body) => {
+    expect(statusesFor(await handler(body))).toEqual(SPLIT);
+  });
+
+  it("keeps every response when the parameter itself is destructured", async () => {
+    const summary = await handler(
+      byMethod('method === "GET"', 'method === "POST"'),
+      "{ method }: NextApiRequest",
+    );
+    const every = [200, 201, 405];
+    expect(statusesFor(summary)).toEqual({
+      GET: every,
+      POST: every,
+      DELETE: every,
+    });
+  });
+
+  it("reads a handler that calls a table of functions by method with low confidence", async () => {
+    const summary = await handler(
+      `const run = handlers[req.method as "GET" | "POST"];
+       if (!run) { return ${OTHER}; }
+       return run(req, res);`,
+    );
+    expect(summary.confidence).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "it sends its response through code suss didn't read",
+    });
+  });
+
+  it("keeps every response of a table looked up by method", async () => {
+    const summary = await handler(
+      `const allowed = { GET: true, POST: false }[req.method as "GET" | "POST"];
+       if (allowed) { return ${GET}; }
+       return ${OTHER};`,
+    );
+    expect(statusesFor(summary)).toEqual({
+      GET: [200, 405],
+      POST: [200, 405],
+      DELETE: [200, 405],
+    });
   });
 });
 

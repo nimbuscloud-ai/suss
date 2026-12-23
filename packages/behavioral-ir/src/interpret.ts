@@ -5,8 +5,8 @@
  * environment: a request, a props object, any record keyed by input
  * refs. Where it cannot be sure, it abstains. Anything the IR marks
  * opaque, and any value it cannot trace to a concrete one (a dependency
- * result, an unresolved reference, a method call), comes out `unknown`
- * and is never guessed. Predicates compose under Kleene logic, so an
+ * result, an unresolved reference, a method call that isn't a change of
+ * case), comes out `unknown` and is never guessed. Predicates compose under Kleene logic, so an
  * unknown conjunct makes a conjunction unknown unless another conjunct
  * is false. The differential fuzzer uses this to judge extracted claims
  * against executions, and `suss corroborate` uses it as its oracle.
@@ -50,6 +50,29 @@ function readProperty(base: EvalValue, property: string | number): EvalValue {
   return KNOWN((value as Record<string | number, unknown>)[property]);
 }
 
+const raised = (text: string): string => text.toUpperCase();
+const lowered = (text: string): string => text.toLowerCase();
+
+/** The methods that change a text's case, as TypeScript, Python and Ruby spell them. */
+const CHANGES_CASE: ReadonlyMap<string, (text: string) => string> = new Map([
+  ["toUpperCase", raised],
+  ["upper", raised],
+  ["upcase", raised],
+  ["toLowerCase", lowered],
+  ["lower", lowered],
+  ["downcase", lowered],
+]);
+
+/** What a method gives back. Any method but a change of case is unknown, since it runs code the summary doesn't have. */
+function recased(base: EvalValue, method: string): EvalValue {
+  const change = CHANGES_CASE.get(method);
+  return base.type === "known" &&
+    typeof base.value === "string" &&
+    change !== undefined
+    ? KNOWN(change(base.value))
+    : UNKNOWN;
+}
+
 export function evalValueRef(ref: ValueRef, env: InterpretEnv): EvalValue {
   const table: DispatchTable<ValueRef, EvalValue> = {
     input: (r) => {
@@ -69,9 +92,8 @@ export function evalValueRef(ref: ValueRef, env: InterpretEnv): EvalValue {
         propertyAccess: (d) => readProperty(base, d.property),
         destructured: (d) => readProperty(base, d.field),
         indexAccess: (d) => readProperty(base, d.index),
-        // Method results and awaited values happen at runtime, and the
-        // static summary cannot see through them, so abstain.
-        methodCall: () => UNKNOWN,
+        methodCall: (d) => recased(base, d.method),
+        // What a promise resolves to is only known at runtime.
         awaited: () => UNKNOWN,
       };
       return dispatchByType(derivations, r.derivation);

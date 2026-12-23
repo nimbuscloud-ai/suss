@@ -317,6 +317,7 @@ export function expressFramework(
       params: { path: ["request", "params"], saysWhichField: true },
       body: { path: ["request", "body"], saysWhichField: true },
     },
+    requestMethod: [["request", "method"]],
   };
 }
 

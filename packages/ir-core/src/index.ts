@@ -234,6 +234,7 @@ export {
   opensWithBase,
   pathAfterBase,
   pathShape,
+  routeOf,
   routePathAdmits,
   routePathsMeet,
   UNREAD_METHOD_LABEL,

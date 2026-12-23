@@ -31,6 +31,7 @@ export const handler = async (event: APIGatewayProxyEventV2) => {
 | `return { statusCode, body }` (inline or via a project response helper) | the HTTP status code and response body shape, unwrapping `JSON.stringify(...)` |
 | `return { batchItemFailures }`, returning an object, falling off the end of a non-HTTP handler, or `throw err` | partial batch failures, non-HTTP completion paths, and thrown errors |
 | `event.headers`, `event.queryStringParameters`, `event.pathParameters`, `event.body` | which request headers, query parameters, path parameters, and body the handler reads |
+| a test on `event.httpMethod`, `event.requestContext.http.method`, `event.routeKey`, `event.resource`, `event.path`, or `event.rawPath` | which of the function's events each response is for, so `suss check` compares a `GET /orders/{id}` client with the responses for that event alone |
 | `wrapHandler(fn)` from `@sentry/aws-serverless`, or `@aws-lambda-powertools/` / `aws_lambda_powertools` imports | unwraps Sentry `wrapHandler(fn)` (alongside project wrapper factories) and marks `POWERTOOLS_*` environment variables as read |
 | `lambda.send(new InvokeCommand({ FunctionName, Payload }))`, `InvokeAsyncCommand` | a direct Lambda invocation, stripping ARNs to function names and pairing `process.env.*` references in `suss check` when both functions set `CodeUri` |
 
@@ -42,6 +43,7 @@ This pack doesn't take any options. If an older config file still sets `subjectF
 
 - Handlers outside a SAM `AWS::Serverless::Function` (`template.yaml`, `template.yml`, `template.json`) or a Serverless Framework file (`serverless.yml`, `serverless.yaml`, `serverless.json`), including plain CloudFormation `AWS::Lambda::Function` resources from CDK synth and Terraform functions, aren't discovered.
 - SAM `Events` on the implicit API (without an explicit `AWS::Serverless::HttpApi` or `AWS::Serverless::Api` resource) produce no contract routes to pair against, and catch-all `ANY` routes record the handler as a non-HTTP Lambda entry.
+- When one function serves several events, suss can't tell which event a response is for when the test combines two parts of the event, as `` `${event.httpMethod} ${event.resource}` `` and `event.httpMethod ?? event.requestContext.http.method` do. `suss check` then compares a client with the responses for every event, and can report one that belongs to another route.
 - Python (`-f aws-lambda-python`) and Ruby (`-f aws-lambda-ruby`) handlers don't parse `{ statusCode, body }` response envelopes into HTTP route bindings, and Python handlers bound to an external adapter call (`handler = Mangum(app)`) or an imported re-export aren't extracted.
 
 ## More
