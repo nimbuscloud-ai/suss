@@ -9,7 +9,10 @@
  * still applies to the other files, and loses its summaries.
  */
 
-import { skippedFile } from "./runUnread.js";
+import fs from "node:fs";
+
+import { gitIgnores } from "./checkout.js";
+import { skippedFile, skippedFolder } from "./runUnread.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { SkippedFile } from "./runUnread.js";
@@ -41,6 +44,33 @@ export class SkippedFiles {
     }
 
     this.byFile.set(file, skipped);
+  }
+
+  /**
+   * Records a folder the system didn't let suss list. One git ignores is
+   * left out without a word, since it's usually a database's or another
+   * program's, and none of the project's code is in it.
+   */
+  addFolder(folder: string, error: unknown): void {
+    if (gitIgnores(folder)) {
+      return;
+    }
+
+    const skipped = skippedFolder(folder, error);
+    if (!this.goOn) {
+      throw new FileNotOpened(skipped);
+    }
+    this.byFile.set(folder, skipped);
+  }
+
+  /** What a walk finds in `folder`, which is nothing when the system doesn't let suss list it. */
+  entriesIn(folder: string): fs.Dirent[] {
+    try {
+      return fs.readdirSync(folder, { withFileTypes: true });
+    } catch (error) {
+      this.addFolder(folder, error);
+      return [];
+    }
   }
 
   /** What one file's `work` returns, or `instead` when it throws or the file threw before. */
@@ -92,7 +122,7 @@ export class SkippedFiles {
   }
 }
 
-/** Ends a run that can't go on without a file the system didn't let suss open. It isn't a bug in suss, so a caller prints only the message. */
+/** Ends a run that can't go on without a file or folder the system didn't let suss open. It isn't a bug in suss, so a caller prints only the message. */
 export class FileNotOpened extends Error {
   constructor({ file, message }: SkippedFile) {
     super(`suss couldn't open ${file}: ${message}.`);

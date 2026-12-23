@@ -13,6 +13,8 @@ import path from "node:path";
 
 import { moduleOpsForFile, underscoreConstantPath } from "@suss/adapter-ruby";
 
+import { entriesOf, rubyFilesUnder } from "./folders.js";
+
 import type { ClassValueOps, Inherits, ModuleOps } from "@suss/extractor";
 
 export interface RailsEngine {
@@ -74,11 +76,7 @@ function engineRoutesFile(root: string): string | null {
 }
 
 function engineFilesUnder(root: string): string[] {
-  const directory = path.join(root, "lib");
-  if (!fs.existsSync(directory)) {
-    return [];
-  }
-  return rubyFilesUnder(directory).filter((file) =>
+  return rubyFilesUnder(path.join(root, "lib")).filter((file) =>
     fs.readFileSync(file, "utf8").includes("Rails::Engine"),
   );
 }
@@ -101,13 +99,9 @@ export function expandPathPattern(pattern: string): string[] {
       `^${segment.split("*").map(escapeRegExp).join(".*")}$`,
     );
     candidates = candidates.flatMap((base) =>
-      fs.existsSync(base)
-        ? fs
-            .readdirSync(base)
-            .filter((name) => matcher.test(name))
-            .sort()
-            .map((name) => path.join(base, name))
-        : [],
+      entriesOf(base)
+        .filter(({ name }) => matcher.test(name))
+        .map(({ name }) => path.join(base, name)),
     );
   }
   return candidates.filter((candidate) => fs.existsSync(candidate));
@@ -115,14 +109,6 @@ export function expandPathPattern(pattern: string): string[] {
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function rubyFilesUnder(directory: string): string[] {
-  return fs
-    .readdirSync(directory, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".rb"))
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .sort();
 }
 
 /**

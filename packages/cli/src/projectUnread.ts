@@ -4,9 +4,9 @@
  * still learns what the run left out: projects deeper than init looks,
  * files in a format no adapter reads outside every read's folder,
  * libraries no pack reads, folders an extract would read nothing in,
- * manifests read in part, folders with source no pack reads, and
- * contract files whose reader found nothing. A read of the whole project
- * writes these to `project.incomplete.json`.
+ * manifests read in part, folders with source no pack reads, folders it
+ * can't list, and contract files whose reader found nothing. A read of
+ * the whole project writes these to `project.incomplete.json`.
  *
  * A folder counts as covered in a language when an extract that ran
  * reads it or a folder above it in that language. Each read records what
@@ -70,6 +70,15 @@ export async function projectUnreadParts(
         directory: one.directory,
         sides: sidesOfPacks(one.packs, sidesOf),
         packs: one.packs,
+      }),
+    ),
+    ...facts.refused.map(
+      ({ directory, message }): UnreadPart => ({
+        kind: "fileSkipped",
+        directory,
+        sides: [...EVERY_PACK_SIDE],
+        cause: "notListed",
+        message,
       }),
     ),
     ...facts.formats

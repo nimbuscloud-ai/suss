@@ -35,7 +35,7 @@ import {
   withGraphqlMetadata,
   withSourceDocumentMetadata,
 } from "@suss/behavioral-ir";
-import { readTestFilesFrom } from "@suss/behavioral-ir/files";
+import { isSameOrUnder, readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
 import {
   type AccessRecognizer,
@@ -87,6 +87,7 @@ import {
   runRootOf,
   runUnreadOf,
   type SettledModule,
+  type SkippedFile,
   SkippedFiles,
   type StatusWritePattern,
   type SubUnitOpsCarrier,
@@ -96,6 +97,7 @@ import {
   storedPathsOfRun,
   type TerminalPattern,
   type UnreadSendPattern,
+  withFoldersSkipped,
 } from "@suss/extractor";
 import { joinedPath } from "@suss/recognize";
 import {
@@ -344,6 +346,7 @@ import type {
   UnfollowedCall,
   ValueRef,
 } from "@suss/behavioral-ir";
+import type { TsconfigRead } from "./bootstrap/lazyProjectInit.js";
 import type { FunctionRoot } from "./conditions.js";
 import type { RolePositions } from "./parameterRoles.js";
 import type { ReachableCandidate } from "./resolve/functionBehind.js";
@@ -3457,6 +3460,7 @@ export function createTypeScriptAdapter(
       if (tsconfig !== null) {
         admitListedFiles(project, tsconfig);
       }
+      const foldersSkipped = skippedFoldersOf(tsconfig, config);
 
       // Nothing reads the digest or the file list when the run is not
       // caching, and settling either walks the tree for every template
@@ -3502,7 +3506,7 @@ export function createTypeScriptAdapter(
         config.onCacheDiagnostic(lookup.diagnostic);
       }
       if (lookup.kind === "hit") {
-        config.onRunUnread?.(lookup.unread);
+        config.onRunUnread?.(withFoldersSkipped(lookup.unread, foldersSkipped));
         if (config.onTiming !== undefined) {
           config.onTiming(timer.report());
         }
@@ -3549,7 +3553,7 @@ export function createTypeScriptAdapter(
         } catch {
           // A failed refresh costs the next run a rehash, nothing more.
         }
-        config.onRunUnread?.(plan.unread);
+        config.onRunUnread?.(withFoldersSkipped(plan.unread, foldersSkipped));
         if (config.onCacheDiagnostic !== undefined) {
           config.onCacheDiagnostic({ kind: "hit" });
         }
@@ -3651,9 +3655,30 @@ export function createTypeScriptAdapter(
         }
       });
 
-      return finishRun(read, reading, tsconfigFileList?.length ?? null);
+      return finishRun(
+        { ...read, unread: withFoldersSkipped(read.unread, foldersSkipped) },
+        reading,
+        tsconfigFileList?.length ?? null,
+      );
     },
   };
+}
+
+/** The folders a run would have walked if the system had let suss list them. */
+function skippedFoldersOf(
+  tsconfig: TsconfigRead | null,
+  { skipFailedFiles, walkedDirectory }: TypeScriptAdapterConfig,
+): SkippedFile[] {
+  const skipped = new SkippedFiles(skipFailedFiles === true);
+  for (const [folder, error] of tsconfig?.refusedFolders ?? []) {
+    if (
+      walkedDirectory === undefined ||
+      isSameOrUnder(folder, walkedDirectory)
+    ) {
+      skipped.addFolder(folder, error);
+    }
+  }
+  return skipped.list();
 }
 
 /**

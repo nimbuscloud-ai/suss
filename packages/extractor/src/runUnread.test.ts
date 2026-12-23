@@ -5,7 +5,12 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createPackTallies } from "./extractionReport.js";
-import { NOTHING_UNREAD, runUnreadOf, skippedFile } from "./runUnread.js";
+import {
+  NOTHING_UNREAD,
+  runUnreadOf,
+  skippedFile,
+  withFoldersSkipped,
+} from "./runUnread.js";
 
 import type { PackTally } from "./extractionReport.js";
 
@@ -68,6 +73,28 @@ describe("skippedFile", () => {
     );
 
     expect(cause).toBe("threw");
+  });
+});
+
+describe("withFoldersSkipped", () => {
+  it("lists the folders before the files the run skipped", () => {
+    const file = {
+      file: "/shop/a.py",
+      cause: "threw",
+      message: "boom",
+    } as const;
+    const folder = {
+      file: "/shop/db",
+      cause: "notListed",
+      message: "permission denied",
+    } as const;
+    const unread = { ...NOTHING_UNREAD, filesSkipped: [file] };
+
+    expect(withFoldersSkipped(unread, [folder]).filesSkipped).toEqual([
+      folder,
+      file,
+    ]);
+    expect(withFoldersSkipped(unread, [])).toBe(unread);
   });
 });
 

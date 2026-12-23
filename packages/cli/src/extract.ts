@@ -53,8 +53,10 @@ import {
   packConfigCheck,
   packPathCheck,
   processCodeHasher,
+  SkippedFiles,
   storedPathsOfRun,
   tsconfigCheck,
+  withFoldersSkipped,
 } from "@suss/extractor";
 import { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "@suss/ir-core";
 
@@ -85,6 +87,7 @@ import {
   retiredOptionsUsed,
   retiredOptionWarning,
 } from "./retiredOptions.js";
+import { formatSkippedFiles } from "./skippedLines.js";
 import {
   assertStubsReadable,
   loadStubs,
@@ -125,7 +128,6 @@ import type {
   PackPathMissing,
   PatternPack,
   RunUnread,
-  SkippedFile,
   TimingReport,
   TsconfigProblem,
 } from "@suss/extractor";
@@ -1145,15 +1147,22 @@ function tsconfigSource(tsconfig: string, walked: string): Source {
       };
 }
 
-/** The part of the adapter's config that says which files it reads. */
+/**
+ * The part of the adapter's config that says which files it reads. The
+ * adapter reads a tsconfig on every run, and reports the folders it can't
+ * list. `skipped` gets the ones the walk here can't list.
+ */
 export function adapterSourceOf(
   source: Source,
+  skipped?: SkippedFiles,
 ): Pick<
   TypeScriptAdapterConfig,
   "tsConfigFilePath" | "walkedDirectory" | "project"
 > {
   if (source.kind === "directory") {
-    return { project: createProjectWithoutTsconfig(source.root).project };
+    return {
+      project: createProjectWithoutTsconfig(source.root, skipped).project,
+    };
   }
   return source.walkedDirectory === undefined
     ? { tsConfigFilePath: source.path }
@@ -1232,6 +1241,8 @@ interface LanguageRunOptions {
   /** The directory the command was pointed at. */
   root: string;
   submodules: readonly Submodule[];
+  /** Gets the folders the system doesn't let the run's walk list. */
+  foldersSkipped: SkippedFiles;
 }
 
 /**
@@ -1239,14 +1250,18 @@ interface LanguageRunOptions {
  * A walk of the directory keeps only this project's own files.
  */
 function filesToRead(
-  { options, root }: LanguageRunOptions,
-  findFiles: (root: string) => string[],
+  { options, root, foldersSkipped }: LanguageRunOptions,
+  findFiles: (root: string, skipped: SkippedFiles) => string[],
   submodules: readonly Submodule[],
 ): string[] {
   if (options.files !== undefined && options.files.length > 0) {
     return options.files.map((file) => path.resolve(file));
   }
-  return filesOutsideNestedRepositories(findFiles(root), root, submodules);
+  return filesOutsideNestedRepositories(
+    findFiles(root, foldersSkipped),
+    root,
+    submodules,
+  );
 }
 
 async function runTypeScript(
@@ -1278,7 +1293,7 @@ async function runTypeScript(
   const make = (): ReportingAdapter => {
     const reports = clearReports({});
     const adapter = createTypeScriptAdapter({
-      ...adapterSourceOf(source),
+      ...adapterSourceOf(source, runOptions.foldersSkipped),
       projectRoot: runRoot,
       frameworks: packs,
       modules,
@@ -1650,8 +1665,14 @@ export async function extract(
     );
   }
 
+  const foldersSkipped = new SkippedFiles(skipsFailedFiles(options));
   const runExtraction = (): Promise<LanguageRun> =>
-    RUN_BY_LANGUAGE[language]({ options, root, submodules }).catch((error) => {
+    RUN_BY_LANGUAGE[language]({
+      options,
+      root,
+      submodules,
+      foldersSkipped,
+    }).catch((error) => {
       throw error instanceof FileNotOpened
         ? new UsageError(error.message)
         : error;
@@ -1661,7 +1682,11 @@ export async function extract(
     options.datalogProfile === true
       ? await profileEvaluationAsync(runExtraction)
       : null;
-  const run = profiled === null ? await runExtraction() : profiled.result;
+  const finished = profiled === null ? await runExtraction() : profiled.result;
+  const run: LanguageRun = {
+    ...finished,
+    unread: withFoldersSkipped(finished.unread, foldersSkipped.list()),
+  };
   const {
     summaries,
     timingReport,
@@ -2136,35 +2161,6 @@ export function formatExtractionReport(
   }
 
   return `${lines.join("\n")}\n`;
-}
-
-/** One line for the files suss threw an error on, with the offer a crash ends with, and one for the files it couldn't open. */
-export function formatSkippedFiles(
-  skipped: readonly SkippedFile[],
-  projectRoot: string,
-): string {
-  const lineFor = (
-    cause: SkippedFile["cause"],
-    why: (files: number) => string,
-  ): string => {
-    const files = skipped.filter((one) => one.cause === cause);
-    const [first] = files;
-    if (first === undefined) {
-      return "";
-    }
-
-    const more = files.length - 1;
-    const others =
-      more === 0 ? "" : ` and ${more} more ${more === 1 ? "file" : "files"}`;
-    return `Skipped ${pathInProject(first.file, projectRoot)}${others} because ${why(files.length)}: ${first.message}\n`;
-  };
-
-  const threw = lineFor("threw", () => "of a bug in suss");
-  const notOpened = lineFor(
-    "notOpened",
-    (files) => `${files === 1 ? "it" : "they"} couldn't be opened`,
-  );
-  return `${notOpened}${threw}${threw === "" ? "" : `${feedbackFor("crash").offer}\n`}`;
 }
 
 export function formatCacheDiagnostic(diag: CacheDiagnostic): string {

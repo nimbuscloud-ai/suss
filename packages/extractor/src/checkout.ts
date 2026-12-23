@@ -62,6 +62,21 @@ function askGit(dir: string): Checkout | null {
   }
 }
 
+/** Whether git leaves `folder` out of the repository, which it never does outside one. */
+export function gitIgnores(folder: string): boolean {
+  try {
+    execFileSync(
+      "git",
+      ["-C", path.dirname(folder), "check-ignore", "--quiet", folder],
+      { stdio: "ignore" },
+    );
+    return true;
+  } catch {
+    // Git exits with 1 for a folder it doesn't ignore.
+    return false;
+  }
+}
+
 /**
  * The checkout's root as `file` spells it. A run reached through a
  * symlink, as macOS reaches `/tmp` through `/private/tmp`, writes its

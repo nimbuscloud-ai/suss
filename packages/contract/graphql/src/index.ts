@@ -35,6 +35,7 @@ import type {
 export {
   type GraphqlDocumentFilesOptions,
   type GraphqlDocumentsOptions,
+  type GraphqlDocumentsPathOptions,
   graphqlDocumentFilesToSummaries,
   graphqlDocumentsPathToSummaries,
   graphqlDocumentsToSummaries,

@@ -15,6 +15,7 @@ import * as tsMorph from "ts-morph";
 import { Project } from "ts-morph";
 
 import { readTsconfigFileList } from "./lazyProjectInit.js";
+import { isRefusal } from "./refusedFolders.js";
 import { projectOptionsFor } from "./tsconfigFile.js";
 
 import type { SkippedFile } from "@suss/extractor";
@@ -34,17 +35,22 @@ export function openProject(options: ProjectOptions): Project {
   const refused = new Map<string, unknown>();
   const fileSystem = new Project().getFileSystem();
   const readFileSync = fileSystem.readFileSync.bind(fileSystem);
-  fileSystem.readFileSync = (filePath, encoding) => {
-    try {
-      return readFileSync(filePath, encoding);
-    } catch (error) {
-      if (!isRefusal(error)) {
-        throw error;
-      }
-      refused.set(filePath, error);
-      throw new FileNotFoundError(filePath);
-    }
-  };
+  fileSystem.readFileSync = (filePath, encoding) =>
+    unlessRefused(
+      () => readFileSync(filePath, encoding),
+      (error) => {
+        refused.set(filePath, error);
+        throw new FileNotFoundError(filePath);
+      },
+    );
+  // ts-morph lists the tsconfig's files too, for the options. A run takes
+  // the folders it has to leave out from its own read of the tsconfig.
+  const readDirSync = fileSystem.readDirSync.bind(fileSystem);
+  fileSystem.readDirSync = (folder) =>
+    unlessRefused(
+      () => readDirSync(folder),
+      () => [],
+    );
   const project = new Project({ ...options, fileSystem });
   refusedByProject.set(project, refused);
   return project;
@@ -88,7 +94,14 @@ export function isRefused(file: string): boolean {
   }
 }
 
-function isRefusal(error: unknown): boolean {
-  const { errno, code } = Object(error) as Partial<NodeJS.ErrnoException>;
-  return errno !== undefined && code !== "ENOENT";
+/** What `read` returns, or what `refused` does with the system's error when it didn't let suss read. */
+function unlessRefused<T>(read: () => T, refused: (error: unknown) => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (!isRefusal(error)) {
+      throw error;
+    }
+    return refused(error);
+  }
 }

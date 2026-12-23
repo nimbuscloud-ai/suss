@@ -33,6 +33,7 @@ import {
 import { readTsconfigFile } from "./tsconfigFile.js";
 
 import type { PackTally, PatternPack, TsconfigProblem } from "@suss/extractor";
+import type { RefusedFolders } from "./refusedFolders.js";
 
 export type { Project } from "ts-morph";
 
@@ -51,6 +52,8 @@ export interface TsconfigRead {
   outputDirectories: string[];
   /** Errors TypeScript reported reading it and the tsconfigs it references. */
   problems: TsconfigProblem[];
+  /** Folders their include sets go through, whose files the list doesn't have. */
+  refusedFolders: RefusedFolders;
 }
 
 /**
@@ -456,9 +459,16 @@ function parseTsconfig(
   seen: Set<string> = new Set(),
 ): TsconfigRead {
   seen.add(tsConfigFilePath);
-  const { parsed, problems } = readTsconfigFile(tsConfigFilePath);
+  const { parsed, problems, refusedFolders } =
+    readTsconfigFile(tsConfigFilePath);
   if (parsed === null) {
-    return { fileNames: [], options: {}, outputDirectories: [], problems };
+    return {
+      fileNames: [],
+      options: {},
+      outputDirectories: [],
+      problems,
+      refusedFolders,
+    };
   }
 
   const { outDir } = parsed.options;
@@ -469,6 +479,7 @@ function parseTsconfig(
       options: parsed.options,
       outputDirectories,
       problems,
+      refusedFolders,
     };
   }
   const referenced = (parsed.projectReferences ?? [])
@@ -489,6 +500,10 @@ function parseTsconfig(
       ...problems,
       ...referenced.flatMap((reference) => reference.problems),
     ],
+    refusedFolders: new Map([
+      ...refusedFolders,
+      ...referenced.flatMap((reference) => [...reference.refusedFolders]),
+    ]),
   };
 }
 

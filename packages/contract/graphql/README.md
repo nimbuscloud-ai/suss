@@ -45,7 +45,7 @@ Schema summaries pair against operation documents (`--from graphql-documents`), 
 On the CLI, `suss contract --from graphql <file>` and `suss contract --from graphql-documents <file-or-dir>` accept `-o <file>` and `--allow-empty`. From Node:
 
 - `graphqlSdlFileToSummaries(filepath, { source?, recognition?, transport?, projectRoot? })` and `graphqlSdlToSummaries(sdl, options)` default `recognition` to `"graphql"` and `transport` to `"http-graphql"`.
-- `graphqlDocumentsPathToSummaries(path, { recognition?, transport?, rootDir?, projectRoot? })` and `graphqlDocumentsToSummaries(sources, options)` default `recognition` to `"graphql-documents"`.
+- `graphqlDocumentsPathToSummaries(path, { recognition?, transport?, rootDir?, projectRoot?, onFolderNotListed? })` and `graphqlDocumentsToSummaries(sources, options)` default `recognition` to `"graphql-documents"`. `onFolderNotListed` is called with each folder the system doesn't let suss list.
 
 ## What it can't read
 

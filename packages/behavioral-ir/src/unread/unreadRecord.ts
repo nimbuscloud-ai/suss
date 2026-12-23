@@ -137,9 +137,9 @@ const RECORDED_PARTS = [
   part("packPathMissing", packPathMissing),
   part("tsconfigPartlyRead", tsconfigProblem),
   part("javascriptLeftOut", javascriptLeftOut),
-  /** The file in `files`, which suss skipped because it threw `message` on it, or because the system didn't let suss open it. */
+  /** The file in `files`, which suss skipped because it threw `message` on it, or because the system didn't let suss open it. With `notListed` suss skipped the whole of `directory`, and there are no `files`. */
   part("fileSkipped", {
-    cause: z.enum(["threw", "notOpened"]),
+    cause: z.enum(["threw", "notOpened", "notListed"]),
     message: z.string(),
   }),
   /** Files whose exports TypeScript could not follow, listed in `files`. */

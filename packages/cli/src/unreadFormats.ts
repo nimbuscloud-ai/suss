@@ -13,10 +13,13 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { UNREAD_FORMATS } from "@suss/behavioral-ir";
+import { SkippedFiles } from "@suss/extractor";
 
 import { isSkippedDirectory, LANGUAGES } from "./language.js";
 import { PROJECT_WALK_DEPTH, TEST_DIRECTORIES } from "./projectSource.js";
 import { hasManifest } from "./projectsBelow.js";
+
+import type { SkippedFile } from "@suss/extractor";
 
 /** Files in one format no adapter reads, under one folder. */
 export interface FormatCount {
@@ -31,6 +34,8 @@ export interface FoldersBelow {
   /** Folders below the root with a manifest, relative to it. */
   projects: string[];
   formats: FormatCount[];
+  /** Folders the system didn't let suss list, so any of these could be in them. */
+  refused: SkippedFile[];
 }
 
 /** `owners` are more folders, relative to the root, that count files under them, such as the folders reads were pointed at. */
@@ -38,10 +43,16 @@ export function foldersBelow(
   root: string,
   owners: ReadonlySet<string> = new Set(),
 ): FoldersBelow {
-  const walked: Walked = { projects: [], formats: new Map(), owners };
+  const walked: Walked = {
+    projects: [],
+    formats: new Map(),
+    owners,
+    skipped: new SkippedFiles(true),
+  };
   walk(root, root, ".", 0, walked);
   return {
     projects: walked.projects,
+    refused: walked.skipped.list(),
     formats: [...walked.formats].flatMap(([directory, counts]) =>
       [...counts].map(([format, count]) => ({ directory, format, count })),
     ),
@@ -53,6 +64,7 @@ interface Walked {
   /** Counts by format, by the nearest project folder or owner. */
   formats: Map<string, Map<string, number>>;
   owners: ReadonlySet<string>;
+  skipped: SkippedFiles;
 }
 
 function walk(
@@ -66,14 +78,7 @@ function walk(
     return;
   }
 
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-
-  for (const entry of entries) {
+  for (const entry of walked.skipped.entriesIn(dir)) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (

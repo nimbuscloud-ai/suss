@@ -1789,6 +1789,7 @@ export {
   runUnreadOf,
   type SkippedFile,
   skippedFile,
+  withFoldersSkipped,
 } from "./runUnread.js";
 export {
   type SettledCondition,
