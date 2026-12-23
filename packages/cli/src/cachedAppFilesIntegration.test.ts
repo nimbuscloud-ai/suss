@@ -244,6 +244,11 @@ const BOTH = server(
   'import { users } from "./users";',
 );
 
+const FROM_AUDIT = 'import { audit } from "./audit";';
+const AUDIT: Files = {
+  "audit.ts": `export async function audit(request: any, reply: any) {\n  ${refusing(403)}\n}\n`,
+};
+
 describe("a cached run after a hook on the app changes", () => {
   it.each<[string, Files, readonly Files[]]>([
     [
@@ -284,17 +289,17 @@ describe("a cached run after a hook on the app changes", () => {
     [
       "its event, for a route with a hook of its own",
       {
-        ...BOTH,
         ...OWN_HOOKS,
+        ...AUDIT,
         ...server(
-          'app.addHook("onRequest", guard);\napp.register(orders);',
-          FROM_GUARD,
+          'app.addHook("onRequest", audit);\napp.register(orders);',
+          FROM_AUDIT,
         ),
       },
       [
         server(
-          'app.addHook("preSerialization", guard);\napp.register(orders);',
-          FROM_GUARD,
+          'app.addHook("preSerialization", audit);\napp.register(orders);',
+          FROM_AUDIT,
         ),
       ],
     ],
@@ -310,6 +315,9 @@ interface Framework {
   readonly imported: string;
   readonly app: string;
   readonly route: string;
+  /** A function that runs in front of a route and may refuse the request with this status. */
+  readonly guard: (name: string, status: number) => string;
+  readonly runs: (name: string) => string;
 }
 
 const FRAMEWORKS: Record<"express" | "hono" | "fastify", Framework> = {
@@ -318,23 +326,32 @@ const FRAMEWORKS: Record<"express" | "hono" | "fastify", Framework> = {
     app: "express()",
     route:
       'one.get("/tasks", (req: any, res: any) => { res.status(200).json([]); });',
+    guard: (name, status) =>
+      `export function ${name}(req: any, res: any, next: any) { if (!req.headers.${name}) { return res.status(${status}).json({}); } next(); }`,
+    runs: (name) => `app.use(${name});`,
   },
   hono: {
     imported: 'import { Hono } from "hono";',
     app: "new Hono()",
     route: 'one.get("/tasks", (c: any) => c.json([], 200));',
+    guard: (name, status) =>
+      `export async function ${name}(c: any, next: any) { if (!c.req.header("${name}")) { return c.json({}, ${status}); } await next(); }`,
+    runs: (name) => `app.use(${name});`,
   },
   fastify: {
     imported: 'import Fastify from "fastify";',
     app: "Fastify()",
     route:
       'one.get("/tasks", async (request: any, reply: any) => reply.code(200).send([]));',
+    guard: (name, status) =>
+      `export async function ${name}(request: any, reply: any) { if (!request.headers.${name}) { return reply.code(${status}).send({}); } }`,
+    runs: (name) => `app.addHook("onRequest", ${name});`,
   },
 };
 
 describe.each(Object.entries(FRAMEWORKS))(
   "a cached run after the file that builds a %s app changes",
-  (_framework, { imported, app, route }) => {
+  (_framework, { imported, app, route, guard, runs }) => {
     const building = (written: string, importing = ""): Files => ({
       "server.ts": [
         imported,
@@ -357,6 +374,22 @@ describe.each(Object.entries(FRAMEWORKS))(
           building("tasks(other);", FROM_TASKS),
           building("tasks(app);", FROM_TASKS),
         ],
+      );
+    });
+
+    it("agrees when two functions in front of the routes change places", async () => {
+      const inOrder = (...names: string[]) =>
+        building(
+          [...names.map(runs), "tasks(app);"].join("\n"),
+          `${FROM_TASKS}\nimport { login, quota } from "./guards";`,
+        );
+      await expectSameAfterEach(
+        {
+          ...TASKS,
+          "guards.ts": `${guard("login", 401)}\n${guard("quota", 429)}\n`,
+          ...inOrder("login", "quota"),
+        },
+        [inOrder("quota", "login")],
       );
     });
 
