@@ -1,0 +1,12 @@
+{
+  "name": "lost-property-lambda",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.166",
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
+  }
+}

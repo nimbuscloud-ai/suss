@@ -1,0 +1,8 @@
+{
+  "packages": { "wrangler": "4.100.0" },
+  "routes": [
+    { "method": "GET", "path": "/", "statuses": [200] },
+    { "method": "POST", "path": "/api/links", "statuses": [201, 400, 401] },
+    { "method": "GET", "path": "/go/{}", "statuses": [302, 404] }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/" },
+      "missing": true,
+      "bug": "app/routes.ts says which file serves which path, with index, route, layout and prefix. suss doesn't read it, so it finds the components and loaders and gives none of them a path."
+    },
+    {
+      "row": { "kind": "route", "path": "/login" },
+      "missing": true,
+      "bug": "route(\"login\", \"./routes/login.tsx\"), in the same list. The page is the GET, and its action is the POST."
+    },
+    {
+      "row": { "kind": "route", "path": "/recipes/{}" },
+      "missing": true,
+      "bug": "route(\"recipes/:recipe\", \"./routes/recipe.tsx\"), in the same list."
+    },
+    {
+      "row": { "kind": "route", "path": "/account" },
+      "missing": true,
+      "bug": "The route is inside a layout, and the layout's loader redirects a visitor without a cookie."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/recipes" },
+      "missing": true,
+      "bug": "prefix(\"api\", routes) puts /api in front of the routes in its list."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/recipes/{}" },
+      "missing": true,
+      "bug": "The other route in the same prefix."
+    }
+  ]
+}

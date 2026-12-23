@@ -129,21 +129,39 @@ function routeOf(request: RouteRequest): { method: string; path: string } {
   return { method, path: routePath };
 }
 
+function payloadOf(request: RouteRequest): {
+  headers: Record<string, string>;
+  body?: string;
+} {
+  if (request.form !== undefined) {
+    return {
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(request.form).toString(),
+    };
+  }
+
+  if (request.body !== undefined) {
+    return {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request.body),
+    };
+  }
+
+  return { headers: {} };
+}
+
 async function statusOfRequest(
   request: RouteRequest,
   port: number,
 ): Promise<number> {
   const { method } = routeOf(request);
-  const hasBody = request.body !== undefined;
+  const { headers, ...payload } = payloadOf(request);
   const response = await fetch(`http://${HOST}:${port}${request.url}`, {
     method: request.method ?? method,
     redirect: "manual",
-    headers: {
-      ...(hasBody ? { "content-type": "application/json" } : {}),
-      ...request.headers,
-    },
+    headers: { ...headers, ...request.headers },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    ...(hasBody ? { body: JSON.stringify(request.body) } : {}),
+    ...payload,
   });
   await response.arrayBuffer();
   return response.status;

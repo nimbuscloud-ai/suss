@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { changesKind, rowProblems, whatEntrySays } from "./compare.js";
-import { readJson } from "./expectations.js";
+import { expectedRows, readJson } from "./expectations.js";
 
 import type { RowChange } from "./expectations.js";
 import type { LanguageRunner } from "./languages.js";
@@ -23,7 +23,7 @@ import type { ConformanceRow } from "./rows.js";
 
 /** `app.json`: how suss reads the app, and how the script runs it. */
 export interface AppConfig extends LanguageRunner {
-  readonly install: "npm";
+  readonly install: "npm" | "pip" | "bundler";
   /** The command that starts the app on the port in `PORT`. */
   readonly start: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
@@ -46,7 +46,10 @@ export interface RouteRequest extends OnVersions {
   readonly method?: string;
   readonly url: string;
   readonly headers?: Readonly<Record<string, string>>;
+  /** Sent as JSON. */
   readonly body?: unknown;
+  /** Sent as the fields of a form. */
+  readonly form?: Readonly<Record<string, string>>;
 }
 
 export interface RouteResponses {
@@ -142,35 +145,80 @@ export function readFrameworkApps(root: string): FrameworkApp[] {
     .flatMap((name) => readFrameworkApp(path.join(root, name)));
 }
 
-const LITERAL_CHARACTERS = /[.*+?^$()|[\]\\]/g;
-
-/** Whether a URL or a client's path can go to a route's path, where `{}` is any text. */
-export function pathFits(routePath: string, url: string): boolean {
-  const [pathname = ""] = url.split("?");
-  const pattern = routePath
-    .split("{}")
-    .map((literal) => literal.replace(LITERAL_CHARACTERS, "\\$&"))
-    .join(".+");
-  return new RegExp(`^${pattern}$`).test(pathname);
+/** The text as a pattern that matches it and nothing else. */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
 }
 
 /**
- * How the rows suss gave differ from the routes in `responses.json`, or,
- * for findings, from an empty list, once each entry in `bugs.json` has
- * made its change.
+ * Whether a URL or a client's path can go to a route's path, where `{}`
+ * is any text. suss leaves the slash off the end of a path, so a URL
+ * can have one the route doesn't.
+ */
+export function pathFits(routePath: string, url: string): boolean {
+  const [pathname = ""] = url.split("?");
+  const pattern = routePath.split("{}").map(escapeRegExp).join(".+");
+  return new RegExp(`^${pattern}/?$`).test(pathname);
+}
+
+/** The rows a framework app is compared by. */
+export const FRAMEWORK_ROWS = ["route", "call", "finding"] as const;
+
+type FrameworkRow = (typeof FRAMEWORK_ROWS)[number];
+
+/** The rows of an app that suss reads without a mistake. */
+const WITHOUT_BUGS: Record<
+  FrameworkRow,
+  (app: FrameworkApp) => ConformanceRow[]
+> = {
+  route: (app) =>
+    app.responses.routes.map((route) => ({ kind: "route", ...route })),
+  call: (app) =>
+    app.responses.routes.map(({ method, path: served }) => ({
+      kind: "call",
+      method,
+      path: served,
+    })),
+  finding: () => [],
+};
+
+function bugsAbout(app: FrameworkApp, kind: FrameworkRow): FrameworkBug[] {
+  return app.bugs.filter((entry) => changesKind(entry, kind));
+}
+
+/** `GET /books/{}` for each route the app has, or the client calls, with the bugs in it. */
+function routesIn(app: FrameworkApp, kind: "route" | "call"): string[] {
+  const { rows } = expectedRows(WITHOUT_BUGS[kind](app), bugsAbout(app, kind));
+  return rows.flatMap((row) =>
+    row.kind === "route" || row.kind === "call"
+      ? [`${row.method} ${row.path}`]
+      : [],
+  );
+}
+
+/**
+ * What `check` says about the run itself. It pairs a route with the
+ * client when suss reads both sides at the same path.
+ */
+export function expectedRun(app: FrameworkApp): string[] {
+  const called = new Set(routesIn(app, "call"));
+  return routesIn(app, "route").some((route) => called.has(route))
+    ? []
+    : ["nothingPaired"];
+}
+
+/**
+ * How the rows suss gave differ from the ones it would give without a
+ * mistake, once each entry in `bugs.json` has made its change.
  */
 export function frameworkProblems(
   app: FrameworkApp,
-  kind: "route" | "finding",
+  kind: FrameworkRow,
   rows: readonly ConformanceRow[],
 ): string[] {
-  const sent: ConformanceRow[] = app.responses.routes.map((route) => ({
-    kind: "route",
-    ...route,
-  }));
   return rowProblems(
-    sent.filter((row) => row.kind === kind),
-    app.bugs.filter((entry) => changesKind(entry, kind)),
+    WITHOUT_BUGS[kind](app),
+    bugsAbout(app, kind),
     rows.filter((row) => row.kind === kind),
     {
       outOfDate: (entry) =>
@@ -181,21 +229,20 @@ export function frameworkProblems(
   );
 }
 
-/** The recorded routes that no client call suss read goes to. `check` can't say anything about those. */
-export function routesNotCalled(
+/** A row for each recorded route that a client call suss read goes to. */
+export function calledRows(
   app: FrameworkApp,
   calls: ReadonlyArray<{ method: string; path: string }>,
-): string[] {
-  return app.responses.routes
-    .filter(
-      (route) =>
-        !calls.some(
-          (call) =>
-            (route.method === "*" || route.method === call.method) &&
-            pathFits(route.path, call.path),
-        ),
-    )
-    .map((route) => `${route.method} ${route.path}`);
+): ConformanceRow[] {
+  return WITHOUT_BUGS.call(app).filter(
+    (row) =>
+      row.kind === "call" &&
+      calls.some(
+        (call) =>
+          (row.method === "*" || row.method === call.method) &&
+          pathFits(row.path, call.path),
+      ),
+  );
 }
 
 /** The routes that are requested and have no recorded response, or the other way round. */

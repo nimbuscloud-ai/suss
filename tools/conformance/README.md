@@ -92,12 +92,14 @@ The suite never starts an app. For each version it copies `app/` to a temporary 
 - suss has a wrong path or status, or misses one, and `bugs.json` doesn't list it
 - `check` reports anything about the client that `bugs.json` doesn't list
 - an entry in `bugs.json` is fixed, or changes nothing
-- suss doesn't read a client call to one of the routes
+- suss doesn't read any client call to one of the routes, and `bugs.json` doesn't list it
 - the recorded responses are for other requests, or another version, than the app has
 
-Entries in `bugs.json` work as they do for the other apps, without a `language`. An `extra` finding has the client function in `unit` and the statuses it's about in `statuses`. A limit that a pack's README states goes in as well, so the file has everything a user of that framework would run into. When you fix a bug, take its entries out in the same commit.
+Entries in `bugs.json` work as they do for the other apps, without a `language`. An `extra` finding has the client function in `unit` and the statuses it's about in `statuses`. A `call` row is a route that the client calls, so an entry with `missing: true` for one says suss doesn't read that call. A limit that a pack's README states goes in as well, so the file has everything a user of that framework would run into. When you fix a bug, take its entries out in the same commit.
 
-A route that takes every method has `*` for its method, and each request to it gives its own. `{}` in a path is a parameter or a wildcard.
+A route that takes every method has `*` for its method, and each request to it gives its own. `{}` in a path is a parameter or a wildcard. A route's path has no slash at the end, because suss leaves it off, and the request's `url` has the one the framework asks for. A request sends `body` as JSON, or `form` as the fields of a form. A page that renders counts as a 200.
+
+When `bugs.json` has every route or every call missing, or at another path, `check` has nothing to pair the client with, and the suite expects it to say so.
 
 ### More than one version
 
@@ -111,13 +113,19 @@ A route that takes every method has `*` for its method, and each request to it g
 npm run -w @suss/conformance responses express
 ```
 
-Run it after changing an app or its requests, and after adding a version. For each version it installs the packages in a temporary folder without their install scripts, starts the app, sends the requests in order, and writes the version's file in `responses/`. It needs a network, so CI doesn't run it.
+Run it after changing an app or its requests, and after adding a version. For each version it installs the packages in a temporary folder, starts the app, sends the requests in order, and writes the version's file in `responses/`. It needs a network, so CI doesn't run it.
+
+npm and pip don't run any code from the packages they install. Bundler compiles the gems that are partly written in C. The Python apps need `python3` on the `PATH`, and the Rails app needs `bundle` from the Ruby in its `.ruby-version`.
+
+React Router in data mode runs in a browser, and API Gateway is a service, so those two apps have a `serve` file beside their source. It starts a small server that gives each request to the app the way the browser or the service would.
 
 ### Adding a framework
 
 1. Write `frameworks/<name>/app/` yourself. Don't copy files out of a framework's starter template. Start the server on the port in `PORT`.
 2. Write `app.json` and `requests.json`, with a request for every status each route can send, and record the responses.
 3. Run the suite. Put each difference in `bugs.json` with a sentence that says what the framework does and what suss does.
+
+The apps are shared out over the `src/frameworks<number>.test.ts` files, which Vitest runs side by side. When the suite gets slow, add a file with the next number.
 
 ## Adding a language
 

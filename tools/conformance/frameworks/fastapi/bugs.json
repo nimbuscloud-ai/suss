@@ -1,0 +1,61 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/feeds/today" },
+      "missing": true,
+      "bug": "A loop over a list of routers and prefixes calls app.include_router(router, prefix=prefix). suss notes that it can't follow the loop, and doesn't give the route a path."
+    },
+    {
+      "row": { "kind": "route", "path": "/visits" },
+      "missing": true,
+      "bug": "The second router of the same list."
+    },
+    {
+      "row": { "kind": "route", "path": "/stock" },
+      "missing": true,
+      "bug": "A loop over two modules calls app.include_router(module.router). suss doesn't follow that loop either."
+    },
+    {
+      "row": { "kind": "route", "path": "/keepers/me" },
+      "missing": true,
+      "bug": "A route of the other module in the same loop."
+    },
+    {
+      "row": { "kind": "route", "path": "/keepers/badge" },
+      "missing": true,
+      "bug": "The second route of that module."
+    },
+    {
+      "row": { "kind": "route", "path": "/keepers/{}" },
+      "missing": true,
+      "bug": "The third route of that module."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/tanks" },
+      "removes": { "statuses": [200] },
+      "bug": "The handler returns a dictionary that the file defines, return TANKS. suss doesn't read that as a response, so the 200 is missing."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/tanks" },
+      "removes": { "statuses": [422] },
+      "bug": "The router's dependency reads the x-station header, and FastAPI sends 422 without it. suss leaves out what a dependency's own parameters send."
+    },
+    {
+      "row": { "kind": "route", "path": "/tides" },
+      "removes": { "statuses": [500] },
+      "bug": "The handler raises an error nobody catches, and the server sends 500 for it. suss records a throw without a status."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /tides",
+        "severity": "warning",
+        "unit": "tides",
+        "statuses": [500]
+      },
+      "bug": "The server's 500 is missing, so the client's 500 branch is reported as dead."
+    }
+  ]
+}

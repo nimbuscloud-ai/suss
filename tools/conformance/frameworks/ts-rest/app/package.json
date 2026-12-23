@@ -1,0 +1,17 @@
+{
+  "name": "post-office-ts-rest",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ts-rest/core": "3.52.1",
+    "@ts-rest/express": "3.52.1",
+    "express": "4.22.3",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/express": "4.17.25",
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

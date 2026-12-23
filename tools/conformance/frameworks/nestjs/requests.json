@@ -1,0 +1,48 @@
+{
+  "requests": [
+    { "route": "GET /api", "url": "/api" },
+    { "route": "GET /api/exhibits", "url": "/api/exhibits" },
+    { "route": "GET /api/exhibits/featured", "url": "/api/exhibits/featured" },
+    { "route": "GET /api/exhibits/archive", "url": "/api/exhibits/archive" },
+    { "route": "GET /api/exhibits/storage", "url": "/api/exhibits/storage" },
+    { "route": "GET /api/exhibits/queue", "url": "/api/exhibits/queue" },
+    { "route": "GET /api/exhibits/{}", "url": "/api/exhibits/1" },
+    { "route": "GET /api/exhibits/{}", "url": "/api/exhibits/9" },
+    { "route": "GET /api/exhibits/{}", "url": "/api/exhibits/lamp" },
+    {
+      "route": "POST /api/exhibits",
+      "url": "/api/exhibits",
+      "body": { "name": "Anchor" }
+    },
+    {
+      "route": "POST /api/exhibits",
+      "url": "/api/exhibits",
+      "body": { "name": "" }
+    },
+    { "route": "PUT /api/exhibits/{}", "url": "/api/exhibits/1" },
+    {
+      "route": "PUT /api/exhibits/{}",
+      "url": "/api/exhibits/1",
+      "headers": { "authorization": "visitor" }
+    },
+    {
+      "route": "PUT /api/exhibits/{}",
+      "url": "/api/exhibits/1",
+      "headers": { "authorization": "curator" }
+    },
+    { "route": "DELETE /api/exhibits/{}", "url": "/api/exhibits/1" },
+    { "route": "GET /api/v2/tickets", "url": "/api/v2/tickets" },
+    { "route": "GET /api/tours", "url": "/api/tours" },
+    {
+      "route": "GET /api/tours",
+      "url": "/api/tours",
+      "headers": { "x-maintenance": "on" }
+    },
+    { "route": "GET /api/tours/count", "url": "/api/tours/count" },
+    {
+      "route": "GET /api/tours/count",
+      "url": "/api/tours/count",
+      "headers": { "x-maintenance": "on" }
+    }
+  ]
+}

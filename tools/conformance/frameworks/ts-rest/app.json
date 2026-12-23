@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["ts-rest", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/server.ts"],
+  "packages": ["@ts-rest/express"],
+  "versions": ["3"]
+}

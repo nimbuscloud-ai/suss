@@ -1,16 +1,26 @@
+/**
+ * The tests of the framework apps. Reading an app takes a few seconds of
+ * processor time, so the apps are shared out over several test files,
+ * and Vitest runs the files side by side. To use more of them, add
+ * another file with the next number.
+ */
+
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  calledRows,
   copySource,
+  expectedRun,
+  FRAMEWORK_ROWS,
   FRAMEWORKS_DIR,
   frameworkHeading,
   frameworkProblems,
   outOfStepHeading,
   readFrameworkApps,
-  routesNotCalled,
   routesOutOfStep,
 } from "./frameworkApps.js";
 import { INSTALLERS } from "./installers.js";
@@ -22,16 +32,16 @@ import {
   runDirectory,
 } from "./suss.js";
 
+import type { FrameworkApp } from "./frameworkApps.js";
 import type { ConformanceRow } from "./rows.js";
 
-const KINDS = ["route", "finding"] as const;
+const TEST_FILE = /^frameworks\d+\.test\.ts$/;
 
-for (const app of readFrameworkApps(FRAMEWORKS_DIR)) {
+function describeApp(app: FrameworkApp): void {
   describe(`frameworks/${app.name} on version ${app.version}`, () => {
     let out = "";
     let copy = "";
     let rows: ConformanceRow[] = [];
-    let calls: Array<{ method: string; path: string }> = [];
     let run: Array<{ kind: string; description?: string }> = [];
 
     beforeAll(() => {
@@ -44,9 +54,9 @@ for (const app of readFrameworkApps(FRAMEWORKS_DIR)) {
       const summaries = extractCopy(copy, app.config, out);
       const check = checkSummaries(out);
       run = check.run;
-      calls = clientCalls(summaries);
       rows = [
         ...servedRows(summaries),
+        ...calledRows(app, clientCalls(summaries)),
         ...findingRowsByUnit(check.findings, summaries),
       ];
     });
@@ -69,21 +79,36 @@ for (const app of readFrameworkApps(FRAMEWORKS_DIR)) {
       },
     );
 
-    it("pairs the client with every route", () => {
-      expect(run.map((one) => `${one.kind}: ${one.description ?? ""}`)).toEqual(
-        [],
-      );
+    it("pairs the client with the routes suss reads", () => {
       expect(
-        routesNotCalled(app, calls),
-        `suss didn't read a client call to these routes of frameworks/${app.name}, so check can't say anything about them.`,
-      ).toEqual([]);
+        run.map((one) => one.kind),
+        run.map((one) => one.description ?? "").join("\n"),
+      ).toEqual(expectedRun(app));
     });
 
-    it.each(KINDS)("gives the %s rows", (kind) => {
+    it.each(FRAMEWORK_ROWS)("gives the %s rows", (kind) => {
       expect(
         frameworkProblems(app, kind, rows),
         frameworkHeading(app, kind),
       ).toEqual([]);
     });
   });
+}
+
+/** The apps one test file reads. Its place among the test files decides which. */
+export function describeFrameworkApps(testFile: string): void {
+  const files = fs
+    .readdirSync(import.meta.dirname)
+    .filter((name) => TEST_FILE.test(name))
+    .sort();
+  const place = files.indexOf(path.basename(testFile));
+  if (place === -1) {
+    throw new Error(
+      `${testFile} is not named like the other framework test files, so it has no apps to read.`,
+    );
+  }
+
+  readFrameworkApps(FRAMEWORKS_DIR)
+    .filter((_, index) => index % files.length === place)
+    .forEach(describeApp);
 }

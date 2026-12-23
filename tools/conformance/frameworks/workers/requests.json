@@ -1,0 +1,24 @@
+{
+  "requests": [
+    { "route": "GET /", "url": "/" },
+    {
+      "route": "POST /api/links",
+      "url": "/api/links",
+      "body": { "target": "https://example.com" }
+    },
+    {
+      "route": "POST /api/links",
+      "url": "/api/links",
+      "headers": { "authorization": "let-me-in" },
+      "body": { "target": "https://example.com" }
+    },
+    {
+      "route": "POST /api/links",
+      "url": "/api/links",
+      "headers": { "authorization": "let-me-in" },
+      "body": {}
+    },
+    { "route": "GET /go/{}", "url": "/go/menu" },
+    { "route": "GET /go/{}", "url": "/go/nowhere" }
+  ]
+}

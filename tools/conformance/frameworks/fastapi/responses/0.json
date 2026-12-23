@@ -1,0 +1,36 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    { "method": "GET", "path": "/", "statuses": [200, 503] },
+    { "method": "GET", "path": "/api/tanks", "statuses": [200, 400, 422, 503] },
+    {
+      "method": "POST",
+      "path": "/api/tanks",
+      "statuses": [201, 400, 422, 503]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/tanks/{}",
+      "statuses": [204, 400, 422, 503]
+    },
+    {
+      "method": "GET",
+      "path": "/api/tanks/{}",
+      "statuses": [200, 400, 404, 422, 503]
+    },
+    { "method": "GET", "path": "/feeds/today", "statuses": [200, 503] },
+    { "method": "GET", "path": "/keepers/badge", "statuses": [200, 401, 503] },
+    {
+      "method": "GET",
+      "path": "/keepers/me",
+      "statuses": [200, 401, 403, 503]
+    },
+    { "method": "GET", "path": "/keepers/{}", "statuses": [200, 422, 503] },
+    { "method": "GET", "path": "/map", "statuses": [307, 503] },
+    { "method": "GET", "path": "/pumps/{}", "statuses": [200, 409, 503] },
+    { "method": "GET", "path": "/shop", "statuses": [302, 503] },
+    { "method": "GET", "path": "/stock", "statuses": [200, 422, 503] },
+    { "method": "GET", "path": "/tides", "statuses": [500, 503] },
+    { "method": "POST", "path": "/visits", "statuses": [201, 422, 503] }
+  ]
+}

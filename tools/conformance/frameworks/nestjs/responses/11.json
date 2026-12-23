@@ -1,0 +1,26 @@
+{
+  "packages": { "@nestjs/core": "11.2.15" },
+  "routes": [
+    { "method": "GET", "path": "/api", "statuses": [200] },
+    { "method": "GET", "path": "/api/exhibits", "statuses": [200] },
+    { "method": "POST", "path": "/api/exhibits", "statuses": [201, 400] },
+    { "method": "GET", "path": "/api/exhibits/archive", "statuses": [410] },
+    { "method": "GET", "path": "/api/exhibits/featured", "statuses": [301] },
+    { "method": "GET", "path": "/api/exhibits/queue", "statuses": [202] },
+    { "method": "GET", "path": "/api/exhibits/storage", "statuses": [451] },
+    { "method": "DELETE", "path": "/api/exhibits/{}", "statuses": [204] },
+    {
+      "method": "GET",
+      "path": "/api/exhibits/{}",
+      "statuses": [200, 400, 404]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/exhibits/{}",
+      "statuses": [200, 401, 403]
+    },
+    { "method": "GET", "path": "/api/tours", "statuses": [200, 503] },
+    { "method": "GET", "path": "/api/tours/count", "statuses": [200, 503] },
+    { "method": "GET", "path": "/api/v2/tickets", "statuses": [200] }
+  ]
+}

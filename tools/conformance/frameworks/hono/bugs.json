@@ -1,0 +1,73 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/requests" },
+      "missing": true,
+      "bug": "app.get(\"/requests\", handler).post(handler) adds a second route on the same path. suss reads only the first call of the chain."
+    },
+    {
+      "row": { "kind": "route", "method": "DELETE", "path": "/requests" },
+      "missing": true,
+      "bug": "The third call of the same chain, .delete(handler)."
+    },
+    {
+      "row": { "kind": "route", "path": "/volume" },
+      "missing": true,
+      "bug": "app.on([\"PUT\", \"PATCH\"], \"/volume\", handler) adds a route for each method. suss doesn't read app.on."
+    },
+    {
+      "row": { "kind": "route", "path": "/hosts" },
+      "missing": true,
+      "bug": "new Hono().get(\"/\", handler).post(\"/\", handler) chains routes on a new app. suss doesn't find any of them."
+    },
+    {
+      "row": { "kind": "route", "path": "/hosts/{}" },
+      "missing": true,
+      "bug": "The last route of the same chain, .get(\"/:id\", handler)."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/version" },
+      "missing": true,
+      "bug": "new Hono().basePath(\"/api\") puts its path in front of every route. suss doesn't find the routes of that app."
+    },
+    {
+      "row": { "kind": "route", "path": "/account" },
+      "removes": { "statuses": [401] },
+      "bug": "The middleware on the route comes from createMiddleware() and sends 401. suss leaves out what it sends."
+    },
+    {
+      "row": { "kind": "route", "path": "/members/notes" },
+      "removes": { "statuses": [401] },
+      "bug": "app.use(\"/members/*\", requireToken) runs the same middleware for the path."
+    },
+    {
+      "row": { "kind": "route", "path": "/studio/guests" },
+      "removes": { "statuses": [401] },
+      "bug": "basicAuth() from hono/basic-auth sends 401 without the right password."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /members/notes",
+        "severity": "warning",
+        "unit": "loadNotes",
+        "statuses": [401]
+      },
+      "bug": "The middleware's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /studio/guests",
+        "severity": "warning",
+        "unit": "countGuests",
+        "statuses": [401]
+      },
+      "bug": "The 401 from basicAuth() is missing, so the client's 401 branch is reported as dead."
+    }
+  ]
+}

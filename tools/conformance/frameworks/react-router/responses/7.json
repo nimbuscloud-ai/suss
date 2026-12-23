@@ -1,0 +1,13 @@
+{
+  "packages": { "react-router": "7.18.8" },
+  "routes": [
+    { "method": "GET", "path": "/", "statuses": [200] },
+    { "method": "GET", "path": "/account", "statuses": [200, 302] },
+    { "method": "GET", "path": "/api/recipes", "statuses": [200] },
+    { "method": "POST", "path": "/api/recipes", "statuses": [201, 422] },
+    { "method": "GET", "path": "/api/recipes/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/login", "statuses": [200] },
+    { "method": "POST", "path": "/login", "statuses": [302, 400] },
+    { "method": "GET", "path": "/recipes/{}", "statuses": [200, 404] }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/timetable" },
+      "missing": true,
+      "bug": "app.route({ method, url, handler }) adds a route. suss doesn't read app.route."
+    },
+    {
+      "row": { "kind": "route", "path": "/notice" },
+      "missing": true,
+      "bug": "app.route with a list of methods adds a route for each of them, PUT and PATCH here."
+    },
+    {
+      "row": { "kind": "route", "path": "/sailings" },
+      "missing": true,
+      "bug": "app.register(sailings, { prefix: \"/sailings\" }) adds the routes of a plugin in another file. suss doesn't find any of them."
+    },
+    {
+      "row": { "kind": "route", "path": "/sailings/{}" },
+      "missing": true,
+      "bug": "The other two routes of the same plugin."
+    },
+    {
+      "row": { "kind": "route", "path": "/crew" },
+      "missing": true,
+      "bug": "app.register(crew, { prefix: \"/crew\" }) adds a plugin that is a declared function. suss doesn't find its routes either."
+    },
+    {
+      "row": { "kind": "route", "path": "/crew/{}" },
+      "missing": true,
+      "bug": "The other route of the same plugin."
+    },
+    {
+      "row": { "kind": "route", "path": "/pier" },
+      "missing": true,
+      "bug": "app.register(oldPier) adds a plugin without a prefix. suss doesn't find its route."
+    },
+    {
+      "row": { "kind": "route", "path": "/tides" },
+      "missing": true,
+      "bug": "@fastify/autoload registers every file of a folder as a plugin, with the folders as the path. suss doesn't find those routes."
+    },
+    {
+      "row": { "kind": "route", "path": "/charts/{}" },
+      "instead": { "path": "/charts/*" },
+      "bug": "The wildcard in /charts/* keeps Fastify's spelling, so check never pairs a client's /charts/{chart} with the route."
+    },
+    {
+      "row": { "kind": "route", "path": "/fares" },
+      "removes": { "statuses": [400] },
+      "bug": "Fastify sends 400 for a query that doesn't fit the route's schema. suss leaves that status out."
+    },
+    {
+      "row": { "kind": "route", "path": "/forecast" },
+      "removes": { "statuses": [500] },
+      "bug": "The handler throws an Error, and app.setErrorHandler sends 500 for it. suss records a throw without a status."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /fares",
+        "severity": "warning",
+        "unit": "fare",
+        "statuses": [400]
+      },
+      "bug": "The 400 for a query that doesn't fit is missing, so the client's 400 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /forecast",
+        "severity": "warning",
+        "unit": "forecast",
+        "statuses": [500]
+      },
+      "bug": "The 500 from the error handler is missing, so the client's 500 branch is reported as dead."
+    }
+  ]
+}

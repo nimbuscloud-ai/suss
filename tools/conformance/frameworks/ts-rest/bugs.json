@@ -1,0 +1,24 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/api/hours" },
+      "instead": { "path": "/hours" },
+      "bug": "c.router(routes, { pathPrefix: \"/api\" }) puts /api in front of every route of the contract. suss leaves the prefix out."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/parcels" },
+      "missing": true,
+      "bug": "parcels is a router of its own inside the contract, and its handlers are inside a parcels object. suss doesn't find the routes of a router inside another."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/parcels/{}" },
+      "missing": true,
+      "bug": "The other two routes of the same router."
+    },
+    {
+      "row": { "kind": "call", "path": "/api/parcels" },
+      "missing": true,
+      "bug": "client.parcels.sendParcel() and client.parcels.listParcels() call these routes. suss doesn't read a call to a router inside another."
+    }
+  ]
+}
