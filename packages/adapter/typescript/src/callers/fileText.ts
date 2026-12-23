@@ -14,6 +14,7 @@ import path from "node:path";
 import {
   type FileStatements,
   type Name,
+  type Place,
   type Statement,
   statementsIn,
   type Use,
@@ -194,11 +195,8 @@ export class FileText {
     for (const { name, isCalled } of uses) {
       if (name.imported !== null) {
         imported.add(name);
-        continue;
       }
-      if (!name.isParameter) {
-        include(declarationsOf(name));
-      }
+      include(this.whatMakes(name));
       const writes = this.isFromPackage(name) ? [] : writesTo(name);
       if (writes.length > 0) {
         include(writes);
@@ -217,6 +215,30 @@ export class FileText {
       }
     }
     return { statements: [...statements], imported: [...imported] };
+  }
+
+  private whatMakes(name: Name): Iterable<Statement> {
+    if (name.imported !== null) {
+      return [];
+    }
+    return name.isParameter ? this.whatFills(name) : declarationsOf(name);
+  }
+
+  /** Where the file calls a parameter's function or passes it on, which decides what the parameter is. */
+  private whatFills({ parameterOf }: Name): Statement[] {
+    if (parameterOf === null) {
+      return [];
+    }
+    const { names, place } = parameterOf;
+    const places: readonly Place[] =
+      names.length === 0 ? [place] : names.flatMap(({ uses }) => uses);
+    return places.flatMap(({ statement, calls }) =>
+      // Express passes a handler the same things on every path, so what
+      // made `app` counts and the text of `app.get("/", show)` doesn't.
+      calls?.within === "arguments" && this.isOnPackageObject(calls.call)
+        ? calls.call.startsAt.flatMap(({ declaredBy }) => [...declaredBy])
+        : [statement],
+    );
   }
 
   private line(statement: Statement): string {

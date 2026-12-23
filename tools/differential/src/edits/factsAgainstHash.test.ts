@@ -236,6 +236,47 @@ orders.get("/", (_req, res) => res.json(load("/one")));
     },
     edit: ["const orders = Router();\n", ""],
   },
+
+  "the router whose handler passes on what it gets": {
+    files: handling('orders.get("/", (res: any) => { load(res); });'),
+    edit: ["orders = plain()", "orders = quiet()"],
+  },
+  "the router whose declared handler passes on what it gets": {
+    files: handling(
+      'function handle(res: any) { load(res); }\norders.get("/", handle);',
+    ),
+    edit: ["orders = plain()", "orders = quiet()"],
+  },
+  "a package's router whose handler passes on what it gets": {
+    files: {
+      "called.tsx": LOAD,
+      "book.tsx": `import { Router } from "express";
+import { load } from "./called";
+function show(req: any) { load(req); }
+const orders = Router();
+orders.get("/", show);
+`,
+    },
+    edit: ["const orders = Router();\n", ""],
+  },
+  "what a local function passes on": {
+    files: handling('const open = (path: any) => load(path);\nopen("/one");'),
+  },
+  "what a component passes on": {
+    files: page(
+      'return <Row path="/one" />;',
+      "const Row = ({ path }: any) => <List path={path} />;\n",
+    ),
+  },
+  "a field written on another import that is given it": {
+    files: handling("(plain as any).run = quiet;\n(plain as any)(load);"),
+    edit: ["run = quiet", "run = others"],
+  },
+  "what a constructor passes on": {
+    files: handling(
+      'class Opened { constructor(path: any) { load(path); } }\nnew Opened("/one");',
+    ),
+  },
 };
 
 /** The hash counts these, though no fact leads to what they change yet. */

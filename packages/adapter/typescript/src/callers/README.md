@@ -24,12 +24,13 @@ The first run doesn't make any hashes. That would cost up to 4% more for every f
 
 `importUses.ts` starts from the names an import brings in and follows them through the file. It goes to the names they're assigned to, the tables and lists they're put in, the parameters of local functions they're passed to, what those functions return, and the classes that extend them. Each statement it comes to is in the hash.
 
-`fileText.ts` then adds what decides those statements. For `send(options)` that is the declaration of `options`, each write to it or to another name for it, and the bodies of the local functions it's built with. It adds the statements around them as well, for the condition the call runs under and the function or class it's in. Statements stay in the order the file has them. Another import that one of them uses goes in with its name and the file it leads to.
+`fileText.ts` then adds what decides those statements. For `send(options)` that is the declaration of `options`, each write to it or to another name for it, and the bodies of the local functions it's built with. When `options` is a parameter, it's every place in the file that calls the function or passes it on. It adds the statements around them as well, for the condition the call runs under and the function or class it's in. Statements stay in the order the file has them. Another import that one of them uses goes in with its name and the file it leads to.
 
 | Written in `book.ts` | In the hash for `send.ts` |
 |---|---|
 | `send(options)` | yes |
 | `const options = { method: "POST" }`, when a call passes `options` | yes |
+| `retry({ method: "PUT" })`, when `retry` passes its parameter to `send` | yes |
 | `if (ready) {` around the call | its condition |
 | `log("sent")` beside the call | no |
 | `log(options)` beside the call | only when nothing uses what `send(options)` returns |
