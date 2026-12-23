@@ -85,6 +85,8 @@ import {
 } from "./assignments.js";
 import {
   commonJsExportsOf,
+  droppedExportReadBy,
+  isOwnExportsObject,
   type RuntimeLoad,
   runtimeLoadOf,
   WHOLE_EXPORT_NAME,
@@ -1037,6 +1039,13 @@ export function dottedPathOf(expression: Node): string | null {
   return object === null ? null : `${object}.${expression.getName()}`;
 }
 
+function isPlainAssignment(node: Node): node is BinaryExpression {
+  return (
+    Node.isBinaryExpression(node) &&
+    node.getOperatorToken().getKind() === SyntaxKind.EqualsToken
+  );
+}
+
 /** `a || b` or `a ?? b`: an expression that is one of its branches. */
 function asFallbackExpression(expression: Expression): BinaryExpression | null {
   if (!Node.isBinaryExpression(expression)) {
@@ -1090,6 +1099,20 @@ export function emitValue(
   if (isFunctionRoot(expression)) {
     fact(db, "func", id);
     emitFunctionFacts(db, table, expression);
+    return id;
+  }
+
+  // `exports.list` read in the file that wrote it is the same value another
+  // file gets with `require`, so the rules for a module follow it.
+  if (isOwnExportsObject(expression)) {
+    const file = expression.getSourceFile().getFilePath();
+    fact(db, "imports", id, file, NAMESPACE_IMPORT_NAME);
+    fact(db, "imports", id, file, WHOLE_EXPORT_NAME);
+    return id;
+  }
+  const dropped = droppedExportReadBy(expression);
+  if (dropped !== null && Node.isExpression(dropped)) {
+    fact(db, "binds", id, emitValue(db, table, dropped));
     return id;
   }
 
@@ -1188,6 +1211,13 @@ export function emitValue(
   if (fallback !== null) {
     fact(db, "fallbackBranch", id, emitValue(db, table, fallback.getLeft()));
     fact(db, "fallbackBranch", id, emitValue(db, table, fallback.getRight()));
+    return id;
+  }
+
+  // `const list = exports.list = (req, res) => {}` gives the name the
+  // value on the right.
+  if (isPlainAssignment(expression)) {
+    fact(db, "binds", id, emitValue(db, table, expression.getRight()));
     return id;
   }
 
