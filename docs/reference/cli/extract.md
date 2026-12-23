@@ -102,6 +102,7 @@ Every part says where the code is: `workspace` as the summaries spell it, `direc
 | `packNeedsConfig` | What a pack would read, when it was left out because an option it needs wasn't given. | `packNeedsConfig` |
 | `packPathMissing` | What a pack would read through a path in its config that doesn't exist. | `packPathMissing` |
 | `tsconfigPartlyRead` | Options in a tsconfig TypeScript couldn't read, such as the ones an `extends` that doesn't resolve would give. | `tsconfigPartlyRead` |
+| `javascriptLeftOut` | JavaScript the tsconfig doesn't include, with the `count` and one `example`. `entry` is there when package.json points to that file: `bin` when only its `bin` does, and `app` otherwise. | |
 | `exportsUnread` | The exports of files whose re-export chains TypeScript couldn't follow. | |
 | `packThrew` | What a pack would have read in a file where one of its hooks threw. | |
 | `helperUnmatched` | What a helper the pack found registers, when the pack didn't match any call to it. | |
@@ -149,6 +150,7 @@ The run also writes `project.incomplete.json`, for what no single read can see. 
 |---|---|
 | `projectNotRead` | A project deeper than `suss init` looks, with the packs that would read it. |
 | `folderLeftOut` | A folder where an extract with these packs wouldn't read anything, and why. |
+| `javascriptLeftOut` | JavaScript a folder's tsconfig doesn't include, when none of the reads covered the folder. |
 | `projectNoPackRead` | Source in a folder suss didn't find a pack for. |
 | `libraryWithoutPack` | The code that uses a library suss has no pack for, such as Koa. |
 | `formatNotRead` | Files in a format suss doesn't read, outside every read's folder. |

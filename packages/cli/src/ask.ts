@@ -17,6 +17,7 @@ import path from "node:path";
 import {
   BOUNDARY_ROLE,
   bindingIs,
+  isUnreadShown,
   originalIdOf,
   readHttpMetadata,
   readRuntimeContractMetadata,
@@ -475,10 +476,13 @@ function unreadSupportNeeds(
     );
 
   for (const part of loaded.unread) {
-    if (!matches(part.sides)) {
+    if (!matches(part.sides) || !isUnreadShown(part)) {
       continue;
     }
-    if (part.kind === "libraryWithoutPack") {
+
+    if (part.kind === "javascriptLeftOut") {
+      lines.push(unreadLine(part));
+    } else if (part.kind === "libraryWithoutPack") {
       if (seenLibraries.has(part.library)) {
         continue;
       }

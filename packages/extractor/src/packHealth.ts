@@ -15,13 +15,16 @@
  */
 
 import {
+  describeJavaScriptLeftOut,
   describeMissingPath,
   describeTsconfigProblem,
+  isLeftOutWorthSaying,
 } from "@suss/behavioral-ir";
 
 import { failurePlace } from "./extractionReport.js";
 
 import type {
+  JavaScriptLeftOut,
   PackConfigNeed,
   PackPathMissing,
   TsconfigProblem,
@@ -439,6 +442,29 @@ export function tsconfigCheck(
       const { problem, fix } = describeTsconfigProblem(one);
       return { label: "typescript", detail: `${problem} ${fix}` };
     }),
+  };
+}
+
+/**
+ * JavaScript the run's tsconfig leaves out. The run reads what the
+ * tsconfig includes and finishes, so an app written in JavaScript looks
+ * like a small one.
+ */
+export function javascriptLeftOutCheck(
+  leftOut: JavaScriptLeftOut | null,
+): HealthCheck {
+  const violations =
+    leftOut !== null && isLeftOutWorthSaying(leftOut)
+      ? [describeJavaScriptLeftOut(leftOut)]
+      : [];
+  return {
+    name: "the tsconfig includes the project's JavaScript",
+    code: "left-out",
+    audience: "run",
+    violations: violations.map(({ problem, fix }) => ({
+      label: "typescript",
+      detail: `${problem} ${fix}`,
+    })),
   };
 }
 

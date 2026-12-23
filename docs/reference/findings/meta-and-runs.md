@@ -264,6 +264,8 @@ error: noPackMatched
   Run `suss init` to see what suss looked for, name a pack yourself with `suss extract -f`, or pass a summaries file.
 ```
 
+When the tsconfig includes no file and leaves out JavaScript, the finding says that instead, with [how to read it](/guides/fix-an-empty-run#javascript-left-out).
+
 **Legitimate when:** the project uses a framework suss has no pack for. [Write a pack](/packs/write-a-pack) for it, or leave `check` out of this repository's CI.
 
 **A bug when:** the project does use a framework suss reads. Its dependency is probably declared somewhere `init` doesn't look. Name the pack with `-f`.

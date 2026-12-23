@@ -14,6 +14,7 @@ import path from "node:path";
 import { languageLabel } from "@suss/ir-core";
 
 import type {
+  JavaScriptLeftOut,
   PackPathMissing,
   TsconfigProblem,
   UnreadKind,
@@ -84,6 +85,64 @@ export function describeTsconfigProblem(problem: TsconfigProblem): {
   };
 }
 
+/** A project with more JavaScript left out than this hears about it wherever it is. */
+const LEFT_OUT_UNMENTIONED = 20;
+
+/**
+ * Whether to tell a user about JavaScript a tsconfig leaves out. Many
+ * projects have a stray script or two outside their tsconfig, and those
+ * go in the JSON alone, unless the tsconfig includes nothing else. So
+ * does a single file under `bin`, which is usually a one-line launcher.
+ */
+export function isLeftOutWorthSaying({
+  included,
+  count,
+  entry,
+}: JavaScriptLeftOut): boolean {
+  return (
+    included === 0 ||
+    count > LEFT_OUT_UNMENTIONED ||
+    entry === "app" ||
+    (entry === "bin" && count > 1)
+  );
+}
+
+/**
+ * What a tsconfig leaves out and how to read it, worded once for the
+ * extract, `init`, and the error for a tsconfig that includes nothing.
+ */
+export function describeJavaScriptLeftOut(leftOut: JavaScriptLeftOut): {
+  problem: string;
+  fix: string;
+} {
+  const { tsconfig, included } = leftOut;
+  const files = javascriptFilesOf(leftOut);
+  return {
+    problem:
+      included === 0
+        ? `${tsconfig} doesn't include any file here, and leaves out ${files}.`
+        : `${tsconfig} includes ${counted(included, "file")} here and leaves out ${files}.`,
+    fix: LEFT_OUT_REMEDY,
+  };
+}
+
+const LEFT_OUT_REMEDY =
+  "To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.";
+
+/** `place` goes after the count, where it can't read as part of the example. */
+function javascriptFilesOf(
+  { count, example, entry }: JavaScriptLeftOut,
+  place = "",
+): string {
+  const which =
+    entry === undefined ? example : `${example}, which package.json points to`;
+  return `${counted(count, "JavaScript file")}${place}, ${count === 1 ? "" : "such as "}${which}`;
+}
+
+function counted(count: number, noun: string): string {
+  return `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 const READ_FAILED_REMEDY =
   "Run that command by itself to see the whole error, and fix what it says.";
 
@@ -133,6 +192,13 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
           why: "that doesn't resolve here",
         }),
     remedy: describeTsconfigProblem(part).fix,
+  }),
+  javascriptLeftOut: (part) => ({
+    where: folderOf(part),
+    what: javascriptFilesOf(part),
+    object: javascriptFilesOf(part, ` in ${folderOf(part)}`),
+    why: `${part.tsconfig} doesn't include ${part.count === 1 ? "it" : "them"}`,
+    remedy: LEFT_OUT_REMEDY,
   }),
   exportsUnread: (part) => {
     const files = filesOf(part);
@@ -297,6 +363,11 @@ function besideWords(part: UnreadPartOf<"servedBeside">): {
 
 export function unreadWords(part: UnreadPart): UnreadWords {
   return (UNREAD_WORDS[part.kind] as (one: UnreadPart) => UnreadWords)(part);
+}
+
+/** Whether a list for people includes the part. The JSON has every one. */
+export function isUnreadShown(part: UnreadPart): boolean {
+  return part.kind !== "javascriptLeftOut" || isLeftOutWorthSaying(part);
 }
 
 /** One line for a list of what was not read: where, then what and why. */

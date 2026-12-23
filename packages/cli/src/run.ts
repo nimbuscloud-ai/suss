@@ -52,6 +52,7 @@ import { intentOutcomesCommand } from "./intentOutcomes.js";
 import { writeSummaries } from "./jsonStream.js";
 import { LANGUAGES, parseLanguage } from "./language.js";
 import { runMap } from "./map/mapCommand.js";
+import { nothingMatchedMessage } from "./nothingMatched.js";
 import { prdDraft } from "./prdDraftCommand.js";
 import { PROJECT_FILE, readEntryIndex } from "./projectFile.js";
 import {
@@ -748,7 +749,11 @@ async function withProjectRead(
 
 function sayNothingMatched(root: string): number {
   process.stderr.write(
-    `suss didn't find anything in ${root} that matches a pack. There is nothing to read. Run \`suss init\` to see what suss looked for, or pass a summaries file.\n`,
+    `${nothingMatchedMessage(
+      root,
+      "There is nothing to read.",
+      "Run `suss init` to see what suss looked for, or pass a summaries file.",
+    )}\n`,
   );
   return 1;
 }

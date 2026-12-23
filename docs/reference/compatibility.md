@@ -53,6 +53,7 @@ A Python or Ruby handler that AWS Lambda runs doesn't get a route binding, since
 | `moduleResolution: "bundler"` | Yes |
 | `paths` aliases (`~/*`, `@app/*`) | Yes |
 | A tsconfig that `extends` a base | Yes. A base in another package of the same workspace is found before the install links it. An `extends` that still doesn't resolve to a file is reported as `tsconfigPartlyRead`, since TypeScript then reads with its defaults. |
+| JavaScript in a project with a tsconfig | When the tsconfig includes it. suss [reports the JavaScript a tsconfig leaves out](/guides/fix-an-empty-run#javascript-left-out). Without a tsconfig, suss reads all of it. |
 | Project references (`composite`) | Yes. A tsconfig that doesn't list any files takes its file list from the union of its references. |
 
 ## Type declarations

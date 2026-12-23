@@ -5,6 +5,7 @@ import {
   describeTsconfigProblem,
   evaluatePackHealth,
   formatPackHealth,
+  javascriptLeftOutCheck,
   packConfigCheck,
   packGradients,
   packPathCheck,
@@ -564,5 +565,30 @@ describe("the tsconfig check", () => {
     expect(tsconfigCheck([shared, shared, unresolved]).violations).toHaveLength(
       2,
     );
+  });
+});
+
+describe("the check on JavaScript a tsconfig leaves out", () => {
+  const strays = {
+    tsconfig: "tsconfig.json",
+    included: 40,
+    count: 20,
+    example: "tidy.js",
+  };
+
+  it("fires past twenty files and says how to read them", () => {
+    expect(
+      formatPackHealth(
+        [javascriptLeftOutCheck({ ...strays, count: 1200 })],
+        ["run"],
+      ),
+    ).toContain(
+      "left-out  typescript  tsconfig.json includes 40 files here and leaves out 1,200 JavaScript files, such as tidy.js. To read JavaScript too, set `allowJs`",
+    );
+  });
+
+  it("stays quiet about a few strays and about a run that left nothing out", () => {
+    expect(javascriptLeftOutCheck(strays).violations).toEqual([]);
+    expect(javascriptLeftOutCheck(null).violations).toEqual([]);
   });
 });

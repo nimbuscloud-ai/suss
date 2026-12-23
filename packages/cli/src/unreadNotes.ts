@@ -23,7 +23,11 @@ import {
 } from "@suss/behavioral-ir";
 import { isSameOrUnder, pathInProject } from "@suss/behavioral-ir/files";
 
-import type { UnreadPart, UnreadSide } from "@suss/behavioral-ir";
+import type {
+  JavaScriptLeftOut,
+  UnreadPart,
+  UnreadSide,
+} from "@suss/behavioral-ir";
 import type {
   PackConfigNeed,
   PackPathMissing,
@@ -97,6 +101,8 @@ export interface ReadReturned {
   packsNeedingConfig: readonly PackConfigNeed[];
   packPathsMissing: readonly PackPathMissing[];
   tsconfigProblems: readonly TsconfigProblem[];
+  /** Its files as the read's summaries spell them. */
+  javascriptLeftOut: JavaScriptLeftOut | null;
   unread: RunUnread;
   /** Python manifests read in part, relative to the read's folder. */
   unreadManifests: ReadonlyArray<{ where: string; reason: string }>;
@@ -149,6 +155,16 @@ export function unreadPartsOfRun(
         ...problem,
       }),
     ),
+    ...(returned.javascriptLeftOut === null
+      ? []
+      : [
+          {
+            kind: "javascriptLeftOut" as const,
+            ...at,
+            sides: [...place.sides],
+            ...returned.javascriptLeftOut,
+          },
+        ]),
     ...(unfollowed.length === 0
       ? []
       : [

@@ -122,6 +122,23 @@ function partsOfTarget(
           reason: empty.reason,
         }),
       ),
+    ...(report.javascriptLeftOut === undefined ||
+    covered(directory, "typescript")
+      ? []
+      : [
+          {
+            kind: "javascriptLeftOut" as const,
+            ...at,
+            language: "typescript",
+            sides: sidesOfPacks(
+              (report.emptyExtracts ?? []).flatMap((empty) => empty.packs),
+              sidesOf,
+            ),
+            ...report.javascriptLeftOut,
+            tsconfig: inProject(report.javascriptLeftOut.tsconfig),
+            example: inProject(report.javascriptLeftOut.example),
+          },
+        ]),
     ...(report.unread ?? [])
       .filter((manifest) => manifest.aboutRepository !== true)
       .map(
