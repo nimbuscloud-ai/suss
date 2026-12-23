@@ -10,6 +10,7 @@
  * class method isn't in the run, so what it changes isn't reported.
  */
 
+import { onOneLine } from "@suss/behavioral-ir";
 import { literalOf } from "@suss/values";
 
 import { inheritedStatements } from "./ancestry.js";
@@ -27,6 +28,7 @@ import { outcomeThatRuns } from "./defaulted.js";
 import { patternOf } from "./defineMethod.js";
 import { METHOD_DEFINERS, SENDING_METHODS } from "./facts/languageWords.js";
 import { runsSometimes } from "./facts/locals.js";
+import { optionsCallAround, withOptionsUnder } from "./optionBlocks.js";
 import { evaluatedValue } from "./values/evaluator.js";
 import { rubyTruthiness } from "./values/truthiness.js";
 
@@ -37,10 +39,19 @@ import type { RbNode } from "./parser.js";
 import type { ParameterBindings } from "./values/evaluator.js";
 
 /** Whether a call runs: every time, never, or on a condition the source doesn't settle. */
-export type Runs = "always" | "maybe" | "never";
+type Runs = "always" | "maybe" | "never";
+
+interface Running {
+  readonly runs: Runs;
+  /** For a call that may run, what decides it: "under `if Settings.on`". Empty for any other. */
+  readonly where: string;
+}
+
+const ALWAYS: Running = { runs: "always", where: "" };
+const NEVER: Running = { runs: "never", where: "" };
 
 /** A call to one of the methods the pack lists. */
-export interface FilterCall {
+export interface FilterCall extends Running {
   readonly name: string;
   readonly call: RbNode;
   readonly passed: PassedArguments;
@@ -48,7 +59,6 @@ export interface FilterCall {
   readonly block: ReachedBody;
   /** The class method it is written in, or null for one in a class body. */
   readonly within: string | null;
-  readonly runs: Runs;
 }
 
 /** A call that may be to one of those methods, whose name or body couldn't be read. */
@@ -62,7 +72,7 @@ interface Frame {
   readonly block: ReachedBody;
   /** Which ancestor's class body is running, where a class method is looked up from. */
   readonly selfAt: number;
-  readonly runs: Runs;
+  readonly running: Running;
   /** The class method being run, or null for a class body. */
   readonly method: RunningMethod | null;
 }
@@ -110,7 +120,7 @@ export function filterCallsOf(
         passed: sent.passed(),
         block: frame.block,
         within: frame.method?.name ?? null,
-        runs: bothRun(frame.runs, runsWithin(statement, frame, read)),
+        ...bothRun(frame.running, runsWithin(statement, frame, read)),
       });
       return;
     }
@@ -119,8 +129,8 @@ export function filterCallsOf(
     if (found === null || !mayChange(found, frame.selfAt)) {
       return;
     }
-    const runs = bothRun(frame.runs, runsWithin(statement, frame, read));
-    if (runs === "never") {
+    const running = bothRun(frame.running, runsWithin(statement, frame, read));
+    if (running.runs === "never") {
       return;
     }
     if (isRunning(found.method, frame.method)) {
@@ -132,7 +142,7 @@ export function filterCallsOf(
       scope: found.method,
       block: found.block,
       selfAt: frame.selfAt,
-      runs,
+      running,
       method: {
         ...found,
         name,
@@ -141,14 +151,14 @@ export function filterCallsOf(
         calledFrom: frame.method,
       },
     };
-    for (const inner of statementsOfMethod(found.method, names)) {
+    for (const inner of statementsOfMethod(found.method, names, read)) {
       follow(inner, inside);
     }
   };
 
   for (const { block, statement, at } of inheritedStatements(
     ancestry,
-    hasOwnBlock(names),
+    hasOwnBlock(names, read),
   )) {
     const scope = block.info.bodyNode;
     if (scope === null) {
@@ -158,7 +168,7 @@ export function filterCallsOf(
       scope,
       block,
       selfAt: classRunning(ancestry, at),
-      runs: "always",
+      running: ALWAYS,
       method: null,
     });
   }
@@ -166,9 +176,12 @@ export function filterCallsOf(
 }
 
 /** A block given to a filter call or to `define_method` runs later, so it is no part of the class body. */
-function hasOwnBlock(names: ReadonlySet<string>): (call: RbNode) => boolean {
+function hasOwnBlock(
+  names: ReadonlySet<string>,
+  read: ClassMethodReading,
+): (call: RbNode) => boolean {
   return (call) => {
-    const name = receiverlessCallName(call);
+    const name = calledName(call, read);
     return name !== null && (names.has(name) || METHOD_DEFINERS.has(name));
   };
 }
@@ -177,12 +190,13 @@ function hasOwnBlock(names: ReadonlySet<string>): (call: RbNode) => boolean {
 function statementsOfMethod(
   method: RbNode,
   names: ReadonlySet<string>,
+  read: ClassMethodReading,
 ): RbNode[] {
   const body = field(method, "body");
   if (body === null) {
     return [];
   }
-  const inside = runStatements(body, hasOwnBlock(names));
+  const inside = runStatements(body, hasOwnBlock(names, read));
   return body.type === "body_statement" ? inside : [body, ...inside];
 }
 
@@ -202,8 +216,8 @@ function changesFilters(
       return answer;
     }
     known.set(found.method, false);
-    const reached = statementsOfMethod(found.method, names).some((statement) =>
-      mayBe(statement, found, selfAt),
+    const reached = statementsOfMethod(found.method, names, read).some(
+      (statement) => mayBe(statement, found, selfAt),
     );
     known.set(found.method, reached);
     return reached;
@@ -218,7 +232,7 @@ function changesFilters(
       const next = classMethodInAncestry(ancestry, name, running.at + 1, read);
       return next !== null && reaches(next, selfAt);
     }
-    const name = calledName(statement);
+    const name = calledName(statement, read);
     if (name === null) {
       return false;
     }
@@ -240,7 +254,7 @@ function sentToClass(
 ): SentToClass | UnfollowedCall | null {
   const running = frame.method;
   const passes = (): PassedArguments =>
-    argumentsPassedBy(statement, read.facts, running?.bindings);
+    passedInBlocks(statement, running?.bindings, read);
   if (isSuper(statement)) {
     return running === null
       ? null
@@ -251,7 +265,7 @@ function sentToClass(
         };
   }
 
-  const name = calledName(statement);
+  const name = calledName(statement, read);
   if (name === null || running?.bindings.has(name) === true) {
     return null;
   }
@@ -282,6 +296,19 @@ function sentToClass(
   return mayMatch ? { unfollowed: statement } : null;
 }
 
+/** What a call passes, with the options that the blocks around it add. */
+function passedInBlocks(
+  call: RbNode,
+  bindings: ParameterBindings | undefined,
+  read: ClassMethodReading,
+): PassedArguments {
+  const passed = argumentsPassedBy(call, read.facts, bindings);
+  const around = optionsCallAround(call, read.bodyBlocks);
+  return around === null
+    ? passed
+    : withOptionsUnder(passed, passedInBlocks(around, bindings, read));
+}
+
 /** `super` with nothing after it, or `super(...)`. */
 function isSuper(statement: RbNode): boolean {
   if (statement.type === SUPER_TYPE) {
@@ -292,8 +319,15 @@ function isSuper(statement: RbNode): boolean {
   );
 }
 
-/** The method a statement calls on the class. The name inside a call isn't a statement of its own. */
-function calledName(statement: RbNode): string | null {
+/**
+ * The method a statement calls on the class, directly or through the
+ * parameter of a block that passes its options on. The name inside a call
+ * isn't a statement of its own.
+ */
+function calledName(
+  statement: RbNode,
+  { bodyBlocks }: ClassMethodReading,
+): string | null {
   const { parent } = statement;
   if (
     statement.type === "identifier" &&
@@ -302,7 +336,13 @@ function calledName(statement: RbNode): string | null {
   ) {
     return null;
   }
-  return receiverlessCallName(statement);
+  const throughParameter =
+    statement.type === "call" &&
+    field(statement, "receiver")?.type === "identifier" &&
+    optionsCallAround(statement, bodyBlocks) !== null;
+  return throughParameter
+    ? (field(statement, "method")?.text ?? null)
+    : receiverlessCallName(statement);
 }
 
 function isRunning(method: RbNode, from: RunningMethod | null): boolean {
@@ -319,47 +359,48 @@ function runsWithin(
   statement: RbNode,
   frame: Frame,
   read: ClassMethodReading,
-): Runs {
+): Running {
   const around = runsUnderConditions(statement, frame, read);
-  if (frame.method === null || around === "never") {
+  if (frame.method === null || around.runs === "never") {
     return around;
   }
   const before = runStatements(frame.scope).filter(
     (node) => node.type === "return" && node.startIndex < statement.startIndex,
   );
   return before
-    .map((node) => AFTER_A_RETURN[runsUnderConditions(node, frame, read)])
+    .map((node) => afterAReturn(runsUnderConditions(node, frame, read)))
     .reduce(bothRun, around);
 }
 
 /** How the code after a `return` runs, by how the `return` does. */
-const AFTER_A_RETURN: Record<Runs, Runs> = {
-  always: "never",
-  maybe: "maybe",
-  never: "always",
-};
+function afterAReturn({ runs, where }: Running): Running {
+  if (runs === "maybe") {
+    return { runs, where: `after a \`return\` ${where}` };
+  }
+  return runs === "always" ? NEVER : ALWAYS;
+}
 
 const DOUBT_ORDER: Record<Runs, number> = { always: 0, maybe: 1, never: 2 };
 
 /** How a call runs that needs both of these to run. */
-function bothRun(one: Runs, other: Runs): Runs {
-  return DOUBT_ORDER[one] >= DOUBT_ORDER[other] ? one : other;
+function bothRun(one: Running, other: Running): Running {
+  return DOUBT_ORDER[one.runs] >= DOUBT_ORDER[other.runs] ? one : other;
 }
 
 function runsUnderConditions(
   statement: RbNode,
   frame: Frame,
   read: ClassMethodReading,
-): Runs {
-  let runs: Runs = "always";
+): Running {
+  let running = ALWAYS;
   let child = statement;
   let parent = child.parent;
   while (parent !== null && child.id !== frame.scope.id) {
-    runs = bothRun(runs, runsUnder(parent, child, frame, read));
+    running = bothRun(running, runsUnder(parent, child, frame, read));
     child = parent;
     parent = child.parent;
   }
-  return runs;
+  return running;
 }
 
 /**
@@ -372,23 +413,36 @@ function runsUnder(
   child: RbNode,
   frame: Frame,
   read: ClassMethodReading,
-): Runs {
+): Running {
   if (BLOCK_TYPES.has(child.type)) {
-    return "always";
+    return ALWAYS;
   }
   const needed = outcomeThatRuns(parent, child);
   if (needed === null) {
-    return runsSometimes(child, parent) ? "maybe" : "always";
+    return runsSometimes(child, parent)
+      ? mayRunUnder(NAMED_BY_THE_ARM.has(child.type) ? child.text : parent.text)
+      : ALWAYS;
   }
   const condition = field(parent, "condition");
+  const mayRun = mayRunUnder(
+    `${needed ? "if" : "unless"} ${onOneLine(condition?.text ?? "")}`,
+  );
   if (condition === null || frame.method === null) {
-    return "maybe";
+    return mayRun;
   }
   const outcome = rubyTruthiness(
     evaluatedValue(condition, read.facts, frame.method.bindings),
   );
   if (outcome === null) {
-    return "maybe";
+    return mayRun;
   }
-  return outcome === needed ? "always" : "never";
+  return outcome === needed ? ALWAYS : NEVER;
+}
+
+/** The parts of a statement whose own first line says when they run: `rescue LoadError`. */
+const NAMED_BY_THE_ARM = new Set(["when", "in_clause", "rescue"]);
+
+function mayRunUnder(text: string): Running {
+  const [written = ""] = text.split("\n");
+  return { runs: "maybe", where: `under \`${written}\`` };
 }

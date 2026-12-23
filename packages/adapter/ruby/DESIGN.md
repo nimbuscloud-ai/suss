@@ -34,7 +34,24 @@ A filter whose method the lookup finds nowhere in the project, such as Devise's 
 
 A class method can declare a filter or remove one, and controllers call it from their class bodies. `filterCalls.ts` turns a controller's class bodies into the list of filter calls Ruby would make, in order. When a class body calls a method the class or an ancestor defines on the class, it reads that method's body with the call's arguments bound to its parameters, and a class method called from there is read the same way. `**options`, `*names`, `...` and `super` pass their arguments on. A test on a parameter, such as `if only` or `return unless only`, is settled by what the call passed. A method that never reaches a filter call isn't read any further.
 
-Three things can stop it: a method that calls itself, a `send` of a name that isn't known, and a body the values don't settle. Every filter declared so far may then have changed. A skip or a declaration written under a condition may not run, and one whose `only:` can't be read may be for any action. In all of these the filter stays on the action and its reference gets `mayNotRun` with the reason, so composition gives the filter's responses a low confidence. `filterCoverage.ts` works out which actions a filter covers after a skip, and which of them are in doubt.
+Three things can stop it: a method that calls itself, a `send` of a name that isn't known, and a body the values don't settle. Every filter declared so far may then have changed. A skip or a declaration written under a condition may not run, and one whose `only:` can't be read may be for any action. In all of these the filter stays on the action and its reference gets `mayNotRun` with the reason, which quotes the condition, so composition gives the filter's responses a low confidence. `filterCoverage.ts` works out which actions a filter covers after a skip, and which of them are in doubt. An action that a partly read list is sure to have isn't in doubt: `only: [:show, *ADDED]` covers `show` whatever `ADDED` is.
+
+A call written in the block of `with_options` gets that call's options under its own. `optionBlocks.ts` adds them before anything else reads the call.
+
+`if:` and `unless:` test each request before Rails runs the filter, and `filterConditions.ts` reads them. They go on the action's reference as `conditions`, and composition puts them in front of the filter's own. A skip adds the opposite of its conditions to the filter, for every action it doesn't take the filter off.
+
+| Written | Read as |
+|---|---|
+| `if: :signed_in?` | the call `signed_in?` |
+| `if: -> { signed_in? && local? }`, `proc { ... }`, `Proc.new { ... }`, or a name for one | the expression, as the condition of an `if` |
+| `if: ->(c) { c.signed_in? }`, `-> { it.signed_in? }` | the same without the controller, so `signed_in?` |
+| `if: -> do ... end` with several statements | the statements as text |
+| `if: [:signed_in?, -> { local? }]` | both, and under `unless:` the opposite of each |
+| `if: nil` | nothing, and a skip that passes it leaves the filter in place |
+| `if: "signed_in?"` | the text. Rails 5.2 stopped taking a string, and raises |
+| `if: method(:signed_in?)`, `if: Checks.new`, options that aren't written out | not read, so the filter may not run |
+
+A test of `action_name` or `params[:action]` has one answer for each action, so it's worked out per action. `unless: -> { action_name == "show" }` takes the filter off `show` and leaves no condition on the others, and `action_name != "show" && signed_in?` leaves `signed_in?`. A symbol whose method does nothing else is read the same way. Rails gives the name as a string, and Ruby never takes a string and a symbol for equal, so a test that compares `action_name` with a symbol stays a condition.
 
 A model call in an action can raise an exception the library turns into a status, such as `RecordNotFound` into 404. When a `rescue_from` covers that exception or one of its ancestors, the action gets a throw instead of the library's status, and the handler's response is composed in beside it.
 

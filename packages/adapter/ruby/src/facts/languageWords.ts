@@ -10,6 +10,17 @@
 
 export const RECEIVER_RETURNS: readonly string[] = ["freeze", "dup", "tap"];
 
+/** Methods that give a list with every name of the list they are called on, however else they change it. */
+export const KEEPS_ELEMENTS: ReadonlySet<string> = new Set([
+  "flatten",
+  "compact",
+  "uniq",
+  "freeze",
+  "dup",
+  "sort",
+  "reverse",
+]);
+
 /**
  * `tap` runs its block on the receiver before it hands the receiver back,
  * so `report.tap(&:read!)` calls `read!` on `report`.

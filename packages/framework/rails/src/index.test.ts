@@ -119,7 +119,7 @@ describe("railsFramework", () => {
       { name: "prepended", moduleOnly: true },
       { name: "class_methods", moduleOnly: true, definesClassMethods: true },
       { name: "concerning", moduleBody: true },
-      { name: "with_options" },
+      { name: "with_options", passesItsOptions: true },
     ]);
   });
 

@@ -167,14 +167,16 @@ const ASKS_FOR_METHOD = [
 ];
 
 const ACTION_KEYWORDS = { include: "only", exclude: "except" };
+const CONDITION_KEYWORDS = { holds: "if", fails: "unless" };
 
 /**
  * A `before_action` runs before the action and ends the request when its
  * method responds. `only:` and `except:` limit it to some actions, and
- * `skip_before_action` removes it again, or removes it for the requests
- * its `if:` or `unless:` picks out. `http_basic_authenticate_with` adds
- * one that checks the name and password. A `rescue_from` handler runs
- * only after the action raised.
+ * `if:` and `unless:` to some requests. `skip_before_action` takes the
+ * same four, and removes the filter for what they pick out.
+ * `http_basic_authenticate_with` passes them on to a `before_action` that
+ * checks the name and password. A `rescue_from` handler runs only after
+ * the action raised, and takes none of them.
  */
 const CONTROLLER_FILTERS = [
   {
@@ -182,13 +184,14 @@ const CONTROLLER_FILTERS = [
     methodFrom: "argument" as const,
     skippedBy: "skip_before_action",
     actionKeywords: ACTION_KEYWORDS,
-    conditionKeywords: ["if", "unless"],
+    conditionKeywords: CONDITION_KEYWORDS,
   },
   {
     name: "http_basic_authenticate_with",
     methodFrom: "library" as const,
     rejectsWith: UNAUTHORIZED,
     actionKeywords: ACTION_KEYWORDS,
+    conditionKeywords: CONDITION_KEYWORDS,
   },
   {
     name: "rescue_from",
@@ -237,7 +240,7 @@ const BODY_BLOCKS = [
   { name: "prepended", moduleOnly: true },
   { name: "class_methods", moduleOnly: true, definesClassMethods: true },
   { name: "concerning", moduleBody: true },
-  { name: "with_options" },
+  { name: "with_options", passesItsOptions: true },
 ];
 
 const EMPTY_INFLECTIONS: Required<RbInflections> = {
@@ -360,6 +363,10 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
     ],
     routesFile,
     filters: CONTROLLER_FILTERS,
+    ownActionName: {
+      method: "action_name",
+      entry: { of: "params", key: "action" },
+    },
     classMethodsModule: "ClassMethods",
     routesFor: (controllerQualifiedName, actionName) => {
       const key = controllerKeyFromQualified(controllerQualifiedName, acronyms);

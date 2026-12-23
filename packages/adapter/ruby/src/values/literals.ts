@@ -1,6 +1,6 @@
 /**
- * Reads a Ruby expression down to a string or a list of strings, for
- * callers that need a name rather than a route path.
+ * Reads the lists a Ruby expression writes out, for callers that need the
+ * names in one or the elements a loop runs over.
  *
  * Everything goes through the shared value evaluator. So `only: ACTIONS`
  * with the array in a constant reads the same as `only: %i[show]` written
@@ -10,34 +10,123 @@
 
 import { force, literalOf, sequence, text } from "@suss/values";
 
-import { evaluatedValue, type ParameterBindings } from "./evaluator.js";
+import { children, field } from "../ast.js";
+import { KEEPS_ELEMENTS } from "../facts/languageWords.js";
+import {
+  evaluatedValue,
+  type ParameterBindings,
+  writtenNodeOf,
+} from "./evaluator.js";
 
 import type { Database } from "@suss/datalog";
 import type { Value } from "@suss/values";
 import type { RbNode } from "../parser.js";
 
-/** The strings `value` is when it is a list of them, or null when any element is something else. */
-function literalElementsIn(value: Value): string[] | null {
-  if (value.kind !== "sequence") {
-    return null;
-  }
-  const elements: string[] = [];
-  for (const item of value.items) {
-    const literal = literalOf(force(item.value));
-    if (literal === null) {
-      return null;
-    }
-    elements.push(literal);
-  }
-  return elements;
+/** The names a list has for certain, and whether they are all of them. */
+export interface ListedNames {
+  readonly names: ReadonlySet<string>;
+  readonly complete: boolean;
 }
 
-/** The strings the expression at `node` comes down to when it is a list of them. */
-export function literalElementsOf(
+const NO_NAMES: ListedNames = { names: new Set(), complete: true };
+
+/** A list that may have any names in it. */
+export const UNREAD_LIST: ListedNames = { names: new Set(), complete: false };
+
+/**
+ * The names in the list written at `node`, whose value has been read
+ * already. Where part of the list can't be read, the names written beside
+ * it are in it all the same: `[:show, *ADDED].flatten` has `show`, and so
+ * does `ADDED + [:show]`.
+ */
+export function listedNames(
   node: RbNode,
-  db?: Database,
-): string[] | null {
-  return literalElementsIn(evaluatedValue(node, db));
+  value: Value,
+  db: Database | undefined,
+): ListedNames {
+  if (value.kind === "sequence") {
+    return namesAmong(value, false);
+  }
+  return listedIn(writtenNodeOf(node, db) ?? node, db);
+}
+
+/** The names in a list whose value as a whole isn't known, from the parts it is put together from. */
+function listedIn(node: RbNode, db: Database | undefined): ListedNames {
+  if (node.type === "binary") {
+    const operator = field(node, "operator")?.text;
+    const sides = [field(node, "left"), field(node, "right")];
+    return operator === "+" || operator === "|"
+      ? sides
+          .map((side) => (side === null ? UNREAD_LIST : partOf(side, db)))
+          .reduce(joined)
+      : UNREAD_LIST;
+  }
+
+  if (node.type === "array") {
+    return elementsWritten(node)
+      .map((element) => namesFrom(element, db))
+      .reduce(joined, NO_NAMES);
+  }
+
+  const receiver = node.type === "call" ? field(node, "receiver") : null;
+  const method = field(node, "method")?.text ?? "";
+  if (receiver === null || !KEEPS_ELEMENTS.has(method)) {
+    return UNREAD_LIST;
+  }
+  const value = evaluatedValue(receiver, db);
+  return value.kind === "sequence"
+    ? namesAmong(value, method === "flatten")
+    : partOf(receiver, db);
+}
+
+function partOf(node: RbNode, db: Database | undefined): ListedNames {
+  return listedNames(node, evaluatedValue(node, db), db);
+}
+
+function elementsWritten(list: RbNode): RbNode[] {
+  return children(list).filter((child) => child.type !== "comment");
+}
+
+/** What one element of a list adds to it: its own name, or every name of a `*list`. */
+function namesFrom(element: RbNode, db: Database | undefined): ListedNames {
+  if (element.type === "splat_argument") {
+    const [spread] = children(element);
+    return spread === undefined ? UNREAD_LIST : partOf(spread, db);
+  }
+  return nameIn(evaluatedValue(element, db));
+}
+
+function nameIn(value: Value): ListedNames {
+  const name = literalOf(value);
+  return name === null
+    ? UNREAD_LIST
+    : { names: new Set([name]), complete: true };
+}
+
+function joined(one: ListedNames, other: ListedNames): ListedNames {
+  return {
+    names: new Set([...one.names, ...other.names]),
+    complete: one.complete && other.complete,
+  };
+}
+
+/** The names among a list's elements, and with `flat`, among the lists inside it. */
+function namesAmong(
+  list: Extract<Value, { kind: "sequence" }>,
+  flat: boolean,
+): ListedNames {
+  return list.items
+    .map((item): ListedNames => {
+      const element = force(item.value);
+      if (item.presence !== "one") {
+        return UNREAD_LIST;
+      }
+      if (flat && element.kind === "sequence") {
+        return namesAmong(element, flat);
+      }
+      return nameIn(element);
+    })
+    .reduce(joined, NO_NAMES);
 }
 
 /** One element a loop runs over, and the parts a block that takes it apart is given, in order. */
@@ -79,19 +168,4 @@ function elementOfList(whole: Value): LoopElement {
         ? whole.items.map((item) => force(item.value))
         : [whole],
   };
-}
-
-/**
- * Every name one expression writes: the single string it comes down to, or
- * every string in the list it comes down to. Returns null when neither
- * settles, which a caller treats as no names given.
- */
-export function namesOf(node: RbNode, db?: Database): string[] | null {
-  return namesIn(evaluatedValue(node, db));
-}
-
-/** The names `namesOf` reads, for a value that has been evaluated already. */
-export function namesIn(value: Value): string[] | null {
-  const single = literalOf(value);
-  return single === null ? literalElementsIn(value) : [single];
 }

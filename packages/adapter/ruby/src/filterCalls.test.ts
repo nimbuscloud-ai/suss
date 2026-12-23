@@ -7,93 +7,14 @@
 
 import { describe, expect, it } from "vitest";
 
-import { Database } from "@suss/datalog";
-
-import { controllerActionsPattern } from "./__fixtures__/railsControllerPattern.js";
-import { ancestryOf, extendedModules } from "./ancestry.js";
-import { createConstantFileCache } from "./constantPath.js";
-import { emitValueFacts } from "./facts/values.js";
-import { filterCallsOf } from "./filterCalls.js";
-import { doubtAbout } from "./filterCoverage.js";
 import {
-  controllerFilterChain,
-  filterCoversAction,
-  filterOf,
-} from "./filters.js";
-import { bodyBlocksIn } from "./pack.js";
-import { parseRuby } from "./parser.js";
-import { walkDefinitions } from "./scope.js";
-import { bindEvaluator, methodDefinitionsIn } from "./values/evaluator.js";
+  chainIn,
+  controllerIn,
+  reasonsIn,
+} from "./__fixtures__/filterChain.js";
+import { filterCallsOf } from "./filterCalls.js";
 
-import type { AncestorLookup, Ancestry, ReachedBody } from "./ancestry.js";
-import type { ClassMethodReading } from "./classMethods.js";
-import type { ControllerActions } from "./pack.js";
-import type { RbNode } from "./parser.js";
-
-const FILE = "/app/controllers/orders.rb";
-const CONTROLLER = "OrdersController";
 const NAMES = new Set(["before_action", "skip_before_action"]);
-
-const FILTERS: ControllerActions["filters"] = [
-  {
-    name: "before_action",
-    methodFrom: "argument",
-    skippedBy: "skip_before_action",
-    actionKeywords: { include: "only", exclude: "except" },
-    conditionKeywords: ["if", "unless"],
-  },
-];
-
-/** The ancestry of `OrdersController`, with what reading its class methods needs. */
-async function controllerIn(
-  source: string,
-): Promise<{ ancestry: Ancestry; read: ClassMethodReading }> {
-  const root = (await parseRuby(source)).rootNode as unknown as RbNode;
-  const bodyBlocks = bodyBlocksIn([
-    {
-      name: "test",
-      protocol: "http",
-      discovery: [],
-      bodyBlocks: [
-        { name: "included", moduleOnly: true },
-        { name: "class_methods", moduleOnly: true, definesClassMethods: true },
-      ],
-    },
-  ]);
-  const facts = new Database();
-  emitValueFacts(facts, FILE, root, bodyBlocks);
-  bindEvaluator(facts, {
-    files: [{ file: FILE, root }],
-    definitions: new Map(methodDefinitionsIn(FILE, root)),
-  });
-
-  const blocks: ReachedBody[] = [];
-  const knownClasses = new Set<string>();
-  walkDefinitions(root, (info) => {
-    knownClasses.add(info.qualifiedName);
-    blocks.push({ info, knownClasses, file: FILE });
-  });
-  const named = (name: string): ReachedBody[] =>
-    blocks.filter((block) => block.info.qualifiedName === name);
-  const lookup: AncestorLookup = {
-    root: "/app/controllers",
-    pathConvention: "railsUnderscore",
-    ancestryRootClassNames: ["ActionController::Base"],
-    constantFiles: createConstantFileCache(),
-    parsedFile: async () => null,
-    localDefinition: (name) => (named(name).length === 0 ? null : named(name)),
-  };
-  const ancestry = await ancestryOf(CONTROLLER, named(CONTROLLER), lookup);
-  return {
-    ancestry,
-    read: {
-      facts,
-      bodyBlocks,
-      extended: await extendedModules(ancestry, lookup),
-      nestedModule: "ClassMethods",
-    },
-  };
-}
 
 /** One line for each call, in the order Ruby makes them. */
 async function callsIn(source: string): Promise<string[]> {
@@ -326,21 +247,6 @@ describe("the filter calls a controller's class bodies make", () => {
   }
 });
 
-/** Every filter as its name, the actions it covers of `a`, `b` and `c`, and a `?` on the ones it may not run for. */
-async function chainIn(source: string): Promise<string[]> {
-  const { ancestry, read } = await controllerIn(source);
-  const pattern = controllerActionsPattern({ filters: FILTERS ?? [] });
-  return controllerFilterChain(pattern, ancestry, read).map((link) => {
-    const filter = filterOf(link);
-    const covered = ["a", "b", "c"]
-      .filter((action) => filterCoversAction(filter, action))
-      .map((action) =>
-        doubtAbout(filter, action) === undefined ? action : `${action}?`,
-      );
-    return [filter.methodName, ...covered].join(" ");
-  });
-}
-
 const CHAINS: ReadonlyArray<
   readonly [name: string, body: string, chain: readonly string[]]
 > = [
@@ -360,14 +266,34 @@ const CHAINS: ReadonlyArray<
     ["login b"],
   ],
   [
-    "a skip that tests each request",
-    "skip_before_action :login, if: :open?",
-    ["login a b c"],
-  ],
-  [
     "a skip whose actions aren't read",
     "skip_before_action :login, only: Settings.open",
     ["login a? b? c?"],
+  ],
+  [
+    "a skip whose list is partly read",
+    "skip_before_action :login, only: [:a, *Settings.open]",
+    ["login b? c?"],
+  ],
+  [
+    "a skip of all but a list that is partly read",
+    "skip_before_action :login, except: [:a, *Settings.open]",
+    ["login a b? c?"],
+  ],
+  [
+    "a filter whose list is partly read, and flattened",
+    "before_action :load, only: [:a, Settings.map { it }].flatten.uniq",
+    ["login a b c", "load a b? c?"],
+  ],
+  [
+    "a filter of all but two lists, one of them unread",
+    "OPEN = %i[a]\n  before_action :load, except: OPEN + Settings.open",
+    ["login a b c", "load b? c?"],
+  ],
+  [
+    "a filter with a list in each keyword, one of them unread",
+    "before_action :load, only: %i[a b], except: Settings.open",
+    ["login a b c", "load a? b?"],
   ],
   [
     "a skip whose options aren't read",
@@ -382,7 +308,7 @@ const CHAINS: ReadonlyArray<
   [
     "a skip that may not run and tests each request",
     "skip_before_action :login, if: :open? if Settings.open",
-    ["login a b c"],
+    ["login a? b? c?"],
   ],
   [
     "a skip of a name that isn't read",
@@ -438,6 +364,67 @@ class OrdersController < ApplicationController
 end
 `;
       expect(await chainIn(source)).toEqual(chain);
+    });
+  }
+});
+
+const REASONS: ReadonlyArray<
+  readonly [name: string, body: string, reason: string]
+> = [
+  [
+    "the condition a filter is declared under",
+    "unless Rails.application.config.consider_all_requests_local\n    before_action :load\n  end",
+    "this filter is declared under `unless Rails.application.config.consider_all_requests_local`",
+  ],
+  [
+    "a condition on several lines, on one",
+    "if Settings.on &&\n      Settings.strict\n    before_action :load\n  end",
+    "this filter is declared under `if Settings.on && Settings.strict`",
+  ],
+  [
+    "the other arm of a condition",
+    "if Settings.on\n    before_action :other\n  else\n    before_action :load\n  end",
+    "this filter is declared under `unless Settings.on`",
+  ],
+  [
+    "one case of several",
+    'case Settings.mode\n  when "strict"\n    before_action :load\n  end',
+    'this filter is declared under `when "strict"`',
+  ],
+  [
+    "a return that may come first",
+    "def self.guard\n    return if Settings.off\n    before_action :load\n  end\n  guard",
+    "this filter is declared after a `return` under `if Settings.off`",
+  ],
+  [
+    "the condition a skip is written under",
+    "skip_before_action :login if Settings.open",
+    "a `skip_before_action` written under `if Settings.open` may take this filter off",
+  ],
+  [
+    "the condition a skip runs under",
+    "skip_before_action :login, if: Settings.open",
+    "suss couldn't read `if: Settings.open` at /app/controllers/orders.rb:6, so a `skip_before_action` may take this filter off",
+  ],
+  [
+    "the condition a filter runs under",
+    "before_action :load, unless: Settings.open",
+    "suss couldn't read `unless: Settings.open` at /app/controllers/orders.rb:6, so this filter may not run",
+  ],
+];
+
+describe("why a filter may not run", () => {
+  for (const [name, body, reason] of REASONS) {
+    it(`quotes ${name}`, async () => {
+      const source = `
+class ApplicationController < ActionController::Base
+  before_action :login
+end
+class OrdersController < ApplicationController
+  ${body}
+end
+`;
+      expect(await reasonsIn(source, "a")).toContain(reason);
     });
   }
 });
