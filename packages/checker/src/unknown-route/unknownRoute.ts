@@ -37,7 +37,7 @@ import {
 import { markedLow, sideReason } from "../confidence.js";
 import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
-import { servesCall } from "./servedBeside.js";
+import { servesCall, wrapperDoubts } from "./servedBeside.js";
 
 import type {
   BehavioralSummary,
@@ -391,14 +391,19 @@ function missingRouteFinding(
     severity: "error",
     target: { service: service.name, routes: service.routes.length, nearby },
   };
+  return [doubtsAbout(service, call).reduce(markedLow, finding)];
+}
+
+/** Why the service may serve the call after all: a route that may be missing a prefix, or a function that may add routes. */
+function doubtsAbout(service: Service, call: RestCall): string[] {
   const doubted = service.routes.find((route) => mayServeUnder(route, call));
   return [
-    doubted === undefined
-      ? finding
-      : markedLow(
-          finding,
-          sideReason(summaryRef(doubted), doubted.confidence.reason),
-        ),
+    ...(doubted === undefined
+      ? []
+      : [sideReason(summaryRef(doubted), doubted.confidence.reason)]),
+    ...[...service.beside].flatMap(([pack, entries]) =>
+      wrapperDoubts({ pack, entries }),
+    ),
   ];
 }
 
