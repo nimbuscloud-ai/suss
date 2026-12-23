@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { isOptionalShape, shapeWhereSent } from "@suss/behavioral-ir";
+import {
+  fieldsWithDefault,
+  isOptionalShape,
+  shapeWhereSent,
+} from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { fetchRequests } from "../__fixtures__/fetchRequests.js";
@@ -42,7 +46,8 @@ function written(shape: TypeShape | undefined): string {
   return [...fields, ...oneOf].join(" ");
 }
 
-async function readsIn(body: string): Promise<string> {
+/** What `load` reads off the parsed body, with `body` as the code after it. */
+async function bodyShapeOf(body: string): Promise<TypeShape | undefined> {
   const project = createTestProject();
   project.createSourceFile(
     "client.ts",
@@ -60,7 +65,19 @@ async function readsIn(body: string): Promise<string> {
   });
   const [summary] = await adapter.extractAll();
   const input = summary?.transitions.at(-1)?.expectedInput;
-  return input?.type === "record" ? written(input.properties.json) : "";
+  return input?.type === "record" ? input.properties.json : undefined;
+}
+
+async function readsIn(body: string): Promise<string> {
+  return written(await bodyShapeOf(body));
+}
+
+/** Each choice with a default as `a|b.c`. */
+async function defaultedIn(body: string): Promise<string[]> {
+  const shape = await bodyShapeOf(body);
+  return fieldsWithDefault(shape ?? { type: "unknown" }).map((paths) =>
+    paths.map((path) => path.join(".")).join("|"),
+  );
 }
 
 describe("a field the code can do without", () => {
@@ -110,5 +127,41 @@ describe("a field the code can do without", () => {
     ['log(body.message ?? "none"); return body.message;', "message"],
   ])("%s", async (code, expected) => {
     expect(await readsIn(code)).toBe(expected);
+  });
+});
+
+describe("a field the code has a default for", () => {
+  it.each([
+    ["return body.items ?? [];", ["items"]],
+    ["return body.items || [];", ["items"]],
+    ["const { items = [] } = body; return items;", ["items"]],
+    ["const { items = makeList() } = body; return items;", ["items"]],
+    [
+      "const { page: { items = [] } = {} } = body; return items;",
+      ["page.items"],
+    ],
+    ["const items = body.items ?? []; return items.map(String);", ["items"]],
+    ["const { items } = body; return items ?? [];", ["items"]],
+    ["return body.items ?? body.results ?? [];", ["items|results"]],
+    ["return body.data?.items ?? body.items ?? [];", ["data.items|items"]],
+    ["return body.page?.total ?? 0;", ["page.total"]],
+    [
+      "return { items: body.items ?? [], total: body.total ?? 0 };",
+      ["items", "total"],
+    ],
+  ])("%s", async (code, expected) => {
+    expect(await defaultedIn(code)).toEqual(expected);
+  });
+
+  it.each([
+    "return body.items;",
+    "return body.items ?? body.results;",
+    "return body.items ? body.items : [];",
+    "return body.items ?? body;",
+    "return body.items ?? normalize(body);",
+    "return body.items ?? res;",
+    "return Array.isArray(body) ? body : body.items ?? body;",
+  ])("none in %s", async (code) => {
+    expect(await defaultedIn(code)).toEqual([]);
   });
 });

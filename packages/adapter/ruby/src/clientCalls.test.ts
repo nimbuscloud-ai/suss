@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   evalPredicate,
+  fieldsWithDefault,
   neededKeys,
   replacePredicateRefs,
 } from "@suss/behavioral-ir";
@@ -90,6 +91,14 @@ function keysNeededIn(
   const reads = unit?.branches[0]?.expectedInput;
   const body = reads?.type === "record" ? reads.properties[member] : undefined;
   return body?.type === "record" ? neededKeys(body) : [["nothing read"]];
+}
+
+/** The response fields a caller has a default for, each choice as `a|b.c`. */
+function choicesWithDefaultIn(unit: RawCodeStructure | undefined): string[] {
+  const reads = unit?.branches[0]?.expectedInput ?? { type: "unknown" };
+  return fieldsWithDefault(reads).map((paths) =>
+    paths.map((path) => path.join(".")).join("|"),
+  );
 }
 
 /** Each branch of a unit as its terminal kind and the conditions on it. */
@@ -876,6 +885,32 @@ describe("a method that calls a request method", () => {
       requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
     );
     expect(keysNeededIn(unit, "body")).toEqual(keys);
+  });
+
+  it.each([
+    ['body["items"] || []', ["body.items"]],
+    ['body.fetch("items", [])', ["body.items"]],
+    ['body.fetch("items") { [] }', ["body.items"]],
+    ['body["items"] || body["results"] || []', ["body.items|body.results"]],
+    ['body.dig("page", "total") || 0', ["body.page.total"]],
+    ['body["items"]', []],
+    ['body["items"] || body', []],
+    ['body["items"] || body.values', []],
+    ['body.fetch("items", body)', []],
+    ['body["items"] || body.fetch("results")', []],
+  ])("lists what %s has a default for", async (expression, choices) => {
+    const [unit] = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        `    ${expression}`,
+        "  end",
+        "end",
+      ].join("\n"),
+      requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
+    );
+    expect(choicesWithDefaultIn(unit)).toEqual(choices);
   });
 
   it("gives one branch per path the caller takes after the call", async () => {

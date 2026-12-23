@@ -122,6 +122,7 @@ function responseReading(
       const found = resolution.sourcesOf(values, "wantedInputRead", endsAt);
       const stops = new Map<string, ReadStop<Node>[]>();
       for (const value of values) {
+        const defaulted = hasDefaultInPattern(value);
         stops.set(
           nodeId(factKeyOf(value)),
           (found.get(value) ?? []).map(({ leaf, node }) => ({
@@ -129,7 +130,9 @@ function responseReading(
             // place the path gives would be wrong.
             node: leaf.computedAt === null ? node : null,
             path: leaf.path,
-            written: leaf.end.is === "written",
+            written:
+              leaf.end.is === "written" ||
+              (defaulted && (leaf.path.length === 0 || isPatternDefault(node))),
           })),
         );
       }
@@ -141,6 +144,26 @@ function responseReading(
       stop.getSourceFile() === read.getSourceFile() &&
       stop.getStart() > read.getEnd(),
   };
+}
+
+/**
+ * Whether a value is a name its own pattern gives a default to, as `items`
+ * has in `const { items = [] } = body`. A walk that ends with no property
+ * read ended at that default, since the pattern reads one off the body.
+ */
+function hasDefaultInPattern(value: Node): boolean {
+  const declared = Node.isIdentifier(value)
+    ? value.getSymbol()?.getValueDeclaration()
+    : undefined;
+  return (
+    Node.isBindingElement(declared) && declared.getInitializer() !== undefined
+  );
+}
+
+/** The `{}` of `const { page: { items = [] } = {} } = body`. */
+function isPatternDefault(node: Node | null): boolean {
+  const parent = node?.getParent();
+  return Node.isBindingElement(parent) && parent.getInitializer() === node;
 }
 
 function peeledNode(node: Node): Node {
@@ -532,7 +555,7 @@ function readsPerBranch(
       ? buildNonBodyPropertySet(members.responseSemantics)
       : new Set<string>();
   const bodyReads = reads.filter(
-    ({ read }) => read.path.length > 0 && !nonBodyProps.has(read.path[0] ?? ""),
+    ({ read }) => !nonBodyProps.has(read.path[0] ?? ""),
   );
   const decides = decidesResponse(members.statusMembers);
   return branches.map((branch) =>

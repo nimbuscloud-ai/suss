@@ -3113,6 +3113,25 @@
                 "additionalProperties": false
               }
             },
+            "readsWithDefault": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "required": ["paths"],
+                "additionalProperties": false
+              }
+            },
             "nullSafe": {
               "type": "boolean",
               "const": true

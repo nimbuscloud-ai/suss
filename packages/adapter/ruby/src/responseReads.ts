@@ -15,6 +15,7 @@
 
 import {
   decidesResponse,
+  namesInDefaults,
   placesInResponse,
   readShapeOf,
   readsOn,
@@ -42,8 +43,8 @@ import { peelValue } from "./values/lowering.js";
 import type { StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  DefaultNamesReading,
   Fallback,
-  FallbackReading,
   RawBranch,
   ReadHop,
   ResponseReading,
@@ -70,11 +71,10 @@ export function withResponseReads(
 ): RawBranch[] {
   const body = methodBody(method, { facts: reads.facts });
   const found = body === null ? [] : readsIn(body, reads.facts);
-  if (found.length === 0) {
+  if (body === null || found.length === 0) {
     return [...branches];
   }
   const placeOf = placesInResponse(found, responseReading(reads));
-  const siteOf = effectSitesIn(body, found);
   const placed = found.flatMap((node) => {
     const path = placeOf(node);
     return path !== null &&
@@ -85,8 +85,19 @@ export function withResponseReads(
   });
   const fallbacks = fallbackReading(
     new NodeSet(placed.map(({ node }) => node)),
+    reads.facts,
+    (node) => ownChildren(node, body),
   );
-  const fieldReads = placed.map(({ node, path }) => ({
+  const inDefaults = namesInDefaults(body.body, fallbacks).flatMap((node) => {
+    const path = placeOf(node);
+    return path === null ? [] : [{ node, path }];
+  });
+  const taken = [...placed, ...inDefaults];
+  const siteOf = effectSitesIn(
+    body,
+    taken.map(({ node }) => node),
+  );
+  const fieldReads = taken.map(({ node, path }) => ({
     path,
     nullSafeAt: stepsDug(node, path),
     whenMissing: whenMissingAt(node, fallbacks),
@@ -116,8 +127,19 @@ function stepsDug(read: RbNode, path: readonly string[]): ReadonlySet<number> {
  * read does when the key is missing. `fieldReads` says which calls read a
  * field, since `client.fetch(url, body["id"])` gives no default.
  */
-function fallbackReading(fieldReads: NodeSet): FallbackReading<RbNode> {
+function fallbackReading(
+  fieldReads: NodeSet,
+  facts: Database,
+  childrenOf: (node: RbNode) => readonly RbNode[],
+): DefaultNamesReading<RbNode> {
   return {
+    childrenOf,
+    // In `body.fetch("id")` the parser calls `fetch` an identifier too.
+    isName: (node) =>
+      node.type === "identifier" &&
+      (node.parent === null || field(node.parent, "method")?.id !== node.id),
+    readOff: (node) =>
+      fieldReads.has(node) ? (keyRead(node, facts)?.from ?? null) : null,
     idOf: (node) => node.id,
     around: ({ parent }) =>
       parent?.type === "argument_list" ? parent.parent : parent,
@@ -176,19 +198,23 @@ function methodOf(node: RbNode): string | undefined {
   return node.type === "call" ? field(node, "method")?.text : undefined;
 }
 
+/** The children of a node that run as part of the method, leaving out those that are a unit of their own. */
+function ownChildren(node: RbNode, read: ReadableBody): RbNode[] {
+  return children(node).filter((child) => {
+    const ownUnit =
+      (read.stops.has(child.type) &&
+        !isLambdaArgument(child) &&
+        read.runsNow?.(child) !== true) ||
+      isClaimed(child, read.claimed);
+    return !ownUnit;
+  });
+}
+
 /** Every read of settled keys in the method's own body. */
 function readsIn(read: ReadableBody, facts: Database): RbNode[] {
   const found: RbNode[] = [];
   const visit = (node: RbNode): void => {
-    for (const child of children(node)) {
-      const ownUnit =
-        (read.stops.has(child.type) &&
-          !isLambdaArgument(child) &&
-          read.runsNow?.(child) !== true) ||
-        isClaimed(child, read.claimed);
-      if (ownUnit) {
-        continue;
-      }
+    for (const child of ownChildren(node, read)) {
       if (keyRead(child, facts) !== null) {
         found.push(child);
       }

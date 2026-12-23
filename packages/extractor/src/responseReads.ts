@@ -19,6 +19,13 @@ import {
   testsStatus,
 } from "@suss/behavioral-ir";
 
+import {
+  type ChoiceWithDefault,
+  choicesInside,
+  choicesWithDefault,
+  readsWithDefaultOf,
+} from "./readsWithDefault.js";
+
 import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
 import type { RawCondition } from "./index.js";
 
@@ -254,10 +261,18 @@ export type WhenMissing =
  * record with both fields. A leaf is `unknown`, since a read says the
  * caller needs the field and nothing about its type, or optional when
  * the code copes without it. Fields the code takes one of are listed
- * together under `requiredAnyOf`. A record is `nullSafe` when every read
- * of a field off it is.
+ * together under `requiredAnyOf`, and fields it has a default for under
+ * `readsWithDefault`. A record is `nullSafe` when every read of a field
+ * off it is.
  */
 export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
+  return shapeOf(reads, choicesWithDefault(reads));
+}
+
+function shapeOf(
+  reads: readonly ResponseRead[],
+  withDefault: readonly ChoiceWithDefault[],
+): TypeShape | null {
   const nested = new Map<string, ResponseRead[]>();
   const leaves = new Map<string, ResponseRead[]>();
   const counted = reads.filter((read) => read.path.length > 0);
@@ -287,7 +302,11 @@ export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
     }
   }
   for (const [name, tails] of nested) {
-    properties[name] = objectShape(leaves.get(name) ?? [], tails);
+    properties[name] = objectShape(
+      leaves.get(name) ?? [],
+      tails,
+      choicesInside(withDefault, name),
+    );
   }
   if (Object.keys(properties).length === 0) {
     return null;
@@ -300,6 +319,7 @@ export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
     type: "record",
     properties,
     ...(requiredAnyOf.length > 0 ? { requiredAnyOf } : {}),
+    ...readsWithDefaultOf(withDefault),
     ...(nullSafe ? { nullSafe } : {}),
   };
 }
@@ -313,9 +333,10 @@ export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
 function objectShape(
   own: readonly ResponseRead[],
   tails: readonly ResponseRead[],
+  withDefault: readonly ChoiceWithDefault[],
 ): TypeShape {
   const asked = own.some(isTested);
-  const shape = readShapeOf(asked ? tails.map(readIfThere) : tails);
+  const shape = shapeOf(asked ? tails.map(readIfThere) : tails, withDefault);
   if (shape?.type !== "record") {
     return { type: "unknown" };
   }

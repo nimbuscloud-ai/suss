@@ -162,6 +162,12 @@ export type TypeShape =
        */
       requiredAnyOf?: Array<{ keys: string[] }> | undefined;
       /**
+       * The fields a consumer reads with a default to fall back on, as in
+       * `value.items ?? []`. Each entry lists the fields one expression
+       * takes the first of before its default, as paths from this value.
+       */
+      readsWithDefault?: Array<{ paths: string[][] }> | undefined;
+      /**
        * Set on the shape of what a consumer reads when it reads every
        * field off this value null-safe, as `value?.field` does in
        * TypeScript. A null or undefined value then gives undefined back,
@@ -238,6 +244,9 @@ export const TypeShapeSchema: z.ZodType<TypeShape> = z.lazy(() =>
       spreads: z.array(z.object({ sourceText: z.string() })).optional(),
       requiredAnyOf: z
         .array(z.object({ keys: z.array(z.string()) }))
+        .optional(),
+      readsWithDefault: z
+        .array(z.object({ paths: z.array(z.array(z.string())) }))
         .optional(),
       nullSafe: z.literal(true).optional(),
     }),

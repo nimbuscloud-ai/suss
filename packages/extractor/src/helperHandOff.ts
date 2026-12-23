@@ -31,6 +31,7 @@ import {
   unstatedGuards,
 } from "./effectGuards.js";
 import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
+import { mergedReadsWithDefault } from "./readsWithDefault.js";
 
 import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
@@ -184,6 +185,7 @@ function mergedWhereSent(a: TypeShape, b: TypeShape): TypeShape {
     type: "record",
     properties,
     ...(requiredAnyOf.length > 0 ? { requiredAnyOf } : {}),
+    ...mergedReadsWithDefault(a, b),
     ...(a.nullSafe === true && b.nullSafe === true ? { nullSafe: true } : {}),
   };
 }

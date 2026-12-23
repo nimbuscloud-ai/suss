@@ -13,7 +13,7 @@
  * responses.
  */
 
-import { neededKeys } from "@suss/behavioral-ir";
+import { fieldsWithDefault, neededKeys } from "@suss/behavioral-ir";
 
 import { coverageOnBranch } from "../body/bodyCompatibility.js";
 import { narrowShape } from "../body/narrowUnion.js";
@@ -21,6 +21,7 @@ import { lowWhereKeysUnsettled } from "../body/unsettledKeys.js";
 import { markedLow } from "../confidence.js";
 import { unwrapBodyField } from "../contract/declaredContract.js";
 import {
+  everyBodyRead,
   LOWEST_SENT_IN_FRONT,
   NO_WRAPPER_SUMMARIES,
   outcomeDoubtReason,
@@ -30,6 +31,7 @@ import {
   bodyFieldsConsumerTests,
   failureOnlyBodyFields,
 } from "./contentDiscrimination.js";
+import { defaultsAlwaysUsed } from "./defaultAlwaysUsed.js";
 import { branchesToRead } from "./rejoinedPaths.js";
 import { makeBoundary, makeSide } from "./responseMatch.js";
 import {
@@ -251,6 +253,7 @@ export function checkResponseMisread(
 
   const findings: Finding[] = [];
   const inFront = sendsUnreadInFront(provider, wrappers);
+  const readAll = everyBodyRead(provider, wrappers);
   const reading = responseReadingFor(consumer);
   const tested = bodyFieldsConsumerTests(consumer);
   const failureOnly = new Set(
@@ -264,18 +267,39 @@ export function checkResponseMisread(
     }
 
     const shape = unwrapBodyField(expectedInput, consumer);
-    if (shape.type !== "record") {
+    const reads =
+      shape.type === "record"
+        ? readsNeeded(shape, tested, reading.bodyAccessors)
+        : [];
+    if (reads.length === 0 && fieldsWithDefault(shape).length === 0) {
       continue;
     }
 
-    const reads = readsNeeded(shape, tested, reading.bodyAccessors);
-    if (reads.length === 0) {
-      continue;
+    const spans = groupBySpan(responsesOnBranch(ct, responses, reading)).map(
+      (group) => group[0] as ProviderResponse,
+    );
+    const success = spans.find(isSuccess);
+    if (readAll && success !== undefined) {
+      findings.push(
+        ...defaultsAlwaysUsed(
+          {
+            ct,
+            reads: shape,
+            success,
+            needed: reads.flatMap(({ container, keys }) =>
+              keys.map((key) => [...container, key]),
+            ),
+            notAFieldRead: (name) =>
+              tested.has(name) || reading.bodyAccessors.has(name),
+          },
+          provider,
+          consumer,
+        ),
+      );
     }
 
     const claimed = new Map<string, ProviderResponse[]>();
-    for (const group of groupBySpan(responsesOnBranch(ct, responses, reading))) {
-      const span = group[0] as ProviderResponse;
+    for (const span of spans) {
       // The absence proof takes in every response the same status may
       // arrive with: a declared 404 and a declared 4XX alike.
       const arrivals: Arrival[] = responses
@@ -290,8 +314,7 @@ export function checkResponseMisread(
         }));
       // A field only a failure body includes marks that case, so reading
       // it says nothing about the 2xx. The coverage README explains.
-      const success = span.min >= 200 && span.max < 300;
-      const claims = success
+      const claims = isSuccess(span)
         ? reads.filter(({ container, keys }) => {
             const top = container.length > 0 ? container.slice(0, 1) : keys;
             return !top.some((field) => failureOnly.has(field));
@@ -330,6 +353,10 @@ export function checkResponseMisread(
   }
 
   return findings;
+}
+
+function isSuccess({ min, max }: ProviderResponse): boolean {
+  return min >= 200 && max < 300;
 }
 
 /** The label of a response on another status whose body may include one of `paths`. */
