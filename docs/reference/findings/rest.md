@@ -424,6 +424,8 @@ A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/he
 
 A route whose path may be missing a prefix, because suss couldn't follow the app's mounts, counts as read. A call to that path under a prefix, such as `/api/orders` for a route written `/orders`, is reported at low confidence, with the mount's file and line in the reason. A flask-restx service that has a route like this isn't checked.
 
+Most `next.config` files pass their object through a library's function, as `export default withSentryConfig(config)` does. suss reads the object behind it and adds the paths that function is known to serve, such as Sentry's `tunnelRoute`. When the pack doesn't list the function, a call to a missing route is reported at low confidence with the function's name in the reason. The [Next.js pack](https://github.com/nimbuscloud-ai/suss/blob/main/packages/framework/nextjs/README.md#config-wrappers) lists the ones it knows.
+
 There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
 
 | Pack | What else it reads as serving requests |
@@ -438,7 +440,7 @@ What a pack can't read covers part of the route table, and a call to that part i
 
 | Pack | What it can't read | What that covers |
 |---|---|---|
-| Next.js | A `next.config` wrapped in a plugin call, or spreading an object it can't follow into the config or into a rule | every path |
+| Next.js | A `next.config` whose object isn't in the project, that spreads an object or a list of rules suss can't follow, or that builds its rules in a loop | every path |
 | Next.js | A `next.config` that sets `basePath`, `i18n`, `pageExtensions` or `exportPathMap` | every path |
 | Next.js | A route file suss didn't read a route from, such as a `pages/api` file whose default export is re-exported from a package | its own path, for every method |
 | Next.js | A `.js` route file beside the others that the TypeScript program leaves out | its own path, for every method |
