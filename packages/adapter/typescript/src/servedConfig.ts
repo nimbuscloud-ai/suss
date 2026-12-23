@@ -32,8 +32,16 @@ import { nodeId } from "./facts/extract.js";
 import { nodeOfValue, noteValueNode } from "./resolve/callOps.js";
 import { factSourceFor } from "./resolve/factSource.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
-import { patternEntry, type Syntax, unreadEntry } from "./servedPatterns.js";
-import { rulePathsIn } from "./servedRules.js";
+import {
+  anyPathEntry,
+  type EntryPlace,
+  firstLine,
+  inFile,
+  patternEntry,
+  requestsOf,
+  type Syntax,
+} from "./servedPatterns.js";
+import { type Rule, rulesIn } from "./servedRules.js";
 import { pickedValues } from "./walk/pickedValues.js";
 import { propertyNameOf } from "./walk/propertyName.js";
 import { statementsOfKind } from "./walk/rawDescent.js";
@@ -77,7 +85,7 @@ export function configEntries(
 ): ServedBesideEntry[] {
   const exported = opened === null ? [] : exportedBy(opened);
   if (opened === null || exported.length === 0) {
-    return [unreadEntry(file, "the object the config file exports")];
+    return [anyPathEntry("config", inFile(file, CONFIG_OBJECT))];
   }
   const { store } = opened;
   const chain = new ConfigChain(declared.wrappers ?? [], store);
@@ -87,17 +95,17 @@ export function configEntries(
   return distinct([
     ...(unread === 0
       ? []
-      : [unreadEntry(file, "the object the config file exports")]),
+      : [anyPathEntry("config", inFile(file, CONFIG_OBJECT))]),
     ...[...chain.objects].flatMap((one) =>
       objectEntries(declared, valueOpsOf(one, store), read),
     ),
     ...chain.keys.flatMap(({ name, value }) =>
       name === null
-        ? [unreadEntry(file, OTHER_KEY)]
+        ? [anyPathEntry("config", inFile(file, OTHER_KEY))]
         : read(name, noteValueNode(valueOpsOf(value, store), value)),
     ),
     ...[...chain.wrappers].flatMap(([call, use]) =>
-      entriesAddedBy(use, call, file, syntax),
+      entriesAddedBy(use, call, syntax),
     ),
     ...[...chain.unknown].map(([name, at]) => wrapperEntry(name, at)),
   ]);
@@ -121,6 +129,7 @@ function exportedBy({ sourceFile, store }: OpenedFile): readonly KeyWritten[] {
   return value === undefined ? [] : [{ name: null, value }];
 }
 
+const CONFIG_OBJECT = "the object the config file exports";
 const OTHER_KEY = "a key the config spreads or computes";
 
 /** What a key of the config says the app serves. */
@@ -135,7 +144,7 @@ function keyEntries(
   store: ResolutionStore,
 ): ServedBesideEntry[] {
   if (declared.unread.includes(name)) {
-    return [unreadEntry(file, name)];
+    return [anyPathEntry("config", inFile(file, name))];
   }
   const rule = declared.rules.find(({ key }) => key === name);
   return rule === undefined
@@ -164,7 +173,7 @@ function mayHaveOtherKeys(object: ValueOps): boolean {
   );
 }
 
-/** Every `source` in the lists of rules the function returns, and one entry for all it returns that suss can't read. */
+/** Every rule in the lists the function returns, and one entry for all it returns that suss can't read. */
 function ruleEntries(
   rules: ValueOps,
   by: "rewrite" | "redirect",
@@ -173,21 +182,41 @@ function ruleEntries(
   store: ResolutionStore,
 ): ServedBesideEntry[] {
   const returned = returnedBy(rules, store);
-  const found = rulePathsIn(
+  const found = rulesIn(
     returned.filter((one) => one !== null),
     store,
     syntax,
   );
-  // A rule's `has` and `missing` conditions are left out: a relative
-  // call goes to whatever host serves the app, so the condition may be true.
-  const entries = found.paths.map((path) =>
-    path === null
-      ? unreadEntry(file, `a ${by} whose source isn't written out`)
-      : patternEntry(by, path, file, syntax),
-  );
+  const entries = found.rules.map((rule) => ruleEntry(rule, by, syntax));
   return found.complete && !returned.includes(null)
     ? entries
-    : [...entries, unreadEntry(file, `the rules ${by}s returns`)];
+    : [...entries, anyPathEntry(by, inFile(file, `the rules ${by}s returns`))];
+}
+
+/** Why a rule may not serve a request, for the reason a finding gives. */
+const RULE_DOUBTS = {
+  pathUnread: "suss couldn't read its path",
+  partUnread: "suss couldn't read all of its path",
+  asksMore: "it asks for more than the path, such as a host or a header",
+};
+
+function ruleEntry(
+  rule: Rule,
+  by: "rewrite" | "redirect",
+  syntax: Syntax,
+): ServedBesideEntry {
+  const requests = rule.path === null ? null : requestsOf(rule.path, syntax);
+  const doubts = [
+    ...(requests === null ? [RULE_DOUBTS.pathUnread] : []),
+    ...(rule.partUnread ? [RULE_DOUBTS.partUnread] : []),
+    ...(rule.asksMore ? [RULE_DOUBTS.asksMore] : []),
+  ];
+  return {
+    by,
+    ...requests,
+    ...placeOf(rule.at, rule.written),
+    ...(doubts.length === 0 ? {} : { mayNotServe: doubts.join(", and ") }),
+  };
 }
 
 /** What the function a value comes to returns, with null for whatever isn't in the source. */
@@ -540,14 +569,13 @@ function everythingPassed(call: CallExpression): {
 }
 
 function firstLineOf(node: Node): string {
-  return (node.getText().split("\n")[0] ?? "").slice(0, 200);
+  return firstLine(node.getText());
 }
 
 /** What a known wrapper serves, or that it may serve anything where suss can't read one of its options. */
 function entriesAddedBy(
   { declared, options, name }: WrapperUse,
   at: Node,
-  file: string,
   syntax: Syntax,
 ): ServedBesideEntry[] {
   const paths = declared.flatMap((one) => one.serves ?? []);
@@ -559,9 +587,17 @@ function entriesAddedBy(
     return [
       path === "unread"
         ? wrapperEntry(name, at)
-        : patternEntry("rewrite", path.text, file, syntax),
+        : patternEntry("rewrite", path.text, placeOf(at, path.text), syntax),
     ];
   });
+}
+
+function placeOf(at: Node, written: string): EntryPlace {
+  return {
+    file: at.getSourceFile().getFilePath(),
+    line: at.getStartLineNumber(),
+    written,
+  };
 }
 
 /** What an option comes to: text, nothing where the caller leaves it out or gives it no text, or a value suss can't read. */
@@ -610,12 +646,7 @@ function optionRead(
 }
 
 function wrapperEntry(name: string, at: Node): ServedBesideEntry {
-  return {
-    by: "wrapper",
-    file: at.getSourceFile().getFilePath(),
-    line: at.getStartLineNumber(),
-    written: name,
-  };
+  return { by: "wrapper", ...placeOf(at, name) };
 }
 
 function valueOpsOf(node: Node, store: ResolutionStore): ValueOps {

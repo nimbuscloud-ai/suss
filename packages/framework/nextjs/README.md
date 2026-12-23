@@ -126,6 +126,7 @@ This pack doesn't take any options.
 - When a `"use server"` action is built through a library builder (such as `client.schema(s).action(...)`), suss can't follow the export to the function it runs.
 - When a project helper wraps a `"use server"` action, suss reads the inner function without merging redirects or responses from the wrapper around it.
 - When `next.config.*` sets `basePath`, `i18n`, `pageExtensions`, or `exportPathMap`, suss turns off missing-route checks for that app rather than guessing the shifted URLs. It does the same when the config spreads an object it can't follow, or builds its rewrites in a loop.
+- When a rewrite or a redirect has conditions (`has` or `missing`), or suss can read only part of its `source`, suss can't say whether it serves a call. If no route or other rule serves that call, `check` reports it at low confidence and says which rule may serve it.
 - When a `next.config.*` puts `tunnelRoute` under a `sentry` key, as version 7 of `@sentry/nextjs` allows, suss doesn't read that path.
 
 ## More

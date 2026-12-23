@@ -37,7 +37,7 @@ import {
 import { markedLow, sideReason } from "../confidence.js";
 import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
-import { servesCall, wrapperDoubts } from "./servedBeside.js";
+import { besideCall } from "./servedBeside.js";
 
 import type {
   BehavioralSummary,
@@ -354,7 +354,13 @@ function missingRouteFinding(
   call: RestCall,
   service: Service,
 ): Finding[] {
-  if (!tableIsComplete(service) || servedBeside(service, call)) {
+  const beside = [...service.beside].map(([pack, entries]) =>
+    besideCall({ pack, entries }, call.method, call.path),
+  );
+  if (
+    !tableIsComplete(service) ||
+    beside.some(({ serves }) => serves.length > 0)
+  ) {
     return [];
   }
   const meeting = service.routes.filter((route) => {
@@ -391,20 +397,20 @@ function missingRouteFinding(
     severity: "error",
     target: { service: service.name, routes: service.routes.length, nearby },
   };
-  return [doubtsAbout(service, call).reduce(markedLow, finding)];
+  return [
+    [
+      ...doubtedRoute(service, call),
+      ...beside.flatMap(({ doubts }) => doubts),
+    ].reduce(markedLow, finding),
+  ];
 }
 
-/** Why the service may serve the call after all: a route that may be missing a prefix, or a function that may add routes. */
-function doubtsAbout(service: Service, call: RestCall): string[] {
+/** Why a route of the service may serve the call after all, when its path may be missing a prefix. */
+function doubtedRoute(service: Service, call: RestCall): string[] {
   const doubted = service.routes.find((route) => mayServeUnder(route, call));
-  return [
-    ...(doubted === undefined
-      ? []
-      : [sideReason(summaryRef(doubted), doubted.confidence.reason)]),
-    ...[...service.beside].flatMap(([pack, entries]) =>
-      wrapperDoubts({ pack, entries }),
-    ),
-  ];
+  return doubted === undefined
+    ? []
+    : [sideReason(summaryRef(doubted), doubted.confidence.reason)];
 }
 
 /** Whether the route's path is in doubt, and the call is to that path with a prefix in front. */
@@ -487,15 +493,6 @@ function tableIsComplete(service: Service): boolean {
       !isCatchAll(normalizePath(path))
     );
   });
-}
-
-function servedBeside(service: Service, call: RestCall): boolean {
-  for (const entries of service.beside.values()) {
-    if (entries.some((entry) => servesCall(entry, call.method, call.path))) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
