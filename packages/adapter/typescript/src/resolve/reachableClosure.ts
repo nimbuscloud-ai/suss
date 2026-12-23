@@ -91,6 +91,7 @@ import {
   resolveDecl,
 } from "./functionBehind.js";
 import {
+  keyFromLocation,
   recordParameterGaps,
   servedParameterUse,
   servedSummariesByKey,
@@ -160,6 +161,12 @@ export interface ClosureFacts {
    * recorded files are unchanged. A body found here is not scanned.
    */
   previousScans?: ReadonlyMap<string, UnitRecord<ScanRecord>>;
+  /**
+   * What an earlier run wrote for bodies whose record is still valid, by
+   * key. A body here isn't read again, even when every file it was
+   * reached from is.
+   */
+  keptSummaries?: ReadonlyMap<string, BehavioralSummary>;
   /** For each file served from the cache, the bodies its units start at. */
   servedStarts?: ReadonlyMap<string, readonly string[]>;
   /** The closure puts here the served summaries that a unit of this run replaces. */
@@ -204,6 +211,31 @@ const reachablePack: PatternPack = {
 /** Whether the closure wrote the summary for a function it reached, and no pack did for a unit. */
 function isReachedUnit(summary: BehavioralSummary): boolean {
   return summary.identity.boundaryBinding?.recognition === reachablePack.name;
+}
+
+/**
+ * For `ClosureFacts.keptSummaries`: the summaries an earlier run wrote
+ * for reached functions whose record is still valid. One for a method on
+ * a subclass is left out, since the walk decides again whether that needs
+ * its own summary.
+ */
+export function summariesToKeep(
+  stored: readonly BehavioralSummary[],
+  stillValid: ReadonlyMap<string, UnitRecord<ScanRecord>>,
+): Map<string, BehavioralSummary> {
+  const kept = new Map<string, BehavioralSummary>();
+  for (const summary of stored) {
+    const key = keyFromLocation(summary);
+    if (
+      key !== null &&
+      stillValid.has(key) &&
+      isReachedUnit(summary) &&
+      summary.receiverClass === undefined
+    ) {
+      kept.set(key, summary);
+    }
+  }
+  return kept;
 }
 
 /**
@@ -1535,6 +1567,8 @@ export function expandReachableClosure(
     })),
   );
   const reached: BehavioralSummary[] = [];
+  // Apart from the others, since these already have what the steps below add.
+  const keptByKey = new Map<string, BehavioralSummary[]>();
   const pack = reachablePackFor(recognizers.thrownStatuses);
   for (const [keyAtom] of db.facts("reachable")) {
     const key = String(keyAtom);
@@ -1557,6 +1591,15 @@ export function expandReachableClosure(
     if (projectFileSet !== undefined) {
       lazyAddSourceFile(project, projectFileSet, file);
     }
+    const kept = facts?.keptSummaries?.get(key);
+    // It has the name of the call that reached it first, which can be another one now.
+    if (kept !== undefined && kept.identity.name === name) {
+      facts?.unitKeyBySummary.set(kept, key);
+      rememberSummary(keptByKey, key, kept);
+      reached.push(kept);
+      continue;
+    }
+
     const func = funcByKey.get(key) ?? functionAtKey(plainKeyOf(key), lookup);
     if (func === undefined) {
       continue;
@@ -1589,6 +1632,7 @@ export function expandReachableClosure(
       servedParameterUse(served.bodies);
     const passed = new Set([...passedPositions, ...servedPasses]);
     recordParameterGaps(parameterCallsByKey, summariesByKey, passed);
+    recordParameterGaps(parameterCallsByKey, keptByKey, passed);
     recordParameterGaps(
       servedCalls,
       servedSummariesByKey(alreadySummarized, servedCalls, lookup),

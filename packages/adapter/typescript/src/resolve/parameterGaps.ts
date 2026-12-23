@@ -106,7 +106,8 @@ function fileOfBody(key: string): string {
   return plain.slice(0, plain.lastIndexOf(":"));
 }
 
-function keyFromLocation(summary: BehavioralSummary): string | null {
+/** The key of the body a summary describes, from its own offsets, or null for one without them. */
+export function keyFromLocation(summary: BehavioralSummary): string | null {
   const { file, span } = summary.location;
   return span === undefined
     ? null

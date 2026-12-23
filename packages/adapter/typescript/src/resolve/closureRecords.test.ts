@@ -28,6 +28,7 @@ import {
 import {
   type ClosureFacts,
   expandReachableClosure,
+  summariesToKeep,
 } from "./reachableClosure.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -95,6 +96,7 @@ async function runClosure(
   ws: Workspace,
   previousScans?: ReadonlyMap<string, UnitRecord<ScanRecord>>,
   served: BehavioralSummary[] = [],
+  stored: readonly BehavioralSummary[] = [],
 ): Promise<ClosureRun> {
   const project = new Project({ compilerOptions: { strict: true } });
   for (const file of await ws.files()) {
@@ -111,7 +113,12 @@ async function runClosure(
     unitKeyBySummary: new Map(),
     filesByKey: new Map(),
     scans,
-    ...(previousScans === undefined ? {} : { previousScans }),
+    ...(previousScans === undefined
+      ? {}
+      : {
+          previousScans,
+          keptSummaries: summariesToKeep(stored, previousScans),
+        }),
   };
   const summaries = expandReachableClosure(
     seeds,
@@ -270,6 +277,66 @@ describe("a summary the cache serves", () => {
     const second = await runClosure(ws, undefined, served);
     expect(names(second)).toEqual(["run"]);
     expect(Object.keys(kinds(second))).toHaveLength(2);
+  });
+});
+
+describe("a function that a changed file still reaches", () => {
+  const files = {
+    "entry.ts": ENTRY,
+    "orders.ts": [
+      'import { audit } from "./audit";',
+      "export function load() {",
+      "  return audit();",
+      "}",
+      "",
+    ].join("\n"),
+    "audit.ts": "export function audit() {\n  return 2;\n}\n",
+  };
+
+  /** The functions whose summary the second run took from the first. */
+  async function keptAfter(edited: string, text: string): Promise<string[]> {
+    const ws = await workspace(files);
+    const first = await runClosure(ws);
+    expect(names(first)).toEqual(["audit", "load", "run"]);
+    await storeRecords(ws, first);
+    await ws.write(edited, text);
+
+    const records = await keptRecords(ws);
+    const second = await runClosure(ws, records, [], first.summaries);
+    expect(names(second)).toEqual(["audit", "load", "run"]);
+    return names({
+      ...second,
+      summaries: second.summaries.filter((one) =>
+        first.summaries.includes(one),
+      ),
+    });
+  }
+
+  it("keeps the summary an earlier run wrote", async () => {
+    const moved = `// The first order.\n${ENTRY}`;
+    expect(await keptAfter("entry.ts", moved)).toEqual(["audit", "load"]);
+  });
+
+  it("is read again when something it calls has changed", async () => {
+    const audit = "export function audit() {\n  return 3;\n}\n";
+    expect(await keptAfter("audit.ts", audit)).toEqual([]);
+  });
+
+  it("gets no record when a pack's hook threw in it", async () => {
+    const ws = await workspace(files);
+    const { scans } = await runClosure(ws);
+    const threw = [...scans.keys()].filter((key) => key.includes("audit.ts"));
+    const units = closureUnitRecords(
+      scans,
+      new Map(),
+      createReferenceIndex([]),
+      new Map(),
+      new Set(threw),
+    );
+    expect(units.map(({ key }) => path.basename(key).split(":")[0])).toEqual([
+      "entry.ts",
+      "orders.ts",
+    ]);
   });
 });
 

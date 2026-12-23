@@ -230,15 +230,23 @@ export function fromScanRecord(
  * part belongs in the record too. A later run can serve the summary for
  * one file while another file starts to reach the body, and the record is
  * the only place that second file can learn what the summary rests on.
+ *
+ * A body in `hooksThrewIn` gets no record. Its summary is missing what the
+ * pack's hook would have added, and with a record it would be kept as it is.
  */
 export function closureUnitRecords(
   scans: ReadonlyMap<string, RecordedScan>,
   stillValid: ReadonlyMap<string, UnitRecord<ScanRecord>>,
   references: ReferenceIndex,
   readFor: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  hooksThrewIn: ReadonlySet<string> = new Set(),
 ): UnitRecord<ScanRecord>[] {
   const units: UnitRecord<ScanRecord>[] = [];
   for (const [key, scan] of scans) {
+    if (hooksThrewIn.has(key)) {
+      continue;
+    }
+
     const read = readFor.get(key) ?? new Set<string>();
     if (scan.kind === "reused") {
       units.push(alsoRestingOn(scan.unit, read));

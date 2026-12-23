@@ -287,6 +287,7 @@ import {
   expandReachableClosure,
   functionAtKey,
   recognizerOnlyRoots,
+  summariesToKeep,
   thrownStatusesOf,
 } from "./resolve/reachableClosure.js";
 import { enrichRethrows } from "./resolve/rethrowEnrichment.js";
@@ -3922,11 +3923,11 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     );
   }
   const validRoots = new Set<string>();
-  if (
+  const summariesCanStay =
     plan !== null &&
     !runWideHookThrew(tallies) &&
-    !changesWatchedWrite(plan, resolution)
-  ) {
+    !changesWatchedWrite(plan, resolution);
+  if (summariesCanStay) {
     const packNamesByPath = new Map<string, string>();
     for (const [sf, packs] of packsByFile) {
       packNamesByPath.set(
@@ -4151,6 +4152,16 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             ]),
           ),
         }),
+    ...(summariesCanStay
+      ? {
+          keptSummaries: summariesToKeep(
+            plan
+              .allSummaries()
+              .filter((summary) => !readsRunLevelJoins(summary)),
+            plan.validUnits,
+          ),
+        }
+      : {}),
   };
   const withClosure = includeReachable
     ? timer.time("expandReachableClosure", () =>
@@ -4192,9 +4203,9 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         )
       : null;
 
-  // The passes below read across the whole summary set, so reused
-  // summaries join before them. What they recompute on a reused
-  // summary is the same function of the same unchanged subtree.
+  // The passes below read across the whole summary set, so reused ones
+  // join before them. What a kept function calls can have changed, so a
+  // pass has to replace whatever it wrote on a summary in an earlier run.
   const merged = timer.time("cache.merge", () =>
     mergeWithReused(
       reused,
@@ -4760,6 +4771,7 @@ function buildCacheAttribution(args: {
         args.plan?.validUnits ?? new Map(),
         references,
         args.filesByKey,
+        args.keysHooksThrewIn,
       );
   const unitDeps = new Map(units.map((unit) => [unit.key, unit.deps]));
   const packNamesByPath = new Map<string, string[]>();
