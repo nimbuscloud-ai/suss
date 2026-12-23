@@ -756,6 +756,8 @@ A raise of what an `except` caught raises a class the clause lists, or any class
 
 Wrappers run in the order the library runs them: middleware first, then dependencies from the app, the mounts and routers outermost first, and the route, then exception handlers over whatever raised. Two registrations of the same function are one wrapper, apart from an exception handler registered for a different class each time.
 
+Starlette's error handling runs inside the middleware, so an `HTTPException` raised in `@app.middleware("http")` isn't sent with its own status. The server sends 500, or the response of a handler for `Exception`, which Starlette calls around the middleware. The middleware's form says so with `outsideErrorHandlers`, which lists the classes whose handlers still get the error, and the reference passes it on.
+
 A pack that sets `validationFailureStatus` says the library refuses a request itself when a declared input doesn't validate. `requestValidation.ts` decides whether that can happen, from the route's own inputs and those of every dependency it runs, however deep. An input can be refused when it's part of a body, when it's required and isn't in the path, when its type takes less than any text, or when a keyword in the pack's `requestChecks` constrains it. The first such input settles it. When none can be refused and suss couldn't read what one of them accepts, or which inputs a dependency takes, the response has low confidence with that reason.
 
 A decorator can turn on a check the library runs before it calls the function, as `@api.expect(order, validate=True)` does in flask-restx. A pack lists those in `checkingDecorators`. The outermost one decides, because each replaces what the one under it said. The route gets the check when the decorator's own keyword is true and an argument was made by one of the pack's `checks`. It has none for an argument made by one of its `documents`. For anything else the response has low confidence, with the argument or the setting as the reason. The library raises to refuse the request, so the response has the class of the exception and an error handler can replace it.
@@ -775,7 +777,6 @@ Not read yet:
 
 - `add_middleware(SomeClass)`. A middleware given as a class is missed.
 - `Depends(SomeClass(...))`, a dependency given as a callable instance rather than a function's name.
-- What Starlette does with an error raised inside `@app.middleware("http")`. The route gets the error's own status, and the running app sends 500, because Starlette's error handling is inside the middleware.
 - A dependency's own dependencies. `Depends(f)` where `f` takes `g: str = Depends(g)` reads `f` only.
 - A parameter default that refers to something other than a function at module scope, such as a method or a variable bound inside a function.
 - Flask's `before_request` on a blueprint. A flask-restx route is decorated on a namespace, and the blueprint is where it is mounted, so only the app's hook is read.

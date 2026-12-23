@@ -214,6 +214,13 @@ function fromOf(summary: BehavioralSummary): (string | undefined)[] {
   );
 }
 
+/** The fixture app's middleware, which Starlette runs outside every error handler but the one for `Exception`. */
+const RATE_LIMIT = {
+  file: "tenants_api/main.py",
+  name: "rate_limit",
+  outsideErrorHandlers: { exceptFor: ["builtins.Exception"] },
+};
+
 /** The fixture app's `@app.exception_handler(ValueError)`. */
 const ON_VALUE_ERROR = {
   file: "tenants_api/main.py",
@@ -230,7 +237,7 @@ describe("FastAPI wrappers", () => {
 
     expect(wrappersOf(routeFor(summaries, "POST", "/v1/tenants"))).toEqual({
       applied: [
-        { file: "tenants_api/main.py", name: "rate_limit" },
+        RATE_LIMIT,
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         { file: "tenants_api/dependencies.py", name: "require_admin" },
@@ -239,7 +246,7 @@ describe("FastAPI wrappers", () => {
     });
     const appOnly = {
       applied: [
-        { file: "tenants_api/main.py", name: "rate_limit" },
+        RATE_LIMIT,
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         ON_VALUE_ERROR,
       ],
@@ -346,7 +353,7 @@ describe("FastAPI wrappers", () => {
     const audit = routeFor(summaries, "GET", "/v1/tenants/{tenant_id}/audit");
     expect(wrappersOf(audit)).toEqual({
       applied: [
-        { file: "tenants_api/main.py", name: "rate_limit" },
+        RATE_LIMIT,
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         ON_VALUE_ERROR,
@@ -546,7 +553,7 @@ describe("FastAPI wrappers", () => {
     const remove = routeFor(summaries, "DELETE", "/v1/tenants/{tenant_id}");
     expect(wrappersOf(remove)).toEqual({
       applied: [
-        { file: "tenants_api/main.py", name: "rate_limit" },
+        RATE_LIMIT,
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         { file: "tenants_api/dependencies.py", name: "require_admin" },

@@ -162,6 +162,9 @@ export function fastapiWrappers(modules: readonly string[]): PyWrapperForm[] {
       registrars: [{ made: app, covers: "everyRoute" }],
       // `async def m(request, call_next)`.
       continuationParam: 1,
+      // Starlette calls the handler for `Exception` around the middleware,
+      // and every other handler inside it.
+      outsideErrorHandlers: { exceptFor: ["Exception"] },
     },
     {
       type: "decoratedWrapper",

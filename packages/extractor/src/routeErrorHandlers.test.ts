@@ -5,6 +5,7 @@ import {
   caughtOnRoute,
   type FrameworkCatches,
   type ResolvedWrapper,
+  reachedFrom,
   whereTheyRun,
 } from "./routeErrorHandlers.js";
 
@@ -183,6 +184,47 @@ describe("a handler registered for a status", () => {
       for404: "uncertain",
       own: "uncertain",
     });
+  });
+});
+
+describe("an exception raised in a wrapper outside the error handlers", () => {
+  const middleware: WrapperReference = {
+    file: "main.py",
+    name: "guard",
+    outsideErrorHandlers: { exceptFor: [EVERY] },
+  };
+  const reached = (handlers: ResolvedWrapper[]) =>
+    reachedFrom({ handlers, framework: responds("nearestClass") }, middleware);
+
+  it("reaches a handler for one of the classes the wrapper lists, and no other", () => {
+    const inside = [nearest("http", [HTTP]), nearest("own", ["app.Missing"])];
+    expect(caughtOnRoute(reached(inside), HTTP_ERROR)).toBe("no");
+
+    const { handlers, framework } = reached([
+      ...inside,
+      nearest("every", [EVERY]),
+    ]);
+    for (const exception of [HTTP_ERROR, VALUE_ERROR, UNREAD]) {
+      expect(caughtBy([...handlers], framework, exception)).toEqual({
+        every: "sure",
+      });
+    }
+  });
+
+  it("may reach a handler some of whose classes the run couldn't read", () => {
+    const { handlers, framework } = reached([
+      handler("unread", [], { picksNearestClass: true, mayCatchAny: true }),
+    ]);
+    expect(caughtBy([...handlers], framework, VALUE_ERROR)).toEqual({
+      unread: "uncertain",
+    });
+  });
+
+  it("reaches every handler when the wrapper is inside them", () => {
+    const catchers = { handlers: [nearest("http", [HTTP])] };
+    const { outsideErrorHandlers: _outside, ...inside } = middleware;
+    expect(reachedFrom(catchers, inside)).toBe(catchers);
+    expect(reachedFrom(catchers, undefined)).toBe(catchers);
   });
 });
 

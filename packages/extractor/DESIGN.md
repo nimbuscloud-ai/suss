@@ -32,6 +32,8 @@ A framework may also respond to some exceptions by itself. FastAPI registers a h
 
 With such a framework, a raise whose class the run couldn't read may go to any of them. The route then gets an `unreadOutcome` gap with the line of the raise. It gets no status for that raise, unless the first handler that would be tried catches every class.
 
+Some wrappers run outside the framework's error handling, as Starlette's middleware does. Their reference has `outsideErrorHandlers`, with the classes whose handlers still get what the wrapper raises. For such a raise, composition leaves out every other handler and the framework's own response. When no handler is left, the raise stays a throw without a status, like any error nothing catches.
+
 An error handler's own paths can test the class and send a status off the error, as Express error middleware does:
 
 ```ts

@@ -116,6 +116,7 @@ export function fastapiTestWrappers(
       attribute: "middleware",
       registrars: [{ made: app, covers: "everyRoute" }],
       continuationParam: 1,
+      outsideErrorHandlers: { exceptFor: ["Exception"] },
     },
     {
       type: "decoratedWrapper",

@@ -274,6 +274,78 @@ ${handler(409, "IntegrityError")}
   });
 });
 
+describe("what a FastAPI route sends for an error raised before it runs", () => {
+  const APP = `
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+app = FastAPI()
+
+
+def refuse(request):
+    if "authorization" not in request.headers:
+        raise HTTPException(status_code=401)
+
+`;
+  const middleware = (raises: string): string => `
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    if "authorization" not in request.headers:
+        ${raises}
+    return await call_next(request)
+
+
+@app.get("/things")
+def things():
+    return []
+
+`;
+  const dependency = (raises: string): string => `
+def login(request: Request):
+    if "authorization" not in request.headers:
+        ${raises}
+
+
+@app.get("/things", dependencies=[Depends(login)])
+def things():
+    return []
+
+`;
+  const refusals = ["raise HTTPException(status_code=401)", "refuse(request)"];
+
+  it.each(refusals)("in middleware, by %s", async (raises) => {
+    const cases: Record<string, string[]> = {
+      "": [],
+      [handler(513, "HTTPException")]: [],
+      [handler(520, "401")]: [],
+      [handler(511, "Exception")]: ["511"],
+      [handler(512, "500")]: ["512"],
+      [handler(513, "HTTPException") + handler(511, "Exception")]: ["511"],
+    };
+    for (const [handlers, sent] of Object.entries(cases)) {
+      const summaries = await extracted({
+        "main.py": APP + middleware(raises) + handlers,
+      });
+      expect(sentBy(summaries, "things"), handlers).toEqual(sent);
+    }
+  });
+
+  it.each(refusals)("in a dependency, by %s", async (raises) => {
+    const cases: Record<string, string[]> = {
+      "": ["401"],
+      [handler(511, "Exception")]: ["401"],
+      [handler(513, "HTTPException")]: ["513"],
+      [handler(520, "401")]: ["520"],
+    };
+    for (const [handlers, sent] of Object.entries(cases)) {
+      const summaries = await extracted({
+        "main.py": APP + dependency(raises) + handlers,
+      });
+      expect(sentBy(summaries, "things"), handlers).toEqual(sent);
+    }
+  });
+});
+
 describe("the error handlers of a run with two FastAPI apps", () => {
   const app = (name: string, status: number): string => `
 from fastapi import FastAPI, Request

@@ -37,7 +37,7 @@ app.include_router(router, prefix="/v1")
 | `JSONResponse(..., status_code=...)` or `TemplateResponse(...)` | response status from the returned object |
 | `mount(..., StaticFiles(...))` or `openapi_url` / `docs_url` | paths served beside the route table |
 
-Header underscores become hyphens (`x_tenant_id` becomes `x-tenant-id`). Positional status arguments on `TemplateResponse` get low confidence because Starlette changed parameter order across `0.29` and `1.0`, while `status_code=` keeps full confidence. An `HTTPException` goes to the app's handler for its status, or else to the one for its class, and a request that doesn't validate goes to the one for `RequestValidationError`. FastAPI responds itself when there isn't one, even beside a handler for `Exception`. An `include_router` call that only tests run doesn't mount a router created in production code.
+Header underscores become hyphens (`x_tenant_id` becomes `x-tenant-id`). Positional status arguments on `TemplateResponse` get low confidence because Starlette changed parameter order across `0.29` and `1.0`, while `status_code=` keeps full confidence. An `HTTPException` goes to the app's handler for its status, or else to the one for its class, and a request that doesn't validate goes to the one for `RequestValidationError`. FastAPI responds itself when there isn't one, even beside a handler for `Exception`. An error raised in middleware goes only to that last one, because the others run inside the middleware. An `include_router` call that only tests run doesn't mount a router created in production code.
 
 ## Re-exporting FastAPI
 

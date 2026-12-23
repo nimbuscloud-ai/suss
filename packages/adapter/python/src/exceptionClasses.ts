@@ -536,6 +536,15 @@ export function caughtByStatus(
     : { ...read([errorsOf]), catchesStatus: { status, field } };
 }
 
+/** The paths that classes a pack gives go by in a summary, `builtins.Exception` for `Exception`. */
+export function classPathsInPack(
+  names: readonly string[],
+  db: Database | undefined,
+): string[] {
+  const { byPath } = exceptionsOf(db);
+  return names.map((name) => classNamedInPack(name, byPath).exceptionType);
+}
+
 /** What a handler for these classes catches, as composition matches a raise against it. */
 function caughtClassesOf(classes: readonly RaisedClass[]): CaughtClasses {
   return {
