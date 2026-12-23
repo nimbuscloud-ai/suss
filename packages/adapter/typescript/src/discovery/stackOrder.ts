@@ -58,13 +58,34 @@ function orderInOneFunction(a: StackPlace, b: StackPlace): StackOrder {
   if (a.call === b.call) {
     return orderOfNumbers(a.position, b.position);
   }
-  if (
-    a.call.getSourceFile() !== b.call.getSourceFile() ||
-    findEnclosingFunction(a.call) !== findEnclosingFunction(b.call)
-  ) {
+  const one = writtenPlaceOf(a.call);
+  const other = writtenPlaceOf(b.call);
+  if (one.runsIn !== other.runsIn) {
     return "unknown";
   }
-  return orderOfNumbers(a.call.getStart(), b.call.getStart());
+  return orderOfNumbers(one.start, other.start);
+}
+
+/** Where a call is written, which every registration on its app is compared with. */
+interface WrittenPlace {
+  /** The function whose body the call runs in, or the file for one at the top level. */
+  runsIn: Node;
+  start: number;
+}
+
+const writtenPlaces = new WeakMap<Node, WrittenPlace>();
+
+function writtenPlaceOf(call: Node): WrittenPlace {
+  const known = writtenPlaces.get(call);
+  if (known !== undefined) {
+    return known;
+  }
+  const place: WrittenPlace = {
+    runsIn: findEnclosingFunction(call) ?? call.getSourceFile(),
+    start: call.getStart(),
+  };
+  writtenPlaces.set(call, place);
+  return place;
 }
 
 function atCall(call: Node): StackPlace {
