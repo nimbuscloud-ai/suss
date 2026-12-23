@@ -911,11 +911,11 @@ function settledStore(
     values.push(write.getRight());
   }
   // Every write in a group has a property access on its left.
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (last === undefined) {
     return null;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   const target = last.getLeft() as PropertyAccessExpression;
   const receiver = target.getExpression();
   const inOrder =

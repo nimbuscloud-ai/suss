@@ -84,11 +84,11 @@ export function ownBodyCalls(
 ): PyNode[] {
   const body = field(definition, "body");
   // The grammar writes a body on every def and every lambda.
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (body === null) {
     return [];
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   return callsUnder(
     body,
     claimedLambdas(definition, facts),
