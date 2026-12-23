@@ -72,7 +72,7 @@ The pack doesn't read `next.config.*` for `experimental.authInterrupts`, so 403 
 
 ## Paths served beside API routes
 
-`SERVED_BESIDE` declares `app/**/page.*`, App Router metadata files (`sitemap`, `robots`, `manifest`, `icon`, `apple-icon`, `opengraph-image`, `twitter-image`, `favicon`), `pages/**`, `public/**`, `middleware.*` / Next 16 `proxy.*` matchers, and `rewrites` / `redirects` in `next.config.*`. Missing-route checks consult those paths before flagging a client call inside the app. If `next.config.*` sets `basePath`, `i18n`, `pageExtensions`, or `exportPathMap`, every URL in the app can shift in ways the static rules don't replay, and missing-route checks stand down for that app.
+`SERVED_BESIDE` declares `app/**/page.*`, App Router metadata files (`sitemap`, `robots`, `manifest`, `icon`, `apple-icon`, `opengraph-image`, `twitter-image`, `favicon`), `pages/**`, `public/**`, `middleware.*` / Next 16 `proxy.*` matchers, and `rewrites` / `redirects` in `next.config.*`. Missing-route checks consult those paths before flagging a client call inside the app. A matcher is listed only when the function in that file rewrites requests or sends a success. It's listed with a doubt when the function redirects some requests or has a part suss couldn't read. If `next.config.*` sets `basePath`, `i18n`, `pageExtensions`, or `exportPathMap`, every URL in the app can shift in ways the static rules don't replay, and missing-route checks stand down for that app.
 
 ### Functions the config goes through
 

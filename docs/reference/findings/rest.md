@@ -432,11 +432,17 @@ A rewrite or a redirect may not apply to every request at its path. It can have 
 the redirect `/:path*` at next.config.js:162 may serve this call: it asks for more than the path, such as a host or a header
 ```
 
+The function in a Next.js `proxy.ts` or `middleware.ts` counts by what it does with a request:
+
+- A function that refuses some requests and hands the others on never serves a missing route, so the call is reported.
+- A function that rewrites requests or sends a success may serve the call, so the call isn't reported.
+- When the function redirects some requests, or suss couldn't read all of it, the call is reported at low confidence.
+
 There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
 
 | Pack | What else it reads as serving requests |
 |---|---|
-| Next.js | Pages and metadata files, the files under `public`, the rewrites and redirects `next.config` exports, and the matcher `middleware.ts` or `proxy.ts` exports, in TypeScript or JavaScript. |
+| Next.js | Pages and metadata files, the files under `public`, the rewrites and redirects `next.config` exports, and the paths `middleware.ts` or `proxy.ts` runs for when its function may serve a request, in TypeScript or JavaScript. |
 | Express | `express.static` and the proxy libraries it lists. |
 | Rails | The files under `public`. An engine `mount` covers the path it puts the engine under. |
 | FastAPI | The docs pages and the OpenAPI document the app serves, each `mount` under its path, a route added by `add_api_route` or `add_route`, middleware added by `add_middleware`, and an error handler added for the not-found error. |

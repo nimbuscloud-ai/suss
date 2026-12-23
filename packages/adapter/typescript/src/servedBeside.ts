@@ -13,9 +13,11 @@ import path from "node:path";
 import picomatch from "picomatch";
 import { Node } from "ts-morph";
 
-import { boundaryKey, restBinding } from "@suss/behavioral-ir";
+import { boundaryKey, restBinding, wrapperIndex } from "@suss/behavioral-ir";
 import {
   type RunReads,
+  type ServesInFront,
+  servesInFront,
   stampServedBeside,
   staticDirectoryEntries,
 } from "@suss/extractor";
@@ -64,6 +66,7 @@ import type {
 } from "@suss/extractor";
 import type { CallExpression, Project, SourceFile } from "ts-morph";
 import type { MountBeside } from "./discovery/mountPrefix.js";
+import type { FileMiddlewareReader } from "./fileMiddleware.js";
 
 export interface ServedBesideRun {
   frameworks: readonly PatternPack[];
@@ -82,6 +85,7 @@ export interface ServedBesideRun {
   pluginsFollowed: ReadonlySet<string>;
   /** The registrations inside project helpers that their call sites fill in. */
   helpers: ExpandedRegistrations;
+  fileMiddleware: Pick<FileMiddlewareReader, "functionsOf">;
 }
 
 /** Writes, on each route of every pack that states it, what the pack read beside its routes. */
@@ -142,7 +146,14 @@ function stampFrom(
         : configEntries(declared.config, configFile, open(configFile), syntax)),
       ...(declared.middleware === undefined
         ? []
-        : middlewareEntries(declared.middleware, run, read, syntax)),
+        : middlewareEntries(
+            pack,
+            declared.middleware,
+            summaries,
+            run,
+            read,
+            syntax,
+          )),
       ...mountEntries(run.mounts.get(pack.name) ?? []),
       ...heldEntries(pack, declared, run),
     ];
@@ -615,11 +626,13 @@ function listItems(value: ValueOps): readonly ValueOps[] | null {
 }
 
 /**
- * The paths the middleware runs for: what its matcher says, or every
- * path when it states no matcher.
+ * What the middleware serves without a route: every path it runs for, or
+ * nothing when it only refuses requests and hands them on.
  */
 function middlewareEntries(
+  pack: PatternPack,
   declared: ServedMiddleware,
+  summaries: readonly BehavioralSummary[],
   run: ReadableRun,
   read: (file: string) => ModuleOps | null,
   syntax: Syntax,
@@ -628,7 +641,31 @@ function middlewareEntries(
   if (file === null) {
     return [];
   }
-  const module = read(file);
+  const functions = run.fileMiddleware.functionsOf(file, pack);
+  const inFront: ServesInFront =
+    functions === null
+      ? { serves: "yes" }
+      : servesInFront(
+          functions,
+          wrapperIndex(summaries),
+          declared.rewriteCalls ?? [],
+        );
+  if (inFront.serves === "no") {
+    return [];
+  }
+  const entries = pathsRunFor(declared, file, read(file), syntax);
+  return inFront.serves === "yes"
+    ? entries
+    : entries.map((entry) => ({ ...entry, mayNotServe: inFront.why }));
+}
+
+/** The paths a middleware file runs for: what its matcher says, or every path when it states no matcher. */
+function pathsRunFor(
+  declared: ServedMiddleware,
+  file: string,
+  module: ModuleOps | null,
+  syntax: Syntax,
+): ServedBesideEntry[] {
   if (module === null) {
     return [anyPathEntry("middleware", inFile(file, "the middleware file"))];
   }

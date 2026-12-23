@@ -1,8 +1,9 @@
 /**
- * A framework's config over the extraction cache. No route imports the
- * config or the files it takes its rules from, so an edit of one of them
- * has to give each route what a run without the cache does. A run from
- * source declines to cache, so `./version.js` is mocked here.
+ * What a framework serves beside its routes, over the extraction cache. No
+ * route imports the framework's config, the function in front of it or
+ * the files those two import, so an edit of one of them has to give each
+ * route what a run without the cache does. A run from source declines to
+ * cache, so `./version.js` is mocked here.
  */
 
 import fs from "node:fs";
@@ -40,6 +41,7 @@ const pack: PatternPack = {
       rules: [{ key: "rewrites", by: "rewrite" }],
       unread: [],
     },
+    middleware: { files: ["proxy.ts"], export: "config", property: "matcher" },
     patternSyntax: "pathToRegexp",
   },
 };
@@ -69,13 +71,15 @@ async function run(cached: boolean): Promise<BehavioralSummary[]> {
   }
 }
 
-/** The path of each rewrite on the one route, in a run that uses the cache, checked against one that doesn't. */
-async function rewritten(): Promise<(string | undefined)[]> {
+/** The paths served beside the one route, in a run that uses the cache, checked against one that doesn't. */
+async function servedPaths(): Promise<(string | undefined)[]> {
   const summaries = await run(true);
   expect(summaries).toEqual(await run(false));
-  return summaries.flatMap((summary) =>
-    (readServedBesideMetadata(summary)?.entries ?? []).map((one) => one.path),
-  );
+  return summaries
+    .filter(({ kind }) => kind === "handler")
+    .flatMap((route) =>
+      (readServedBesideMetadata(route)?.entries ?? []).map((one) => one.path),
+    );
 }
 
 beforeAll(async () => {
@@ -117,10 +121,33 @@ describe("a config whose rules are in another file", () => {
        export default config;\n`,
     );
 
-    expect(await rewritten()).toEqual(["/old"]);
+    expect(await servedPaths()).toEqual(["/old"]);
     await run(true);
     expect(seen.at(-1)?.kind).toBe("hit");
     rules("/older");
-    expect(await rewritten()).toEqual(["/older"]);
+    expect(await servedPaths()).toEqual(["/older"]);
+  });
+});
+
+describe("the function in front of the routes", () => {
+  it("is asked again whether it serves a request after an edit of a function it calls", async () => {
+    const check = (status: number): void =>
+      write(
+        "check.ts",
+        `export function check(request: Request) { return Response.json({}, { status: ${status} }); }\n`,
+      );
+    check(401);
+    write(
+      "proxy.ts",
+      `import { check } from "./check";
+       export const config = { matcher: "/orders/:path*" };
+       export function proxy(request: Request) { return check(request); }\n`,
+    );
+
+    expect(await servedPaths()).toEqual([]);
+    check(200);
+    expect(await servedPaths()).toEqual(["/orders/:path*"]);
+    check(403);
+    expect(await servedPaths()).toEqual([]);
   });
 });
