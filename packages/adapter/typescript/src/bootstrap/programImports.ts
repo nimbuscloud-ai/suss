@@ -29,7 +29,7 @@ export interface FileImports {
    * a slash is a folder, and is there for everything looked for in it.
    */
   readonly missing: readonly string[];
-  /** The package.json files the compiler read to find them, or looked for. A change to one can move an import. */
+  /** The package.json files read to find them, or looked for. A change to one can move an import. */
   readonly manifests: readonly string[];
 }
 
@@ -128,9 +128,10 @@ function resolveImportsOf(
   const cache = resolutionCacheFor(project, options);
   const disk = diskSeenWith(cache, host);
   const importer = sourceFile.getFilePath();
-  const files = new Set<string>(sourceBehind(importer));
-  const missing = new Set<string>();
-  const manifests = new Set<string>();
+  const behind = sourceBehind(project, importer);
+  const files = new Set(behind.files);
+  const missing = new Set(behind.missing);
+  const manifests = new Set(behind.manifests);
   for (const { specifier, mode, listed } of importsIn(sourceFile, options)) {
     // The facts resolve an import without a mode and the program with one.
     // They differ for a package with an entry for each module system.

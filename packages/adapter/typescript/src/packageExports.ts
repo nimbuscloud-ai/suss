@@ -52,6 +52,8 @@ export interface ResolvedPackageExport {
 export interface ResolvePackageExportsResult {
   packageName: string;
   entries: ResolvedPackageExport[];
+  /** Where the source of an entry was looked for, when it isn't at any of them. */
+  missingSources: string[];
   warnings: string[];
 }
 
@@ -85,13 +87,16 @@ export function resolvePackageExports(
   const packageName = pkg.name ?? path.basename(pkgDir);
   const warnings: string[] = [];
   const entries: ResolvedPackageExport[] = [];
+  const missingSources: string[] = [];
 
   const pushEntry = (subPath: string, distPath: string | undefined): void => {
     if (distPath === undefined) {
       return;
     }
-    const src = resolveSourceFor(pkgDir, distPath, opts.srcRoot);
-    if (src === null) {
+    const candidates = sourcesFor(pkgDir, distPath, opts.srcRoot);
+    const src = candidates.find((candidate) => fs.existsSync(candidate));
+    if (src === undefined) {
+      missingSources.push(...candidates);
       warnings.push(
         `cannot resolve source for ${packageName} ${subPath} (${distPath})`,
       );
@@ -128,7 +133,7 @@ export function resolvePackageExports(
     pushEntry(".", pkg.types ?? pkg.main ?? pkg.module);
   }
 
-  return { packageName, entries, warnings };
+  return { packageName, entries, missingSources, warnings };
 }
 
 /**
@@ -166,18 +171,35 @@ export function resolvePackageExportsCached(
   return fresh;
 }
 
+export interface BuiltEntries {
+  readonly entries: readonly ResolvedPackageExport[];
+  /** Where nothing is yet. A file that appears at one of these can add an entry. */
+  readonly missing: readonly string[];
+}
+
 /**
  * The entries that can lead from a published declaration to its source.
  * An entry that is its own source leads back to the same declaration, and
  * one whose published file hasn't been built exports nothing.
  */
-export function builtEntriesOf(packageDir: string): ResolvedPackageExport[] {
-  return resolvePackageExportsCached(
+export function builtEntriesOf(packageDir: string): BuiltEntries {
+  const { entries, missingSources } = resolvePackageExports(
     path.join(packageDir, "package.json"),
-  ).entries.filter(
-    ({ publishedFile, sourceFile }) =>
-      publishedFile !== sourceFile && fs.existsSync(publishedFile),
   );
+  const built: ResolvedPackageExport[] = [];
+  const missing = [...missingSources];
+  for (const entry of entries) {
+    if (entry.publishedFile === entry.sourceFile) {
+      continue;
+    }
+
+    if (fs.existsSync(entry.publishedFile)) {
+      built.push(entry);
+    } else {
+      missing.push(entry.publishedFile);
+    }
+  }
+  return { entries: built, missing };
 }
 
 /** Drop every resolved package.json. Tests reach for this; a run does not. */
@@ -227,11 +249,12 @@ function subPathToPrefix(subPath: string): string[] {
   return subPath.split("/").filter((s) => s.length > 0);
 }
 
-function resolveSourceFor(
+/** Where the source of a published file can be, most likely first. */
+function sourcesFor(
   pkgDir: string,
   distPath: string,
   srcRoot: string | undefined,
-): string | null {
+): string[] {
   // Normalise distPath: "./dist/index.d.ts" → "dist/index.d.ts"
   const rel = distPath.replace(/^\.\//, "");
   // dist/foo/bar.d.ts → src/foo/bar
@@ -242,12 +265,7 @@ function resolveSourceFor(
     .replace(/\.cjs$/, "")
     .replace(/\.mjs$/, "")
     .replace(/\.ts$/, "");
-  const candidates = [`${stem}.ts`, `${stem}.tsx`];
-  for (const candidate of candidates) {
-    const abs = path.resolve(pkgDir, candidate);
-    if (fs.existsSync(abs)) {
-      return abs;
-    }
-  }
-  return null;
+  return [`${stem}.ts`, `${stem}.tsx`].map((candidate) =>
+    path.resolve(pkgDir, candidate),
+  );
 }

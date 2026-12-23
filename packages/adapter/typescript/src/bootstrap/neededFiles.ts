@@ -16,10 +16,13 @@ import path from "node:path";
 import { namedPackageDirAbove } from "@suss/behavioral-ir/files";
 
 import { builtEntriesOf } from "../packageExports.js";
+import { createProgramMemo } from "../programMemo.js";
 import { nodeLoadsItsOwn } from "../walk/nodeOwnModules.js";
 import { checkerReads, isJavaScript } from "./sourceFileLookup.js";
 
 import type { Project } from "ts-morph";
+import type { BuiltEntries } from "../packageExports.js";
+import type { FileImports } from "./programImports.js";
 
 /**
  * Whether the project has to load the file that an import in one of its
@@ -47,23 +50,52 @@ export function projectLoads(
   );
 }
 
+const NO_IMPORTS: FileImports = { files: [], missing: [], manifests: [] };
+
 /**
- * The source of the package a declaration file is in, when the package
- * publishes built files. Those come too, since an export there says which
- * source declaration is meant.
+ * What leads from a declaration file to the source of the package it is
+ * in, when the package publishes built files. Those come too, since an
+ * export there says which source declaration is meant. It has the form of
+ * a file's imports, so whatever notices that an import moved notices this.
  */
-export function sourceBehind(filePath: string): string[] {
+export function sourceBehind(project: Project, filePath: string): FileImports {
   if (!/\.d\.[cm]?ts$/.test(filePath) || isInstalled(filePath)) {
-    return [];
+    return NO_IMPORTS;
   }
 
   const packageDir = namedPackageDirAbove(path.dirname(filePath));
-  return packageDir === null
-    ? []
-    : builtEntriesOf(packageDir).flatMap((one) => [
-        one.publishedFile,
-        one.sourceFile,
-      ]);
+  if (packageDir === null) {
+    return NO_IMPORTS;
+  }
+
+  const { entries, missing } = builtEntriesIn(project, packageDir);
+  return {
+    files: entries.flatMap((one) => [one.publishedFile, one.sourceFile]),
+    missing,
+    manifests: [path.join(packageDir, "package.json")],
+  };
+}
+
+const entriesByPackage = createProgramMemo<
+  Project,
+  Map<string, BuiltEntries>
+>();
+
+/** `builtEntriesOf`, asked once per package. Each of its declaration files and each call into it asks. */
+export function builtEntriesIn(
+  project: Project,
+  packageDir: string,
+): BuiltEntries {
+  const byPackage = entriesByPackage.get(project, project) ?? new Map();
+  entriesByPackage.set(project, project, byPackage);
+  const known = byPackage.get(packageDir);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const found = builtEntriesOf(packageDir);
+  byPackage.set(packageDir, found);
+  return found;
 }
 
 export function isInstalled(filePath: string): boolean {

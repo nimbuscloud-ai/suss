@@ -400,7 +400,7 @@ function readSpecifierPaths(
 
   const cache = resolutionCacheFor(project, options);
   const unlisted = unlistedSpecifiersInText(filePath, text);
-  const paths = sourceBehind(filePath);
+  const paths = [...sourceBehind(project, filePath).files];
   for (const specifier of specifiersInText(text)) {
     const resolved = ts.resolveModuleName(
       specifier,

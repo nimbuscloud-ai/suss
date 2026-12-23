@@ -413,6 +413,76 @@ describe("an adapter kept between runs", () => {
     },
   );
 
+  const DECLARED = "export declare function statusFor(id: string): number;\n";
+  const PASSED_ON = 'export { statusFor } from "./read";\n';
+  const toolsManifest = (types: string) =>
+    JSON.stringify({ name: "@acme/tools", types });
+
+  /** A write to a sibling package that lets its built declaration lead to its source, given what the package starts with. */
+  const LEADS_TO_SOURCE = {
+    "the package.json points at the built files": {
+      already: {
+        "package.json": toolsManifest("src/status.ts"),
+        "dist/status.d.ts": PASSED_ON,
+        "src/status.ts": statusFile(418),
+      },
+      write: ["package.json", toolsManifest("dist/status.d.ts")],
+    },
+    "the entry gets built": {
+      already: {
+        "package.json": toolsManifest("dist/status.d.ts"),
+        "src/status.ts": statusFile(418),
+      },
+      write: ["dist/status.d.ts", PASSED_ON],
+    },
+  } as const;
+
+  describe.each(Object.entries(LEADS_TO_SOURCE))(
+    "after %s in a sibling package",
+    (_what, { already, write: [written, text] }) => {
+      it.each([
+        ["without a cache", false],
+        ["with a cache", true],
+      ])("says what a fresh adapter says %s", async (_how, cached) => {
+        const dir = await makeProject();
+        const handler = (from: string) =>
+          `import { statusFor } from "${from}";\nexport function get(id: string): number {\n  return statusFor(id);\n}\n`;
+        await write(dir, "src/orders.ts", handler("../libs/tools/dist/read"));
+        // Gives the source a summary the first handler's call can link to.
+        await write(dir, "libs/tools/src/server.ts", handler("./status"));
+        await write(dir, "libs/tools/dist/read.d.ts", DECLARED);
+        await write(
+          dir,
+          "tsconfig.json",
+          JSON.stringify({
+            compilerOptions: { moduleResolution: "bundler", module: "ES2022" },
+            include: ["src", "libs/*/src"],
+          }),
+        );
+        for (const [file, content] of Object.entries(already)) {
+          await write(dir, `libs/tools/${file}`, content);
+        }
+        await clockTick();
+        const { createTypeScriptAdapter: create } =
+          await adapterModuleWithCacheOn();
+        const kept = create({
+          tsConfigFilePath: path.join(dir, "tsconfig.json"),
+          frameworks: [pack],
+          cacheDir: cached ? path.join(dir, ".suss", "cache") : null,
+        });
+        const before = await kept.extractAll();
+        expect(kept.refresh().startedOver).toBeNull();
+
+        await write(dir, `libs/tools/${written}`, text);
+        kept.refresh();
+        const after = await kept.extractAll();
+
+        expect(comparable(after)).not.toEqual(comparable(before));
+        expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
+      });
+    },
+  );
+
   describe("with an installed package", () => {
     const install = async (
       dir: string,
