@@ -68,6 +68,15 @@ Framework pack for [Rails](https://rubyonrails.org/) controller actions and the 
   ```
 
   `new` and `create` don't report the login redirect, and the other actions do. The adapter follows such a call into a concern's `class_methods do` block, a `ClassMethods` module, a module the controller extends, or a parent class, with the arguments the call passes. It does the same for a class method that calls `before_action` or `rescue_from`. When it can't tell which actions a skip is for, or whether the skip runs at all, the filter stays on those actions, its responses get a low confidence, and the reason is printed beside them.
+- **HTTP authentication**: Rails sends the 401 for its own name and password check, so the pack says which calls make one:
+
+  ```ruby
+  class Admin::ReportsController < ApplicationController
+    http_basic_authenticate_with name: ENV["ADMIN"], password: ENV["PASSWORD"], except: :index
+  end
+  ```
+
+  Every action but `index` now reports a 401 beside its own outcomes. `authenticate_or_request_with_http_basic`, and the `_token` and `_digest` calls beside it, send 401 when the check fails and go on when it passes, in a filter or in an action. `request_http_basic_authentication` and its two siblings always send it. `authenticate_with_http_basic` only returns what its block does, so it adds no response. The condition on the 401 is the call's name without its arguments, which may contain a password.
 - **The methods Rails gives every controller**: when an action uses `params[:id]`, `render`, `head`, `session` or `redirect_to`, it is calling something `ActionController::Base` or `ActionController::API` defines, which the project did not write. The pack declares those methods, and the adapter leaves them out of the action's effects. What remains is what the action reaches in the project: its services, its models and its own helpers. A controller method that a gem defines is a separate case, and a project lists those with `inheritedMethodNames` below.
 - **The naming-convention fallback**: when the routes file this pack was given does not exist, every action named after one of Rails' seven conventional actions (`index`, `show`, `new`, `create`, `edit`, `update`, `destroy`) is bound at the method and path the convention gives it, and the run records one gap saying so. When the routes file does exist, it decides. An action it does not route stays unbound, even if its name looks conventional.
 - **Configuration files rendered at boot**: Rails renders every YAML file it loads from `config/` through ERB before parsing it. That covers `database.yml`, `cable.yml`, `storage.yml` and any file `config_for` loads, and Solid Queue's `queue.yml` and Sidekiq's `sidekiq.yml` are rendered the same way. The pack lists each `.yml` file directly under `config/` as a boot template, and the adapter reads the Ruby in its tags as code that runs when the app loads. `url: <%= ENV['DATABASE_URL'] %>` in `database.yml` is then a read of `DATABASE_URL` on a load-time unit named `database.yml`, and not on any action. Locale files sit in `config/locales` and are not rendered, so they are left out.
