@@ -233,6 +233,33 @@ describe("resolveCallable", () => {
     ).toContain("cross-file wrap");
   });
 
+  // The walk from what the wrapper returns has to leave the wrapper and
+  // come back to the function written inside it.
+  it.each([
+    ["set on each call", "kept = () => fn(); return kept;"],
+    ["set on the first call", "if (!kept) { kept = () => fn(); } return kept;"],
+    ["set by another function", "keep(() => fn()); return kept;"],
+  ])(
+    "unwraps a wrapper that returns a variable of the module, %s",
+    (_when, body) => {
+      const project = projectOf({
+        "/mod.ts": `
+        type Run = () => string;
+        let kept: Run | undefined;
+        function keep(made: Run) { kept = made; }
+        function wrap(fn: Run): Run { ${body} }
+        const inner = () => "kept outside";
+        export const handler = wrap(inner);
+      `,
+      });
+      const store = new ResolutionStore();
+
+      expect(
+        resolvedBody(store, exportValue(project, "/mod.ts", "handler")),
+      ).toContain('"kept outside"');
+    },
+  );
+
   it("unwraps a declared wrapper it cannot see into", () => {
     expect(
       wrappedHandler({
