@@ -295,7 +295,11 @@ import {
   type ResponseHandOffOptions,
 } from "./responseHandOff.js";
 import { runReadsOf } from "./runReads.js";
-import { stampServedBesideOn } from "./servedBeside.js";
+import {
+  registrationsUnreadIn,
+  type ServedBesideRun,
+  stampServedBesideOn,
+} from "./servedBeside.js";
 import { addedDeclarationsIn, EVERY_FILE } from "./shapes/addedDeclarations.js";
 import { withDefinitions } from "./shapes/definitions.js";
 import { collectClientFieldAccesses } from "./shapes/fieldAccesses.js";
@@ -4227,19 +4231,18 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       ),
     ),
   );
-  timer.time("stampServedBeside", () =>
-    stampServedBesideOn(enriched, {
-      frameworks,
-      project,
-      store: resolution,
-      root: reading.runRoot,
-      sourceFiles,
-      mounts: mountPrefixes.servedBeside ?? new Map(),
-      servers: mountPrefixes.servers ?? new Map(),
-      listedMounts: mountPrefixes.listedMounts ?? new Set(),
-      helpers: projectHelpers,
-    }),
-  );
+  const beside: ServedBesideRun = {
+    frameworks,
+    project,
+    store: resolution,
+    root: reading.runRoot,
+    sourceFiles,
+    mounts: mountPrefixes.servedBeside ?? new Map(),
+    servers: mountPrefixes.servers ?? new Map(),
+    listedMounts: mountPrefixes.listedMounts ?? new Set(),
+    helpers: projectHelpers,
+  };
+  timer.time("stampServedBeside", () => stampServedBesideOn(enriched, beside));
   timer.time("liftSchemasOntoDocuments", () =>
     liftSchemasOntoDocuments(enriched),
   );
@@ -4268,7 +4271,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     closureOwnership,
     closureFacts,
     reusedOwners: merged.reusedOwners,
-    unread: unreadOfWalk(reading, projectHelpers, skipped),
+    unread: unreadOfWalk(reading, projectHelpers, skipped, beside),
   };
 }
 
@@ -4285,6 +4288,7 @@ function unreadOfWalk(
   { frameworks, sourceFiles, tallies }: FileReading,
   projectHelpers: ProjectHelperIndex,
   skipped: SkippedFiles,
+  beside: ServedBesideRun,
 ): RunUnread {
   const projectRoot = walkedRootOf(sourceFiles);
   return runUnreadOf({
@@ -4297,6 +4301,7 @@ function unreadOfWalk(
         contributed: projectHelpers.patternsFor(pack.name),
       }).map((helper) => ({ pack: pack.name, helper })),
     ),
+    registrationsUnread: registrationsUnreadIn(beside),
   });
 }
 

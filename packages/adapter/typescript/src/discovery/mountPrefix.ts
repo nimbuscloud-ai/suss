@@ -311,11 +311,7 @@ export function buildMountPrefixIndex(
     }
   }
 
-  const servers = new Map(
-    [...subjectIdsByPack].filter(([packName]) =>
-      servingCallsByPack.has(packName),
-    ),
-  );
+  const servers = subjectIdsByPack;
   const globalPrefixes = agreedGlobalPrefixes(globalPrefixWork, resolution);
   const versionings = agreedVersionings(versioningWork, resolution);
   const mountedRouters = new Map<Node, Set<number>>();

@@ -115,6 +115,7 @@ Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, 
 | `resultParam` | The parameter that receives a value the framework worked out first, such as the outcome of validating a request. | unset |
 | `variadic` | The method takes an optional path and then any number of functions, as Express's `use(path?, ...fns)` does. Each function is a wrapper, and a path written first narrows them. | unset |
 | `inStackOrder` | The framework runs wrappers and routes in the order they were registered. See below. | unset |
+| `unread` | The pack can't read this wrapper yet. It says which argument is the event and which events run before the handler. Each route on the routable gets a gap, and suss lists the call under `Not read`. | unset |
 
 ```ts
 app.use(requireAuth);                       // { method: "use", targetPosition: 0, continuationParam: 2 }

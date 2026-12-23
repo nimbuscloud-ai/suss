@@ -34,6 +34,7 @@ import {
   registrationMethodsOf,
   registrationSubjectsOf,
 } from "./discovery/registrationCall.js";
+import { mayRespondFirst, writtenWithEvent } from "./discovery/wrapperIndex.js";
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
@@ -44,12 +45,14 @@ import type {
   DiscoveryPattern,
   ModuleOps,
   PatternPack,
+  RegistrationUnread,
   ServedBesideDeclaration,
   ServedConfig,
   ServedMiddleware,
+  UnreadWrapper,
   ValueOps,
 } from "@suss/extractor";
-import type { Project, SourceFile } from "ts-morph";
+import type { CallExpression, Project, SourceFile } from "ts-morph";
 import type { MountBeside } from "./discovery/mountPrefix.js";
 
 export interface ServedBesideRun {
@@ -128,6 +131,78 @@ function stampFrom(
       ...heldEntries(pack, declared, run),
     ]);
   }
+}
+
+/**
+ * Each call on an app a pack builds that the pack says it doesn't read. An app with no route suss read has no summary to say this on.
+ */
+export function registrationsUnreadIn(
+  run: Pick<ServedBesideRun, "frameworks" | "servers" | "store">,
+): RegistrationUnread[] {
+  return run.frameworks.flatMap((pack) => {
+    const methods = new Set(pack.registersUnread ?? []);
+    const hooks = new Map(
+      pack.discovery.flatMap(({ wraps }) =>
+        wraps !== undefined && "method" in wraps && wraps.unread !== undefined
+          ? [[wraps.method, wraps.unread] as const]
+          : [],
+      ),
+    );
+    const servers = run.servers.get(pack.name);
+    if (servers === undefined || methods.size + hooks.size === 0) {
+      return [];
+    }
+
+    const uses = [...run.store.heldUsesOf([...servers]).values()];
+    return uses.flatMap(({ calls }) =>
+      calls.flatMap(({ call, method }) => {
+        const node = run.store.factAccess().nodeOf(call);
+        if (node === undefined || !Node.isCallExpression(node)) {
+          return [];
+        }
+
+        const written = writtenWhenUnread(node, {
+          always: methods.has(method),
+          hook: hooks.get(method),
+          store: run.store,
+        });
+        if (written === null) {
+          return [];
+        }
+
+        return [
+          {
+            pack: pack.name,
+            written: (written.split("\n")[0] ?? "").slice(0, 200),
+            file: node.getSourceFile().getFilePath(),
+            line: node.getStartLineNumber(),
+          },
+        ];
+      }),
+    );
+  });
+}
+
+/** How the run's list spells a call the pack doesn't read, or null for one it needn't list. */
+function writtenWhenUnread(
+  call: CallExpression,
+  {
+    always,
+    hook,
+    store,
+  }: {
+    always: boolean;
+    hook: UnreadWrapper | undefined;
+    store: ResolutionStore;
+  },
+): string | null {
+  if (always) {
+    return call.getExpression().getText();
+  }
+
+  return hook !== undefined && mayRespondFirst(call, hook, store)
+    ? writtenWithEvent(call, hook)
+    : null;
 }
 
 /**

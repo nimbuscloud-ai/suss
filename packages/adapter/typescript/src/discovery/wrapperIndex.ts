@@ -12,7 +12,9 @@
  * other, and the edge built here is a reference to that summary.
  */
 
-import { Node, type SourceFile } from "ts-morph";
+import path from "node:path";
+
+import { type CallExpression, Node, type SourceFile } from "ts-morph";
 
 import { joinMountedPath } from "@suss/resolution";
 
@@ -44,6 +46,7 @@ import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
 import type {
   DiscoveryPattern,
   PatternPack,
+  UnreadWrapper,
   WrapperMethodRegistration,
   WrapperOptionRegistration,
   WrapperRegistration,
@@ -632,6 +635,22 @@ export function discoverWrapperRegistrations(
     }
 
     const args = node.getArguments();
+    if (wraps.unread !== undefined) {
+      if (mayRespondFirst(node, wraps.unread, resolution)) {
+        const file = path.basename(sourceFile.getFilePath());
+        unresolved.push({
+          subjectId: nodeId(subjectNode),
+          callId: nodeId(node),
+          stop: {
+            callee: writtenWithEvent(node, wraps.unread),
+            reason: "unreadHook",
+            at: `${file}:${node.getStartLineNumber()}`,
+          },
+        });
+      }
+      return;
+    }
+
     const registered = registeredArguments(
       args,
       wraps,
@@ -718,6 +737,27 @@ export interface WrapperReading {
   mountPrefixes: MountPrefixIndex | undefined;
   root: string | undefined;
   byArgument: Map<Node, () => Registered>;
+}
+
+/** Whether the hook a call registers can send a response before the handler does. One whose event didn't read may. */
+export function mayRespondFirst(
+  call: CallExpression,
+  { eventPosition, respondsOn }: UnreadWrapper,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  const written = call.getArguments()[eventPosition];
+  const event =
+    written === undefined ? null : stringValueOf(written, resolution);
+  return event === null || respondsOn.includes(event);
+}
+
+/** The callee and the event as the source writes them, `app.addHook("preHandler")`. */
+export function writtenWithEvent(
+  call: CallExpression,
+  { eventPosition }: UnreadWrapper,
+): string {
+  const event = call.getArguments()[eventPosition]?.getText() ?? "";
+  return `${call.getExpression().getText()}(${event})`;
 }
 
 /** The arguments a registration call registers functions in, and the path it narrows them to. */

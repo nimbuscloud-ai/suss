@@ -107,6 +107,7 @@ Every part says where the code is: `workspace` as the summaries spell it, `direc
 | `exportsUnread` | The exports of files whose re-export chains TypeScript couldn't follow. | |
 | `packThrew` | What a pack would have read in a file where one of its hooks threw. | |
 | `helperUnmatched` | What a helper the pack found registers, when the pack didn't match any call to it. | |
+| `registrationUnread` | What one call adds to an app, when the pack doesn't read that kind of call, such as Fastify's `app.register`. `written` is the call, and `line` is where it is. | |
 | `submoduleNotCheckedOut` | A submodule that isn't checked out, which any language can hit. | |
 | `manifestReadInPart` | Part of a Python manifest, such as a `pyproject.toml` that isn't valid TOML. | |
 | `formatNotRead` | Files in a format suss doesn't read, `.vue` and `.svelte`. | |

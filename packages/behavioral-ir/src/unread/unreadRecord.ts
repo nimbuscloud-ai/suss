@@ -153,6 +153,12 @@ const RECORDED_PARTS = [
   }),
   /** A helper the pack found in the project, and did not match any call to. */
   part("helperUnmatched", { pack: z.string(), helper: z.string() }),
+  /** A call in the file in `files` that adds routes or a hook to an app in a way the pack doesn't read. */
+  part("registrationUnread", {
+    pack: z.string(),
+    written: z.string(),
+    line: z.number(),
+  }),
   /** A submodule at `directory` that is not checked out. */
   part("submoduleNotCheckedOut", {}),
   /** A project deeper than `init` looks, which these packs would read. */
