@@ -14,6 +14,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { ownValue } from "@suss/ir-core";
+
 import type { Ecosystem } from "@suss/ir-core";
 
 type StorageSystem = "postgresql" | "mysql" | "sqlite";
@@ -120,7 +122,10 @@ export function databasesDeclaredIn(
     ...[...libraries]
       .sort((a, b) => Number(isForDevelopment(a)) - Number(isForDevelopment(b)))
       .flatMap((library) => {
-        const system = SYSTEM_OF_DRIVER[library.ecosystem][library.name];
+        const system = ownValue(
+          SYSTEM_OF_DRIVER[library.ecosystem],
+          library.name,
+        );
         return system === undefined
           ? []
           : [

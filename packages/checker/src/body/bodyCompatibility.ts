@@ -4,6 +4,8 @@
  * status are checked for every field the consumer reads.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 import {
   bodyAccessorsFor,
   statusAccessorsFor,
@@ -117,7 +119,7 @@ export function readPathStatus(
 
   if (present.type === "record") {
     const [head, ...rest] = path;
-    const providerProp = present.properties[head as string];
+    const providerProp = ownValue(present.properties, head as string);
     if (providerProp === undefined) {
       return present.spreads && present.spreads.length > 0
         ? "unknown"

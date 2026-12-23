@@ -8,6 +8,8 @@
  * because the field may well be there.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 import type { Transition, TypeShape } from "@suss/behavioral-ir";
 
 export interface DistinguishingLiteral {
@@ -58,7 +60,7 @@ function readAtPath(
     if (current.type !== "record") {
       return null;
     }
-    const next = current.properties[segment];
+    const next = ownValue(current.properties, segment);
     if (next === undefined) {
       return (current.spreads?.length ?? 0) > 0 ? null : "absent";
     }

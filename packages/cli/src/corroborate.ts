@@ -22,6 +22,7 @@ import {
   type Transition,
   type ValueRef,
 } from "@suss/behavioral-ir";
+import { ownValue, setOwnValue } from "@suss/ir-core";
 
 import type { Node, Project } from "ts-morph";
 
@@ -125,10 +126,13 @@ function buildCandidate(
     container: Record<string, unknown>,
     key: string,
   ): Record<string, unknown> => {
-    if (typeof container[key] !== "object" || container[key] === null) {
-      container[key] = {};
+    const known = ownValue(container, key);
+    if (typeof known === "object" && known !== null) {
+      return known as Record<string, unknown>;
     }
-    return container[key] as Record<string, unknown>;
+    const made: Record<string, unknown> = {};
+    setOwnValue(container, key, made);
+    return made;
   };
   for (const { root, path } of paths) {
     if (random() < 0.25) {
@@ -139,7 +143,8 @@ function buildCandidate(
       cursor = enter(cursor, path[i]);
     }
     if (path.length > 0) {
-      cursor[path[path.length - 1]] = pool[Math.floor(random() * pool.length)];
+      const picked = pool[Math.floor(random() * pool.length)];
+      setOwnValue(cursor, path[path.length - 1], picked);
     }
   }
   return roots;

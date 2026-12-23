@@ -4,6 +4,8 @@
  * this for every branch, so they agree on what a branch sees.
  */
 
+import { ownValue } from "@suss/ir-core";
+
 import { flatVariants } from "../body/unionVariants.js";
 import {
   bodyAccessorsFor,
@@ -88,7 +90,7 @@ export function pathAbsent(body: TypeShape, path: readonly string[]): boolean {
         return false;
       }
 
-      const next = v.properties[head];
+      const next = ownValue(v.properties, head);
       if (next === undefined) {
         return (v.spreads?.length ?? 0) === 0;
       }

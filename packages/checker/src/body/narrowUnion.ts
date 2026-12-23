@@ -13,7 +13,12 @@
  */
 
 import { emptyValuesMatched } from "@suss/behavioral-ir";
-import { type DispatchTable, dispatchByType } from "@suss/ir-core";
+import {
+  type DispatchTable,
+  dispatchByType,
+  ownValue,
+  setOwnValue,
+} from "@suss/ir-core";
 
 import { bodyPathOf } from "./bodyPath.js";
 import { flatVariants, hasStatedNull } from "./unionVariants.js";
@@ -70,7 +75,7 @@ function shapeAtPath(shape: TypeShape, path: readonly string[]): Lookup {
     return { kind: "nonObject" };
   }
 
-  const next = shape.properties[head];
+  const next = ownValue(shape.properties, head);
   if (next === undefined) {
     return (shape.spreads?.length ?? 0) > 0
       ? { kind: "unknown" }
@@ -228,7 +233,7 @@ function admitsPropertyTest(
         return true;
       }
 
-      const prop = v.properties[property];
+      const prop = ownValue(v.properties, property);
       return prop === undefined || allowsUndefined(prop);
     });
   }
@@ -241,7 +246,8 @@ function admitsPropertyTest(
 
     if (v.type === "record") {
       return (
-        v.properties[property] !== undefined || (v.spreads?.length ?? 0) > 0
+        ownValue(v.properties, property) !== undefined ||
+        (v.spreads?.length ?? 0) > 0
       );
     }
 
@@ -460,7 +466,7 @@ export function narrowShape(
     for (const [key, prop] of Object.entries(shape.properties)) {
       const next = narrowShape(prop, conditions, accessors, [...basePath, key]);
       changed ||= next !== prop;
-      properties[key] = next;
+      setOwnValue(properties, key, next);
     }
 
     return changed ? { ...shape, properties } : shape;

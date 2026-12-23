@@ -12,6 +12,8 @@
  * object whose keys are exactly these, with a number for `n`.
  */
 
+import { setOwnValue } from "@suss/ir-core";
+
 /** A value shorter than this saves too little to be worth a reference. */
 export const SHARED_MIN_CHARS = 32;
 
@@ -318,7 +320,7 @@ function copied(node: unknown): unknown {
   }
   const copy: Record<string, unknown> = {};
   for (const name of Object.keys(node)) {
-    copy[name] = copied(node[name]);
+    setOwnValue(copy, name, copied(node[name]));
   }
   return copy;
 }

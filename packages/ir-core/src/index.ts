@@ -41,6 +41,7 @@ export {
   unitIdentityKey,
 } from "./identityKeys.js";
 export { LANGUAGE_LABEL, languageLabel } from "./languages.js";
+export { ownValue, setOwnValue } from "./ownValues.js";
 export { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "./packSides.js";
 export {
   BoundaryBindingSchema,
