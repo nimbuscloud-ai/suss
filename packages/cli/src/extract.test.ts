@@ -359,7 +359,7 @@ describe("packs for the other two languages", () => {
   });
 
   it("hands a Python pack the wrapper modules a stub states", async () => {
-    const overlay = stubOverlayOf([
+    const overlay = await stubOverlayOf([
       {
         package: "myapp.wrappers.restx",
         statements: [{ kind: "re-exports", of: "flask_restx" }],
@@ -552,7 +552,7 @@ describe("packs for the other two languages", () => {
   });
 
   it("still hands a pack an option a stub states", async () => {
-    const overlay = stubOverlayOf([
+    const overlay = await stubOverlayOf([
       {
         package: "@acme/ledger-native",
         statements: [

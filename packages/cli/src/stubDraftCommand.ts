@@ -15,14 +15,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { pythonImportEvidence } from "@suss/adapter-python";
-import { rubyStubEvidence } from "@suss/adapter-ruby";
-import { findNearestTsconfig, stubEvidence } from "@suss/adapter-typescript";
-import { GRAPHQL_RUBY_ROOT_CLASS_NAMES } from "@suss/packs/graphql-ruby";
-import { RAILS_ROOT_CLASS_NAMES } from "@suss/packs/rails";
+import { findNearestTsconfig } from "@suss/adapter-typescript/project-files";
 
 import { resolveSource } from "./extract.js";
 import { languageOfProject } from "./language.js";
+import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
+import { rubyRootClassNames } from "./stubs.js";
 import { UsageError } from "./usageError.js";
 
 import type { PythonImportEvidence } from "@suss/adapter-python";
@@ -191,12 +189,6 @@ function pythonStubFileName(moduleName: string): string {
   return `${moduleName.replaceAll(".", "-")}.yaml`;
 }
 
-/** The root classes of every Ruby pack an `extends-base` statement can feed. */
-const KNOWN_RUBY_ROOT_CLASS_NAMES = new Set([
-  ...GRAPHQL_RUBY_ROOT_CLASS_NAMES,
-  ...RAILS_ROOT_CLASS_NAMES,
-]);
-
 /**
  * The superclasses a stub could change anything for. A pack's ancestry
  * walk stops at its own root classes without recording them, so
@@ -205,18 +197,24 @@ const KNOWN_RUBY_ROOT_CLASS_NAMES = new Set([
  */
 function actionableExtendsSites(
   evidence: RubyStubEvidence,
+  rootClassNames: ReadonlySet<string>,
 ): RubyStubEvidence["extendsSites"] {
   return evidence.extendsSites.filter(
-    (site) => !KNOWN_RUBY_ROOT_CLASS_NAMES.has(site.superclassName),
+    (site) => !rootClassNames.has(site.superclassName),
   );
 }
 
 /** Only the package's source can say which root a wrapper descends from, so every draft leaves it blank and lists the choices. */
-const BLANK_EXTENDS_LINE = `    extends: ""  # the class this ultimately extends, e.g. ${[...KNOWN_RUBY_ROOT_CLASS_NAMES].join(", ")}`;
+function blankExtendsLine(rootClassNames: ReadonlySet<string>): string {
+  return `    extends: ""  # the class this ultimately extends, e.g. ${[...rootClassNames].join(", ")}`;
+}
 
-function rubyBlankStatementLines(evidence: RubyStubEvidence): string[] {
+function rubyBlankStatementLines(
+  evidence: RubyStubEvidence,
+  rootClassNames: ReadonlySet<string>,
+): string[] {
   const direct = evidence.extendsSites.filter((site) =>
-    KNOWN_RUBY_ROOT_CLASS_NAMES.has(site.superclassName),
+    rootClassNames.has(site.superclassName),
   );
   const comment =
     direct.length > 0
@@ -242,13 +240,14 @@ function rubyBlankStatementLines(evidence: RubyStubEvidence): string[] {
     ...comment,
     "  - kind: extends-base",
     '    class: ""  # the package class a project spells as its superclass',
-    BLANK_EXTENDS_LINE,
+    blankExtendsLine(rootClassNames),
   ];
 }
 
 function rubyExtendsStatementLines(
   superclassName: string,
   sites: RubyStubEvidence["extendsSites"],
+  rootClassNames: ReadonlySet<string>,
 ): string[] {
   const count = sites.length;
   return [
@@ -258,35 +257,41 @@ function rubyExtendsStatementLines(
       .map((site) => `  #   ${site.file}:${site.line}  (${site.className})`),
     "  - kind: extends-base",
     `    class: ${JSON.stringify(superclassName)}`,
-    BLANK_EXTENDS_LINE,
+    blankExtendsLine(rootClassNames),
   ];
 }
 
-function rubyStatementLines(evidence: RubyStubEvidence): string[] {
+function rubyStatementLines(
+  evidence: RubyStubEvidence,
+  rootClassNames: ReadonlySet<string>,
+): string[] {
   const bySuperclass = new Map<string, RubyStubEvidence["extendsSites"]>();
-  for (const site of actionableExtendsSites(evidence)) {
+  for (const site of actionableExtendsSites(evidence, rootClassNames)) {
     const sites = bySuperclass.get(site.superclassName) ?? [];
     sites.push(site);
     bySuperclass.set(site.superclassName, sites);
   }
   if (bySuperclass.size === 0) {
-    return rubyBlankStatementLines(evidence);
+    return rubyBlankStatementLines(evidence, rootClassNames);
   }
   return [...bySuperclass.entries()].flatMap(([superclassName, sites]) =>
-    rubyExtendsStatementLines(superclassName, sites),
+    rubyExtendsStatementLines(superclassName, sites, rootClassNames),
   );
 }
 
 export function draftRubyYaml(
   packageName: string,
   evidence: RubyStubEvidence,
+  rootClassNames: ReadonlySet<string>,
 ): string {
   const sites = evidence.extendsSites.length + evidence.requires.length;
   const header = draftHeader(
     `Draft stub for ${packageName}, from ${sites} observed sites.`,
     packageName,
   );
-  return [...header, ...rubyStatementLines(evidence), ""].join("\n");
+  return [...header, ...rubyStatementLines(evidence, rootClassNames), ""].join(
+    "\n",
+  );
 }
 
 function rubyStubFileName(packageName: string): string {
@@ -323,9 +328,10 @@ function detectStubLanguage(
   return detected.language;
 }
 
-function typeScriptDraftResult(
+async function typeScriptDraftResult(
   options: Pick<StubDraftOptions, "package" | "tsconfig" | "dir">,
-): StubDraftResult | null {
+): Promise<StubDraftResult | null> {
+  const { stubEvidence } = await LANGUAGE_ADAPTERS.typescript();
   const source = resolveSource(options);
   const evidence = stubEvidence({
     packageName: options.package,
@@ -358,6 +364,7 @@ function typeScriptDraftResult(
 async function pythonDraftResult(
   options: Pick<StubDraftOptions, "package" | "dir">,
 ): Promise<StubDraftResult | null> {
+  const { pythonImportEvidence } = await LANGUAGE_ADAPTERS.python();
   const root = path.resolve(options.dir ?? process.cwd());
   const evidence = await pythonImportEvidence({
     packageName: options.package,
@@ -381,6 +388,7 @@ async function pythonDraftResult(
 async function rubyDraftResult(
   options: Pick<StubDraftOptions, "package" | "dir">,
 ): Promise<StubDraftResult | null> {
+  const { rubyStubEvidence } = await LANGUAGE_ADAPTERS.ruby();
   const root = path.resolve(options.dir ?? process.cwd());
   const evidence = await rubyStubEvidence({
     packageName: options.package,
@@ -390,14 +398,19 @@ async function rubyDraftResult(
     return null;
   }
 
+  const rootClassNames = new Set(
+    Object.values(await rubyRootClassNames()).flat(),
+  );
   const distinctSuperclasses = new Set(
-    actionableExtendsSites(evidence).map((site) => site.superclassName),
+    actionableExtendsSites(evidence, rootClassNames).map(
+      (site) => site.superclassName,
+    ),
   );
   return {
     language: "ruby",
     drafts: [
       {
-        yaml: draftRubyYaml(options.package, evidence),
+        yaml: draftRubyYaml(options.package, evidence, rootClassNames),
         target: path.join(
           root,
           "suss",
@@ -415,7 +428,7 @@ const DRAFT_BY_LANGUAGE: Record<
   Language,
   (
     options: Pick<StubDraftOptions, "package" | "tsconfig" | "dir">,
-  ) => Promise<StubDraftResult | null> | StubDraftResult | null
+  ) => Promise<StubDraftResult | null>
 > = {
   typescript: typeScriptDraftResult,
   python: pythonDraftResult,

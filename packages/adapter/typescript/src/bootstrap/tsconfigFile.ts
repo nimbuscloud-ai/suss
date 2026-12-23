@@ -15,12 +15,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { ts } from "ts-morph";
-
 import { workspaceAt } from "../workspacePatterns.js";
+import { compiler } from "./compiler.js";
 import { readDirectoryNoting } from "./refusedFolders.js";
 
 import type { TsconfigProblem } from "@suss/extractor";
+import type { ts } from "ts-morph";
 import type { RefusedFolders } from "./refusedFolders.js";
 
 export interface TsconfigFileRead {
@@ -43,7 +43,8 @@ const FILE_NOT_FOUND = 6053;
 const NO_INPUTS = 18003;
 
 export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
-  const { error } = ts.readConfigFile(tsConfigFilePath, ts.sys.readFile);
+  const { readConfigFile, readJsonConfigFile, sys } = compiler();
+  const { error } = readConfigFile(tsConfigFilePath, sys.readFile);
   if (error !== undefined) {
     return {
       parsed: null,
@@ -57,8 +58,8 @@ export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
   const readDirectory = readDirectoryNoting(refusedFolders);
   // Parsed from the source file, so each error says where in it TypeScript found it.
   const plain = parseTsconfigWith(
-    ts.readJsonConfigFile(tsConfigFilePath, ts.sys.readFile),
-    { ...ts.sys, readDirectory },
+    readJsonConfigFile(tsConfigFilePath, sys.readFile),
+    { ...sys, readDirectory },
     tsConfigFilePath,
   );
   const linked =
@@ -103,7 +104,7 @@ export function projectOptionsFor(tsConfigFilePath: string): {
  * config file in it that changes one of them changes this.
  */
 export function compilerSettingsText(options: ts.CompilerOptions): string {
-  return JSON.stringify([ts.version, options]);
+  return JSON.stringify([compiler().version, options]);
 }
 
 function parseTsconfigWith(
@@ -111,7 +112,7 @@ function parseTsconfigWith(
   host: ts.ParseConfigHost,
   tsConfigFilePath: string,
 ): ts.ParsedCommandLine {
-  return ts.parseJsonSourceFileConfigFileContent(
+  return compiler().parseJsonSourceFileConfigFileContent(
     source,
     host,
     path.dirname(tsConfigFilePath),
@@ -127,7 +128,7 @@ function missingFiles(parsed: ts.ParsedCommandLine): Set<string> {
       .filter((error) => error.code === FILE_NOT_FOUND)
       .map(
         (error) =>
-          `${error.file?.fileName ?? ""}\n${ts.flattenDiagnosticMessageText(error.messageText, " ")}`,
+          `${error.file?.fileName ?? ""}\n${compiler().flattenDiagnosticMessageText(error.messageText, " ")}`,
       ),
   );
 }
@@ -157,7 +158,7 @@ function linkedRead(
 
   const host = linkingHost(links, readDirectory);
   return parseTsconfigWith(
-    ts.readJsonConfigFile(tsConfigFilePath, host.readFile),
+    compiler().readJsonConfigFile(tsConfigFilePath, host.readFile),
     host,
     tsConfigFilePath,
   );
@@ -170,7 +171,10 @@ function problemsOf(
   return errors
     .filter((error) => error.code !== NO_INPUTS)
     .map((error) => {
-      const message = ts.flattenDiagnosticMessageText(error.messageText, " ");
+      const message = compiler().flattenDiagnosticMessageText(
+        error.messageText,
+        " ",
+      );
       const file = path.resolve(error.file?.fileName ?? tsConfigFilePath);
       const written = extendsValueAt(error);
       return written === null
@@ -235,17 +239,17 @@ function linkingHost(
 ): ts.ParseConfigHost & ts.ModuleResolutionHost {
   const onDisk = (requested: string): string =>
     linkedPath(links, requested) ?? requested;
+  const { sys } = compiler();
   return {
-    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+    useCaseSensitiveFileNames: sys.useCaseSensitiveFileNames,
     readDirectory,
-    fileExists: (requested) => ts.sys.fileExists(onDisk(requested)),
-    readFile: (requested) => ts.sys.readFile(onDisk(requested)),
+    fileExists: (requested) => sys.fileExists(onDisk(requested)),
+    readFile: (requested) => sys.readFile(onDisk(requested)),
     directoryExists: (requested) =>
-      requested === links.nodeModules ||
-      ts.sys.directoryExists(onDisk(requested)),
+      requested === links.nodeModules || sys.directoryExists(onDisk(requested)),
     realpath: (requested) =>
-      ts.sys.realpath?.(onDisk(requested)) ?? onDisk(requested),
-    getCurrentDirectory: () => ts.sys.getCurrentDirectory(),
+      sys.realpath?.(onDisk(requested)) ?? onDisk(requested),
+    getCurrentDirectory: () => sys.getCurrentDirectory(),
   };
 }
 

@@ -12,11 +12,18 @@
  */
 
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
-import { ts } from "ts-morph";
-
 import type { ProjectValues } from "@suss/ir-core";
+import type { ts } from "ts-morph";
+
+const load = createRequire(import.meta.url);
+
+/** Loaded on the first use, because `suss init` and `suss check` import this pack's declaration for every project. */
+function compiler(): typeof ts {
+  return (load("ts-morph") as typeof import("ts-morph")).ts;
+}
 
 /** The storage system behind each TypeORM driver the pack can pair. */
 const STORAGE_SYSTEM_OF_DRIVER: Record<string, string> = {
@@ -113,32 +120,39 @@ function sourceFilesUnder(dir: string): string[] {
 
 /** Every string `type` inside the options of a connection the file makes. */
 function driversIn(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  const { createSourceFile, forEachChild, ScriptTarget } = compiler();
+  const source = createSourceFile(file, text, ScriptTarget.Latest);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     const options = connectionOptionsOf(node);
     if (options !== undefined) {
       found.push(...stringTypesIn(options, source));
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(source);
   return found;
 }
 
 function connectionOptionsOf(node: ts.Node): ts.Expression | undefined {
+  const {
+    isCallExpression,
+    isIdentifier,
+    isNewExpression,
+    isPropertyAccessExpression,
+  } = compiler();
   if (
-    ts.isNewExpression(node) &&
-    ts.isIdentifier(node.expression) &&
+    isNewExpression(node) &&
+    isIdentifier(node.expression) &&
     node.expression.text === "DataSource"
   ) {
     return node.arguments?.[0];
   }
   if (
-    ts.isCallExpression(node) &&
-    ts.isPropertyAccessExpression(node.expression) &&
+    isCallExpression(node) &&
+    isPropertyAccessExpression(node.expression) &&
     CONNECTION_FACTORIES.has(node.expression.name.text) &&
-    ts.isIdentifier(node.expression.expression) &&
+    isIdentifier(node.expression.expression) &&
     node.expression.expression.text === "TypeOrmModule"
   ) {
     return node.arguments[0];
@@ -147,16 +161,18 @@ function connectionOptionsOf(node: ts.Node): ts.Expression | undefined {
 }
 
 function stringTypesIn(options: ts.Node, source: ts.SourceFile): string[] {
+  const { forEachChild, isPropertyAssignment, isStringLiteralLike } =
+    compiler();
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (
-      ts.isPropertyAssignment(node) &&
+      isPropertyAssignment(node) &&
       node.name.getText(source) === "type" &&
-      ts.isStringLiteralLike(node.initializer)
+      isStringLiteralLike(node.initializer)
     ) {
       found.push(node.initializer.text);
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(options);
   return found;

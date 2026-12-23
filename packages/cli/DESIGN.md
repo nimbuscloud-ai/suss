@@ -25,6 +25,20 @@ When a service keeps its shared framework in a git submodule, it imports code th
 
 A submodule nobody checked out is an empty directory. Imports into it resolve to nothing, and the summaries that depended on them are silently never produced. So a run prints a warning on stderr, continues, and records the problem in the incompleteness note it writes next to the summaries.
 
+## Loading an adapter
+
+Each language's adapter comes with a compiler or a parser, and loading all three takes longer than everything else a command loads. Most processes need one adapter or none. A `check` starts an `extract` for each read, and only those processes extract.
+
+| What a command needs | Where it gets it |
+| --- | --- |
+| To read source | `languageAdapters.ts`, which imports the adapter for one language when it's asked for. |
+| A project's source files, its tsconfig, its lock files | The `project-files` entry of each adapter. Importing it doesn't load a parser. |
+| What every pack declares | `@suss/packs/declarations`, which the packs' build writes. Importing it doesn't load the packs, apart from the few whose declaration contains a function. |
+
+Nothing else in `src` may import an adapter, `ts-morph` or a pack at the top of a file, except for its types. `loadedModules.test.ts` runs the built executable and compares what each command loads with a list. It goes through every entry in `LANGUAGES`, so a new language has to be in the table and in the test before the package typechecks.
+
+`check` and `init` still load the compiler for a project with a tsconfig, because the compiler decides which files a tsconfig includes. A why question loads every adapter, since the calls it explains can be in any language.
+
 ## Corroboration verdicts
 
 `suss corroborate` is experimental. It runs each handler in a vm with inputs that satisfy a transition's extracted conditions, and writes one of three verdicts on the transition:

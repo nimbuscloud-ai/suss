@@ -37,12 +37,11 @@ export interface ProjectReads {
 
 type SidesOf = (pack: string) => readonly UnreadSide[];
 
-/** `sidesFor` looks up the sides of the packs it is given, so only the packs some part lists are imported. */
 export async function projectUnreadParts(
   root: string,
   reads: ProjectReads,
   targets: readonly InitTarget[],
-  sidesFor: (packs: readonly string[]) => Promise<SidesOf>,
+  sidesOf: SidesOf,
 ): Promise<UnreadPart[]> {
   const covered = (directory: string, language: string): boolean =>
     reads.extracts.some(
@@ -56,12 +55,6 @@ export async function projectUnreadParts(
     covered,
     new Set(reads.extracts.map((read) => read.directory)),
   );
-  const sidesOf = await sidesFor([
-    ...facts.deeper.flatMap((one) => one.packs),
-    ...targets.flatMap(({ report }) =>
-      (report.emptyExtracts ?? []).flatMap((empty) => empty.packs),
-    ),
-  ]);
   return [
     ...facts.deeper.map(
       (one): UnreadPart => ({

@@ -21,7 +21,6 @@ import {
   vi,
 } from "vitest";
 
-import { preloadPythonGrammar } from "@suss/adapter-python";
 import { storageBinding, withWrapperMetadata } from "@suss/behavioral-ir";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -29,7 +28,6 @@ import type { BehavioralSummary } from "@suss/behavioral-ir";
 let explainThrows: string | null = null;
 
 vi.mock("@suss/adapter-typescript", () => ({
-  SOURCE_SUFFIXES: [".ts", ".tsx", ".js"],
   TypeScriptWhySession: class {
     findExpression() {
       return {};
@@ -46,7 +44,7 @@ vi.mock("@suss/adapter-typescript", () => ({
   },
 }));
 
-const { askWhy } = await import("./askWhy.js");
+const { askWhy, preloadWhySessions } = await import("./askWhy.js");
 const { loadedSummaries } = await import("./loadedSummaries.js");
 
 import type { AskOptions, ParsedQuestion } from "./ask.js";
@@ -140,6 +138,10 @@ const helper: BehavioralSummary = {
 describe("askWhy", () => {
   let dir: string;
 
+  beforeAll(async () => {
+    await preloadWhySessions();
+  });
+
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-askwhy-"));
     explainThrows = null;
@@ -154,10 +156,6 @@ describe("askWhy", () => {
   }
 
   describe("on Python source", () => {
-    beforeAll(async () => {
-      await preloadPythonGrammar();
-    });
-
     it("answers a why-resolves question by reading the project directly", () => {
       fs.writeFileSync(
         path.join(dir, "helpers.py"),

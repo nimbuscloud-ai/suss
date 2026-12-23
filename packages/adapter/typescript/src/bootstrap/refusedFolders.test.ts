@@ -5,9 +5,9 @@ import path from "node:path";
 import { ts } from "ts-morph";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { readTsconfig } from "./lazyProjectInit.js";
 import { openWholeProject } from "./refusedFiles.js";
 import { readDirectoryNoting } from "./refusedFolders.js";
+import { readTsconfig } from "./tsconfigRead.js";
 
 let dir = "";
 const at = (name: string): string => path.join(dir, name);
