@@ -3,9 +3,9 @@
  * reads around such a route. The packs that ship depend on this package,
  * so a test here declares its own.
  *
- * A gate may turn a request away, a recorder wraps the handler, a check
- * runs on the handler's parameters, and a rescue takes what a route
- * throws. `@Controller` and `@Get` declare the routes.
+ * A gate may turn a request away, and so may a guard, by what its
+ * `admits` returns. A recorder wraps the handler, a check runs on the
+ * handler's parameters, and a rescue takes what a route throws.
  */
 
 import { createTestProject } from "@suss/test-project";
@@ -60,6 +60,22 @@ export const ACME_FORMS: RouteWrapperForms = {
       decorator: "Gates",
       applicationMethod: "gateAll",
       token: "GATE",
+    },
+    {
+      what: "guard",
+      runs: "before",
+      decorator: "Guards",
+      applicationMethod: "guardAll",
+      token: "GUARD",
+      method: {
+        name: "admits",
+        returnDecides: {
+          refusal: { status: 403 },
+          valueGivenBy: [{ module: "@acme/streams", name: "of" }],
+        },
+        responseFrom: "getResponse",
+        routeFrom: ["getHandler"],
+      },
     },
     {
       what: "recorder",
@@ -158,6 +174,7 @@ const ACME_ROUTES: Extract<
 /** What the package exports. */
 export const ACME_DECLARATIONS = `
   export declare const GATE: string;
+  export declare const GUARD: string;
   export declare const RECORDER: string;
   export declare const CHECK: string;
   export declare const RESCUE: string;
@@ -168,6 +185,7 @@ export const ACME_DECLARATIONS = `
     server(): this;
     get<T>(token: T): T;
     gateAll(...gates: unknown[]): void;
+    guardAll(...guards: unknown[]): void;
     recordAll(...recorders: unknown[]): void;
     checkAll(...checks: unknown[]): void;
     rescueAll(...rescues: unknown[]): void;
@@ -189,6 +207,8 @@ export const ACME_DECLARATIONS = `
   export declare function Sends(status: number): MethodDecorator;
   export declare function Redirects(to?: string, status?: number): MethodDecorator;
   export declare function Gates(...gates: unknown[]): On;
+  export declare function Guards(...guards: unknown[]): On;
+  export declare function Unlimited(): On;
   export declare function Recorders(...recorders: unknown[]): On;
   export declare function Checks(...checks: unknown[]): On;
   export declare function Rescues(...rescues: unknown[]): On;
@@ -202,6 +222,7 @@ export const ACME_DECLARATIONS = `
   export declare class Fallback { constructor(value: unknown); }
   export declare class ShapeCheck { constructor(options?: object); }
   export declare class KeyGate {}
+  export declare class Limiter {}
   export declare const Status: { GONE: number };
   export declare class Missing extends Error {}
   export declare class Refused extends Error { constructor(body: unknown, status?: number); }
@@ -232,6 +253,10 @@ const ACME_WRAPPERS: readonly LibraryWrapper[] = [
     statusFrom: STATUS_OPTION,
   }),
   { ...wrapper("KeyGate"), mayAlso: "a key store can send another status" },
+  {
+    ...wrapper("Limiter", { when: "too many requests came in", status: 429 }),
+    turnedOffBy: ["Unlimited"],
+  },
 ];
 
 /** A returned value is sent, and a thrown `Missing` or `Refused` responds. */
