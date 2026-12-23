@@ -1,15 +1,15 @@
 # @suss/framework-factory-bot
 
-The pack for [factory_bot](https://github.com/thoughtbot/factory_bot).
-It tells suss which class each factory builds, so a test that builds a
-record and calls a method on it reaches that method. Run it next to a
-test pack such as `rspec`:
+Test helper pack for [factory_bot](https://github.com/thoughtbot/factory_bot) in Ruby.
 
-```bash
-suss extract --lang ruby -f rails -f rspec -f factory-bot --intent intent/ -o .suss/code.json
+```sh
+suss extract -f rails -f rspec -f factory-bot --intent intent/ -o summaries/code.json
 ```
 
+Pass `-f factory-bot` alongside `-f rspec` or `-f minitest` so suss types records built with `create`, `build`, or `build_stubbed` and follows method calls on them into your models.
+
 ```ruby
+# spec/factories/orders.rb
 FactoryBot.define do
   factory :order do
     factory :paid_order do
@@ -18,35 +18,37 @@ FactoryBot.define do
   end
 end
 
+# spec/models/order_spec.rb
 RSpec.describe Order do
-  it "cancels" do
+  it "cancels a paid order" do
     order = create(:paid_order)
     order.cancel
   end
 end
 ```
 
-`create(:paid_order)` gives back an `Order`, since `paid_order` is
-nested in `order`, so `order.cancel` in the example reaches
-`Order#cancel` and a PRD scenario about cancelling can list the test
-under `coveredBy`.
+## What suss reads
 
-## What it reads
+| You write | suss records |
+|---|---|
+| `factory :name` (with optional `class: LineItem`, `class: "LineItem"`, `parent: :order`, or nested `factory` blocks) | maps `:name` to its project Ruby class (`class:`, then `parent:` or the enclosing `factory`, or the camelized factory name honoring Rails inflection acronyms) |
+| `create(:name)`, `build(:name)`, `build_stubbed(:name)` (bare or on `FactoryBot`) inside test files | types the returned value as an instance of that factory's class so `order.cancel` resolves to `Order#cancel` in `suss check --intent` and `suss ask` |
 
-- Definitions: `factory :name` wherever the run reads it, such as
-  `spec/factories`. A factory's class is its `class:` (a constant or a
-  string), else the class of the factory it is nested in or gives as
-  `parent:`, else the class its own name camelizes to, with the
-  project's inflection acronyms.
-- Builds: `create`, `build` and `build_stubbed`, written bare or on
-  `FactoryBot`, with the factory's name first. Only builds in the files
-  the run reads as tests are typed.
+## Options
 
-## What this leaves out
+This pack doesn't take any options.
 
-- `create_list` and `build_list`, which give back an array, and
-  `attributes_for`, which gives back a hash.
-- A factory whose class the run does not define, such as one for a
-  class a gem provides.
-- Traits, transient attributes and callbacks. They change what a
-  record holds, and the pack only says which class it is.
+## What it can't read
+
+- List and hash builders (`create_list`, `build_list`, `build_stubbed_list`, `attributes_for`), factory calls outside test files, and factories targeting classes defined only in external gems aren't typed.
+- Traits, transient attributes, and `after(:build)` / `after(:create)` callbacks inside factory definitions aren't traced for side effects.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-factory-bot.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

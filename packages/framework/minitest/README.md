@@ -1,71 +1,69 @@
 # @suss/framework-minitest
 
-The pack for Minitest and the test cases Rails builds on it. It reads
-each test as a `test` unit, so a PRD scenario can say which test covers
-it and `suss check --intent` can check that the test is still there,
-still runs, and still reaches what the scenario is about.
+Test pack for [Minitest](https://github.com/minitest/minitest) and Rails `ActiveSupport::TestCase` suites in Ruby.
+
+```sh
+suss extract -f rails -f minitest -f factory-bot --intent intent/ -o summaries/code.json
+suss check --dir summaries/ --intent intent/
+```
+
+Pass `-f minitest` alongside your Ruby application packs (`-f rails`, `-f activejob`, `-f sidekiq`), a factory pack (`-f factory-bot` or `-f fabrication`) when tests build records with factories, and `--intent <dir>` so suss extracts only the `*_test.rb` files listed under `coveredBy` in your PRD documents.
 
 ```ruby
 class OrderTest < ActiveSupport::TestCase
   setup do
-    @order = Order.new
+    @order = create(:paid_order)
   end
 
-  test "cancels twice without harm" do
-    @order.cancel
-    @order.cancel
+  test "marks the order cancelled" do
+    assert_equal "cancelled", @order.cancel[:status]
   end
 end
 ```
 
-That test becomes a unit named `OrderTest > test_cancels_twice_without_harm`,
-the class and the method Rails defines for the block, and a PRD lists it
-with the file in front:
-
 ```yaml
-coveredBy: test/models/order_test.rb > OrderTest > test_cancels_twice_without_harm
+# intent/cancel.prd.yaml
+coveredBy: test/models/order_test.rb > OrderTest > test_marks_the_order_cancelled
+about: Order
 ```
 
-## Usage
+## What suss reads
 
-Read only the test files your PRDs list:
+| You write | suss records |
+|---|---|
+| subclasses of `Minitest::Test`, `ActiveSupport::TestCase`, or Rails' built-in `*::TestCase` / `ActionDispatch::IntegrationTest` classes in `*_test.rb` | discovers test classes directly or through project base classes |
+| `def test_*` or `test "marks cancelled" do ... end` | a test summary named `<Class> > test_<slug>` (converting spaces in `test "..."` descriptions to underscores), tracking calls and target classes |
+| `setup do ... end`, `def setup`, and `def before_setup` on the test class | includes the class's setup calls in each test's call path while filtering out Minitest `assert*`, `refute*`, `must_*`, `wont_*`, and `flunk` assertions |
+| an unconditional `skip` statement in the test body | marks the test as skipped (`coveringTestSkipped` in `suss check --intent`), while keeping tests whose `skip` sits inside a conditional or `begin` block |
+| `Order.stub(:cancel, ...)` and Mocha's `Order.stubs(:cancel)` / `Order.expects(:cancel)` | records stubbed methods on the target class and warns `testMissesSubject` when a test reaches `about` only through a stub |
 
-```bash
-suss extract --lang ruby -f rails -f minitest -f factory-bot --intent intent/ -o .suss/code.json
-suss check --dir .suss --intent intent/
+Extracted test summaries answer `suss ask` caller queries and verify PRD `coveredBy` links in `suss check --intent`. `suss init` doesn't add `-f minitest` automatically because running it without `--intent` or `files` walks every `*_test.rb` file.
+
+## Options
+
+```sh
+suss extract -f rails -f minitest=suss.minitest.json
 ```
 
-`--intent` hands the pack the files the PRDs list under `coveredBy`.
-Without it the pack reads every `*_test.rb` file, so `suss init` does
-not suggest the pack. A config file can list the files instead:
-`-f minitest=minitest.json` with `{ "files": ["test/models/order_test.rb"] }`.
+```json
+{
+  "files": ["test/models/order_test.rb"]
+}
+```
 
-## What it records
+`files` (optional) restricts extraction to matching test file paths (matched by trailing path segments; filled automatically when `--intent` is passed). Any other key stops the run with an unknown-option error.
 
-- A test class: a class whose ancestry reaches `Minitest::Test`,
-  `ActiveSupport::TestCase` or one of the Rails test cases built on it,
-  directly or through a project class.
-- Each test in it: a `test_*` method, or a `test "..." do` block named
-  `test_` and its description with each run of spaces as `_`. The pack
-  says that `test` defines that method, so a block the class body writes
-  inside a loop, such as `[1, 2].each do |n| test "works" do`, is a test
-  too, when its description is a string suss can settle.
-- What the test runs: its own body, then its class's `setup` blocks and
-  `setup` method. Their calls count as the test's own, and assertions
-  such as `assert_equal`, and `skip` itself, are left out.
-- Which class each call was sent to, as `receiverClass` on the call,
-  when the receiver is a class the project defines or an instance of
-  one, including a finder such as `Order.find(1)` and a column read.
-- Whether it runs: a `skip` statement in the test marks it
-  `metadata.test.skipped`. A `skip` inside an `if`, a modifier or a
-  `begin` does not, since the test may run past it.
-- What it stubs, under `metadata.test.mocks`: `Order.stub(:cancel, 1)`,
-  and mocha's `Order.expects(:cancel)` and `Order.stubs(:cancel)`,
-  record the file that defines `Order` and the method `cancel`.
+## What it can't read
 
-## What this leaves out
+- `setup` blocks and `def setup` methods defined on a project parent class that the test class inherits from aren't included in the subclass's tests.
+- Rails YAML fixture accessors (such as `orders(:one)`), `Minitest::Spec` (`describe` / `it`), and `test "..."` blocks whose name depends on a runtime or loop variable (`test "case #{n}"`) aren't resolved.
 
-- `setup` in a project base class the test class extends.
-- Rails fixtures such as `orders(:one)`. Nothing says which class a
-  fixture accessor gives back yet.
-- `Minitest::Spec`'s `describe` and `it`.
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-minitest.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).

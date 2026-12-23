@@ -1,62 +1,30 @@
 # @suss/contract-intent
 
-Part of [suss](https://github.com/nimbuscloud-ai/suss), which reads both sides of every call in a repository and reports where the two disagree.
+Reader for team-authored intent documents (`*.intent.{yaml,yml,json}`), product requirement scenarios (`*.prd.{yaml,yml,json}`), and pre-change behavior lists in YAML or JSON.
 
-This package reads intent specs your team writes (`*.intent` / `*.prd`, YAML
-or JSON) into `IntentSummary[]`, which the intent checker pairs with the
-summaries derived from code.
-
-## What this is
-
-The layer that reads intent files. An intent spec declares what a
-boundary *should* do (system intent), or the scenarios people expect a
-feature to satisfy (PRD outcome intent). This package finds the files
-and directories and parses the YAML or JSON. The schema, and the
-conversion to `IntentSummary`, are in [`@suss/intent-ir`](../../intent-ir).
-
-Unlike the other contract readers, intent does **not** produce
-`BehavioralSummary`. It has its own type and its own checker. The full
-design is in
-[`design/proposals/intent-specs.md`](../../../design/proposals/intent-specs.md).
-
-## Usage
-
-```ts
-import {
-  loadIntentDoc,
-  loadIntentFile,
-  loadIntentDirectory,
-} from "@suss/contract-intent";
-
-const one = loadIntentFile("intents/users.intent.yaml"); // IntentSummary
-const all = loadIntentDirectory("intents/"); // IntentSummary[]
+```sh
+suss check --dir summaries/ --intent intent/
+suss intent outcomes --from intent/
+suss intent check changes.yaml --before .suss/before --after .suss/after
 ```
 
-The CLI loads intent through `suss check --intent <dir>`. Intent is
-checked against code, so `suss contract` does not write it out.
-
-## Spec shape
-
-There are two kinds, told apart by the top-level `kind`. System intent:
+Intent documents aren't passed to `suss contract --from`; `suss check --intent` and `suss intent` read them directly and compare them against extracted code summaries.
 
 ```yaml
+# intent/users.intent.yaml
 kind: boundary
 name: users-lookup
-purpose: Look up a single user by id.
-audience: web-client
+purpose: Look up a user profile by id.
+audience: web client
+source: author
+
 boundary:
   transport: http
-  semantics: rest        # or function-call
+  semantics: rest
   method: GET
   path: /users/:id
+
 transitions:
-  - id: not-found
-    when: user not found
-    response:
-      status: 404
-      body:
-        properties:
-          error: { type: string }
   - id: found
     when: user exists
     response:
@@ -65,27 +33,43 @@ transitions:
         properties:
           id: { type: string }
           fullName: { type: string }
+  - id: not-found
+    when: user is missing
+    response:
+      status: 404
 ```
 
-Each transition declares exactly one outcome: `response` (a REST status
-and body), `returns` (a function or handler return value), or `throws`
-(an error). PRD docs (`kind: prd`) contain `when` / `expect` scenarios,
-and each scenario can `link` to a system-intent outcome by
-`<name>.<id>`.
+## What suss reads
 
-Body properties accept the primitive type names `string`, `integer`,
-`number`, `boolean`, `null` and `unknown`.
+| You write | suss records |
+|---|---|
+| `kind: boundary` in `*.intent.{yaml,yml,json}` | a boundary intent for `rest`, `function-call`, `message-bus`, `storage`, or `unit-invocation`, with `receives` input shapes, `always` effects, and `transitions` (`response`, `returns`, `throws`, `exits`, `results`) |
+| `kind: prd` in `*.prd.{yaml,yml,json}` | product scenarios (`when` / `expect`) linking to boundary outcomes via `link: <intent>.<outcome>` or to covering test summaries via `coveredBy` and `about` |
+| a recursive `intent/` directory | walks `*.intent.*` and `*.prd.*` files in sorted order, recording source line numbers for each transition `id` and rejecting uncurated `source: inferred` drafts that still have blank `purpose` or `audience` fields |
+| a change list (`asked` and `changes` with `adds`, `changes`, `removes`, `explained`) | parses pre-change behavior declarations for `suss intent check` and `suss intent keep`, reporting every schema error at once on invalid lists |
+
+## Options
+
+From Node, `@suss/contract-intent` exports:
+
+- `loadIntentFile(filepath)` and `loadIntentDoc(raw)` to validate and convert a single boundary or PRD document.
+- `loadIntentDirectory(dir)` (throws listing all uncurated drafts and broken files) and `readIntentDirectory(dir)` (fills draft blanks with placeholders so `suss intent outcomes` can list unsettled draft IDs separately).
+- `loadChangeListFile(filepath)` (throws `ChangeListRejected` with structured `{ path, message }` problems when a change list fails validation).
+
+## What it can't read
+
+- Files inside an intent directory that aren't named `*.intent.{yaml,yml,json}` or `*.prd.{yaml,yml,json}` are ignored during directory walks.
+- Boundary blocks don't support GraphQL resolvers, `runtime-config` reads, or metrics yet, and standalone `semantics: storage` boundary blocks report `unkeyableBoundary` (declare store reads and writes under `results` on the route, consumer, or function boundary that touches the store instead).
+- Transition `id` scalars written as YAML `*alias` references don't record a source line number in `outcomeLines`.
 
 ## More
 
+- [Design notes](./DESIGN.md)
+- [Intent format](../../../docs/reference/intent-format.md)
+- [Check against your intent](../../../docs/guides/check-against-intent.md)
 - [Documentation](https://suss.sh/)
-- [Every package and pack suss ships](https://suss.sh/packs/catalog)
 - [Source and issues](https://github.com/nimbuscloud-ai/suss)
-
-## Coverage
 
 ![coverage](../../../.github/badges/coverage-contract-intent.svg)
 
-## License
-
-Apache-2.0
+Apache 2.0. See [LICENSE](../../../LICENSE).

@@ -1,34 +1,54 @@
 # @suss/client-web
 
-Client pack for the web `fetch` API. It finds `fetch()` call sites, reads the method and path from the arguments, and produces client summaries.
+Client pack for the standard web [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API) API (`-f fetch` in the CLI) in TypeScript and JavaScript.
 
-```ts
-const response = await fetch("/api/orders/42", { method: "DELETE" });
+```sh
+suss extract -f fetch
 ```
 
-## What this package is
+```ts
+export async function cancelOrder(id: string) {
+  const res = await fetch(`https://api.example.com/orders/${id}/cancel`, {
+    method: "POST",
+  });
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(await res.text());
+  }
+  return res.json();
+}
+```
 
-`@suss/client-web` exports a `PatternPack`, which is data the adapter reads. It covers:
+## What suss reads
 
-- **Requests**: calls to `fetch()`, declared with `@suss/recognize`'s `httpRequests`. There is no import to match, since `fetch` is built in. The call can be written bare or through the global object, as `globalThis.fetch()`, `window.fetch()`, `self.fetch()` or `global.fetch()`. A `fetch` the program binds itself, such as one a caller hands in or one a fetch library exports, is read as `fetch` too, since it is nearly always an implementation of it.
-- **Binding**: the URL from the first argument, evaluated, and the HTTP method from `options.method`, which is `GET` when the call states none or states one suss cannot settle. `options.redirect` says whether the call follows a redirect. A `data:` URL makes no request.
-- **Wrappers**: a project function that hands its own parameters to `fetch` is read again for each of its callers, with the URL and the method that caller passes. A caller that passes a method with a URL suss cannot settle is a client of that method with no path.
-- **Terminals**: `returnStatement` (any return) and `throwExpression`.
+| You write | suss records |
+|---|---|
+| `fetch(url, init?)` (or on `globalThis`, `window`, `self`, `global`, or an injected `fetch` binding) | an HTTP client summary on the calling function with the resolved URL path (and host when absolute) and `init.method` (defaulting to `GET`) |
+| `if (!res.ok)`, `if (res.status === 404)`, `res.json()`, `res.text()`, `res.body`, `res.headers` | which status ranges (`ok` as 200 to 299), status codes, response body fields, and headers the caller handles (including inside `.then(...)` callbacks) |
+| `{ redirect: "manual" }` or `{ redirect: "error" }` | marks 3xx responses as handed back to the caller rather than followed automatically |
+| a project wrapper `function api(path, method = "GET") { return fetch(...) }` | expands each caller of the wrapper with the URL path and HTTP method that caller passes, and tracks `return fetch(...)` when the wrapper hands the `Response` back |
+| branches picking different URLs or methods, or several `fetch` calls in one function | one client summary per distinct method and path (recording branch conditions when a ternary, `if`, or `switch` chooses the request) |
 
-`fetch` is a web API built into the runtime and has no framework behind it, so this is a client pack. It uses the same `PatternPack` interface because the adapter reads both kinds of pack the same way.
+Extracted client summaries pair against HTTP route packs (such as `-f hono`, `-f express`, or `-f rails`) and OpenAPI contracts in `suss check`, and answer `suss ask 'what calls POST /orders/:id/cancel'`.
 
-## Where it fits in suss
+## Options
 
-The pack declares its calls with `@suss/recognize`'s `httpRequests`, and depends on `@suss/extractor` for the `PatternPack` type. It has no analysis of its own. The adapter's discovery hands each call in a file to the declaration.
+This pack doesn't take any options.
 
-## Coverage
+## What it can't read
+
+- Passing a `new Request(...)` or `new URL(...)` instance to `fetch(...)` doesn't resolve the URL path (`new Request` also leaves the HTTP method unset), preventing route pairing.
+- Calls on a non-global object (`api.fetch("/orders")`) aren't matched, and `data:` URLs don't produce HTTP client summaries.
+- If an options object is passed to an unread function before `fetch(url, options)`, suss treats `options.method` as potentially mutated and leaves the HTTP method unresolved.
+
+## More
+
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
 ![coverage](../../../.github/badges/coverage-web.svg)
 
-## License
-
-Licensed under Apache 2.0. See [LICENSE](../../../LICENSE).
-
----
-
-For how framework packs work, see [`docs/packs/what-a-pack-is.md`](../../../docs/packs/what-a-pack-is.md).
+Apache 2.0. See [LICENSE](../../../LICENSE).
