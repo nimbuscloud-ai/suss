@@ -4,29 +4,39 @@
  *
  * A list has an instance, `new RolesGuard("admin")`, a class the
  * framework makes itself, `RolesGuard`, a function, or a call that gives
- * back one of those, such as passport's `AuthGuard("jwt")`. suss doesn't
- * read what any of them does yet, so each one comes out as a reference
- * that says where to look. Its name never matches a function's summary,
- * since that summary wouldn't say what the function sends as a wrapper.
+ * back one of those, such as passport's `AuthGuard("jwt")`. One the pack
+ * lists comes out with what it sends. suss doesn't read what any other
+ * does yet, so that one's reference only says where to look, under a name
+ * that never matches a function's summary.
  */
 
 import { Node } from "ts-morph";
 
-import { caughtByAnyOf } from "@suss/extractor";
+import { caughtByAnyOf, libraryOutcomes } from "@suss/extractor";
 
 import { factKeyOf } from "../facts/extract.js";
 import { classesListed } from "../resolve/exceptionClasses.js";
 import { isInExternalCode } from "../resolve/unfollowedCall.js";
 import { passedFor } from "./boundExpression.js";
 import { importedDecoratorLocals } from "./decoratedMembers.js";
+import { type KnownWrapper, knownWrapperOf } from "./libraryWrapperReading.js";
 import { arrayElementsOf, writtenNodeOf } from "./resolveValue.js";
 import { toFunctionRoot } from "./shared.js";
 import { declaredIn } from "./wrappedExport.js";
 
-import type { WrapperReference } from "@suss/behavioral-ir";
-import type { RouteWrapperForm, RouteWrapperForms } from "@suss/extractor";
+import type { LibraryOutcomes, WrapperReference } from "@suss/behavioral-ir";
+import type {
+  ArgumentPlace,
+  ClassCheck,
+  DiscoveryPattern,
+  LibraryWrapper,
+  PassedValue,
+  RouteWrapperForm,
+  RouteWrapperForms,
+} from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
 import type { BoundExpression } from "./boundExpression.js";
+import type { LibraryListing } from "./libraryWrapperReading.js";
 
 /** One thing the framework runs around a route, in plain data a cache can store. */
 export interface ListedWrapper {
@@ -36,13 +46,18 @@ export interface ListedWrapper {
   /** What a gap calls this one. */
   callee: string;
   reference: WrapperReference;
-  /** Set for one that looks only at a parameter whose type is a class. */
-  checksClassTypes?: true;
+  /** Set for one that checks a value against the rules on its class, and lets any other value through. */
+  classCheck?: {
+    /** What it sends for a class without rules, or null when it lets that one through too. */
+    withoutRules: LibraryOutcomes | null;
+    /** The option the code passes that makes it check other values as well. */
+    checksMoreWith?: string;
+  };
 }
 
 export type ListedForm = Pick<
   RouteWrapperForm,
-  "what" | "runs" | "catchesDecorator"
+  "what" | "runs" | "catchesDecorator" | "onParameters"
 >;
 
 /** What reading a list needs beside the list. */
@@ -50,7 +65,26 @@ export interface WrapperReading {
   forms: RouteWrapperForms;
   /** The modules the framework's decorators come from. */
   modules: string[];
+  library: LibraryListing;
   resolution: ResolutionStore;
+}
+
+/** The reading for a pack's decorated routes, or null when its framework runs nothing around them. */
+export function wrapperReadingFor(
+  match: Extract<DiscoveryPattern["match"], { type: "decoratedRoute" }>,
+  libraryWrappers: readonly LibraryWrapper[],
+  resolution: ResolutionStore,
+): WrapperReading | null {
+  const modules = [match.importModule].flat();
+  const constants = { modules, values: match.statusCodeConstants ?? {} };
+  return match.wrappers === undefined
+    ? null
+    : {
+        forms: match.wrappers,
+        modules,
+        library: { wrappers: libraryWrappers, constants },
+        resolution,
+      };
 }
 
 /** Each entry of a list, with an array or a spread replaced by its elements. One suss can't read stays an entry. */
@@ -73,25 +107,30 @@ export function entriesOf(
   });
 }
 
-/** What one entry of a list is, or null when the library says it never responds. */
+/** What one entry of a list is, or null when the pack says it never responds. */
 export function wrapperListed(
   entry: BoundExpression,
   form: ListedForm,
-  { forms, modules, resolution }: WrapperReading,
+  { forms, modules, library, resolution }: WrapperReading,
 ): ListedWrapper | null {
   const passed = passedFor(entry, resolution) ?? entry;
   const node = lookedUp(factKeyOf(passed.node), forms.application.lookup);
-  const made = writtenNodeOf(node, resolution);
-  const written = made !== null && Node.isNewExpression(made) ? made : node;
+  const made = writtenNodeOf(node, resolution) ?? node;
+  const isMade = Node.isNewExpression(made) || Node.isCallExpression(made);
+  const known = knownWrapperOf(
+    { node: isMade ? made : node, calls: passed.calls },
+    library,
+    resolution,
+  );
+  if (known !== null) {
+    return fromLibrary(known, form);
+  }
+
+  const written = Node.isNewExpression(made) ? made : node;
   const named =
     Node.isNewExpression(written) || Node.isCallExpression(written)
       ? written.getExpression()
       : written;
-
-  const known = behaviourInLibrary(named, forms.library, resolution);
-  if (known === "neverResponds") {
-    return null;
-  }
   const cls = resolution.resolveWrittenClass(named) ?? undefined;
   const { callee, ...place } = placeOf(named, cls, form.what, resolution);
   return {
@@ -104,8 +143,71 @@ export function wrapperListed(
         ? { onThrow: true, ...caughtBy(cls, form, modules, resolution) }
         : {}),
     },
-    ...(known === "checksClassTypes" ? { checksClassTypes: true } : {}),
   };
+}
+
+/** A wrapper the pack lists, or null for one that never responds. It has no `library` for a version the pack doesn't cover. */
+function fromLibrary(
+  known: KnownWrapper,
+  { what, runs, onParameters }: ListedForm,
+): ListedWrapper | null {
+  const { module, name, outcomes } = known;
+  if (outcomes?.refuses.length === 0 && outcomes.mayAlso === undefined) {
+    return null;
+  }
+
+  const check = onParameters?.checksClass;
+  return {
+    what,
+    runs,
+    callee: name,
+    reference: {
+      file: module,
+      name: `${what} ${name}`,
+      ...(outcomes === null ? {} : { library: outcomes }),
+    },
+    ...(check?.name === name ? { classCheck: classCheckBy(known, check) } : {}),
+  };
+}
+
+/** What a library's class check does for a class without rules, and why it may check more than its parameters say. */
+function classCheckBy(
+  { entries, reading }: KnownWrapper,
+  { evenWithoutRules, checksMoreWith }: ClassCheck,
+): NonNullable<ListedWrapper["classCheck"]> {
+  const sentWith = (argument: ArgumentPlace): LibraryOutcomes[] => {
+    const only = entries.map((entry) => ({
+      ...entry,
+      refuses: entry.refuses.map((one) => ({ ...one, onlyWith: { argument } })),
+    }));
+    const outcomes = libraryOutcomes(only, reading);
+    return outcomes === null || outcomes.refuses.length === 0 ? [] : [outcomes];
+  };
+  // Options that only do it together are as uncertain as the least certain one.
+  const sentWithAll = (together: readonly ArgumentPlace[]) => {
+    const sent = together.flatMap(sentWith);
+    return sent.length < together.length
+      ? []
+      : [sent.find((one) => !isSure(one)) ?? sent[0]];
+  };
+  const withoutRules = evenWithoutRules.flatMap(sentWithAll);
+  const [more] = checksMoreWith.flatMap((place) =>
+    isPassed(reading.argument(place)) ? (place.property ?? []) : [],
+  );
+  return {
+    withoutRules: withoutRules.find(isSure) ?? withoutRules[0] ?? null,
+    ...(more === undefined ? {} : { checksMoreWith: more }),
+  };
+}
+
+function isSure({ refuses }: LibraryOutcomes): boolean {
+  return refuses.every(({ doubt }) => doubt === undefined);
+}
+
+function isPassed(argument: PassedValue): boolean {
+  return argument.is === "constant"
+    ? argument.value !== null && argument.value !== false
+    : argument.is !== "absent";
 }
 
 /** `RolesGuard` in `app.get(RolesGuard)`, which asks the application for the one it built. */
@@ -120,18 +222,6 @@ function lookedUp(node: Node, lookup: string): Node {
     callee.getName() === lookup
     ? factKeyOf(asked)
     : node;
-}
-
-function behaviourInLibrary(
-  named: Node,
-  library: RouteWrapperForms["library"],
-  resolution: ResolutionStore,
-): "neverResponds" | "checksClassTypes" | undefined {
-  return Object.entries(library)
-    .flatMap(([module, known]) =>
-      resolution.importedAsOf(named, [module]).map((name) => known[name]),
-    )
-    .find((one) => one !== undefined);
 }
 
 /** Where to look for it and what to call it there: its class, or the function or package the code gives. */

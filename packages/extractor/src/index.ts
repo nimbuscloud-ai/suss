@@ -271,6 +271,7 @@ export type {
   ClassBodyFields,
   ClassBodyMeaning,
   ClassCases,
+  ClassCheck,
   ClassNaming,
   ClientResponse,
   ContractPattern,

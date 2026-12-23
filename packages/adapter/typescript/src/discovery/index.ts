@@ -55,6 +55,7 @@ function runPattern(
   expandedElsewhere?: ExpandedRegistrations,
   routeWrapperPattern?: DiscoveryPattern,
   packMethods?: ReadonlySet<string>,
+  libraryWrappers?: PatternPack["libraryWrappers"],
 ): DiscoveredUnit[] {
   const declared = declaredMatchOf(pattern.match);
   if (declared !== null) {
@@ -175,6 +176,7 @@ function runPattern(
       resolution,
       pattern.binding,
       mountPrefixes,
+      libraryWrappers,
     );
   }
   if (pattern.match.type === "fileConvention") {
@@ -229,8 +231,8 @@ function routeWrapperPatternOf(
 
 /**
  * Discover code units in `sourceFile` by running all patterns, then the
- * request hooks the pack declared. `requests` is the pack the patterns
- * come from. Deduplicates entries with the same function node and kind.
+ * request hooks the pack declared. `pack` is the pack the patterns come
+ * from. Deduplicates entries with the same function node and kind.
  */
 export function discoverUnits(
   sourceFile: SourceFile,
@@ -238,7 +240,7 @@ export function discoverUnits(
   resolution?: ResolutionStore,
   mountPrefixes?: MountPrefixIndex,
   expandedElsewhere?: ExpandedRegistrations,
-  requests?: Pick<PatternPack, "requestRecognizers">,
+  pack?: Pick<PatternPack, "requestRecognizers" | "libraryWrappers">,
 ): DiscoveredUnit[] {
   // The adapter passes its run's store; a bare call gets its own,
   // since reading an export table needs one.
@@ -256,6 +258,7 @@ export function discoverUnits(
       expandedElsewhere,
       routeWrapperPattern,
       packMethods,
+      pack?.libraryWrappers,
     );
     for (const unit of found) {
       // A handler that already says which pattern to read it with is a
@@ -268,7 +271,7 @@ export function discoverUnits(
   allResults.push(
     ...requestUnitsIn(
       sourceFile,
-      requests?.requestRecognizers ?? [],
+      pack?.requestRecognizers ?? [],
       "client",
       store,
     ),

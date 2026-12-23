@@ -24,8 +24,6 @@ const COMMON = `
   export declare function Req(): ParameterDecorator;
   export declare function createParamDecorator(factory: unknown): (...args: unknown[]) => ParameterDecorator;
   export declare class ParseIntPipe { constructor(options?: object); }
-  export declare class DefaultValuePipe { constructor(value: unknown); }
-  export declare class ValidationPipe { constructor(options?: object); }
   export interface INestApplication { use(...args: unknown[]): this; }
   export declare class HttpException extends Error { constructor(body: unknown, status: number); }
   export declare class NotFoundException extends HttpException { constructor(message?: string); }
@@ -56,22 +54,20 @@ const AROUND = `
   export function audit(req: unknown, res: unknown, next: () => void) { next(); }
   export const Admin = () => applyDecorators(UseGuards(new RolesGuard("admin")));
   export const User = createParamDecorator(() => ({}));
-  export const Id = () => Param("id", ParseIntPipe);
+  export const Id = () => Param("id", TrimPipe);
+  export class IdPipe extends ParseIntPipe {}
   @UseGuards(TokenGuard)
   export abstract class SignedIn {}
-  export class CreateCat { name!: string; }
-  export interface CatFilter { name: string }
 `;
 
 const IMPORTS = `
   import {
-    Body, Controller, DefaultValuePipe, Get, Head, NotFoundException, Param, ParseIntPipe, Post, Req,
-    RequestMethod, UseFilters, UseGuards, UseInterceptors, UsePipes, ValidationPipe, Version,
+    Body, Controller, Get, Head, NotFoundException, Param, ParseIntPipe, Post, Req,
+    RequestMethod, UseFilters, UseGuards, UseInterceptors, UsePipes, Version,
   } from "@nestjs/common";
   import { AuthGuard } from "@nestjs/passport";
   import {
-    Admin, AnyFilter, CatFilter, CreateCat, HttpFilter, Id, RolesGuard, SignedIn, SlowInterceptor, TokenGuard,
-    TrimPipe, User,
+    Admin, AnyFilter, HttpFilter, Id, IdPipe, RolesGuard, SignedIn, SlowInterceptor, TokenGuard, TrimPipe, User,
   } from "./around";
 `;
 
@@ -233,12 +229,12 @@ describe("what runs around a NestJS route, listed by a decorator", () => {
   it("reads them when the library isn't installed", async () => {
     expect(
       await gapsAround(
-        "@Get() @UseGuards(RolesGuard) go(@Param('id', ParseIntPipe) id: number) {}",
+        "@Get() @UseGuards(RolesGuard) go(@Param('id', TrimPipe) id: string) {}",
         {
           installed: false,
         },
       ),
-    ).toEqual(["guard RolesGuard", "pipe ParseIntPipe"]);
+    ).toEqual(["guard RolesGuard", "pipe TrimPipe"]);
   });
 });
 
@@ -246,13 +242,23 @@ describe("the pipes of a NestJS route", () => {
   it.each([
     [
       "one on a parameter",
-      '@Get(":id") go(@Param("id", ParseIntPipe) id: number) {}',
-      ["pipe ParseIntPipe"],
+      '@Get(":id") go(@Param("id", TrimPipe) id: string) {}',
+      ["pipe TrimPipe"],
     ],
     [
-      "one with options",
-      '@Get(":id") go(@Param("id", new ParseIntPipe({ errorHttpStatusCode: 406 })) id: number) {}',
-      ["pipe ParseIntPipe"],
+      "one the code makes",
+      '@Get(":id") go(@Param("id", new TrimPipe()) id: string) {}',
+      ["pipe TrimPipe"],
+    ],
+    [
+      "a class that extends one of the library's",
+      '@Get(":id") go(@Param("id", IdPipe) id: number) {}',
+      ["pipe IdPipe"],
+    ],
+    [
+      "none for the library's own",
+      '@Get(":id") go(@Param("id", ParseIntPipe) id: number) {}',
+      [],
     ],
     [
       "one in place of the parameter's name",
@@ -261,17 +267,12 @@ describe("the pipes of a NestJS route", () => {
     ],
     [
       "one a project's parameter decorator lists",
-      '@Get(":id") go(@Id() id: number) {}',
-      ["pipe ParseIntPipe"],
+      '@Get(":id") go(@Id() id: string) {}',
+      ["pipe TrimPipe"],
     ],
     [
       "none for the parameter's name",
       '@Get(":id") go(@Param("id") id: string) {}',
-      [],
-    ],
-    [
-      "none that only fills in a value",
-      '@Get() go(@Param("n", new DefaultValuePipe(1)) n: number) {}',
       [],
     ],
     [
@@ -292,36 +293,6 @@ describe("the pipes of a NestJS route", () => {
     [
       "none on a handler that takes only the request",
       "@Get() @UsePipes(TrimPipe) go(@Req() req: object) {}",
-      [],
-    ],
-    [
-      "ValidationPipe where a parameter's type is a class",
-      "@Post() @UsePipes(new ValidationPipe()) go(@Body() cat: CreateCat) {}",
-      ["pipe ValidationPipe"],
-    ],
-    [
-      "ValidationPipe on such a parameter",
-      "@Post() go(@Body(new ValidationPipe({ transform: true })) cat: CreateCat) {}",
-      ["pipe ValidationPipe"],
-    ],
-    [
-      "no ValidationPipe for a string",
-      '@Get(":id") @UsePipes(ValidationPipe) go(@Param("id") id: string) {}',
-      [],
-    ],
-    [
-      "no ValidationPipe for an interface",
-      "@Post() @UsePipes(ValidationPipe) go(@Body() cat: CatFilter) {}",
-      [],
-    ],
-    [
-      "no ValidationPipe for a list",
-      "@Post() @UsePipes(ValidationPipe) go(@Body() cats: CreateCat[]) {}",
-      [],
-    ],
-    [
-      "no ValidationPipe for a project's own parameter decorator",
-      "@Post() @UsePipes(ValidationPipe) go(@User() cat: CreateCat) {}",
       [],
     ],
   ])("lists %s", async (_, members, expected) => {

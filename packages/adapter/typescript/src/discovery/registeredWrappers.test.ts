@@ -48,7 +48,6 @@ const FORMS: RouteWrapperForms = {
       errorHandlerParameters: 4,
     },
   },
-  library: {},
 };
 
 const PACK = {
