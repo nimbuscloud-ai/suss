@@ -323,8 +323,9 @@ function fieldValue(record: Value, key: string): Value | null {
   return field === undefined ? null : force(field.value);
 }
 
-// Nest has spelled a trailing wildcard several ways across its versions.
-const WILDCARD_TAIL = /\/?(?:\(\.\*\)|\{\*[^}]*\}|\*\w*)$/;
+// Nest has spelled a trailing wildcard several ways across its versions. One
+// with a name is a whole segment, since `c*s` is a pattern that matches `cats`.
+const WILDCARD_TAIL = /\/?(?:\(\.\*\)|\{\*[^}]*\}|\*)$|(?:^|\/)\*\w+$/;
 
 /** A listed path's segments, with a trailing wildcard taken off. */
 export function segmentsListed(path: string): {

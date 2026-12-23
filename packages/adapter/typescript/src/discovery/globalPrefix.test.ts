@@ -220,6 +220,8 @@ describe("pathUnderGlobalPrefix", () => {
       { path: "users/:id", method: "GET" },
       { path: "static/(.*)", method: null },
       { path: "files/{*rest}", method: null },
+      { path: "docs/*page", method: null },
+      { path: "a*b", method: null },
     ],
   };
 
@@ -246,7 +248,12 @@ describe("pathUnderGlobalPrefix", () => {
       "/static/a/b",
     );
     expect(pathUnderGlobalPrefix(prefix, "GET", "/files/x")).toBe("/files/x");
+    expect(pathUnderGlobalPrefix(prefix, "GET", "/docs/x")).toBe("/docs/x");
     expect(pathUnderGlobalPrefix(prefix, "GET", "/stat")).toBe("/api/stat");
+  });
+
+  it("doesn't take a star inside a segment for everything under what comes before it", () => {
+    expect(pathUnderGlobalPrefix(prefix, "GET", "/a/list")).toBe("/api/a/list");
   });
 
   it("changes nothing with no prefix or an empty one", () => {
