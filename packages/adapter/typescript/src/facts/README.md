@@ -179,6 +179,12 @@ names and the object itself as `default`, because that's what
 that two branches of an `if` set is left out, since either could be the
 one that counts.
 
+A file can read its own exports too, as `router.get("/", exports.list)`
+does. `exports` and `module.exports` are stated as an import of the file
+itself, so the rules for `require("./lib").list` cover it. When the file
+ends with `module.exports = router`, no other file can get `exports.list`,
+and the read is bound to the value the file wrote there.
+
 Several values can go into one question. `resolveWrittenValues`,
 `resolveCallables`, `resolveCalledFunctions` and `importOriginsOfMany`
 ask about every value at once, read the files any of them demands,
