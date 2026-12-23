@@ -146,6 +146,12 @@ export function nestjsRestFramework(
           defaultStatusCodes: { Post: 201 },
           statusCodeDecorator: "HttpCode",
           statusCodeConstants: HTTP_STATUS_CONSTANTS,
+          redirect: {
+            decorator: "Redirect",
+            statusPosition: 1,
+            defaultStatus: 302,
+            statusKey: "statusCode",
+          },
           globalPrefix: {
             method: "setGlobalPrefix",
             application: NEST_APPLICATION,
@@ -214,7 +220,15 @@ export function nestjsRestFramework(
         kind: "throw",
         match: { type: "throwExpression" },
         extraction: {
-          statusCode: { from: "constructor", codes: NEST_EXCEPTION_STATUSES },
+          statusCode: {
+            from: "constructor",
+            codes: NEST_EXCEPTION_STATUSES,
+            // `new HttpException(body, status)`
+            statusArgument: { HttpException: 1 },
+            statusConstants: [
+              { modules: ["@nestjs/common"], values: HTTP_STATUS_CONSTANTS },
+            ],
+          },
         },
         producesResponse: true,
       },

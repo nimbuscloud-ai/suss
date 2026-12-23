@@ -11,9 +11,12 @@ import {
   type ReturnStatement,
 } from "ts-morph";
 
+import { fieldValueOf, settledConstantOf } from "@suss/values";
+
 import { importedRootsOf, namedImportsOf } from "../discovery/importScan.js";
 import { endLineOf, startLineOf } from "../lines.js";
 import { extractShape } from "../shapes/shapes.js";
+import { evaluatedValue } from "../values/evaluator.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import {
@@ -426,6 +429,7 @@ export function tryMatchReturnStatement(
   pattern: TerminalPattern,
   func: FunctionRoot,
   allPatterns: TerminalPattern[],
+  resolution?: ResolutionStore,
 ): FoundTerminal | null {
   const match = pattern.match.type === "returnStatement" ? pattern.match : null;
   if (Node.isReturnStatement(node)) {
@@ -463,7 +467,12 @@ export function tryMatchReturnStatement(
         body = { typeText: null, shape };
       }
     }
-    return buildReturnTerminal(node, pattern, body);
+    return buildReturnTerminal(
+      node,
+      pattern,
+      body,
+      statusSentFor(expr, pattern, resolution),
+    );
   }
 
   // Expression-body arrow: `(v) => setValue(v)` or `() => cond ? a : b`.
@@ -484,7 +493,11 @@ export function tryMatchReturnStatement(
       shape !== null ? { typeText: null, shape } : null;
     // On the arrow, as a return statement's terminal is on the statement,
     // so a call the arrow returns is still an effect of its own.
-    return { ...buildReturnTerminal(body, pattern, terminalBody), node };
+    const status = statusSentFor(body, pattern, resolution);
+    return {
+      ...buildReturnTerminal(body, pattern, terminalBody, status),
+      node,
+    };
   }
 
   return null;
@@ -506,6 +519,7 @@ export function tryMatchReturnedChoice(
   pattern: TerminalPattern,
   func: FunctionRoot,
   allPatterns: TerminalPattern[],
+  resolution?: ResolutionStore,
 ): FoundTerminal[] {
   // What the handler returns isn't what it sends, so the arms don't matter.
   if (
@@ -537,6 +551,7 @@ export function tryMatchReturnedChoice(
       arm,
       pattern,
       shape === null ? null : { typeText: null, shape },
+      statusSentFor(arm, pattern, resolution),
     );
     return { ...found, source: node };
   });
@@ -553,14 +568,53 @@ function standsOnItsOwn(arm: Node): boolean {
   );
 }
 
+/**
+ * The status sent for a returned value. It is the default unless the
+ * pattern says the returned object may have a status in it. A value whose
+ * fields suss can't read may have one, so its status stays unresolved.
+ */
+function statusSentFor(
+  returned: Node | undefined,
+  { extraction }: TerminalPattern,
+  resolution: ResolutionStore | undefined,
+): RawTerminal["statusCode"] {
+  const otherwise = declaredStatusCode(extraction);
+  const field = extraction.statusInReturned;
+  if (field === undefined || returned === undefined) {
+    return otherwise;
+  }
+  const value = evaluatedValue(returned, resolution);
+  if (value.kind === "string" || value.kind === "constant") {
+    return otherwise;
+  }
+  const written = fieldValueOf(value, field);
+  if (written.kind === "absent") {
+    return otherwise;
+  }
+  const status =
+    written.kind === "set" && !written.orAbsent
+      ? settledConstantOf(written.value)
+      : undefined;
+  if (typeof status === "number") {
+    return { type: "literal", value: status };
+  }
+  return {
+    type: "dynamic",
+    sourceText: Node.isObjectLiteralExpression(peelSyntax(returned))
+      ? field
+      : `${returned.getText()}.${field}`,
+  };
+}
+
 function buildReturnTerminal(
   locationNode: Node,
   pattern: TerminalPattern,
   body: RawTerminal["body"],
+  statusCode = declaredStatusCode(pattern.extraction),
 ): FoundTerminal {
   const terminal: RawTerminal = {
     kind: pattern.kind,
-    statusCode: declaredStatusCode(pattern.extraction),
+    statusCode,
     body,
     exceptionType: null,
     message: null,

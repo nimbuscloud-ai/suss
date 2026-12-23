@@ -226,6 +226,12 @@ Next.js uses it twice: `**/app/**/route.{ts,tsx,js,jsx,mts,mjs}` exporting `GET`
   defaultStatusCodes?: Record<string, number>;
   statusCodeDecorator?: string;
   statusCodeConstants?: Record<string, number>;
+  redirect?: {
+    decorator: string;
+    statusPosition: number;
+    defaultStatus: number;
+    statusKey: string;
+  };
   globalPrefix?: {
     method: string;
     application: { importModule: string; importName: string; factory: string };
@@ -250,6 +256,7 @@ Next.js uses it twice: `**/app/**/route.{ts,tsx,js,jsx,mts,mjs}` exporting `GET`
 | `defaultStatusCodes` | The status a handler sends when it returns without stating one, by method decorator. | unset |
 | `statusCodeDecorator` | A method decorator whose first argument sets the status. | unset |
 | `statusCodeConstants` | The number each of the library's status constants equals, such as `HttpStatus.NO_CONTENT`, for when the library isn't installed. | unset |
+| `redirect` | A method decorator that makes the route redirect, which of its arguments is the status, and the status without one. A returned object with `statusKey` in it sends that status instead. | unset |
 | `globalPrefix` | The call that puts one path in front of every route. | unset |
 | `versioning` | How a route states an API version and how the application serves one, NestJS's `@Controller({ version })` with `app.enableVersioning()`. | unset |
 | `declaredStatuses` | Decorators on a route or its class that list a status it can respond with, such as `@ApiNotFoundResponse()`. A check doesn't expect a path to produce these. | unset |
@@ -280,7 +287,7 @@ create(@Body() order: CreateOrder) { ... }
 ```
 
 - `defaultStatusCodes` is for the verbs where the status differs from the terminal's `defaultStatusCode`. NestJS REST declares `{ Post: 201 }`.
-- `statusCodeDecorator` is the decorator that sets a status, here `@HttpCode` imported from `importModule`. The `create` above responds `202`. The decorator wins over `defaultStatusCodes`.
+- `statusCodeDecorator` is the decorator that sets a status, here `@HttpCode` imported from `importModule`. The `create` above responds `202`. The decorator wins over `defaultStatusCodes`. When its argument doesn't come to one number, the route's status is unread. A project's own decorator that calls it counts too, and so does one that calls `redirect`'s.
 - `globalPrefix` describes the call that serves the routes above under `/v2`. `application` says how the application object is made, here `NestFactory.create` with `NestFactory` imported from `@nestjs/core`, and a call on any other object isn't read.
 - `exclude` says where the call's second argument lists routes the prefix leaves out: under `option`, as a path or as an object with the path under `pathKey` and the method under `methodKey`. `methods` maps each member of the library's method enum, by its number, to a verb, with `*` for every verb.
 

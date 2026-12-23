@@ -266,9 +266,8 @@ describe("nestjsRestFramework — integration", () => {
       { type: "literal", value: 400 },
       { type: "literal", value: 200 },
     ]);
-    // HttpException takes its status second, which this reading leaves out.
     expect(outputsOf("UsersController.remove")).toEqual([
-      "throw HttpException",
+      { type: "literal", value: 204 },
     ]);
   });
 
