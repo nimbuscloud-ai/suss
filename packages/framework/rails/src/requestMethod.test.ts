@@ -84,6 +84,17 @@ describe("an action that tests the request's method", () => {
     end`,
     ],
     [
+      "a list of methods",
+      `
+    if %w[GET HEAD].include?(request.method)
+      head 200
+    elsif ["POST", "PUT"].include?(request.request_method)
+      head 201
+    else
+      head 405
+    end`,
+    ],
+    [
       "a case on the method",
       `
     case request.method
