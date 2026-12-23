@@ -123,18 +123,27 @@ import {
   admitListedFiles,
   createLazyProject,
   type DeepImportGraphs,
-  importedFilePathsOf,
   loadImportGraphsDepthFirst,
   loadImportGraphsDepthFirstFromPaths,
   readTsconfig,
   rememberResolvedImports,
 } from "./bootstrap/lazyProjectInit.js";
+import { shareLibraryFiles } from "./bootstrap/libraryFiles.js";
 import { scopeFilesAsModules } from "./bootstrap/moduleScope.js";
+import {
+  filesImportingThrough,
+  importsPassedOn,
+} from "./bootstrap/passedOn.js";
 import { computePackApplicability } from "./bootstrap/preFilter.js";
+import {
+  importLookupsIn,
+  programImportsOf,
+  rememberProgramImports,
+} from "./bootstrap/programImports.js";
 import {
   emptyLoadedState,
   forgetEarlierRuns,
-  noteRunFileList,
+  noteRunTsconfig,
   refreshLoadedProject,
 } from "./bootstrap/refresh.js";
 import {
@@ -146,7 +155,10 @@ import {
   createSourceFileLookup,
   type SourceFileLookup,
 } from "./bootstrap/sourceFileLookup.js";
-import { projectOptionsFor } from "./bootstrap/tsconfigFile.js";
+import {
+  compilerSettingsText,
+  projectOptionsFor,
+} from "./bootstrap/tsconfigFile.js";
 import {
   clientResponseFieldsOfPack,
   clientResponseFieldsThroughWrapper,
@@ -158,10 +170,16 @@ import { readContract, readContractForClientCall } from "./contract.js";
 import {
   createDependencySink,
   type DependencySink,
+  fileWithCallers,
+  type HandedInTo,
+  moduleSearchedFor,
   recordFileDependency,
+  recordHandedIn,
   recordHelperMatch,
   recordHookThrow,
   recordUnitClaim,
+  recordWrapperAnswer,
+  reliesOnNothingHandedIn,
   withDependencySink,
 } from "./depTracking.js";
 import {
@@ -196,6 +214,11 @@ import {
   type ReadSink,
   type SinkReading,
 } from "./discovery/restWrapper.js";
+import {
+  type WrapperAnswer,
+  wrapperAnswerFor,
+  wrapperAnswersAgree,
+} from "./discovery/wrapperAnswers.js";
 import {
   buildWrapperIndex,
   type WrapperIndex,
@@ -242,6 +265,7 @@ import { reportReadFailure } from "./readFailure.js";
 import { createReferenceIndex } from "./referencedFiles.js";
 import {
   createRejectionReader,
+  filesImportingAny,
   type RejectionReader,
 } from "./rejectionReach.js";
 import {
@@ -253,18 +277,22 @@ import { runAccessRecognizersAtModuleScope } from "./resolve/invocationEffects.j
 import {
   type ClosureFacts,
   expandReachableClosure,
+  functionAtKey,
   recognizerOnlyRoots,
   thrownStatusesOf,
 } from "./resolve/reachableClosure.js";
 import { enrichRethrows } from "./resolve/rethrowEnrichment.js";
 import { sourceDeclarationsBehind } from "./resolve/sourceDeclaration.js";
+import { typeOf } from "./resolve/typeOrigins.js";
 import { unfollowedCallGap } from "./resolve/unfollowedCall.js";
 import { withUnitCalls } from "./resolve/unitCalls.js";
 import {
   bodyCalleesOf,
   type ResponseHandOffOptions,
 } from "./responseHandOff.js";
+import { runReadsOf } from "./runReads.js";
 import { stampServedBesideOn } from "./servedBeside.js";
+import { addedDeclarationsIn, EVERY_FILE } from "./shapes/addedDeclarations.js";
 import { withDefinitions } from "./shapes/definitions.js";
 import { collectClientFieldAccesses } from "./shapes/fieldAccesses.js";
 import { stableTypeText } from "./shapes/typeText.js";
@@ -411,7 +439,7 @@ function componentPropsParameters(
 ): RawParameter[] {
   const nameNode = param.getNameNode();
   if (!Node.isObjectBindingPattern(nameNode)) {
-    const type = param.getType();
+    const type = typeOf(param, "printed");
     return [
       {
         name: param.getName(),
@@ -422,7 +450,7 @@ function componentPropsParameters(
     ];
   }
   return (namesBoundBy(nameNode) ?? []).map(({ binding, role, field }) => {
-    const typeText = stableTypeText(binding.getType(), binding);
+    const typeText = stableTypeText(typeOf(binding, "printed"), binding);
     return {
       name: binding.getName(),
       position: mapping.paramPosition,
@@ -1839,6 +1867,10 @@ function extractFromSourceFile(
       );
       if (unit.handedIn !== undefined && unit.func !== null) {
         resolution?.stateHandedIn(unit.func, unit.handedIn);
+        recordHandedIn({
+          key: offsetKeyOf(unit.func),
+          parameters: unit.handedIn,
+        });
       }
       const raw = extractCodeStructure(
         unit,
@@ -2126,6 +2158,12 @@ function stampWrappers(
   unit: DiscoveredUnit,
   wrappers: WrapperIndex | undefined,
 ): void {
+  const answer =
+    wrappers === undefined ? null : wrapperAnswerFor(unit, wrappers);
+  if (answer !== null) {
+    recordWrapperAnswer(answer);
+  }
+
   // The app's own wrappers come first and run outermost; the ones the
   // route lists run inside them, in the order they are written.
   const applied = [
@@ -3093,6 +3131,12 @@ interface TsCacheMeta {
   mountPrefixes: Record<string, string>;
   /** Registration helpers the walk matched a call to. */
   helpers: { pack: string; helper: string }[];
+  /** Functions the walk found the platform fills parameters of. */
+  handedIn: HandedInTo[];
+  /** What the walk was told about the middleware around each unit. */
+  wrapperAnswers: WrapperAnswer[];
+  /** See `importsPassedOn`. */
+  passedOn: string;
 }
 
 /**
@@ -3148,6 +3192,7 @@ export function createTypeScriptAdapter(
   // Which files are test code is measured from the same directory, so a
   // unit the facts treat as a test's is one pairing leaves out too.
   const prepared = (made: Project): Project => {
+    shareLibraryFiles(made);
     scopeFilesAsModules(made);
     if (runRoot !== undefined) {
       readTestFilesFrom(made, runRoot);
@@ -3301,9 +3346,9 @@ export function createTypeScriptAdapter(
       config.tsConfigFilePath ??
       raise("lazy bootstrap requires tsConfigFilePath");
     const tsconfig = readTsconfig(tsConfigFilePath);
-    if (noteRunFileList(loaded, tsConfigFilePath, tsconfig.fileNames)) {
+    if (noteRunTsconfig(loaded, tsConfigFilePath, tsconfig) !== null) {
       startOver(holder);
-      noteRunFileList(loaded, tsConfigFilePath, tsconfig.fileNames);
+      noteRunTsconfig(loaded, tsConfigFilePath, tsconfig);
     }
     admitListedFiles(project, tsconfig);
     const lazy = await createLazyProject(
@@ -3402,13 +3447,12 @@ export function createTypeScriptAdapter(
         : null;
       const tsconfigFileList = tsconfig?.fileNames ?? null;
       if (
-        tsconfigFileList !== null &&
+        tsconfig !== null &&
         config.tsConfigFilePath !== undefined &&
-        noteRunFileList(loaded, config.tsConfigFilePath, tsconfigFileList) !==
-          null
+        noteRunTsconfig(loaded, config.tsConfigFilePath, tsconfig) !== null
       ) {
         startOver(this);
-        noteRunFileList(loaded, config.tsConfigFilePath, tsconfigFileList);
+        noteRunTsconfig(loaded, config.tsConfigFilePath, tsconfig);
       }
       if (tsconfig !== null) {
         admitListedFiles(project, tsconfig);
@@ -3425,7 +3469,11 @@ export function createTypeScriptAdapter(
               cacheFiles =
                 tsconfigFileList ??
                 project.getSourceFiles().map((sf) => sf.getFilePath());
-              return runDigest(packsDigest, config.frameworks, cacheFiles, {
+              const settings = compilerSettingsText(
+                tsconfig?.options ?? project.getCompilerOptions(),
+              );
+              const base = `${packsDigest}|ts:${(keyPaths ?? String)(settings)}`;
+              return runDigest(base, config.frameworks, cacheFiles, {
                 asStored: keyPaths,
                 tallies,
                 root: runRootOf({ projectRoot: runRoot, files: cacheFiles }),
@@ -3469,11 +3517,11 @@ export function createTypeScriptAdapter(
       // checked against the disk again after them, before anything is read.
       if (
         cacheDir !== null &&
-        tsconfigFileList !== null &&
+        tsconfig !== null &&
         config.tsConfigFilePath !== undefined &&
         refreshNow(this, []).startedOver !== null
       ) {
-        noteRunFileList(loaded, config.tsConfigFilePath, tsconfigFileList);
+        noteRunTsconfig(loaded, config.tsConfigFilePath, tsconfig);
       }
 
       // A files-changed miss can still reuse per file, when the entry
@@ -3535,6 +3583,7 @@ export function createTypeScriptAdapter(
       // imports what it did last time, so the load walk skips resolving it.
       if (plan !== null) {
         rememberResolvedImports(project, plan.resolvedImports);
+        rememberProgramImports(project, plan);
       }
       const { sourceFiles, deep } = loadRunFiles(
         project,
@@ -3586,6 +3635,7 @@ export function createTypeScriptAdapter(
             nothingReusable: runWideHookThrew(reading.tallies),
             scans: read.closureFacts.scans ?? new Map(),
             packsByFile: read.packsByFile,
+            reachedByFile: read.reachedByFile,
             // The passes' own additions (markers, schema documents) included.
             summaries: read.summaries,
             reusedOwners: read.reusedOwners,
@@ -3653,7 +3703,8 @@ function claimsCouldDiffer(before: RunUnread, now: RunUnread): boolean {
 /**
  * Reads the walked files with what the cache plan lets the run reuse, or
  * reads every one of them when the plan turns out to come from a run that
- * could have claimed different functions.
+ * could have claimed different functions, or from before any unit had a
+ * parameter that the platform fills.
  */
 function readFromPlan(reading: FileReading): {
   reading: FileReading;
@@ -3662,7 +3713,10 @@ function readFromPlan(reading: FileReading): {
   const { frameworks, plan } = reading;
   const beforeReading = createPackTallies(frameworks, reading.tallies);
   const read = readWalkedFiles(reading);
-  if (plan === null || !claimsCouldDiffer(plan.unread, read.unread)) {
+  if (
+    plan === null ||
+    !(read.outdatedByHandedIn || claimsCouldDiffer(plan.unread, read.unread))
+  ) {
     return { reading, read };
   }
   const everyFile: FileReading = {
@@ -3698,8 +3752,12 @@ interface FilesRead {
   summaries: BehavioralSummary[];
   walkList: SourceFile[];
   packsByFile: Map<SourceFile, PatternPack[]>;
+  /** See `ResolutionStore.reachedByFile`. Empty when the run keeps no cache. */
+  reachedByFile: Map<string, string>;
   projectHelpers: ProjectHelperIndex;
   validRoots: Set<string>;
+  /** Whether a reused result was read before any unit took something from the platform, and one now does. */
+  outdatedByHandedIn: boolean;
   sinkByRoot: Map<string, DependencySink>;
   ownersBySummary: Map<BehavioralSummary, Set<string>>;
   closureOwnership: ClosureOwnership | null;
@@ -3781,9 +3839,22 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     }),
   );
 
-  // Which stored files survive: their own hash and their recorded
-  // dependencies unchanged, every consumed mount prefix resolving
-  // the same against this run's index, and the same packs applying.
+  // Which stored files survive: their own hash and recorded dependencies
+  // unchanged, the same packs applying, and this run's indexes giving
+  // every mount prefix and middleware list the walk was given.
+  const reachedByFile = caching
+    ? timer.time("reachedByFile", () =>
+        joinedByFile(
+          resolution.reachedByFile(project),
+          addedDeclarationsIn(project),
+        ),
+      )
+    : new Map<string, string>();
+  if (plan !== null) {
+    timer.time("newCallers", () =>
+      dropWhatCallersChanged(plan, project, { resolution, reachedByFile }),
+    );
+  }
   const validRoots = new Set<string>();
   if (
     plan !== null &&
@@ -3805,7 +3876,10 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       if (record === undefined) {
         continue;
       }
-      if (!mountAssumptionsAgree(record, mountPrefixes)) {
+      if (
+        !mountAssumptionsAgree(record, mountPrefixes) ||
+        !wrapperAnswersAgree(record.meta.wrapperAnswers, wrappers, project)
+      ) {
         continue;
       }
       const stored = [...record.packs].sort().join(",");
@@ -3839,13 +3913,38 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       ? sourceFiles
       : sourceFiles.filter((sf) => !validRoots.has(sf.getFilePath()));
 
+  let lookup: SourceFileLookup | undefined;
+  const stateHandedInAgain = (handed: readonly HandedInTo[]): void => {
+    for (const { key, parameters } of handed) {
+      lookup ??= createSourceFileLookup(project);
+      const func = functionAtKey(key, lookup);
+      if (func !== undefined) {
+        resolution.stateHandedIn(func, parameters);
+      }
+    }
+  };
+
+  const isOutdatedByHandedIn = (stored?: { deps: readonly string[] }) =>
+    resolution.anythingHandedIn() &&
+    reliesOnNothingHandedIn(stored?.deps ?? []);
+  let outdatedByHandedIn = false;
+
   const summaries: BehavioralSummary[] = [];
   const sinkByRoot = new Map<string, DependencySink>();
   const ownersBySummary = new Map<BehavioralSummary, Set<string>>();
   const skipped = new SkippedFiles(reading.skipFailedFiles);
   timer.time("extract per-file", () => {
-    for (const sourceFile of walkList) {
+    for (const sourceFile of sourceFiles) {
       const rootPath = sourceFile.getFilePath();
+      if (reused !== null && validRoots.has(rootPath)) {
+        // At the file's own turn, since a file walked earlier is read
+        // without these facts in a run that walks every file.
+        const record = plan?.roots.get(rootPath);
+        outdatedByHandedIn ||= isOutdatedByHandedIn(record);
+        stateHandedInAgain(record?.meta.handedIn ?? []);
+        continue;
+      }
+
       const sink = createDependencySink();
       if (caching) {
         // Recorded even for a gated-out file: an empty record still
@@ -3901,6 +4000,15 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     }
   });
 
+  // A body that a unit reaches is read after every unit is stated, so its
+  // turn comes here.
+  if (plan !== null && !anythingWasHandedIn(plan)) {
+    const kept = [...validRoots].map((rootPath) => plan.roots.get(rootPath));
+    outdatedByHandedIn ||= [...kept, ...plan.validUnits.values()].some(
+      isOutdatedByHandedIn,
+    );
+  }
+
   // Reused wrapper summaries still seed caller expansion: derived
   // callers are recomputed every run rather than cached, so a new
   // caller in an edited file is found either way.
@@ -3938,10 +4046,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         },
         onHookThrow: (parent) => {
           for (const root of ownersBySummary.get(parent) ?? []) {
-            const sink = sinkByRoot.get(root);
-            if (sink !== undefined) {
-              sink.hookThrew = true;
-            }
+            sinkByRoot.get(root)?.reads.hookThrow();
           }
         },
       },
@@ -3967,7 +4072,17 @@ function readWalkedFiles(reading: FileReading): FilesRead {
           scans: new Map<string, RecordedScan>(),
         }
       : {}),
-    ...(plan === null ? {} : { previousScans: plan.validUnits }),
+    ...(plan === null
+      ? {}
+      : {
+          previousScans: plan.validUnits,
+          servedStarts: new Map(
+            [...validRoots].map((rootPath) => [
+              rootPath,
+              plan.roots.get(rootPath)?.starts ?? [],
+            ]),
+          ),
+        }),
   };
   const withClosure = includeReachable
     ? timer.time("expandReachableClosure", () =>
@@ -4013,7 +4128,12 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   // summaries join before them. What they recompute on a reused
   // summary is the same function of the same unchanged subtree.
   const merged = timer.time("cache.merge", () =>
-    mergeWithReused(reused, withClosure, ownersBySummary),
+    mergeWithReused(
+      reused,
+      withClosure,
+      ownersBySummary,
+      closureFacts.replaced,
+    ),
   );
 
   // Runs after the closure, so that every callee's throw terminals
@@ -4069,8 +4189,10 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     summaries: enriched,
     walkList,
     packsByFile,
+    reachedByFile,
     projectHelpers,
     validRoots,
+    outdatedByHandedIn,
     sinkByRoot,
     ownersBySummary,
     closureOwnership,
@@ -4078,6 +4200,15 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     reusedOwners: merged.reusedOwners,
     unread: unreadOfWalk(reading, projectHelpers, skipped),
   };
+}
+
+/** Whether any unit in the stored run had a parameter the platform fills. */
+function anythingWasHandedIn(
+  plan: PartialPlan<TsCacheMeta, ScanRecord>,
+): boolean {
+  return [...plan.roots.values()].some(
+    (record) => record.meta.handedIn.length > 0,
+  );
 }
 
 function unreadOfWalk(
@@ -4118,6 +4249,179 @@ function changesWatchedWrite(
   return [...plan.changed].some((file) => writing.has(file));
 }
 
+/** Two lists of what other files do to each file, as one. */
+function joinedByFile(
+  first: ReadonlyMap<string, string>,
+  second: ReadonlyMap<string, string>,
+): Map<string, string> {
+  return new Map(
+    [...new Set([...first.keys(), ...second.keys()])].map((filePath) => [
+      filePath,
+      `${first.get(filePath) ?? ""} ${second.get(filePath) ?? ""}`,
+    ]),
+  );
+}
+
+/**
+ * Take out of the plan what a new caller, or one that went away, can have
+ * changed. A stored result lists the files it was read from, and a file
+ * that starts to call into one of them isn't among those. The result also
+ * lists each file whose callers it looked for, so it goes when a changed
+ * file imports that one, at any depth. It goes too when the environment
+ * or a stream reaches a file it was read from somewhere it didn't before,
+ * and when a changed file imports a module that no file imported when the
+ * result looked for one.
+ */
+function dropWhatCallersChanged(
+  plan: PartialPlan<TsCacheMeta, ScanRecord>,
+  project: Project,
+  now: {
+    resolution: ResolutionStore;
+    reachedByFile: ReadonlyMap<string, string>;
+  },
+): void {
+  const { reachedByFile } = now;
+  const importedNow = importedByChangedFiles(plan, project, now.resolution);
+  const moved = filesWithMovedImports(plan, project);
+  const imported = filesImportedByChanges(plan, project, moved);
+  const changedIn = new Set([
+    ...moved,
+    ...filesBehindMovedBarrels(plan, project, moved),
+    ...[...plan.reachedByFile.keys(), ...reachedByFile.keys()].filter(
+      (file) => plan.reachedByFile.get(file) !== reachedByFile.get(file),
+    ),
+  ]);
+  const isChanged = (dependency: string): boolean =>
+    changedIn.has(EVERY_FILE) ||
+    changedIn.has(dependency) ||
+    imported.has(fileWithCallers(dependency) ?? "") ||
+    importedNow(moduleSearchedFor(dependency));
+  for (const rootPath of plan.validRoots) {
+    const deps = plan.roots.get(rootPath)?.deps ?? [];
+    if ([rootPath, ...deps].some(isChanged)) {
+      plan.validRoots.delete(rootPath);
+    }
+  }
+  for (const [key, unit] of plan.validUnits) {
+    if ([unit.file, ...unit.deps].some(isChanged)) {
+      plan.validUnits.delete(key);
+    }
+  }
+}
+
+/** Whether a file that changed since the stored run imports a module, asked once for each. */
+function importedByChangedFiles(
+  plan: PartialPlan<TsCacheMeta, ScanRecord>,
+  project: Project,
+  resolution: ResolutionStore,
+): (module: string | null) => boolean {
+  const changed = [...plan.changed].flatMap(
+    (filePath) => project.getSourceFile(filePath) ?? [],
+  );
+  const known = new Map<string, boolean>();
+  return (module) => {
+    if (module === null) {
+      return false;
+    }
+    const found =
+      known.get(module) ??
+      filesImportingAny(changed, [module], resolution).length > 0;
+    known.set(module, found);
+    return found;
+  };
+}
+
+/**
+ * The files that have an import leading somewhere it didn't in the stored
+ * run. One can move when a file joins or leaves the set, and when a
+ * package.json it went through changes.
+ */
+function filesWithMovedImports(
+  plan: PartialPlan<TsCacheMeta, ScanRecord>,
+  project: Project,
+): string[] {
+  const anyCanMove = plan.added.size > 0 || plan.removed.size > 0;
+  return [...plan.roots].flatMap(([filePath, record]) => {
+    const canMove =
+      anyCanMove ||
+      plan.importManifests.get(filePath)?.some((one) => plan.changed.has(one));
+    if (canMove !== true) {
+      return [];
+    }
+    const now = plan.removed.has(filePath)
+      ? []
+      : programImportsOf(project, filePath).files;
+    return now.join("\n") === (record.imports ?? []).join("\n")
+      ? []
+      : [filePath];
+  });
+}
+
+/**
+ * Every file that imports something, now or in the stored run, through a
+ * file that has changed what it passes on or where that comes from.
+ */
+function filesBehindMovedBarrels(
+  plan: PartialPlan<TsCacheMeta, ScanRecord>,
+  project: Project,
+  moved: readonly string[],
+): Set<string> {
+  const edited = new Set([...plan.changed, ...plan.removed]);
+  const before = (filePath: string): string =>
+    plan.roots.get(filePath)?.meta.passedOn ?? "";
+  const barrels = [
+    ...moved.filter((filePath) => before(filePath) !== ""),
+    ...[...edited].filter(
+      (filePath) => before(filePath) !== passedOnNow(project, filePath),
+    ),
+  ];
+  return filesImportingThrough(barrels, {
+    imports: [
+      ...[...plan.roots].map(
+        ([filePath, record]) => [filePath, record.imports ?? []] as const,
+      ),
+      ...[...plan.changed].map(
+        (filePath) =>
+          [filePath, programImportsOf(project, filePath).files] as const,
+      ),
+    ],
+    passesOn: (filePath) =>
+      before(filePath) !== "" ||
+      (edited.has(filePath) && passedOnNow(project, filePath) !== ""),
+  });
+}
+
+function passedOnNow(project: Project, filePath: string): string {
+  const sourceFile = project.getSourceFile(filePath);
+  return sourceFile === undefined ? "" : importsPassedOn(sourceFile);
+}
+
+/** Every project file the changed files import, at any depth, now or in the stored run. */
+function filesImportedByChanges(
+  plan: PartialPlan<TsCacheMeta, ScanRecord>,
+  project: Project,
+  moved: readonly string[],
+): Set<string> {
+  const edited = new Set([...plan.changed, ...plan.removed, ...moved]);
+  const importsOf = (filePath: string): string[] => [
+    ...(edited.has(filePath) ? (plan.roots.get(filePath)?.imports ?? []) : []),
+    ...(plan.removed.has(filePath)
+      ? []
+      : programImportsOf(project, filePath).files),
+  ];
+  const imported = new Set<string>();
+  const pending = [...edited];
+  while (pending.length > 0) {
+    for (const target of importsOf(pending.pop() as string)) {
+      if (!imported.has(target)) {
+        imported.add(target);
+        pending.push(target);
+      }
+    }
+  }
+  return imported;
+}
+
 /**
  * Whether every mount prefix a stored walk consumed still resolves to
  * the same value against this run's index. A mount added, removed or
@@ -4149,6 +4453,8 @@ function packsOf(
  * up owned by both, so either file's reuse keeps it alive.
  */
 interface ClosureOwnership {
+  /** The unit keys each walked file's own units start at. */
+  startsByRoot: Map<string, string[]>;
   /** Reachable unit keys per walked file, for dependency recording. */
   reachableByRoot: Map<string, Set<string>>;
   /** Walked files reaching each unit key, for reused-owner updates. */
@@ -4191,6 +4497,11 @@ function attributeReachedSummaries(
   for (const root of extraRoots) {
     addSeedKey(root.func.getSourceFile().getFilePath(), offsetKeyOf(root.func));
   }
+  for (const [root, keys] of facts.walkedAgain ?? []) {
+    for (const key of keys) {
+      addSeedKey(root, key);
+    }
+  }
 
   const reachableByRoot = new Map<string, Set<string>>();
   const rootsByKey = new Map<string, Set<string>>();
@@ -4225,7 +4536,7 @@ function attributeReachedSummaries(
       owners.set(summary, new Set(keyRoots));
     }
   }
-  return { reachableByRoot, rootsByKey };
+  return { startsByRoot: seedKeysByRoot, reachableByRoot, rootsByKey };
 }
 
 /**
@@ -4255,6 +4566,7 @@ function mergeWithReused(
   reused: { summaries: BehavioralSummary[]; owners: string[][] } | null,
   fresh: BehavioralSummary[],
   ownersBySummary: Map<BehavioralSummary, Set<string>>,
+  replaced: ReadonlySet<BehavioralSummary> = new Set(),
 ): {
   summaries: BehavioralSummary[];
   /** Each reused summary kept, with the files that own it. */
@@ -4269,6 +4581,10 @@ function mergeWithReused(
     freshByKey.set(summaryMergeKey(summary), summary);
   }
   reused.summaries.forEach((summary, i) => {
+    if (replaced.has(summary)) {
+      return;
+    }
+
     const owners = reused.owners[i] ?? [];
     const supersededBy = freshByKey.get(summaryMergeKey(summary));
     if (supersededBy !== undefined) {
@@ -4379,6 +4695,7 @@ function buildCacheAttribution(args: {
   nothingReusable: boolean;
   scans: ReadonlyMap<string, RecordedScan>;
   packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>;
+  reachedByFile: ReadonlyMap<string, string>;
   /** Every summary the write stores, in the order it stores them. */
   summaries: BehavioralSummary[];
   reusedOwners: ReadonlyMap<BehavioralSummary, string[]>;
@@ -4396,6 +4713,7 @@ function buildCacheAttribution(args: {
         args.plan?.validUnits ?? new Map(),
         references,
       );
+  const unitDeps = new Map(units.map((unit) => [unit.key, unit.deps]));
   const packNamesByPath = new Map<string, string[]>();
   for (const [sf, packs] of args.packsByFile) {
     packNamesByPath.set(
@@ -4413,11 +4731,38 @@ function buildCacheAttribution(args: {
     }
   }
 
+  /** The files behind every body this run walked to from a file's units. */
+  const reachedFrom = (rootPath: string) => {
+    const files = new Set<string>();
+    let hookThrew = false;
+    for (const key of args.closureOwnership?.reachableByRoot.get(rootPath) ??
+      []) {
+      hookThrew = hookThrew || args.keysHooksThrewIn.has(key);
+      const keyFile = fileOfOffsetKey(key);
+      if (keyFile !== null) {
+        files.add(keyFile);
+        // One hop past a reached file covers the types and helpers its
+        // body reads without pulling in its whole import closure.
+        for (const hop of references.directOf(keyFile)) {
+          files.add(hop);
+        }
+      }
+      for (const filePath of args.filesByKey?.get(key) ?? []) {
+        files.add(filePath);
+      }
+      // So a file served next time has every record it reaches still valid.
+      for (const filePath of unitDeps.get(key) ?? []) {
+        files.add(filePath);
+      }
+    }
+    return { files, hookThrew };
+  };
+
   const roots: RootRecord<TsCacheMeta>[] = [];
   for (const [rootPath, sink] of args.sinkByRoot) {
     // Direct references only: deeper reads arrive through the sink,
-    // the claims and the reachable set, so an edit far up a barrel
-    // chain does not invalidate every file below it.
+    // the claims and the reachable set, and `filesBehindMovedBarrels`
+    // follows an edited barrel to everyone who imports through it.
     const deps = new Set<string>(sink.files);
     for (const dep of references.directOf(rootPath)) {
       deps.add(dep);
@@ -4429,37 +4774,29 @@ function buildCacheAttribution(args: {
         cacheable = false;
       }
     }
-    const reachable =
-      args.closureOwnership?.reachableByRoot.get(rootPath) ?? [];
-    for (const key of reachable) {
-      if (args.keysHooksThrewIn.has(key)) {
-        cacheable = false;
-      }
-      const keyFile = fileOfOffsetKey(key);
-      if (keyFile !== null) {
-        deps.add(keyFile);
-        // One hop past a reached file covers the types and helpers its
-        // body reads without pulling in its whole import closure.
-        for (const hop of references.directOf(keyFile)) {
-          deps.add(hop);
-        }
-      }
-      for (const filePath of args.filesByKey?.get(key) ?? []) {
-        deps.add(filePath);
-      }
+    const reached = reachedFrom(rootPath);
+    for (const filePath of reached.files) {
+      deps.add(filePath);
     }
+    cacheable = cacheable && !reached.hookThrew;
     deps.delete(rootPath);
     roots.push({
       path: rootPath,
       cacheable,
       deps: [...deps].sort(),
       claims: sink.claims,
+      starts: [
+        ...new Set(args.closureOwnership?.startsByRoot.get(rootPath) ?? []),
+      ],
       meta: {
         mountPrefixes: Object.fromEntries(sink.mountPrefixes),
         helpers: sink.helpers,
+        handedIn: sink.handedIn,
+        wrapperAnswers: sink.wrapperAnswers,
+        passedOn: passedOnNow(args.project, rootPath),
       },
       packs: packNamesByPath.get(rootPath) ?? [],
-      imports: importedFilePathsOf(args.project, rootPath),
+      imports: [...programImportsOf(args.project, rootPath).files],
     });
   }
 
@@ -4469,16 +4806,29 @@ function buildCacheAttribution(args: {
     for (const rootPath of args.validRoots) {
       const record = args.plan.roots.get(rootPath);
       if (record !== undefined) {
+        // Empty unless this run walked the file's bodies again.
+        const reached = reachedFrom(rootPath);
         roots.push({
           ...record,
-          imports: importedFilePathsOf(args.project, rootPath),
+          cacheable: record.cacheable && !reached.hookThrew,
+          deps: [...new Set([...record.deps, ...reached.files])]
+            .filter((filePath) => filePath !== rootPath)
+            .sort(),
+          imports: [...programImportsOf(args.project, rootPath).files],
         });
       }
     }
   }
 
   const owners = args.summaries.map((summary) => ownersOf(summary, args));
-  return { roots, owners, units };
+  return {
+    roots,
+    owners,
+    units,
+    ...importLookupsIn(args.project),
+    reachedByFile: args.reachedByFile,
+    readByRun: runReadsOf(args.project),
+  };
 }
 
 /**

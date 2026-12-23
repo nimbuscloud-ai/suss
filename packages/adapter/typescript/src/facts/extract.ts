@@ -41,12 +41,14 @@ import {
   type WrittenEntry,
 } from "@suss/resolution";
 
+import { withReadsNoted } from "../depTracking.js";
 import {
   declarationCarryingTheBody,
   FUNCTION_ROOT_KINDS,
   isFunctionRoot,
 } from "../discovery/shared.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
+import { typeOf } from "../resolve/typeOrigins.js";
 import { inTestFile } from "../testCode.js";
 import {
   bindingPathOf,
@@ -701,8 +703,13 @@ export function literalIndexOf(index: Expression | undefined): string | null {
  * `name as keyof typeof table` is. Any other type allows every name,
  * which is an empty list.
  */
-function keyNamesOf(key: Node): string[] {
-  const type = key.getType();
+function keyNamesOf(db: Database, key: Node): string[] {
+  const { value: type, reads } = withReadsNoted(() => typeOf(key, "all"));
+  const keyIn = key.getSourceFile().getFilePath();
+  for (const typedIn of reads.files()) {
+    fact(db, "typesKeysOf", typedIn, keyIn);
+  }
+
   const members = type.isUnion() ? type.getUnionTypes() : [type];
   const names: string[] = [];
   for (const member of members) {
@@ -727,7 +734,7 @@ function emitEntryChoice(
   container: string,
   key: Node,
 ): void {
-  const names = keyNamesOf(key);
+  const names = keyNamesOf(db, key);
   for (const name of names) {
     fact(db, "choosesNamedEntry", site, container, name);
   }

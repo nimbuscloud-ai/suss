@@ -15,13 +15,14 @@ import { GLOBAL_MODULE } from "@suss/resolution";
 
 import { globalNameOf } from "../facts/extract.js";
 import { LANGUAGE_CALLS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
+import { createAnswersPerRun } from "../readOnce.js";
 import { deferredCallOps } from "../resolve/deferredCallOps.js";
 import { peelValue } from "../walk/unwrap.js";
 
 import type { CallLeavingArgumentsAlone } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
 
-const answered = new WeakMap<ResolutionStore, Map<Node, boolean>>();
+const answers = createAnswersPerRun<Node, boolean>();
 
 export function leavesArgumentsAlone(
   call: Node,
@@ -45,29 +46,22 @@ export function leavesArgumentsAlone(
     return false;
   }
 
-  let known = answered.get(store);
-  if (known === undefined) {
-    known = new Map();
-    answered.set(store, known);
-  }
-  const before = known.get(call);
-  if (before !== undefined) {
-    return before;
-  }
-
   const method = Node.isPropertyAccessExpression(callee)
     ? callee.getName()
     : null;
-  const answer =
-    listedInWords(callee, store) ||
-    leftAloneBy(store.argumentsLeftAloneBy, call, method, () =>
-      deferredCallOps(call, {
-        resolution: store,
-        originatesFrom: (value, module) => store.originatesFrom(value, module),
-      }),
-    );
-  known.set(call, answer);
-  return answer;
+  return answers.of(
+    store,
+    call,
+    () =>
+      listedInWords(callee, store) ||
+      leftAloneBy(store.argumentsLeftAloneBy, call, method, () =>
+        deferredCallOps(call, {
+          resolution: store,
+          originatesFrom: (value, module) =>
+            store.originatesFrom(value, module),
+        }),
+      ),
+  );
 }
 
 function listedInWords(callee: Node, store: ResolutionStore): boolean {

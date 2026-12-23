@@ -17,6 +17,7 @@ import { recordFileDependency } from "../depTracking.js";
 import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
 import { referencedSymbol } from "../facts/extract.js";
 import { ARRAY_RECEIVER_WRITES } from "../facts/languageWords.js";
+import { fileReads } from "../readOnce.js";
 import { catchesAround } from "../resolve/handlers.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
 import { propertyTakenBy, takenApartBy } from "../walk/bindingPattern.js";
@@ -160,6 +161,7 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
     declaredValueOf: (node) => declaredValueOf(peelValue(node)),
     truthiness: javascriptTruthiness,
     rows,
+    reads: fileReads,
   };
 }
 

@@ -15,6 +15,7 @@
 
 import { MAX_SHAPE_DEPTH, withChildShapes } from "@suss/behavioral-ir";
 
+import { recordReads, withReadsNoted } from "../depTracking.js";
 import { compareText } from "./typeText.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
@@ -51,14 +52,16 @@ export const definitionsInProgress = (): DefinitionSink | null => current;
  * decide for itself which of them it needs.
  */
 export function definitionSource(expand: () => TypeShape): DefinitionSource {
-  let expanded: { value: TypeShape; held: DefinitionMention[] } | null = null;
+  let expanded: ReturnType<typeof expandNoted> | null = null;
+  const expandNoted = () => withReadsNoted(() => withMentionsHeld(expand));
   return {
     take: () => {
-      expanded ??= withMentionsHeld(expand);
+      expanded ??= expandNoted();
+      recordReads(expanded.reads);
       // Passes after assembly may edit a summary's shapes in place.
       return {
-        shape: structuredClone(expanded.value),
-        mentions: expanded.held,
+        shape: structuredClone(expanded.value.value),
+        mentions: expanded.value.held,
       };
     },
   };

@@ -74,6 +74,73 @@ export interface ScanRecord {
   possible?: Array<[string, StoredPlace[]]>;
   parameterCalls?: ParameterCall[];
   passed?: string[];
+  /**
+   * The keys of the bodies this one reaches, set only when it runs on a
+   * subclass or reaches a body that does. The rest of the record has no
+   * place for the subclass, so the next run scans the body again, and
+   * this is only read for a body behind a summary the cache serves.
+   */
+  reaches?: string[];
+}
+
+/** The records a walk comes to from `starts` through the calls the records list. */
+export function bodiesReached(
+  starts: Iterable<string>,
+  records: ReadonlyMap<string, UnitRecord<ScanRecord>>,
+): UnitRecord<ScanRecord>[] {
+  const seen = new Set(starts);
+  const pending = [...seen];
+  const found: UnitRecord<ScanRecord>[] = [];
+  while (pending.length > 0) {
+    const record = records.get(pending.pop() as string);
+    if (record === undefined) {
+      continue;
+    }
+
+    found.push(record);
+    for (const key of keysReachedBy(record)) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        pending.push(key);
+      }
+    }
+  }
+  return found;
+}
+
+/** The keys in `ends`, and those of the bodies among `records` that reach one, at any depth. */
+export function bodiesLeadingTo(
+  ends: Iterable<string>,
+  records: readonly UnitRecord<ScanRecord>[],
+): ReadonlySet<string> {
+  const reachedBy = new Map<string, string[]>();
+  for (const record of records) {
+    for (const key of keysReachedBy(record)) {
+      const from = reachedBy.get(key) ?? [];
+      from.push(record.key);
+      reachedBy.set(key, from);
+    }
+  }
+
+  const leading = new Set(ends);
+  // A set takes in what is added while it is being read.
+  for (const key of leading) {
+    for (const from of reachedBy.get(key) ?? []) {
+      leading.add(from);
+    }
+  }
+  return leading;
+}
+
+function keysReachedBy(record: UnitRecord<ScanRecord>): string[] {
+  if (record.data.reaches !== undefined) {
+    return record.data.reaches;
+  }
+  const files = [record.file, ...record.deps];
+  return record.data.calls.flatMap(([at, start, end]) => {
+    const file = files[at];
+    return file === undefined ? [] : [offsetKeyFor(file, { start, end })];
+  });
 }
 
 /**
@@ -92,8 +159,8 @@ export type RecordedScan =
   | { kind: "reused"; unit: UnitRecord<ScanRecord> };
 
 /**
- * The findings a stored record describes, or null when it points at a
- * file it does not list, which no write produces.
+ * The findings a stored record describes. Null when it has `reaches`, or
+ * points at a file it does not list, which no write produces.
  */
 export function fromScanRecord(
   unit: UnitRecord<ScanRecord>,
@@ -104,6 +171,10 @@ export function fromScanRecord(
     return path === undefined ? null : { file: path, span: { start, end } };
   };
   const record = unit.data;
+  if (record.reaches !== undefined) {
+    return null;
+  }
+
   const calls: Array<{ key: string; name: string }> = [];
   for (const [file, start, end, name] of record.calls) {
     const place = placeOf([file, start, end]);
@@ -187,15 +258,15 @@ export function closureUnitRecords(
       continue;
     }
 
-    // A record has no place for the subclass a method runs on, so a body
-    // read on one, or that reaches one, is scanned again next run.
-    const file = fileOfOffsetKey(key);
-    if (file === null || reachesASubclass(key, scan.findings)) {
+    const file = fileOfOffsetKey(plainKeyOf(key));
+    if (file === null) {
       continue;
     }
 
     const deps = depsOf(file, scan.findings, scan.read, references);
-    const data = toScanRecord(scan.findings, scan.from, [file, ...deps]);
+    const data = reachesASubclass(key, scan.findings)
+      ? recordOnSubclass(scan.findings)
+      : toScanRecord(scan.findings, scan.from, [file, ...deps]);
     if (data !== null) {
       units.push({ key, file, deps, data });
     }
@@ -214,6 +285,14 @@ function reachesASubclass(key: string, findings: ScanFindings): boolean {
     key !== plainKeyOf(key) ||
     findings.calls.some((call) => call.key !== plainKeyOf(call.key))
   );
+}
+
+/** See `ScanRecord.reaches`. The walk reaches a method on its own class before it reaches it on a subclass. */
+function recordOnSubclass(findings: ScanFindings): ScanRecord {
+  const reaches = new Set(
+    findings.calls.flatMap(({ key }) => [plainKeyOf(key), key]),
+  );
+  return { calls: [], reaches: [...reaches], ...parametersIn(findings) };
 }
 
 /** Every file a scan's findings point at. */
@@ -312,6 +391,14 @@ export function toScanRecord(
     ...(targets.length === 0 ? {} : { targets }),
     ...(argTargets.length === 0 ? {} : { argTargets }),
     ...(possible.length === 0 ? {} : { possible }),
+    ...parametersIn(findings),
+  };
+}
+
+function parametersIn(
+  findings: ScanFindings,
+): Pick<ScanRecord, "parameterCalls" | "passed"> {
+  return {
     ...(findings.parameterCalls.length === 0
       ? {}
       : { parameterCalls: [...findings.parameterCalls] }),
