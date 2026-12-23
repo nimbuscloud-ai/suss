@@ -88,7 +88,14 @@ test("a kept run comes back as runOnce would give it, copied to the new output",
   const outDir = tempDir();
   const first = path.join(outDir, "first.json");
   fs.writeFileSync(first, '{"summaries":[]}');
-  const run = { outFile: first, wallMs: 1500, peakBytes: 42, summaries: 0 };
+  const errors = ["src/a.ts: boom"];
+  const run = {
+    outFile: first,
+    wallMs: 1500,
+    peakBytes: 42,
+    summaries: 0,
+    errors,
+  };
   const where = { root, print: "abc", slug: "app", key: "k".repeat(64) };
 
   assert.equal(
@@ -102,6 +109,7 @@ test("a kept run comes back as runOnce would give it, copied to the new output",
   assert.equal(kept.kept, true);
   assert.equal(kept.wallMs, 1500);
   assert.equal(kept.exit, 0);
+  assert.deepEqual(kept.errors, errors);
   assert.equal(fs.readFileSync(second, "utf8"), '{"summaries":[]}');
   assert.equal(
     useKept({ ...where, key: "j".repeat(64), outFile: second }),

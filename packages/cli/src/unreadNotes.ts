@@ -182,6 +182,18 @@ export function unreadPartsOfRun(
         message,
       }),
     ),
+    ...unread.functionsUnread.map(
+      ({ file, line, name, missing, message }): UnreadPart => ({
+        kind: "functionThrew",
+        ...at,
+        files: [inSummaries(file)],
+        sides: [...place.sides],
+        name,
+        line,
+        missing,
+        message,
+      }),
+    ),
     ...(unfollowed.length === 0
       ? []
       : [

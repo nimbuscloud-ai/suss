@@ -16,6 +16,7 @@ import type {
   ExtractionReport,
   InputMappingPattern,
   PatternPack,
+  UnreadFunction,
 } from "@suss/extractor";
 
 const RETURNS: PatternPack["terminals"] = [
@@ -81,14 +82,19 @@ async function extract(
 ): Promise<{
   summaries: BehavioralSummary[];
   report: ExtractionReport | null;
+  functionsUnread: UnreadFunction[] | undefined;
   printed: string;
 }> {
   let report: ExtractionReport | null = null;
+  let functionsUnread: UnreadFunction[] | undefined;
   const adapter = createTypeScriptAdapter({
     project,
     frameworks,
     onExtractionReport: (r) => {
       report = r;
+    },
+    onRunUnread: (unread) => {
+      ({ functionsUnread } = unread);
     },
   });
   const writes: string[] = [];
@@ -100,7 +106,7 @@ async function extract(
     });
   try {
     const summaries = await adapter.extractAll();
-    return { summaries, report, printed: writes.join("") };
+    return { summaries, report, functionsUnread, printed: writes.join("") };
   } finally {
     stderr.mockRestore();
   }
@@ -139,7 +145,7 @@ describe("a unit whose body throws while it is read", () => {
   });
 
   it("leaves the other units in the run alone", async () => {
-    const { summaries, printed } = await extract(
+    const { summaries, functionsUnread } = await extract(
       projectWith({ "src/units.ts": TWO_UNITS }),
       PACKS_WITH_ONE_BAD_UNIT,
     );
@@ -147,7 +153,15 @@ describe("a unit whose body throws while it is read", () => {
     const fine = summaries.find((s) => s.identity.name === "fine");
     expect(fine?.transitions).toHaveLength(1);
     expect(fine?.gaps).toEqual([]);
-    expect(printed).toContain("could not read broken in /src/units.ts");
+    expect(functionsUnread).toEqual([
+      {
+        file: "/src/units.ts",
+        line: 2,
+        name: "broken",
+        missing: "body",
+        message: expect.stringContaining("is not iterable"),
+      },
+    ]);
   });
 });
 
@@ -163,13 +177,21 @@ describe("a function whose scan for calls throws", () => {
       "export function broken(active) {\n  this.cleanup();\n  return active;\n}\nexport function fine() {\n  return 2;\n}\n",
     );
 
-    const { summaries, printed } = await extract(project, [PACK]);
+    const { summaries, functionsUnread } = await extract(project, [PACK]);
 
     expect(summaries.map((s) => s.identity.name).sort()).toEqual([
       "broken",
       "fine",
     ]);
-    expect(printed).toContain("could not scan the function at /src/units.js:1");
+    // Reading the body throws too, and that entry covers the calls.
+    expect(functionsUnread).toEqual([
+      expect.objectContaining({
+        file: "/src/units.js",
+        line: 1,
+        name: "broken",
+        missing: "body",
+      }),
+    ]);
   });
 });
 

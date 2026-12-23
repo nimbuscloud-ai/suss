@@ -7,7 +7,8 @@
  * Each commit is extracted twice, once with a cache kept from the commit
  * before and once with an empty one, and the two files are compared byte for
  * byte. Under a commit that differs, the units and fields that differ are
- * listed. The run exits 1 when any commit differs or fails.
+ * listed, and so are errors suss threw in one run only. The run exits 1 when
+ * any commit differs or fails.
  */
 
 import fs from "node:fs";
@@ -28,7 +29,9 @@ import {
 import { undoWhenStopped } from "./stoppable.mjs";
 import { differingUnits } from "./summaryDifference.mjs";
 import {
+  compareErrors,
   compareOutputs,
+  errorLines,
   removeOutput,
   runFailure,
   runSuss,
@@ -190,28 +193,46 @@ function verdict(kept, empty) {
       reason: failures.map(([label, f]) => `${label} ${f}`).join("; "),
     };
   }
-  if (compareOutputs(kept.outFile, empty.outFile) === null) {
-    return { status: "same" };
+  const { added: onlyEmpty, inBoth } = compareErrors(kept.errors, empty.errors);
+  const { added: onlyKept } = compareErrors(empty.errors, kept.errors);
+  const errors = [
+    ...errorLines("errors listed only with the kept cache", onlyKept),
+    ...errorLines("errors listed only with an empty cache", onlyEmpty),
+    ...errorLines("errors suss threw in both", inBoth),
+  ];
+  if (compareOutputs(kept.outFile, empty.outFile) !== null) {
+    return {
+      status: "differs",
+      errors,
+      units: differingUnits(
+        readSummaryFile(kept.outFile),
+        readSummaryFile(empty.outFile),
+      ),
+    };
   }
-  return {
-    status: "differs",
-    units: differingUnits(
-      readSummaryFile(kept.outFile),
-      readSummaryFile(empty.outFile),
-    ),
-  };
+  const sameErrors = onlyKept.length === 0 && onlyEmpty.length === 0;
+  return sameErrors
+    ? { status: "same", errors }
+    : { status: "differs", errors, units: null };
 }
 
 function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** `units` is null when the two runs wrote the same summaries and list different errors. */
+function whatDiffers(units) {
+  if (units === null) {
+    return "the errors it lists";
+  }
+  return units.length === 0
+    ? "the order of its units"
+    : plural(units.length, "unit", "units");
+}
+
 const RESULT_TEXT = {
   same: () => "same",
-  differs: ({ units }) =>
-    units.length === 0
-      ? "DIFFERS in the order of its units"
-      : `DIFFERS in ${plural(units.length, "unit", "units")}`,
+  differs: ({ units }) => `DIFFERS in ${whatDiffers(units)}`,
   failed: ({ reason }) => `FAILED: ${reason}`,
 };
 
@@ -309,15 +330,19 @@ for (const commit of commits) {
     ),
   );
 
+  process.stdout.write(
+    (result.errors ?? []).map((line) => `${line}\n`).join(""),
+  );
   if (result.status === "same") {
     removeOutput(keptFile);
     removeOutput(emptyFile);
   }
 
   if (result.status === "differs") {
+    const units = result.units ?? [];
     const lines = [
-      ...result.units.slice(0, UNITS_SHOWN).flatMap(unitLines),
-      ...more(result.units.length - UNITS_SHOWN, "    ", "units"),
+      ...units.slice(0, UNITS_SHOWN).flatMap(unitLines),
+      ...more(units.length - UNITS_SHOWN, "    ", "units"),
       `    ${keptFile}`,
       `    ${emptyFile}`,
     ];

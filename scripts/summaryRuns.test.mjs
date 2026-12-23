@@ -5,7 +5,9 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
+  compareErrors,
   compareOutputs,
+  errorLines,
   removeOutput,
   runFailure,
   runSuss,
@@ -71,17 +73,72 @@ test("a run that V8 or the system ended says which it was", async (t) => {
   assert.equal(runFailure(killed), "ended by SIGKILL: ");
 });
 
-test("a run that skipped a file failed, and other notes are fine", async (t) => {
-  const skipped = await runOf(
+test("a run that couldn't open a file failed, and other notes are fine", async (t) => {
+  const shut = await runOf(
     t,
-    note({ kind: "fileSkipped", files: ["src/a.ts"], message: "too deep" }),
+    note({
+      kind: "fileSkipped",
+      files: ["src/a.ts"],
+      cause: "notOpened",
+      message: "permission denied",
+    }),
   );
   const other = await runOf(t, note({ kind: "packageUnread" }));
 
-  assert.equal(runFailure(skipped), "skipped src/a.ts: too deep");
+  assert.equal(runFailure(shut), "skipped src/a.ts: permission denied");
+  assert.deepEqual(shut.errors, []);
   assert.equal(runFailure(other), null);
-  removeOutput(skipped.outFile);
-  assert.deepEqual(fs.readdirSync(path.dirname(skipped.outFile)), []);
+  assert.deepEqual(other.errors, []);
+  removeOutput(shut.outFile);
+  assert.deepEqual(fs.readdirSync(path.dirname(shut.outFile)), []);
+});
+
+test("a run that went on after suss threw an error lists it and didn't fail", async (t) => {
+  const files = ["src/a.ts"];
+  const message = "boom";
+  const listed = {
+    "src/a.ts: boom": { kind: "fileSkipped", cause: "threw" },
+    "src/a.ts:12 (total): boom": {
+      kind: "functionThrew",
+      name: "total",
+      line: 12,
+    },
+    "src/a.ts:7 (the express pack): boom": {
+      kind: "packThrew",
+      pack: "express",
+      line: 7,
+    },
+    "src/a.ts (the express pack): boom": {
+      kind: "packThrew",
+      pack: "express",
+    },
+  };
+
+  for (const [line, part] of Object.entries(listed)) {
+    const run = await runOf(t, note({ ...part, files, message }));
+    assert.deepEqual(run.errors, [line]);
+    assert.equal(runFailure(run), null);
+  }
+});
+
+test("an error counts as added when the first run doesn't list it", () => {
+  assert.deepEqual(compareErrors(["a", "b"], ["b", "c"]), {
+    added: ["c"],
+    inBoth: ["b"],
+  });
+});
+
+test("a long list of errors is cut, and an empty one prints nothing", () => {
+  assert.deepEqual(errorLines("both", []), []);
+  assert.deepEqual(errorLines("both", ["1", "2", "3", "4", "5", "6", "7"]), [
+    "    both:",
+    "      1",
+    "      2",
+    "      3",
+    "      4",
+    "      5",
+    "      and 2 more",
+  ]);
 });
 
 test("two outputs are compared up to the first byte that differs", async (t) => {

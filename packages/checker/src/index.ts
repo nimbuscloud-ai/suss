@@ -54,7 +54,7 @@ import {
   severalMethodsUnchecked,
   type UncheckedRoute,
 } from "./unknown-route/unknownRoute.js";
-import { lowForSkippedFiles } from "./unread/skippedFiles.js";
+import { lowForUnreadCode } from "./unread/unreadCode.js";
 import { responsesWithoutUnstatedNull } from "./unstatedNull.js";
 
 import type {
@@ -514,7 +514,7 @@ export function settleFindings(
  */
 export function checkAll(
   summaries: BehavioralSummary[],
-  /** What the reads behind the summaries left out. A file they skipped lowers what the run says is missing. */
+  /** What the reads behind the summaries left out. A file they skipped, or a function they threw on, lowers what the run says is missing. */
   { unread = [] }: { unread?: UnreadRecord } = {},
 ): CheckAllResult {
   const {
@@ -659,7 +659,7 @@ export function checkAll(
     summaries,
   );
   return {
-    findings: lowForSkippedFiles(settled, unread),
+    findings: lowForUnreadCode(settled, unread),
     pairs: pairInfo,
     unmatched: {
       providers: unmatched.providers

@@ -13,6 +13,8 @@ import {
   transition,
   unreadOutcomeGap,
 } from "../__fixtures__/pairs.js";
+import { HIGH_CONFIDENCE } from "../confidence.js";
+import { checkAll } from "../index.js";
 import { checkContractImplementation } from "./contractImplementation.js";
 
 import type {
@@ -21,6 +23,7 @@ import type {
   Predicate,
   Transition,
   TypeShape,
+  UnreadRecord,
   ValueRef,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "../pairing/comparedPair.js";
@@ -146,6 +149,59 @@ describe("checkContractImplementation", () => {
     expect(findings[0].description).toBe(
       "The openapi document declares response 410, and the handler has no path that produces it",
     );
+  });
+
+  it("gives a declared status no path produces low confidence when suss threw on a function", () => {
+    const summaries = [
+      document("GET", "/users/{id}", [
+        { statusCode: 200 },
+        { statusCode: 410 },
+      ]),
+      handler("GET", "/users/{id}", [
+        transition("t-200", { output: response(200), isDefault: true }),
+      ]),
+    ];
+    const confidences = (unread: UnreadRecord) =>
+      checkAll(summaries, { unread }).findings.map(
+        ({ description, severity, confidence }) => ({
+          description,
+          severity,
+          confidence,
+        }),
+      );
+    const neverSent = {
+      description:
+        "The openapi document declares response 410, and the handler has no path that produces it",
+      severity: "warning",
+    };
+    expect(confidences([])).toEqual([
+      { ...neverSent, confidence: HIGH_CONFIDENCE },
+    ]);
+
+    expect(
+      confidences([
+        {
+          kind: "functionThrew",
+          directory: ".",
+          files: ["src/users.ts"],
+          sides: [],
+          name: "findUser",
+          line: 12,
+          missing: "body",
+          message: "Debug Failure.",
+        },
+      ]),
+    ).toEqual([
+      {
+        ...neverSent,
+        confidence: {
+          level: "low",
+          reasons: [
+            "suss didn't read what findUser does at src/users.ts:12, because suss threw an error on it: Debug Failure, and what this finding says is missing could be in it",
+          ],
+        },
+      },
+    ]);
   });
 
   it("leaves a declared status alone when the handler's own code declares it too", () => {

@@ -157,6 +157,8 @@ export const UNREAD_FORMATS: Readonly<
   ".svelte": { one: "Svelte component", many: "Svelte components" },
 };
 
+const BUG_IN_SUSS = "This is a bug in suss, and worth reporting.";
+
 /** Only an error suss threw is worth a report. The user can fix a file that couldn't be opened. */
 const WHY_SKIPPED: Readonly<
   Record<
@@ -167,7 +169,7 @@ const WHY_SKIPPED: Readonly<
   threw: (message) => ({
     what: "the whole file",
     why: `suss threw an error on it: ${message}`,
-    remedy: "This is a bug in suss, and worth reporting.",
+    remedy: BUG_IN_SUSS,
   }),
   notOpened: (message) => ({
     what: "the whole file",
@@ -227,6 +229,17 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
     object: filesOf(part),
     ...WHY_SKIPPED[part.cause](withoutFullStop(part.message)),
   }),
+  functionThrew: (part) => {
+    const where = placeOf(part.files?.[0] ?? folderOf(part), part.line);
+    const what = `what ${part.name} ${part.missing === "body" ? "does" : "calls"}`;
+    return {
+      where,
+      what,
+      object: `${what} at ${where}`,
+      why: `suss threw an error on it: ${withoutFullStop(part.message)}`,
+      remedy: BUG_IN_SUSS,
+    };
+  },
   exportsUnread: (part) => {
     const files = filesOf(part);
     return {
@@ -250,7 +263,7 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
   helperUnmatched: (part) => ({
     ...inFolder(part, `what ${part.helper} registers`),
     why: `the ${part.pack} pack didn't match any call to it`,
-    remedy: "This is a bug in suss, and worth reporting.",
+    remedy: BUG_IN_SUSS,
   }),
   registrationUnread: (part) => {
     const where = placeOf(part.files?.[0] ?? folderOf(part), part.line);

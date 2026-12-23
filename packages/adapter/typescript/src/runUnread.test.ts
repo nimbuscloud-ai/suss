@@ -27,6 +27,34 @@ vi.mock("./version.js", async (importOriginal) => ({
   declineWhenRunFromSource: (cacheDir: string | null) => cacheDir,
 }));
 
+/** The function of `b.ts` that suss throws on, while it reads the body or looks for the calls in it. */
+const bug = vi.hoisted(() => ({
+  on: null as { name: string; missing: "body" | "calls" } | null,
+}));
+
+vi.mock("./walk/descent.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./walk/descent.js")>();
+  const READER = { body: "invocationEffects", calls: "reachableClosure" };
+  const forEachInUnitBodyOfKinds: typeof actual.forEachInUnitBodyOfKinds = (
+    root,
+    ...rest
+  ) => {
+    if (
+      bug.on !== null &&
+      !Node.isSourceFile(root) &&
+      root.getSourceFile().getBaseName() === "b.ts" &&
+      new RegExp(`^(export )?function ${bug.on.name}\\(`).test(
+        root.getText(),
+      ) &&
+      new Error().stack?.includes(READER[bug.on.missing])
+    ) {
+      throw new TypeError("cannot read this function\nmore");
+    }
+    actual.forEachInUnitBodyOfKinds(root, ...rest);
+  };
+  return { ...actual, forEachInUnitBodyOfKinds };
+});
+
 import { httpRouteDiscovery, wrapperDiscovery } from "@suss/extractor";
 
 import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
@@ -963,6 +991,140 @@ describe("a file suss throws an error on", () => {
       run(packs, { cached: false, skipFailedFiles: false }),
     ).rejects.toThrow("Cannot read properties of undefined");
   });
+});
+
+describe.each([
+  ["frail", "body"],
+  ["frail", "calls"],
+  ["handler", "body"],
+  ["handler", "calls"],
+] as const)(
+  "a function suss throws an error on: %s, its %s",
+  (name, missing) => {
+    const FRAIL =
+      "export function handler() {\n  return frail();\n}\nfunction frail() {\n  return total();\n}\nfunction total() {\n  return 1;\n}\n";
+    const packs = [HANDLERS];
+    const listed = () => [
+      {
+        file: file("b.ts"),
+        line: name === "handler" ? 1 : 4,
+        name,
+        missing,
+        message: "cannot read this function",
+      },
+    ];
+
+    beforeEach(() => {
+      bug.on = { name, missing };
+      fs.writeFileSync(file("a.ts"), CALLS_HELPER);
+      fs.writeFileSync(file("b.ts"), FRAIL);
+    });
+
+    afterEach(() => {
+      bug.on = null;
+    });
+
+    it("is reported, and again by a run the cache serves whole", async () => {
+      expect((await run(packs)).unread.functionsUnread).toEqual(listed());
+
+      const second = await run(packs);
+
+      expect(second.kind).toBe("hit");
+      expect(second.unread.functionsUnread).toEqual(listed());
+    });
+
+    it("is reported by a partial run the way a full run reports it", async () => {
+      await run(packs);
+      fs.appendFileSync(file("a.ts"), "// edited\n");
+
+      const partial = await partialRun(packs);
+
+      expect(partial.unread.functionsUnread).toEqual(listed());
+    });
+
+    it("is read by a partial run once suss can, and dropped from the list", async () => {
+      await run(packs);
+      bug.on = null;
+      fs.appendFileSync(file("a.ts"), "// edited\n");
+
+      const partial = await partialRun(packs);
+
+      expect(partial.unread.functionsUnread).toEqual([]);
+    });
+  },
+);
+
+describe("a function that registers a route and a queue consumer", () => {
+  const SERVER: PatternPack = {
+    ...HANDLERS,
+    name: "server",
+    discovery: [
+      {
+        kind: "handler",
+        match: {
+          type: "registrationCall",
+          importModule: "express",
+          importName: "Router",
+          registrationChain: [".get"],
+        },
+        bindingExtraction: {
+          method: { type: "fromRegistration", position: "methodName" },
+          path: { type: "fromArgument", position: 0 },
+        },
+      },
+      {
+        kind: "consumer",
+        match: {
+          type: "callbackArgument",
+          importModule: "bullmq",
+          importName: "Worker",
+          callbackPosition: 1,
+        },
+        binding: {
+          semantics: "message-bus",
+          messageBus: "bullmq",
+          channel: { from: "callArgument", position: 0 },
+        },
+      },
+    ],
+  };
+
+  afterEach(() => {
+    bug.on = null;
+  });
+
+  it.each(["body", "calls"] as const)(
+    "still gives both when suss throws on its %s",
+    async (missing) => {
+      fs.writeFileSync(
+        file("a.ts"),
+        'import { Router } from "express";\nimport { register } from "./b";\nregister(Router());\n',
+      );
+      fs.writeFileSync(
+        file("b.ts"),
+        'import { Worker } from "bullmq";\nimport type { Router } from "express";\nexport function register(router: Router) {\n  router.get("/orders", () => 1);\n  new Worker("refunds", () => 2);\n}\n',
+      );
+      const registered = ({ summaries }: Run) =>
+        summaries.flatMap(({ kind, identity }) =>
+          kind === "handler" || kind === "consumer"
+            ? [identity.boundaryBinding?.semantics]
+            : [],
+        );
+      const read = registered(await run([SERVER], { cached: false }));
+      expect(read).toEqual([
+        expect.objectContaining({ method: "GET", path: "/orders" }),
+        expect.objectContaining({ channel: "refunds" }),
+      ]);
+
+      bug.on = { name: "register", missing };
+      const threw = await run([SERVER], { cached: false });
+
+      expect(threw.unread.functionsUnread).toEqual([
+        expect.objectContaining({ name: "register", missing }),
+      ]);
+      expect(registered(threw)).toEqual(read);
+    },
+  );
 });
 
 /** Root can open a file whatever its permissions are. */

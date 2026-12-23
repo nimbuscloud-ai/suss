@@ -69,9 +69,9 @@ import type { PackageLookups, PackagesFound } from "./installedPackages.js";
 import type { RunReads } from "./runReads.js";
 import type { RunUnread } from "./runUnread.js";
 
-// 16: text in the project's own code that is also a placeholder for the
-// checkout's root is stored escaped.
-const SCHEMA_VERSION = "16";
+// 17: the functions suss threw an error on, beside what else a run could
+// not read.
+const SCHEMA_VERSION = "17";
 
 const INDEX = "index.json";
 

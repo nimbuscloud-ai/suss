@@ -186,6 +186,36 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read pgdata, because it couldn't be opened: permission denied",
     },
   ],
+  functionThrew: [
+    {
+      part: {
+        kind: "functionThrew",
+        ...api,
+        files: ["src/orders.ts"],
+        name: "sendReceipt",
+        line: 12,
+        missing: "body",
+        message: "Debug Failure.",
+      },
+      line: "src/orders.ts:12: what sendReceipt does, because suss threw an error on it: Debug Failure. This is a bug in suss, and worth reporting.",
+      clause:
+        "suss didn't read what sendReceipt does at src/orders.ts:12, because suss threw an error on it: Debug Failure",
+    },
+    {
+      part: {
+        kind: "functionThrew",
+        ...api,
+        files: ["src/orders.ts"],
+        name: "sendReceipt",
+        line: 12,
+        missing: "calls",
+        message: "Debug Failure.",
+      },
+      line: "src/orders.ts:12: what sendReceipt calls, because suss threw an error on it: Debug Failure. This is a bug in suss, and worth reporting.",
+      clause:
+        "suss didn't read what sendReceipt calls at src/orders.ts:12, because suss threw an error on it: Debug Failure",
+    },
+  ],
   exportsUnread: [
     {
       part: { kind: "exportsUnread", ...api, files: ["src/barrel.ts"] },

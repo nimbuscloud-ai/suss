@@ -310,6 +310,15 @@ describe("a cache shared by the worktrees of a repository", () => {
     const { main, linked } = repositoryWithWorktree(FILES);
     const unreadIn = (checkout: string): RunUnread => ({
       ...NOTHING_UNREAD,
+      functionsUnread: [
+        {
+          file: path.join(checkout, "src/a.ts"),
+          line: 3,
+          name: "total",
+          missing: "body",
+          message: "Debug Failure.",
+        },
+      ],
       filesWithUnreadableExports: [path.join(checkout, "src/b.ts")],
       failures: [
         {

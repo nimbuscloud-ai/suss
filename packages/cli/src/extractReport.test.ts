@@ -369,6 +369,28 @@ describe("formatSkippedFiles", () => {
     ]);
     expect(lines[2]).toContain("This looks like a bug in suss.");
   });
+
+  it("gives the first function suss threw on, how many more there are, and one offer to report it all", () => {
+    const threwOn = (name: string, line: number) => ({
+      file: "/shop/src/orders.ts",
+      line,
+      name,
+      missing: "body" as const,
+      message: "Debug Failure.",
+    });
+    const functions = [threwOn("total", 3), threwOn("refund", 9)];
+
+    expect(
+      formatSkippedFiles([], "/shop", functions.slice(0, 1)).split("\n")[0],
+    ).toBe(
+      "Read only part of total (src/orders.ts:3) because of a bug in suss: Debug Failure.",
+    );
+    const lines = formatSkippedFiles([skipped("a.ts")], "/shop", functions);
+    expect(lines).toContain(
+      "Skipped src/a.ts because of a bug in suss: cannot read a.ts\nRead only part of total (src/orders.ts:3) and 1 more function because of a bug in suss: Debug Failure.\n",
+    );
+    expect(lines.match(/template=crash\.yml/g)).toHaveLength(1);
+  });
 });
 
 describe("incompletenessPathFor", () => {
