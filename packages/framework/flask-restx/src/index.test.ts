@@ -8,6 +8,7 @@ import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { readServedBesideMetadata } from "@suss/behavioral-ir";
 
 import {
+  flaskRestxChecks,
   flaskRestxFramework,
   flaskRestxRoutes,
   flaskRestxWrappers,
@@ -65,6 +66,7 @@ describe("flaskRestxFramework", () => {
         responseConstructors: RESPONSE_CONSTRUCTORS,
         statusWrites: { attributes: ["status_code", "status"] },
         wrappers: flaskRestxWrappers(["flask_restx"]),
+        checkingDecorators: flaskRestxChecks(["flask_restx"]),
       },
     ]);
   });

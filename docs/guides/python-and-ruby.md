@@ -182,7 +182,8 @@ suss reports a submodule that was never checked out. With `-o` it also writes a 
 - Each HTTP-verb-named method on a decorated `Resource` class becomes a separate route, the verb from the method name and the path from the decorator's first string argument.
 - Werkzeug converters are canonicalized. `/orders/<int:order_id>` comes out as `/orders/{order_id}` with `order_id` as a path parameter.
 - A method with a return annotation gets one transition for that type under a 200.
-- `@ns.marshal_with` and `@ns.expect` aren't read yet.
+- `@ns.expect(order, validate=True)` gives a method a 400 for a body that doesn't match the model. `validate=True` on the namespace or the `Api`, and `RESTX_VALIDATE` in the app's config, aren't read yet.
+- `@ns.marshal_with` isn't read yet.
 
 A route declared on a namespace is served under the namespace's path, and the pack composes the two:
 

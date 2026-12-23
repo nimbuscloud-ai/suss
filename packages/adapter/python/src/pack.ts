@@ -437,6 +437,8 @@ export interface RouteConventions {
   validationFailureStatus?: number;
   /** What the library checks a declared input against, so a route whose inputs all take any text isn't given that status. */
   requestChecks?: RequestChecks;
+  /** The decorators that have the library check a request before it calls the function under them. */
+  checkingDecorators?: readonly PyCheckingDecorator[];
   /**
    * The number each of the library's status constants is, keyed by the
    * module and name it is imported as (`fastapi.status.HTTP_404_NOT_FOUND`),
@@ -483,6 +485,29 @@ export interface RequestChecks {
   checkedDependencies: readonly string[];
   /** Modules whose classes make dependencies that validate nothing, such as `fastapi.security`. */
   uncheckedDependencyModules: readonly string[];
+}
+
+/**
+ * A decorator that has the library check a request, and refuse one that
+ * fails, before it calls the function under it. flask-restx's `expect`:
+ *
+ *   @api.expect(order, validate=True)
+ */
+export interface PyCheckingDecorator {
+  /** The method the decorator calls, `expect`. */
+  method: string;
+  /** The objects with that method. */
+  on: ReceiverOrigin;
+  /** The keyword that turns the check on. */
+  keyword: string;
+  /** The calls that make an argument it checks a request against, passed as it is or alone in a list. */
+  checks: ReceiverOrigin;
+  /** The calls that make an argument it only documents, such as a request parser. */
+  documents: ReceiverOrigin;
+  /** The status it refuses a request with. */
+  status: number;
+  /** The exception it raises to send that, by its path in `libraryExceptions`. */
+  raises: string;
 }
 
 export type PyWrapperForm = PyDependencyForm | PyDecoratedWrapperForm;

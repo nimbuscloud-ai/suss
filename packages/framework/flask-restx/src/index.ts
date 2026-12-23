@@ -7,7 +7,7 @@
  * The route table puts the blueprint's prefix, the `Api`'s and the
  * namespace's path in front of a route's own. The README lists when a
  * route's path is in doubt and when it has none. The pack does not read
- * response marshaling (`@ns.marshal_with`, `@ns.expect`).
+ * response marshaling (`@ns.marshal_with`).
  */
 
 import { z } from "zod";
@@ -15,6 +15,7 @@ import { z } from "zod";
 import { anyOf, constructedFrom, returnedBy } from "@suss/recognize";
 
 import type {
+  PyCheckingDecorator,
   PyLibraryException,
   PyNotFound,
   PyServedBeside,
@@ -148,6 +149,46 @@ function madeNamespace(modules: readonly string[]): ReceiverOrigin {
     constructedFrom({ from: modules, named: ["Namespace"] }),
     returnedBy("namespace", madeApi(modules)),
   );
+}
+
+/** The methods of an API or a namespace that return a model. */
+const MAKE_MODELS = ["model", "schema_model", "inherit", "clone", "extend"];
+
+/**
+ * `@api.expect(order, validate=True)`, which has flask-restx check the
+ * JSON body against the model and raise Werkzeug's `BadRequest` when it
+ * doesn't match. A request parser is only documentation there: the
+ * method calls `parse_args` itself.
+ */
+export function flaskRestxChecks(
+  modules: readonly string[],
+): PyCheckingDecorator[] {
+  const on = anyOf(madeApi(modules), madeNamespace(modules));
+  const models = constructedFrom({
+    from: [...modules, "flask_restx.model"],
+    named: ["Model", "OrderedModel", "SchemaModel"],
+  });
+  const parsers = anyOf(
+    constructedFrom({
+      from: ["flask_restx.reqparse"],
+      named: ["RequestParser"],
+    }),
+    returnedBy("parser", on),
+  );
+  return [
+    {
+      method: "expect",
+      on,
+      keyword: "validate",
+      checks: anyOf(
+        models,
+        ...MAKE_MODELS.map((method) => returnedBy(method, anyOf(on, models))),
+      ),
+      documents: anyOf(parsers, returnedBy("copy", parsers)),
+      status: 400,
+      raises: "werkzeug.exceptions.BadRequest",
+    },
+  ];
 }
 
 /**
@@ -579,6 +620,7 @@ export function flaskRestxFramework(
         // `resp.status_code = 404` on a response before it's returned.
         statusWrites: { attributes: ["status_code", "status"] },
         wrappers: flaskRestxWrappers(modules),
+        checkingDecorators: flaskRestxChecks(modules),
       },
     ],
     // A resource method reads the request off Flask's module-level object.
