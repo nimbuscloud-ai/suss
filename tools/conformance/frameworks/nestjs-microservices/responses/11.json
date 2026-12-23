@@ -1,0 +1,32 @@
+{
+  "packages": { "@nestjs/microservices": "11.2.15", "@nestjs/core": "11.2.15" },
+  "broker": "nestjs-tcp (pattern and payload delivery only; broker queue names not checked)",
+  "routes": [],
+  "sends": [
+    {
+      "producer": "emitPassIssued",
+      "channel": "pass.issued",
+      "payload": ["passId", "visitor"]
+    },
+    {
+      "producer": "emitPriorityPass",
+      "channel": "pass.priority",
+      "payload": ["passId"]
+    },
+    {
+      "producer": "requestArchiveExhibit",
+      "channel": "{\"cmd\":\"archive_exhibit\"}",
+      "payload": ["exhibitId"]
+    },
+    {
+      "producer": "requestFindPass",
+      "channel": "pass.find",
+      "payload": ["passId"]
+    }
+  ],
+  "workers": [
+    { "channel": "pass.find", "receives": ["passId"] },
+    { "channel": "pass.issued", "receives": ["passId", "visitor"] },
+    { "channel": "{\"cmd\":\"archive_exhibit\"}", "receives": ["exhibitId"] }
+  ]
+}
