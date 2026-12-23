@@ -21,6 +21,7 @@ import {
   GLOBAL_MODULE,
   givenBackFunction,
   handedNamesReaching,
+  noteFactsRead,
   noteKeyRead,
 } from "@suss/resolution";
 import {
@@ -496,6 +497,8 @@ function importedPathsOf(db: Database, key: string): string[] {
 
 /** The constant paths a library defines that the value at this key reads. */
 function libraryPathsOf(db: Database, key: string): string[] {
+  // A file that starts to define the constant takes these rows away.
+  noteFactsRead(db, key);
   return db
     .lookup("imports", 0, key)
     .filter((row) => row[1] === GLOBAL_MODULE)

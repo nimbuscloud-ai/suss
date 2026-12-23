@@ -20,6 +20,7 @@ import {
   askResolution,
   askResolutionUnder,
   isObserved,
+  noteFactsRead,
   noteKeyRead,
   noteLookup,
   observeDemand,
@@ -123,7 +124,7 @@ describe("DependencyLedger", () => {
     expect(inner.values).toContain(`${BILLING}:10-40`);
   });
 
-  it("charges syntax reads by file, keys placed on a summary by key, and lookups by what came back", () => {
+  it("charges syntax reads by file, facts read without a question by key, and lookups by what came back", () => {
     const db = new Database();
     const ledger = new DependencyLedger([ORDERS, BILLING]);
     observeDemand(db, ledger);
@@ -132,7 +133,7 @@ describe("DependencyLedger", () => {
     ledger.charging(charge, () => {
       noteKeyRead(db, `${BILLING}:10-40`);
       noteKeyRead(db, "load");
-      ledger.touchKey(`${ORDERS}:5-9`);
+      noteFactsRead(db, `${ORDERS}:5-9`);
       noteLookup(db, "topLevel load", "one");
     });
     noteLookup(db, "topLevel save", "none");
