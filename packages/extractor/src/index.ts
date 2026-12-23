@@ -142,6 +142,7 @@ export {
   libraryEnvReadMarkers,
 } from "./libraryEnvReads.js";
 export {
+  doubtedOutcomes,
   type LibraryRefusal,
   type LibraryRefusals,
   type LibraryVersions,

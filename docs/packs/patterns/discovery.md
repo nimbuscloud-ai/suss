@@ -142,6 +142,7 @@ A router mounted at two places is one unit, so a wrapper only some of its mounts
 libraryWrappers?: Array<{
   module: string;
   name: string;
+  method?: string;
   versions: { library: string; versions: string };
   refuses: LibraryRefusal[];
   mayAlso?: string;
@@ -177,6 +178,7 @@ Each route under `/admin/` gets a 401 outcome, with `when` as its condition. If 
 | Field | What it does | Default |
 |---|---|---|
 | `module`, `name` | The module and the export, as the project imports them. | required |
+| `method` | The method that gives the wrapper, for one built in steps: `build` in `new ParseFilePipeBuilder().addValidator(...).build()`. | unset |
 | `versions` | The versions this was checked with. | required |
 | `refuses` | Each way it turns a request away, in the order it checks them. An empty list is for one that never responds. | required |
 | `mayAlso` | Why it may send something else, such as "a passport strategy can send another status". The route keeps a gap with that reason. | unset, when the list is all it sends |
