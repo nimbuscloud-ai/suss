@@ -10,9 +10,14 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { EDIT_PROGRAMS } from "./editPrograms.js";
+import { EDIT_PROGRAMS, type EditProgram } from "./editPrograms.js";
 import { describeStale, runEdits } from "./editRuns.js";
-import { arbEdit, type EditDraw, editPicked } from "./statementEdits.js";
+import {
+  type AppliedEdit,
+  arbEdit,
+  type EditDraw,
+  editPicked,
+} from "./statementEdits.js";
 
 const SEED = 21;
 const EDITS = 60;
@@ -26,6 +31,41 @@ describe("a cached run after a random edit", () => {
     // Edits that change nothing would pass whatever the cache did.
     expect(changed).toBeGreaterThan(made / 2);
   });
+});
+
+/** The numbers that make an edit, whatever order the programs and the kinds of edit are in. */
+function drawOf(
+  name: string,
+  isWanted: (edit: AppliedEdit) => boolean,
+): EditDraw {
+  const program = EDIT_PROGRAMS.findIndex((one) => one.name === name);
+  const { files } = EDIT_PROGRAMS[program] as EditProgram;
+  const upTo = (count: number): number[] => [...Array(count).keys()];
+  for (const file of upTo(Object.keys(files).length)) {
+    for (const kind of upTo(20)) {
+      for (const at of upTo(60)) {
+        const draw = { program, file, kind, at, other: 1 };
+        const edit = editPicked(files, draw);
+        if (edit !== null && isWanted(edit)) {
+          return draw;
+        }
+      }
+    }
+  }
+  throw new Error(`Nothing makes that edit to ${name}.`);
+}
+
+it("reads a component again when a procedure its prop takes a type from is renamed", async () => {
+  const draw = drawOf(
+    "router types",
+    ({ file, kind, touched }) =>
+      file === "src/orders.ts" &&
+      kind === "change a name" &&
+      touched === "list",
+  );
+  const { changed, stale } = await runEdits([draw]);
+  expect(changed).toBe(1);
+  expect(stale.map(describeStale)).toEqual([]);
 });
 
 describe("editPicked", () => {

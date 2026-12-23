@@ -28,6 +28,8 @@ const expressPacks = (): PatternPack[] => [
   nodeRuntimePack(),
 ];
 
+const reactPacks = (): PatternPack[] => [reactFramework(), webFetchPack()];
+
 const CONFIG = `${JSON.stringify({
   compilerOptions: {
     target: "ES2022",
@@ -58,6 +60,38 @@ function project(name: string, files: Files): Files {
     ...files,
   };
 }
+
+/** `Row` never says where its prop's type is written: `app.ts` works it out from what each router returns. */
+const ROUTER_TYPES = project("router-types", {
+  "src/rpc.ts": `export interface Procedure<Out> { run: () => Promise<Out> }
+export type Outputs<One> = One extends Procedure<infer Out> ? Out : { [Key in keyof One]: Outputs<One[Key]> };
+export const procedure = <Out>(run: () => Promise<Out>): Procedure<Out> => ({ run });
+export const router = <Parts>(parts: Parts): Parts => parts;
+`,
+  "src/orders.ts": `import { procedure, router } from "./rpc";
+export const orders = router({
+  list: procedure(async () => ({ id: "a", total: 1 })),
+  find: procedure(async () => ({ id: "b", note: "late" })),
+});
+`,
+  "src/users.ts": `import { procedure, router } from "./rpc";
+export const users = router({ me: procedure(async () => ({ id: "c", admin: true })) });
+`,
+  "src/app.ts": `import { orders } from "./orders";
+import { type Outputs, router } from "./rpc";
+import { users } from "./users";
+export const app = router({ orders, users });
+export type AppOutputs = Outputs<typeof app>;
+`,
+  "src/Row.tsx": `import type { AppOutputs } from "./app";
+export function Row({ order }: { order: AppOutputs["orders"]["list"] }) {
+  return <li title={order.id}>{order.total}</li>;
+}
+export function Name({ user }: { user: AppOutputs["users"]["me"] }) {
+  return user.admin ? <b>{user.id}</b> : <i>{user.id}</i>;
+}
+`,
+});
 
 const PASSED_VALUES = project("passed-values", {
   "src/send.ts": `export function send(options: any, method = "GET") {
@@ -468,6 +502,7 @@ export function Page() {
 
 export const EDIT_PROGRAMS: readonly EditProgram[] = [
   { name: "passed values", files: PASSED_VALUES, packs: expressPacks },
+  { name: "router types", files: ROUTER_TYPES, packs: reactPacks },
   { name: "classes", files: CLASSES, packs: expressPacks },
   { name: "tables", files: TABLES, packs: expressPacks },
   { name: "barrels", files: BARRELS, packs: expressPacks },
@@ -485,6 +520,6 @@ export const EDIT_PROGRAMS: readonly EditProgram[] = [
   {
     name: "components",
     files: COMPONENTS,
-    packs: () => [reactFramework(), webFetchPack()],
+    packs: reactPacks,
   },
 ];
