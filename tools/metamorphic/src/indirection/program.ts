@@ -9,6 +9,7 @@ import {
   hasCallsAtTheTop,
   inlineOf,
   placedBy,
+  TWO_CALLERS,
 } from "./forms.js";
 import { lines } from "./language.js";
 
@@ -18,6 +19,7 @@ import type {
   CallUse,
   ExportUse,
   Parts,
+  SecondObject,
   SeedObject,
   Usage,
   Use,
@@ -32,6 +34,9 @@ export interface Change {
 
 /** The files of one program, by path. */
 export type Program = Readonly<Record<string, string>>;
+
+/** What the parts call the second object, once a program has it. */
+export const SECOND = "second";
 
 const REGISTER = "register";
 const ROUTES = "Routes";
@@ -67,6 +72,7 @@ class Sheets {
 interface Applied extends Change {
   readonly seedObject: SeedObject;
   readonly placed: Placed;
+  readonly second: SecondObject | undefined;
 }
 
 interface Writing {
@@ -99,11 +105,24 @@ function writtenAfter(direct: Written, applied: Applied | null): Written {
     return direct;
   }
 
-  const { object, seedObject, placed } = applied;
-  const onRef = usageOf(seedObject)?.use(placed.ref) ?? placed.ref;
+  const { object, seedObject, placed, second } = applied;
+  const first = writtenWith(direct, object, seedObject, placed);
+  return second === undefined || placed.second === undefined
+    ? first
+    : writtenWith(first, SECOND, second.object, placed.second);
+}
+
+/** What the program writes, with one of the objects reached as a form says. */
+function writtenWith(
+  { ref, use }: Written,
+  name: string,
+  object: SeedObject,
+  placed: Pick<Placed, "ref" | "use">,
+): Written {
+  const onRef = usageOf(object)?.use(placed.ref) ?? placed.ref;
   return {
-    ref: { ...direct.ref, [object]: placed.ref },
-    use: { ...direct.use, [object]: placed.use ?? onRef },
+    ref: { ...ref, [name]: placed.ref },
+    use: { ...use, [name]: placed.use ?? onRef },
   };
 }
 
@@ -521,14 +540,16 @@ function applyChange(
     return null;
   }
 
+  const second = parts.second?.of === change.object ? parts.second : undefined;
   const placed = placedBy(change.form, seedObject, {
     language: parts.language,
     written: direct,
     definitionCalled: (name) => definedObject(parts, name),
+    second,
   });
   return placed === null || !canBind(parts, change, seedObject)
     ? null
-    : { ...change, seedObject, placed };
+    : { ...change, seedObject, placed, second };
 }
 
 /** A bound method of an object with calls at the top of the file needs a call to try it on. */
@@ -548,17 +569,53 @@ function usesWith(parts: Parts, object: string | undefined): readonly Use[] {
   return parts.usesWith?.[object ?? ""] ?? parts.uses;
 }
 
+/** The parts with the second object among the others. */
+function withSecond(parts: Parts, second: SecondObject): Parts {
+  const { object, fixed = {}, uses = parts.uses } = second;
+  const isDefined = object.kind === "made" && !isWrittenInline(object);
+  return {
+    ...parts,
+    objects: { ...parts.objects, [SECOND]: object },
+    fixed: { ...parts.fixed, ...fixed },
+    order: [
+      ...(isDefined ? [SECOND] : []),
+      ...parts.order,
+      ...Object.keys(fixed),
+    ],
+    uses,
+  };
+}
+
+/**
+ * The object the program usually leaves out and has to have for this
+ * change, such as a router. The direct program has to have it as well for
+ * the two to be compared. Undefined when nothing is left out.
+ */
+export function neededFor(parts: Parts, change: Change): string | undefined {
+  if (change.form === TWO_CALLERS) {
+    return SECOND;
+  }
+
+  return parts.usesWith?.[change.object] === undefined
+    ? undefined
+    : change.object;
+}
+
 /**
  * The program with one object reached another way, or the direct program
- * when `change` is null. The direct program can leave an object out, such
- * as a router, and `having` puts it in. Null when this library has no way
- * to write the change.
+ * when `change` is null. `having` is an object from `neededFor`, for the
+ * direct program to compare a change with. Null when this library has no
+ * way to write the change.
  */
 export function programFor(
-  parts: Parts,
+  seedParts: Parts,
   change: Change | null,
-  having = change?.object,
+  having = change === null ? undefined : neededFor(seedParts, change),
 ): Program | null {
+  const parts =
+    having === SECOND && seedParts.second !== undefined
+      ? withSecond(seedParts, seedParts.second)
+      : seedParts;
   const uses = usesWith(parts, having);
   const direct = writtenDirectly(parts);
   const applied = applyChange(parts, change, direct);

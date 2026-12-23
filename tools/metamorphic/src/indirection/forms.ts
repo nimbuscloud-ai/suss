@@ -14,10 +14,14 @@ import type {
   GivenFunction,
   GivenObject,
   MadeObject,
+  SecondObject,
   SeedObject,
   Usage,
   Written,
 } from "./parts.js";
+
+/** This one is right only when each caller gets back what it passed. */
+export const TWO_CALLERS = "a factory with two callers";
 
 export const FORMS = [
   "another name",
@@ -35,6 +39,8 @@ export const FORMS = [
   "a parameter in another file",
   "an untyped parameter in another file",
   "the return value of a function",
+  "a setter and a getter in another file",
+  TWO_CALLERS,
   "a bound method",
   "a destructured method",
 ] as const;
@@ -61,6 +67,8 @@ export interface Placed {
   readonly ref: string;
   /** What it writes for the use, when that isn't the use on `ref`. */
   readonly use?: string;
+  /** The same two for the second object, when the form moves both. */
+  readonly second?: Pick<Placed, "ref" | "use">;
   /** Statements the reference needs, in the file that has the object. */
   readonly top?: readonly string[];
   /** Statements it needs at the start of the function the use is in. */
@@ -81,6 +89,8 @@ export interface Moving {
   readonly written: Written;
   /** Another definition of the program, by its name in `Parts`. */
   readonly definitionCalled: (name: string) => DefinedObject | undefined;
+  /** The second object of the same kind, when the seed has one. */
+  readonly second: SecondObject | undefined;
 }
 
 type Writer = Pick<Moving, "language" | "written">;
@@ -88,6 +98,7 @@ type Writer = Pick<Moving, "language" | "written">;
 const OTHER = "other";
 const HELD = "held";
 const CONTEXT = "state";
+const STORE = "store";
 
 function functionText(
   name: string,
@@ -555,6 +566,54 @@ function ownMethod(
   };
 }
 
+/** The object in a variable of another file, which the program sets as it starts. */
+function keptElsewhere(object: DefinedObject, { language }: Moving): Placed {
+  const { text, names, set, get } = language.kept(STORE, object.type);
+  return {
+    ref: get,
+    keepsDefinition: true,
+    top: [language.statement(set(topNameOf(object, language)))],
+    imports: [{ from: `/${STORE}`, names }],
+    files: {
+      [STORE]: {
+        text,
+        imports: language.hasTypedVariables ? (object.typeImports ?? []) : [],
+      },
+    },
+  };
+}
+
+/** Both objects through one function, which puts its argument in an object. */
+function madeByFactory(object: DefinedObject, moving: Moving): Placed | null {
+  const { language, second } = moving;
+  const taken = takenBy(moving, object, {});
+  if (second === undefined || taken === null) {
+    return null;
+  }
+
+  const { make, field, imports } = language.objectWith;
+  const first = language.topName("first");
+  const last = language.topName("last");
+  const wrapped = (one: SeedObject) => `wrap(${directRef(one, language)})`;
+  return {
+    ref: field(first, object.name),
+    second: { ref: field(last, object.name) },
+    keepsDefinition: !isInline(object),
+    top: [
+      language.func({
+        name: "wrap",
+        parameters: [taken.parameter],
+        body: language.returned(make(object.name, OTHER)),
+      }),
+      lines(
+        language.define(first, wrapped(object)),
+        language.define(last, wrapped(second.object)),
+      ),
+    ],
+    imports: [...imports, ...taken.typeImports],
+  };
+}
+
 type Forms<Kind extends SeedObject> = Record<
   Form,
   (object: Kind, moving: Moving) => Placed | null
@@ -703,6 +762,8 @@ const MADE_FORMS: Forms<DefinedObject> = {
           ],
         };
   },
+  "a setter and a getter in another file": keptElsewhere,
+  [TWO_CALLERS]: madeByFactory,
   "a bound method": (object, moving) => {
     if (object.kind === "custom") {
       return null;
@@ -766,6 +827,47 @@ function givenMethod(
   return taken === null
     ? null
     : { ref: object.ref, use: taken.use, inside: [taken.statement] };
+}
+
+/** Two functions that each pass their own object to a third one, which puts it in a class with the use both share. */
+function givenToFactory(object: GivenObject, moving: Moving): Placed | null {
+  const { language, second } = moving;
+  const taken = takenBy(moving, object, {});
+  if (second?.shared === undefined || taken === null) {
+    return null;
+  }
+
+  const { parameter, use, values } = second.shared;
+  const field = { ...taken.parameter, name: fieldFor(object) };
+  const used: Usage = {
+    ...object.usage,
+    use: (ref) => use(ref, parameter.name),
+  };
+  const [first, last] = values;
+  const call = (ref: string, value: string) => `makeHeld(${ref}).run(${value})`;
+  const secondRef = directRef(second.object, language);
+  return {
+    ref: object.ref,
+    use: call(object.ref, first),
+    second: { ref: secondRef, use: call(secondRef, last) },
+    top: [
+      language.holder({
+        name: "Held",
+        field,
+        method: {
+          name: "run",
+          parameters: [parameter],
+          body: usedOn(used, language, language.ownField(field.name)),
+        },
+      }),
+      language.func({
+        name: "makeHeld",
+        parameters: [taken.parameter],
+        body: language.returned(language.construct("Held", OTHER)),
+      }),
+    ],
+    imports: taken.typeImports,
+  };
 }
 
 /** The forms of an object the framework passes to a function each time it calls it. */
@@ -836,6 +938,9 @@ const GIVEN_FORMS: Forms<GivenObject> = {
           imports: taken.typeImports,
         };
   },
+  // Two calls at the same time would share the variable.
+  "a setter and a getter in another file": () => null,
+  [TWO_CALLERS]: givenToFactory,
   "a bound method": (object, moving) =>
     givenMethod(object, moving, "a bound method"),
   "a destructured method": (object, moving) =>

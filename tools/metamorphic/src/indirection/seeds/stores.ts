@@ -258,6 +258,11 @@ export declare function model(name: string, schema?: Schema): Model;
     name: "findById",
     use: (findById) => `${findById}(id, { email: 1 })`,
   },
+  second: {
+    name: "Order",
+    value: `model("Order", new Schema({ total: Number }))`,
+    call: (order) => `${order}.findById(id, { total: 1 })`,
+  },
 });
 
 const redisSeed = callSeed({
@@ -536,9 +541,8 @@ const activeRecordSeed = callSeed({
     activeRecordFramework({ storageSystem: "postgresql" }),
   ),
   library: {
-    "app/models/user.rb": `class User < ActiveRecord::Base
-end
-`,
+    "app/models/user.rb": "class User < ActiveRecord::Base\nend\n",
+    "app/models/order.rb": "class Order < ActiveRecord::Base\nend\n",
   },
   object: {
     name: "users",
@@ -548,6 +552,12 @@ end
   },
   call: (users) => `${users}.find_by(id: id)`,
   method: { name: "find_by", use: (findBy) => `${findBy}(id: id)` },
+  second: {
+    name: "orders",
+    value: "Order",
+    imports: [{ from: "/models/order" }],
+    call: (orders) => `${orders}.find_by(number: id)`,
+  },
 });
 
 export const STORE_SEEDS = [

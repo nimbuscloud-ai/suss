@@ -89,6 +89,12 @@ same call, reached from the same function.
 | missing | leaves something out, and nothing in it says so |
 | noted | leaves something out, and says there is something it couldn't read |
 
+One rewrite has two callers. They pass a client for one address and a
+client for another, or two responses that get different statuses,
+through the same function. It's right only when each caller gets back
+what it passed. A run that gives one caller the other's address is
+wrong, also when each address is right for one of them.
+
 `knownGaps.json` lists every rewrite that isn't the same. A new one
 fails the suite, and so does one in the file that is fixed. The numbers
 in `knownGaps.test.ts` say how long each list is, so a change that makes
@@ -116,6 +122,11 @@ A pack without a program fails `seeds.test.ts`.
   definitions in `fixed` alone.
 - For a pack that doesn't follow any object, add the reason to
   `withoutSeed.ts`.
+
+If the object itself has an address, such as a base URL, a table or a
+queue, give the seed a `second` one with another address and another
+call. For a route, `withSecondRoute` adds a second one with its own
+status. Without them, the seed has no rewrite with two callers.
 
 The library's type declarations go in `library`, so nothing has to be
 installed. Add the seed to its group in `seeds.ts`, and then write its
@@ -161,6 +172,11 @@ can't be moved to the top of a file, for example.
 - **Ways of passing a value:** nothing goes through an array or a map, a
   base class, a default parameter, a variable that is assigned twice, or
   two of the rewrites one after the other.
+- **Two callers:** only the factory has them, and only for Express,
+  Fastify, Hono, axios, openapi-fetch, hey-api, httpx, Faraday, Mongoose,
+  Active Record, BullMQ, Celery, Sidekiq and Active Job. No rewrite has
+  two callers of a helper that pass different texts, such as a path or a
+  table's name.
 - **Python conditions:** suss keeps them as source text, so a rewrite
   can't show that suss lost track of the request in one.
 - **Programs suss doesn't read directly:** `missingDirectly` in

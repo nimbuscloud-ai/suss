@@ -35,6 +35,15 @@ export interface HolderText {
   readonly method: FunctionText;
 }
 
+/** A file with a variable that one function sets and another one gives back. */
+export interface KeptText {
+  readonly text: string;
+  /** What another file imports to call the two functions. */
+  readonly names: readonly string[];
+  readonly set: (value: string) => string;
+  readonly get: string;
+}
+
 /** An object that starts with a field in it, or that a field is written onto later. */
 interface Keeper {
   readonly field: (object: string, name: string) => string;
@@ -72,6 +81,9 @@ export interface Language {
   readonly context: Keeper & {
     readonly make: (field: string, type: string | undefined) => string;
   };
+  /** Whether the types of variables are written. */
+  readonly hasTypedVariables: boolean;
+  readonly kept: (module: string, type?: string) => KeptText;
   readonly takeApart: (field: string, value: string, name: string) => string;
   /** A parameter that takes the named field out of its argument, and that argument. */
   readonly apart: {
@@ -193,6 +205,13 @@ function exportedText(definition: string): string {
     : `export ${definition}`;
 }
 
+/** How a file reaches a variable of another file through the two functions around it. */
+const THROUGH_FUNCTIONS = {
+  names: ["get", "init"],
+  set: (value: string) => `init(${value})`,
+  get: "get()",
+};
+
 export const typescript: Language = {
   name: "typescript",
   path: (module) => path.posix.join(ROOT, `${module}.ts`),
@@ -223,6 +242,11 @@ export const typescript: Language = {
     field: dotted,
     imports: [],
   },
+  hasTypedVariables: true,
+  kept: (_module, type = "any") => ({
+    text: `let kept: ${type};\n\nexport function init(given: ${type}) {\n  kept = given;\n}\n\nexport const get = () => kept;`,
+    ...THROUGH_FUNCTIONS,
+  }),
   takeApart: (field, value, name) =>
     value.endsWith(`.${field}`)
       ? `const { ${field}: ${name} } = ${value.slice(0, -field.length - 1)};`
@@ -277,6 +301,11 @@ export const commonjs: Language = {
     ref: name,
   }),
   context: { ...typescript.context, make: () => "{}" },
+  hasTypedVariables: false,
+  kept: () => ({
+    text: "let kept;\n\nfunction init(given) {\n  kept = given;\n}\n\nconst get = () => kept;\n\nmodule.exports = { get, init };",
+    ...THROUGH_FUNCTIONS,
+  }),
   apart: {
     ...typescript.apart,
     parameter: ({ name }) => ({ name: `{ ${name} }` }),
@@ -335,6 +364,11 @@ export const python: Language = {
     field: dotted,
     imports: [{ from: "types", names: ["SimpleNamespace"] }],
   },
+  hasTypedVariables: false,
+  kept: () => ({
+    text: "kept = None\n\ndef init(given):\n    global kept\n    kept = given\n\ndef get():\n    return kept",
+    ...THROUGH_FUNCTIONS,
+  }),
   takeApart: (_field, value, name) => `${name}, _ = ${value}, None`,
   // A parameter after a bare star has to be passed by its name.
   apart: {
@@ -405,6 +439,16 @@ export const ruby: Language = {
     make: () => "{}",
     field: (object, name) => `${object}[:${name}]`,
     imports: [],
+  },
+  hasTypedVariables: false,
+  kept: (module) => {
+    const name = capitalized(module);
+    return {
+      text: `module ${name}\n  def self.init(given)\n    @kept = given\n  end\n\n  def self.get\n    @kept\n  end\nend`,
+      names: [name],
+      set: (value) => `${name}.init(${value})`,
+      get: `${name}.get`,
+    };
   },
   takeApart: (_field, value, name) => `${name}, _ = ${value}, nil`,
   apart: {

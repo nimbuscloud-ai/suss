@@ -66,6 +66,11 @@ export declare class Queue {
   },
   call: (emails) => `${emails}.add("welcome", { id })`,
   method: { name: "add", use: (add) => `${add}("welcome", { id })` },
+  second: {
+    name: "reports",
+    value: `new Queue("reports")`,
+    call: (reports) => `${reports}.add("monthly", { id })`,
+  },
 });
 
 const celerySeed = callSeed({
@@ -82,6 +87,11 @@ worker = Celery("shop")
 @worker.task
 def send_welcome(id):
     print(id)
+
+
+@worker.task
+def send_receipt(id):
+    print(id)
 `,
   },
   object: {
@@ -94,21 +104,38 @@ def send_welcome(id):
   },
   call: (task) => `${task}.delay(id)`,
   method: { name: "delay", use: (delay) => `${delay}(id)` },
+  second: {
+    name: "receipt",
+    value: "send_receipt",
+    imports: [{ from: "/tasks", names: ["send_receipt"] }],
+    call: (receipt) => `${receipt}.delay(id)`,
+  },
 });
 
-const sidekiqSeed = callSeed({
-  pack: "sidekiq",
-  language: ruby,
-  read: CALL_READERS.ruby(sidekiqFramework),
-  library: {
-    "app/welcome_job.rb": `class WelcomeJob
+const RECEIPT_JOB = {
+  name: "receipt",
+  value: "ReceiptJob",
+  imports: [{ from: "/receipt_job" }],
+};
+
+function sidekiqJob(name: string): string {
+  return `class ${name}
   include Sidekiq::Job
 
   def perform(id)
     puts id
   end
 end
-`,
+`;
+}
+
+const sidekiqSeed = callSeed({
+  pack: "sidekiq",
+  language: ruby,
+  read: CALL_READERS.ruby(sidekiqFramework),
+  library: {
+    "app/welcome_job.rb": sidekiqJob("WelcomeJob"),
+    "app/receipt_job.rb": sidekiqJob("ReceiptJob"),
   },
   object: {
     name: "job",
@@ -118,19 +145,28 @@ end
   },
   call: (job) => `${job}.perform_async(id)`,
   method: { name: "perform_async", use: (perform) => `${perform}(id)` },
+  second: {
+    ...RECEIPT_JOB,
+    call: (receipt) => `${receipt}.perform_async(id)`,
+  },
 });
+
+function activeJob(name: string): string {
+  return `class ${name} < ActiveJob::Base
+  def perform(id)
+    puts id
+  end
+end
+`;
+}
 
 const activejobSeed = callSeed({
   pack: "activejob",
   language: ruby,
   read: CALL_READERS.ruby(activeJobFramework),
   library: {
-    "app/welcome_job.rb": `class WelcomeJob < ActiveJob::Base
-  def perform(id)
-    puts id
-  end
-end
-`,
+    "app/welcome_job.rb": activeJob("WelcomeJob"),
+    "app/receipt_job.rb": activeJob("ReceiptJob"),
   },
   object: {
     name: "job",
@@ -140,6 +176,10 @@ end
   },
   call: (job) => `${job}.perform_later(id)`,
   method: { name: "perform_later", use: (perform) => `${perform}(id)` },
+  second: {
+    ...RECEIPT_JOB,
+    call: (receipt) => `${receipt}.perform_later(id)`,
+  },
 });
 
 export const QUEUE_SEEDS = [

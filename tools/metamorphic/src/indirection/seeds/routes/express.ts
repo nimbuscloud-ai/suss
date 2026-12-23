@@ -4,10 +4,12 @@ import { packageFiles } from "../../library.js";
 import { typescriptReader } from "../../readers.js";
 import { comparedAsRoute } from "../../routes.js";
 import { ROUTE_ORDER } from "./order.js";
+import { withSecondRoute } from "./second.js";
 
 import type { Import, Language } from "../../language.js";
 import type { CallUse, Parts, StatementUse } from "../../parts.js";
 import type { ProgramSeed } from "../../seed.js";
+import type { SendError } from "./second.js";
 
 const LIBRARY = packageFiles(
   "express",
@@ -73,6 +75,9 @@ const MOUNT: StatementUse = {
   text: ({ ref }) => `${ref.app}.use("/shop", ${ref.router});`,
 };
 
+const sendError: SendError = (res, status) =>
+  `${res}.status(${status}).json({ error: "no id" })`;
+
 function expressParts(language: Language): Parts {
   const list = "(req, res, next)";
   const typedList =
@@ -119,7 +124,7 @@ function expressParts(language: Language): Parts {
         typeImports: types("Response"),
         usage: {
           inside: "handler",
-          use: (res) => `${res}.status(400).json({ error: "no id" })`,
+          use: (res) => sendError(res, "400"),
           gives: "nothing",
           method: {
             name: "status",
@@ -209,7 +214,7 @@ ${use.next};`,
 export function expressSeed(language: Language): ProgramSeed {
   return {
     pack: "express",
-    parts: expressParts(language),
+    parts: withSecondRoute(expressParts(language), sendError),
     read: typescriptReader(() => [expressFramework()]),
     ...comparedAsRoute("200", "400", "401", "an error handler"),
   };

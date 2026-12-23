@@ -4,10 +4,12 @@ import { packageFiles } from "../../library.js";
 import { typescriptReader } from "../../readers.js";
 import { comparedAsRoute } from "../../routes.js";
 import { ROUTE_ORDER } from "./order.js";
+import { withSecondRoute } from "./second.js";
 
 import type { Import, Language } from "../../language.js";
 import type { CallUse, Parts } from "../../parts.js";
 import type { ProgramSeed } from "../../seed.js";
+import type { SendError } from "./second.js";
 
 const LIBRARY = packageFiles(
   "fastify",
@@ -63,9 +65,8 @@ const FAILED: CallUse = {
   takes: "failed",
 };
 
-function answer400(code: string): string {
-  return `${code}(400).send({ error: "no id" })`;
-}
+const sendError: SendError = (reply, status) =>
+  `${reply}.code(${status}).send({ error: "no id" })`;
 
 function fastifyParts(language: Language): Parts {
   const typed = (list: string, withTypes: string) =>
@@ -126,9 +127,12 @@ function fastifyParts(language: Language): Parts {
         typeImports: types("FastifyReply"),
         usage: {
           inside: "handler",
-          use: (reply) => answer400(`${reply}.code`),
+          use: (reply) => sendError(reply, "400"),
           gives: "a value",
-          method: { name: "code", use: answer400 },
+          method: {
+            name: "code",
+            use: (code) => `${code}(400).send({ error: "no id" })`,
+          },
         },
       },
       next: {
@@ -241,7 +245,7 @@ ${use.next};`,
 export function fastifySeed(language: Language): ProgramSeed {
   return {
     pack: "fastify",
-    parts: fastifyParts(language),
+    parts: withSecondRoute(fastifyParts(language), sendError),
     read: typescriptReader(() => [fastifyFramework()]),
     ...comparedAsRoute("200", "400", "401", "an error handler"),
   };

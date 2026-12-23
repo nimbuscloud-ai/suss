@@ -18,6 +18,8 @@ import { callSeed, PYTHON_PACKAGE } from "./call.js";
 import type { Language } from "../language.js";
 
 const BASE = `"https://api.example.com"`;
+// A second client's address ends in a path, because suss gives the path of a request and not its host.
+const USERS_BASE = `"https://api.example.com/accounts"`;
 
 const axiosSeed = (language: Language) =>
   callSeed({
@@ -51,6 +53,11 @@ export default axios;
     call: (client) => `${client}.get("/orders")`,
     // Axios binds the methods of an instance when it makes one.
     method: { name: "get", use: (get) => `${get}("/orders")`, isFree: true },
+    second: {
+      name: "users",
+      value: `axios.create({ baseURL: ${USERS_BASE} })`,
+      call: (users) => `${users}.get("/users")`,
+    },
   });
 
 const fetchSeed = callSeed({
@@ -89,6 +96,11 @@ export default function createClient(options?: { baseUrl?: string }): Client;
   },
   call: (client) => `${client}.GET("/orders")`,
   method: { name: "GET", use: (get) => `${get}("/orders")`, isFree: true },
+  second: {
+    name: "users",
+    value: `createClient({ baseUrl: ${USERS_BASE} })`,
+    call: (users) => `${users}.GET("/users")`,
+  },
 });
 
 const heyApiSeed = callSeed({
@@ -118,6 +130,11 @@ export declare function createClient(config?: { baseUrl?: string }): Client;
     name: "get",
     use: (get) => `${get}({ url: "/orders" })`,
     isFree: true,
+  },
+  second: {
+    name: "users",
+    value: `createClient({ baseUrl: ${USERS_BASE} })`,
+    call: (users) => `${users}.get({ url: "/users" })`,
   },
 });
 
@@ -154,6 +171,11 @@ const httpxSeed = callSeed({
   },
   call: (client) => `${client}.get("/orders")`,
   method: { name: "get", use: (get) => `${get}("/orders")` },
+  second: {
+    name: "users",
+    value: `httpx.Client(base_url=${USERS_BASE})`,
+    call: (users) => `${users}.get("/users")`,
+  },
 });
 
 const aiohttpSeed = callSeed({
@@ -185,6 +207,12 @@ const faradaySeed = callSeed({
   },
   call: (client) => `${client}.get("/orders")`,
   method: { name: "get", use: (get) => `${get}("/orders")` },
+  second: {
+    name: "users",
+    value: `Faraday.new(url: ${USERS_BASE})`,
+    // With a slash in front, Faraday leaves out the path in the client's address.
+    call: (users) => `${users}.get("users")`,
+  },
 });
 
 const netHttpSeed = callSeed({

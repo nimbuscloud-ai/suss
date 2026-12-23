@@ -2,7 +2,7 @@
 
 import { FORMS } from "./forms.js";
 import { notesIn } from "./notes.js";
-import { programFor } from "./program.js";
+import { neededFor, programFor, SECOND } from "./program.js";
 import { EVERYTHING } from "./seed.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -55,16 +55,19 @@ export function changesOf({ parts }: ProgramSeed): Change[] {
 
 /** The runs a seed's rewrites are compared with. An object the program usually leaves out has one of its own. */
 export class DirectRuns {
-  private readonly byObject = new Map<string, Promise<BehavioralSummary[]>>();
+  private readonly byObject = new Map<
+    string | undefined,
+    Promise<BehavioralSummary[]>
+  >();
 
   constructor(private readonly seed: ProgramSeed) {}
 
-  for(object = ""): Promise<BehavioralSummary[]> {
-    const { parts, read } = this.seed;
-    const having = parts.usesWith?.[object] === undefined ? "" : object;
+  /** The run on the direct program, with an object in it that `neededFor` gave. */
+  having(object?: string): Promise<BehavioralSummary[]> {
     const run =
-      this.byObject.get(having) ?? read(written(this.seed, null, having));
-    this.byObject.set(having, run);
+      this.byObject.get(object) ??
+      this.seed.read(written(this.seed, null, object));
+    this.byObject.set(object, run);
     return run;
   }
 }
@@ -78,15 +81,28 @@ function written(seed: ProgramSeed, change: Change | null, having?: string) {
   return program;
 }
 
+/** What the run on the direct program leaves out that this change would show up in. */
+function unreadPart(
+  { missingDirectly, shownBy }: ProgramSeed,
+  { object }: Change,
+  direct: readonly BehavioralSummary[],
+): string | undefined {
+  return missingDirectly(direct).find(
+    (one) => one === EVERYTHING || one === shownBy?.[object],
+  );
+}
+
 async function verdictOn(
   seed: ProgramSeed,
   change: Change,
   runs: DirectRuns,
 ): Promise<Verdict> {
-  const direct = await runs.for(change.object);
-  const unread = seed
-    .missingDirectly(direct)
-    .find((one) => one === EVERYTHING || one === seed.shownBy?.[change.object]);
+  const needed = neededFor(seed.parts, change);
+  const direct = await runs.having(needed);
+  const unread =
+    needed === SECOND && seed.compare(await runs.having(), direct) === null
+      ? "the second caller"
+      : unreadPart(seed, change, direct);
   if (unread !== undefined) {
     return { outcome: "not read directly", what: unread };
   }
@@ -127,9 +143,9 @@ async function missingFromDirect(
   seed: ProgramSeed,
   runs: DirectRuns,
 ): Promise<string[]> {
-  const missing = [...seed.missingDirectly(await runs.for())];
+  const missing = [...seed.missingDirectly(await runs.having())];
   for (const object of Object.keys(seed.parts.usesWith ?? {})) {
-    const also = seed.missingDirectly(await runs.for(object));
+    const also = seed.missingDirectly(await runs.having(object));
     missing.push(
       ...also
         .filter((one) => !missing.includes(one))

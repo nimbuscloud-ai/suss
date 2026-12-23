@@ -64,6 +64,25 @@ function describedCalls(
   };
 }
 
+/**
+ * Whether one call in the source goes to two places. When suss mixes up
+ * the objects of two callers, each place is right for one of them, so
+ * comparing the places with the direct program doesn't show it.
+ */
+export function hasMixedCall(calls: readonly unknown[]): boolean {
+  const byCallee = new Map<string, unknown[]>();
+  for (const call of calls as ReadonlyArray<{ readonly callee?: string }>) {
+    const { callee } = call;
+    if (callee !== undefined) {
+      byCallee.set(callee, [...(byCallee.get(callee) ?? []), call]);
+    }
+  }
+
+  return [...byCallee.values()].some(
+    ([first, ...rest]) => changeBetween([first], rest) === "says another",
+  );
+}
+
 /** How the calls differ, and which of them a function the framework calls still reaches. */
 export function differenceInCalls(
   direct: readonly BehavioralSummary[],
@@ -72,6 +91,10 @@ export function differenceInCalls(
 ): Difference | null {
   const before = describedCalls(direct, isStart);
   const after = describedCalls(rewritten, isStart);
+  if (hasMixedCall(after.made) && !hasMixedCall(before.made)) {
+    return wrong("one call to two places");
+  }
+
   const change = changeBetween(before.made, after.made);
   if (change === "says another") {
     return wrong("another call");

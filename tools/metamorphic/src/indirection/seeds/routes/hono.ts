@@ -4,10 +4,12 @@ import { packageFiles } from "../../library.js";
 import { typescriptReader } from "../../readers.js";
 import { comparedAsRoute } from "../../routes.js";
 import { ROUTE_ORDER } from "./order.js";
+import { withSecondRoute } from "./second.js";
 
 import type { Import, Language } from "../../language.js";
 import type { CallUse, Parts } from "../../parts.js";
 import type { ProgramSeed } from "../../seed.js";
+import type { SendError } from "./second.js";
 
 const LIBRARY = packageFiles(
   "hono",
@@ -66,9 +68,8 @@ function route(on: "app" | "router"): CallUse {
   };
 }
 
-function answer400(json: string): string {
-  return `${json}({ error: "no id" }, 400)`;
-}
+const sendError: SendError = (c, status) =>
+  `${c}.json({ error: "no id" }, ${status})`;
 
 function honoParts(language: Language): Parts {
   const forward =
@@ -114,9 +115,12 @@ function honoParts(language: Language): Parts {
         typeImports: types("Context"),
         usage: {
           inside: "handler",
-          use: (c) => answer400(`${c}.json`),
+          use: (c) => sendError(c, "400"),
           gives: "a value",
-          method: { name: "json", use: answer400 },
+          method: {
+            name: "json",
+            use: (json) => `${json}({ error: "no id" }, 400)`,
+          },
         },
       },
       next: {
@@ -202,7 +206,7 @@ ${use.next};`,
 export function honoSeed(language: Language): ProgramSeed {
   return {
     pack: "hono",
-    parts: honoParts(language),
+    parts: withSecondRoute(honoParts(language), sendError),
     read: typescriptReader(() => [honoFramework()]),
     ...comparedAsRoute("200", "400", "401", "an error handler"),
   };

@@ -181,4 +181,26 @@ export interface Parts {
   readonly uses: readonly Use[];
   /** For an object the program usually leaves out, such as a router: the uses when it's there. */
   readonly usesWith?: Readonly<Record<string, readonly Use[]>>;
+  readonly second?: SecondObject;
+}
+
+/** One use for two callers, which each pass a value of their own, such as a status. */
+export interface SharedUse {
+  readonly parameter: Parameter;
+  readonly use: (ref: string, value: string) => string;
+  /** What the first caller passes, and then the second. */
+  readonly values: readonly [string, string];
+}
+
+/** A second object of the same kind, for the rewrite with two callers. The program usually leaves it out. */
+export interface SecondObject {
+  /** The object there is a second one of, by its name in `objects`. */
+  readonly of: string;
+  readonly object: (MadeObject | GivenObject) & { readonly usage: Usage };
+  /** The use both have, when the framework passes them to functions. */
+  readonly shared?: SharedUse;
+  /** The function that has the second one's use, when it isn't the first one's. */
+  readonly fixed?: Readonly<Record<string, FunctionObject>>;
+  /** Every use of the program with both in it, when that isn't `Parts.uses`. */
+  readonly uses?: readonly Use[];
 }

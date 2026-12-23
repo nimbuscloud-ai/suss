@@ -1,7 +1,8 @@
 import { COMPARED_AS_CALL, HANDLER } from "../calls.js";
+import { SECOND } from "../program.js";
 
 import type { Import, Language, Parameter } from "../language.js";
-import type { SeedObject, Usage, UsedMethod } from "../parts.js";
+import type { Parts, SeedObject, Usage, UsedMethod } from "../parts.js";
 import type { ProgramSeed } from "../seed.js";
 
 /** What a program with one call out of itself needs, beside the function every one of them has. */
@@ -27,6 +28,14 @@ export interface CallSeed {
   /** What the call imports beside the object, such as the command it sends. */
   readonly callImports?: readonly Import[];
   readonly method?: UsedMethod;
+  /** An object of the same kind with another address, and a call on it, for the rewrite with two callers. */
+  readonly second?: {
+    readonly name: string;
+    readonly value: string;
+    /** What it imports, when that isn't what the first one does. */
+    readonly imports?: readonly Import[];
+    readonly call: (object: string) => string;
+  };
 }
 
 /** The type a handler's `id` has, where the language writes one. */
@@ -63,6 +72,33 @@ function seedObject({ object }: CallSeed, usage: Usage): SeedObject {
   };
 }
 
+function secondObject({ object, second }: CallSeed): Pick<Parts, "second"> {
+  if (second === undefined) {
+    return {};
+  }
+
+  const { name, value, imports = object.imports, call } = second;
+  const isInline = object.isWrittenInTheCall === true;
+  return {
+    second: {
+      of: "object",
+      object: {
+        kind: "made",
+        name,
+        value,
+        imports,
+        ...(isInline ? { madeIn: "handler" } : {}),
+        usage: {
+          inside: "handler",
+          use: call,
+          imports: isInline ? imports : [],
+          gives: "a value",
+        },
+      },
+    },
+  };
+}
+
 /** The smallest program with one call out of itself: an object, and a handler with the call on it. */
 export function callSeed(seed: CallSeed): ProgramSeed {
   const { pack, language, read, library, object, call } = seed;
@@ -93,6 +129,7 @@ export function callSeed(seed: CallSeed): ProgramSeed {
       main: "main",
       order: isDefinedInTheFile ? ["object", "handler"] : ["handler"],
       objects: { object: seedObject(seed, usage) },
+      ...secondObject(seed),
       fixed: {
         handler: {
           kind: "function",
@@ -104,7 +141,13 @@ export function callSeed(seed: CallSeed): ProgramSeed {
             ...(isMadeInTheHandler === true
               ? { start: language.define(object.name, object.value) }
               : {}),
-            body: ({ use }) => language.returned(use.object ?? ""),
+            // The two calls of a program with a second object are in one array.
+            body: ({ use }) =>
+              language.returned(
+                use[SECOND] === undefined
+                  ? (use.object ?? "")
+                  : `[${use.object}, ${use[SECOND]}]`,
+              ),
           },
         },
       },
