@@ -1,6 +1,6 @@
-// What every workspace package's vitest.config.ts starts from. A package that
-// reports coverage calls packageConfig. The tools and plugins call toolConfig,
-// which leaves coverage at vitest's defaults.
+// What every workspace package's vitest.config.ts starts from. A package whose
+// coverage has a floor calls packageConfig. The tools and plugins call
+// toolConfig, which only prints it.
 
 import {
   defineConfig,
@@ -22,6 +22,18 @@ const DEFAULT_THRESHOLDS: Thresholds = {
   statements: 80,
 };
 
+const COVERAGE = {
+  // The v8 provider counts every script in the worker, TypeScript's compiler
+  // among them, which tripled the time of an extraction. Istanbul counts only
+  // the files in `include`.
+  provider: "istanbul",
+  // CI commits every coverage-summary.json it finds, and a tool has no floor
+  // to compare one with.
+  reporter: ["text"],
+  include: ["src/**/*.ts"],
+  exclude: ["**/*.test.ts", "**/dist/**", "**/*.config.ts"],
+} satisfies Coverage;
+
 interface PackageOptions extends Omit<TestUserConfig, "coverage"> {
   // Replaces single numbers in the default thresholds. A file path as a key
   // adds a floor for that file.
@@ -39,6 +51,7 @@ export function toolConfig(test: TestUserConfig = {}): ViteUserConfig {
       // With isolate off, one that times out leaves that module half loaded
       // for the next file in the worker, which then fails on an import.
       hookTimeout: test.testTimeout ?? TEST_TIMEOUT_MS,
+      coverage: COVERAGE,
       ...test,
     },
   });
@@ -49,18 +62,9 @@ export function packageConfig(options: PackageOptions = {}): ViteUserConfig {
   return toolConfig({
     ...test,
     coverage: {
-      // The v8 provider counts every script in the worker, TypeScript's
-      // compiler among them, which tripled the time of an extraction.
-      // Istanbul counts only the files in `include`.
-      provider: "istanbul",
+      ...COVERAGE,
       reporter: ["text", "json-summary"],
-      include: ["src/**/*.ts"],
-      exclude: [
-        "**/*.test.ts",
-        "**/dist/**",
-        "**/*.config.ts",
-        ...coverageExclude,
-      ],
+      exclude: [...COVERAGE.exclude, ...coverageExclude],
       thresholds: { ...DEFAULT_THRESHOLDS, ...thresholds },
     },
   });
