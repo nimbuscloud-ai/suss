@@ -1,11 +1,11 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": [".nvmrc"],
+  "globalDependencies": [".nvmrc", "tsconfig.base.json"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
-      "inputs": ["$TURBO_DEFAULT$", "!coverage/**"]
+      "inputs": ["$TURBO_DEFAULT$", "!coverage/**", "!README.md", "!DESIGN.md"]
     },
     "test": {
       "dependsOn": ["build"],
@@ -13,7 +13,16 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!coverage/**",
-        "$TURBO_ROOT$/vitest.shared.ts"
+        "!README.md",
+        "!DESIGN.md",
+        "$TURBO_ROOT$/vitest.shared.ts",
+        "$TURBO_ROOT$/fixtures/**",
+        "!$TURBO_ROOT$/fixtures/prisma-generated-client/generated/**",
+        "$TURBO_ROOT$/intent/**",
+        "$TURBO_ROOT$/design/proposals/intent-layer-examples/**",
+        "$TURBO_ROOT$/packages/adapter/*/grammar/**",
+        "$TURBO_ROOT$/.github/ISSUE_TEMPLATE/**",
+        "$TURBO_ROOT$/.github/DISCUSSION_TEMPLATE/**"
       ]
     },
     "test:coverage": {
@@ -22,16 +31,30 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!coverage/**",
-        "$TURBO_ROOT$/vitest.shared.ts"
+        "!README.md",
+        "!DESIGN.md",
+        "$TURBO_ROOT$/vitest.shared.ts",
+        "$TURBO_ROOT$/fixtures/**",
+        "!$TURBO_ROOT$/fixtures/prisma-generated-client/generated/**",
+        "$TURBO_ROOT$/intent/**",
+        "$TURBO_ROOT$/design/proposals/intent-layer-examples/**",
+        "$TURBO_ROOT$/packages/adapter/*/grammar/**",
+        "$TURBO_ROOT$/.github/ISSUE_TEMPLATE/**",
+        "$TURBO_ROOT$/.github/DISCUSSION_TEMPLATE/**"
       ]
+    },
+    "@suss/call-accounting#test": {
+      "dependsOn": ["build"],
+      "outputs": [],
+      "cache": false
     },
     "lint": {
       "outputs": [],
-      "inputs": ["$TURBO_DEFAULT$", "!coverage/**"]
+      "inputs": ["$TURBO_DEFAULT$", "!coverage/**", "$TURBO_ROOT$/biome.json"]
     },
     "lint:fix": {
       "outputs": [],
-      "inputs": ["$TURBO_DEFAULT$", "!coverage/**"]
+      "inputs": ["$TURBO_DEFAULT$", "!coverage/**", "$TURBO_ROOT$/biome.json"]
     },
     "typecheck": {
       "dependsOn": ["^build"],
