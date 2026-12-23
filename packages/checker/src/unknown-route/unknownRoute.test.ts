@@ -494,6 +494,51 @@ describe("a service whose config goes through a function suss couldn't read", ()
   });
 });
 
+describe("a call at the path of a rule that may not serve it", () => {
+  const mayNotServe =
+    "it asks for more than the path, such as a host or a header";
+  const elsewhere = {
+    ...beside("redirect", { path: "/:path*" }),
+    written: "/:path*",
+    mayNotServe,
+  };
+  const unreadPath = {
+    ...beside("rewrite", {}),
+    mayNotServe: "suss couldn't read its path",
+  };
+  const found = (entries: ServedBesideEntry[], path: string) =>
+    findingsOf([
+      route("GET", "/api/orders/{id}/totals"),
+      statement("nextjs", entries),
+      client("loadSummary", "GET", path),
+    ]).map(({ severity, confidence }) => ({ severity, ...confidence }));
+
+  it("is a low-confidence error that says which rules may serve it", () => {
+    expect(found([elsewhere, unreadPath], "/api/orders/{id}/summary")).toEqual([
+      {
+        severity: "error",
+        level: "low",
+        reasons: [
+          `the redirect \`/:path*\` at next.config.js:3 may serve this call: ${mayNotServe}`,
+          "the rewrite at next.config.js:3 may serve this call: suss couldn't read its path",
+        ],
+      },
+    ]);
+  });
+
+  it("isn't reported when another rule serves it", () => {
+    const always = beside("rewrite", { path: "/api/{path*}" });
+    expect(found([elsewhere, always], "/api/orders/{id}/summary")).toEqual([]);
+  });
+
+  it("is reported at full confidence when the rule is for other paths", () => {
+    const docs = { ...elsewhere, path: "/docs/:path*" };
+    expect(found([docs], "/api/orders/{id}/summary")).toEqual([
+      { severity: "error", level: "high", reasons: [] },
+    ]);
+  });
+});
+
 describe("a call whose method suss could not read", () => {
   it("is reported at full confidence when nothing in its service serves the path under any method", () => {
     const findings = findingsOf([

@@ -9,20 +9,39 @@ import type { ServedBesideDeclaration } from "@suss/extractor";
 
 export type Syntax = NonNullable<ServedBesideDeclaration["patternSyntax"]>;
 
-export function patternEntry(
-  by: ServedBesideEntry["by"],
-  written: string,
-  file: string,
-  syntax: Syntax,
-): ServedBesideEntry {
-  const requests = requestsOf(written, syntax);
-  return requests === null
-    ? unreadEntry(file, written)
-    : { by, ...requests, file, line: 1, written };
+export type EntryKind = ServedBesideEntry["by"];
+
+/** What the source writes for an entry, and where. */
+export type EntryPlace = Required<
+  Pick<ServedBesideEntry, "file" | "line" | "written">
+>;
+
+/** The place of something a file says as a whole, or whose own line isn't known. */
+export function inFile(file: string, written: string): EntryPlace {
+  return { file, line: 1, written };
 }
 
-export function unreadEntry(file: string, written: string): ServedBesideEntry {
-  return { by: "unread", file, line: 1, written };
+/** The first line of some source text, for an entry's `written`. */
+export function firstLine(text: string): string {
+  return (text.split("\n")[0] ?? "").slice(0, 200);
+}
+
+/** The requests a path in the framework's syntax takes, or any request when suss doesn't read that part of the syntax. */
+export function patternEntry(
+  by: EntryKind,
+  path: string,
+  place: EntryPlace,
+  syntax: Syntax,
+): ServedBesideEntry {
+  return { by, ...requestsOf(path, syntax), ...place };
+}
+
+/** An entry whose requests suss couldn't read, so it may serve any path. */
+export function anyPathEntry(
+  by: EntryKind,
+  place: EntryPlace,
+): ServedBesideEntry {
+  return { by, ...place };
 }
 
 /**
@@ -30,7 +49,7 @@ export function unreadEntry(file: string, written: string): ServedBesideEntry {
  * says nothing a route path cannot, and otherwise as a regular
  * expression. Null when the path uses a part of the syntax not read.
  */
-function requestsOf(
+export function requestsOf(
   written: string,
   syntax: Syntax,
 ): { path: string } | { pattern: string } | null {

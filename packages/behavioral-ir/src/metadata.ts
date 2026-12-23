@@ -1388,7 +1388,9 @@ export function readLibraryEnvReads(
  */
 const ServedBesideEntrySchema = z.object({
   /**
-   * A `wrapper` is a function the config goes through, with its name in
+   * `config` is a key or an object of the framework's config file that
+   * suss couldn't read, which can rewrite, redirect and move routes. A
+   * `wrapper` is a function the config goes through, with its name in
    * `written`. What it adds isn't known, so it only lowers confidence.
    */
   by: z.enum([
@@ -1399,6 +1401,7 @@ const ServedBesideEntrySchema = z.object({
     "mount",
     "static",
     "page",
+    "config",
     "wrapper",
     "unread",
   ]),
@@ -1410,6 +1413,12 @@ const ServedBesideEntrySchema = z.object({
   line: z.number(),
   /** What the source writes, such as the rewrite's `source`. */
   written: z.string().optional(),
+  /**
+   * Why it may not serve a request it covers, such as a condition on the
+   * request's host. A call only this can serve is reported at low
+   * confidence with this reason.
+   */
+  mayNotServe: z.string().optional(),
 });
 
 export type ServedBesideEntry = z.infer<typeof ServedBesideEntrySchema>;
