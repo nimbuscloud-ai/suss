@@ -101,6 +101,8 @@ npm takes packages, settings and programs from the folder it starts in. The plug
 
 Before starting the CLI, `runSuss` asks the MCP server. The server that keeps the project's program writes its socket's path to `.suss/live/server.json` (under `SUSS_CACHE_DIR` when that is set), and it runs `extract --out-dir` and `check --since --json` itself, returning what the CLI would have printed. It keeps the program between edits, so a read after an edit parses only the files that changed and starts no process. When no server is up, or it does not serve the command, the CLI runs as before.
 
+Before a hook sends anything, it checks that the socket in the record is the one this project's server makes. The socket's name contains a hash of the project's path, so the hook can work out the same name. The file also has to be a socket that belongs to the current user. The folder isn't compared, because the server and the hook can have different temp folders.
+
 The plugin's version in `plugin.json` moves with every suss release, because `scripts/preparePublish.mjs` sets it when `npm run bump` runs.
 
 ## Tests

@@ -96,10 +96,10 @@ The supervisor plugin's hooks run `extract --out-dir` and
 `check --since --json` after every edit. The first server started for
 a repository listens on a local socket and writes its path to
 `.suss/live/server.json`, and the hooks send those commands there and
-get back what the CLI would have printed. A server started later for
-the same repository has the first one build for it. The hooks run the CLI
-when no server is up or serves the command, and when the server can't
-write that file, which it says when it starts.
+get back what the CLI would have printed. When the same user starts
+another server for the repository, the first one builds for it. The
+hooks run the CLI when no server is up or serves the command, and when
+the server can't write that file, which it says when it starts.
 
 Writes under `node_modules`, `dist`, `.git`, `coverage`, `.next`,
 `.turbo`, `build`, and `.suss` are ignored. A watcher that rebuilt on
