@@ -1,0 +1,10 @@
+{
+  "packages": { "@ts-rest/express": "3.52.1" },
+  "routes": [
+    { "method": "GET", "path": "/api/hours", "statuses": [200] },
+    { "method": "GET", "path": "/api/parcels", "statuses": [200] },
+    { "method": "POST", "path": "/api/parcels", "statuses": [201, 400, 401] },
+    { "method": "DELETE", "path": "/api/parcels/{}", "statuses": [204] },
+    { "method": "GET", "path": "/api/parcels/{}", "statuses": [200, 404] }
+  ]
+}

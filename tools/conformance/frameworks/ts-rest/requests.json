@@ -1,0 +1,26 @@
+{
+  "requests": [
+    { "route": "GET /api/parcels", "url": "/api/parcels" },
+    { "route": "GET /api/parcels/{}", "url": "/api/parcels/p1" },
+    { "route": "GET /api/parcels/{}", "url": "/api/parcels/p9" },
+    {
+      "route": "POST /api/parcels",
+      "url": "/api/parcels",
+      "body": { "weight": 3 }
+    },
+    {
+      "route": "POST /api/parcels",
+      "url": "/api/parcels",
+      "headers": { "authorization": "counter" },
+      "body": { "weight": 3 }
+    },
+    {
+      "route": "POST /api/parcels",
+      "url": "/api/parcels",
+      "headers": { "authorization": "counter" },
+      "body": { "weight": "heavy" }
+    },
+    { "route": "DELETE /api/parcels/{}", "url": "/api/parcels/p1" },
+    { "route": "GET /api/hours", "url": "/api/hours" }
+  ]
+}
