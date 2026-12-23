@@ -1036,6 +1036,156 @@ describe("suss init, guided", () => {
     });
   });
 
+  describe("with a link that leads out of the repository", () => {
+    let outside: string;
+
+    beforeEach(() => {
+      outside = fs.mkdtempSync(path.join(os.tmpdir(), "suss-init-outside-"));
+      fs.writeFileSync(path.join(outside, "notes.md"), "mine\n");
+    });
+
+    afterEach(() => {
+      expect(fs.readdirSync(outside)).toEqual(["notes.md"]);
+      expect(fs.readFileSync(path.join(outside, "notes.md"), "utf8")).toBe(
+        "mine\n",
+      );
+      fs.rmSync(outside, { recursive: true });
+    });
+
+    /** Makes each file or folder of the project a link to one in `outside`. */
+    function links(places: Record<string, string>): void {
+      for (const [at, to] of Object.entries(places)) {
+        fs.mkdirSync(path.dirname(path.join(dir, at)), { recursive: true });
+        fs.symlinkSync(path.join(outside, to), path.join(dir, at));
+      }
+    }
+
+    it("writes the other files with --write, and says which ones it left alone", async () => {
+      project(".", "api", ["hono"]);
+      write("CLAUDE.md", "# Notes\n");
+      links({ "AGENTS.md": "notes.md", ".cursor": "", "suss.json": "gone" });
+
+      const text = await printedBy(() => initInteractive({ dir, write: true }));
+
+      const why = "is a link that leads out of the repository.";
+      expect(text).toContain(`Left AGENTS.md alone, because it ${why}`);
+      expect(text).toContain(`Left suss.json alone, because it ${why}`);
+      expect(text).toContain(
+        `Left ${path.join(".cursor", "rules", "suss.mdc")} alone, because .cursor ${why}`,
+      );
+      expect(text).toContain("Updated CLAUDE.md with the suss section.");
+    });
+
+    it("doesn't replace a linked suss.json with --overwrite", async () => {
+      project(".", "api", ["hono"]);
+      links({ "suss.json": "notes.md" });
+
+      const text = await printedBy(() =>
+        initInteractive({ dir, write: true, overwrite: true }),
+      );
+
+      expect(text).toContain("Left suss.json alone");
+    });
+
+    it("leaves a linked pack config alone and writes the rest", async () => {
+      write("Gemfile", 'source "https://rubygems.org"\ngem "rails"\n');
+      write(
+        "Gemfile.lock",
+        "GEM\n  specs:\n    rails (7.1.0)\n\nDEPENDENCIES\n  rails\n",
+      );
+      write("config/database.yml", "default: &default\n  adapter: mysql2\n");
+      write(
+        "app/controllers/application_controller.rb",
+        "class ApplicationController < ActionController::Base\nend\n",
+      );
+      links({ "suss.activerecord.json": "gone" });
+
+      const text = await printedBy(() => initInteractive({ dir, write: true }));
+
+      expect(text).toContain("Left suss.activerecord.json alone");
+      expect(text).toContain("Wrote suss.json");
+    });
+
+    it("asks only about what it can write in the guided form", async () => {
+      project(".", "api", ["hono"]);
+      links({
+        ".sussignore.json": "gone",
+        ".github": "",
+        summaries: "",
+        "AGENTS.md": "notes.md",
+      });
+      // install: yes, first run: yes, project file: yes
+      answers.push(true, true, true);
+
+      await initInteractive({ dir });
+
+      expect(ran).toEqual(["npm install --save-dev --loglevel http @suss/cli"]);
+      for (const file of [
+        ".sussignore.json",
+        path.join(".github", "workflows", "suss.yml"),
+        path.join("summaries", "code.json"),
+        "AGENTS.md",
+      ]) {
+        expect(output()).toContain(`Left ${file} alone`);
+      }
+      expect(output()).toContain("Wrote suss.json");
+      expect(answers).toEqual([]);
+    });
+  });
+
+  it("writes through a link that stays in the repository", async () => {
+    project(".", "api", ["hono"]);
+    write("docs/agents.md", "# Notes\n");
+    fs.symlinkSync(path.join("docs", "agents.md"), path.join(dir, "AGENTS.md"));
+    fs.symlinkSync("AGENTS.md", path.join(dir, "CLAUDE.md"));
+
+    const text = await printedBy(() => initInteractive({ dir, write: true }));
+
+    expect(text).toContain("Updated AGENTS.md with the suss section.");
+    expect(text).not.toContain("alone, because");
+    expect(fs.lstatSync(path.join(dir, "AGENTS.md")).isSymbolicLink()).toBe(
+      true,
+    );
+    expect(fs.readFileSync(path.join(dir, "docs/agents.md"), "utf8")).toMatch(
+      /^# Notes\n\n<!-- suss:start -->/,
+    );
+  });
+
+  describe("with a suss.json that lists a pack by a path", () => {
+    beforeEach(() => {
+      project(".", "api", ["hono"]);
+      write(
+        "suss.json",
+        JSON.stringify({
+          version: 1,
+          read: [
+            { kind: "extract", language: "typescript", packs: ["./pack.mjs"] },
+          ],
+        }),
+      );
+    });
+
+    it.each([{}, { plain: true }, { write: true }])(
+      "stops with the error the other commands give: %j",
+      async (options) => {
+        await expect(initInteractive({ dir, ...options })).rejects.toThrow(
+          "isn't the name of a package",
+        );
+        expect(fs.existsSync(path.join(dir, "AGENTS.md"))).toBe(false);
+      },
+    );
+
+    it("replaces the file with --overwrite", async () => {
+      await printedBy(() =>
+        initInteractive({ dir, write: true, overwrite: true }),
+      );
+
+      const written = fs.readFileSync(path.join(dir, "suss.json"), "utf8");
+      expect(written).toContain("hono");
+      expect(written).not.toContain("pack.mjs");
+    });
+  });
+
   describe("without a terminal", () => {
     it("prints the commands instead of asking", async () => {
       project(".", "api", ["hono"]);

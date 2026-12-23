@@ -619,6 +619,9 @@ describe("check --base", () => {
     for (const file of ["notes.txt", "config/suss.express.json"]) {
       expect(fs.readFileSync(path.join(outside, file), "utf8")).toBe("mine");
     }
+    expect(run.stderr).toContain(
+      `Left ${path.join("config", "suss.express.json")} out of the temporary folder, because config is a link there that leads out of it.`,
+    );
   });
 
   it("reads an unchanged base the way it reads the checkout when an uncommitted Rails config gives a root", async () => {

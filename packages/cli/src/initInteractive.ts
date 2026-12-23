@@ -19,6 +19,7 @@ import path from "node:path";
 import * as p from "@clack/prompts";
 
 import {
+  agentInstructionFilesLeftAlone,
   agentInstructionFilesToUpdate,
   writeAgentInstructions,
 } from "./agentInstructions.js";
@@ -33,8 +34,13 @@ import {
 } from "./init.js";
 import { formatInitTargets, initJson } from "./initReports.js";
 import { findInitTargets } from "./initTargets.js";
+import { whyLeftAlone } from "./leftAlone.js";
 import { run } from "./processRun.js";
-import { PROJECT_FILE, projectFileFor } from "./projectFile.js";
+import {
+  PROJECT_FILE,
+  projectFileFor,
+  readProjectFile,
+} from "./projectFile.js";
 import { writeProjectSetup } from "./projectSetup.js";
 import { DEFAULT_SUPPRESSIONS_FILENAMES } from "./suppressionsLoader.js";
 import { unreadSourceUnder } from "./unreadSource.js";
@@ -62,6 +68,12 @@ export async function initInteractive(
   options: InteractiveInitOptions = {},
 ): Promise<number> {
   const root = path.resolve(options.dir ?? process.cwd());
+  if (options.json !== true && options.overwrite !== true) {
+    // Throws on a pack the other commands refuse. Without this, init would
+    // report a project that's set up and leave the file as it is.
+    readProjectFile(root);
+  }
+
   const targets = await findInitTargets(root);
   const unread = await unreadSourceUnder(root, targets);
 
@@ -383,6 +395,12 @@ async function offerFirstRun(
       continue;
     }
 
+    const leftAlone = whyLeftAlone(root, command.output);
+    if (leftAlone !== null) {
+      p.log.warn(leftAlone);
+      continue;
+    }
+
     const progress = startProgress(command.display);
     const result = await run(command.bin, command.args, root, progress.saw);
     // `check` exits non-zero when it finds something, so only a crash
@@ -408,6 +426,8 @@ interface RunnableCommand {
   findingsAreExpected?: boolean;
   /** Config files that a pack in this command cannot run without. */
   needsConfig?: string[];
+  /** The summaries file it writes, from the root. */
+  output: string;
 }
 
 /** The same commands the printed form shows, minus an extract that would come back empty. */
@@ -418,6 +438,7 @@ function runCommandsFor(target: InitTarget): RunnableCommand[] {
       bin: "npx",
       args: ["suss", ...command.args],
       display: `suss ${command.args.join(" ")}`,
+      output: command.output,
       ...(command.needsConfig.length > 0
         ? { needsConfig: command.needsConfig }
         : {}),
@@ -468,6 +489,10 @@ async function offerAgentInstructions(
   targets: readonly InitTarget[],
   unread: readonly UnreadSource[],
 ): Promise<void> {
+  for (const leftAlone of agentInstructionFilesLeftAlone(root)) {
+    p.log.warn(leftAlone);
+  }
+
   const files = agentInstructionFilesToUpdate(root, targets, unread);
   if (files.length === 0) {
     return;
@@ -482,7 +507,7 @@ async function offerAgentInstructions(
   }
 
   for (const result of writeAgentInstructions(root, targets, unread)) {
-    if (result.status !== "unchanged") {
+    if (result.status === "created" || result.status === "updated") {
       p.log.success(result.text);
     }
   }
@@ -502,6 +527,12 @@ async function offerSuppressions(root: string): Promise<void> {
     fs.existsSync(path.join(root, name)),
   );
   if (existing) {
+    return;
+  }
+
+  const leftAlone = whyLeftAlone(root, ".sussignore.json");
+  if (leftAlone !== null) {
+    p.log.warn(leftAlone);
     return;
   }
 
@@ -534,6 +565,12 @@ async function offerSuppressions(root: string): Promise<void> {
 async function offerCi(root: string, targets: InitTarget[]): Promise<void> {
   const file = path.join(root, ".github", "workflows", "suss.yml");
   if (fs.existsSync(file)) {
+    return;
+  }
+
+  const leftAlone = whyLeftAlone(root, ".github/workflows/suss.yml");
+  if (leftAlone !== null) {
+    p.log.warn(leftAlone);
     return;
   }
 
