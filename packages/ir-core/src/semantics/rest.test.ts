@@ -14,6 +14,7 @@ import {
   servesRequest,
   unreadAgreementBinding,
   withinScope,
+  withoutOpenName,
 } from "../boundaryKey.js";
 import { referenceName } from "../boundaryName.js";
 import { namesBoundaryExactly } from "../boundarySpelling.js";
@@ -179,6 +180,49 @@ describe("a route below a base the deployment sets", () => {
     expect(namesBoundaryExactly("GET {RootPath}/api/repos", based)).toBe(true);
     expect(namesBoundaryExactly("GET /api/repos/{id}", based)).toBe(false);
     expect(namesBoundaryExactly("POST /api/repos", based)).toBe(false);
+  });
+});
+
+describe("a route whose path is missing its prefix", () => {
+  const route = (path: string | null): BoundaryBinding => ({
+    transport: "http",
+    semantics: { name: "rest", method: "GET", path },
+    recognition: "test",
+  });
+
+  it.each(["/cats", "/:id/history", "/{id}.json", "/cats/:id", "/v1/*", null])(
+    "keeps the path %s",
+    (path) => {
+      expect(withoutOpenName(route(path))).toBeNull();
+    },
+  );
+
+  it.each([
+    "/",
+    "/:id",
+    "/{id}/{version}",
+    "/:pk([0-9a-f]{8})",
+    "/:rest*",
+    "*",
+  ])("has no path without the prefix of %s", (path) => {
+    expect(withoutOpenName(route(path))).toEqual({
+      rest: path,
+      binding: route(null),
+    });
+  });
+
+  it("applies to no protocol whose names take no prefix", () => {
+    expect(
+      withoutOpenName({
+        transport: "queue",
+        semantics: {
+          name: "message-bus",
+          messageBus: "aws_sqs",
+          channel: null,
+        },
+        recognition: "test",
+      }),
+    ).toBeNull();
   });
 });
 

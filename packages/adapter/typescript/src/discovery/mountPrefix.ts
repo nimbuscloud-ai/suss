@@ -108,7 +108,7 @@ function describeMounts({ paths, unread, doubts }: RouterMounts): string {
   return [
     ...paths,
     ...(unread ? ["(unread)"] : []),
-    ...[...(doubts ?? [])].map(([path, why]) => `(${path}: ${why})`),
+    ...[...(doubts ?? [])].map(([path, { why }]) => `(${path}: ${why})`),
   ].join("\n");
 }
 
@@ -617,8 +617,12 @@ function firstPlace(
 }
 
 /** A mount that keeps the path a route is written with. The doubt also reaches every router mounted on that one. */
-function unreadMount(doubt: string): MountEdge {
-  return { parentId: UNREAD_PARENT, prefix: "", doubt };
+function unreadMount(why: string): MountEdge {
+  return {
+    parentId: UNREAD_PARENT,
+    prefix: "",
+    doubt: { why, missingPrefix: true },
+  };
 }
 
 function parentKeyOf({ parentRouterId, parentCalls }: MountCall): string {
@@ -688,7 +692,7 @@ function edgeFrom(
     );
   }
 
-  const doubt =
+  const why =
     mounted.doubt ??
     mayHaveChanged(mounted, root) ??
     (guessed ? mayBeAnothers(place) : undefined);
@@ -698,7 +702,7 @@ function edgeFrom(
     ...(mounted.slashBefore !== undefined
       ? { slashBefore: mounted.slashBefore }
       : {}),
-    ...(doubt !== undefined ? { doubt } : {}),
+    ...(why !== undefined ? { doubt: { why, missingPrefix: false } } : {}),
   };
 }
 

@@ -422,6 +422,8 @@ A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/he
 
 A route whose path may be missing a prefix, because suss couldn't follow the app's mounts, counts as read. A call to that path under a prefix, such as `/api/orders` for a route written `/orders`, is reported at low confidence, with the mount's file and line in the reason. A flask-restx service that has a route like this isn't checked.
 
+A route written as `/` or with only parameters, such as `/:id`, has no path when its prefix may be missing. A service that has one isn't checked.
+
 Most `next.config` files pass their object through a library's function, as `export default withSentryConfig(config)` does. suss reads the object behind it and adds the paths that function is known to serve, such as Sentry's `tunnelRoute`. When the pack doesn't list the function, a call to a missing route is reported at low confidence with the function's name in the reason. The [Next.js pack](https://github.com/nimbuscloud-ai/suss/blob/main/packages/framework/nextjs/README.md#config-wrappers) lists the ones it knows.
 
 A rewrite or a redirect may not apply to every request at its path. It can have conditions on the host, a header, a cookie or the query (`has` and `missing`), or a `source` that suss can only read in part. When only such a rule covers the call, the call is reported at low confidence. The reason says which rule may serve it, with its file and line:

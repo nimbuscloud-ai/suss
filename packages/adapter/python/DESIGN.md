@@ -78,7 +78,7 @@ The reader then uses the result like this. A stated prefix goes into the path. A
 What an unreadable prefix does is each pack's choice too, and a name that does not read counts as one:
 
 - **FastAPI's routes abstain.** The route keeps its name and has no path, and the summary records why.
-- **flask-restx's routes keep the rest of their path.** The pack declares `unreadPrefix: "keepsPath"`. The summary then has low confidence, with a reason such as "The router this route is declared on declares a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one". A finding about the route repeats that reason at low confidence. A route that several mounts serve is in doubt only under the prefix that did not read.
+- **flask-restx's routes keep the rest of their path.** The pack declares `unreadPrefix: "keepsPath"`. The summary then has low confidence, with a reason such as "The router this route is declared on declares a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one". A finding about the route repeats that reason at low confidence. A route that several mounts serve is in doubt only under the prefix that did not read. When the rest of the path is only parameters, `@suss/extractor` drops it and gives the same reason.
 
 `api.namespace("orders")` builds a namespace and adds it to the API in one call. Its arguments are the constructor's, so the first table covers it.
 

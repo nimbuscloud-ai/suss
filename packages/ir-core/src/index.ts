@@ -171,6 +171,7 @@ export {
   spansBuckets,
   unreadAgreementBinding,
   withinScope,
+  withoutOpenName,
   withoutOwnHost,
   withRewrittenPaths,
 } from "./boundaryKey.js";

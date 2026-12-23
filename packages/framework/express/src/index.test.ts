@@ -1505,6 +1505,55 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     });
   });
 
+  it("drops a path of parameters alone when a mount may put a prefix in front of it", async () => {
+    const routes = await routesOf(`
+      import express, { type Router } from "express";
+      declare const configs: { path: string; router: Router }[];
+      const app = express();
+      for (const config of configs) { app.use(config.path, config.router); }
+      app.get("/:page", ${PLAIN_ROUTE});
+      export const orders = express.Router();
+      orders.get("/", ${PLAIN_ROUTE});
+      orders.get("/:id", ${PLAIN_ROUTE});
+      orders.get("/:id/lines", ${PLAIN_ROUTE});
+    `);
+    expect(
+      routes.map((one) => [
+        (one.identity.boundaryBinding?.semantics as { path: string | null })
+          .path,
+        one.confidence.level,
+      ]),
+    ).toEqual([
+      ["/:page", "high"],
+      [null, "high"],
+      [null, "high"],
+      ["/:id/lines", "low"],
+    ]);
+    expect(routes[2]?.gaps.map((gap) => gap.description)).toContainEqual(
+      expect.stringMatching(
+        /may put a prefix in front of this route's path\. The part suss read is `\/:id`/,
+      ),
+    );
+  });
+
+  it("keeps a path of parameters alone when it only guessed that a mount takes middleware", async () => {
+    const [route] = await routesOf(`
+      import cors from "cors";
+      import express from "express";
+      const app = express();
+      const orders = express.Router();
+      app.use(cors(), orders);
+      orders.get("/:id", ${PLAIN_ROUTE});
+    `);
+    expect(route?.identity.boundaryBinding?.semantics).toMatchObject({
+      path: "/:id",
+    });
+    expect(route?.confidence).toMatchObject({
+      level: "low",
+      reason: expect.stringContaining("suss took `cors()` to be middleware"),
+    });
+  });
+
   it("leaves a test app's middleware off a route production mounts elsewhere", async () => {
     const routes = await routesOf(
       `
