@@ -258,7 +258,15 @@ describe("prisma integration", () => {
   });
 });
 
+let extraction: Promise<BehavioralSummary[]> | undefined;
+
+/** The fixture's summaries, extracted once, as a copy each test may change. */
 async function extractCode(): Promise<BehavioralSummary[]> {
+  extraction ??= extractFixture();
+  return structuredClone(await extraction);
+}
+
+async function extractFixture(): Promise<BehavioralSummary[]> {
   const adapter = createTypeScriptAdapter({
     tsConfigFilePath: path.join(fixtureRoot, "tsconfig.json"),
     frameworks: [lambdaHandlerPack, prismaFramework()],

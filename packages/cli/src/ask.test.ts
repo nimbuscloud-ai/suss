@@ -996,7 +996,10 @@ describe("suss ask why", () => {
 
   function answerWhy(
     question: string,
-    options: { json?: boolean } = {},
+    {
+      project = projectDir,
+      ...options
+    }: { json?: boolean; project?: string | null } = {},
   ): { output: string; code: number } {
     const chunks: string[] = [];
     const original = process.stdout.write.bind(process.stdout);
@@ -1008,7 +1011,7 @@ describe("suss ask why", () => {
       const code = ask({
         question,
         dir: summariesDir,
-        project: projectDir,
+        ...(project === null ? {} : { project }),
         ...options,
       });
       return { output: chunks.join(""), code };
@@ -1031,6 +1034,27 @@ describe("suss ask why", () => {
     );
     expect(output).toContain("reads aws.dynamodb:orders through client.send");
   });
+
+  it.each([
+    "why does getOrder reach aws.dynamodb:orders",
+    "why does readRow at src/orders.ts:4 resolve to readRow",
+  ])(
+    "reads the source in the working directory without a project: %s",
+    (question) => {
+      const before = process.cwd();
+      process.chdir(projectDir);
+      try {
+        const { output, code } = answerWhy(question, { project: null });
+
+        expect(code).toBe(0);
+        expect(output).toContain(
+          "is imported from src/orderStore.ts under the name readRow",
+        );
+      } finally {
+        process.chdir(before);
+      }
+    },
+  );
 
   it("writes the chain, the hops, and the cost as JSON", () => {
     const { output, code } = answerWhy(
@@ -1921,7 +1945,7 @@ describe("suss ask what reaches, over a chain", () => {
       return true;
     }) as typeof process.stdout.write;
     try {
-      const code = ask({ question, dir });
+      const code = ask({ question, dir, project: dir });
       return { output: chunks.join(""), code };
     } finally {
       process.stdout.write = original;
@@ -2416,6 +2440,7 @@ describe("suss ask about one function, however it is spelled", () => {
       const { exitCode, answer: json } = answerQuestion({
         question,
         dir,
+        project: dir,
         output: path.join(dir, "answer.txt"),
       });
       if (json === null) {
@@ -2837,6 +2862,7 @@ describe("suss ask over a call passed by name to a parameter", () => {
       const { exitCode, answer: json } = answerQuestion({
         question: "why does collectMounts reach recordMountStatement",
         dir,
+        project: dir,
         output: path.join(dir, "answer.txt"),
       });
       expect(exitCode).toBe(0);
