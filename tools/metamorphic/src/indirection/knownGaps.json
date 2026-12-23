@@ -150,24 +150,9 @@
     },
     "nextjs, require": {
       "request: a constructor's parameter": "the condition of 400",
-      "handler: another name": "no route",
-      "handler: another file": "no route",
-      "handler: a re-export": "no route",
-      "handler: a field of an object": "no route",
-      "handler: a field of an exported object": "no route",
       "handler: a field of a class": "no route",
       "handler: a constructor's parameter": "no route",
-      "handler: a context object it is written onto": "no route",
-      "handler: destructuring": "no route",
-      "handler: a parameter of a helper": "no route",
-      "handler: an untyped parameter in another file": "no route",
-      "handler: the return value of a function": "no route",
-      "handler: a setter and a getter in another file": "no route",
-      "handler: a bound method": "no route",
-      "handler: a function written in the export": "no route",
-      "handler: a function written in module.exports.x": "no route",
-      "handler: a function written in the exported object": "no route",
-      "handler: a method of the exported object": "no route"
+      "handler: a setter and a getter in another file": "no route"
     },
     "react-router": {
       "request: a constructor's parameter": "the condition of 303",
@@ -178,6 +163,13 @@
       "request: a constructor's parameter": "the condition of 400",
       "request: an untyped constructor's parameter": "the condition of 400",
       "request: the return value of a function": "the condition of 400"
+    },
+    "aws-lambda, require": {
+      "request: a constructor's parameter": "the condition of 400",
+      "request: the return value of a function": "the condition of 400",
+      "handler: a field of a class": "no route",
+      "handler: a constructor's parameter": "no route",
+      "handler: a setter and a getter in another file": "no route"
     },
     "cloudflare-workers": {
       "request: a constructor's parameter": "part of an ending",
@@ -716,6 +708,19 @@
       "handler: the return value of a function": "no library",
       "handler: a setter and a getter in another file": "no library",
       "handler: a bound method": "no library"
+    },
+    "package-exports, require": {
+      "handler: another name": "no library",
+      "handler: another file": "no library",
+      "handler: a field of an object": "no library",
+      "handler: a field of an exported object": "no library",
+      "handler: a field of a class": "no library",
+      "handler: a constructor's parameter": "no library",
+      "handler: a context object it is written onto": "no library",
+      "handler: destructuring": "no library",
+      "handler: the return value of a function": "no library",
+      "handler: a setter and a getter in another file": "no library",
+      "handler: a bound method": "no library"
     }
   },
   "noted": {
@@ -852,26 +857,11 @@
       "response: an untyped parameter in another file": "no 400",
       "response: the return value of a function": "no 400",
       "response: a setter and a getter in another file": "no 400",
-      "handler: a parameter taken apart": "no route",
-      "middleware: another name": "no 401",
-      "middleware: another file": "no 401",
-      "middleware: a re-export": "no 401",
-      "middleware: a field of an object": "no 401",
-      "middleware: a field of an exported object": "no 401",
+      "handler: a parameter taken apart": "no 400, 200",
       "middleware: a field of a class": "no 401",
       "middleware: a constructor's parameter": "no 401",
-      "middleware: a context object it is written onto": "no 401",
-      "middleware: destructuring": "no 401",
-      "middleware: a parameter of a helper": "no 401",
       "middleware: a parameter taken apart": "no 401",
-      "middleware: an untyped parameter in another file": "no 401",
-      "middleware: the return value of a function": "no 401",
-      "middleware: a setter and a getter in another file": "no 401",
-      "middleware: a bound method": "no 401",
-      "middleware: a function written in the export": "no 401",
-      "middleware: a function written in module.exports.x": "no 401",
-      "middleware: a function written in the exported object": "no 401",
-      "middleware: a method of the exported object": "no 401"
+      "middleware: a setter and a getter in another file": "no 401"
     },
     "react-router": {
       "response: another name": "no 303",
@@ -902,6 +892,27 @@
       "response: a parameter of a helper": "no 400",
       "response: a parameter taken apart": "no 400",
       "response: a parameter in another file": "no 400",
+      "response: an untyped parameter in another file": "no 400",
+      "response: the return value of a function": "no 400",
+      "response: a setter and a getter in another file": "no 400",
+      "handler: a parameter taken apart": "no 400, 200"
+    },
+    "aws-lambda, require": {
+      "request: a field of an object": "the condition of 400",
+      "request: a context object it is written onto": "the condition of 400",
+      "request: destructuring": "the condition of 400",
+      "request: a parameter taken apart": "the condition of 400",
+      "response: another name": "no 400",
+      "response: another file": "no 400",
+      "response: a re-export": "no 400",
+      "response: a field of an object": "no 400",
+      "response: a field of an exported object": "no 400",
+      "response: a field of a class": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: destructuring": "no 400",
+      "response: a parameter of a helper": "no 400",
+      "response: a parameter taken apart": "no 400",
       "response: an untyped parameter in another file": "no 400",
       "response: the return value of a function": "no 400",
       "response: a setter and a getter in another file": "no 400",
@@ -1130,6 +1141,9 @@
     },
     "package-exports": {
       "handler: a parameter taken apart": "no library"
+    },
+    "package-exports, require": {
+      "handler: a parameter taken apart": "no library"
     }
   },
   "missingDirectly": {
@@ -1139,9 +1153,7 @@
     "hono, require": ["401, with a router", "an error handler, with a router"],
     "nestjs-rest": ["401"],
     "ts-rest": ["everything"],
-    "aws-lambda, require": ["everything"],
     "aws-lambda-python": ["the refusal"],
-    "aws-lambda-ruby": ["the refusal"],
-    "package-exports, require": ["everything"]
+    "aws-lambda-ruby": ["the refusal"]
   }
 }
