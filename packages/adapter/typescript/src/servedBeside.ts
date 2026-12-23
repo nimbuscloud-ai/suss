@@ -57,6 +57,8 @@ export interface ServedBesideRun {
   mounts: ReadonlyMap<string, readonly MountBeside[]>;
   /** By pack, the creation site of every app and router it builds. */
   servers: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The literals of each list whose every router a loop mounted, so storing a router there hides no route. */
+  listedMounts: ReadonlySet<string>;
   /** The registrations inside project helpers that their call sites fill in. */
   helpers: ExpandedRegistrations;
 }
@@ -138,7 +140,7 @@ function heldEntries(
       ...one.arguments.filter(
         (call) => !one.into.has(call) && !onServers.has(call) && !runs(call),
       ),
-      ...one.stored,
+      ...one.stored.filter((object) => !run.listedMounts.has(object)),
       ...one.partCalls.filter((p) => !inert.has(p.member)).map((p) => p.call),
       ...one.partsPassed
         .filter((p) => !inert.has(p.member) && !runnerReads.has(p.read))

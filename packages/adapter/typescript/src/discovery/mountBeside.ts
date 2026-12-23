@@ -11,13 +11,25 @@
 import { Node } from "ts-morph";
 
 import { nodeId } from "../facts/extract.js";
-import { rootIdentifier } from "../resolve/callOps.js";
-import { factSourceFor } from "../resolve/factSource.js";
+import {
+  type ChangePlace,
+  changesInItsFile,
+  type ListChange,
+  placeOf,
+} from "./listChanges.js";
+import { listedValuesOf } from "./mountLoop.js";
 import { functionValueOf, writtenNodeOf } from "./resolveValue.js";
 
 import type { ServingCall } from "@suss/extractor";
 import type { CallExpression } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+import type { PackageOf, PackageValue } from "./packageValues.js";
+
+/** What the values in a mount call are read with. */
+export interface MountReading {
+  resolution: ResolutionStore | undefined;
+  packageOf: PackageOf;
+}
 
 /** A mount call that serves requests beside the routes suss read. */
 export interface MountBeside {
@@ -27,39 +39,47 @@ export interface MountBeside {
   file: string;
   line: number;
   written: string;
+  /** Set when what is mounted wasn't followed, so it may be any router. */
+  routerUnread?: boolean;
+  /** What may change the list the mount takes its routers from, when that is why. */
+  changedAt?: ChangePlace;
 }
 
 export interface BesideMounts {
   servingCalls: readonly ServingCall[];
   found: (mount: MountBeside) => void;
+  /** The literals of a list whose every router was mounted by a loop over it, by node id. */
+  listed: (literals: readonly string[]) => void;
 }
 
 /**
  * A mount call whose prefix did not read, or read only as a default the
- * deployment may replace. One written as a string covers every path, and
- * so does any value but a function in the prefix's place when a router
- * comes after it, since a mount reads that value as the path. One with no
- * prefix at all is middleware, which serves something only when it is a
- * serving call.
+ * deployment may replace. `path` is the value in the prefix's place, or
+ * null when that is a router or surely middleware. One written as a
+ * string covers every path, and so does any other value when a router,
+ * or a value that may be one, comes after it. A call with no path is
+ * middleware, which serves something only when it is a serving call.
  */
 export function noteUnprefixedMount(
   call: CallExpression,
-  prefixArg: Node | undefined,
+  path: Node | null,
   args: readonly Node[],
+  mounts: { router: boolean; underAGuess: boolean },
   beside: BesideMounts,
-  resolution: ResolutionStore | undefined,
-  mountsRouter: () => boolean,
+  reading: MountReading,
 ): void {
-  if (
-    prefixArg !== undefined &&
-    (writtenAsString(prefixArg) ||
-      (mountsRouter() && !isFunction(prefixArg, resolution)))
-  ) {
-    beside.found(besideAt(call, "mount", null));
+  const mayMount =
+    path !== null && !mounts.router && mayMountAfter(call, path, args, reading);
+  if (path !== null && (writtenAsString(path) || mounts.router || mayMount)) {
+    beside.found({
+      ...besideAt(call, "mount", null),
+      // Under middleware a router's routes keep the paths they are written with.
+      routerUnread: mayMount && !mounts.underAGuess,
+    });
     return;
   }
   for (const arg of args) {
-    const by = servingCallOf(arg, beside.servingCalls, resolution);
+    const by = servingCallOf(arg, beside.servingCalls, reading.resolution);
     if (by !== null) {
       beside.found(besideAt(call, by, "/"));
     }
@@ -74,8 +94,9 @@ export function noteMountedBeside(
   mounted: readonly Node[],
   prefix: string,
   beside: BesideMounts,
-  resolution: ResolutionStore | undefined,
+  reading: MountReading,
 ): void {
+  const { resolution } = reading;
   const routers = new Set(mounted.map(nodeId));
   for (const arg of args.slice(targetPosition)) {
     const written = writtenNodeOf(arg, resolution);
@@ -87,10 +108,74 @@ export function noteMountedBeside(
       beside.found(besideAt(call, by, prefix));
       continue;
     }
-    if (!plainMiddleware(arg, resolution)) {
-      beside.found(besideAt(call, "mount", prefix));
+    if (!plainMiddleware(arg, reading)) {
+      beside.found({
+        ...besideAt(call, "mount", prefix),
+        routerUnread:
+          mayBeRouter(call, arg, reading) &&
+          (written === null || !plainMiddleware(written, reading)),
+      });
     }
   }
+}
+
+/** A mount of the routers in a list that something may add another to. */
+export function besideInChangedList(
+  call: CallExpression,
+  changedAt: ListChange,
+): MountBeside {
+  return {
+    ...besideAt(call, "mount", null),
+    routerUnread: true,
+    changedAt: placeOf(changedAt),
+  };
+}
+
+/**
+ * Whether a value that may be a router comes after one that may be its
+ * path, as in `app.use(route.path, route.router)` over a list that did
+ * not read.
+ */
+function mayMountAfter(
+  call: CallExpression,
+  prefixArg: Node,
+  args: readonly Node[],
+  reading: MountReading,
+): boolean {
+  // A spread nobody could follow may contain the path and the router too.
+  const from =
+    args.indexOf(prefixArg) + (Node.isSpreadElement(prefixArg) ? 0 : 1);
+  return args
+    .slice(from)
+    .some(
+      (arg) =>
+        mayBeRouter(call, arg, reading) && !plainMiddleware(arg, reading),
+    );
+}
+
+/**
+ * Whether a value may be one of the project's routers. A package's value
+ * can't be. Any other may be when its type did not resolve, or has the
+ * method the call mounts with, which a request handler's type doesn't.
+ */
+function mayBeRouter(
+  call: CallExpression,
+  value: Node,
+  reading: MountReading,
+): boolean {
+  if (fromListedPackage(value, reading)) {
+    return false;
+  }
+  const type = value.getType();
+  const element = type.getArrayElementType() ?? type;
+  if (element.getCallSignatures().length === 0) {
+    return true;
+  }
+  const callee = call.getExpression();
+  return (
+    Node.isPropertyAccessExpression(callee) &&
+    element.getProperty(callee.getName()) !== undefined
+  );
 }
 
 function besideAt(
@@ -118,6 +203,56 @@ function writtenAsString(value: Node): boolean {
 }
 
 /**
+ * Whether the value where a mount's path would be is middleware, or a
+ * list of it, and null when it may be the path. A package's value is
+ * taken for middleware even when its type is missing, as it is for a
+ * package not installed or listed, and `doubt` then says so. The pack's own
+ * package exports only middleware there.
+ */
+export function middlewareInPlace(
+  value: Node,
+  packModule: string | null,
+  reading: MountReading,
+): { doubt?: string } | null {
+  const list = listedValuesOf(value, reading.resolution);
+  if (changesInItsFile(list?.changedAt)) {
+    return null;
+  }
+
+  const listed = list?.values ?? [];
+  let guessedFrom: PackageValue | null = null;
+  for (const one of listed.length > 0 ? listed : [value]) {
+    if (isFunction(one, reading.resolution)) {
+      continue;
+    }
+
+    const from =
+      packModule !== null && one.getType().isAny()
+        ? reading.packageOf(one)
+        : null;
+    if (from === null) {
+      return null;
+    }
+
+    // The less certain guess is the one worth reporting.
+    if (from.name !== packModule && guessedFrom?.listed !== false) {
+      guessedFrom = from.listed ? (guessedFrom ?? from) : from;
+    }
+  }
+  if (guessedFrom === null) {
+    return {};
+  }
+
+  const written = value.getText().replace(/\s+/g, " ").slice(0, 80);
+  const why = guessedFrom.listed
+    ? "whose types suss didn't find"
+    : "which isn't installed or in a package.json";
+  return {
+    doubt: `suss took \`${written}\` to be middleware and not the path of the mount, since it comes from the package ${guessedFrom.name}, ${why}`,
+  };
+}
+
+/**
  * Whether the value is a function, or a list of them, which a mount runs
  * as middleware. A value whose type did not resolve may be the path.
  */
@@ -125,7 +260,9 @@ function isFunction(
   value: Node,
   resolution: ResolutionStore | undefined,
 ): boolean {
-  const type = value.getType();
+  const type = (
+    Node.isSpreadElement(value) ? value.getExpression() : value
+  ).getType();
   const element = type.getArrayElementType() ?? type;
   return (
     element.getCallSignatures().length > 0 ||
@@ -157,38 +294,14 @@ function servingCallOf(
  * function the project writes, or a call into a package the project
  * imports, such as a body parser.
  */
-function plainMiddleware(
-  value: Node,
-  resolution: ResolutionStore | undefined,
-): boolean {
+function plainMiddleware(value: Node, reading: MountReading): boolean {
   // A call into the project may build a router, so only a package's
   // call counts as middleware, however the call's result is typed.
-  if (Node.isCallExpression(value)) {
-    return callsIntoPackage(value, resolution);
-  }
-  return functionValueOf(value, resolution) !== null;
+  return Node.isCallExpression(value)
+    ? fromListedPackage(value, reading)
+    : functionValueOf(value, reading.resolution) !== null;
 }
 
-/**
- * Whether the call goes into a package the project imports rather than
- * into its own code. A path alias reads like a package name, so a call
- * that reaches one of the project's functions is never a package's.
- */
-function callsIntoPackage(
-  call: CallExpression,
-  resolution: ResolutionStore | undefined,
-): boolean {
-  if (resolution === undefined) {
-    return false;
-  }
-  const facts = factSourceFor(resolution, (value, module) =>
-    resolution.originatesFrom(value, module),
-  );
-  if (facts.callsProjectMethod?.(nodeId(call)) === true) {
-    return false;
-  }
-  const root = rootIdentifier(call.getExpression());
-  const module =
-    root === null ? null : (facts.importSpecifierOf?.(nodeId(root)) ?? null);
-  return module !== null && !module.startsWith(".");
+function fromListedPackage(value: Node, reading: MountReading): boolean {
+  return reading.packageOf(value)?.listed === true;
 }

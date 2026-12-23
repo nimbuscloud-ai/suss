@@ -33,6 +33,18 @@ export function specifierTargets(
 }
 
 /**
+ * Whether the project's `paths` has an alias for the specifier. A bare
+ * `*` key covers every package too, so it doesn't count.
+ */
+export function aliasedInPaths(
+  specifier: string,
+  options: ts.CompilerOptions,
+): boolean {
+  const keys = Object.keys(options.paths ?? {}).filter((key) => key !== "*");
+  return bestPathsMatch(keys, specifier) !== null;
+}
+
+/**
  * The substitutions of the `paths` key that covers the specifier, or null
  * when none does. An exact key wins over a pattern, and among patterns
  * the longest prefix wins.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { agreedMountPrefix, type MountEdge, mountPathsOf } from "./mount.js";
+import { type MountEdge, mountedPathsOf } from "./mount.js";
 
 function edgesOf(
   pairs: Record<string, MountEdge[]>,
@@ -10,15 +10,20 @@ function edgesOf(
 
 describe("what mount composition says per edge shape", () => {
   it("an unmounted child composes to the empty prefix", () => {
-    expect(mountPathsOf(edgesOf({}), "router")).toEqual([""]);
-    expect(agreedMountPrefix(edgesOf({}), "router")).toBe("");
+    expect(mountedPathsOf(edgesOf({}), "router")).toEqual({
+      paths: [""],
+      unread: false,
+    });
   });
 
   it("one mount composes one prefix", () => {
     const edges = edgesOf({
       router: [{ parentId: "app", prefix: "/api" }],
     });
-    expect(agreedMountPrefix(edges, "router")).toBe("/api");
+    expect(mountedPathsOf(edges, "router")).toEqual({
+      paths: ["/api"],
+      unread: false,
+    });
   });
 
   it("a chain longer than any old hop bound composes through", () => {
@@ -26,36 +31,35 @@ describe("what mount composition says per edge shape", () => {
     for (let i = 1; i <= 7; i++) {
       pairs[`r${i}`] = [{ parentId: `r${i - 1}`, prefix: `/v${i}` }];
     }
-    expect(agreedMountPrefix(edgesOf(pairs), "r7")).toBe(
+    expect(mountedPathsOf(edgesOf(pairs), "r7").paths).toEqual([
       "/v1/v2/v3/v4/v5/v6/v7",
-    );
+    ]);
   });
 
-  it("a router mounted twice states both paths and agrees on neither", () => {
+  it("a router mounted twice states both paths", () => {
     const edges = edgesOf({
       router: [
         { parentId: "appA", prefix: "/api" },
         { parentId: "appB", prefix: "/internal" },
       ],
     });
-    expect(mountPathsOf(edges, "router")?.slice().sort()).toEqual([
-      "/api",
-      "/internal",
-    ]);
-    expect(agreedMountPrefix(edges, "router")).toBeNull();
+    expect(mountedPathsOf(edges, "router")).toEqual({
+      paths: ["/api", "/internal"],
+      unread: false,
+    });
   });
 
-  it("two mounts landing at the one path agree", () => {
+  it("two mounts landing at the one path state it once", () => {
     const edges = edgesOf({
       router: [
         { parentId: "appA", prefix: "/api" },
         { parentId: "appB", prefix: "/api" },
       ],
     });
-    expect(agreedMountPrefix(edges, "router")).toBe("/api");
+    expect(mountedPathsOf(edges, "router").paths).toEqual(["/api"]);
   });
 
-  it("identical local prefixes with different ancestors disagree", () => {
+  it("identical local prefixes with different ancestors state a path each", () => {
     const edges = edgesOf({
       router: [
         { parentId: "app1", prefix: "/api" },
@@ -63,16 +67,78 @@ describe("what mount composition says per edge shape", () => {
       ],
       app1: [{ parentId: "root", prefix: "/v1" }],
     });
-    expect(agreedMountPrefix(edges, "router")).toBeNull();
+    expect(mountedPathsOf(edges, "router").paths).toEqual(["/v1/api", "/api"]);
   });
 
-  it("a cycle says nothing", () => {
+  it("a prefix that doesn't read is unread beside the one that does", () => {
+    const edges = edgesOf({
+      router: [
+        { parentId: "app", prefix: "/api" },
+        { parentId: "app", prefix: null },
+      ],
+    });
+    expect(mountedPathsOf(edges, "router")).toEqual({
+      paths: ["/api"],
+      unread: true,
+    });
+  });
+
+  it("an ancestor's unread prefix leaves its child unread", () => {
+    const edges = edgesOf({
+      router: [{ parentId: "api", prefix: "/users" }],
+      api: [{ parentId: "app", prefix: null }],
+    });
+    expect(mountedPathsOf(edges, "router")).toEqual({
+      paths: [],
+      unread: true,
+    });
+  });
+
+  it("a cycle states no path", () => {
     const edges = edgesOf({
       a: [{ parentId: "b", prefix: "/x" }],
       b: [{ parentId: "a", prefix: "/y" }],
     });
-    expect(mountPathsOf(edges, "a")).toBeNull();
-    expect(agreedMountPrefix(edges, "a")).toBeNull();
+    expect(mountedPathsOf(edges, "a")).toEqual({ paths: [], unread: true });
+  });
+
+  it("more prefixes than the cap leaves the rest unread", () => {
+    const pairs: Record<string, MountEdge[]> = {};
+    for (let i = 1; i <= 7; i++) {
+      pairs[`r${i}`] = ["/a", "/b"].map((prefix) => ({
+        parentId: `r${i - 1}`,
+        prefix,
+      }));
+    }
+    const mounted = mountedPathsOf(edgesOf(pairs), "r7");
+    expect(mounted.paths).toHaveLength(64);
+    expect(mounted.unread).toBe(true);
+  });
+
+  it("a doubt about a mount reaches every router under it", () => {
+    const edges = edgesOf({
+      router: [{ parentId: "app", prefix: "", doubt: "a guess" }],
+      leaf: [{ parentId: "router", prefix: "/a" }],
+    });
+    expect(mountedPathsOf(edges, "leaf")).toEqual({
+      paths: ["/a"],
+      unread: false,
+      doubts: new Map([["/a", "a guess"]]),
+    });
+  });
+
+  it("a path another mount gives for sure isn't in doubt, whichever comes first", () => {
+    const guessed = { parentId: "app", prefix: "", doubt: "a guess" };
+    const sure = { parentId: "app", prefix: "" };
+    for (const mounts of [
+      [guessed, sure],
+      [sure, guessed],
+    ]) {
+      expect(mountedPathsOf(edgesOf({ router: mounts }), "router")).toEqual({
+        paths: [""],
+        unread: false,
+      });
+    }
   });
 
   it("a root prefix leaves the child where its parent is", () => {
@@ -80,6 +146,6 @@ describe("what mount composition says per edge shape", () => {
       router: [{ parentId: "app", prefix: "/api" }],
       leaf: [{ parentId: "router", prefix: "/" }],
     });
-    expect(agreedMountPrefix(edges, "leaf")).toBe("/api/");
+    expect(mountedPathsOf(edges, "leaf").paths).toEqual(["/api/"]);
   });
 });

@@ -63,13 +63,14 @@ export {
   readHeldUses,
 } from "./heldBy.js";
 export { boundByImport } from "./importBinding.js";
+export { type LoopedRead, loopedReadOf } from "./loopedRead.js";
 export { memberOf } from "./members.js";
 export {
-  agreedMountPrefix,
   joinMountedPath,
   type MountEdge,
   type MountEdges,
-  mountPathsOf,
+  type MountedPaths,
+  mountedPathsOf,
 } from "./mount.js";
 export {
   type ChainReads,

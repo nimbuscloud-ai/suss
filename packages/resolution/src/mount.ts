@@ -1,24 +1,42 @@
 /**
  * Mount composition, shared between adapters. An adapter states one
- * fact per mount call, `mounted(child, parent, prefix)`, however its
- * language spells the call: Express's `app.use(prefix, router)`,
- * FastAPI's `app.include_router(router, prefix=...)`. This module
- * composes those edges into the full prefix a child's routes are
- * served under, so both adapters compute the same paths.
+ * edge per mount call, however its language spells the call: Express's
+ * `app.use(prefix, router)`, FastAPI's `app.include_router(router,
+ * prefix=...)`. This module composes those edges into the full
+ * prefixes a child's routes are served under.
  *
  * The composition is a function over the edge set rather than a
  * datalog rule because a rule head cannot build a new atom, and a
  * path-concatenating closure would not terminate on a mount cycle:
- * the string grows on every round. Here a cycle is an abstention.
+ * the string grows on every round. Here a cycle leaves a path unread.
  */
 
 export interface MountEdge {
   parentId: string;
-  prefix: string;
+  /** Null when the mount writes a prefix that doesn't come to one string. */
+  prefix: string | null;
+  /** Why the prefix may be wrong, when the adapter worked it out from a guess. */
+  doubt?: string;
 }
 
 /** Every mount edge, keyed by the mounted child. */
 export type MountEdges = ReadonlyMap<string, readonly MountEdge[]>;
+
+/** The prefixes a router's routes are served under. */
+export interface MountedPaths {
+  /** Each full prefix that reads, once each, in the order the mounts are stated. */
+  paths: readonly string[];
+  /** Whether the router is also mounted somewhere whose full prefix doesn't read. */
+  unread: boolean;
+  /** Why a path may be wrong, for each one that every chain of mounts reaches through a doubt. */
+  doubts?: ReadonlyMap<string, string>;
+}
+
+/** Past this many prefixes for one router, the rest count as unread. */
+const PATHS_CAP = 64;
+
+const UNMOUNTED: MountedPaths = { paths: [""], unread: false };
+const UNREAD: MountedPaths = { paths: [], unread: true };
 
 /**
  * Join a mount prefix onto a path written with its own leading slash.
@@ -31,79 +49,67 @@ export function joinMountedPath(prefix: string, path: string): string {
 }
 
 /**
- * Every full prefix the child's mount chains compose to, one per
- * mount, which is what one-boundary-per-mount reads. Null when a
- * chain cannot be stated: a cycle, or an ancestor whose own paths
- * cannot be stated. An unmounted child composes to [""].
+ * Every full prefix the child's mount chains compose to. An unmounted
+ * child composes to the empty prefix. A cycle, a prefix that doesn't
+ * read, and an ancestor with either one leave `unread` set, beside
+ * whatever the child's other mounts compose to.
  */
-export function mountPathsOf(
+export function mountedPathsOf(
   edges: MountEdges,
   childId: string,
-): readonly string[] | null {
+): MountedPaths {
   return pathsOf(edges, new Map(), childId, new Set());
-}
-
-/**
- * The one prefix every mount chain agrees on. "" for an unmounted
- * child, null when a cycle or a disagreement leaves nothing to say.
- *
- * Agreement is checked on the composed result, not the literal prefix
- * a mount call gives: two mounts spelling the identical local prefix
- * still land at different full paths when one parent is itself
- * mounted somewhere the other is not.
- */
-export function agreedMountPrefix(
-  edges: MountEdges,
-  childId: string,
-): string | null {
-  const paths = mountPathsOf(edges, childId);
-  if (paths === null) {
-    return null;
-  }
-  const distinct = new Set(paths);
-  const only = [...distinct][0];
-  return distinct.size === 1 && only !== undefined ? only : null;
 }
 
 function pathsOf(
   edges: MountEdges,
-  memo: Map<string, readonly string[] | null>,
+  memo: Map<string, MountedPaths>,
   childId: string,
   visiting: Set<string>,
-): readonly string[] | null {
+): MountedPaths {
   const cached = memo.get(childId);
   if (cached !== undefined) {
     return cached;
   }
 
+  // Not remembered, since the child's other mounts are still being read.
   if (visiting.has(childId)) {
-    memo.set(childId, null);
-    return null;
+    return UNREAD;
   }
 
   const own = edges.get(childId);
   if (own === undefined || own.length === 0) {
-    memo.set(childId, [""]);
-    return [""];
+    return UNMOUNTED;
   }
 
   visiting.add(childId);
-  const composed = new Set<string>();
-  let unstated = false;
-  for (const edge of own) {
-    const parentPaths = pathsOf(edges, memo, edge.parentId, visiting);
-    if (parentPaths === null) {
-      unstated = true;
-      break;
+  const composed = new Map<string, string | null>();
+  let unread = false;
+  for (const { parentId, prefix, doubt = null } of own) {
+    const parent = pathsOf(edges, memo, parentId, visiting);
+    unread ||= parent.unread || prefix === null;
+    if (prefix === null) {
+      continue;
     }
 
-    for (const parentPath of parentPaths) {
-      composed.add(joinMountedPath(parentPath, edge.prefix));
+    for (const parentPath of parent.paths) {
+      const path = joinMountedPath(parentPath, prefix);
+      const why = parent.doubts?.get(parentPath) ?? doubt;
+      // One chain with no doubt in it is enough to be sure of the path.
+      composed.set(path, composed.get(path) === null ? null : why);
     }
   }
   visiting.delete(childId);
 
-  const result = unstated ? null : [...composed];
+  const kept = [...composed].slice(0, PATHS_CAP);
+  const doubted = kept.flatMap(([path, why]): [string, string][] =>
+    why === null ? [] : [[path, why]],
+  );
+  const result: MountedPaths = {
+    paths: kept.map(([path]) => path),
+    unread: unread || composed.size > PATHS_CAP,
+    ...(doubted.length > 0 ? { doubts: new Map(doubted) } : {}),
+  };
   memo.set(childId, result);
   return result;
 }

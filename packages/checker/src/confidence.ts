@@ -89,7 +89,8 @@ export function withSideConfidence(
   });
 }
 
-function sideReason(ref: string, reason: string | undefined): string {
+/** The reason a finding gives for resting on a summary with low confidence. */
+export function sideReason(ref: string, reason: string | undefined): string {
   return reason === undefined
     ? `suss read ${ref} with low confidence`
     : `suss read ${ref} with low confidence: ${reason}`;

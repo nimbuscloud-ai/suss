@@ -370,6 +370,60 @@ describe("a call to a route its service does not serve", () => {
   });
 });
 
+describe("a service with a route whose path may be missing a prefix", () => {
+  const WHY = "a mount suss couldn't follow may put a prefix there";
+
+  function doubted(path: string): BehavioralSummary {
+    return {
+      ...route("GET", path, { file: "src/users.ts" }),
+      confidence: { source: "inferred_static", level: "low", reason: WHY },
+      metadata: withHttpMetadata(undefined, { pathUncertain: true }),
+    };
+  }
+
+  function reported(called: BehavioralSummary, path: string) {
+    const { findings } = checked([
+      doubted(path),
+      route("GET", "/orders"),
+      statement("nextjs"),
+      called,
+    ]);
+    return findings.map(({ kind, severity, confidence }) => ({
+      kind,
+      severity,
+      ...confidence,
+    }));
+  }
+
+  it.each([
+    ["the route's path under a prefix", "GET", "/api/users/7", "/users/{id}"],
+    ["the same with the method unread", null, "/api/users/7", "/users/{id}"],
+    ["any path, when the route is at /", "GET", "/api", "/"],
+  ])(
+    "reports a call to %s at low confidence, with the route's reason",
+    (_what, method, called, path) => {
+      expect(reported(client("load", method, called), path)).toEqual([
+        {
+          kind: "restMethodOnUnknownPath",
+          severity: "error",
+          level: "low",
+          reasons: [
+            `suss read src/users.ts::GET ${path} with low confidence: ${WHY}`,
+          ],
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["a path that ends another way", "GET", "/api/teams"],
+    ["the same ending with another method", "POST", "/api/users"],
+  ])("reports a call to %s at full confidence", (_what, method, called) => {
+    const [found] = reported(client("load", method, called), "/users");
+    expect(found).toMatchObject({ level: "high", reasons: [] });
+  });
+});
+
 describe("a call whose method suss could not read", () => {
   it("is reported at full confidence when nothing in its service serves the path under any method", () => {
     const findings = findingsOf([

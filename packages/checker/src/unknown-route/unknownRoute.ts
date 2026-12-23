@@ -30,9 +30,11 @@ import {
   normalizePath,
   opensWithBase,
   originHost,
+  routePathsMeet,
   UNREAD_METHOD_LABEL,
 } from "@suss/ir-core";
 
+import { markedLow, sideReason } from "../confidence.js";
 import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
 import { servesCall } from "./servedBeside.js";
@@ -381,20 +383,49 @@ function missingRouteFinding(
     otherMethods,
   );
   const side = { summary: summaryRef(consumer), location: consumer.location };
+  const finding: Finding = {
+    kind: "restMethodOnUnknownPath",
+    boundary: written,
+    provider: side,
+    consumer: side,
+    description:
+      nearby.length === 0
+        ? said
+        : `${said} Routes nearby: ${nearby.join(", ")}.`,
+    severity: "error",
+    target: { service: service.name, routes: service.routes.length, nearby },
+  };
+  const doubted = service.routes.find((route) => mayServeUnder(route, call));
   return [
-    {
-      kind: "restMethodOnUnknownPath",
-      boundary: written,
-      provider: side,
-      consumer: side,
-      description:
-        nearby.length === 0
-          ? said
-          : `${said} Routes nearby: ${nearby.join(", ")}.`,
-      severity: "error",
-      target: { service: service.name, routes: service.routes.length, nearby },
-    },
+    doubted === undefined
+      ? finding
+      : markedLow(
+          finding,
+          sideReason(summaryRef(doubted), doubted.confidence.reason),
+        ),
   ];
+}
+
+/** Whether the route's path is in doubt, and the call is to that path with a prefix in front. */
+function mayServeUnder(route: BehavioralSummary, call: RestCall): boolean {
+  const path = routePath(route);
+  if (path === null || readHttpMetadata(route)?.pathUncertain !== true) {
+    return false;
+  }
+  const own = segmentsOf(path);
+  const called = segmentsOf(call.path);
+  const prefixLength = called.length - own.length;
+  return (
+    prefixLength > 0 &&
+    routePathsMeet(path, `/${called.slice(prefixLength).join("/")}`) &&
+    (call.method === null || methodsAgree(routeMethod(route), call.method))
+  );
+}
+
+function segmentsOf(path: string): string[] {
+  return normalizePath(path)
+    .split("/")
+    .filter((segment) => segment !== "");
 }
 
 function missingRouteSentence(

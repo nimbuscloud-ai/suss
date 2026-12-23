@@ -15,14 +15,13 @@
 // Built once per extraction, over every file a pack's own gate already
 // applies to, so a project with no mountable pack pays nothing extra.
 
-import {
-  agreedMountPrefix,
-  type MountEdge,
-  type MountEdges,
-} from "@suss/resolution";
+import { type MountEdge, mountedPathsOf } from "@suss/resolution";
 
 import { recordMountPrefix } from "../depTracking.js";
 import { nodeId } from "../facts/extract.js";
+import { compareText } from "../shapes/typeText.js";
+import { pathFromRun } from "../summaryIdentity.js";
+import { inTestFile } from "../testCode.js";
 import {
   agreedGlobalPrefix,
   describeGlobalPrefix,
@@ -31,15 +30,21 @@ import {
   globalPrefixKey,
   isGlobalPrefixKey,
 } from "./globalPrefix.js";
+import { packageValuesIn } from "./packageValues.js";
 import {
   discoverMountCalls,
   type MountCall,
-  type MountEdgeCandidate,
   type MountPrefixIndex,
   methodsRegisteredOn,
-  prefixedEdgesOf,
+  type RouterMounts,
   registrationSubjectIdsOf,
 } from "./registrationCall.js";
+import {
+  mayBeOneRouter,
+  type RouterCalls,
+  readRouterKey,
+  routerKey,
+} from "./routerCalls.js";
 import {
   type AppVersioning,
   agreedVersioning,
@@ -59,20 +64,36 @@ import type {
 } from "@suss/extractor";
 import type { Node, SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+import type { ChangePlace } from "./listChanges.js";
 import type { MountBeside } from "./mountBeside.js";
 
 export type { MountBeside } from "./mountBeside.js";
 export type { MountPrefixIndex } from "./registrationCall.js";
 
+const UNMOUNTED: RouterMounts = { paths: [""], unread: false };
+
+/** The parent of a router whose place suss couldn't work out. Nothing mounts it, so it adds no prefix. */
+const UNREAD_PARENT = "(a mount that wasn't followed)";
+
 const NO_MOUNTS: MountPrefixIndex = {
   // Recorded even with no mounts anywhere: a mount added later in some
   // other file changes this router's prefix without touching its file.
-  effectivePrefixFor: (routerNode) => {
-    recordMountPrefix(nodeId(routerNode), "");
-    return "";
+  mountsOf: (routerNode) => {
+    recordMountPrefix(nodeId(routerNode), describeMounts(UNMOUNTED));
+    return UNMOUNTED;
   },
-  prefixForId: () => "",
+  prefixForId: () => describeMounts(UNMOUNTED),
+  pathsForId: () => UNMOUNTED.paths,
 };
+
+/** One string per set of mounts. A router with one mount is described by its prefix. */
+function describeMounts({ paths, unread, doubts }: RouterMounts): string {
+  return [
+    ...paths,
+    ...(unread ? ["(unread)"] : []),
+    ...[...(doubts ?? [])].map(([path, why]) => `(${path}: ${why})`),
+  ].join("\n");
+}
 
 type RegistrationMatch = Extract<
   DiscoveryPattern["match"],
@@ -99,16 +120,33 @@ interface PackMountWork {
   sourceFile: SourceFile;
   match: RegistrationMatch;
   mount: NonNullable<DiscoveryPattern["mount"]>;
+  /** Whether the pack also registers middleware with this call, where the path goes. */
+  takesMiddleware: boolean;
+}
+
+function middlewareGoesInPlace(
+  patterns: readonly DiscoveryPattern[],
+  mount: NonNullable<DiscoveryPattern["mount"]>,
+): boolean {
+  return patterns.some(
+    ({ wraps }) =>
+      wraps !== undefined &&
+      "method" in wraps &&
+      wraps.method === mount.method &&
+      wraps.targetPosition <= mount.prefixPosition,
+  );
 }
 
 /**
  * Scan every file a pack's discovery gate already applies to for mount
  * calls the pack declares through `DiscoveryPattern.mount`, and build
- * the index route discovery composes paths through.
+ * the index route discovery composes paths through. `root` is the
+ * directory a reason writes its file paths from.
  */
 export function buildMountPrefixIndex(
   packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>,
   resolution: ResolutionStore,
+  root?: string,
 ): MountPrefixIndex {
   // First pass: for each pack (keyed by name, the identity the rest of
   // the adapter already uses for a pack), the project-wide set of
@@ -125,6 +163,7 @@ export function buildMountPrefixIndex(
   const servingCallsByPack = new Map<string, readonly ServingCall[]>();
   const globalPrefixWork: GlobalPrefixWork[] = [];
   const versioningWork: VersioningWork[] = [];
+  const onlyMountedByPack = new Map<string, Set<string>>();
 
   for (const [sourceFile, packs] of packsByFile) {
     for (const pack of packs) {
@@ -183,27 +222,68 @@ export function buildMountPrefixIndex(
       }
       const work = mountWorkByPack.get(pack.name) ?? [];
       for (const { match, mount } of mountPatterns) {
-        work.push({ sourceFile, match, mount });
+        const takesMiddleware = middlewareGoesInPlace(pack.discovery, mount);
+        work.push({ sourceFile, match, mount, takesMiddleware });
       }
       mountWorkByPack.set(pack.name, work);
+
+      const onlyMounted = onlyMountedByPack.get(pack.name) ?? new Set<string>();
+      for (const id of registrationSubjectIdsOf(
+        sourceFile,
+        mountPatterns.flatMap(({ match, mount }) =>
+          mount.servesOnlyMounted?.includes(match.importName) === true
+            ? [match]
+            : [],
+        ),
+        resolution,
+      )) {
+        onlyMounted.add(id);
+      }
+      onlyMountedByPack.set(pack.name, onlyMounted);
     }
   }
 
   // Second pass: scan for mount calls, one pack's own registry at a
   // time, now that subjectIdsByPack has every file's subjects for each
   // pack.
-  const edgesByChild = new Map<string, MountEdge[]>();
   const callsByChild = new Map<string, MountCall[]>();
   const servedBeside = new Map<string, MountBeside[]>();
+  const listedMounts = new Set<string>();
+  /** By router that serves only once mounted, why a mount that wasn't followed may add a prefix to it. */
+  const mayBeMounted = new Map<string, string>();
+  const libraries = new Set(
+    [...mountWorkByPack.values()].flat().map(({ match }) => match.importModule),
+  );
+  const packageOf = packageValuesIn(resolution, libraries);
+  const manifestsByFile = new Map<string, Set<string>>();
+  const inProduction = productionFilesOf(packsByFile, resolution);
   for (const [packName, work] of mountWorkByPack) {
     const knownSubjectIds = subjectIdsByPack.get(packName) ?? new Set<string>();
     const servingCalls = servingCallsByPack.get(packName);
+    const onlyMounted = onlyMountedByPack.get(packName) ?? new Set<string>();
     const found: MountBeside[] = [];
-    const beside =
-      servingCalls === undefined
-        ? undefined
-        : { servingCalls, found: (mount: MountBeside) => found.push(mount) };
-    for (const { sourceFile, match, mount } of work) {
+    const routersUnread: MountBeside[] = [];
+    for (const { sourceFile, match, mount, takesMiddleware } of work) {
+      const beside =
+        servingCalls === undefined
+          ? undefined
+          : {
+              servingCalls,
+              found: (one: MountBeside) => {
+                found.push(one);
+                if (one.routerUnread === true && inProduction(sourceFile)) {
+                  routersUnread.push(one);
+                }
+              },
+              listed: (literals: readonly string[]) => {
+                for (const id of literals) {
+                  listedMounts.add(id);
+                }
+              },
+            };
+      const file = sourceFile.getFilePath();
+      const manifests = manifestsByFile.get(file) ?? new Set<string>();
+      manifestsByFile.set(file, manifests);
       const calls = discoverMountCalls(
         sourceFile,
         match,
@@ -212,18 +292,23 @@ export function buildMountPrefixIndex(
         resolution,
         ownMethodsByPack.get(packName),
         beside,
+        takesMiddleware,
+        packageOf(manifests),
       );
       for (const call of calls) {
         const known = callsByChild.get(call.childRouterId) ?? [];
         known.push(call);
         callsByChild.set(call.childRouterId, known);
       }
-      for (const candidate of prefixedEdgesOf(calls)) {
-        recordEdge(edgesByChild, candidate);
-      }
     }
     if (found.length > 0) {
       servedBeside.set(packName, found);
+    }
+    if (routersUnread.length > 0) {
+      const why = mayAddPrefix(routersUnread, root);
+      for (const id of onlyMounted) {
+        mayBeMounted.set(id, why);
+      }
     }
   }
 
@@ -242,37 +327,108 @@ export function buildMountPrefixIndex(
       mountedRouters.set(call, positions);
     }
   }
-  const mountCalls: ReadonlyMap<string, readonly MountCall[]> = callsByChild;
+  const mountCalls = new Map<string, readonly MountCall[]>();
+  for (const [id, calls] of callsByChild) {
+    const counted = countedMounts(calls, inProduction);
+    if (counted.length > 0) {
+      mountCalls.set(id, counted);
+    }
+  }
+
+  // Why the path as written may be wrong, for each router nothing suss read mounts in production.
+  const doubted = new Map(mayBeMounted);
+  for (const id of [...onlyMountedByPack.values()].flatMap((ids) => [...ids])) {
+    const inTests = callsByChild.get(id);
+    if (inTests !== undefined && !mountCalls.has(id) && !doubted.has(id)) {
+      doubted.set(id, onlyTestsMount(inTests, root));
+    }
+  }
+
+  const manifestsReadFor = (file: string): ReadonlySet<string> =>
+    manifestsByFile.get(file) ?? new Set();
   if (
-    edgesByChild.size === 0 &&
+    callsByChild.size === 0 &&
+    mayBeMounted.size === 0 &&
     globalPrefixes.size === 0 &&
     versionings.size === 0
   ) {
-    return servedBeside.size === 0 &&
-      servers.size === 0 &&
-      callsByChild.size === 0
-      ? NO_MOUNTS
-      : { ...NO_MOUNTS, servedBeside, servers, mountCalls, mountedRouters };
+    return servedBeside.size === 0 && servers.size === 0
+      ? { ...NO_MOUNTS, manifestsReadFor }
+      : { ...NO_MOUNTS, manifestsReadFor, servedBeside, servers };
   }
 
-  const edges: MountEdges = edgesByChild;
-  const byId = (childId: string): string =>
-    agreedMountPrefix(edges, childId) ?? "";
+  const onlyMountedIds = new Set(
+    [...onlyMountedByPack.values()].flatMap((ids) => [...ids]),
+  );
+  const mountOthers = new Set([...mountCalls.values()].flat().map(parentKeyOf));
+  const edges = new Map<string, readonly MountEdge[]>();
+  const mountsById = new Map<string, RouterMounts>();
+  const byId = (childId: string): RouterMounts => {
+    const known = mountsById.get(childId);
+    if (known !== undefined) {
+      return known;
+    }
+    stateEdges(childId);
+    const found = mountedPathsOf(edges, childId);
+    mountsById.set(childId, found);
+    return found;
+  };
   return {
-    effectivePrefixFor(routerNode: Node): string {
-      const childId = nodeId(routerNode);
-      const prefix = byId(childId);
-      recordMountPrefix(childId, prefix);
-      return prefix;
+    mountsOf(routerNode: Node, calls: RouterCalls | null = []): RouterMounts {
+      const childId = routerKey(nodeId(routerNode), calls);
+      const mounts = byId(childId);
+      recordMountPrefix(childId, describeMounts(mounts));
+      return mounts;
     },
+    manifestsReadFor,
     prefixForId: (id) => recordedPrefixFor(id),
+    pathsForId: (id) => byId(id).paths,
     globalPrefixes,
     versionings,
     servedBeside,
     servers,
     mountCalls,
     mountedRouters,
+    listedMounts,
   };
+
+  /** States the mounts of one router, and of every router above it. */
+  function stateEdges(key: string): void {
+    if (edges.has(key)) {
+      return;
+    }
+
+    const own = edgesOf(key);
+    edges.set(key, own);
+    for (const { parentId } of own) {
+      stateEdges(parentId);
+    }
+  }
+
+  function edgesOf(key: string): readonly MountEdge[] {
+    const { id, calls } = readRouterKey(key);
+    const every = mountCalls.get(id);
+    if (every === undefined) {
+      const doubt = doubted.get(id);
+      return doubt === undefined ? [] : [unreadMount(doubt)];
+    }
+
+    const own = every.filter(({ childCalls }) =>
+      mayBeOneRouter(childCalls, calls),
+    );
+    // An app that others are mounted on is served as it is.
+    const served = !onlyMountedIds.has(id) && mountOthers.has(key);
+    if (own.length === 0 && !served) {
+      return [unreadMount(anotherIsMounted(every, root))];
+    }
+
+    const several = mountsSeveral(every);
+    return own.map((mounted) => {
+      const unsure =
+        calls === null || (calls.length > 0 && mounted.childCalls === null);
+      return edgeFrom(mounted, unsure && several, root);
+    });
+  }
 
   function recordedPrefixFor(id: string): string {
     if (isGlobalPrefixKey(id)) {
@@ -281,8 +437,200 @@ export function buildMountPrefixIndex(
     if (isRouteVersioningKey(id)) {
       return describeVersioning(versionings.get(id) ?? null);
     }
-    return byId(id);
+    return describeMounts(byId(id));
   }
+}
+
+/** Whether the mounts may be of more than one router. */
+function mountsSeveral(mounts: readonly MountCall[]): boolean {
+  const [first] = mounts;
+  return mounts.some(
+    (mount) =>
+      mount !== first &&
+      (mount.childCalls === null || childKeyOf(mount) !== childKeyOf(first)),
+  );
+}
+
+const childKeyOf = (mount: MountCall | undefined): string =>
+  routerKey("", mount?.childCalls ?? null);
+
+interface SourcePlace {
+  file: string;
+  line: number;
+}
+
+function placeOf(node: Node): SourcePlace {
+  return {
+    file: node.getSourceFile().getFilePath(),
+    line: node.getStartLineNumber(),
+  };
+}
+
+/** A place in the source as a reason writes it, `src/server.ts:234`. */
+function placeFrom(
+  root: string | undefined,
+  { file, line }: SourcePlace,
+): string {
+  const shown = root === undefined ? file : pathFromRun(file, root);
+  return `${shown}:${line}`;
+}
+
+/**
+ * Why the path of a route on an unmounted router may be wrong. It gives
+ * the first mount by file and line, so the same code always gives the
+ * same reason, whatever order the files are read in.
+ */
+function mayAddPrefix(
+  mounts: readonly MountBeside[],
+  root: string | undefined,
+): string {
+  const places = [
+    ...new Set(
+      [...mounts]
+        .sort((a, b) => compareText(a.file, b.file) || a.line - b.line)
+        .map((mount) => placeFrom(root, mount)),
+    ),
+  ];
+  const [only] = mounts;
+  if (places.length === 1 && only?.changedAt !== undefined) {
+    return `the mount at ${places[0]} takes its routers from ${mayChange(only.changedAt, root)}, which may add a mount that puts a prefix in front of this route's path`;
+  }
+  const unread =
+    places.length === 1
+      ? `a mount suss couldn't follow, at ${places[0]},`
+      : `one of ${places.length} mounts suss couldn't follow, the first at ${places[0]},`;
+  return `${unread} may put a prefix in front of this route's path`;
+}
+
+/** Why the path of a route may be wrong when only tests mount its router. */
+function onlyTestsMount(
+  calls: readonly MountCall[],
+  root: string | undefined,
+): string {
+  return `suss found only a test mounting this route's router, at ${firstPlace(calls, root)}, so a prefix may be missing from its path`;
+}
+
+/** Why it may be wrong when suss found mounts only for other routers the same function makes. */
+function anotherIsMounted(
+  calls: readonly MountCall[],
+  root: string | undefined,
+): string {
+  return `suss didn't find where this route's router is mounted, only another router the same function makes, at ${firstPlace(calls, root)}, so a prefix may be missing from its path`;
+}
+
+function firstPlace(
+  calls: readonly MountCall[],
+  root: string | undefined,
+): string | undefined {
+  const [first] = calls
+    .map(({ call }) => placeOf(call))
+    .sort((a, b) => compareText(a.file, b.file) || a.line - b.line)
+    .map((mount) => placeFrom(root, mount));
+  return first;
+}
+
+/** A mount that keeps the path a route is written with. The doubt also reaches every router mounted on that one. */
+function unreadMount(doubt: string): MountEdge {
+  return { parentId: UNREAD_PARENT, prefix: "", doubt };
+}
+
+function parentKeyOf({ parentRouterId, parentCalls }: MountCall): string {
+  return routerKey(parentRouterId, parentCalls);
+}
+
+/**
+ * The mounts that say where one router is served. A test that mounts a
+ * production router on an app of its own says nothing about where
+ * production serves it, so a test's mounts count only for a router test
+ * code makes.
+ */
+function countedMounts(
+  calls: readonly MountCall[],
+  inProduction: (file: SourceFile) => boolean,
+): readonly MountCall[] {
+  const production = calls.filter(({ call }) =>
+    inProduction(call.getSourceFile()),
+  );
+  if (production.length > 0) {
+    return production;
+  }
+
+  return calls.filter(({ childFile }) => !inProduction(childFile));
+}
+
+/**
+ * Whether production runs a file. A helper in a test folder that
+ * production code imports counts, however many files the import goes
+ * through. Only a file named like a test asks the module graph, since
+ * the first question resolves every import in the run.
+ */
+function productionFilesOf(
+  packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>,
+  resolution: ResolutionStore,
+): (file: SourceFile) => boolean {
+  const files = new Set(packsByFile.keys());
+  const known = new Map<SourceFile, boolean>();
+  return (file) => {
+    if (!inTestFile(file)) {
+      return true;
+    }
+
+    const answer =
+      known.get(file) ??
+      resolution.filesReaching(files, file).some((one) => !inTestFile(one));
+    known.set(file, answer);
+    return answer;
+  };
+}
+
+/**
+ * One mount as an edge. A mount whose prefix didn't read gives
+ * the empty one with a doubt, and leaves out what its parent is mounted
+ * under, so the route keeps the path it is written with.
+ */
+function edgeFrom(
+  mounted: MountCall,
+  guessed: boolean,
+  root: string | undefined,
+): MountEdge {
+  const { prefix, call } = mounted;
+  const place = placeFrom(root, placeOf(call));
+  if (prefix === null) {
+    return unreadMount(
+      `the mount at ${place} has a prefix suss couldn't read, so that prefix is missing from this route's path`,
+    );
+  }
+
+  const doubt =
+    mounted.doubt ??
+    mayHaveChanged(mounted, root) ??
+    (guessed ? mayBeAnothers(place) : undefined);
+  return {
+    parentId: parentKeyOf(mounted),
+    prefix,
+    ...(doubt !== undefined ? { doubt } : {}),
+  };
+}
+
+function mayBeAnothers(place: string): string {
+  return `the mount at ${place} may be of another router, since one function makes several and suss couldn't tell which one this route is on`;
+}
+
+/** Why a mount read from a list may not be made, or undefined when nothing changes the list. */
+function mayHaveChanged(
+  { changedAt }: MountCall,
+  root: string | undefined,
+): string | undefined {
+  return changedAt === undefined
+    ? undefined
+    : `the mount of this route's router is read from ${mayChange(changedAt, root)} before the mount runs`;
+}
+
+function mayChange(change: ChangePlace, root: string | undefined): string {
+  const place = placeFrom(root, change);
+  return change.exported
+    ? `a list exported at ${place}, so another file may change it`
+    : `a list that may change at ${place}`;
 }
 
 /**
@@ -344,13 +692,4 @@ function agreedGlobalPrefixes(
     }
   }
   return agreed;
-}
-
-function recordEdge(
-  edgesByChild: Map<string, MountEdge[]>,
-  candidate: MountEdgeCandidate,
-): void {
-  const edges = edgesByChild.get(candidate.childRouterId) ?? [];
-  edges.push({ parentId: candidate.parentRouterId, prefix: candidate.prefix });
-  edgesByChild.set(candidate.childRouterId, edges);
 }

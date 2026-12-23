@@ -518,6 +518,32 @@ describe("what a router framework's mounts serve beside its routes", () => {
     ]);
   });
 
+  it("covers every path as well for a loop over a list of static folders that something adds to", async () => {
+    const entries = await statedFor(
+      {
+        "src/server.ts": `
+          import express, { Router } from "express";
+
+          declare const settings: any;
+          const app = express();
+          app.get("/orders", (req, res) => res.json({}));
+          const folders = [{ at: "/assets", from: "assets" }];
+          if (settings.uploads) {
+            folders.unshift({ at: "/uploads", from: settings.uploads });
+          }
+          folders.forEach((one) => { app.use(one.at, express.static(one.from)); });
+          app.listen(3000);
+        `,
+      },
+      expressLike,
+    );
+
+    expect(entries?.map((entry) => [entry.by, entry.path ?? null])).toEqual([
+      ["static", "/assets/{path*}"],
+      ["mount", null],
+    ]);
+  });
+
   it("covers every path for a router mounted under a default the deployment may replace, or under a value with no type", async () => {
     const entries = await statedFor(
       {

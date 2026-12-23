@@ -243,7 +243,12 @@ export function expressFramework(
         importModule: "express",
         importNames: ROUTABLES,
         methods: METHODS,
-        mount: { method: "use", prefixPosition: 0, targetPosition: 1 },
+        mount: {
+          method: "use",
+          prefixPosition: 0,
+          targetPosition: 1,
+          servesOnlyMounted: ["Router"],
+        },
       }),
       // `app.use(path?, ...fns)` registers middleware, or an error handler for
       // a four-argument function. Middleware runs for the routes registered

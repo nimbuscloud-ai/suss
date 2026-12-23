@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { messageBusBinding, readWrapperMetadata } from "@suss/behavioral-ir";
+import {
+  messageBusBinding,
+  readHttpMetadata,
+  readWrapperMetadata,
+} from "@suss/behavioral-ir";
 
 import {
   absentReading,
@@ -1714,6 +1718,33 @@ describe("assessConfidence", () => {
     expect(assessConfidence({ ...baseRaw, platformUnsettled: reason })).toEqual(
       { source: "inferred_static", level: "low", reason },
     );
+  });
+
+  it("gives the doubt about the path, and records the other one as a gap", () => {
+    const raw: RawCodeStructure = {
+      ...twoPathRaw,
+      uncertainPath: "suss took `cors()` to be middleware",
+      platformUnsettled: "no package.json lists a or b",
+    };
+    const summary = assembleSummary(raw);
+    expect(summary.confidence).toEqual({
+      source: "inferred_static",
+      level: "low",
+      reason: "suss took `cors()` to be middleware",
+    });
+    expect(readHttpMetadata(summary)?.pathUncertain).toBe(true);
+    expect(summary.gaps.map((gap) => gap.description)).toContain(
+      "This unit wasn't read in full: no package.json lists a or b",
+    );
+  });
+
+  it("doesn't record an unread return twice when the path is in doubt too", () => {
+    const raw: RawCodeStructure = {
+      ...twoPathRaw,
+      uncertainPath: "suss took `cors()` to be middleware",
+    };
+    const gapsOf = (one: RawCodeStructure) => assembleSummary(one).gaps.length;
+    expect(gapsOf({ ...raw, unmatchedReturns: 1 })).toBe(gapsOf(raw) + 1);
   });
 
   it("returns 'low' when code suss didn't read sends a response", () => {

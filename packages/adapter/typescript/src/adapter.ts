@@ -1854,6 +1854,12 @@ function extractFromSourceFile(
       if (unit.unreadBinding !== undefined) {
         raw.unreadBinding = unit.unreadBinding;
       }
+      if (unit.uncertainPath !== undefined) {
+        raw.uncertainPath = unit.uncertainPath;
+      }
+      if (unit.mount !== undefined) {
+        raw.mount = unit.mount;
+      }
       if (unit.declaredStatuses !== undefined) {
         raw.declaredStatuses = unit.declaredStatuses;
       }
@@ -3709,10 +3715,15 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   // never import the one making it.
   timer.time("watchedWrites", () => resolution.readWatchedWrites(sourceFiles));
 
+  const root = runRootOf({
+    projectRoot: reading.runRoot,
+    files: sourceFiles.map((sf) => sf.getFilePath()),
+  });
+
   // A route on a mounted router needs the mount's prefix folded into
   // its path before the walk below builds its binding.
   const mountPrefixes = timer.time("mountPrefix", () =>
-    buildMountPrefixIndex(packsByFile, resolution),
+    buildMountPrefixIndex(packsByFile, resolution, root),
   );
 
   // A route's own body is not all of its wire behaviour, so the
@@ -3732,10 +3743,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const projectHelpers = timer.time("helperIndex", () =>
     buildProjectHelperIndex(sourceFiles, frameworks, packsByFile, resolution, {
       tallies,
-      root: runRootOf({
-        projectRoot: reading.runRoot,
-        files: sourceFiles.map((sf) => sf.getFilePath()),
-      }),
+      root,
     }),
   );
 
@@ -3819,6 +3827,11 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         const walked = withDependencySink(sink, () => {
           for (const helperFile of projectHelpers.helperFilesFor(sourceFile)) {
             recordFileDependency(helperFile);
+          }
+
+          for (const manifest of mountPrefixes.manifestsReadFor?.(rootPath) ??
+            []) {
+            recordFileDependency(manifest);
           }
           return extractFromSourceFile(
             sourceFile,
@@ -3991,6 +4004,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       sourceFiles,
       mounts: mountPrefixes.servedBeside ?? new Map(),
       servers: mountPrefixes.servers ?? new Map(),
+      listedMounts: mountPrefixes.listedMounts ?? new Set(),
       helpers: projectHelpers,
     }),
   );
