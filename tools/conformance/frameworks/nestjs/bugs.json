@@ -4,38 +4,10 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/api/exhibits/featured"
-      },
-      "instead": { "statuses": [200] },
-      "bug": "@Redirect(url, 301) sends 301. suss says the route sends 200."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/api/exhibits/archive"
-      },
-      "removes": { "statuses": [410] },
-      "bug": "throw new HttpException(body, HttpStatus.GONE) sends 410. suss records a throw without a status, which the pack's README states."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/api/exhibits/storage"
       },
       "instead": { "statuses": [403] },
       "bug": "@UseFilters(StaffOnlyFilter) turns the exception into 451. suss gives the 403 of the exception."
-    },
-    {
-      "row": { "kind": "route", "method": "GET", "path": "/api/exhibits/{}" },
-      "removes": { "statuses": [400] },
-      "bug": "ParseIntPipe sends 400 for a parameter that isn't a number. suss leaves out what a pipe sends."
-    },
-    {
-      "row": { "kind": "route", "method": "POST", "path": "/api/exhibits" },
-      "removes": { "statuses": [400] },
-      "bug": "app.useGlobalPipes(new ValidationPipe()) sends 400 for a body that doesn't fit its class. suss leaves out what a pipe sends."
     },
     {
       "row": { "kind": "route", "method": "PUT", "path": "/api/exhibits/{}" },
@@ -51,18 +23,6 @@
       "row": { "kind": "route", "method": "GET", "path": "/api/tours/count" },
       "missing": true,
       "bug": "ToursController gets this route from its base class. suss doesn't find a route on a base class, which the pack's README states."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /api/exhibits/archive",
-        "severity": "warning",
-        "unit": "openArchive",
-        "statuses": [410]
-      },
-      "bug": "The 410 of the HttpException is missing, so the client's 410 branch is reported as dead."
     },
     {
       "extra": {
@@ -87,30 +47,6 @@
         "statuses": [403]
       },
       "bug": "The route never sends the 403 that the filter replaces, and the client is told to handle it."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /api/exhibits/{}",
-        "severity": "warning",
-        "unit": "loadExhibit",
-        "statuses": [400]
-      },
-      "bug": "The 400 from ParseIntPipe is missing, so the client's 400 branch is reported as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "POST /api/exhibits",
-        "severity": "warning",
-        "unit": "addExhibit",
-        "statuses": [400]
-      },
-      "bug": "The 400 from ValidationPipe is missing, so the client's 400 branch is reported as dead."
     },
     {
       "extra": {
