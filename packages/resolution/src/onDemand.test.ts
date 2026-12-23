@@ -95,6 +95,7 @@ const ARITY: Record<string, number> = {
   reExports: 4,
   reExportsAll: 2,
   unwrapsByName: 3,
+  unwrapsWhenCalled: 3,
   paramNamed: 3,
   callKeywordArg: 3,
   callArgCount: 2,
@@ -132,6 +133,7 @@ const COLUMNS: Record<string, string[][]> = {
   reExports: [MODULES, NAMES, MODULES, NAMES],
   reExportsAll: [MODULES, MODULES],
   unwrapsByName: [MODULES, NAMES, POSITIONS],
+  unwrapsWhenCalled: [MODULES, NAMES, POSITIONS],
 };
 
 const universeFor = (relation: string, column: number): string[] =>

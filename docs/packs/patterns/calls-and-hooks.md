@@ -351,7 +351,12 @@ The Apollo client pack sets `graphqlClients`, and its `clients`, `operationScope
 ### `transparentWrappers`
 
 ```typescript
-transparentWrappers?: Array<{ module: string; name: string; argument: number }>
+transparentWrappers?: Array<{
+  module: string;
+  name: string;
+  argument: number;
+  curried?: true;
+}>
 ```
 
 `transparentWrappers` declares a library wrapper that returns the argument passed to it. For a factory inside the project the adapter works this out by reading the body. A library's body isn't there to read. The pack has to declare its wrapper.
@@ -361,9 +366,11 @@ transparentWrappers?: Array<{ module: string; name: string; argument: number }>
 | `module` | The module that exports the wrapper. |
 | `name` | The name the module exports it under. |
 | `argument` | Which argument is the wrapped function. |
+| `curried` | The library returns the function that does the wrapping. `argument` is then a position in the second call. |
 
 ```ts
 export const handler = wrapHandler(async (event) => { ... });
+export default withMDX(options)(config); // curried
 ```
 
 The declaration says which module exports the wrapper and under what name. A call matches however the project imports it: by name, renamed, or read off a namespace import under any name. AWS Lambda declares `wrapHandler` from `@sentry/aws-serverless`, and Hono declares `createRoute` from `@hono/zod-openapi`.
