@@ -40,6 +40,7 @@ import {
 
 import type {
   BehavioralSummary,
+  BoundaryBinding,
   ConfidenceInfo,
   Gap,
   RejectionReach,
@@ -94,9 +95,7 @@ function composeOne(
   const keepGaps = options.gapHandling !== "silent";
   const recorded = readWrapperMetadata(summary);
   const applied = recorded?.applied ?? [];
-  const covering = applied.filter((reference) =>
-    coversUnit(reference, summary),
-  );
+  const covering = coveringWrappers(applied, summary.identity.boundaryBinding);
   // A registration whose pattern this unit's path never matches is not
   // one of its wrappers, so it goes from the list a reader is shown as
   // well as from the composition.
@@ -409,13 +408,15 @@ export function resolvedHandlersOf(
   unit: BehavioralSummary,
   chain: WrapperIndex,
 ): ResolvedWrapper[] {
-  return (readWrapperMetadata(unit)?.applied ?? []).flatMap((reference) => {
-    if (reference.onThrow !== true || !coversUnit(reference, unit)) {
-      return [];
-    }
-    const found = wrapperFor(chain, reference);
-    return found === undefined ? [] : [{ reference, summary: found }];
-  });
+  const handlers = (readWrapperMetadata(unit)?.applied ?? []).filter(
+    (reference) => reference.onThrow === true,
+  );
+  return coveringWrappers(handlers, unit.identity.boundaryBinding).flatMap(
+    (reference) => {
+      const found = wrapperFor(chain, reference);
+      return found === undefined ? [] : [{ reference, summary: found }];
+    },
+  );
 }
 
 /**
@@ -841,20 +842,29 @@ function gapKey(gap: Gap): string {
 }
 
 /**
- * Whether this registration reaches this unit. A wrapper registered
- * with a pattern runs only for the boundaries inside it, and a unit
- * whose own boundary cannot be shown to be one of them is left out
- * rather than assumed in.
+ * The registrations that reach a boundary. A wrapper registered with a
+ * pattern runs only for the boundaries inside it, and one that can't be
+ * shown to be inside is left out rather than assumed in. An app can
+ * register hundreds of wrappers under a few patterns, so each pattern
+ * is tested once.
  */
-function coversUnit(
-  reference: WrapperReference,
-  summary: BehavioralSummary,
-): boolean {
-  if (reference.scope === undefined) {
-    return true;
-  }
-  const binding = summary.identity.boundaryBinding;
-  return binding !== null && withinScope(binding, reference.scope);
+export function coveringWrappers(
+  registered: readonly WrapperReference[],
+  binding: BoundaryBinding | null,
+): WrapperReference[] {
+  const covers = new Map<string, boolean>();
+  return registered.filter(({ scope }) => {
+    if (scope === undefined) {
+      return true;
+    }
+    const known = covers.get(scope);
+    if (known !== undefined) {
+      return known;
+    }
+    const within = binding !== null && withinScope(binding, scope);
+    covers.set(scope, within);
+    return within;
+  });
 }
 
 /** Marks each outcome with the wrapper that produced it. */
