@@ -25,6 +25,7 @@ import {
 import { factKeyOf, loadsProjectFile } from "../facts/extract.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import { propertyNameOf } from "../walk/propertyName.js";
+import { peelValue } from "../walk/unwrap.js";
 import { toFunctionRoot } from "./shared.js";
 
 export { propertyNameOf } from "../walk/propertyName.js";
@@ -72,6 +73,34 @@ export function propertyValueOf(property: Node): Node | null {
     return property.getNameNode();
   }
   return null;
+}
+
+/**
+ * What a chain of keys reads out of a value, going through each object
+ * literal on the way. Null when one isn't written out, or when a spread
+ * or a computed key after the property may replace it.
+ */
+export function valueWrittenAt(
+  value: Node,
+  path: readonly string[],
+): Node | null {
+  const [key, ...rest] = path;
+  if (key === undefined) {
+    return value;
+  }
+  const object = peelValue(value);
+  if (!Node.isObjectLiteralExpression(object)) {
+    return null;
+  }
+  const properties = object.getProperties();
+  const names = properties.map(propertyNameOf);
+  const at = names.lastIndexOf(key);
+  const property = properties[at];
+  const written =
+    property === undefined || at < names.lastIndexOf(null)
+      ? null
+      : propertyValueOf(property);
+  return written === null ? null : valueWrittenAt(written, rest);
 }
 
 /**
@@ -214,6 +243,24 @@ export function literalsSpreadInto(
     object,
     ...spread.flatMap((one) => literalsSpreadInto(one, resolution, inside)),
   ];
+}
+
+/**
+ * What an object literal is written with: the values it spreads, and the
+ * properties of its own. A reader that follows each spread further than
+ * `objectLiteralOf` does asks this.
+ */
+export function writtenInObject(object: ObjectLiteralExpression): {
+  spreads: Node[];
+  properties: ObjectLiteralElementLike[];
+} {
+  const written = object.getProperties();
+  return {
+    spreads: written
+      .filter(Node.isSpreadAssignment)
+      .map((one) => one.getExpression()),
+    properties: written.filter((one) => !Node.isSpreadAssignment(one)),
+  };
 }
 
 /** Every property written into the object, with a spread left as it is when nothing says what it spreads. */

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { askSources } from "./sources.js";
+import { askSources, sourceMembersOf } from "./sources.js";
 
 function databaseOf(facts: Array<[string, ...string[]]>): Database {
   const db = new Database();
@@ -246,5 +246,27 @@ describe("askSources", () => {
 
   it("asks nothing for no values", () => {
     expect(askSources(databaseOf(HANDLER), [])).toEqual(new Map());
+  });
+});
+
+describe("sourceMembersOf", () => {
+  it("gives each call the walk goes through, and not the object a property was read off", () => {
+    const db = databaseOf([
+      ["binds", "exported", "outerCall"],
+      ["call", "outerCall", "outerRef"],
+      ["imports", "outerRef", "plugins", "withOuter"],
+      ["unwrapsByName", "plugins", "withOuter", "0"],
+      ["callArg", "outerCall", "0", "configRef"],
+      ["binds", "configRef", "configRead"],
+      ["readsProperty", "configRead", "settings", "config"],
+    ]);
+    askSources(db, ["exported"]);
+
+    expect(sourceMembersOf(db, "exported").sort()).toEqual([
+      "configRead",
+      "configRef",
+      "exported",
+      "outerCall",
+    ]);
   });
 });
