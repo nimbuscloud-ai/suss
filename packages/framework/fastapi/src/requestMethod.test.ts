@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
-import { servingMethods } from "@suss/behavioral-ir";
+import { readHttpMetadata, servingMethods } from "@suss/behavioral-ir";
 
 import { fastapiFramework } from "./index.js";
 
@@ -132,6 +132,15 @@ describe("a route that tests the request's method", () => {
   it("keeps every status of a test on another value's method", async () => {
     const statuses = await statusesByMethod("job: str", byMethod("job"));
     expect(statuses.GET).toEqual(expect.arrayContaining([201, 200, 405]));
+  });
+
+  it("doesn't say that the route for GET also serves HEAD, which gets a 405", async () => {
+    const routes = await routesOf("request: Request", byMethod("request"));
+    const others = routes.map((route) => {
+      const { alsoServes, answeredFor } = readHttpMetadata(route) ?? {};
+      return { alsoServes, answeredFor };
+    });
+    expect(others).toEqual([{}, {}, {}]);
   });
 
   it("gives the parameter the role of the request", async () => {
