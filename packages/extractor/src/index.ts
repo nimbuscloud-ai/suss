@@ -1801,6 +1801,7 @@ export {
   SkippedFiles,
   withoutFailedFiles,
 } from "./skippedFiles.js";
+export { isGone, isRefusal } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
 
 export type {

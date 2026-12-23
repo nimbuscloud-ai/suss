@@ -1383,22 +1383,7 @@ export function findPythonFiles(
   root: string,
   skipped: SkippedFiles = new SkippedFiles(true),
 ): string[] {
-  const found: string[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of skipped.entriesIn(dir)) {
-      if (entry.isDirectory()) {
-        if (!SKIPPED_DIRECTORIES.has(entry.name)) {
-          walk(path.join(dir, entry.name));
-        }
-        continue;
-      }
-      if (entry.isFile() && entry.name.endsWith(".py")) {
-        found.push(path.join(dir, entry.name));
-      }
-    }
-  };
-  walk(root);
-  return found.sort();
+  return skipped.filesUnder(root, ".py", SKIPPED_DIRECTORIES);
 }
 
 /** Every function in a file, under the key the facts give it. */
