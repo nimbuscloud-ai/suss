@@ -1403,6 +1403,10 @@ export function readLibraryEnvReads(
  * any of them.
  */
 const ServedBesideEntrySchema = z.object({
+  /**
+   * A `wrapper` is a function the config goes through, with its name in
+   * `written`. What it adds isn't known, so it only lowers confidence.
+   */
   by: z.enum([
     "rewrite",
     "redirect",
@@ -1411,6 +1415,7 @@ const ServedBesideEntrySchema = z.object({
     "mount",
     "static",
     "page",
+    "wrapper",
     "unread",
   ]),
   path: z.string().optional(),
