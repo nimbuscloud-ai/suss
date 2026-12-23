@@ -125,7 +125,7 @@ describe("nextjsFramework: extraction", () => {
       .map((one) => {
         const semantics = one.identity.boundaryBinding?.semantics;
         return semantics?.name === "function-call"
-          ? `${path.relative(fixturesDir, semantics.module ?? "")} ${semantics.exportName} ${one.identity.name}`
+          ? `${semantics.module} ${semantics.exportName} ${one.identity.name}`
           : `${one.identity.name} <unbound>`;
       })
       .sort();
@@ -574,7 +574,7 @@ describe("server actions", () => {
     const bound = summaries.find((one) => one.identity.name === "createOrder");
     expect(bound?.identity.boundaryBinding?.semantics).toMatchObject({
       name: "function-call",
-      module: "/app/actions.ts",
+      module: "actions.ts",
       exportName: "createOrder",
     });
     const created = summaries.find(
@@ -707,7 +707,7 @@ describe("server actions", () => {
     );
     expect(archived?.location.file).toBe("/app/lib.ts");
     expect(archived?.identity.boundaryBinding?.semantics).toMatchObject({
-      module: "/app/actions.ts",
+      module: "actions.ts",
       exportName: "archiveOrder",
     });
   });

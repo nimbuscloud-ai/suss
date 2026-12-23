@@ -444,4 +444,30 @@ describe("a file outside the run's root", () => {
       "@acme/api::src/server.ts::src/server.ts",
     );
   });
+
+  it("gives two units told apart by a server action's file the file's path in the project", () => {
+    const { api } = workspaceOnDisk();
+    const file = path.join(api, "src/actions.ts");
+    const page = summary({ name: "subscribe", file });
+    const action = summary({
+      name: "subscribe",
+      file,
+      binding: {
+        transport: "http",
+        semantics: {
+          name: "function-call",
+          module: file,
+          exportName: "subscribe",
+        },
+        recognition: "test",
+      },
+    });
+
+    nameSummaries([page, action], { workspace: "@acme/api", projectRoot: api });
+
+    expect(page.identity.id).toBe("@acme/api::src/actions.ts::subscribe");
+    expect(action.identity.id).toBe(
+      "@acme/api::src/actions.ts::subscribe#fn:src/actions.ts::subscribe",
+    );
+  });
 });
