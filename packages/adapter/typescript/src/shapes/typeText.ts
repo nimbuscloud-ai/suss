@@ -7,13 +7,17 @@
  * `"b" | "a"` where the first run wrote `"a" | "b"`. An object type the
  * checker builds, such as `Omit<A & B, "x">`, lists its members in that
  * order too, and a property keyed by a symbol ends in the symbol's number.
+ * A type the file has no import for gets its module's absolute path.
  *
  * Anything written into a summary goes through here instead. The text is
  * what the checker would print, with each union's members and each object
- * type's members in a fixed order.
+ * type's members in a fixed order, and with no absolute path.
  */
 
 import { ts } from "ts-morph";
+
+import { recordFileDependency } from "../depTracking.js";
+import { moduleNameOf } from "./moduleName.js";
 
 import type { Node, Symbol as TsSymbol, Type } from "ts-morph";
 
@@ -56,18 +60,22 @@ export function stableTypeText(
   const place = enclosing?.compilerNode ?? NOWHERE;
   const atPlace =
     printedAt.get(place) ??
-    new WeakMap<ts.Type, Map<ts.TypeFormatFlags, string>>();
+    new WeakMap<ts.Type, Map<ts.TypeFormatFlags, Printed>>();
   printedAt.set(place, atPlace);
   const byFormat =
-    atPlace.get(type.compilerType) ?? new Map<ts.TypeFormatFlags, string>();
+    atPlace.get(type.compilerType) ?? new Map<ts.TypeFormatFlags, Printed>();
   atPlace.set(type.compilerType, byFormat);
-  const kept = byFormat.get(format);
-  if (kept !== undefined) {
-    return kept;
-  }
-  const text = printedType(type, reader, enclosing, format);
-  byFormat.set(format, text);
-  return text;
+  const kept =
+    byFormat.get(format) ?? printedType(type, reader, enclosing, format);
+  byFormat.set(format, kept);
+  kept.manifests.forEach(recordFileDependency);
+  return kept.text;
+}
+
+interface Printed {
+  readonly text: string;
+  /** The package.json files that the names of modules in the text come from. */
+  readonly manifests: ReadonlySet<string>;
 }
 
 /** The key the table below uses when there is no enclosing node. */
@@ -75,7 +83,7 @@ const NOWHERE = {};
 
 const printedAt = new WeakMap<
   object,
-  WeakMap<ts.Type, Map<ts.TypeFormatFlags, string>>
+  WeakMap<ts.Type, Map<ts.TypeFormatFlags, Printed>>
 >();
 
 function printedType(
@@ -83,7 +91,7 @@ function printedType(
   reader: Node,
   enclosing: Node | undefined,
   format: ts.TypeFormatFlags,
-): string {
+): Printed {
   const checker = reader.getProject().getTypeChecker().compilerObject;
   const enclosingNode = enclosing?.compilerNode;
   const typeNode = checker.typeToTypeNode(
@@ -92,27 +100,18 @@ function printedType(
     (format & ts.TypeFormatFlags.NodeBuilderFlagsMask) |
       ts.NodeBuilderFlags.IgnoreErrors,
   );
+  const manifests = new Set<string>();
   if (typeNode === undefined) {
-    return withoutImportQualifiers(
-      checker.typeToString(type.compilerType, enclosingNode, format),
-    );
+    const text = checker.typeToString(type.compilerType, enclosingNode, format);
+    return { text, manifests };
   }
 
   const file = enclosing?.getSourceFile().compilerNode ?? NO_FILE;
-  const ordered = containsReordered(typeNode)
-    ? withMembersOrdered(typeNode, file)
+  const stable = changesBetweenRuns(typeNode)
+    ? rewritten(typeNode, file, manifests)
     : typeNode;
-  return withoutImportQualifiers(printed(ordered, file));
+  return { text: printed(stable, file), manifests };
 }
-
-/**
- * When the enclosing file has no import for a type, the checker qualifies
- * it with the absolute path of its module, which differs between checkouts.
- */
-const IMPORT_QUALIFIER = /import\("[^"]*"\)\./g;
-
-const withoutImportQualifiers = (text: string): string =>
-  text.replace(IMPORT_QUALIFIER, "");
 
 /**
  * The checker writes an empty string where a multi-line construct would
@@ -125,23 +124,28 @@ function printed(node: ts.Node, file: ts.SourceFile): string {
   );
 }
 
-/** A union or an object type, whose members the checker orders by when it made them. */
-const isReordered = (node: ts.Node): boolean =>
-  ts.isUnionTypeNode(node) || ts.isTypeLiteralNode(node);
-
-function containsReordered(node: ts.Node): boolean {
-  if (isReordered(node)) {
+/**
+ * A union or an object type, whose members the checker orders by when it
+ * made them, or an import type, which can have an absolute path in it.
+ */
+function changesBetweenRuns(node: ts.Node): boolean {
+  if (
+    ts.isUnionTypeNode(node) ||
+    ts.isTypeLiteralNode(node) ||
+    ts.isImportTypeNode(node)
+  ) {
     return true;
   }
   return (
-    ts.forEachChild(node, (child) => containsReordered(child) || undefined) ===
+    ts.forEachChild(node, (child) => changesBetweenRuns(child) || undefined) ===
     true
   );
 }
 
-function withMembersOrdered(
+function rewritten(
   root: ts.TypeNode,
   file: ts.SourceFile,
+  manifests: Set<string>,
 ): ts.TypeNode {
   const result = ts.transform(root, [
     (context) => {
@@ -159,14 +163,54 @@ function withMembersOrdered(
             context.factory.createNodeArray(inNameOrder(visited.members, file)),
           );
         }
+        if (ts.isImportTypeNode(visited)) {
+          return withoutModulePath(visited, context.factory, manifests);
+        }
         return visited;
       };
       return (node) => visit(node) as ts.TypeNode;
     },
   ]);
-  const [ordered] = result.transformed;
+  const [stable] = result.transformed;
   result.dispose();
-  return ordered;
+  return stable;
+}
+
+/**
+ * An `Order` with its module's path in front as `Order`, which is how it
+ * reads in a file that imports it. A type that is the module itself has no
+ * other name, so there the module is spelled the same in every checkout.
+ */
+function withoutModulePath(
+  node: ts.ImportTypeNode,
+  factory: ts.NodeFactory,
+  manifests: Set<string>,
+): ts.TypeNode {
+  const { qualifier, typeArguments, argument } = node;
+  if (qualifier !== undefined) {
+    return node.isTypeOf
+      ? factory.createTypeQueryNode(qualifier, typeArguments)
+      : factory.createTypeReferenceNode(qualifier, typeArguments);
+  }
+
+  if (
+    !ts.isLiteralTypeNode(argument) ||
+    !ts.isStringLiteral(argument.literal)
+  ) {
+    return node;
+  }
+  const { name, manifest } = moduleNameOf(argument.literal.text);
+  if (manifest !== null) {
+    manifests.add(manifest);
+  }
+  return factory.updateImportTypeNode(
+    node,
+    factory.createLiteralTypeNode(factory.createStringLiteral(name)),
+    node.attributes,
+    qualifier,
+    typeArguments,
+    node.isTypeOf,
+  );
 }
 
 /**
@@ -192,10 +236,7 @@ function inStableOrder(
   file: ts.SourceFile,
 ): ts.TypeNode[] {
   return members
-    .map((member) => ({
-      member,
-      text: withoutImportQualifiers(printed(member, file)),
-    }))
+    .map((member) => ({ member, text: printed(member, file) }))
     .sort((a, b) => compareMembers(a.text, b.text))
     .map(({ member }) => member);
 }
