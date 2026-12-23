@@ -20,7 +20,6 @@ import { type MountEdge, mountedPathsOf } from "@suss/resolution";
 import { recordMountPrefix } from "../depTracking.js";
 import { nodeId } from "../facts/extract.js";
 import { compareText } from "../shapes/typeText.js";
-import { pathFromRun } from "../summaryIdentity.js";
 import { inTestFile } from "../testCode.js";
 import {
   agreedGlobalPrefix,
@@ -30,6 +29,7 @@ import {
   globalPrefixKey,
   isGlobalPrefixKey,
 } from "./globalPrefix.js";
+import { mayChange, placeFrom } from "./listChanges.js";
 import { packageValuesIn } from "./packageValues.js";
 import {
   discoverMountCalls,
@@ -64,7 +64,6 @@ import type {
 } from "@suss/extractor";
 import type { Node, SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
-import type { ChangePlace } from "./listChanges.js";
 import type { MountBeside } from "./mountBeside.js";
 
 export type { MountBeside } from "./mountBeside.js";
@@ -466,15 +465,6 @@ function placeOf(node: Node): SourcePlace {
   };
 }
 
-/** A place in the source as a reason writes it, `src/server.ts:234`. */
-function placeFrom(
-  root: string | undefined,
-  { file, line }: SourcePlace,
-): string {
-  const shown = root === undefined ? file : pathFromRun(file, root);
-  return `${shown}:${line}`;
-}
-
 /**
  * Why the path of a route on an unmounted router may be wrong. It gives
  * the first mount by file and line, so the same code always gives the
@@ -624,13 +614,6 @@ function mayHaveChanged(
   return changedAt === undefined
     ? undefined
     : `the mount of this route's router is read from ${mayChange(changedAt, root)} before the mount runs`;
-}
-
-function mayChange(change: ChangePlace, root: string | undefined): string {
-  const place = placeFrom(root, change);
-  return change.exported
-    ? `a list exported at ${place}, so another file may change it`
-    : `a list that may change at ${place}`;
 }
 
 /**

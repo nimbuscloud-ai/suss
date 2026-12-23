@@ -18,6 +18,8 @@ import { joinMountedPath } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
 import { nodeId } from "../facts/extract.js";
+import { mayChange, placeOf } from "./listChanges.js";
+import { type ListedValues, listedValuesOf } from "./mountLoop.js";
 import {
   registrationSubjectsOf,
   storeCanFindSubjects,
@@ -31,6 +33,7 @@ import {
   propertyValueOf,
   stringValueOf,
 } from "./resolveValue.js";
+import { mayBeOneRouter, type RouterCalls, routerKey } from "./routerCalls.js";
 import { type CallsLeadingTo, orderOf, type StackPlace } from "./stackOrder.js";
 import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
 import { numberedOnLine, wrapperNameOf } from "./wrapperName.js";
@@ -53,7 +56,7 @@ export type { WrapperReference };
 /** What a unit's wrappers are looked up by: the routable it was registered on, and the call that did it. */
 export type RegisteredUnit = Pick<
   DiscoveredUnit,
-  "registrationSubjectId" | "registeredBy"
+  "registrationSubjectId" | "registeredBy" | "onRouter"
 >;
 
 export interface WrapperIndex {
@@ -117,6 +120,10 @@ export interface WrapperCandidate {
   place: StackPlace;
   /** Whether the framework runs it in registration order beside the routes. */
   inStackOrder: boolean;
+  /** Whether its path didn't read, so it's only known to run for the router mounted in the same call. */
+  pathUnread: boolean;
+  /** The argument the function was written in, or its place in a list of them. */
+  argument?: Node;
 }
 
 /** A registration whose function could not be settled on, kept per subject. */
@@ -137,12 +144,14 @@ export interface WrapperScan {
  * Scan every file a pack's discovery gate already applies to for the
  * wrapper registrations the pack declares through
  * `DiscoveryPattern.wraps`. What comes back is the wrappers as units to
- * summarize, and the edge from each wrapped unit to them.
+ * summarize, and the edge from each wrapped unit to them. A reason
+ * writes the files it mentions relative to `root`.
  */
 export function buildWrapperIndex(
   packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>,
   resolution: ResolutionStore,
   mountPrefixes?: MountPrefixIndex,
+  root?: string,
 ): WrapperIndex {
   // Kept per pack, because which registrations one pack's candidates
   // are the narrowest reading of is a question about that pack alone.
@@ -186,6 +195,7 @@ export function buildWrapperIndex(
         wraps,
         resolution,
         mountPrefixes,
+        root,
       );
       candidates.push(...scan.candidates);
       for (const { subjectId, callId, stop } of scan.unresolved) {
@@ -234,10 +244,12 @@ export function buildWrapperIndex(
 /** One routable a unit's request passes through, and the registration on it that leads there. */
 interface StackStep {
   subjectId: string;
+  /** Which router it is, when one function makes several. */
+  calls: RouterCalls | null;
   /** The route's own registration, or the call mounting the router below. Undefined when not known. */
   anchor: StackPlace | undefined;
-  /** Set when the anchor is a mount call. */
-  mounting: boolean;
+  /** The path the anchor mounts the router below at, null when it doesn't read. Only a mount call has one. */
+  mountedAt?: string | null;
 }
 
 /** More ways down to a router than this are not followed. */
@@ -259,9 +271,9 @@ interface RunningWrapper {
  * was registered on, a wrapper the framework runs in registration order
  * runs when the route comes after middleware, or before an error
  * handler. Above that, the same rule is applied against each call that
- * mounts the router below. A router mounted in several places gets the
- * wrappers of every mount, and one only some of them run is marked, as
- * is one whose order against the route or a mount wasn't read.
+ * mounts the router below, on the way to the path the unit is served at.
+ * When several mounts lead to one path, a wrapper only some of them run
+ * is marked, as is one whose order against the route or a mount wasn't read.
  */
 function wrappersAround(
   unit: RegisteredUnit,
@@ -273,10 +285,16 @@ function wrappersAround(
   if (subjectId === undefined) {
     return [];
   }
-  const chains = mountChains(
-    { subjectId, anchor: routePlaceOf(unit), mounting: false },
+  const calls = unit.onRouter?.calls ?? null;
+  const every = mountChains(
+    { subjectId, calls, anchor: routePlaceOf(unit) },
     mountCalls,
   );
+  const leading = every.filter(
+    (chain) => prefixOf(chain) === unit.onRouter?.prefix,
+  );
+  // A unit with no path, and one past the most chains followed, may be under any of them.
+  const chains = leading.length === 0 ? every : leading;
   const perChain = chains.map(
     (chain) =>
       new Map(
@@ -326,6 +344,10 @@ function orderNotRead(reference: WrapperReference): string {
   return `the order the route and this ${wrapperKind(reference)} are registered in wasn't read`;
 }
 
+function mountNotRead(reference: WrapperReference): string {
+  return `this ${wrapperKind(reference)} is registered with the route's router, at a path suss couldn't read`;
+}
+
 function wrapperKind(reference: WrapperReference): string {
   return reference.onThrow === true ? "error handler" : "middleware";
 }
@@ -347,10 +369,14 @@ function mountChains(
   mountCalls: MountCallsByRouter,
 ): StackStep[][] {
   const chains: StackStep[][] = [];
+  const parentKeyOf = (mount: MountCall): string =>
+    routerKey(mount.parentRouterId, mount.parentCalls);
   const climb = (below: StackStep[], seen: ReadonlySet<string>): void => {
     const top = below[0] as StackStep;
     const mounts = (mountCalls.get(top.subjectId) ?? []).filter(
-      (mount) => !seen.has(mount.parentRouterId),
+      (mount) =>
+        mayBeOneRouter(mount.childCalls, top.calls) &&
+        !seen.has(parentKeyOf(mount)),
     );
     if (mounts.length === 0 || chains.length >= MAX_MOUNT_CHAINS) {
       chains.push(below);
@@ -361,14 +387,25 @@ function mountChains(
       recordFileDependency(mount.call.getSourceFile().getFilePath());
       const step: StackStep = {
         subjectId: mount.parentRouterId,
+        calls: mount.parentCalls,
         anchor: { call: mount.call, position: mount.position },
-        mounting: true,
+        mountedAt: mount.prefix,
       };
-      climb([step, ...below], new Set([...seen, mount.parentRouterId]));
+      climb([step, ...below], new Set([...seen, parentKeyOf(mount)]));
     }
   };
-  climb([start], new Set([start.subjectId]));
+  climb([start], new Set([routerKey(start.subjectId, start.calls)]));
   return chains;
+}
+
+/** The prefix a chain of mounts puts in front of a route. One that doesn't read leaves out the ones above it too. */
+function prefixOf(chain: readonly StackStep[]): string {
+  return chain.reduce((prefix, { mountedAt }) => {
+    if (mountedAt === undefined) {
+      return prefix;
+    }
+    return mountedAt === null ? "" : joinMountedPath(prefix, mountedAt);
+  }, "");
 }
 
 /**
@@ -382,16 +419,25 @@ function runningAt(
   bySubject: ReadonlyMap<string, readonly WrapperCandidate[]>,
   leadingTo: CallsLeadingTo,
 ): RunningWrapper[] {
+  const mounting = step.mountedAt !== undefined;
   return (bySubject.get(step.subjectId) ?? []).flatMap((wrapper) => {
-    if (step.mounting && !wrapper.inStackOrder) {
+    if (
+      (mounting && !wrapper.inStackOrder) ||
+      (wrapper.pathUnread && !isBesideRouter(wrapper, step))
+    ) {
       return [];
     }
     const runs = runsAround(wrapper, step.anchor, leadingTo);
     if (runs === "skipped") {
       return [];
     }
-    if (step.mounting) {
+    if (mounting) {
       recordFileDependency(wrapper.registeredIn);
+    }
+
+    if (wrapper.argument !== undefined) {
+      // A list of middleware can be written in a file of its own.
+      recordFileDependency(wrapper.argument.getSourceFile().getFilePath());
     }
     return [
       {
@@ -428,25 +474,30 @@ function runsAround(
   return runs ? "runs" : "skipped";
 }
 
+/** Whether the wrapper is registered in the call that mounts the router below. */
+function isBesideRouter(wrapper: WrapperCandidate, step: StackStep): boolean {
+  return (
+    step.mountedAt !== undefined && wrapper.place.call === step.anchor?.call
+  );
+}
+
 /**
  * A wrapper registered in the call that mounts the router covers every
  * route under that mount, so its path, which is the mount's own, is
- * dropped. A router mounted in two places has no one prefix in front of
- * its routes' paths to test the path against.
+ * dropped. A route whose mount has a path that doesn't read has no
+ * prefix to test it against.
  */
 function referenceThrough(
   wrapper: WrapperCandidate,
   step: StackStep,
 ): WrapperReference {
-  if (
-    !step.mounting ||
-    wrapper.place.call !== step.anchor?.call ||
-    wrapper.reference.scope === undefined
-  ) {
+  if (!isBesideRouter(wrapper, step)) {
     return wrapper.reference;
   }
   const { scope: _scope, ...unscoped } = wrapper.reference;
-  return unscoped;
+  return step.mountedAt === null
+    ? { ...unscoped, mayNotRun: mountNotRead(unscoped) }
+    : unscoped;
 }
 
 function unitKey(file: string, pack: string): string {
@@ -454,10 +505,7 @@ function unitKey(file: string, pack: string): string {
 }
 
 function unitFor(candidate: WrapperCandidate): DiscoveredUnit {
-  const { call, position } = candidate.place;
-  const argument = Node.isCallExpression(call)
-    ? call.getArguments()[position]
-    : undefined;
+  const { argument } = candidate;
   return {
     func: candidate.target,
     kind: candidate.pattern.kind,
@@ -512,6 +560,7 @@ export function discoverWrapperRegistrations(
   wraps: WrapperRegistration,
   resolution?: ResolutionStore,
   mountPrefixes?: MountPrefixIndex,
+  root?: string,
 ): WrapperScan {
   const subjects = registrationSubjectsOf(
     sourceFile,
@@ -577,11 +626,22 @@ export function discoverWrapperRegistrations(
         ? [undefined]
         : scopesWhenMounted(subjectId, mountPrefixes, registered.scope);
 
-    for (const position of registered.positions) {
-      const targetArg = args[position] as Node;
+    const written = registered.positions.flatMap((position) => {
+      const listed = registeredIn(args[position] as Node, resolution);
+      const listMayChange =
+        listed.changedAt === null
+          ? undefined
+          : mayChange(placeOf(listed.changedAt), root);
+      return listed.values.map((targetArg) => ({
+        position,
+        targetArg,
+        listMayChange,
+      }));
+    });
+    for (const { position, targetArg, listMayChange } of written) {
       const target = functionValueOf(targetArg, resolution);
       if (target === null) {
-        const stop = factoryStopOf(targetArg);
+        const stop = registered.pathUnread ? null : factoryStopOf(targetArg);
         if (stop !== null) {
           unresolved.push({ subjectId, callId: nodeId(node), stop });
         }
@@ -607,6 +667,9 @@ export function discoverWrapperRegistrations(
               scope,
               place: { call: node, position },
               inStackOrder: wraps.inStackOrder === true,
+              pathUnread: registered.pathUnread,
+              argument: targetArg,
+              listMayChange,
             },
             pattern,
             sourceFile,
@@ -625,12 +688,30 @@ const NO_POSITIONS: ReadonlySet<number> = new Set();
 interface RegisteredArguments {
   positions: number[];
   scope: string | undefined;
+  /** Whether the call writes a path that didn't read, beside a router it mounts. */
+  pathUnread: boolean;
+}
+
+/**
+ * The functions an argument registers: itself, or each one in a list,
+ * which Express runs in turn.
+ */
+function registeredIn(
+  argument: Node,
+  resolution: ResolutionStore | undefined,
+): ListedValues {
+  const alone: ListedValues = { values: [argument], changedAt: null };
+  return Node.isStringLiteral(argument) ||
+    functionValueOf(argument, resolution) !== null ||
+    factoryStopOf(argument) !== null
+    ? alone
+    : (listedValuesOf(argument, resolution) ?? alone);
 }
 
 /**
  * Which arguments of the call are registrations, or null when the call
  * has to be dropped: a declared argument missing, or a path that does
- * not read as a string.
+ * not read as a string with no router beside it.
  */
 function registeredArguments(
   args: readonly Node[],
@@ -645,7 +726,9 @@ function registeredArguments(
     return null;
   }
   const scope = scopeOf(args, wraps, resolution);
-  return scope === null ? null : { positions: [wraps.targetPosition], scope };
+  return scope === null
+    ? null
+    : { positions: [wraps.targetPosition], scope, pathUnread: false };
 }
 
 /**
@@ -664,10 +747,13 @@ function variadicArguments(
   }
   const pathless =
     routers.has(0) ||
-    functionValueOf(first, resolution) !== null ||
-    factoryStopOf(first) !== null;
+    registeredIn(first, resolution).values.some(
+      (one) =>
+        functionValueOf(one, resolution) !== null ||
+        factoryStopOf(one) !== null,
+    );
   const path = pathless ? undefined : stringValueOf(first, resolution);
-  if (path === null) {
+  if (path === null && routers.size === 0) {
     return null;
   }
   const start = path === undefined ? 0 : 1;
@@ -676,7 +762,8 @@ function variadicArguments(
     .filter((position) => position >= start && !routers.has(position));
   return {
     positions,
-    scope: path === undefined ? undefined : joinMountedPath(path, "/*"),
+    scope: path == null ? undefined : joinMountedPath(path, "/*"),
+    pathUnread: path === null,
   };
 }
 
@@ -734,6 +821,7 @@ function discoverConstructorOptions(
           scope: undefined,
           place: { call: option, position: wraps.targetPosition },
           inStackOrder: false,
+          pathUnread: false,
         },
         pattern,
         sourceFile,
@@ -780,6 +868,10 @@ interface SettledRegistration {
   scope: string | undefined;
   place: StackPlace;
   inStackOrder: boolean;
+  pathUnread: boolean;
+  argument?: Node;
+  /** The list it was read from and what may change that, when something may. */
+  listMayChange?: string | undefined;
 }
 
 function candidateOf(
@@ -787,7 +879,7 @@ function candidateOf(
   pattern: DiscoveryPattern,
   sourceFile: SourceFile,
 ): WrapperCandidate {
-  const { target, label, onThrow, scope, place } = registration;
+  const { target, label, onThrow, scope, place, listMayChange } = registration;
   const { name, named, line } = wrapperNameOf(target, place.call, () => ({
     name: numberedOnLine(label, target, place.call),
     named: false,
@@ -804,12 +896,19 @@ function candidateOf(
     named,
     place,
     inStackOrder: registration.inStackOrder,
+    pathUnread: registration.pathUnread,
+    ...(registration.argument === undefined
+      ? {}
+      : { argument: registration.argument }),
     reference: {
       file: target.getSourceFile().getFilePath(),
       name,
       ...(line === undefined ? {} : { line }),
       ...(onThrow ? { onThrow: true } : {}),
       ...(scope === undefined ? {} : { scope }),
+      ...(listMayChange === undefined
+        ? {}
+        : { mayNotRun: `this middleware comes from ${listMayChange}` }),
     },
   };
 }
