@@ -12,6 +12,8 @@
  * local barrel re-exports the SDK.
  */
 
+import { createHash } from "node:crypto";
+
 import { Node } from "ts-morph";
 
 import {
@@ -74,11 +76,19 @@ import {
 } from "@suss/resolution";
 
 import { checkerReads, sourceFileFor } from "../bootstrap/sourceFileLookup.js";
-import { recordFileDependency } from "../depTracking.js";
+import {
+  recordCallerSearch,
+  recordFileDependency,
+  recordNothingHandedIn,
+  recordReads,
+  withReadsNoted,
+} from "../depTracking.js";
 import { isFunctionRoot } from "../discovery/shared.js";
+import { askedOnce } from "../readOnce.js";
+import { Reads } from "../reads.js";
 import { inTestFile } from "../testCode.js";
 import { commonJsExportsOf, WHOLE_EXPORT_NAME } from "./commonJs.js";
-import { emitContainerWrites } from "./containerWrites.js";
+import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
 import {
   createNodeTable,
   dottedPathOf,
@@ -298,7 +308,7 @@ export interface EnvironmentNamers {
 
 /** What a memo keeps beside its answer, for `stillTrue` to weigh. */
 interface KeptAnswer {
-  walked: readonly string[];
+  walked: Reads;
   extractedAt: number;
   /** Whether the question never read a function's callers. See `settledSince`. */
   settled: boolean;
@@ -320,8 +330,6 @@ const NO_STREAMS: ReadonlySet<string> = new Set();
 
 const NO_ENVIRONMENTS: ReadonlySet<string> = new Set();
 
-const NO_NAMES: ReadonlySet<string> = new Set();
-
 /** Note that the environment at `path` reaches the value at `key`, when the path is one a pack declares. */
 function addReached(
   reached: Map<string, Set<string>>,
@@ -339,6 +347,8 @@ function addReached(
 /** What the store works out once about where the environment goes. */
 interface EnvironmentAnswers {
   namers: EnvironmentNamers;
+  /** The environment reads that take their variable's name from each parameter, by fact key. */
+  namedAt: ReadonlyMap<string, readonly Node[]>;
   /** Parameters some caller hands the environment object to, by fact key. */
   receivers: ReadonlySet<string>;
   /** The environment objects each value the rules followed one into is, as a pack spells them, by fact key. */
@@ -407,7 +417,7 @@ export class ResolutionStore {
   private readonly seededValues = new Set<string>();
   private readonly importedNames = new Map<
     string,
-    { names: string[]; walked: readonly string[] }
+    { names: string[]; walked: Reads }
   >();
   private readonly writtenValues = new Map<string, WrittenAnswer>();
   private readonly importOrigins = new Map<
@@ -431,30 +441,29 @@ export class ResolutionStore {
    * `collectExports` extracts whole before answering, so later
    * extraction elsewhere cannot change an entry.
    */
-  private readonly exportTables = new Map<string, Map<string, Node[]>>();
+  private readonly exportTables = new Map<string, () => Map<string, Node[]>>();
   /** Keyed by value and site both, since one value differs per site. */
-  private readonly evaluatedUnderSite = new Map<string, Node | null>();
-  private readonly constructionSites = new Map<string, string[]>();
+  private readonly evaluatedUnderSite = new Map<string, () => Node | null>();
+  private readonly constructionSites = new Map<string, () => string[]>();
   /** What each local's reads do with it, by its declaration. A local's function is walked whole, so an answer stays true. */
   private readonly localUses = new Map<string, ValueUses>();
   /** See `callsRunBy`. */
-  private readonly callsRunByKey = new Map<string, Node[]>();
+  private readonly callsRunByKey = new Map<string, () => Node[]>();
   /** See `remembered`. */
   private readonly answers = new Map<
     string,
     {
       answer: unknown;
-      walked: readonly string[];
+      walked: Reads;
       check: ReadsNoted | number;
       settled: boolean;
     }
   >();
   /**
-   * Files the most recent query read. Every memo entry that query settles
-   * keeps this same list, and the next query starts a new one rather than
-   * adding to it, so the list never changes once its query has finished.
+   * What the most recent query recorded, for its memo entries to record again
+   * on a hit. They can share it, since the next query starts a new one.
    */
-  private lastQueryWalked: readonly string[] = [];
+  private lastQueryWalked = new Reads();
   /** See `environmentSiteFiles`; null until the first env question. */
   private envSiteFiles: readonly SourceFile[] | null = null;
   /** See `environmentAnswers`; null until the first env question. */
@@ -477,8 +486,13 @@ export class ResolutionStore {
   private callerReads = 0;
   /** Files whose every call `extractCallFacts` has stated. */
   private readonly callsStated = new Set<string>();
-  /** Containers whose writes `dispatchedFunctions` has already stated. */
-  private readonly containersRead = new Set<string>();
+  /** Containers whose writes `dispatchedFunctions` has already stated, with what stating them recorded. */
+  private readonly containersRead = new Map<string, Reads>();
+  /** See `typesBehindKeysIn`, and how many `typesKeysOf` facts there were then. */
+  private readonly keyTypes = new Map<
+    string,
+    { stated: number; reads: Reads }
+  >();
   /** See `readWatchedWrites`, by the path written with dots. */
   private watched: ReadonlyMap<string, readonly WatchedWrite[]> | null = null;
 
@@ -664,9 +678,7 @@ export class ResolutionStore {
       known !== undefined &&
       (known.settled || this.stillDerives(known.check))
     ) {
-      for (const walkedPath of known.walked) {
-        recordFileDependency(walkedPath);
-      }
+      recordReads(known.walked);
       return known.answer as T;
     }
     const callerReads = this.callerReads;
@@ -717,9 +729,7 @@ export class ResolutionStore {
     ) {
       return false;
     }
-    for (const walkedPath of kept.walked) {
-      recordFileDependency(walkedPath);
-    }
+    recordReads(kept.walked);
     return true;
   }
 
@@ -976,12 +986,13 @@ export class ResolutionStore {
    */
   resolveEvaluatedValueUnder(value: Node, site: string): Node | null {
     const target = factKeyOf(value);
-    const key = nodeId(target);
-    const cached = this.evaluatedUnderSite.get(`${key}|${site}`);
-    if (cached !== undefined) {
-      return cached;
-    }
+    return askedOnce(this.evaluatedUnderSite, `${nodeId(target)}|${site}`, () =>
+      this.evaluateUnder(target, site),
+    );
+  }
 
+  private evaluateUnder(target: Node, site: string): Node | null {
+    const key = nodeId(target);
     // The value's own file has to be read before the question, the way
     // `askAbout` reads it, and the under program runs over everything
     // the store already has rather than following its own demand.
@@ -996,7 +1007,6 @@ export class ResolutionStore {
     // A question nobody could finish is cached as no answer, so a second
     // caller asking about the same pair does not start the walk again.
     if (outcome === "abandoned") {
-      this.evaluatedUnderSite.set(`${key}|${site}`, null);
       return null;
     }
 
@@ -1005,15 +1015,12 @@ export class ResolutionStore {
     };
     const answer = writtenValueUnder(this.db, key, site, ask);
     const written = this.expressionAt(answer, target);
-    const evaluated =
-      written === null
-        ? null
-        : (this.expressionAt(
-            fallbackAroundOneUnder(this.db, key, site, ask),
-            target,
-          ) ?? written);
-    this.evaluatedUnderSite.set(`${key}|${site}`, evaluated);
-    return evaluated;
+    return written === null
+      ? null
+      : (this.expressionAt(
+          fallbackAroundOneUnder(this.db, key, site, ask),
+          target,
+        ) ?? written);
   }
 
   /** The expression at a fact key, unless it is the value asked about. */
@@ -1042,17 +1049,13 @@ export class ResolutionStore {
    */
   constructionSitesOf(cls: Node): string[] {
     const key = nodeId(cls);
-    const cached = this.constructionSites.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-    this.readPossibleCallersOf(cls.getSourceFile());
-    const sites = this.askAbout(cls, "wantedSites", () => {
-      this.derive();
-      return allocationSitesOf(this.db, key);
+    return askedOnce(this.constructionSites, key, () => {
+      this.readPossibleCallersOf(cls.getSourceFile());
+      return this.askAbout(cls, "wantedSites", () => {
+        this.derive();
+        return allocationSitesOf(this.db, key);
+      });
     });
-    this.constructionSites.set(key, sites);
-    return sites;
   }
 
   /**
@@ -1138,16 +1141,12 @@ export class ResolutionStore {
    */
   callsRunBy(func: Node): Node[] {
     const key = nodeId(func);
-    const known = this.callsRunByKey.get(key);
-    if (known !== undefined) {
-      return known;
-    }
-    const calls = this.askAbout(func, CALLS_RUN_QUESTION, () => {
-      this.derive();
-      return this.nodesFor(readCallsRun(this.db, key));
-    });
-    this.callsRunByKey.set(key, calls);
-    return calls;
+    return askedOnce(this.callsRunByKey, key, () =>
+      this.askAbout(func, CALLS_RUN_QUESTION, () => {
+        this.derive();
+        return this.nodesFor(readCallsRun(this.db, key));
+      }),
+    );
   }
 
   /**
@@ -1198,28 +1197,46 @@ export class ResolutionStore {
 
   /**
    * States the writes into each container not read before, and reads the
-   * files that may call a function writing one, since a registry is
-   * usually filled by a function its callers pass handlers to.
+   * files that may write one or call a function that does. A container
+   * with no entry yet gets the same search, so the cache knows which file
+   * could give it one.
    */
   private readContainerWrites(containers: readonly string[]): boolean {
     let wrote = false;
     for (const key of containers) {
-      if (this.containersRead.has(key)) {
+      const readBefore = this.containersRead.get(key);
+      if (readBefore !== undefined) {
+        recordReads(readBefore);
         continue;
       }
-      this.containersRead.add(key);
-      const node = this.table.byId.get(key);
-      const declaration =
-        node === undefined
-          ? null
-          : emitContainerWrites(this.db, this.table, node);
-      if (declaration !== null) {
-        this.readPossibleCallersOf(declaration.getSourceFile());
-        this.stale = true;
-        wrote = true;
-      }
+      const { value: found, reads } = withReadsNoted(() =>
+        this.readWritesInto(key),
+      );
+      this.containersRead.set(key, reads);
+      wrote ||= found;
     }
     return wrote;
+  }
+
+  private readWritesInto(container: string): boolean {
+    const node = this.table.byId.get(container);
+    if (node === undefined) {
+      return false;
+    }
+    emitContainerWrites(this.db, this.table, node);
+    const objects = this.nodesFor(
+      this.db.lookup("containerOf", 0, container).map((row) => String(row[1])),
+    );
+    const files = new Set(
+      [...declarationsBehind(node), ...objects].map((one) =>
+        one.getSourceFile(),
+      ),
+    );
+    for (const file of files) {
+      this.readPossibleCallersOf(file);
+    }
+    this.stale ||= files.size > 0;
+    return files.size > 0;
   }
 
   /**
@@ -1314,6 +1331,7 @@ export class ResolutionStore {
     if (siteFiles.length === 0) {
       this.envAnswers = {
         namers: NO_NAMERS,
+        namedAt: new Map(),
         receivers: new Set(),
         reached: new Map(),
       };
@@ -1322,7 +1340,9 @@ export class ResolutionStore {
 
     // Every file reaching a forwarder reaches the helper it forwards to,
     // so reading the helpers' callers covers every hop at once. A helper
-    // a factory builds turns up only once the environment is followed.
+    // a factory builds turns up only once the environment is followed. No
+    // file's walk is under way, so the caller searches aren't recorded.
+    // The next run compares `reachedByFile` instead.
     const helpers = this.followEnvironment(siteFiles).byParameter;
     for (const helperFile of this.filesOf(helpers)) {
       this.readPossibleCallersOf(helperFile);
@@ -1335,6 +1355,7 @@ export class ResolutionStore {
         sitesNaming: (parameter: Node) =>
           this.sitesNamedBy(byParameter, siteFilePaths, parameter),
       },
+      namedAt: byParameter,
       receivers,
       reached,
     };
@@ -1514,6 +1535,53 @@ export class ResolutionStore {
     return (
       this.streamAnswers(value.getProject()).get(nodeId(factKeyOf(value))) ??
       NO_STREAMS
+    );
+  }
+
+  /**
+   * What the environment and the output streams reach in each file, as
+   * text to compare with an earlier run's. Both are followed once for the
+   * whole run, so a new caller elsewhere can change what a file's
+   * parameters are given with nothing in the file or its imports changed.
+   * A file neither reaches isn't listed.
+   */
+  reachedByFile(project: Project): Map<string, string> {
+    const { namedAt, receivers, reached } = this.environmentAnswers(project);
+    const lines = new Map<string, string[]>();
+    const add = (key: string, what: Iterable<string>) => {
+      const node = this.table.byId.get(key);
+      if (node === undefined) {
+        return;
+      }
+      const filePath = node.getSourceFile().getFilePath();
+      const found = lines.get(filePath) ?? [];
+      found.push(
+        `${node.getStart()}-${node.getEnd()} ${[...what].sort().join(",")}`,
+      );
+      lines.set(filePath, found);
+    };
+    for (const parameter of receivers) {
+      add(parameter, ["environment"]);
+    }
+    for (const [parameter, sites] of namedAt) {
+      add(
+        parameter,
+        sites.map((site) => `names ${site.getText()}`),
+      );
+    }
+    for (const answers of [reached, this.streamAnswers(project)]) {
+      for (const [key, paths] of answers) {
+        add(key, paths);
+      }
+    }
+    return new Map(
+      [...lines].map(([filePath, found]) => [
+        filePath,
+        createHash("sha256")
+          .update(found.sort().join("\n"))
+          .digest("hex")
+          .slice(0, 16),
+      ]),
     );
   }
 
@@ -1726,6 +1794,11 @@ export class ResolutionStore {
     }
   }
 
+  /** Whether a unit stated so far has a parameter the platform fills. */
+  anythingHandedIn(): boolean {
+    return this.db.facts("handedIn").length > 0;
+  }
+
   /**
    * The names of the handed-in parameters the rules followed into a
    * value: a local set to one, or a helper's parameter a unit passes its
@@ -1735,9 +1808,11 @@ export class ResolutionStore {
    * parameters reach, worked out once for each set of claimed units.
    */
   handedReaching(value: Node): ReadonlySet<string> {
-    if (this.db.size("handedIn") === 0) {
-      return NO_NAMES;
+    if (!this.anythingHandedIn()) {
+      recordNothingHandedIn();
+      return new Set();
     }
+
     const target = factKeyOf(value);
     const asked = this.askAbout(target, "wanted", () => {
       this.derive();
@@ -1748,6 +1823,9 @@ export class ResolutionStore {
     });
     const names = new Set(asked.names);
     if (asked.parameters.length > 0) {
+      // `handedAnswers` never looks for callers, so nothing else records
+      // them. A unit in a new file can be the first to pass one here.
+      recordCallerSearch(target.getSourceFile().getFilePath());
       const reached = this.handedAnswers();
       for (const parameter of asked.parameters) {
         for (const name of reached.get(parameter) ?? []) {
@@ -1959,13 +2037,22 @@ export class ResolutionStore {
     return uses;
   }
 
-  /** Where the value built at each key goes, through the project code it is passed to, over the files read so far. */
+  /**
+   * Where the value built at each key goes, through the project code it is
+   * passed to. This reads every file that can reach the value itself, since
+   * a run that serves most files from the cache has read few of them.
+   */
   heldUsesOf(keys: readonly string[]): Map<string, HeldUses> {
+    const files = new Set(
+      keys.flatMap((key) => this.table.byId.get(key)?.getSourceFile() ?? []),
+    );
     try {
       for (const key of keys) {
         this.wantKey(HOLDERS_QUESTION, key);
       }
-      this.derive();
+      this.extractDemanded(
+        [...files].flatMap((file) => this.readPossibleCallersOf(file)),
+      );
       return new Map(keys.map((key) => [key, readHeldUses(this.db, key)]));
     } finally {
       this.forgetQuery();
@@ -2008,10 +2095,12 @@ export class ResolutionStore {
    * the calls of its function, and a caller's call is stated by nothing
    * else unless some other question happened to reach it, so reading
    * them all is what keeps the answer the same whatever was asked first.
+   * Every search for callers comes through here, and this records it.
    */
   private readPossibleCallersOf(target: SourceFile): readonly SourceFile[] {
     this.callerReads += 1;
     const targetPath = target.getFilePath();
+    recordCallerSearch(targetPath);
     const known = this.callerFiles.get(targetPath);
     if (known !== undefined) {
       return known;
@@ -2087,10 +2176,8 @@ export class ResolutionStore {
     }
 
     const callerReads = this.callerReads;
-    const { resolved, walked } = this.askSubjectConstruction(
-      target,
-      importModule,
-      importName,
+    const { value: resolved, reads: walked } = withReadsNoted(() =>
+      this.askSubjectConstruction(target, importModule, importName),
     );
     this.subjectConstructions.set(key, {
       construction: resolved.construction,
@@ -2106,14 +2193,10 @@ export class ResolutionStore {
     target: Node,
     importModule: string,
     importName: string,
-  ): {
-    resolved: ReturnType<ResolutionStore["lookupSubjectConstruction"]>;
-    walked: readonly string[];
-  } {
+  ): ReturnType<ResolutionStore["lookupSubjectConstruction"]> {
     const first = this.askAbout(target, "wantedSubject", () =>
       this.lookupSubjectConstruction(target, importModule, importName),
     );
-    const walked = this.lastQueryWalked;
     // The rule that unwraps a call's return fires only for a call asked
     // about directly, so a candidate that is itself a project function's
     // call gets a second, separate query with the call as the subject.
@@ -2123,13 +2206,12 @@ export class ResolutionStore {
       !Node.isCallExpression(first.candidate) ||
       this.resolveCallable(first.candidate.getExpression()) === null
     ) {
-      return { resolved: first, walked };
+      return first;
     }
     const call = first.candidate;
-    const resolved = this.askAbout(call, "wantedSubject", () =>
+    return this.askAbout(call, "wantedSubject", () =>
       this.lookupSubjectConstruction(call, importModule, importName),
     );
-    return { resolved, walked: [...walked, ...this.lastQueryWalked] };
   }
 
   /**
@@ -2374,9 +2456,7 @@ export class ResolutionStore {
     if (cached !== undefined) {
       // A memo hit walks nothing, but whoever is collecting file
       // dependencies still read those files through it.
-      for (const walkedPath of cached.walked) {
-        recordFileDependency(walkedPath);
-      }
+      recordReads(cached.walked);
       return cached.names;
     }
     const target = factKeyOf(value);
@@ -2593,6 +2673,15 @@ export class ResolutionStore {
     state: (sourceFile: SourceFile) => void = (sourceFile) =>
       this.extractFile(sourceFile),
   ): void {
+    this.lastQueryWalked = withReadsNoted(() =>
+      this.readDemanded(seeds, state),
+    ).reads;
+  }
+
+  private readDemanded(
+    seeds: readonly SourceFile[],
+    state: (sourceFile: SourceFile) => void,
+  ): void {
     const project = seeds[0]?.getProject();
     if (project === undefined) {
       return;
@@ -2602,8 +2691,6 @@ export class ResolutionStore {
     const read = new Set<string>();
     const considered = new Set<string>();
     const callersRead = new Set<string>();
-    const walked: string[] = [];
-    this.lastQueryWalked = walked;
     let pending: SourceFile[] = [...seeds];
     // Stating a caller's calls can leave every file it needs read already,
     // and the rules still have to run over what was stated.
@@ -2616,7 +2703,6 @@ export class ResolutionStore {
         }
         read.add(filePath);
         readThisRound.push(sourceFile);
-        walked.push(filePath);
         // Even an empty answer read these files: their content decided
         // there was nothing to find, so a change to any of them can
         // change the answer.
@@ -2637,10 +2723,11 @@ export class ResolutionStore {
         }
       }
       for (const target of this.demandedCallees(readThisRound)) {
-        if (callersRead.has(target.getFilePath())) {
+        const targetPath = target.getFilePath();
+        if (callersRead.has(targetPath)) {
           continue;
         }
-        callersRead.add(target.getFilePath());
+        callersRead.add(targetPath);
         pending.push(...this.readPossibleCallersOf(target));
       }
     }
@@ -2971,20 +3058,13 @@ export class ResolutionStore {
    * chain and nothing beside it, to any depth.
    */
   exportsOf(sourceFile: SourceFile): Map<string, Node[]> {
-    const filePath = sourceFile.getFilePath();
-    const memo = this.exportTables.get(filePath);
-    if (memo !== undefined) {
-      recordFileDependency(filePath);
-      return memo;
-    }
-
-    try {
-      const table = this.collectExports(sourceFile);
-      this.exportTables.set(filePath, table);
-      return table;
-    } finally {
-      this.forgetQuery();
-    }
+    return askedOnce(this.exportTables, sourceFile.getFilePath(), () => {
+      try {
+        return this.collectExports(sourceFile);
+      } finally {
+        this.forgetQuery();
+      }
+    });
   }
 
   /**
@@ -3100,15 +3180,34 @@ export class ResolutionStore {
 
   private extractFile(sourceFile: SourceFile): void {
     const filePath = sourceFile.getFilePath();
-    if (this.fullyExtracted.has(filePath)) {
-      return;
+    if (
+      !this.fullyExtracted.has(filePath) &&
+      checkerReads(sourceFile.getProject(), filePath)
+    ) {
+      this.stale = true;
+      extractFileFacts(this.db, this.table, sourceFile);
     }
     this.fullyExtracted.add(filePath);
-    if (!checkerReads(sourceFile.getProject(), filePath)) {
-      return;
+
+    // The facts are read once, and every result that uses them depends on
+    // the files they came from.
+    recordReads(this.typesBehindKeysIn(filePath));
+  }
+
+  /** The files that decide which keys a file reads tables with. Each question asks this of every file it reads. */
+  private typesBehindKeysIn(filePath: string): Reads {
+    const stated = this.db.size("typesKeysOf");
+    const known = this.keyTypes.get(filePath);
+    if (known?.stated === stated) {
+      return known.reads;
     }
-    this.stale = true;
-    extractFileFacts(this.db, this.table, sourceFile);
+
+    const reads = new Reads();
+    for (const [typedIn] of this.db.lookup("typesKeysOf", 1, filePath)) {
+      reads.file(String(typedIn));
+    }
+    this.keyTypes.set(filePath, { stated, reads });
+    return reads;
   }
 }
 

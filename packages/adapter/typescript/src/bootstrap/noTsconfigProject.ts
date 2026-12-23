@@ -10,12 +10,13 @@ import path from "node:path";
 import {
   ModuleKind,
   ModuleResolutionKind,
-  Project,
+  type Project,
   ScriptTarget,
 } from "ts-morph";
 
 import { pinAutomaticTypes } from "./automaticTypes.js";
 import { scopeFilesAsModules } from "./moduleScope.js";
+import { openProject } from "./refusedFiles.js";
 
 /** The suffixes this adapter reads, JavaScript included. */
 export const SOURCE_SUFFIXES = [
@@ -117,7 +118,7 @@ export function createProjectWithoutTsconfig(rootDir: string): {
 
 /** An empty project with the options a codebase with no tsconfig is read under, JavaScript allowed. */
 export function projectWithoutTsconfig(): Project {
-  const project = new Project({
+  const project = openProject({
     skipAddingFilesFromTsConfig: true,
     compilerOptions: {
       target: ScriptTarget.ES2022,

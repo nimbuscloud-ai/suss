@@ -74,10 +74,10 @@ export function packageValuesIn(
     }
     versionOf ??= createVersionReader(file.getProject().getFileSystem());
     const read = versionOf;
-    const { value: declared, files } = withReadsNoted(() =>
+    const { value: declared, reads } = withReadsNoted(() =>
       read(file.getDirectoryPath(), name),
     );
-    for (const manifest of files) {
+    for (const manifest of reads.files()) {
       manifests.add(manifest);
     }
     if (declared !== null) {

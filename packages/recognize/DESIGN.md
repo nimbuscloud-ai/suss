@@ -2801,7 +2801,13 @@ either, and its body is the same model's.
 A call is matched by the name it is written under. A callback's events
 are the ones its `narrowedBy` argument lists, one name or a list, and
 every event the meaning lists when that argument is absent or does not
-settle. A method is defined only from an argument written as a
+settle. A library runs some callbacks of an event before others, such
+as `before_save` before `before_create`. A declaration says so with
+`step`, a number that is lower for the ones that run earlier, and the
+adapter lists callbacks of one step in the order they're registered.
+`inFrontWhen` is the argument that puts a callback before the ones
+registered earlier when it's true, as `prepend: true` does in Rails. A
+method is defined only from an argument written as a
 function. A `classBodies` entry on `PackSpec` reaches the adapters
 through `PatternPack`, and the pack health report counts one data link
 for each call and field it declares.

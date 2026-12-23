@@ -7,8 +7,8 @@
  * file, so nothing on the way to the read states it. This walks the scope
  * that declares the container, finds each write through a name for it,
  * and states it as `holdsUnderKey`, since the key in `table[name] = fn`
- * or `map.set(name, fn)` is one the program computes. A write from
- * another file is not read.
+ * or `map.set(name, fn)` is one the program computes. The store reads
+ * the files that import the container for the writes they make.
  */
 
 import { Node, SyntaxKind } from "ts-morph";
@@ -22,18 +22,17 @@ import type { Expression, VariableDeclaration } from "ts-morph";
 import type { NodeTable } from "./extract.js";
 
 /**
- * States every write into the container a name refers to, and returns
- * the declaration whose scope was read, or null when the name is not a
- * variable this run can see the scope of.
+ * States every write into the container a name refers to, in the scope
+ * that declares it. A name that isn't a variable's gets nothing.
  */
 export function emitContainerWrites(
   db: Database,
   table: NodeTable,
   container: Node,
-): VariableDeclaration | null {
+): void {
   const declaration = variableBehind(container);
   if (declaration === null) {
-    return null;
+    return;
   }
   const nameNode = declaration.getNameNode();
   const symbol = referencedSymbol(nameNode);
@@ -56,7 +55,15 @@ export function emitContainerWrites(
       ]);
     }
   });
-  return declaration;
+}
+
+/** Where a name for a container is declared, in the file an import of it leads to. */
+export function declarationsBehind(container: Node): readonly Node[] {
+  const name = Node.isPropertyAccessExpression(container)
+    ? container.getNameNode()
+    : container;
+  const symbol = referencedSymbol(name);
+  return (symbol?.getAliasedSymbol() ?? symbol)?.getDeclarations() ?? [];
 }
 
 /** The variable a name for a container is declared as, when it is one. */
@@ -64,7 +71,7 @@ function variableBehind(container: Node): VariableDeclaration | null {
   if (!Node.isIdentifier(container)) {
     return null;
   }
-  const [declaration] = referencedSymbol(container)?.getDeclarations() ?? [];
+  const [declaration] = declarationsBehind(container);
   return declaration !== undefined &&
     Node.isVariableDeclaration(declaration) &&
     Node.isIdentifier(declaration.getNameNode())

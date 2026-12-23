@@ -136,15 +136,8 @@ class FactRead implements ReadOps {
     return stated?.map((key) => suppliedKey(key, this.facts)) ?? null;
   }
 
-  /**
-   * Whether the site reads off a parameter the platform fills under this
-   * name. A run with no such unit states no `handedIn` row, so its sites
-   * stop at the first lookup, before the object is asked for.
-   */
+  /** Whether the site reads off a parameter the platform fills under this name. */
   offHandedIn(name: string): boolean {
-    if (this.facts.db.lookup("handedIn", 1, name).length === 0) {
-      return false;
-    }
     const object = this.object();
     return object !== null && handedInAs(object, name, this.facts);
   }
@@ -197,9 +190,6 @@ export function handedInAs(
   facts: FactSource,
 ): boolean {
   const { db } = facts;
-  if (db.lookup("handedIn", 1, name).length === 0) {
-    return false;
-  }
   const handed = (one: string): boolean =>
     db.lookup("handedIn", 0, one).some((row) => String(row[1]) === name);
   if (handed(key)) {
@@ -210,6 +200,8 @@ export function handedInAs(
   if (db.lookup("binds", 0, key).some((row) => handed(String(row[1])))) {
     return true;
   }
+  // Asked even when the platform fills no parameter yet. An adapter that
+  // caches records the question, and a unit added later can be the first.
   return (facts.handedReaching?.(key) ?? []).includes(name);
 }
 

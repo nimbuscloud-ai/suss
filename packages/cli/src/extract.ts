@@ -46,6 +46,7 @@ import {
 import { formatProfile, profileEvaluationAsync } from "@suss/datalog";
 import {
   evaluatePackHealth,
+  FileNotOpened,
   formatPackHealth,
   javascriptLeftOutCheck,
   NOTHING_UNREAD,
@@ -124,6 +125,7 @@ import type {
   PackPathMissing,
   PatternPack,
   RunUnread,
+  SkippedFile,
   TimingReport,
   TsconfigProblem,
 } from "@suss/extractor";
@@ -1220,6 +1222,11 @@ function testFilesFor(options: ExtractOptions): string[] | undefined {
     : testFilesListedIn(options.intent);
 }
 
+/** `--gaps strict` asks for a run that fails when suss can't read something, so an error on one file ends it. */
+function skipsFailedFiles({ gaps }: ExtractOptions): boolean {
+  return gaps !== "strict";
+}
+
 interface LanguageRunOptions {
   options: ExtractOptions;
   /** The directory the command was pointed at. */
@@ -1275,6 +1282,7 @@ async function runTypeScript(
       projectRoot: runRoot,
       frameworks: packs,
       modules,
+      skipFailedFiles: skipsFailedFiles(options),
       ...(extractorOptions !== undefined ? { extractorOptions } : {}),
       ...(options.noCache === true ? { cacheDir: null } : {}),
       onTiming: (report) => {
@@ -1406,6 +1414,7 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
         .map((submodule) => submodule.directory),
       projectRoot: runOptions.root,
       modules: projectModules(runOptions.root),
+      skipFailedFiles: skipsFailedFiles(runOptions.options),
       ...(runOptions.options.gaps !== undefined
         ? { gapHandling: runOptions.options.gaps }
         : {}),
@@ -1490,6 +1499,7 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     ...(keptParses !== undefined ? { keptParses } : {}),
     projectRoot: runOptions.root,
     modules: projectModules(runOptions.root),
+    skipFailedFiles: skipsFailedFiles(runOptions.options),
     ...(runOptions.options.gaps !== undefined
       ? { gapHandling: runOptions.options.gaps }
       : {}),
@@ -1641,7 +1651,11 @@ export async function extract(
   }
 
   const runExtraction = (): Promise<LanguageRun> =>
-    RUN_BY_LANGUAGE[language]({ options, root, submodules });
+    RUN_BY_LANGUAGE[language]({ options, root, submodules }).catch((error) => {
+      throw error instanceof FileNotOpened
+        ? new UsageError(error.message)
+        : error;
+    });
 
   const profiled =
     options.datalogProfile === true
@@ -1748,6 +1762,7 @@ export async function extract(
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
   );
+  process.stderr.write(formatSkippedFiles(run.unread.filesSkipped, run.root));
 
   if (options.failOnPackError === true && packsNeedingConfig.length > 0) {
     process.stderr.write(
@@ -2121,6 +2136,35 @@ export function formatExtractionReport(
   }
 
   return `${lines.join("\n")}\n`;
+}
+
+/** One line for the files suss threw an error on, with the offer a crash ends with, and one for the files it couldn't open. */
+export function formatSkippedFiles(
+  skipped: readonly SkippedFile[],
+  projectRoot: string,
+): string {
+  const lineFor = (
+    cause: SkippedFile["cause"],
+    why: (files: number) => string,
+  ): string => {
+    const files = skipped.filter((one) => one.cause === cause);
+    const [first] = files;
+    if (first === undefined) {
+      return "";
+    }
+
+    const more = files.length - 1;
+    const others =
+      more === 0 ? "" : ` and ${more} more ${more === 1 ? "file" : "files"}`;
+    return `Skipped ${pathInProject(first.file, projectRoot)}${others} because ${why(files.length)}: ${first.message}\n`;
+  };
+
+  const threw = lineFor("threw", () => "of a bug in suss");
+  const notOpened = lineFor(
+    "notOpened",
+    (files) => `${files === 1 ? "it" : "they"} couldn't be opened`,
+  );
+  return `${notOpened}${threw}${threw === "" ? "" : `${feedbackFor("crash").offer}\n`}`;
 }
 
 export function formatCacheDiagnostic(diag: CacheDiagnostic): string {

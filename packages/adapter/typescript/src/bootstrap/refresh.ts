@@ -15,12 +15,16 @@
 
 import fs from "node:fs";
 
-import { stampMayMissAWrite } from "@suss/extractor";
+import { existingAmong, stampMayMissAWrite } from "@suss/extractor";
 
 import { forgetProgramMemos } from "../programMemo.js";
 import { forgetAllImports, forgetImportsOf } from "./lazyProjectInit.js";
+import { forgetProgramImportsOf, importLookupsIn } from "./programImports.js";
+import { isRefused, refusedFilesIn } from "./refusedFiles.js";
+import { compilerSettingsText } from "./tsconfigFile.js";
 
 import type { Project, SourceFile } from "ts-morph";
+import type { TsconfigRead } from "./lazyProjectInit.js";
 
 /** What the project was last checked against, kept by the adapter. */
 export interface LoadedState {
@@ -29,6 +33,12 @@ export interface LoadedState {
   /** The include set the files in the project were loaded from. */
   fileList: ReadonlySet<string> | null;
   configStamp: string | null;
+  /** The compiler options the project was built with. */
+  settings: string | null;
+  /** When the project's files were about to be loaded. */
+  loadedAt: number;
+  /** What each package.json the imports went through said when last checked, null for one that isn't there. */
+  readonly manifests: Map<string, string | null>;
 }
 
 export interface RefreshOutcome {
@@ -39,26 +49,39 @@ export interface RefreshOutcome {
 }
 
 export function emptyLoadedState(): LoadedState {
-  return { verified: new Map(), fileList: null, configStamp: null };
+  return {
+    verified: new Map(),
+    fileList: null,
+    configStamp: null,
+    settings: null,
+    loadedAt: 0,
+    manifests: new Map(),
+  };
 }
 
 /**
- * Records the include set a run read. Null when the project can go on
- * as it is, or why it has to start over because the set changed since
- * the files in it were loaded.
+ * Records the include set and the options a run read. Null when the
+ * project can go on as it is, or why it has to start over because one of
+ * them changed since the files in it were loaded.
  */
-export function noteRunFileList(
+export function noteRunTsconfig(
   state: LoadedState,
   tsConfigFilePath: string,
-  fileList: readonly string[],
+  { fileNames, options }: Pick<TsconfigRead, "fileNames" | "options">,
 ): string | null {
-  const now = new Set(fileList);
+  const now = new Set(fileNames);
+  const settings = compilerSettingsText(options);
   if (state.fileList !== null && !sameMembers(state.fileList, now)) {
     return "a file joined or left the tsconfig's include set";
+  }
+  if (state.settings !== null && state.settings !== settings) {
+    return "a tsconfig this one extends changed the compiler options";
   }
   if (state.fileList === null) {
     state.fileList = now;
     state.configStamp = stampOf(tsConfigFilePath);
+    state.settings = settings;
+    state.loadedAt = Date.now();
   }
   return null;
 }
@@ -85,6 +108,23 @@ export function refreshLoadedProject(
   if (state.configStamp !== null && configStamp !== state.configStamp) {
     return { changed: [], startOver: "the tsconfig changed" };
   }
+  for (const refused of refusedFilesIn(project).keys()) {
+    if (!isRefused(refused)) {
+      return { changed: [], startOver: `${refused} can be opened now` };
+    }
+  }
+  const lookups = importLookupsIn(project);
+  const manifest = changedManifest(
+    [...lookups.importManifests.values()].flat(),
+    state,
+  );
+  if (manifest !== null) {
+    return { changed: [], startOver: `${manifest} can move an import` };
+  }
+  const [appeared] = existingAmong([...lookups.missingImports.values()].flat());
+  if (appeared !== undefined) {
+    return { changed: [], startOver: `an import can lead to ${appeared} now` };
+  }
 
   for (const known of alsoChanged) {
     state.verified.delete(known);
@@ -105,7 +145,11 @@ export function refreshLoadedProject(
     if (state.verified.get(filePath) === stamp) {
       continue;
     }
-    if (readText(filePath) !== sourceFile.getFullText()) {
+    const text = readText(filePath);
+    if (text === null) {
+      return { changed: [], startOver: `${filePath} can't be opened now` };
+    }
+    if (text !== sourceFile.getFullText()) {
       changed.push(sourceFile);
     }
     // Stat'ed before the read, so a later write moves the stamp, unless it
@@ -124,10 +168,62 @@ export function refreshLoadedProject(
   const changedPaths = changed.map((sourceFile) => sourceFile.getFilePath());
   if (changedPaths.length > 0) {
     forgetImportsOf(project, changedPaths);
-    forgetProgramMemos(project);
+    forgetProgramImportsOf(project, changedPaths);
   }
+  // A memo can come from a file the program doesn't have, such as a
+  // `.graphql` file, and nothing above looks at those.
+  forgetProgramMemos(project);
   state.configStamp = configStamp;
   return { changed: changedPaths, startOver: null };
+}
+
+/** The fields of a package.json that people edit most, and that never decide which file an import leads to. */
+const FIELDS_IMPORTS_IGNORE: ReadonlySet<string> = new Set([
+  "description",
+  "scripts",
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "optionalDependencies",
+]);
+
+/**
+ * A package.json whose change can move an import, or null. One seen for
+ * the first time was read when the project was loaded, so a write since
+ * then counts as a change.
+ */
+function changedManifest(
+  manifests: readonly string[],
+  state: LoadedState,
+): string | null {
+  for (const filePath of new Set(manifests)) {
+    const stat = statOf(filePath);
+    const says = stat === null ? null : resolutionFieldsOf(filePath);
+    const before = state.manifests.get(filePath);
+    const changed =
+      before === undefined
+        ? stat !== null && stat.ctimeMs >= state.loadedAt
+        : before !== says;
+    if (changed) {
+      return filePath;
+    }
+    state.manifests.set(filePath, says);
+  }
+  return null;
+}
+
+function resolutionFieldsOf(manifestPath: string): string {
+  const text = readText(manifestPath) ?? "";
+  try {
+    const manifest = JSON.parse(text) as Record<string, unknown>;
+    return JSON.stringify(
+      Object.entries(manifest).filter(
+        ([field]) => !FIELDS_IMPORTS_IGNORE.has(field),
+      ),
+    );
+  } catch {
+    return text;
+  }
 }
 
 function statOf(filePath: string): fs.Stats | null {

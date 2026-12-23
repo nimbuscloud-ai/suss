@@ -26,6 +26,8 @@ import {
   type ParameterDeclaration,
 } from "ts-morph";
 
+import { typeOf } from "./resolve/typeOrigins.js";
+
 /**
  * The link from a `.then` / `.catch` callback parameter to the value
  * it stands in for: the resolved value of `upstream`. `method` selects
@@ -65,7 +67,7 @@ export function thenLikeCall(
 export function receiverIsPromiseTyped(receiver: Expression): boolean {
   let type: ReturnType<Expression["getType"]>;
   try {
-    type = receiver.getType();
+    type = typeOf(receiver, "source");
   } catch {
     return false;
   }

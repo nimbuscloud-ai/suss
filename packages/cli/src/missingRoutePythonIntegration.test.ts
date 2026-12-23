@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import {
   contract,
   edit,
+  fastapiAndLambda,
   fixtureCopier,
   missingRoutes,
   python,
@@ -29,12 +30,7 @@ const copyOf = fixtureCopier("suss-missing-route-py-");
 
 /** The shop's FastAPI app, and the sync job whose Lambda deployment sets the shop's address. */
 async function fastapiFindings(app: string): Promise<Finding[]> {
-  const sync = path.join(app, "sync");
-  return missingRoutes(app, [
-    { cwd: path.join(app, "shop"), argv: python("fastapi") },
-    { cwd: sync, argv: python("httpx", "aws-lambda-python") },
-    { cwd: sync, argv: contract("serverless", "serverless.yml") },
-  ]);
+  return missingRoutes(app, fastapiAndLambda(app));
 }
 
 /** The shop's flask-restx app, and the storefront Worker whose deployment sets the shop's address. */

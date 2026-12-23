@@ -23,7 +23,11 @@ import type {
   RbSuppressingCall,
   RubyPack,
 } from "@suss/adapter-ruby";
-import type { ClassBodyArgument, ClassBodyDeclaration } from "@suss/extractor";
+import type {
+  CallbackMeaning,
+  ClassBodyArgument,
+  ClassBodyDeclaration,
+} from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
 /**
@@ -183,39 +187,70 @@ const EVENT_OF: Record<string, string[]> = {
   update: ["update"],
   "update!": ["update"],
   touch: ["update"],
-  upsert: ["create", "update"],
   destroy: ["destroy"],
   "destroy!": ["destroy"],
   destroy_all: ["destroy"],
   destroy_by: ["destroy"],
 };
 
+/** An `after_*` call takes `prepend: true` as well, and its callbacks run in the same place either way. */
+interface Step extends Pick<CallbackMeaning, "inFrontWhen"> {
+  /** The events each registering call covers. */
+  readonly calls: Readonly<Record<string, string[]>>;
+}
+
+const PREPEND: ClassBodyArgument = { keyword: "prepend" };
+
 /**
- * The events a callback runs on when its registering call has no `on:`
- * keyword. The bulk writers are missing from `EVENT_OF` because
- * ActiveRecord runs no callbacks for them.
+ * The calls that register a callback, one entry for each step of a write,
+ * in the order ActiveRecord runs the steps. Each has the events its
+ * callbacks run on when the call has no `on:` keyword. A `before_*` and an
+ * `around_*` callback are in one step, because ActiveRecord starts them in
+ * the order they're registered. The bulk writers are missing from
+ * `EVENT_OF` because ActiveRecord runs no callbacks for them.
  */
-const REGISTERED_BY: Record<string, string[]> = {
-  before_validation: ["create", "update"],
-  after_validation: ["create", "update"],
-  before_save: ["create", "update"],
-  around_save: ["create", "update"],
-  after_save: ["create", "update"],
-  before_create: ["create"],
-  around_create: ["create"],
-  after_create: ["create"],
-  before_update: ["update"],
-  around_update: ["update"],
-  after_update: ["update"],
-  before_destroy: ["destroy"],
-  around_destroy: ["destroy"],
-  after_destroy: ["destroy"],
-  after_commit: ["create", "update", "destroy"],
-  after_rollback: ["create", "update", "destroy"],
-  after_create_commit: ["create"],
-  after_update_commit: ["update"],
-  after_destroy_commit: ["destroy"],
-};
+const STEPS: readonly Step[] = [
+  {
+    calls: { before_validation: ["create", "update"] },
+    inFrontWhen: PREPEND,
+  },
+  { calls: { after_validation: ["create", "update"] } },
+  {
+    calls: {
+      before_save: ["create", "update"],
+      around_save: ["create", "update"],
+    },
+    inFrontWhen: PREPEND,
+  },
+  {
+    calls: {
+      before_create: ["create"],
+      around_create: ["create"],
+      before_update: ["update"],
+      around_update: ["update"],
+      before_destroy: ["destroy"],
+      around_destroy: ["destroy"],
+    },
+    inFrontWhen: PREPEND,
+  },
+  {
+    calls: {
+      after_create: ["create"],
+      after_update: ["update"],
+      after_destroy: ["destroy"],
+    },
+  },
+  { calls: { after_save: ["create", "update"] } },
+  {
+    calls: {
+      after_commit: ["create", "update", "destroy"],
+      after_rollback: ["create", "update", "destroy"],
+      after_create_commit: ["create"],
+      after_update_commit: ["update"],
+      after_destroy_commit: ["destroy"],
+    },
+  },
+];
 
 /** Where an association call writes the class it reaches, when the name alone would not say. */
 const CLASS_NAME: ClassBodyArgument = { keyword: "class_name" };
@@ -227,14 +262,18 @@ const CLASS_NAME: ClassBodyArgument = { keyword: "class_name" };
  */
 export function activeRecordClassBodies(): ClassBodyDeclaration[] {
   const callbacks = Object.fromEntries(
-    Object.entries(REGISTERED_BY).map(([registers, events]) => [
-      registers,
-      callback({
-        methods: { from: 0 },
-        events,
-        narrowedBy: { keyword: "on" },
-      }),
-    ]),
+    STEPS.flatMap(({ calls, ...step }, at) =>
+      Object.entries(calls).map(([registers, events]) => [
+        registers,
+        callback({
+          methods: { from: 0 },
+          events,
+          narrowedBy: { keyword: "on" },
+          step: at,
+          ...step,
+        }),
+      ]),
+    ),
   );
   return [
     classBody({

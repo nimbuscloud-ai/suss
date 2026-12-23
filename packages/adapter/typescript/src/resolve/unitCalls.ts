@@ -16,6 +16,7 @@
 import { Node } from "ts-morph";
 
 import { runsAsItsOwnBody } from "../facts/assignments.js";
+import { createAnswersPerRun } from "../readOnce.js";
 import { peelSyntax } from "../walk/unwrap.js";
 
 import type { ResolutionStore } from "../facts/store.js";
@@ -56,23 +57,20 @@ export function mayRunIn(node: Node, unit: Node): boolean {
 /** A unit that reaches more than this is read as able to run anything. */
 export const MOST_FUNCTIONS = 64;
 
-const reachedByStore = new WeakMap<
-  ResolutionStore,
-  WeakMap<Node, ReadonlySet<Node> | null>
->();
+const functionsByUnit = createAnswersPerRun<Node, ReadonlySet<Node> | null>();
 
 /** The functions in its file that a unit calls, at any depth, or null past `MOST_FUNCTIONS`. */
 function functionsReached(
   store: ResolutionStore,
   unit: Node,
 ): ReadonlySet<Node> | null {
-  const byUnit = reachedByStore.get(store) ?? new WeakMap();
-  reachedByStore.set(store, byUnit);
-  const known = byUnit.get(unit);
-  if (known !== undefined) {
-    return known;
-  }
+  return functionsByUnit.of(store, unit, () => followCallsOf(store, unit));
+}
 
+function followCallsOf(
+  store: ResolutionStore,
+  unit: Node,
+): ReadonlySet<Node> | null {
   const reached = new Set<Node>([unit]);
   let frontier: Node[] = [unit];
   while (frontier.length > 0 && reached.size <= MOST_FUNCTIONS) {
@@ -83,9 +81,7 @@ function functionsReached(
       reached.add(fn);
     }
   }
-  const answer = reached.size > MOST_FUNCTIONS ? null : reached;
-  byUnit.set(unit, answer);
-  return answer;
+  return reached.size > MOST_FUNCTIONS ? null : reached;
 }
 
 /**

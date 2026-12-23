@@ -22,7 +22,7 @@ export {
 
 export type { AdapterCodeStamp } from "@suss/extractor";
 
-export const ADAPTER_VERSION = "0.2.15";
+export const ADAPTER_VERSION = "0.2.16";
 
 const stamp = createAdapterStamp({
   moduleUrl: import.meta.url,

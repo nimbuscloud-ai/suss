@@ -146,25 +146,16 @@ describe("the ops for a call that state its facts when a question needs them", (
     ).toBeNull();
   });
 
-  it("list the calls the callee writes, the ones in a function inside it too, once per store", () => {
+  it("list the calls the callee writes, the ones in a function inside it too", () => {
     const { file, store } = fixture();
     const call = callWritten(file, "loadConfig(process.env)");
-    const listed = deferredCallOps(call, {
-      resolution: store,
-    }).callsInCallee?.();
-    expect(listed?.map((one) => one.calleeText())).toEqual([
-      "lib.clean",
-      "load",
-      "parse",
-    ]);
-    expect(deferredCallOps(call, { resolution: store }).callsInCallee?.()).toBe(
-      listed,
-    );
-    expect(
-      deferredCallOps(call, {})
-        .callsInCallee?.()
-        .map((one) => one.calleeText()),
-    ).toEqual(["lib.clean", "load", "parse"]);
+    for (const reading of [{ resolution: store }, { resolution: store }, {}]) {
+      expect(
+        deferredCallOps(call, reading)
+          .callsInCallee?.()
+          .map((one) => one.calleeText()),
+      ).toEqual(["lib.clean", "load", "parse"]);
+    }
     expect(
       deferredCallOps(callWritten(file, "port()"), {
         resolution: store,

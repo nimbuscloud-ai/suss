@@ -10,6 +10,7 @@
  * way a read site's object is followed.
  */
 
+import { answersIn } from "./answerRows.js";
 import { askResolution } from "./program.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
@@ -24,7 +25,5 @@ export function environmentsReaching(
     return [];
   }
   askResolution(db, [key], "wanted", program);
-  return db
-    .lookup("wantedEnvironmentValue", 0, key)
-    .map((row) => String(row[1]));
+  return answersIn(db, "wantedEnvironmentValue", key);
 }

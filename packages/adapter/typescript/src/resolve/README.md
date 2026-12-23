@@ -62,6 +62,12 @@ The walk from the edited files still passes through functions nobody edited, and
 
 A record is found by key, and the function behind it is found by its offsets only when its body has to be scanned or a summary built.
 
+A route can call `store.find(id)` before anyone writes `find`. The checker says that nothing declares it, and that answer rests on every file that could have: the one that makes `store`, the one with its class, and the ones with the classes that class extends. `typeOrigins.ts:declarationsOf` looks a name up and reports those files when nothing declares it. It does the same when a base class declares the name, because each class in between could gain a `find` of its own.
+
+Somebody can also change what `store` is. `store.get(id)` finds the `get` of `Map` until `store`, two files away, becomes a client that sends a request. So for every member it looks up, `declarationsOf` reports the files that say what the object is, whoever declares the member. It leaves out what the object was given when that doesn't decide what it is: a logger made with `createLogger(config)` leads to the file that makes the logger and not to the config. A type that a summary prints or takes strings from is read through `typeOf`, which reports the files that decide the type.
+
+The closure looks up its callees this way, and so does every invocation effect, since a file can be read again while its functions' records are reused.
+
 ## Which unfollowed calls leave a gap
 
 A call the closure cannot follow looks exactly like a call that is not

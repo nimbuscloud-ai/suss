@@ -14,6 +14,7 @@
 
 import { lit, rule, variable as v } from "@suss/datalog";
 
+import { answerRows } from "./answerRows.js";
 import { askResolution, resolutionProgram } from "./program.js";
 
 import type { Database, OnDemandRules, Rule, Term } from "@suss/datalog";
@@ -227,10 +228,9 @@ export function heldUsesOf(
   return new Map(keys.map((key) => [key, readHeldUses(db, key)]));
 }
 
-/** What the rules derived for one key, read after the question was asked. */
+/** What the rules derived for one key, read after the question was asked, each list by file and place. */
 export function readHeldUses(db: Database, key: string): HeldUses {
-  const rows = (relation: string): string[][] =>
-    db.lookup(relation, 0, key).map((row) => row.map(String));
+  const rows = (relation: string): string[][] => answerRows(db, relation, key);
   return {
     calls: rows("wantedHeldCall").map(([, call = "", method = ""]) => ({
       call,

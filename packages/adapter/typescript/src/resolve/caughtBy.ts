@@ -30,6 +30,7 @@ import { recordFileDependency } from "../depTracking.js";
 import { isNotYetPlaceholder, writesToVariable } from "../facts/assignments.js";
 import { lowerFunctionBody } from "../paths/lowering.js";
 import { receiverIsPromiseTyped, thenLikeCall } from "../promiseThen.js";
+import { readOnce } from "../readOnce.js";
 import { decidesPresence } from "../walk/defaulted.js";
 import { passesValueThrough, peelSyntax } from "../walk/unwrap.js";
 import { classesListed } from "./exceptionClasses.js";
@@ -80,17 +81,13 @@ type Handler =
   | { kind: "settled"; node: null };
 
 function handlersAt(func: Node): (node: Node) => CaughtBy[] {
-  const clauses = new Map<Node, CatchClause>();
+  const clauses = new Map<Node | null, () => CatchClause>();
   const clauseOf = (handler: Handler): CatchClause => {
-    const known = handler.node === null ? undefined : clauses.get(handler.node);
-    if (known !== undefined) {
-      return known;
-    }
-    const made = READ_CLAUSE[handler.kind](handler.node as never, func);
-    if (handler.node !== null) {
-      clauses.set(handler.node, made);
-    }
-    return made;
+    const clause =
+      clauses.get(handler.node) ??
+      readOnce(() => READ_CLAUSE[handler.kind](handler.node as never, func));
+    clauses.set(handler.node, clause);
+    return clause();
   };
   return (node) =>
     handlersAround<Node, Handler>(node, {

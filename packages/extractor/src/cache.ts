@@ -55,16 +55,21 @@ import {
   startRun,
   stillMatches,
 } from "./cacheStamps.js";
+import { existingAmong } from "./existingAmong.js";
 import { makeIgnoredDirectory } from "./ignoredDirectory.js";
+import { listingsChanged } from "./runReads.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { StoredPaths } from "./cachePaths.js";
 import type { ShardContent } from "./cacheShards.js";
 import type { FileStamp, RunStart } from "./cacheStamps.js";
+import type { RunReads } from "./runReads.js";
 import type { RunUnread } from "./runUnread.js";
 
-// 13: stamps for the files a run read outside its walk.
-const SCHEMA_VERSION = "13";
+// 15: the paths each file's imports were not found at, the package.json files
+// they went through, what other files pass into each file, and which bodies
+// each file's units start from.
+const SCHEMA_VERSION = "15";
 
 const INDEX = "index.json";
 
@@ -84,6 +89,8 @@ export interface RootRecord<Meta = unknown> {
   cacheable: boolean;
   deps: string[];
   claims: { key: string; pack: string }[];
+  /** The keys of the bodies its units start at, when the adapter follows calls from there. */
+  starts?: string[];
   meta: Meta;
   /** Packs that applied to the file, re-checked on a partial run. */
   packs: string[];
@@ -114,6 +121,24 @@ export interface CacheAttribution<Meta = unknown, UnitData = unknown> {
   roots: RootRecord<Meta>[];
   owners: string[][];
   units?: UnitRecord<UnitData>[];
+  /**
+   * The paths each file's imports were looked for at and not found, where
+   * a path that ends with a slash is a folder. A file or folder that appears
+   * at one changes what the importer reads, though it hashes the same.
+   */
+  missingImports?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * The package.json files each file's imports were resolved through. A
+   * change to one can move an import, though the importer hashes the same.
+   */
+  importManifests?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * What the adapter followed into each file from the rest of the run, as
+   * text it compares on the next run. The cache only stores it.
+   */
+  reachedByFile?: ReadonlyMap<string, string>;
+  /** What the whole run read besides the files it walked. A change to any of it makes the next run a partial one. */
+  readByRun?: Pick<RunReads, "files" | "listings">;
 }
 
 /** A root's record, with its `meta` in a file of its own. */
@@ -124,6 +149,7 @@ interface StoredRootMeta {
   /** Indices into the manifest's depPaths table. */
   deps: number[];
   claims: { key: string; pack: string }[];
+  starts?: string[];
   packs: string[];
   /** Indices into the manifest's depPaths table. */
   imports?: number[];
@@ -161,6 +187,14 @@ interface Manifest<UnitData> {
   rootMeta?: StoredRootMeta[];
   depPaths?: string[];
   units?: StoredUnit<UnitData>[];
+  /** Each importing file, then the paths its imports weren't found at, all indices into depPaths. */
+  missingImports?: number[][];
+  /** Each importing file, then the package.json files its imports went through, the same way. */
+  importManifests?: number[][];
+  /** See `CacheAttribution.reachedByFile`, each file as an index into depPaths. */
+  reachedByFile?: [number, string][];
+  /** See `CacheAttribution.readByRun`. The files' stamps are in `outside`. */
+  readByRun?: { files: string[]; listings: [glob: string, hash: string][] };
   unread: RunUnread;
 }
 
@@ -213,19 +247,26 @@ export type CacheLookup =
  * caller can merge them and write the result back.
  */
 export interface PartialPlan<Meta = unknown, UnitData = unknown> {
-  /** Paths whose content hash differs, plus paths new to the set. */
+  /** Paths whose content hash differs, every path in `added`, and the globs of folders that list something else. */
   changed: Set<string>;
-  /** Paths new to the set, which are among `changed` too. */
+  /** Paths new to the set, and files now somewhere an import had looked and found nothing. */
   added: Set<string>;
   removed: Set<string>;
   /** What the run that wrote the entry could not read, for a run that reuses all of it. */
   unread: RunUnread;
   /**
-   * The stored import list of every file whose content is unchanged, when
-   * no file joined or left the set, since either can move where an import
-   * resolves. Empty otherwise.
+   * The stored import list of every file whose content is unchanged, and
+   * whose imports go through no package.json that changed. Empty when a
+   * file joined or left the set, since either can move where an import
+   * resolves.
    */
   resolvedImports: Map<string, string[]>;
+  /** Where each of those files' imports were not found, under the same condition. */
+  missingImports: Map<string, string[]>;
+  /** The package.json files each stored file's imports went through. */
+  importManifests: Map<string, string[]>;
+  /** See `CacheAttribution.reachedByFile`, from the run that wrote the entry. */
+  reachedByFile: Map<string, string>;
   roots: Map<string, RootRecord<Meta>>;
   validRoots: Set<string>;
   rootsDeclined: number;
@@ -352,9 +393,13 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     if (!(await sameConfig(manifest.configStamp, run))) {
       return missDiag("config-changed");
     }
+    // A file that was skipped is read again as if it had changed.
     if (
+      manifest.unread.filesSkipped.length > 0 ||
       !(await filesStillMatch(manifest.files, run)) ||
-      (await outsideChanged(manifest.outside ?? [], run)).length > 0
+      (await outsideChanged(manifest.outside ?? [], run)).length > 0 ||
+      nowAtMissingImports(manifest).length > 0 ||
+      listingsChanged(manifest.readByRun?.listings ?? []).length > 0
     ) {
       return missDiag("files-changed");
     }
@@ -467,7 +512,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
       const encoded =
         attribution === undefined
           ? null
-          : encodeAttribution(attribution, (meta) =>
+          : encodeAttribution(attribution, outside, (meta) =>
               writeRecord(entryDir, meta, paths),
             );
       makeIgnoredDirectory(cacheDir);
@@ -725,6 +770,10 @@ async function buildPlan<Meta, UnitData>(
   run: RunStart,
 ): Promise<PartialPlan<Meta, UnitData>> {
   const { changed, added, removed } = await changedSince(manifest, run);
+  // The stored run skipped these, so they are read again like an edited file.
+  for (const { file } of manifest.unread.filesSkipped) {
+    changed.add(file);
+  }
 
   const roots = new Map<string, RootRecord<Meta>>();
   const rootNames = manifest.roots ?? [];
@@ -748,6 +797,7 @@ async function buildPlan<Meta, UnitData>(
       cacheable: record.cacheable,
       deps: pathsOf(record.deps),
       claims: record.claims,
+      ...(record.starts === undefined ? {} : { starts: record.starts }),
       meta: records.get(rootPath) as Meta,
       packs: record.packs,
       ...(record.imports === undefined
@@ -756,9 +806,32 @@ async function buildPlan<Meta, UnitData>(
     });
   });
 
-  // A file or dependency that moved, or whose exports the stored run could
-  // not follow, invalidates whatever was read from it.
-  const readAgain = new Set(manifest.unread.filesWithUnreadableExports);
+  const byImporter = (rows: number[][] | undefined): Map<string, string[]> =>
+    new Map(
+      (rows ?? []).map((ids) => {
+        const [importer = "", ...paths] = pathsOf(ids);
+        return [importer, paths] as const;
+      }),
+    );
+  const storedMissing = byImporter(manifest.missingImports);
+  const importManifests = byImporter(manifest.importManifests);
+  const reachedByFile = new Map(
+    (manifest.reachedByFile ?? []).map(([id, reached]) => [
+      depPaths[id] ?? "",
+      reached,
+    ]),
+  );
+  const importersOfAdded = [...storedMissing].flatMap(([importer, missing]) =>
+    missing.some((p) => added.has(p)) ? [importer] : [],
+  );
+
+  // A file or dependency that moved, that an added file changes the imports
+  // of, or whose exports the stored run could not follow, invalidates
+  // whatever was read from it.
+  const readAgain = new Set([
+    ...manifest.unread.filesWithUnreadableExports,
+    ...importersOfAdded,
+  ]);
   const current = new Set(run.files.map((f) => f.stamp.path));
   const unchanged = (filePath: string, deps: readonly string[]): boolean =>
     current.has(filePath) &&
@@ -794,9 +867,18 @@ async function buildPlan<Meta, UnitData>(
   }
 
   const resolvedImports = new Map<string, string[]>();
+  const missingImports = new Map<string, string[]>();
+  const importsStay = (importer: string): boolean =>
+    !changed.has(importer) &&
+    !importManifests.get(importer)?.some((file) => changed.has(file));
   if (added.size === 0 && removed.size === 0) {
+    for (const [importer, missing] of storedMissing) {
+      if (importsStay(importer)) {
+        missingImports.set(importer, missing);
+      }
+    }
     for (const [rootPath, record] of roots) {
-      if (record.imports !== undefined && !changed.has(rootPath)) {
+      if (record.imports !== undefined && importsStay(rootPath)) {
         resolvedImports.set(rootPath, record.imports);
       }
     }
@@ -809,6 +891,9 @@ async function buildPlan<Meta, UnitData>(
     removed,
     unread: manifest.unread,
     resolvedImports,
+    missingImports,
+    importManifests,
+    reachedByFile,
     roots,
     validRoots,
     rootsDeclined,
@@ -833,6 +918,17 @@ async function buildPlan<Meta, UnitData>(
         roots: [...roots.values()],
         owners: ownerPaths,
         units,
+        missingImports: storedMissing,
+        importManifests,
+        reachedByFile,
+        ...(manifest.readByRun === undefined
+          ? {}
+          : {
+              readByRun: {
+                files: new Set(manifest.readByRun.files),
+                listings: new Map(manifest.readByRun.listings),
+              },
+            }),
       };
     },
   };
@@ -905,16 +1001,42 @@ async function changedSince<UnitData>(
       }
     }),
   );
-  for (const p of await outsideChanged(manifest.outside ?? [], run)) {
+  const outside = await outsideChanged(manifest.outside ?? [], run);
+  const stillThere = new Set(existingAmong(outside));
+  for (const p of outside) {
     changed.add(p);
+    if (!stillThere.has(p)) {
+      removed.add(p);
+    }
+  }
+  for (const p of nowAtMissingImports(manifest)) {
+    changed.add(p);
+    added.add(p);
+  }
+  for (const glob of listingsChanged(manifest.readByRun?.listings ?? [])) {
+    changed.add(glob);
   }
   return { changed, added, removed };
 }
 
 /**
+ * What is now at a path that an import was looked for at and not found.
+ * The disk is asked, because a package beside this project can gain a file
+ * that an import leads to and the run doesn't walk.
+ */
+function nowAtMissingImports<UnitData>(manifest: Manifest<UnitData>): string[] {
+  const depPaths = manifest.depPaths ?? [];
+  const missing = new Set(
+    (manifest.missingImports ?? []).flatMap(([, ...tried]) => tried),
+  );
+  return existingAmong([...missing].flatMap((id) => depPaths[id] ?? []));
+}
+
+/**
  * The project's own files a walk read without them being walked. An
  * installed library's files are left out, since the packs' and adapter's
- * hashes in the key stand in for what suss knows about libraries.
+ * hashes in the key stand in for what suss knows about libraries. So is a
+ * dependency that isn't a path, which only the adapter can compare.
  */
 function readOutsideWalk(
   attribution: CacheAttribution | undefined,
@@ -922,26 +1044,42 @@ function readOutsideWalk(
 ): string[] {
   const walked = new Set(run.files.map((file) => file.stamp.path));
   const read = [
-    ...(attribution?.roots ?? []),
-    ...(attribution?.units ?? []),
-  ].flatMap((record) => record.deps);
+    ...[...(attribution?.roots ?? []), ...(attribution?.units ?? [])].flatMap(
+      (record) => record.deps,
+    ),
+    ...[...(attribution?.importManifests?.values() ?? [])].flat(),
+    ...(attribution?.readByRun?.files ?? []),
+  ];
   return [...new Set(read)]
     .filter(
       (file) =>
-        !walked.has(file) && !file.split(path.sep).includes("node_modules"),
+        path.isAbsolute(file) &&
+        !walked.has(file) &&
+        !file.split(path.sep).includes("node_modules"),
     )
     .sort();
 }
 
 /** The attribution as the manifest stores it, with each summary's owners as root positions. */
 interface EncodedAttribution<UnitData> {
-  stored: Pick<Manifest<UnitData>, "roots" | "rootMeta" | "depPaths" | "units">;
+  stored: Pick<
+    Manifest<UnitData>,
+    | "roots"
+    | "rootMeta"
+    | "depPaths"
+    | "units"
+    | "missingImports"
+    | "importManifests"
+    | "reachedByFile"
+    | "readByRun"
+  >;
   /** Parallel to the summaries written. */
   owners: number[][];
 }
 
 function encodeAttribution<Meta, UnitData>(
   attribution: CacheAttribution<Meta, UnitData>,
+  outside: readonly FileStamp[],
   storeRecord: (meta: Meta) => string,
 ): EncodedAttribution<UnitData> {
   const roots = attribution.roots.map((r) => r.path);
@@ -963,6 +1101,7 @@ function encodeAttribution<Meta, UnitData>(
     cacheable: r.cacheable,
     deps: r.deps.map(depIdOf),
     claims: r.claims,
+    ...(r.starts === undefined ? {} : { starts: r.starts }),
     packs: r.packs,
     ...(r.imports === undefined ? {} : { imports: r.imports.map(depIdOf) }),
   }));
@@ -978,12 +1117,34 @@ function encodeAttribution<Meta, UnitData>(
     deps: unit.deps.map(depIdOf),
     data: unit.data,
   }));
+  const byImporter = (
+    pathsBy: ReadonlyMap<string, readonly string[]> | undefined,
+  ): number[][] =>
+    [...(pathsBy ?? [])]
+      .filter(([, paths]) => paths.length > 0)
+      .map(([importer, paths]) => [importer, ...paths].map(depIdOf));
+  const missingImports = byImporter(attribution.missingImports);
+  const importManifests = byImporter(attribution.importManifests);
+  const reachedByFile = [...(attribution.reachedByFile ?? [])].map(
+    ([filePath, reached]): [number, string] => [depIdOf(filePath), reached],
+  );
+  const { files = [], listings = [] } = attribution.readByRun ?? {};
+  const byRun = new Set(files);
+  const readByRun = {
+    files: outside.map((stamp) => stamp.path).filter((one) => byRun.has(one)),
+    listings: [...listings],
+  };
+  const readAnything = readByRun.files.length + readByRun.listings.length > 0;
   return {
     stored: {
       roots,
       rootMeta,
       depPaths,
       ...(units === undefined ? {} : { units }),
+      ...(missingImports.length === 0 ? {} : { missingImports }),
+      ...(importManifests.length === 0 ? {} : { importManifests }),
+      ...(reachedByFile.length === 0 ? {} : { reachedByFile }),
+      ...(readAnything ? { readByRun } : {}),
     },
     owners,
   };

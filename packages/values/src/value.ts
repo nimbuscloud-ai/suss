@@ -13,6 +13,8 @@
  * is one nothing has asked the content of yet; `force` computes it once.
  */
 
+import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
+
 export type Range = "one" | "optional" | "many" | "any";
 
 export type Piece =
@@ -95,23 +97,29 @@ export function record(
   return { kind: "record", fields: map, open };
 }
 
-export function deferred(compute: () => Value, name = "value"): Value {
-  let result: Value | undefined;
+/** A value `compute` works out the first time something asks for it. Each later use counts what that read again. */
+export function deferred(
+  compute: () => Value,
+  name = "value",
+  counter: ReadCounter = COUNTS_NOTHING,
+): Value {
+  let kept: Kept<Value> | undefined;
   let computing = false;
   return {
     kind: "deferred",
     force: () => {
-      if (result !== undefined) {
-        return result;
+      if (kept !== undefined) {
+        counter.again(kept.reads);
+        return kept.value;
       }
       // A value that depends on itself is unknown.
       if (computing) {
         return hole(name);
       }
       computing = true;
-      result = force(compute());
+      kept = counter.noted(() => force(compute()));
       computing = false;
-      return result;
+      return kept.value;
     },
   };
 }

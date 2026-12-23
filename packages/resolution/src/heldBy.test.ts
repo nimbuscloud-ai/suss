@@ -54,6 +54,25 @@ describe("where an app goes", () => {
     expect(uses.into.size).toBe(0);
   });
 
+  it("lists what it meets by file and place, whatever order the facts came in", () => {
+    const places = ["b.py:5-9", "a.py:120-130", "a.py:40-60"];
+    const facts: Facts = [...BUILT];
+    for (const place of places) {
+      facts.push(
+        ["callArg", place, "0", "main#app"],
+        ["readsProperty", `${place}#read`, "main#app", "mount"],
+        ["call", place, `${place}#read`],
+      );
+    }
+
+    const inOrder = ["a.py:40-60", "a.py:120-130", "b.py:5-9"];
+    for (const one of [facts, [...facts].reverse()]) {
+      const uses = usesAfter(one);
+      expect(uses.arguments).toEqual(inOrder);
+      expect(uses.calls.map(({ call }) => call)).toEqual(inOrder);
+    }
+  });
+
   it("follows it into a project function's parameter, and says that call goes into the project", () => {
     const uses = usesAfter([
       ...BUILT,

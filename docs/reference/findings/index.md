@@ -132,6 +132,7 @@ Confidence never changes a severity. A low finding is still reported. You decide
 | A key of a body that suss couldn't settle, such as one an alias generator the project wrote decides | The body may send the key under another name, leave it out, or send another type. A key the body seems to leave out may be one of the keys whose name didn't settle. |
 | A field only some variants of a union body have | The consumer may narrow to those variants in a way suss couldn't follow, or read the field before the guard that narrows. |
 | A body or object the provider allows to be null | The consumer may check for null in a way suss couldn't follow, or read the field only in a condition that checked for null first. |
+| A file suss skipped, because of a bug in suss or because it couldn't open the file | The file may have the route, the query or the declaration the finding says is missing. |
 | Part of a side the finding cites, which the extract marked low confidence | The finding repeats the reason the summary records, such as a return that didn't match anything its pack reads. |
 
 A report prints the high-confidence findings first within each severity, and each low one with its reasons. `check`, `map`, `suss_check`, the plugin and the pull request action all take a filter that leaves the low ones out.

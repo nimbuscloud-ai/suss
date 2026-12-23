@@ -15,7 +15,11 @@
 import { packRecognizers, runPackRecognizer } from "@suss/extractor";
 import { storageBinding } from "@suss/ir-core";
 import { factCallOps, SlotsHeard } from "@suss/recognize/ops";
-import { askResolution, classMemberName } from "@suss/resolution";
+import {
+  askResolution,
+  byFileAndPlace,
+  classMemberName,
+} from "@suss/resolution";
 
 import {
   children,
@@ -26,6 +30,7 @@ import {
   readCallArgs,
 } from "./ast.js";
 import {
+  bodiesInRunOrder,
   classBehind,
   classSettledOn,
   declaredName,
@@ -551,10 +556,11 @@ export interface RunCallback {
 }
 
 /**
- * The callbacks a write on this class runs. The pack declares which
- * events a write method fires and which class-body calls register a
- * callback. The shared rules follow both through the ancestry, so a
- * callback registered on a base class counts for every model below it.
+ * The callbacks a write on this class runs, in the order the library runs
+ * them. The pack declares which events a write method fires and which
+ * class-body calls register a callback. The shared rules follow both
+ * through the ancestry, so a callback registered on a base class counts
+ * for every model below it. One that runs at two steps is listed once.
  */
 function callbacksRunBy(
   facts: Database,
@@ -568,14 +574,52 @@ function callbacksRunBy(
   }
 
   askResolution(facts, [classKey], "wantedAncestry", RUBY_PROGRAM);
+  const rows = facts
+    .lookup("wantedCallbackMethod", 0, classKey)
+    .filter((row) => events.includes(String(row[1])));
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const bodies = bodiesInRunOrder(facts, classKey);
+  const registered = rows
+    .map(([, , name, key, body, step, turn]) => ({
+      name: String(name),
+      key: String(key),
+      body: bodies.indexOf(String(body)),
+      step: Number(step),
+      turn: Number(turn),
+    }))
+    .sort(byWhenItRuns);
   const found = new Map<string, RunCallback>();
-  for (const row of facts.lookup("wantedCallbackMethod", 0, classKey)) {
-    if (events.includes(String(row[1]))) {
-      const key = String(row[3]);
-      found.set(key, { name: String(row[2]), key });
+  for (const { name, key } of registered) {
+    if (!found.has(key)) {
+      found.set(key, { name, key });
     }
   }
   return [...found.values()];
+}
+
+/** A callback with where it's registered: which class body, by its place in the order they run in, and the turn in that body. */
+interface RegisteredCallback extends RunCallback {
+  readonly step: number;
+  readonly body: number;
+  readonly turn: number;
+}
+
+/**
+ * The steps of an event come first, then the order of registration. Rails
+ * before 7.1 runs `after_commit` callbacks last to first, and from 7.1 on
+ * a setting decides. They stay in the order they're written here.
+ */
+function byWhenItRuns(a: RegisteredCallback, b: RegisteredCallback): number {
+  const inFront = a.turn < 0;
+  if (a.step !== b.step || inFront !== b.turn < 0) {
+    return a.step - b.step || (inFront ? -1 : 1);
+  }
+  // Of those put in front, the last one registered runs first.
+  const bodies = inFront ? b.body - a.body : a.body - b.body;
+  return bodies || a.turn - b.turn || byFileAndPlace(a.key, b.key);
 }
 
 /**

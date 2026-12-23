@@ -8,6 +8,7 @@ import { factValueOps } from "@suss/recognize/ops";
 
 import { toFunctionRoot } from "../discovery/shared.js";
 import { endLineOf, startLineOf } from "../lines.js";
+import { createAnswersPerRun } from "../readOnce.js";
 import { nodeOfValue } from "../resolve/callOps.js";
 import { factSourceFor, statedFactKey } from "../resolve/factSource.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
@@ -32,14 +33,11 @@ interface RenderTarget {
 }
 
 /**
- * The target the store gave each binding a tag refers to, for each run's
- * store. Every tag that refers to one binding settles to the same
- * component, so a file that renders a component many times asks once.
+ * The target the store gave each binding a tag refers to. Every tag that
+ * refers to one binding settles to the same component, so a file that
+ * renders a component many times asks once.
  */
-const TARGETS_BY_BINDING = new WeakMap<
-  ResolutionStore,
-  WeakMap<ts.Symbol, RenderTarget | null>
->();
+const targetsByBinding = createAnswersPerRun<ts.Symbol, RenderTarget | null>();
 
 /**
  * Where each component tag's declaration is, for the render edge, read
@@ -58,8 +56,9 @@ class ComponentTargets {
   }
 
   of(tag: Node): RenderTarget | null {
+    const { resolution } = this;
     if (
-      this.resolution === undefined ||
+      resolution === undefined ||
       !Node.isIdentifier(tag) ||
       !/^[A-Z]/.test(tag.getText())
     ) {
@@ -67,13 +66,11 @@ class ComponentTargets {
     }
     const binding = tag.getSymbol()?.compilerSymbol;
     if (binding === undefined) {
-      return this.asked(tag, this.resolution);
+      return this.asked(tag, resolution);
     }
-    const known = targetsKnownTo(this.resolution);
-    if (!known.has(binding)) {
-      known.set(binding, this.asked(tag, this.resolution));
-    }
-    const target = known.get(binding) ?? null;
+    const target = targetsByBinding.of(resolution, binding, () =>
+      this.asked(tag, resolution),
+    );
     return target === null ? null : { ...target };
   }
 
@@ -82,18 +79,6 @@ class ComponentTargets {
     const value = factValueOps(statedFactKey(tag, resolution), this.source);
     return componentTargetOf(value, tag.getText());
   }
-}
-
-function targetsKnownTo(
-  resolution: ResolutionStore,
-): WeakMap<ts.Symbol, RenderTarget | null> {
-  const known = TARGETS_BY_BINDING.get(resolution);
-  if (known !== undefined) {
-    return known;
-  }
-  const fresh = new WeakMap<ts.Symbol, RenderTarget | null>();
-  TARGETS_BY_BINDING.set(resolution, fresh);
-  return fresh;
 }
 
 /**

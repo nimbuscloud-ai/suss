@@ -29,7 +29,7 @@ import {
   createVersionReader,
   type DeclaredVersion,
 } from "./declaredVersion.js";
-import { recordFileDependency } from "./depTracking.js";
+import { recordFileDependency, recordImporterSearch } from "./depTracking.js";
 import { functionNameOrAnon } from "./discovery/graphqlShared.js";
 import { loadsOfModules } from "./discovery/importScan.js";
 import { findEnclosingFunction, isFunctionRoot } from "./discovery/shared.js";
@@ -101,6 +101,7 @@ export function createRejectionReader(
         recordFileDependency(patch);
         return undefined;
       }
+      rule.patchedBy?.forEach(recordImporterSearch);
       const major = declared?.major ?? null;
       if (major !== null && major >= rule.handledFrom) {
         return undefined;
@@ -336,7 +337,7 @@ function isAsync(func: FunctionRoot): boolean {
 }
 
 /** The project files that import one of the modules, for its side effects or otherwise. */
-function filesImportingAny(
+export function filesImportingAny(
   sourceFiles: readonly SourceFile[],
   modules: readonly string[],
   resolution: ResolutionStore | undefined,

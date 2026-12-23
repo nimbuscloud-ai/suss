@@ -12,6 +12,7 @@ import {
   ownersWhereWritten,
 } from "./cache.js";
 import { CACHE_BUDGET_ENV } from "./cacheEviction.js";
+import { RunReads } from "./runReads.js";
 import { NOTHING_UNREAD } from "./runUnread.js";
 
 import type {
@@ -570,11 +571,15 @@ describe("per-file plan", () => {
       deps?: string[];
       cacheable?: boolean;
       claims?: { key: string; pack: string }[];
+      imports?: string[];
     }[],
   ): CacheAttribution {
     return {
       roots: roots.map((r) => ({
         path: path.join(dir, r.file),
+        ...(r.imports === undefined
+          ? {}
+          : { imports: r.imports.map((one) => path.join(dir, one)) }),
         cacheable: r.cacheable ?? true,
         deps: (r.deps ?? []).map((d) => path.join(dir, d)),
         claims: r.claims ?? [],
@@ -685,6 +690,26 @@ describe("per-file plan", () => {
 
       const plan = await cache.plan(input);
 
+      expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
+    });
+
+    const skipped =
+      (file: string) =>
+      (dir: string): RunUnread => ({
+        ...NOTHING_UNREAD,
+        filesSkipped: [
+          { file: path.join(dir, file), cause: "threw", message: "boom" },
+        ],
+      });
+
+    it("reads a skipped file again though nothing changed", async () => {
+      const { cache, input, dir } = await writeUnreadEntry(skipped("a.ts"));
+
+      const lookup = await cache.lookup(input);
+      const plan = await cache.plan(input);
+
+      expect(lookup.diagnostic.missReason).toBe("files-changed");
+      expect([...(plan?.changed ?? [])]).toEqual([path.join(dir, "a.ts")]);
       expect([...(plan?.validRoots ?? [])]).toEqual([path.join(dir, "b.ts")]);
     });
 
@@ -1005,6 +1030,221 @@ describe("per-file plan", () => {
         files: [...input.files, cPath],
       });
       expect(plan?.resolvedImports.size).toBe(0);
+    });
+
+    it("hands back no imports once a file the run doesn't walk is gone", async () => {
+      const { cache, input, dir, summaryA, summaryB } =
+        await writeTwoFileEntry();
+      const at = (name: string) => path.join(dir, name);
+      await fs.writeFile(at("client.ts"), "export const client = 1;");
+      const summaries = [summaryA, summaryB];
+      await cache.write(
+        input,
+        summaries,
+        NOTHING_UNREAD,
+        attributionFor(
+          dir,
+          [
+            { summary: summaryA, owners: ["a.ts"] },
+            { summary: summaryB, owners: ["b.ts"] },
+          ],
+          [
+            { file: "a.ts", deps: ["client.ts"], imports: ["client.ts"] },
+            { file: "b.ts", imports: [] },
+          ],
+        ),
+      );
+      await fs.rm(at("client.ts"));
+
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.removed ?? [])]).toEqual([at("client.ts")]);
+      expect(plan?.resolvedImports.size).toBe(0);
+      expect([...(plan?.validRoots ?? [])]).toEqual([at("b.ts")]);
+    });
+  });
+
+  describe("imports that were not found", () => {
+    /** a.ts read b.ts, and b.ts looked for c.ts and didn't find it. */
+    async function writeMissingEntry(lookedFor = "c.ts") {
+      const { cache, input, dir, summaryA, summaryB } =
+        await writeTwoFileEntry();
+      const at = (name: string) => `${dir}/${name}`;
+      const looking = {
+        ...attributionFor(
+          dir,
+          [
+            { summary: summaryA, owners: ["a.ts"] },
+            { summary: summaryB, owners: ["b.ts"] },
+          ],
+          [{ file: "a.ts", deps: ["b.ts"] }, { file: "b.ts" }],
+        ),
+        missingImports: new Map([[at("b.ts"), [at(lookedFor)]]]),
+      };
+      await cache.write(input, [summaryA, summaryB], NOTHING_UNREAD, looking);
+      const planWith = async (name: string) => {
+        await fs.writeFile(at(name), "export const c = 3;");
+        return cache.plan({ ...input, files: [...input.files, at(name)] });
+      };
+      return { cache, input, at, planWith, summaryA, summaryB };
+    }
+
+    it("reads the importer again once a file is at a path it looked for, and what read the importer", async () => {
+      const { planWith } = await writeMissingEntry();
+
+      expect((await planWith("c.ts"))?.validRoots.size).toBe(0);
+    });
+
+    it("reuses every file when the added one is somewhere else", async () => {
+      const { planWith, at } = await writeMissingEntry();
+
+      expect([...((await planWith("d.ts"))?.validRoots ?? [])]).toEqual([
+        at("a.ts"),
+        at("b.ts"),
+      ]);
+    });
+
+    it("notices a file at one of those paths that the run doesn't walk", async () => {
+      const { cache, input, at } = await writeMissingEntry();
+      expect((await cache.lookup(input)).kind).toBe("hit");
+
+      await fs.writeFile(at("c.ts"), "export const c = 3;");
+
+      expect((await cache.lookup(input)).kind).toBe("miss");
+      const plan = await cache.plan(input);
+      expect([...(plan?.added ?? [])]).toEqual([at("c.ts")]);
+      expect(plan?.validRoots.size).toBe(0);
+    });
+
+    it("notices a folder that wasn't there, whichever file is in it", async () => {
+      const { cache, input, at } = await writeMissingEntry("generated/");
+      expect((await cache.lookup(input)).kind).toBe("hit");
+
+      await fs.mkdir(at("generated"));
+      await fs.writeFile(at("generated/c.ts"), "export const c = 3;");
+
+      expect((await cache.lookup(input)).kind).toBe("miss");
+      expect((await cache.plan(input))?.validRoots.size).toBe(0);
+    });
+
+    it("hands the paths back while the set is the same, and keeps them through a touch", async () => {
+      const { cache, input, at, planWith, summaryA, summaryB } =
+        await writeMissingEntry();
+      await fs.writeFile(at("a.ts"), "export const a = 1;");
+      const touched = await cache.plan(input);
+      await cache.write(
+        input,
+        [summaryA, summaryB],
+        NOTHING_UNREAD,
+        touched?.attribution(),
+      );
+
+      expect(touched?.missingImports).toEqual(
+        new Map([[at("b.ts"), [at("c.ts")]]]),
+      );
+      expect((await planWith("c.ts"))?.validRoots.size).toBe(0);
+    });
+  });
+
+  describe("what the whole run read", () => {
+    /** The run listed `public/` and read `middleware.ts`, and no summary says so. */
+    async function writeReadsEntry() {
+      const { cache, input, dir, summaryA, summaryB } =
+        await writeTwoFileEntry();
+      const at = (name: string) => path.join(dir, name);
+      const readByRun = new RunReads();
+      readByRun.list(at("public/*"));
+      readByRun.file(at("middleware.ts"));
+      const summaries = [summaryA, summaryB];
+      await cache.write(input, summaries, NOTHING_UNREAD, {
+        ...attributionFor(
+          dir,
+          [
+            { summary: summaryA, owners: ["a.ts"] },
+            { summary: summaryB, owners: ["b.ts"] },
+          ],
+          [{ file: "a.ts" }, { file: "b.ts" }],
+        ),
+        readByRun,
+      });
+      return { cache, input, at, summaries };
+    }
+
+    it.each([
+      ["a file in a folder it listed", "public/orders.json", "public/*"],
+      ["a file it looked for", "middleware.ts", "middleware.ts"],
+    ])(
+      "makes a partial run of %s, and keeps every result",
+      async (_name, file, changed) => {
+        const { cache, input, at } = await writeReadsEntry();
+        expect((await cache.lookup(input)).kind).toBe("hit");
+
+        await fs.mkdir(path.dirname(at(file)), { recursive: true });
+        await fs.writeFile(at(file), "{}");
+
+        expect((await cache.lookup(input)).diagnostic.missReason).toBe(
+          "files-changed",
+        );
+        const plan = await cache.plan(input);
+        expect([...(plan?.changed ?? [])]).toEqual([at(changed)]);
+        expect(plan?.validRoots.size).toBe(2);
+      },
+    );
+
+    it("compares it again after a run that only refreshed the stamps", async () => {
+      const { cache, input, at, summaries } = await writeReadsEntry();
+      const touched = await cache.plan(input);
+      await cache.write(
+        input,
+        summaries,
+        NOTHING_UNREAD,
+        touched?.attribution(),
+      );
+      expect((await cache.lookup(input)).kind).toBe("hit");
+
+      await fs.writeFile(at("middleware.ts"), "");
+      await fs.mkdir(at("public"));
+      await fs.writeFile(at("public/orders.json"), "{}");
+
+      expect([...((await cache.plan(input))?.changed ?? [])].sort()).toEqual([
+        at("middleware.ts"),
+        at("public/*"),
+      ]);
+    });
+  });
+
+  describe("the package.json files imports went through", () => {
+    it("gives an importer's list back only while its package.json is the same", async () => {
+      const { cache, input, dir, summaryA, summaryB } =
+        await writeTwoFileEntry();
+      const at = (name: string) => path.join(dir, name);
+      await fs.writeFile(at("package.json"), '{ "main": "a.ts" }');
+      const long = new Date(Date.now() - 60_000);
+      await fs.utimes(at("package.json"), long, long);
+      const importManifests = new Map([[at("a.ts"), [at("package.json")]]]);
+      const attribution = attributionFor(
+        dir,
+        [
+          { summary: summaryA, owners: ["a.ts"] },
+          { summary: summaryB, owners: ["b.ts"] },
+        ],
+        [
+          { file: "a.ts", imports: ["b.ts"] },
+          { file: "b.ts", imports: [] },
+        ],
+      );
+      await cache.write(input, [summaryA, summaryB], NOTHING_UNREAD, {
+        ...attribution,
+        importManifests,
+      });
+      await fs.writeFile(at("package.json"), '{ "main": "b.ts" }');
+
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.changed ?? [])]).toEqual([at("package.json")]);
+      expect(plan?.importManifests).toEqual(importManifests);
+      expect([...(plan?.resolvedImports.keys() ?? [])]).toEqual([at("b.ts")]);
+      expect([...(plan?.validRoots ?? [])]).toEqual([at("a.ts"), at("b.ts")]);
     });
   });
 

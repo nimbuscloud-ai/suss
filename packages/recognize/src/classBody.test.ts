@@ -188,6 +188,27 @@ describe("the reader of a class body", () => {
     ]);
   });
 
+  it("says at which step a callback runs, and which one its argument puts in front", () => {
+    const stepped = classBody({
+      calls: {
+        after_commit: callback({
+          methods: { from: 0 },
+          events: ["create"],
+          step: 3,
+          inFrontWhen: { keyword: "on" },
+        }),
+      },
+    });
+    const facts = source({ evaluatedOf: (key) => key === "create" });
+    const reads = { kind: "callback", events: ["create"], step: 3 };
+
+    expect(said(declareClassBody(stepped, classOf("Account", facts)))).toEqual([
+      { ...reads, methods: ["sync"], inFront: true },
+      { ...reads, methods: ["index"] },
+      { ...reads, methods: ["audit"] },
+    ]);
+  });
+
   it("defines an instance method from a call's block, named the way the library turns the string it settles to into a name", () => {
     const tests = classBody({
       calls: {

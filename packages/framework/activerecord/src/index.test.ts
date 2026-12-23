@@ -29,7 +29,12 @@ describe("the ActiveRecord pack", () => {
 
   it("counts the writes that skip callbacks as writes that run none", () => {
     const [pattern] = activeRecordStorage({ storageSystem: "postgresql" });
-    for (const write of ["update_column", "update_columns", "increment!"]) {
+    for (const write of [
+      "update_column",
+      "update_columns",
+      "increment!",
+      "upsert",
+    ]) {
       expect(pattern?.writes).toContain(write);
       expect(pattern?.callbacks?.eventOf[write]).toBeUndefined();
     }
@@ -76,9 +81,11 @@ describe("the ActiveRecord pack", () => {
       methods: { from: 0 },
       events: ["create", "update", "destroy"],
       narrowedBy: { keyword: "on" },
+      step: 6,
     });
     expect(body?.calls.before_save).toMatchObject({
       events: ["create", "update"],
+      inFrontWhen: { keyword: "prepend" },
     });
   });
 

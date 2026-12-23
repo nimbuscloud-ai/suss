@@ -32,6 +32,7 @@ import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
 import {
   argumentsLeftAloneBy,
+  askedAhead,
   assembleSummary,
   composeUnits,
   createCacheLayer,
@@ -47,16 +48,20 @@ import {
   runPackHook,
   runRootOf,
   runUnreadOf,
+  SkippedFiles,
   stampModuleImports,
   stampModules,
   storedPathsOfRun,
+  withoutFailedFiles,
 } from "@suss/extractor";
 import { collectsFile } from "@suss/recognize";
 import {
   addPackWords,
+  changesBetween,
   DependencyLedger,
   FactLog,
   factsKeptFrom,
+  fileOfKey,
   importedFilesByFile,
   mergeStoredDependencies,
   noDependencies,
@@ -187,6 +192,7 @@ import type { StoredDependencies, StoredFacts } from "@suss/resolution";
 import type { BodyBlocks, Range } from "./ast.js";
 import type { DefinedMethod } from "./classBodies.js";
 import type { ReachSeed } from "./discovery.js";
+import type { FileExits } from "./exits.js";
 import type { GemfileLock } from "./gemfileLock.js";
 import type {
   LibraryException,
@@ -203,6 +209,7 @@ import type {
   StoredSeed,
   StoredUnit,
 } from "./reuse.js";
+import type { SubUnitReading } from "./subUnits.js";
 import type { EvaluatedFile } from "./values/evaluator.js";
 
 export interface ExtractRubyOptions {
@@ -227,6 +234,11 @@ export interface ExtractRubyOptions {
   modules?: readonly DeclaredModule[];
   /** Parses an earlier run in this process left, for a file whose text is unchanged. */
   keptParses?: KeptRubyParses;
+  /**
+   * Goes on without a file suss throws an error on or can't open, and reports
+   * it in `RunUnread.filesSkipped`. Off by default, where the error ends the run.
+   */
+  skipFailedFiles?: boolean;
 }
 
 export type KeptRubyParses = KeptParses<RbNode>;
@@ -357,6 +369,8 @@ export class RunFacts {
     db: Database,
     packs: readonly RubyPack[],
     lock: GemfileLock | null = null,
+    /** Which files the run goes on without. By default an error on one is thrown. */
+    private readonly skipped: SkippedFiles = new SkippedFiles(false),
   ) {
     this.db = db;
     this.packs = packs;
@@ -399,7 +413,11 @@ export class RunFacts {
     const associations = emitConstantBindings(this.db, this.constants);
     const known = new Set(this.parsed.map(({ file }) => file));
     for (const { file, root } of this.parsed) {
-      emitRequireFacts(this.db, file, root, known);
+      this.skipped.read(
+        file,
+        () => emitRequireFacts(this.db, file, root, known),
+        undefined,
+      );
     }
     bindEvaluator(
       this.db,
@@ -453,8 +471,8 @@ export class RunFacts {
       return;
     }
     const source = rubyFactSource(this.db);
-    askClassBodies(this.db, this.parsed);
-    for (const { file, root } of this.parsed) {
+    askedAhead(() => askClassBodies(this.db, this.parsed), undefined);
+    const stateFile = ({ file, root }: EvaluatedFile): void => {
       const bodies = classBodiesIn(
         this.db,
         file,
@@ -478,6 +496,9 @@ export class RunFacts {
         );
       }
       emitClassCallbacks(this.db, bodies);
+    };
+    for (const one of this.parsed) {
+      this.skipped.read(one.file, () => stateFile(one), undefined);
     }
   }
 }
@@ -533,6 +554,8 @@ type ModuleDraft = { -readonly [K in keyof StoredModule]: StoredModule[K] };
  */
 type Discovered =
   | {
+      /** The file whose discovery found it, which can differ from the one it is written in. */
+      readonly file: string;
       readonly raw: RawCodeStructure;
       readonly seedKey: string | null;
       /** Set for a unit to report only when the walk reached a project method from it. */
@@ -765,16 +788,22 @@ export async function extractRubyProject(
     plan === null || claimsSubUnits(options.packs)
       ? null
       : recordsToReplay<RubyFileRecord>(plan.roots);
-  if (plan !== null && records !== null) {
-    try {
-      return await runRuby(
-        options,
+  const parses = options.keptParses ?? keptRubyParses();
+  const readFiles = (previous: Previous | null): Promise<ExtractRubyResult> =>
+    withoutFailedFiles(options.skipFailedFiles === true, (skipped) =>
+      runRuby(
+        { ...options, keptParses: parses },
         walked,
         cache,
-        { plan, records },
+        previous,
         beforeLookup,
         lock,
-      );
+        skipped,
+      ),
+    );
+  if (plan !== null && records !== null) {
+    try {
+      return await readFiles({ plan, records });
     } catch (error) {
       if (!(error instanceof ReplayFailed)) {
         throw error;
@@ -782,7 +811,7 @@ export async function extractRubyProject(
     }
   }
   options.onCacheDiagnostic?.(lookup.diagnostic);
-  return runRuby(options, walked, cache, null, beforeLookup, lock);
+  return readFiles(null);
 }
 
 /** A stored seed with its node found again in this run's trees. */
@@ -821,20 +850,22 @@ function summaryRootOf(options: ExtractRubyOptions): string | undefined {
 }
 
 async function runRuby(
-  options: ExtractRubyOptions,
+  options: ExtractRubyOptions & { keptParses: KeptRubyParses },
   walked: WalkedFiles,
   cache: RunCache,
   previous: Previous | null,
   beforeLookup: ReadonlyMap<string, PackTally>,
   lock: GemfileLock | null,
+  skipped: SkippedFiles,
 ): Promise<ExtractRubyResult> {
   const { timer, cacheDir } = cache;
+  const files = walked.files.filter((file) => !skipped.has(file));
   const db = new Database();
   const summaryRoot = summaryRootOf(options);
   if (summaryRoot !== undefined) {
     readTestFilesFrom(db, summaryRoot);
   }
-  const summaries: BehavioralSummary[] = [];
+  let summaries: BehavioralSummary[] = [];
   const gapHandling = options.gapHandling ?? "permissive";
   // With a cache, every question, every read of another file and every hook
   // that throws is charged to the discovery or the scan it happened in. A
@@ -843,7 +874,7 @@ async function runRuby(
     cacheDir === null || claimsSubUnits(options.packs)
       ? null
       : new DependencyLedger(
-          walked.files,
+          files,
           storedPathsOfRun(walked.files[0]).paths.keyText,
         );
   const tallies = createPackTallies(options.packs, beforeLookup, () =>
@@ -855,34 +886,41 @@ async function runRuby(
   }
   // One cache for the run, so a class that is both an input file and the
   // target of a wiring keyword is parsed once.
-  const parses = options.keptParses ?? keptRubyParses();
+  const parses = options.keptParses;
   const trees = createFileCache(
     (source, absPath) => parses.parse(absPath, source, parseRubyRoot),
-    (absPath) => rubySourceOf(absPath, walked.templates),
+    // A class in a file left out of the run is one the run can't find.
+    (absPath) =>
+      skipped.has(absPath) ? null : rubySourceOf(absPath, walked.templates),
   );
   const fileCache = ledger === null ? trees : watchFileCache(trees, ledger);
 
   // Facts are emitted for every file before discovery starts, because the
   // storage recognizer asks during discovery which file defines a constant.
-  const facts = new RunFacts(db, options.packs, lock);
+  const facts = new RunFacts(db, options.packs, lock, skipped);
   const { parsed, bodyBlocks, definedMethods } = facts;
-  for (const file of walked.files) {
-    await timer.timeAsync("parse", async () => {
-      const root = await trees.get(file);
-      if (root !== null) {
-        log?.startFile();
-        facts.addFile(file, root);
-        log?.endFile(file);
-      }
-    });
+  const stateFile = async (file: string): Promise<void> => {
+    const root = await trees.get(file);
+    if (root !== null) {
+      log?.startFile();
+      facts.addFile(file, root);
+      log?.endFile(file);
+    }
+  };
+  for (const file of files) {
+    await timer.timeAsync("parse", () =>
+      skipped.readAsync(file, () => stateFile(file), undefined),
+    );
   }
   // A file read later in the run for its constants is parsed through the
   // same holder, so letting go of the rest now frees only last run's trees.
-  options.keptParses?.keepOnly(walked.files);
+  parses.keepOnly(walked.files);
+  skipped.startAgainIfAnyThrew();
   const rootsByFile = new Map(parsed.map(({ file, root }) => [file, root]));
   const dynamicNames = timer.time("discover", () => {
     log?.startJoined();
     facts.finish();
+    skipped.startAgainIfAnyThrew();
     const names = readDynamicNames(db, rootsByFile);
     if (ledger !== null) {
       settleNamedParameters(db);
@@ -929,13 +967,20 @@ async function runRuby(
       ? path.relative(options.workspaceRoot, file)
       : file;
 
+  const changesSince =
+    previous === null
+      ? null
+      : changesBetween(previous.plan, previous.records, files);
   const reuse =
-    previous === null || log === null || ledger === null
+    previous === null ||
+    changesSince === null ||
+    log === null ||
+    ledger === null
       ? null
       : timer.time("cache.plan", () => {
           const changes = replayChanges({
             files: parsed.map(({ file }) => file),
-            plan: previous.plan,
+            plan: changesSince,
             records: previous.records,
             ledger,
             log,
@@ -943,7 +988,7 @@ async function runRuby(
           });
           return rubyEntryReuse(
             previous.records,
-            previous.plan.changed,
+            changesSince.changed,
             changes,
           );
         });
@@ -1052,15 +1097,44 @@ async function runRuby(
         tallies,
       }),
     ];
-    const rawUnits = await timer.timeAsync("discover", () =>
-      ledger === null
-        ? discover()
-        : ledger.chargingAsync(charge, () => {
-            forgetEvaluations(db);
-            ledger.readFile(file);
-            return discover();
-          }),
-    );
+    const readLoadTime = () => ({
+      reads: stdlibReads(root, db).map((one) => one.effect),
+      calls: moduleScopeInvocationEffects(
+        root,
+        inheritedMethods,
+        EVERY_ARGLESS_CALL,
+        db,
+      ),
+    });
+    const readUnits = async () => {
+      const rawUnits = await timer.timeAsync("discover", () =>
+        ledger === null
+          ? discover()
+          : ledger.chargingAsync(charge, () => {
+              forgetEvaluations(db);
+              ledger.readFile(file);
+              return discover();
+            }),
+      );
+      const loadTime = timer.time("discover", () =>
+        ledger === null
+          ? readLoadTime()
+          : ledger.charging(charge, readLoadTime),
+      );
+      return { rawUnits, loadTime };
+    };
+    const read = await skipped.readAsync(file, readUnits, null);
+    if (read === null) {
+      // The record keeps the file's facts, so work that read them is reused.
+      discoveries.set(file, {
+        discovery: { files: "", values: "", checks: [] },
+        units: [],
+        module: { seedKey: moduleKey, summary: null, onlyIfItReaches: true },
+      });
+      continue;
+    }
+
+    const { rawUnits, loadTime } = read;
     const units: UnitDraft[] = [];
     for (const raw of rawUnits) {
       const dedup = discoveredAs(raw);
@@ -1089,7 +1163,7 @@ async function runRuby(
       }
       discovered.add(dedup);
       tallyUnit(tallies, recognition);
-      found.push({ raw, seedKey, draft: units[units.length - 1] });
+      found.push({ file, raw, seedKey, draft: units[units.length - 1] });
       if (seed !== undefined && seedKey !== null && !seedKeys.has(seedKey)) {
         seedKeys.add(seedKey);
         seeds.push({
@@ -1103,24 +1177,13 @@ async function runRuby(
 
     seedKeys.add(moduleKey);
     seeds.push(moduleSeed);
-    const readLoadTime = () => ({
-      reads: stdlibReads(root, db).map((one) => one.effect),
-      calls: moduleScopeInvocationEffects(
-        root,
-        inheritedMethods,
-        EVERY_ARGLESS_CALL,
-        db,
-      ),
-    });
-    const loadTime = timer.time("discover", () =>
-      ledger === null ? readLoadTime() : ledger.charging(charge, readLoadTime),
-    );
     const moduleDraft: ModuleDraft = {
       seedKey: moduleKey,
       summary: null,
       onlyIfItReaches: loadTime.reads.length === 0,
     };
     found.push({
+      file,
       raw: moduleInitUnit({
         name: path.basename(displayPath),
         file: displayPath,
@@ -1198,6 +1261,7 @@ async function runRuby(
       ...(reuse === null ? {} : { replay: new WalkReplay(reuse, rootsByFile) }),
       ...(ledger === null ? {} : { ledger }),
       ...(subUnits === null ? {} : { claimsIn: db }),
+      skipped,
     }),
   );
   // A file whose load-time work is all in calls the walk could not follow
@@ -1236,12 +1300,19 @@ async function runRuby(
       continue;
     }
     const { raw } = entry;
-    if (seedKey !== null) {
-      dropPropertyReads(raw, reached.propertyReadsByKey.get(seedKey));
-    }
+    const assemble = (): BehavioralSummary => {
+      if (seedKey !== null) {
+        dropPropertyReads(raw, reached.propertyReadsByKey.get(seedKey));
+      }
+      return assembleSummary(raw, { gapHandling });
+    };
     const summary = timer.time("summarize", () =>
-      assembleSummary(raw, { gapHandling }),
+      skipped.read(entry.file, assemble, null),
     );
+    if (summary === null) {
+      continue;
+    }
+
     summaries.push(summary);
     assembledHere.add(summary);
     if (entry.draft !== undefined) {
@@ -1254,18 +1325,25 @@ async function runRuby(
   // The walk started from each claimed block, so a sub-unit's calls are
   // placed below the way a discovered unit's are.
   if (subUnits !== null) {
+    const reading: SubUnitReading = {
+      registry: subUnits,
+      facts: db,
+      exceptions,
+      displayPathOf,
+      storage,
+      jobs,
+      inheritedMethods,
+      gapHandling,
+      propertyReadsByKey: reached.propertyReadsByKey,
+    };
     const built = timer.time("summarize", () =>
-      subUnitSummaries([...summariesBySeed, ...reached.summariesByKey], {
-        registry: subUnits,
-        facts: db,
-        exceptions,
-        displayPathOf,
-        storage,
-        jobs,
-        inheritedMethods,
-        gapHandling,
-        propertyReadsByKey: reached.propertyReadsByKey,
-      }),
+      [...summariesBySeed, ...reached.summariesByKey].flatMap((parent) =>
+        skipped.read(
+          fileOfKey(parent[0]),
+          () => subUnitSummaries([parent], reading),
+          [],
+        ),
+      ),
     );
     for (const { key, summary } of built) {
       summaries.push(summary);
@@ -1305,6 +1383,15 @@ async function runRuby(
     );
   }
   summaries.push(...reached.summaries);
+  const exits = parsed.flatMap(({ file, root }) =>
+    skipped.read<FileExits[]>(
+      file,
+      () => [{ file, sites: exitSites(root) }],
+      [],
+    ),
+  );
+  // Nothing after this reads one file's code, so no more files join these.
+  summaries = skipped.leftFrom(summaries, displayPathOf);
 
   // An under-question given up on its budget depends on how much the run
   // asked before it, which a replay changes, so such a run starts over.
@@ -1341,19 +1428,14 @@ async function runRuby(
   const composed = timer.time("summarize", () => {
     // Before the cache write and over every summary, reused ones included:
     // only a run with every file unchanged serves the stored marks.
-    markExitCodeFunctions(
-      summaries,
-      parsed.map(({ file, root }) => ({ file, sites: exitSites(root) })),
-      db,
-      options.workspaceRoot,
-    );
+    markExitCodeFunctions(summaries, exits, db, options.workspaceRoot);
     return composeUnits(summaries, { gapHandling });
   });
 
   const walkedFiles = new Map(
     parsed.map(({ file }) => [displayPathOf(file), file]),
   );
-  const unread = runUnreadOf({ tallies });
+  const unread = runUnreadOf({ tallies, filesSkipped: skipped.list() });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is not cached. A cache hit skips the stages that
     // explain an empty run, so a misconfigured project would keep getting
@@ -1385,7 +1467,7 @@ async function runRuby(
                 ),
                 factsKeptFrom(
                   parsed.map(({ file }) => file),
-                  previous?.plan ?? null,
+                  changesSince,
                 ),
               ),
             }),

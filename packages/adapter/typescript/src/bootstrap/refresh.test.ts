@@ -268,6 +268,110 @@ describe("an adapter kept between runs", () => {
     expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
   });
 
+  it("starts over when the tsconfig it extends moves a path", async () => {
+    const dir = await makeProject();
+    const mapping = (target: string): string =>
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ES2022",
+          moduleResolution: "bundler",
+          strict: true,
+          paths: { "@status": [target] },
+        },
+      });
+    await write(
+      dir,
+      "tsconfig.json",
+      JSON.stringify({ extends: "./tsconfig.base.json", include: ["src"] }),
+    );
+    await write(dir, "tsconfig.base.json", mapping("./src/status.ts"));
+    await write(dir, "src/teapot.ts", statusFile(418));
+    await write(
+      dir,
+      "src/orders.ts",
+      [
+        'import { statusFor } from "@status";',
+        "export function get(id: string): number {",
+        "  return statusFor(id);",
+        "}",
+      ].join("\n"),
+    );
+    const kept = adapterFor(dir);
+    const before = await kept.extractAll();
+    const project = kept.tsProject;
+
+    await write(dir, "tsconfig.base.json", mapping("./src/teapot.ts"));
+    kept.refresh();
+    const after = await kept.extractAll();
+
+    expect(kept.tsProject).not.toBe(project);
+    expect(comparable(after)).not.toEqual(comparable(before));
+    expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
+  });
+
+  it("starts over when a package.json sends an import elsewhere, and not for another field", async () => {
+    const dir = await makeProject();
+    const manifest = (fields: object): Promise<void> =>
+      write(dir, "src/status/package.json", JSON.stringify(fields));
+    await fs.rm(path.join(dir, "src/status.ts"));
+    await write(dir, "src/status/ok.ts", statusFile(200));
+    await write(dir, "src/status/teapot.ts", statusFile(418));
+    await manifest({ main: "./ok.ts" });
+    const kept = adapterFor(dir);
+    await kept.loadProgram();
+    const before = await kept.extractAll();
+
+    await manifest({ main: "./ok.ts", description: "Statuses" });
+    expect(kept.refresh().startedOver).toBeNull();
+
+    await manifest({ main: "./teapot.ts" });
+    const report = kept.refresh();
+    const after = await kept.extractAll();
+
+    expect(report.startedOver).toContain("package.json");
+    expect(comparable(after)).not.toEqual(comparable(before));
+    expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
+  });
+
+  it.each([
+    ["a file is generated where an import looked for it", {}, "generated/ now"],
+    [
+      "a .ts file appears beside the .js file an import led to",
+      { "generated/client.js": "export const statusFor = () => 418;" },
+      "client.ts now",
+    ],
+  ])(
+    "starts over when %s, outside the include set",
+    async (_name, already, reason) => {
+      const dir = await makeProject();
+      for (const [file, text] of Object.entries(already)) {
+        await write(dir, file, text);
+      }
+      await write(
+        dir,
+        "src/orders.ts",
+        [
+          'import { statusFor } from "../generated/client";',
+          "export function get(id: string): number {",
+          "  return statusFor(id);",
+          "}",
+        ].join("\n"),
+      );
+      const kept = adapterFor(dir);
+      const before = await kept.extractAll();
+      expect(kept.refresh().startedOver).toBeNull();
+
+      await write(dir, "generated/client.ts", statusFile(200));
+      const report = kept.refresh();
+      const after = await kept.extractAll();
+
+      expect(report.startedOver).toContain(reason);
+      expect(comparable(after)).not.toEqual(comparable(before));
+      expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
+    },
+  );
+
   it("starts over when a loaded file is deleted", async () => {
     const dir = await makeProject();
     const kept = adapterFor(dir);
