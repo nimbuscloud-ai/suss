@@ -24,9 +24,10 @@ def fetch_order(order_id: str) -> dict | None:
 | `httpx.get(url)`, `.post(...)`, `.put(...)`, `.patch(...)`, `.delete(...)`, `.head(...)`, `.options(...)` | an HTTP client summary on the calling function for that method and URL path (evaluating f-strings and constants) |
 | `httpx.request(method, url)` | an HTTP client summary for `method` and `url` (positional or `method=` / `url=`) |
 | `httpx.Client(base_url=...)`, `httpx.AsyncClient(base_url=...)` | calls on assigned clients or `with` / `async with` blocks, joining relative paths onto `base_url`'s path |
-| `if res.status_code == 404:` or `if not res.is_success:` | which response statuses the caller handles (checked against what the server route returns) |
+| `if res.status_code == 404:`, `in (404, 410)`, `== httpx.codes.NOT_FOUND`, or `if res.is_error:` and the other `is_` members | which response statuses the caller handles (checked against what the server route returns) |
+| `res.raise_for_status()` | a raise of `HTTPStatusError` for any status outside 200 to 299, redirects included, which an `except` around it can catch. httpx 0.20 and later raise on a redirect, and earlier versions don't |
 | `res.json()`, `res.text`, `res.content` | which response body fields the caller reads |
-| `follow_redirects=True` | marks 3xx redirects as followed instead of returned to the caller (httpx returns 3xx responses by default) |
+| `follow_redirects=True` | marks 3xx redirects as followed instead of returned to the caller (httpx 0.20 and later return 3xx responses by default) |
 
 ## Options
 
@@ -34,7 +35,6 @@ This pack doesn't take any options.
 
 ## What it can't read
 
-- `res.raise_for_status()` isn't modeled yet as handling non-2xx statuses. Explicit checks on `res.status_code` or `res.is_success` are read.
 - When a URL comes from a function parameter and can't be resolved to a path, suss records the HTTP call without a path and doesn't pair it against routes.
 - Calls made at module level outside any function are skipped.
 

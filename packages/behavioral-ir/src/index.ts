@@ -312,8 +312,11 @@ export {
   readsThroughBody,
   refEndsInMember,
   replacePredicateRefs,
+  type StatusBounds,
   type StatusMembers,
   statusMembersOf,
+  statusRangesTested,
+  statusWithin,
   testsStatus,
 } from "./statusTests.js";
 export {

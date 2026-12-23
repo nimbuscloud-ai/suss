@@ -4,7 +4,7 @@
  * function spelled `join` does not match the `os.path` row.
  */
 
-import { field } from "../ast.js";
+import { children, field } from "../ast.js";
 import { resolveName, scopeAt } from "../scope.js";
 import { peelValue } from "./lowering.js";
 
@@ -74,6 +74,9 @@ function memberChainOf(node: PyNode): string[] | null {
     }
     names.unshift(attribute.text);
     current = peelValue(object);
+  }
+  if (current.type === "dotted_name") {
+    return children(current).map((name) => name.text);
   }
   if (current.type !== "identifier") {
     return null;

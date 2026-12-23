@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { evalPredicate, replacePredicateRefs } from "@suss/behavioral-ir";
 import { assessConfidence, raiseLeaves } from "@suss/extractor";
 import {
   anyOf,
@@ -15,10 +16,12 @@ import { parsePython } from "./parser.js";
 import { factsForFile } from "./project.js";
 import { bindModule } from "./scope.js";
 
+import type { ValueRef } from "@suss/behavioral-ir";
 import type {
   ClientResponse,
   RawBranch,
   RawCodeStructure,
+  RawCondition,
 } from "@suss/extractor";
 import type { HttpRequests } from "@suss/recognize";
 import type { PythonPack } from "./pack.js";
@@ -1147,6 +1150,359 @@ describe("a function that calls a request function", () => {
     );
 
     expect(units).toEqual([]);
+  });
+});
+
+const MEMBER_VALUES: Record<string, (status: number) => number | boolean> = {
+  status_code: (status) => status,
+  ok: (status) => status < 400,
+};
+
+/** The last member read, off a variable or off a call. */
+function memberReadBy(ref: ValueRef): string {
+  if (ref.type === "dependency") {
+    return ref.accessChain.at(-1) ?? "";
+  }
+  return ref.type === "derived" && ref.derivation.type === "propertyAccess"
+    ? ref.derivation.property
+    : "";
+}
+
+/** Whether a response with this status can take a path under this condition. */
+function allows(condition: RawCondition, status: number): boolean {
+  if (condition.structured === null) {
+    return true;
+  }
+  const settled = replacePredicateRefs(condition.structured, (ref) => {
+    const value = MEMBER_VALUES[memberReadBy(ref)]?.(status);
+    return value === undefined ? ref : { type: "literal", value };
+  });
+  const fails = condition.polarity === "positive" ? "false" : "true";
+  return evalPredicate(settled, {}) !== fails;
+}
+
+/** Which of 200, 302, 404 and 500 can take each branch, as `return 200 302`. */
+function statusesByPath(unit: RawCodeStructure | undefined): string[] {
+  return (unit?.branches ?? []).map(({ terminal, conditions }) => {
+    const allowed = [200, 302, 404, 500].filter((status) =>
+      conditions.every((condition) => allows(condition, status)),
+    );
+    return [terminal.kind, ...allowed].join(" ");
+  });
+}
+
+describe("the ways a caller tests a status", () => {
+  const LIBRARY: PythonPack = {
+    ...PACK,
+    requestRecognizers: requestRecognizersOf([
+      httpclient({
+        statusCode: ["status_code"],
+        success: ["ok"],
+        body: ["json"],
+        statusRanges: { is_error: [400, 599] },
+        raisesOnFailure: {
+          method: "raise_for_status",
+          passes: [100, 399],
+          raises: "httpclient.HTTPError",
+        },
+      }),
+    ]),
+    statusCodeConstants: { "httpclient.codes.not_found": 404 },
+    libraryExceptions: {
+      "httpclient.RequestError": { extends: "builtins.OSError" },
+      "httpclient.HTTPError": { extends: "httpclient.RequestError" },
+    },
+  };
+
+  async function paths(...body: string[]): Promise<string[]> {
+    const source = [
+      "import httpclient",
+      "from http import HTTPStatus",
+      "from httpclient import codes",
+      "MISSING = (404, HTTPStatus.GONE)",
+      "def check(response):",
+      "    response.raise_for_status()",
+      "def fetch(other):",
+      ...body.map((line) => `    ${line}`),
+    ].join("\n");
+    const units = await unitsOf(source, [LIBRARY]);
+    return statusesByPath(units.find((unit) => unit.identity.name === "fetch"));
+  }
+
+  const GET = 'r = httpclient.get("https://x.test/item")';
+  const guardedBy = (test: string) =>
+    paths(GET, `if ${test}:`, "    return None", "return r.json()");
+  const MISSING_ONLY = ["return 404", "return 200 302 500"];
+
+  it.each([
+    "r.status_code == HTTPStatus.NOT_FOUND",
+    "r.status_code == HTTPStatus.NOT_FOUND.value",
+    "r.status_code == httpclient.codes.not_found",
+    "codes.not_found == r.status_code",
+    "r.status_code in (404, 410)",
+    "r.status_code in [HTTPStatus.NOT_FOUND]",
+    "r.status_code in {404, 410}",
+    "r.status_code in MISSING",
+    "r.status_code in frozenset({404})",
+    "r.status_code in range(404, 411)",
+    "404 <= r.status_code <= 410",
+    "(status := r.status_code) == 404",
+  ])("reads `%s` as a test for 404", async (test) => {
+    expect(await guardedBy(test)).toEqual(MISSING_ONLY);
+  });
+
+  it.each([
+    "r.status_code not in (200, 302)",
+    "not r.ok",
+    "r.is_error",
+    "r.status_code not in range(100, 400)",
+  ])("reads `%s` as a test for a failure", async (test) => {
+    expect(await guardedBy(test)).toEqual(["return 404 500", "return 200 302"]);
+  });
+
+  it.each(["r.status_code // 100 != 2", "not (200 <= r.status_code < 300)"])(
+    "reads `%s` as a test for anything but a success",
+    async (test) => {
+      expect(await guardedBy(test)).toEqual([
+        "return 302 404 500",
+        "return 200",
+      ]);
+    },
+  );
+
+  it("reads a test of a local the status was copied into", async () => {
+    expect(
+      await paths(
+        GET,
+        "status = r.status_code",
+        "if status == 404:",
+        "    return None",
+        "return r.json()",
+      ),
+    ).toEqual(MISSING_ONLY);
+  });
+
+  it("leaves a local that two statements set unread", async () => {
+    const all = "return 200 302 404 500";
+
+    expect(
+      await paths(
+        GET,
+        "status = r.status_code",
+        "if other:",
+        "    status = 1",
+        "if status == 404:",
+        "    return None",
+        "return r.json()",
+      ),
+    ).toEqual(expect.arrayContaining([all]));
+  });
+
+  it("reads a local that one branch sets, since Python raises when nothing set it", async () => {
+    const seen = await paths(
+      GET,
+      "if other:",
+      "    status = r.status_code",
+      "if status == 404:",
+      "    return None",
+      "return r.json()",
+    );
+    expect(new Set(seen)).toEqual(new Set(MISSING_ONLY));
+  });
+
+  it.each([
+    [
+      "a parameter",
+      [
+        "def fetch(other, status=200):",
+        `    ${GET}`,
+        "    if other:",
+        "        status = r.status_code",
+      ],
+    ],
+    [
+      "a `global` name",
+      [
+        "def fetch(other):",
+        "    global status",
+        `    ${GET}`,
+        "    status = r.status_code",
+      ],
+    ],
+    [
+      "a name an inner function sets",
+      [
+        "def fetch(other):",
+        `    ${GET}`,
+        "    status = r.status_code",
+        "    def reset():",
+        "        nonlocal status",
+        "        status = 1",
+        "    reset()",
+      ],
+    ],
+  ])("leaves a test of %s unread", async (_, lines) => {
+    const units = await unitsOf(
+      [
+        "import httpclient",
+        ...lines,
+        "    if status == 404:",
+        "        return None",
+        "    return r.json()",
+      ].join("\n"),
+      [LIBRARY],
+    );
+    const seen = statusesByPath(
+      units.find((unit) => unit.identity.name === "fetch"),
+    );
+    expect(new Set(seen)).toEqual(new Set(["return 200 302 404 500"]));
+  });
+
+  it("leaves a collection with a value suss can't tell unread", async () => {
+    expect(await guardedBy("r.status_code in (404, other)")).toEqual([
+      "return 200 302 404 500",
+      "return 200 302 404 500",
+    ]);
+  });
+
+  it("reads a case written as a constant", async () => {
+    expect(
+      await paths(
+        GET,
+        "match r.status_code:",
+        "    case HTTPStatus.NOT_FOUND | HTTPStatus.GONE:",
+        "        return None",
+        "return r.json()",
+      ),
+    ).toEqual(MISSING_ONLY);
+  });
+
+  it("lists both ways through a conditional on the status", async () => {
+    expect(
+      await paths(GET, "return r.json() if r.status_code == 404 else None"),
+    ).toEqual(MISSING_ONLY);
+  });
+
+  it("lists both ways through a test the function returns", async () => {
+    expect(await paths(GET, "return r.status_code == 404")).toEqual(
+      MISSING_ONLY,
+    );
+  });
+
+  it("makes one path of a function that returns the status", async () => {
+    expect(await paths(GET, "return r.status_code")).toEqual([
+      "return 200 302 404 500",
+    ]);
+  });
+
+  it("reads a test on the call itself", async () => {
+    expect(
+      await paths('return httpclient.get("https://x.test/item").ok'),
+    ).toEqual(["return 200 302", "return 404 500"]);
+  });
+
+  it("keeps the arguments of two calls whose statuses one function tests", async () => {
+    const units = await unitsOf(
+      [
+        "import httpclient",
+        "def fetch():",
+        '    if httpclient.get("https://x.test/a").status_code == 404:',
+        "        return 1",
+        '    if httpclient.get("https://x.test/b").status_code == 404:',
+        "        return 2",
+        "    return 3",
+      ].join("\n"),
+      [LIBRARY],
+    );
+
+    expect(units).toHaveLength(2);
+    for (const { branches } of units) {
+      const [first, second] = (branches[1]?.conditions ?? []).map((one) =>
+        JSON.stringify(one.structured),
+      );
+      expect(first).toContain("https://x.test/a");
+      expect(second).toContain("https://x.test/b");
+    }
+  });
+
+  it.each([
+    [
+      "something other than the response",
+      [GET, "status = other.status_code", "other.reload()"],
+    ],
+    [
+      "a response the function sends again",
+      [GET, "status = r.status_code", "r = other.send()"],
+    ],
+    [
+      "a status the function sets",
+      [GET, "status = r.status_code", "r.status_code = 200"],
+    ],
+  ])("leaves a copy of %s under the local's name", async (_, lines) => {
+    const units = await unitsOf(
+      [
+        "import httpclient",
+        "def fetch(req):",
+        "    other = make()",
+        ...[...lines, "if status == 404:", "    return None", "return 1"].map(
+          (line) => `    ${line}`,
+        ),
+      ].join("\n"),
+      [LIBRARY],
+    );
+
+    expect(units[0]?.branches[0]?.conditions[0]?.structured).toMatchObject({
+      left: { type: "unresolved", sourceText: "status" },
+    });
+  });
+
+  it("raises for a failure at `raise_for_status()`", async () => {
+    expect(await paths(GET, "r.raise_for_status()", "return r.json()")).toEqual(
+      expect.arrayContaining(["throw 404 500", "return 200 302"]),
+    );
+  });
+
+  it("raises where the call is chained onto the request", async () => {
+    expect(
+      await paths(
+        'return httpclient.get("https://x.test/item").raise_for_status()',
+      ),
+    ).toEqual(expect.arrayContaining(["throw 404 500", "return 200 302"]));
+  });
+
+  it("raises where a helper the response is handed to calls it", async () => {
+    expect(await paths(GET, "check(r)", "return r.json()")).toEqual(
+      expect.arrayContaining(["throw 404 500", "return 200 302"]),
+    );
+  });
+
+  it("raises on a response opened with `with`", async () => {
+    expect(
+      await paths(
+        'with httpclient.get("https://x.test/item") as r:',
+        "    r.raise_for_status()",
+        "    return r.json()",
+      ),
+    ).toEqual(expect.arrayContaining(["throw 404 500", "return 200 302"]));
+  });
+
+  it("sends the failures to an except that catches a class above the error", async () => {
+    expect(
+      await paths(
+        GET,
+        "try:",
+        "    r.raise_for_status()",
+        "except httpclient.RequestError:",
+        "    return None",
+        "return r.json()",
+      ),
+    ).toEqual(expect.arrayContaining(["return 404 500", "return 200 302"]));
+  });
+
+  it("does not read the method on something other than the response", async () => {
+    expect(
+      await paths(GET, "other.raise_for_status()", "return r.json()"),
+    ).toEqual(["return 200 302 404 500"]);
   });
 });
 

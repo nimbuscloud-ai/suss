@@ -2477,6 +2477,27 @@ export function valuesSetTo(fn: PyNode, name: string): (PyNode | null)[] {
 }
 
 /**
+ * What a local read here was set to, when one statement of its function
+ * sets it. Null for a parameter, which starts with the caller's value,
+ * and for a name a `global` or `nonlocal` lets other functions set.
+ */
+export function onlyValueSetTo(name: PyNode): PyNode | null {
+  const fn = enclosingFunction(name);
+  if (fn === null || functionBinding(name)?.id !== fn.id) {
+    return null;
+  }
+  const values = valuesSetTo(fn, name.text);
+  const [only] = values;
+  if (only === undefined || only === null || values.length > 1) {
+    return null;
+  }
+  const setInside = fn
+    .descendantsOfType("nonlocal_statement")
+    .some((shared) => children(shared).some(({ text }) => text === name.text));
+  return setInside ? null : only;
+}
+
+/**
  * `body` is the function's body when the caller has already read it. The
  * caller's walks then reuse the children this reading fetched off the tree.
  */

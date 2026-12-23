@@ -14,7 +14,13 @@
  * function's body here.
  */
 
-import { restBinding, statusMembersOf, testsStatus } from "@suss/behavioral-ir";
+import {
+  DEFAULT_STATUS_ACCESSORS,
+  restBinding,
+  statusMembersOf,
+  statusRangesTested,
+  testsStatus,
+} from "@suss/behavioral-ir";
 import {
   reachingEnd,
   requestBindingFrom,
@@ -48,8 +54,13 @@ import {
 } from "./provenance.js";
 import { positionalParameters } from "./reach/closure.js";
 import { isMethod } from "./receivers.js";
-import { type HandOffOptions, responseHandOffs } from "./responseHandOff.js";
+import {
+  type HandOffOptions,
+  raisesOnFailure,
+  responseHandOffs,
+} from "./responseHandOff.js";
 import { type ResponseReads, withResponseReads } from "./responseReads.js";
+import { statusReadsIn } from "./statusReads.js";
 import {
   moduleOf,
   nodeOfResolutionKey,
@@ -85,6 +96,9 @@ export interface ClientCallOptions {
   /** Each pack's tally, which a hook that throws is charged to. */
   tallies?: ReadonlyMap<string, PackTally> | undefined;
 }
+
+/** Where the status is read when a pack doesn't say, as aiohttp's `response.status`. */
+const DEFAULT_STATUS_MEMBER = DEFAULT_STATUS_ACCESSORS[0] ?? "status";
 
 /** One pack's request hooks, each with the units it found so far. */
 interface Requesting {
@@ -299,15 +313,25 @@ function callerBranches(
   if (body === null) {
     return [handsBack(range, effects)];
   }
-  const raised = raisesIn(body, {
-    calls: [],
-    module: moduleOf(definition),
-    facts: reading.facts,
-  });
-  const handOffs =
-    reading.handOff === undefined
-      ? []
-      : responseHandOffs(sites, reading.handOff);
+  const raised = [
+    ...raisesIn(body, {
+      calls: [],
+      module: moduleOf(definition),
+      facts: reading.facts,
+    }),
+    ...raisesOnFailure(sites, reading.handOff),
+  ];
+  const handOffs = responseHandOffs(sites, reading.handOff);
+  const known = statusReadsIn(
+    body,
+    reading.statusMembers.members,
+    reading.handOff,
+  );
+  const testsTheStatus = (condition: PyNode): boolean =>
+    testsStatus(
+      predicateOf(condition, reading.facts, known),
+      reading.statusMembers,
+    );
   const branches = enumerateBodyBranches({
     body,
     terminals: bodyTerminals(body, raised),
@@ -319,8 +343,12 @@ function callerBranches(
         : handsBackAt(rangeOf(found.statement)),
     fallthrough: handsBackAt(range),
     facts: reading.facts,
-    keepsArms: (condition) =>
-      testsStatus(predicateOf(condition, reading.facts), reading.statusMembers),
+    known,
+    keepsArms: testsTheStatus,
+    // `return r.status_code` gives back the status and tests nothing.
+    splitsOnReturned: (value) =>
+      testsTheStatus(value) &&
+      field(value, "attribute")?.text !== reading.statusMember,
     pathsToCalls: handOffs.map(({ call, site }) => ({
       call,
       ending: reachingEnd(site),
@@ -332,17 +360,38 @@ function callerBranches(
       ? paths
       : withResponseReads(paths, body, reading.reads);
   return splitAtHandOffs(
-    found,
+    withRangesTested(found, reading),
     handOffs.map(({ site }) => site),
   );
 }
 
+/** The branches with each check of a member such as httpx's `is_error` read as a test of the status. */
+function withRangesTested(
+  branches: readonly RawBranch[],
+  { ranges, statusMember }: CallerReading,
+): RawBranch[] {
+  return ranges === undefined
+    ? [...branches]
+    : branches.map((branch) => ({
+        ...branch,
+        conditions: branch.conditions.map((condition) => ({
+          ...condition,
+          structured:
+            condition.structured === null
+              ? null
+              : statusRangesTested(condition.structured, ranges, statusMember),
+        })),
+      }));
+}
+
 /** What reading a caller's paths needs beyond its body. */
 interface CallerReading {
+  /** The member the status is read from, and the ones that say it is in a range. */
+  statusMember: string;
+  ranges: ClientResponse["statusRanges"];
   facts: Database | undefined;
   statusMembers: StatusMembers;
-  /** Unset for a helper, whose own hand-offs are not followed. */
-  handOff?: HandOffOptions;
+  handOff: HandOffOptions;
   /** Unset for a helper, which reads what it was handed rather than the response. */
   reads?: ResponseReads;
 }
@@ -454,17 +503,29 @@ function clientUnit(
 ): RawCodeStructure {
   const range = rangeOf(definition);
   const accessors = responseAccessors(response);
-  const statusMembers = statusMembersOf(accessors);
-  const reading: CallerReading = {
+  const { members, body } = statusMembersOf(accessors);
+  const statusMembers: StatusMembers = {
+    members: new Set([...members, ...Object.keys(response.statusRanges ?? {})]),
+    body,
+  };
+  const testing = {
     facts: options.facts,
     statusMembers,
-    handOff: {
-      request: request.call,
-      bodyMethods: accessors.bodyAccessors ?? [],
-      facts: options.facts,
-      readHelper: (helper) =>
-        callerBranches(helper, { facts: options.facts, statusMembers }),
-    },
+    statusMember: response.statusCode?.[0] ?? DEFAULT_STATUS_MEMBER,
+    ranges: response.statusRanges,
+  };
+  const handOff: HandOffOptions = {
+    request: request.call,
+    bodyMethods: accessors.bodyAccessors ?? [],
+    raisesOnFailure: response.raisesOnFailure,
+    statusMember: testing.statusMember,
+    facts: options.facts,
+    readHelper: (helper, handed) =>
+      callerBranches(helper, { ...testing, handOff: { ...handOff, handed } }),
+  };
+  const reading: CallerReading = {
+    ...testing,
+    handOff,
     reads: {
       request: request.call,
       bodyMembers: accessors.bodyAccessors ?? [],

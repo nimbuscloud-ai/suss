@@ -301,6 +301,7 @@ export type {
   Patchers,
   PatternPack,
   PlatformPatterns,
+  RaisesOnFailure,
   RedirectDelivery,
   RedirectOption,
   RegisteredFunctionMatch,

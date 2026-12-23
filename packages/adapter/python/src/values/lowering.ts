@@ -57,6 +57,48 @@ export interface LoweringOptions {
   /** The module and name a callee was imported as, read off the file's scopes. */
   readonly originOf: (callee: PyNode) => Origin | null;
   readonly rows: readonly Row[];
+  /** The numbers libraries give names, by the path each is imported as. */
+  readonly constants?: LibraryConstants;
+}
+
+/** Named numbers, `http.HTTPStatus.NOT_FOUND`, looked up by the last name first so an ordinary name costs one lookup. */
+export interface LibraryConstants {
+  readonly byPath: ReadonlyMap<string, number>;
+  readonly lastNames: ReadonlySet<string>;
+}
+
+export function libraryConstants(
+  numbers: Readonly<Record<string, number>>,
+): LibraryConstants {
+  const byPath = new Map(Object.entries(numbers));
+  return {
+    byPath,
+    lastNames: new Set(
+      [...byPath.keys()].map((path) => path.slice(path.lastIndexOf(".") + 1)),
+    ),
+  };
+}
+
+/** The name a dotted read ends in. A `case` pattern writes one as a `dotted_name`. */
+const LAST_NAME: Record<string, (node: PyNode) => string | undefined> = {
+  identifier: (node) => node.text,
+  attribute: (node) => field(node, "attribute")?.text,
+  dotted_name: (node) => children(node).at(-1)?.text,
+};
+
+/** The number a library gives the name this expression reads, `codes.not_found` after `from requests import codes`. */
+function libraryNumberAt(
+  node: PyNode,
+  { originOf, constants }: LoweringOptions,
+): number | null {
+  const last = LAST_NAME[node.type]?.(node);
+  if (last === undefined || constants?.lastNames.has(last) !== true) {
+    return null;
+  }
+  const origin = originOf(node);
+  return origin === null
+    ? null
+    : (constants.byPath.get(`${origin.module}.${origin.name}`) ?? null);
 }
 
 const ROOT_TYPES = new Set(["module", "function_definition", "lambda"]);
@@ -85,7 +127,12 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
 
   return {
     idOf: (node) => node.id,
-    expression: (node) => expressionOf(node, originOf),
+    expression: (node) => {
+      const number = libraryNumberAt(peelValue(node), options);
+      return number === null
+        ? expressionOf(node, originOf)
+        : { kind: "literal", value: number };
+    },
     statement: statementOf,
     siteOf,
     functionOf,
@@ -212,6 +259,7 @@ function expressionOf(
   if (
     peeled.type === "list" ||
     peeled.type === "tuple" ||
+    peeled.type === "set" ||
     peeled.type === "expression_list"
   ) {
     return { kind: "array", items: children(peeled).map(elementOf) };

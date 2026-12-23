@@ -189,6 +189,17 @@ const calleeRows: Row[] = [
     origin: { module: "builtins", name: "str" },
     apply: ({ args }) => ({ result: concat([operand(args[0])]) }),
   },
+  // Each makes a new collection of the items it is given.
+  ...["frozenset", "set", "tuple", "list"].map(
+    (name): Row => ({
+      kind: "callee",
+      origin: { module: "builtins", name },
+      apply: ({ args, contentOf }) => {
+        const items = contentOf(operand(args[0]));
+        return { result: items.kind === "sequence" ? items : hole("value") };
+      },
+    }),
+  ),
   {
     kind: "callee",
     origin: { module: "os.path", name: "join" },

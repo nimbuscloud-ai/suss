@@ -9,7 +9,7 @@
 
 import { createAdapterStamp } from "@suss/extractor";
 
-export const ADAPTER_VERSION = "0.1.13";
+export const ADAPTER_VERSION = "0.1.14";
 
 export const adapterStamp = createAdapterStamp({
   moduleUrl: import.meta.url,

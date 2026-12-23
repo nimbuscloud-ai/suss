@@ -29,9 +29,10 @@ import {
 } from "../facts/resolve.js";
 import { parameterShapes, readKey } from "../facts/values.js";
 import { bindModule } from "../scope.js";
+import { HTTP_STATUS } from "../stdlib/httpStatus.js";
 import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
 import { forkTests } from "./forks.js";
-import { pythonLowering } from "./lowering.js";
+import { libraryConstants, pythonLowering } from "./lowering.js";
 import { originOf } from "./origin.js";
 import { pythonRows } from "./rows.js";
 import { pythonSoundLowering } from "./soundLowering.js";
@@ -43,7 +44,7 @@ import type { Origin, Value } from "@suss/values";
 import type { PyNode } from "../parser.js";
 import type { ModuleBinding } from "../scope.js";
 import type { ArgumentsLeftAloneBy } from "./argumentsLeftAlone.js";
-import type { EvaluationContext } from "./lowering.js";
+import type { EvaluationContext, LibraryConstants } from "./lowering.js";
 
 export interface EvaluatedFile {
   readonly file: string;
@@ -73,13 +74,19 @@ export function bindEvaluator(
   db: Database,
   nodes: ProjectNodes,
   leftAloneBy: ArgumentsLeftAloneBy = NOTHING_LEFT_ALONE,
+  packConstants: Readonly<Record<string, number>> = {},
 ): void {
   for (const entry of nodes.files) {
     modulesByTree.set(entry.root.tree, entry.module);
   }
-  const bound = projectOver(db, nodes, leftAloneBy);
+  const bound = projectOver(
+    db,
+    nodes,
+    leftAloneBy,
+    libraryConstants({ ...packConstants, ...HTTP_STATUS }),
+  );
   projects.set(db, bound);
-  startEvaluators(db, bound.context);
+  startEvaluators(db, bound);
 }
 
 const NOTHING_LEFT_ALONE: ArgumentsLeftAloneBy = { hooks: [], words: [] };
@@ -99,25 +106,43 @@ export function readsArgumentsOnly(call: PyNode, db: Database): boolean {
   );
 }
 
-function startEvaluators(db: Database, context: EvaluationContext): void {
-  evaluators.set(db, plainEvaluatorOver(context));
-  soundEvaluators.set(db, soundEvaluatorOver(context));
+/** What an evaluator reads beyond the syntax: the facts, when there are any, and the constants. */
+type EvaluatorReads = Pick<BoundProject, "constants"> & {
+  context: EvaluationContext | null;
+};
+
+/** A read without facts still knows the standard library's constants. */
+const WITHOUT_FACTS: EvaluatorReads = {
+  context: null,
+  constants: libraryConstants(HTTP_STATUS),
+};
+
+function startEvaluators(db: Database, bound: BoundProject): void {
+  evaluators.set(db, plainEvaluatorOver(bound));
+  soundEvaluators.set(db, soundEvaluatorOver(bound));
 }
 
-function plainEvaluatorOver(
-  context: EvaluationContext | null,
-): Evaluator<PyNode> {
+function plainEvaluatorOver({
+  context,
+  constants,
+}: EvaluatorReads): Evaluator<PyNode> {
   return new Evaluator({
-    ...pythonLowering({ context, originOf: calleeOrigin, rows: pythonRows }),
+    ...pythonLowering({
+      context,
+      originOf: calleeOrigin,
+      rows: pythonRows,
+      constants,
+    }),
     forkTest: forkTests(),
   });
 }
 
-function soundEvaluatorOver(
-  context: EvaluationContext | null,
-): Evaluator<PyNode> {
+function soundEvaluatorOver({
+  context,
+  constants,
+}: EvaluatorReads): Evaluator<PyNode> {
   return new Evaluator(
-    pythonSoundLowering({ context, originOf: calleeOrigin }),
+    pythonSoundLowering({ context, originOf: calleeOrigin, constants }),
     { sound: true },
   );
 }
@@ -133,7 +158,7 @@ export function soundValueOf(node: PyNode, db: Database | undefined): Value {
   }
   let local = soundWithoutFacts.get(node.tree);
   if (local === undefined) {
-    local = soundEvaluatorOver(null);
+    local = soundEvaluatorOver(WITHOUT_FACTS);
     soundWithoutFacts.set(node.tree, local);
   }
   return local.evaluate(node);
@@ -147,7 +172,7 @@ export function soundValueOf(node: PyNode, db: Database | undefined): Value {
 export function forgetEvaluations(db: Database): void {
   const bound = projects.get(db);
   if (bound !== undefined) {
-    startEvaluators(db, bound.context);
+    startEvaluators(db, bound);
   }
 }
 
@@ -501,7 +526,7 @@ function evaluatorFor(
   const tree = node.tree;
   let local = withoutFacts.get(tree);
   if (local === undefined) {
-    local = plainEvaluatorOver(null);
+    local = plainEvaluatorOver(WITHOUT_FACTS);
     withoutFacts.set(tree, local);
   }
   return local;
@@ -528,12 +553,14 @@ interface BoundProject {
   keyOf: (node: PyNode) => string | null;
   roots: ReadonlyMap<string, PyNode>;
   context: EvaluationContext;
+  constants: LibraryConstants;
 }
 
 function projectOver(
   db: Database,
   nodes: ProjectNodes,
   leftAloneBy: ArgumentsLeftAloneBy,
+  constants: LibraryConstants,
 ): BoundProject {
   const filesByRoot = new Map<number, EvaluatedFile>();
   const rootsByFile = new Map<string, PyNode>();
@@ -589,5 +616,5 @@ function projectOver(
     },
   };
 
-  return { keyOf, roots: rootsByFile, context };
+  return { keyOf, roots: rootsByFile, context, constants };
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parsePython } from "../parser.js";
 import { predicateOf } from "./predicates.js";
 
+import type { ValueRef } from "@suss/behavioral-ir";
 import type { PyNode } from "../parser.js";
 
 /** The condition of `if <source>:`, which is what a branch is gated on. */
@@ -148,6 +149,75 @@ describe("what a condition says", () => {
     );
     expect(predicateOf(condition)).toMatchObject({
       right: { type: "literal", value: "assets-prod" },
+    });
+  });
+
+  describe("two tests in one function", () => {
+    const textOf = (ref: ValueRef) =>
+      ref.type === "unresolved" ? ref.sourceText : JSON.stringify(ref);
+
+    /** What each `if` in a function with this body tests: the left side, or the whole of a truth test. */
+    async function subjectsIn(...body: string[]): Promise<string[]> {
+      const tree = await parsePython(
+        ["def view():", ...body.map((line) => `    ${line}`)].join("\n"),
+      );
+      return tree.rootNode
+        .descendantsOfType("if_statement")
+        .flatMap((test) => test?.childForFieldName("condition") ?? [])
+        .map((condition) => predicateOf(condition))
+        .flatMap((test) => {
+          if (test.type === "comparison") {
+            return [textOf(test.left)];
+          }
+          return test.type === "truthinessCheck" ? [textOf(test.subject)] : [];
+        });
+    }
+
+    it.each([
+      ["Event.where(id=a).count", "Event.where(owner=b).count"],
+      ["Event.filter(id=a).count()", "Event.filter(id=b).count()"],
+      ["session.get(a).status_code", "session.get(b).status_code"],
+      ["type(a).__name__", "type(b).__name__"],
+    ])("keeps the arguments of %s and %s", async (one, other) => {
+      expect(
+        await subjectsIn(`if ${one} == 0: pass`, `if ${other} == 0: pass`),
+      ).toEqual([one, other]);
+      expect(
+        await subjectsIn(
+          `mine = ${one}`,
+          `theirs = ${other}`,
+          "if mine == 0: pass",
+          "if theirs == 0: pass",
+        ),
+      ).toEqual(["mine", "theirs"]);
+    });
+
+    it("keeps the arguments where a member is tested for truth", async () => {
+      expect(
+        await subjectsIn(
+          "if Event.where(open=True).any: pass",
+          "if Event.where(open=False).any: pass",
+        ),
+      ).toEqual(["Event.where(open=True).any", "Event.where(open=False).any"]);
+    });
+
+    it("reads the same lookup written twice as the same test", async () => {
+      const [first, second] = await subjectsIn(
+        "if Event.where(id=a).count == 0: pass",
+        "if Event.where(id=a).count == 0: pass",
+      );
+      expect(first).toBe(second);
+    });
+
+    it("keeps a local's name when what it copied may have changed since", async () => {
+      expect(
+        await subjectsIn(
+          "before = task.status",
+          "task.status = wanted",
+          "if before != task.status: pass",
+          "if before == 'open': pass",
+        ),
+      ).toEqual(["before", "before"]);
     });
   });
 
