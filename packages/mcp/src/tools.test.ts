@@ -652,6 +652,45 @@ describe("suss_check with a base", () => {
     expect(payload.leftOut).toMatchObject({ added: 0, resolved: 0 });
   }, 120_000);
 
+  it("applies the .sussignore of the project it serves, whatever folder the server runs in", async () => {
+    const root = editedRepository();
+    const ignore = path.join(root, ".sussignore.yml");
+    fs.writeFileSync(
+      ignore,
+      [
+        "version: 1",
+        "rules:",
+        "  - kind: unhandledProviderCase",
+        '    boundary: "POST /orders"',
+        "    reason: the sales team calls the customer",
+      ].join("\n"),
+    );
+    const project = new Project({ root, watch: false });
+    openProjects.push(project);
+    await project.start();
+    const accepted = {
+      effect: "mark",
+      reason: "the sales team calls the customer",
+    };
+
+    for (const args of [{}, { boundary: "POST /orders" }, { base: "HEAD" }]) {
+      const { structuredContent } = await checkTool(project, args);
+      const { groups } = structuredContent as {
+        groups: Array<{ suppressed?: object; rule?: object }>;
+      };
+      expect(groups, JSON.stringify(args)).toHaveLength(1);
+      expect(groups[0]?.suppressed).toMatchObject(accepted);
+      expect(groups[0]?.rule).toBeUndefined();
+    }
+
+    fs.writeFileSync(ignore, "rules: not a list\n");
+    await expect(checkTool(project, {})).rejects.toThrow(ignore);
+    const boundaries = await inspectTool(project);
+    expect(boundaries.structuredContent).toMatchObject({
+      paired: ["POST /orders"],
+    });
+  }, 120_000);
+
   it("refuses a boundary and a base together", async () => {
     const project = {
       summaryDir: os.tmpdir(),

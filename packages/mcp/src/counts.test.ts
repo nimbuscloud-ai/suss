@@ -162,7 +162,7 @@ describe("the finding counts", () => {
     await quietly(["check", "--dir", dir, "--json", "-o", jsonFile]);
     await quietly(["check", "--dir", dir, "-o", textFile]);
     await quietly(["map", "--dir", dir, "--json", "-o", mapFile]);
-    const mcp = wholeProject(dir, {}) as {
+    const mcp = wholeProject({ root: dir, summaryDir: dir }, {}) as {
       counts: unknown;
       compared: unknown;
     };
@@ -208,7 +208,12 @@ describe("the groups suss_check returns", () => {
   const groupsOf = (
     dir: string,
     filter: Parameters<typeof wholeProject>[1] = {},
-  ) => (wholeProject(dir, filter) as { groups: Groups }).groups;
+  ) =>
+    (
+      wholeProject({ root: dir, summaryDir: dir }, filter) as {
+        groups: Groups;
+      }
+    ).groups;
 
   /** Routes behind one middleware that sends 403, each with a caller that handles no failure. */
   function routesBehindOneFilter(): string {

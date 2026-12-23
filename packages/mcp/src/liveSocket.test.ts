@@ -190,6 +190,30 @@ describe("LiveSocket", () => {
     expect(report.changedBoundaries.length).toBeGreaterThan(0);
   }, 60_000);
 
+  it("applies the .sussignore of the folder a request comes from, when its summaries are outside the project", async () => {
+    const root = projectWithOneRoute("/orders");
+    const at = socketPath();
+    await open(root, at);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "suss-outside-"));
+    cleanups.push(() => fs.rmSync(outside, { recursive: true, force: true }));
+    await ask(at, {
+      kind: "suss",
+      args: ["extract", "--out-dir", outside],
+      cwd: root,
+    });
+    const ignore = path.join(root, ".sussignore.yml");
+    fs.writeFileSync(ignore, "rules: not a list\n");
+
+    const reply = await ask(at, {
+      kind: "suss",
+      args: ["check", "--dir", outside, "--since", outside, "--json"],
+      cwd: root,
+    });
+
+    expect(reply.code).toBe(1);
+    expect(reply.stderr).toContain(ignore);
+  }, 60_000);
+
   it("reads the folder it wrote ahead of the compare that follows", async () => {
     const root = projectWithOneRoute("/orders");
     const at = socketPath();

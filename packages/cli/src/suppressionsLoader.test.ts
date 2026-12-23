@@ -56,6 +56,26 @@ describe("suppressionsSearchDirs", () => {
     fs.writeFileSync(path.join(nested, "package.json"), "{}");
     expect(suppressionsSearchDirs(nested)).toEqual([nested]);
   });
+
+  it("goes on from the second folder when the first is in no project", () => {
+    const outside = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "suss-supp-outside-")),
+    );
+    try {
+      const dirs = suppressionsSearchDirs(outside, summaries);
+      expect(dirs[0]).toBe(outside);
+      expect(dirs.slice(-2)).toEqual([summaries, root]);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the second folder out when the first is in a project", () => {
+    expect(suppressionsSearchDirs(summaries, os.tmpdir())).toEqual([
+      summaries,
+      root,
+    ]);
+  });
 });
 
 describe("findSuppressionsFile", () => {

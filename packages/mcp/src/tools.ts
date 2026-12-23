@@ -68,7 +68,7 @@ export const CHECK_DESCRIPTION = `Compare both sides of every boundary in this c
 Reach for this after writing code that crosses a boundary, before opening a pull request.
 
 Three lists come back and they mean different things.
-  groups    two sides of a boundary disagree. Each group is the findings one cause explains, printed once: "cause" says the fact, "count" how many findings it covers, "at" the first few boundaries, and "rule" the .sussignore rule that accepts the group. A group with no cause is one finding.
+  groups    two sides of a boundary disagree. Each group is the findings one cause explains, printed once: "cause" says the fact, "count" how many findings it covers, "at" the first few boundaries, and "rule" the .sussignore rule that accepts the group. A group with no cause is one finding. "suppressed" means the project's .sussignore already covers the group, and gives the reason.
   intent    the code and a document the team wrote disagree. Only present when the project has intent docs.
   run       the run could not get far enough to compare anything. A "nothingPaired" entry here means every boundary in this project was missing a side, so an empty "groups" doesn't prove anything. "noPackMatched" means no pack recognized anything in the source, and "notCovered" means the project has no source in a language suss reads, so there is nothing to check.
 
@@ -157,10 +157,16 @@ export async function checkTool(
   }
   const payload =
     args.boundary === undefined
-      ? wholeProject(project.summaryDir, filter)
-      : oneBoundary(project.summaryDir, args.boundary, filter);
+      ? wholeProject(project, filter)
+      : oneBoundary(project, args.boundary, filter);
   return said(payload);
 }
+
+/**
+ * What a check needs of the project. The summaries are in a temporary
+ * folder, so the project's `.sussignore` is found from its root.
+ */
+type CheckedProject = Pick<Project, "root" | "summaryDir">;
 
 /** How many of a group's boundaries a tool result lists. */
 const GROUP_BOUNDARIES_LISTED = 3;
@@ -206,6 +212,7 @@ function groupEntry(group: ReportedGroup): {
     severity: first.severity,
     confidence: confidence.level,
     count: group.findings.length,
+    ...(first.suppressed === undefined ? {} : { suppressed: first.suppressed }),
     ...(oneText ? { description: first.description } : {}),
     ...(group.cause === null
       ? {}
@@ -240,6 +247,7 @@ async function sinceBase(
   );
   const result = checkDir({
     dir: project.summaryDir,
+    projectRoot: project.root,
     since: summaryDir,
     changedFiles,
     base,
@@ -265,11 +273,12 @@ async function sinceBase(
 
 /** What `suss_check` answers for a whole folder of summaries. */
 export function wholeProject(
-  dir: string,
+  project: CheckedProject,
   filter: { confidence?: ConfidenceFilter },
 ): Record<string, unknown> {
   const result = checkDir({
-    dir,
+    dir: project.summaryDir,
+    projectRoot: project.root,
     json: true,
     output: NOWHERE,
     ...filter,
@@ -293,11 +302,18 @@ export function wholeProject(
 }
 
 function oneBoundary(
-  dir: string,
+  project: CheckedProject,
   at: string,
   filter: { confidence?: ConfidenceFilter },
 ): Record<string, unknown> {
-  const result = checkAt({ dir, at, json: true, output: NOWHERE, ...filter });
+  const result = checkAt({
+    dir: project.summaryDir,
+    projectRoot: project.root,
+    at,
+    json: true,
+    output: NOWHERE,
+    ...filter,
+  });
   return {
     at,
     matched: result.matched,
@@ -315,8 +331,10 @@ function oneBoundary(
 
 export async function inspectTool(project: Project): Promise<ToolResult> {
   await project.settled();
+  // The list leaves findings out, so an invalid .sussignore shouldn't stop it.
   const result = checkDir({
     dir: project.summaryDir,
+    noSuppressions: true,
     json: true,
     output: NOWHERE,
   });
