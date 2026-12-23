@@ -262,7 +262,7 @@ When it loads the pack, the CLI checks each listed path and reports any that doe
 
 ## Publishing and contributing
 
-A pack works as soon as the CLI can import it. `-f @acme/suss-pack-itty-router` imports the package as written. A pack published under your own scope, or linked into `node_modules`, runs without further setup.
+A pack works as soon as the CLI can import it. `-f @acme/suss-pack-itty-router` imports the package as written. A pack published under your own scope, or linked into `node_modules`, runs without further setup. To run it every time, list its package name under `packs` in `suss.json`, which [doesn't take a path](/reference/cli/extract#custom-packs).
 
 Contributing the pack to suss takes a few more edits. A check fails for each one you miss, except the coverage entry:
 
