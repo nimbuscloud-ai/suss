@@ -8,8 +8,9 @@
  *
  * Nothing such a file imports says it registers routes, so the import
  * gate leaves it out. The app is followed through the resolution facts
- * instead, from each place a pack's constructor is called. An app
- * written to a field or stored on an object isn't followed.
+ * instead, from each place a pack's constructor is called, and off an
+ * object a file exports with the app on it. An app written to a field
+ * isn't followed, and neither is an object passed to a function.
  */
 
 import {
