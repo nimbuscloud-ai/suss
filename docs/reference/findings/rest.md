@@ -436,9 +436,9 @@ What a pack can't read covers part of the route table, and a call to that part i
 
 | Pack | What it can't read | What that covers |
 |---|---|---|
-| Next.js | A `next.config` wrapped in a plugin call, written with `module.exports`, or spreading an object it can't follow into the config or into a rule | every path |
+| Next.js | A `next.config` wrapped in a plugin call, or spreading an object it can't follow into the config or into a rule | every path |
 | Next.js | A `next.config` that sets `basePath`, `i18n`, `pageExtensions` or `exportPathMap` | every path |
-| Next.js | A route file suss didn't read a route from, such as a `pages/api` file whose default export is re-exported from another module | its own path, for every method |
+| Next.js | A route file suss didn't read a route from, such as a `pages/api` file whose default export is re-exported from a package | its own path, for every method |
 | Next.js | A `.js` route file beside the others that the TypeScript program leaves out | its own path, for every method |
 | Express | A mount of anything the pack can't follow | the mount's prefix |
 | Express | A mount whose prefix doesn't read, such as `app.use(settings.basePath, orders)`, or reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)` | every path |
