@@ -39,11 +39,14 @@ const UNMOUNTED: MountedPaths = { paths: [""], unread: false };
 const UNREAD: MountedPaths = { paths: [], unread: true };
 
 /**
- * Join a mount prefix onto a path written with its own leading slash.
- * A root prefix strips to nothing, so mounting under "/" leaves the
- * path as written.
+ * Join a mount prefix onto a path. A prefix loses its last slash unless
+ * the path is written without one, so "/v1/" and "a" give "/v1/a".
  */
 export function joinMountedPath(prefix: string, path: string): string {
+  if (path !== "" && !path.startsWith("/") && prefix.endsWith("/")) {
+    return prefix + path;
+  }
+
   const trimmed = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
   return trimmed === "" ? path : trimmed + path;
 }
