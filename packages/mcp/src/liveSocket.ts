@@ -144,17 +144,31 @@ export class LiveSocket {
       this.socketInode = fs.statSync(this.socketPath).ino;
     }
     this.project.buildElsewhere(null);
+    const whyNot = this.writeRecord();
+    if (whyNot !== null) {
+      process.stderr.write(
+        `[suss] The plugin's hooks run the CLI instead of asking this server, because ${whyNot}. Pass --cache-dir <path> to keep the server's record somewhere else.\n`,
+      );
+    }
+  }
+
+  /** Writes where the hooks find this server. Returns the reason when it can't, and null when it did. */
+  private writeRecord(): string | null {
     const record = liveRecordFor(this.project.root);
     if (record === null) {
-      process.stderr.write(
-        "[suss] The plugin's hooks run the CLI instead of asking this server, because .suss can't be opened, or because it or .suss/live is a link that leads out of the repository. Pass --cache-dir <path> to keep the server's record somewhere else.\n",
-      );
-      return;
+      return ".suss can't be opened, or because it or .suss/live is a link that leads out of the repository";
     }
-    makeIgnoredDirectory(path.dirname(record));
-    writeFileAtomically(record, [
-      JSON.stringify({ socket: this.socketPath, pid: process.pid }),
-    ]);
+
+    try {
+      makeIgnoredDirectory(path.dirname(record));
+      writeFileAtomically(record, [
+        JSON.stringify({ socket: this.socketPath, pid: process.pid }),
+      ]);
+      return null;
+    } catch (error) {
+      // The tools of this server don't need the record.
+      return `the server can't write its record (${messageOf(error)})`;
+    }
   }
 
   /**

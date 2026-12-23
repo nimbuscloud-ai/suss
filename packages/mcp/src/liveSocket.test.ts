@@ -151,6 +151,28 @@ describe("LiveSocket", () => {
     expect(fs.readFileSync(path.join(root, ".suss"), "utf8")).toBe("mine");
   });
 
+  it.skipIf(process.getuid?.() === 0)(
+    "starts without a record, and says so, in a checkout it may only read",
+    async () => {
+      const root = projectWithOneRoute("/orders");
+      fs.mkdirSync(path.join(root, ".suss"), { mode: 0o555 });
+      const said = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const at = socketPath();
+
+      const { live } = await open(root, at);
+
+      const lines = said.mock.calls.map(([text]) => String(text)).join("");
+      said.mockRestore();
+      expect(live.owner).toBe(true);
+      expect(lines).toMatch(
+        /because the server can't write its record \(EACCES: permission denied, mkdir '.*live'\)\. Pass --cache-dir/,
+      );
+      expect(
+        await ask(at, { kind: "suss", args: ["init"], cwd: root }),
+      ).toEqual({ unsupported: "the socket does not serve `init`" });
+    },
+  );
+
   it("leaves its record out when a link leads the folder out of the project", async () => {
     const root = projectWithOneRoute("/orders");
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "suss-outside-"));
