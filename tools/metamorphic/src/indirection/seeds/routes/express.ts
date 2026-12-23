@@ -1,6 +1,6 @@
 import expressFramework from "@suss/packs/express";
 
-import { packageFiles } from "../../library.js";
+import { EXPRESS_FILES } from "../../library.js";
 import { typescriptReader } from "../../readers.js";
 import { comparedAsRoute } from "../../routes.js";
 import { ROUTE_ORDER } from "./order.js";
@@ -10,38 +10,6 @@ import type { Import, Language } from "../../language.js";
 import type { CallUse, Parts, StatementUse } from "../../parts.js";
 import type { ProgramSeed } from "../../seed.js";
 import type { SendError } from "./second.js";
-
-const LIBRARY = packageFiles(
-  "express",
-  `
-declare namespace express {
-  export interface Request {
-    headers: Record<string, string | undefined>;
-    query: Record<string, string | undefined>;
-    params: Record<string, string>;
-    body: any;
-  }
-  export interface Response {
-    status(code: number): Response;
-    json(body: unknown): Response;
-    send(body?: unknown): Response;
-  }
-  export interface NextFunction { (error?: unknown): void; }
-  export interface RequestHandler { (req: Request, res: Response, next: NextFunction): void; }
-  export interface ErrorRequestHandler { (error: any, req: Request, res: Response, next: NextFunction): void; }
-  export interface IRouter {
-    use(...handlers: Array<RequestHandler | ErrorRequestHandler | IRouter>): this;
-    use(path: string, ...handlers: Array<RequestHandler | IRouter>): this;
-    get(path: string, ...handlers: RequestHandler[]): this;
-  }
-  export interface Router extends IRouter, RequestHandler {}
-  export interface Express extends IRouter { listen(port: number): void; }
-  export function Router(): Router;
-}
-declare function express(): express.Express;
-export = express;
-`,
-);
 
 const EXPRESS: Import = { from: "express", whole: "express" };
 
@@ -86,7 +54,7 @@ function expressParts(language: Language): Parts {
       : list;
   return {
     language,
-    library: LIBRARY,
+    library: EXPRESS_FILES,
     main: "index",
     order: ROUTE_ORDER,
     objects: {

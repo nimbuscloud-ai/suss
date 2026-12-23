@@ -3,8 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { readKnownGaps } from "./knownGaps.js";
-import { changeName, GAPS } from "./outcomes.js";
+import { GAPS, REWRITE_GAPS } from "./knownGaps.js";
+import { changeName } from "./outcomes.js";
 import { programFor } from "./program.js";
 import { PROGRAM_SEEDS } from "./seeds.js";
 import { changesOf, seedName } from "./verdicts.js";
@@ -55,7 +55,7 @@ describe("the seeds", () => {
   });
 
   it("have a rewrite for every known gap", () => {
-    const known = readKnownGaps();
+    const known = REWRITE_GAPS.read();
     const rewrites = new Set(
       PROGRAM_SEEDS.flatMap((seed) =>
         changesOf(seed).map(

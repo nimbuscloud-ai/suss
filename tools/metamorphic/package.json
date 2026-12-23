@@ -10,6 +10,8 @@
     "test": "vitest run",
     "indirection": "node --import tsx/esm src/indirection/table.ts",
     "indirection:write": "node --import tsx/esm src/indirection/table.ts --write",
+    "callers": "node --import tsx/esm src/callers/table.ts",
+    "callers:write": "node --import tsx/esm src/callers/table.ts --write",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit"

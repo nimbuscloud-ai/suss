@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { readKnownGaps } from "./knownGaps.js";
+import { REWRITE_GAPS } from "./knownGaps.js";
 import { changeName, gapsIn, outcomesOf } from "./outcomes.js";
 import { SEED_GROUPS } from "./seeds.js";
 import { changesOf, seedName } from "./verdicts.js";
 
-import type { KnownGaps } from "./outcomes.js";
+import type { KnownGaps } from "./knownGaps.js";
 import type { Change } from "./program.js";
 import type { ProgramSeed } from "./seed.js";
 
@@ -44,7 +44,7 @@ function knownFor(
 
 /** Reads the rewrites of every seed in a group, and expects the known gaps and no others. */
 export function describeSeeds(group: keyof typeof SEED_GROUPS): void {
-  const known = readKnownGaps();
+  const known = REWRITE_GAPS.read();
   describe(group, () => {
     for (const [at, seed] of (SEED_GROUPS[group] ?? []).entries()) {
       it(seedName(seed), async () => {

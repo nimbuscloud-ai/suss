@@ -9,7 +9,7 @@ import celeryFramework from "@suss/packs/celery";
 import sidekiqFramework from "@suss/packs/sidekiq";
 
 import { python, ruby, typescript } from "../language.js";
-import { packageFiles } from "../library.js";
+import { BULLMQ_FILES } from "../library.js";
 import { CALL_READERS } from "../readers.js";
 import { callSeed, PYTHON_PACKAGE } from "./call.js";
 import { awsClientSeed } from "./stores.js";
@@ -48,15 +48,7 @@ const bullmqSeed = callSeed({
   pack: "bullmq",
   language: typescript,
   read: CALL_READERS.typescript(bullmqFramework),
-  library: packageFiles(
-    "bullmq",
-    `
-export declare class Queue {
-  constructor(name: string, options?: unknown);
-  add(name: string, data: unknown): Promise<unknown>;
-}
-`,
-  ),
+  library: BULLMQ_FILES,
   object: {
     name: "emails",
     value: `new Queue("emails")`,

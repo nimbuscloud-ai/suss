@@ -11,18 +11,13 @@
  */
 
 import { FORMS } from "./forms.js";
-import {
-  countsOf,
-  newGaps,
-  readKnownGaps,
-  writeKnownGaps,
-} from "./knownGaps.js";
+import { REWRITE_GAPS } from "./knownGaps.js";
 import { gapLists, packTable, totals } from "./markdown.js";
 import { gapsIn, outcomesOf } from "./outcomes.js";
 import { PROGRAM_SEEDS, SEED_GROUPS } from "./seeds.js";
 import { seedName } from "./verdicts.js";
 
-import type { KnownGaps, SeedOutcomes } from "./outcomes.js";
+import type { SeedOutcomes } from "./outcomes.js";
 
 const WRITE = "--write";
 
@@ -61,19 +56,5 @@ const tables = groups.flatMap(([title, group]) => [
 ]);
 console.log([...totals(groups), ...tables, ...gapLists(gaps)].join("\n"));
 if (isWritten) {
-  writeOver(gaps);
-}
-
-function writeOver(found: KnownGaps): void {
-  const refused = newGaps(found, readKnownGaps(), names);
-  if (refused.length > 0) {
-    console.error(
-      `suss read these before, so the file wasn't written:\n${refused.join("\n")}`,
-    );
-    process.exitCode = 1;
-    return;
-  }
-
-  writeKnownGaps(found);
-  console.error(`knownGaps.json has ${JSON.stringify(countsOf(found))}`);
+  REWRITE_GAPS.writeOver(gaps, names);
 }

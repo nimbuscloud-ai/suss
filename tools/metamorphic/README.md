@@ -178,14 +178,65 @@ can't be moved to the top of a file, for example.
   two of the rewrites one after the other.
 - **Two callers:** only the factory has them, and only for Express,
   Fastify, Hono, axios, openapi-fetch, hey-api, httpx, Faraday, Mongoose,
-  Active Record, BullMQ, Celery, Sidekiq and Active Job. No rewrite has
-  two callers of a helper that pass different texts, such as a path or a
-  table's name.
+  Active Record, BullMQ, Celery, Sidekiq and Active Job. Two callers that
+  pass different texts have a table of their own, below.
 - **Python conditions:** suss keeps them as source text, so a rewrite
   can't show that suss lost track of the request in one.
 - **Programs suss doesn't read directly:** `missingDirectly` in
   `knownGaps.json` says what is left out of each, and the rewrites of
   that part aren't judged.
+
+## Two callers, and a value each
+
+A helper often gets a table's name or a status from the code that calls
+it. The 245 programs in `src/callers` each have two callers that give
+one helper a different value:
+
+```ts
+function pull(key: string) {
+  return pool.query(`SELECT id FROM ${key}`);
+}
+
+export function first() {
+  return pull("aaa");
+}
+
+export function second() {
+  return pull("bbb");
+}
+```
+
+The route of the first caller has to reach the table `aaa`, and the
+second one's has to reach `bbb`. There are 11 ways to give the value,
+such as an argument, a closure or a field a subclass sets again. There
+are six things to use it for: a URL, a table, a queue, an environment
+variable, a status and a route. Each is written in TypeScript, in
+JavaScript with `require`, in Python and in Ruby.
+
+| A program is | When suss gives |
+|---|---|
+| right | each caller its own value |
+| wrong | a caller the other one's value, both values, or `zzz`, which some programs set first and then replace |
+| missing | a caller nothing, or a loop over both values only one of them |
+| noted | a caller the table, but not which one it is |
+
+```sh
+npm run -w @suss/metamorphic callers        # the tables
+npm run -w @suss/metamorphic callers:write  # take out what is fixed
+```
+
+`src/callers/knownGaps.json` has the programs that aren't right, and it
+works like the file for the rewrites. `callers:write` takes the title of
+a row or a column that is new, such as `"ruby, a route"`.
+
+To add a way to give the value, add its title to `WAYS` in `program.ts`
+and write it in `javascript.ts`, `python.ts` and `ruby.ts`. To add a
+thing, do the same with `THINGS`, and say in `verdicts.ts` where a
+summary has its value.
+
+Ruby has no program for a route, because Rails registers its routes in
+one file, and only six for a status. A loop over two statuses is left
+out everywhere, because a request gets one response.
 
 ## Known gaps
 

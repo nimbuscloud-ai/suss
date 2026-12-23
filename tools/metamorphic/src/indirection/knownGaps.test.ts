@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { countsOf, newGaps, readKnownGaps } from "./knownGaps.js";
+import { countsOf, newGaps, REWRITE_GAPS } from "./knownGaps.js";
 
-import type { KnownGaps } from "./outcomes.js";
+import type { KnownGaps } from "./knownGaps.js";
 
 /**
  * How many gaps `knownGaps.json` has. A fix takes some out of the file,
@@ -30,7 +30,7 @@ const MISSING: KnownGaps = {
 
 describe("knownGaps.json", () => {
   it("only gets shorter", () => {
-    expect(countsOf(readKnownGaps())).toEqual(COUNTS);
+    expect(countsOf(REWRITE_GAPS.read())).toEqual(COUNTS);
   });
 });
 

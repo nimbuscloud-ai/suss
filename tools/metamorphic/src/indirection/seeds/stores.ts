@@ -22,7 +22,7 @@ import typeormFramework from "@suss/packs/typeorm";
 
 import { comparedAsCallFrom } from "../calls.js";
 import { commonjs, python, ruby, typescript } from "../language.js";
-import { packageFiles } from "../library.js";
+import { PG_FILES, packageFiles } from "../library.js";
 import { CALL_READERS, typescriptReader } from "../readers.js";
 import { callSeed, PYTHON_PACKAGE } from "./call.js";
 
@@ -41,16 +41,7 @@ const pgSeed = (language: Language) =>
     pack: "pg",
     language,
     read: CALL_READERS.typescript(pgFramework),
-    library: packageFiles(
-      "pg",
-      `
-export interface QueryResult { rows: any[]; }
-export declare class Pool {
-  constructor(config?: unknown);
-  query(text: string, values?: unknown[]): Promise<QueryResult>;
-}
-`,
-    ),
+    library: PG_FILES,
     object: {
       name: "pool",
       value: "new Pool()",
