@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { evalPredicate, replacePredicateRefs } from "@suss/behavioral-ir";
+import {
+  evalPredicate,
+  neededKeys,
+  replacePredicateRefs,
+} from "@suss/behavioral-ir";
 import { Database, profileEvaluationAsync } from "@suss/datalog";
 import { argumentsLeftAloneBy, assessConfidence } from "@suss/extractor";
 import {
@@ -76,6 +80,16 @@ async function unitsOf(
 ): Promise<RawCodeStructure[]> {
   const { root, facts } = await factsFor(source, packs);
   return clientCallUnits(root, packs, { filePath: FILE, facts });
+}
+
+/** The sets of keys a caller needs one of, off this member of the response. */
+function keysNeededIn(
+  unit: RawCodeStructure | undefined,
+  member: string,
+): string[][] {
+  const reads = unit?.branches[0]?.expectedInput;
+  const body = reads?.type === "record" ? reads.properties[member] : undefined;
+  return body?.type === "record" ? neededKeys(body) : [["nothing read"]];
 }
 
 /** Each branch of a unit as its terminal kind and the conditions on it. */
@@ -826,9 +840,42 @@ describe("a method that calls a request method", () => {
     ).toEqual([
       'named: [{"type":"record","properties":{"body":{"type":"record","properties":{"payer_name":{"type":"unknown"}}}}}]',
       'inline: [{"type":"record","properties":{"body":{"type":"record","properties":{"payer_name":{"type":"unknown"}}}}}]',
-      'nested: [{"type":"record","properties":{"body":{"type":"record","properties":{"lines":{"type":"record","properties":{"first":{"type":"record","properties":{"name":{"type":"unknown"}}}}}}}}}]',
+      'nested: [{"type":"record","properties":{"body":{"type":"record","properties":{"lines":{"type":"record","properties":{"first":{"type":"record","properties":{"name":{"type":"unknown"}},"nullSafe":true}}}}}}}]',
       'parsed_by_the_client: [{"type":"record","properties":{"body":{"type":"record","properties":{"payer_name":{"type":"unknown"}}}}}]',
     ]);
+  });
+
+  it.each([
+    ['body["message"]', [["message"]]],
+    ['body["message"] || body["error"]', [["message", "error"]]],
+    ['(body["message"] or body["error"])', [["message", "error"]]],
+    ['body["message"] || "failed"', []],
+    ['body["message"].to_s || body["error"]', [["message"]]],
+    ['body["items"] ? 1 : 0', []],
+    ['body["items"] && 1', []],
+    ['body.fetch("message", "failed")', []],
+    ['body.fetch("message") { "failed" }', []],
+    ['body.fetch("message", body["error"])', [["message", "error"]]],
+    ['body.fetch("message", body.fetch("error"))', [["error"]]],
+    ['body.fetch("message") || "failed"', [["message"]]],
+    ['HttpClient.fetch("/x", body["id"])', [["id"]]],
+    ['body.fetch("error", {}).fetch("message", "failed")', []],
+    ['body.fetch("error", {}).fetch("message")', [["error"]]],
+    ['body.dig("error", "message") || "failed"', []],
+    ['body["error"]["message"] || "failed"', [["error"]]],
+  ])("needs of the body what %s can't do without", async (expression, keys) => {
+    const [unit] = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        `    ${expression}`,
+        "  end",
+        "end",
+      ].join("\n"),
+      requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
+    );
+    expect(keysNeededIn(unit, "body")).toEqual(keys);
   });
 
   it("gives one branch per path the caller takes after the call", async () => {
