@@ -32,9 +32,7 @@ import {
   withoutClassLibraries,
 } from "./caughtOnTheWay.js";
 import {
-  handlerCatches,
   lowConfidence,
-  type ResolvedWrapper,
   resolvedHandlersOf,
   sendsResponses,
   uncaughtResponse,
@@ -47,6 +45,7 @@ import {
   raisedByHelper,
   raiseGetsOut,
 } from "./helperRaises.js";
+import { handlerCatches, type ResolvedWrapper } from "./routeErrorHandlers.js";
 import {
   anyFrameworkSendsFor,
   statusSentOn,
