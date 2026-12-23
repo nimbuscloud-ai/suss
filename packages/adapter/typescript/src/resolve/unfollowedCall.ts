@@ -20,6 +20,7 @@ import {
 
 import { recordFileDependency } from "../depTracking.js";
 import { loadedFileOf, loadsBehind } from "../facts/moduleLoads.js";
+import { nextAliasedSymbol } from "../moduleExports.js";
 import { hasSeveralValues, memberOfRequiredModule } from "./severalWrites.js";
 
 import type { UnfollowedReason } from "@suss/behavioral-ir";
@@ -174,7 +175,7 @@ function varyingNameOnTheWay(symbol: TsSymbol): Node[] | null {
     if (hasSeveralValues(declarations)) {
       return declarations;
     }
-    at = at.isAlias() ? at.getImmediatelyAliasedSymbol() : undefined;
+    at = nextAliasedSymbol(at);
   }
   return null;
 }
