@@ -41,6 +41,7 @@ import {
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
+import { patternEntry, type Syntax, unreadEntry } from "./servedPatterns.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
 import type {
@@ -76,8 +77,6 @@ export interface ServedBesideRun {
   /** The registrations inside project helpers that their call sites fill in. */
   helpers: ExpandedRegistrations;
 }
-
-type Syntax = NonNullable<ServedBesideDeclaration["patternSyntax"]>;
 
 /** Writes, on each route of every pack that states it, what the pack read beside its routes. */
 export function stampServedBesideOn(
@@ -787,131 +786,6 @@ function mountEntries(mounts: readonly MountBeside[]): ServedBesideEntry[] {
 /** Every path under a prefix, as a route path the checker reads the way it reads a route's. */
 function everyPathUnder(prefix: string): string {
   return `${prefix.replace(/\/+$/, "")}/{path*}`;
-}
-
-function patternEntry(
-  by: ServedBesideEntry["by"],
-  written: string,
-  file: string,
-  syntax: Syntax,
-): ServedBesideEntry {
-  const requests = requestsOf(written, syntax);
-  return requests === null
-    ? unreadEntry(file, written)
-    : { by, ...requests, file, line: 1, written };
-}
-
-function unreadEntry(file: string, written: string): ServedBesideEntry {
-  return { by: "unread", file, line: 1, written };
-}
-
-/**
- * The requests a rule's path takes, as a route path when the syntax
- * says nothing a route path cannot, and otherwise as a regular
- * expression. Null when the path uses a part of the syntax not read.
- */
-function requestsOf(
-  written: string,
-  syntax: Syntax,
-): { path: string } | { pattern: string } | null {
-  if (syntax === "routePath" || !/[(){}\\]/.test(written)) {
-    return { path: written };
-  }
-  const pattern = pathToRegexpSource(written);
-  return pattern === null ? null : { pattern };
-}
-
-const PARAMETER = /^:([A-Za-z0-9_]+)/;
-
-/**
- * A path-to-regexp pattern, as Next.js writes its matchers, rewrites and
- * redirects, as a regular expression over the request path. A parameter
- * with `?`, `*` or `+` takes the slash before it along, the way the
- * library reads it. Null for a `{}` group, which is not read.
- */
-export function pathToRegexpSource(written: string): string | null {
-  let out = "";
-  let at = 0;
-  while (at < written.length) {
-    const piece = pieceAt(written, at);
-    if (piece === null) {
-      return null;
-    }
-    if (piece.kind === "text") {
-      out += piece.source;
-      at = piece.end;
-      continue;
-    }
-    const next = written[piece.end] ?? "";
-    const modifier = /[?*+]/.test(next) ? next : "";
-    const slash = modifier !== "" && out.endsWith("\\/");
-    const before = slash ? out.slice(0, -2) : out;
-    out = `${before}(?:${slash ? "\\/" : ""}(?:${piece.source}))${modifier}`;
-    at = piece.end + modifier.length;
-  }
-  return `^${out}\\/?$`;
-}
-
-interface Piece {
-  kind: "text" | "group";
-  source: string;
-  end: number;
-}
-
-function pieceAt(written: string, at: number): Piece | null {
-  const char = written[at] as string;
-  if (char === "{" || char === "}") {
-    return null;
-  }
-  if (char === "\\") {
-    return {
-      kind: "text",
-      source: escaped(written[at + 1] ?? ""),
-      end: at + 2,
-    };
-  }
-  const parameter = PARAMETER.exec(written.slice(at));
-  if (parameter !== null) {
-    const after = at + parameter[0].length;
-    if (written[after] === "(") {
-      return groupAt(written, after);
-    }
-    return { kind: "group", source: "[^/]+", end: after };
-  }
-  if (char === "(") {
-    return groupAt(written, at);
-  }
-  return { kind: "text", source: escaped(char), end: at + 1 };
-}
-
-/** The regular expression in the parentheses at `open`, kept as written. */
-function groupAt(written: string, open: number): Piece | null {
-  let depth = 0;
-  for (let at = open; at < written.length; at += 1) {
-    const char = written[at];
-    if (char === "\\") {
-      at += 1;
-      continue;
-    }
-    if (char === "(") {
-      depth += 1;
-    }
-    if (char === ")") {
-      depth -= 1;
-    }
-    if (depth === 0) {
-      return {
-        kind: "group",
-        source: written.slice(open + 1, at),
-        end: at + 1,
-      };
-    }
-  }
-  return null;
-}
-
-function escaped(char: string): string {
-  return char.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 }
 
 function firstExisting(
