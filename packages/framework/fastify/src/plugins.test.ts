@@ -65,6 +65,12 @@ describe("where a plugin's routes are served", () => {
       ["GET /v1/a"],
     ],
     [
+      "a path with no slash",
+      `const bare = async (one: any) => { one.get("a", async () => ({})); };
+       app.register(bare, { prefix: "/v1/" }); app.register(bare, { prefix: "/v2" });`,
+      ["GET /v1/a", "GET /v2a"],
+    ],
+    [
       "a prefix in a variable",
       `const options = { prefix: "/v1" }; app.register(plugin, options);`,
       ["GET /v1/a"],

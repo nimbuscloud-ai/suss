@@ -987,6 +987,12 @@ describe("joinMountedPath", () => {
     );
   });
 
+  it("keeps the prefix's slash for a path written without one", () => {
+    expect(joinMountedPath("/v1/", "a")).toBe("/v1/a");
+    expect(joinMountedPath("/", "a")).toBe("/a");
+    expect(joinMountedPath("/v1", "a")).toBe("/v1a");
+  });
+
   it("composes a root prefix to the path unchanged", () => {
     expect(joinMountedPath("/", "/health")).toBe("/health");
   });

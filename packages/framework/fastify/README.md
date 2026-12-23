@@ -91,7 +91,7 @@ suss tells you about some of the calls it skips:
 - `suss check` doesn't report a client's call to a route a Fastify app doesn't have, because that route may be in a plugin suss didn't read.
 - When two plugins pass their apps to one helper, the routes in it are left out, and a gap says so.
 - When suss can't read a plugin's prefix, its routes keep the path they're written with, at low confidence.
-- A route written without a leading slash gets the wrong path when its plugin's prefix ends in one. For `get("a")` under `/v1/`, suss says `/v1a` and Fastify serves `/v1/a`.
+- For a plugin with the prefix `x` inside one with the prefix `/v1/`, suss gives the path Fastify 5 does, `/v1/x/a`. Fastify 4 serves `/v1//x/a`.
 - suss doesn't read a call chained on another route, such as the second one in `app.get("/a", a).get("/b", b)`. It does read a route called on `app.withTypeProvider()`.
 - When a route's options set a hook from a package, or one suss can't follow such as `app.authenticate`, the route gets a gap that says which hook it is. The responses that hook sends are missing.
 - A status that a `preSerialization` or `onSend` hook sets with `reply.code(...)` isn't recorded.
