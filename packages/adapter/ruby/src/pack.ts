@@ -17,6 +17,7 @@ import type {
   ClassBodyDeclaration,
   DeclaredDiscoveryPattern,
   InvocationRecognizer,
+  OtherMethods,
   PackWords,
   PatternPack,
   RequestRecognizer,
@@ -147,7 +148,11 @@ export interface RubyPack {
    * controller pattern's `routedElsewhere` adds what its routing sends
    * somewhere suss does not read.
    */
-  servedBeside?: { staticDirectories: readonly string[] };
+  servedBeside?: {
+    staticDirectories: readonly string[];
+    /** The methods that get a response at a route's path though the route doesn't list them. */
+    otherMethods?: OtherMethods;
+  };
   /** Calls that read a model through a batching loader, where the model is an argument instead of the receiver. */
   loaders?: RbLoaderPattern[];
   /** Calls in a class or module body whose block runs as part of that body. */

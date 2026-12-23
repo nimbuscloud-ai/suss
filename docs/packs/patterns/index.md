@@ -197,6 +197,9 @@ servedBeside: {
   middleware: { files: ["middleware.ts"], export: "config", property: "matcher" },
   servingCalls: [{ module: "express", names: ["static"], by: "static" }],
   patternSyntax: "pathToRegexp",
+  otherMethods: {
+    headOnGet: { library: "next", versions: ">=13.2.0 <17.0.0" },
+  },
 }
 ```
 
@@ -206,7 +209,8 @@ servedBeside: {
 | `staticDirectories` | The directories whose files are served at their own path. | unset |
 | `config` | Which config file to read (`files`), the keys whose function returns rules with a `source` (`rules`), and the keys suss doesn't read (`unread`), any of which makes every path uncertain. | unset |
 | `middleware` | Which file exports a matcher for the function that runs in front of the routes. A file without a matcher covers every path. | unset |
-| `servingCalls` | The library functions whose result serves requests when the pack's mount method is handed it. A mount of anything else the pack can't follow covers its prefix. | unset |
+| `servingCalls` | The library functions whose result serves requests when the pack's mount method is handed it. A mount of anything else the pack can't follow covers its prefix. `methods` lists the ones it responds to, as `cors()` responds to OPTIONS. | unset |
+| `otherMethods` | The methods that get a response at a route's path though the route doesn't list them. `headOnGet` is for a framework that serves HEAD with the GET handler, and `optionsOnRoutes` for one that responds to OPTIONS itself. Each says which versions of the library do it. | unset, so a call with either method is reported |
 | `patternSyntax` | How `config` and `middleware` write a path. | `"routePath"`, the pack's own route syntax |
 | `inert` | The methods and attributes of an app or a router that can't serve a request, such as Express's `listen` or `locals`. Any other method the pack doesn't register with may serve any path. | unset |
 | `runners` | Library calls that are handed an app and serve it as it is, such as `http.createServer(app)`. An app handed to any other library call may serve any path. | unset |

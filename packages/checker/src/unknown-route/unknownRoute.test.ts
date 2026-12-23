@@ -195,6 +195,39 @@ describe("a call to a route its service does not serve", () => {
     ]);
   });
 
+  it("is not reported for a method the route also serves, or one its framework responds to", () => {
+    const totals = route("GET", "/api/orders/{id}/totals");
+    totals.metadata = withHttpMetadata(undefined, {
+      alsoServes: ["HEAD"],
+      answeredFor: ["OPTIONS"],
+    });
+    const findings = findingsOf([
+      totals,
+      statement("nextjs"),
+      client("ready", "HEAD", "/api/orders/{id}/totals"),
+      client("preflight", "OPTIONS", "/api/orders/{id}/totals"),
+      client("remove", "DELETE", "/api/orders/{id}/totals"),
+      client("oldReady", "HEAD", "/api/orders/{id}/summary"),
+    ]);
+
+    expect(findings.map((f) => f.consumer.summary).sort()).toEqual([
+      "src/oldReady.ts::oldReady",
+      "src/remove.ts::remove",
+    ]);
+  });
+
+  it("is reported for HEAD on a GET route when the framework doesn't serve it", () => {
+    const findings = findingsOf([
+      route("GET", "/api/orders"),
+      statement("nextjs"),
+      client("ready", "HEAD", "/api/orders"),
+    ]);
+
+    expect(findings.map((f) => f.description)).toEqual([
+      "ready calls HEAD /api/orders, and shop, the service it calls, serves that path only for GET. Every HEAD to it fails. Routes nearby: GET /api/orders.",
+    ]);
+  });
+
   it("is not reported when the service's pack states nothing about what else serves requests", () => {
     const findings = findingsOf([
       route("GET", "/api/orders/{id}/totals"),

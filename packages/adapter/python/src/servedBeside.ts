@@ -91,13 +91,14 @@ export function stampPythonServedBeside(
       }),
     );
     const reading: Reading = { ...pending, registered: registrationsIn(sites) };
-    stampServedBeside(summaries, pack.name, [
+    const entries = [
       ...sites.flatMap((site) => siteEntries({ ...site, reading })),
       ...heldEntries(declared, sites, reading),
       ...unfollowedEntries(pack, run),
       ...routesNothingServes(pack, summaries, run),
       ...respondingWrappers(pack, summaries, run),
-    ]);
+    ];
+    stampServedBeside(summaries, pack.name, entries, declared.otherMethods);
   }
 }
 
@@ -530,6 +531,15 @@ function routeEntries(serving: PyRouteCall, at: CallSite): ServedBesideEntry[] {
 
 /** The methods a route call serves, or null for every method. */
 function methodsOf(serving: PyRouteCall, call: CallOps): string[] | null {
+  const listed = methodsStated(serving, call);
+  const addsHead =
+    serving.headOnGet !== undefined &&
+    listed?.includes("GET") === true &&
+    !listed.includes("HEAD");
+  return addsHead ? [...listed, "HEAD"] : listed;
+}
+
+function methodsStated(serving: PyRouteCall, call: CallOps): string[] | null {
   if (Array.isArray(serving.methods)) {
     return [...serving.methods];
   }
