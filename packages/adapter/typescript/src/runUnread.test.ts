@@ -1063,6 +1063,57 @@ describe("a file another one imports", () => {
   );
 });
 
+describe("a folder suss can't list", () => {
+  const skipped = (): RunUnread["filesSkipped"] => [
+    { file: file("shut"), cause: "notListed", message: "permission denied" },
+  ];
+
+  beforeEach(() => {
+    fs.writeFileSync(file("one.ts"), CALLS_HELPER);
+    fs.mkdirSync(file("shut"));
+    fs.writeFileSync(file("shut/two.ts"), CALLS_HELPER);
+    fs.chmodSync(file("shut"), 0o000);
+  });
+
+  afterEach(() => {
+    fs.chmodSync(file("shut"), 0o755);
+  });
+
+  it.skipIf(isRoot)(
+    "is reported on every run, and doesn't keep the cache from serving one",
+    async () => {
+      const first = await run([HANDLERS]);
+      const second = await run([HANDLERS]);
+      fs.writeFileSync(file("one.ts"), `${CALLS_HELPER}\n`);
+      const edited = await checkedRun([HANDLERS]);
+
+      expect(first.unread.filesSkipped).toEqual(skipped());
+      expect(second.kind).toBe("hit");
+      expect(second.unread).toEqual(first.unread);
+      expect(edited.unread).toEqual(first.unread);
+    },
+  );
+
+  it.skipIf(isRoot)(
+    "is read by the first run after suss can list it",
+    async () => {
+      await run([HANDLERS]);
+      fs.chmodSync(file("shut"), 0o755);
+
+      const opened = await checkedRun([HANDLERS]);
+
+      expect(filesIn(opened)).toEqual(["one.ts", "two.ts"]);
+      expect(opened.unread.filesSkipped).toEqual([]);
+    },
+  );
+
+  it.skipIf(isRoot)("ends a run that can't go on without it", async () => {
+    await expect(run([HANDLERS], { skipFailedFiles: false })).rejects.toThrow(
+      `suss couldn't open ${file("shut")}: permission denied.`,
+    );
+  });
+});
+
 describe("a file the caller names", () => {
   it.skipIf(isRoot)("is reported when suss can't open it", async () => {
     fs.writeFileSync(file("shut.ts"), CALLS_HELPER);

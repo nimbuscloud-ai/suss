@@ -17,6 +17,8 @@ import path from "node:path";
 
 import { parse as parseToml } from "smol-toml";
 
+import { SkippedFiles } from "@suss/extractor";
+
 export interface UnreadManifest {
   /** The file, relative to the project root. */
   where: string;
@@ -125,8 +127,9 @@ function containsPackage(dir: string): boolean {
   if (!isDirectory(dir) || fs.existsSync(path.join(dir, "__init__.py"))) {
     return false;
   }
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
+  // The walk for files reports a folder that can't be listed.
+  return new SkippedFiles(true)
+    .entriesIn(dir)
     .some(
       (entry) =>
         entry.isDirectory() &&

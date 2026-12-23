@@ -11,18 +11,22 @@ import { getSystemErrorMap } from "node:util";
 
 import type { PackFailure, PackTally } from "./extractionReport.js";
 
-/** A file the run went on without. */
+/** A file the run went on without, or a folder with everything below it. */
 export interface SkippedFile {
   file: string;
-  /** `threw` is a bug in suss. `notOpened` is a file the system didn't let suss read. */
-  cause: "threw" | "notOpened";
-  /** The first line of the error, or for `notOpened` the system's own words, such as "permission denied". */
+  /** `threw` is a bug in suss. The system didn't let suss read a `notOpened` file, or list a `notListed` folder. */
+  cause: "threw" | "notOpened" | "notListed";
+  /** The first line of the error for `threw`, and otherwise the system's own words, such as "permission denied". */
   message: string;
 }
 
 /** Every path is absolute. */
 export interface RunUnread {
-  /** Every run tries these again, so an entry that has one is never served whole. */
+  /**
+   * Every run tries these again, so an entry that has one is never served
+   * whole. The cache's entry has no folders in it. Every run walks the
+   * folders, so it finds out for itself which ones it can't list.
+   */
   filesSkipped: SkippedFile[];
   filesWithUnreadableExports: string[];
   failures: Array<PackFailure & { pack: string }>;
@@ -47,16 +51,40 @@ export function skippedFile(file: string, error: unknown): SkippedFile {
   return { file, cause: "threw", message: message.split("\n")[0] ?? "" };
 }
 
+/** The record of a folder the system didn't let suss list. */
+export function skippedFolder(folder: string, error: unknown): SkippedFile {
+  return {
+    file: folder,
+    cause: "notListed",
+    message: systemWordsFor(error) ?? String(error),
+  };
+}
+
 /** The system's words for why it didn't let suss read this file, or null when the error is about anything else. */
 function whyNotOpened(file: string, error: unknown): string | null {
-  const { errno, path: asked = file } = Object(
+  const { path: asked = file } = Object(
     error,
   ) as Partial<NodeJS.ErrnoException>;
-  if (errno === undefined || path.resolve(asked) !== path.resolve(file)) {
-    return null;
-  }
+  return path.resolve(asked) === path.resolve(file)
+    ? systemWordsFor(error)
+    : null;
+}
 
-  return getSystemErrorMap().get(errno)?.[1] ?? null;
+function systemWordsFor(error: unknown): string | null {
+  const { errno } = Object(error) as Partial<NodeJS.ErrnoException>;
+  return errno === undefined
+    ? null
+    : (getSystemErrorMap().get(errno)?.[1] ?? null);
+}
+
+/** What a run couldn't read, with the folders its walk had to leave out. */
+export function withFoldersSkipped(
+  unread: RunUnread,
+  folders: readonly SkippedFile[],
+): RunUnread {
+  return folders.length === 0
+    ? unread
+    : { ...unread, filesSkipped: [...folders, ...unread.filesSkipped] };
 }
 
 /**

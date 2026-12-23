@@ -19,8 +19,10 @@ import { writeSummaries } from "./jsonStream.js";
 import { isSkippedDirectory } from "./language.js";
 import { nearestProjectFile } from "./projectModules.js";
 import { repositoryRecord, stampRepository } from "./repositoryRecord.js";
+import { formatSkippedFiles } from "./skippedLines.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { SkippedFiles } from "@suss/extractor";
 
 export type ContractSource =
   | "openapi"
@@ -124,10 +126,11 @@ const CONTRACT_LOADERS: Record<ContractSource, ContractLoader> = {
   },
   storybook: async (specPath, _source, options) => {
     const mod = await import("@suss/contract-storybook");
-    const files = expandStoryPaths(specPath);
-    return mod.generateSummariesFromStories(files, {
-      projectRoot: options.projectRoot,
-    });
+    return goingOnPastFolders(options, async (skipped) =>
+      mod.generateSummariesFromStories(expandStoryPaths(specPath, skipped), {
+        projectRoot: options.projectRoot,
+      }),
+    );
   },
   appsync: async (specPath, _source, options) => {
     const mod = await import("@suss/contract-appsync");
@@ -156,9 +159,12 @@ const CONTRACT_LOADERS: Record<ContractSource, ContractLoader> = {
   },
   "graphql-documents": async (specPath, _source, options) => {
     const mod = await import("@suss/contract-graphql");
-    return mod.graphqlDocumentsPathToSummaries(specPath, {
-      projectRoot: options.projectRoot,
-    });
+    return goingOnPastFolders(options, async (skipped) =>
+      mod.graphqlDocumentsPathToSummaries(specPath, {
+        projectRoot: options.projectRoot,
+        onFolderNotListed: (folder, error) => skipped.addFolder(folder, error),
+      }),
+    );
   },
 };
 
@@ -171,11 +177,13 @@ const CONTRACT_LOADERS: Record<ContractSource, ContractLoader> = {
 const SAMPLE_LOADERS: Partial<Record<ContractSource, ContractLoader>> = {
   storybook: async (specPath, _source, options) => {
     const mod = await import("@suss/contract-storybook");
-    return firstBatchWithSummaries(expandStoryPaths(specPath), (files) =>
-      mod.generateSummariesFromStories(files, {
-        componentModules: false,
-        projectRoot: options.projectRoot,
-      }),
+    return goingOnPastFolders(options, async (skipped) =>
+      firstBatchWithSummaries(expandStoryPaths(specPath, skipped), (files) =>
+        mod.generateSummariesFromStories(files, {
+          componentModules: false,
+          projectRoot: options.projectRoot,
+        }),
+      ),
     );
   },
 };
@@ -217,7 +225,24 @@ function unreadWiringLine(wiring: {
   return `${where}: ${wiring.reason}`;
 }
 
-function expandStoryPaths(spec: string): string[] {
+/** Runs a reader that looks through a folder, and says which folders in it the system didn't let suss list. */
+async function goingOnPastFolders(
+  options: LoaderOptions,
+  read: (skipped: SkippedFiles) => Promise<BehavioralSummary[]>,
+): Promise<BehavioralSummary[]> {
+  const extractor = await import("@suss/extractor");
+  const skipped = new extractor.SkippedFiles(true);
+  const summaries = await read(skipped);
+  const said = formatSkippedFiles(skipped.list(), options.projectRoot);
+  if (options.warnings === undefined) {
+    process.stderr.write(said);
+  } else if (said !== "") {
+    options.warnings.push(said.trimEnd());
+  }
+  return summaries;
+}
+
+function expandStoryPaths(spec: string, skipped: SkippedFiles): string[] {
   const absolute = path.resolve(spec);
   if (fs.existsSync(absolute)) {
     const stat = fs.statSync(absolute);
@@ -225,7 +250,7 @@ function expandStoryPaths(spec: string): string[] {
       return [absolute];
     }
     if (stat.isDirectory()) {
-      return walkForStoryFiles(absolute);
+      return walkForStoryFiles(absolute, skipped);
     }
   }
   // The shell expands a glob before the CLI sees it, so a path that does
@@ -235,10 +260,9 @@ function expandStoryPaths(spec: string): string[] {
   );
 }
 
-function walkForStoryFiles(dir: string): string[] {
+function walkForStoryFiles(dir: string, skipped: SkippedFiles): string[] {
   const out: string[] = [];
-  const entries = fs.readdirSync(dir, { withFileTypes: true });
-  for (const entry of entries) {
+  for (const entry of skipped.entriesIn(dir)) {
     // Installed packages ship stories of their own, such as the templates
     // Storybook writes for a new project, and none of them are the app's.
     if (isSkippedDirectory(entry.name)) {
@@ -251,7 +275,7 @@ function walkForStoryFiles(dir: string): string[] {
         out.push(full);
       }
     } else if (entry.isDirectory()) {
-      out.push(...walkForStoryFiles(full));
+      out.push(...walkForStoryFiles(full, skipped));
     }
   }
   return out;

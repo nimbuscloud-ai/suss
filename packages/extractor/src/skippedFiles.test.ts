@@ -77,6 +77,44 @@ describe("SkippedFiles", () => {
     );
   });
 
+  it("finds nothing in a folder it can't list, and records the folder", () => {
+    const gone = path.join(import.meta.dirname, "gone");
+    const skipped = new SkippedFiles(true);
+    const record = {
+      file: gone,
+      cause: "notListed" as const,
+      message: "no such file or directory",
+    };
+
+    expect(
+      skipped.entriesIn(import.meta.dirname).map(({ name }) => name),
+    ).toContain("skippedFiles.test.ts");
+    expect(skipped.entriesIn(gone)).toEqual([]);
+    expect(skipped.list()).toEqual([record]);
+    expect(() => new SkippedFiles(false).entriesIn(gone)).toThrow(
+      new FileNotOpened(record),
+    );
+  });
+
+  it("doesn't record a folder git ignores", () => {
+    const repository = path.resolve(import.meta.dirname, "../../..");
+    const skipped = new SkippedFiles(true);
+
+    expect(
+      skipped.entriesIn(path.join(repository, "node_modules", "gone")),
+    ).toEqual([]);
+    expect(skipped.list()).toEqual([]);
+  });
+
+  it("keeps an error about a folder that isn't the system's", () => {
+    const skipped = new SkippedFiles(true);
+    skipped.addFolder(import.meta.dirname, "no reason");
+
+    expect(skipped.list()).toEqual([
+      { file: import.meta.dirname, cause: "notListed", message: "no reason" },
+    ]);
+  });
+
   it("drops every summary of a skipped file", () => {
     const skipped = new SkippedFiles(true);
     skipped.add("/shop/a.py", new Error("no"));

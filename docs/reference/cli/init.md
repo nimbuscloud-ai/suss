@@ -157,10 +157,11 @@ At the end, under "Unread source", the report lists each folder with source in i
       212 Vue single-file components, a format suss does not read
 ```
 
-A folder is listed in two cases:
+A folder is listed in three cases:
 
 - It has its own manifest and source more than three folders down, where `init` doesn't look for projects, and its dependencies match packs that would read it.
 - It has Vue or Svelte components, which suss doesn't have an adapter for.
+- The system doesn't let suss list it, and git doesn't ignore it.
 
 A folder that another project's read covers isn't listed.
 
