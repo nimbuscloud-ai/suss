@@ -200,6 +200,15 @@ servedBeside: {
     files: ["next.config.ts"],
     rules: [{ key: "rewrites", by: "rewrite" }],
     unread: ["basePath"],
+    wrappers: [
+      {
+        module: "@sentry/nextjs",
+        name: "withSentryConfig",
+        argument: 0,
+        versions: { library: "@sentry/nextjs", versions: ">=8.0.0 <11.0.0" },
+        serves: [[{ argument: 1, option: "tunnelRoute" }]],
+      },
+    ],
   },
   middleware: { files: ["middleware.ts"], export: "config", property: "matcher" },
   servingCalls: [{ module: "express", names: ["static"], by: "static" }],
@@ -215,6 +224,7 @@ servedBeside: {
 | `pages` | The files the framework serves a page from, each read for its path the way a route file is. `suffixed` marks a page served with text after its last segment, as `/sitemap.xml` is for `app/sitemap.ts`. | unset |
 | `staticDirectories` | The directories whose files are served at their own path. | unset |
 | `config` | Which config file to read (`files`), the keys whose function returns rules with a `source` (`rules`), and the keys suss doesn't read (`unread`), any of which makes every path uncertain. | unset |
+| `config.wrappers` | The library functions a config is passed through, as `export default withSentryConfig(config)` does. `argument` is the config, and `serves` lists the paths the function adds, each in pieces of text and options. `whenUnset` is what an option comes to when the caller leaves it out. `plugins` is the argument with a list of other wrappers. List them in `transparentWrappers` too. | unset, and such a function gives a missing route low confidence |
 | `middleware` | Which file exports a matcher for the function that runs in front of the routes. A file without a matcher covers every path. | unset |
 | `servingCalls` | The library functions whose result serves requests when the pack's mount method is handed it. A mount of anything else the pack can't follow covers its prefix. `methods` lists the ones it responds to, as `cors()` responds to OPTIONS. | unset |
 | `otherMethods` | The methods that get a response at a route's path though the route doesn't list them. `headOnGet` is for a framework that serves HEAD with the GET handler, and `optionsOnRoutes` for one that responds to OPTIONS itself. Each says which versions of the library do it. | unset, so a call with either method is reported |

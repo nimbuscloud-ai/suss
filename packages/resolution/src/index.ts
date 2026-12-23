@@ -166,6 +166,7 @@ export {
   type SourceLeaf,
   type SourceQuestion,
   sourceLeavesOf,
+  sourceMembersOf,
 } from "./sources.js";
 export {
   type AskUnder,

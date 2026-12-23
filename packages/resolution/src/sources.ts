@@ -143,6 +143,21 @@ export function sourceLeavesOf(
 }
 
 /**
+ * Every member the walk from `key` steps on, `key` included, for a
+ * store that has already asked `wantedSource` about it: each name, each
+ * call it goes through and each value it ends at. An object a property
+ * was read off isn't one, since the value isn't that object.
+ */
+export function sourceMembersOf(db: Database, key: string): string[] {
+  const members = new Set([key]);
+  for (const [, from = "", to = ""] of answerRows(db, "wantedSourceHop", key)) {
+    members.add(from);
+    members.add(to);
+  }
+  return [...members];
+}
+
+/**
  * The chain's steps, by the member each leaves from. Two steps can lead
  * to one member, and the walk keeps the path of the first, so their
  * order decides which path a leaf gets.
