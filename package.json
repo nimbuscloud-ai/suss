@@ -103,7 +103,7 @@
     "test:badges": "npm run test:coverage && npm run badges",
     "test:coverage": "turbo test:coverage --concurrency=3",
     "test:scripts": "node --test scripts/*.test.mjs",
-    "test:tools": "turbo test --concurrency=3 --filter='./plugins/*' --filter='./tools/*' --filter='!@suss/acceptance' --filter='!@suss/conformance' --filter='!@suss/differential' --filter='!@suss/metamorphic' --filter='!@suss/resolution-fuzz'",
+    "test:tools": "turbo test --concurrency=3 --filter='./plugins/*' --filter='./tools/*' --filter='!@suss/acceptance' --filter='!@suss/conformance' --filter='!@suss/differential'",
     "typecheck": "tsc --build tsconfig.typecheck.json",
     "fuzz:properties": "vitest run packages/datalog/src packages/resolution/src"
   },
