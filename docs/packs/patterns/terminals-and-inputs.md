@@ -21,12 +21,13 @@ interface TerminalPattern {
   thrownStatusFields?: string[];
   thrownStatusFallback?: number;
   whenFrameworkResponds?: boolean;
+  versions?: { library: string; versions: string };
 }
 ```
 
 | Field | What it does | Default |
 |---|---|---|
-| `kind` | What the terminal produces. An `exit` ends the process, and the status it extracts is the exit code. | required |
+| `kind` | What the terminal produces. An `exit` ends the process, and the status it extracts is the exit code. A `delegate` hands the request on, such as `NextResponse.next()` in a Next.js proxy. | required |
 | `match` | Which code counts, as one of the variants below. | required |
 | `extraction` | Where the status code and body come from. See [`TerminalExtraction`](#terminalextraction). | required |
 | `inEveryUnit` | Reads the terminal in every unit, whichever pack found it. See [Process exit](#process-exit). | unset |
@@ -34,6 +35,7 @@ interface TerminalPattern {
 | `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFallback` | On a throw terminal, the status the framework sends when the thrown value sets none of `thrownStatusFields`. | unset |
 | `whenFrameworkResponds` | The framework sends this response. In a handler that sends its own, a path that ends here gets a response suss didn't read. See [`decoratedParams`](#decoratedparams). | unset |
+| `versions` | The versions of the library the terminal is right for, such as `{ library: "next", versions: ">=13.4.3 <17.0.0" }`. State it when another version sends a different status for the same call. suss doesn't compare it with the version a project uses. | unset |
 
 ### `returnShape`
 

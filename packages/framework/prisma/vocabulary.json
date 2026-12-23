@@ -34,7 +34,7 @@
   "endsWith": "language: JavaScript spells String#endsWith the same way. @prisma/client: column filter operator",
   "mode": "@prisma/client: column filter option, case sensitivity of a string filter",
   "not": "@prisma/client: column filter operator",
-  "search": "@prisma/client: column filter operator, full-text search",
+  "search": "language: JavaScript spells URL#search and String#search the same way. @prisma/client: column filter operator, full-text search",
   "has": "language: JavaScript spells Map#has and Set#has the same way. @prisma/client: scalar list filter operator",
   "hasEvery": "@prisma/client: scalar list filter operator",
   "hasSome": "@prisma/client: scalar list filter operator",

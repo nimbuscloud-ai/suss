@@ -894,8 +894,8 @@ function attribute(
 
 /**
  * A wrapper's outcome on the unit it runs around. A throw keeps what its
- * own summary says of rejections, and an outcome of a wrapper that may
- * not run for the unit is low confidence.
+ * own summary says of rejections. An outcome is low confidence when the
+ * wrapper may not run for the unit, or tests the request's path first.
  */
 function attributed(
   transition: Transition,
@@ -915,9 +915,19 @@ function attributed(
         : {}),
     }),
   };
-  return reference.mayNotRun === undefined
-    ? marked
-    : withDoubt(marked, lowConfidence(reference.mayNotRun));
+  const doubt = reference.mayNotRun ?? otherPathsDoubt(transition, reference);
+  return doubt === undefined ? marked : withDoubt(marked, lowConfidence(doubt));
+}
+
+/** Why an outcome that depends on the request's path may never happen on this one route. */
+function otherPathsDoubt(
+  transition: Transition,
+  { name }: WrapperReference,
+): string | undefined {
+  const test = readWrapperMetadata(transition)?.testsRequestPath;
+  return test === undefined
+    ? undefined
+    : `${name} tests the request's path first, in \`${test}\`, and suss didn't work out whether this route passes that test`;
 }
 
 /** The transition at low confidence for this reason, unless it is low for another already. */

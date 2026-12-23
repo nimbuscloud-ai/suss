@@ -720,7 +720,7 @@ export function tryMatchFunctionCall(
     exceptionType: null,
     message: null,
     component: null,
-    delegateTarget: null,
+    delegateTarget: pattern.kind === "delegate" ? match.functionName : null,
     emitEvent: null,
     renderTree: null,
     location: {

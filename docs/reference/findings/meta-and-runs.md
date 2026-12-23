@@ -29,6 +29,7 @@ Where suss read a side in part and still has a finding to make, it makes that fi
 | A condition under which the provider returns a status | Whether a consumer branch covers that case |
 | Part of a body, such as a spread or a type suss couldn't resolve | The body against the declared schema, or against what the consumer reads |
 | The fields the consumer reads on a status | Those reads against the declared contract |
+| A function of the project that runs in front of the route, such as one in a Next.js `proxy.ts` | Whether it sends a field the consumer reads off a failure |
 | A GraphQL fragment without a definition in the run | The fields selected through it |
 | A `return` in the handler that doesn't match any of the terminal shapes its pack looks for (an `unreadOutcome` gap) | What that path returns |
 

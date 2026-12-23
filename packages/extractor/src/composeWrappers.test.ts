@@ -166,6 +166,39 @@ describe("composeWrappers", () => {
     ]);
   });
 
+  it("doubts what a middleware returns once it has tested the request's path", () => {
+    const route = unit("route", "src/app.ts", [responds("ok", 200)], {
+      wrappers: [AUTH],
+    });
+    const forAdmins: Transition = {
+      ...responds("denied", 401, [guard("isAdminPath")]),
+      metadata: withWrapperMetadata(undefined, {
+        testsRequestPath: "isAdminPath",
+      }),
+    };
+    const middleware = unit("requireCaller", "src/requireCaller.ts", [
+      responds("tooMany", 429, [guard("tooMany")]),
+      forAdmins,
+      continues("passed"),
+    ]);
+
+    const [composed] = composeWrappers([route, middleware]);
+
+    expect(
+      composed.transitions.map(({ id, confidence }) => [
+        id,
+        confidence?.reason,
+      ]),
+    ).toEqual([
+      ["tooMany", undefined],
+      [
+        "denied",
+        "requireCaller tests the request's path first, in `isAdminPath`, and suss didn't work out whether this route passes that test",
+      ],
+      ["ok", undefined],
+    ]);
+  });
+
   it("leaves the wrapped unit's own outcomes as they were written", () => {
     const route = unit(
       "route",

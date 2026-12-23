@@ -28,6 +28,16 @@ Three kinds of wrapper are recorded in `metadata.wrappers.applied` without a sum
 
 When any applied wrapper lacks a summary, `@suss/checker` skips findings that require knowing the complete set of statuses the route can return.
 
+## The function in front of the routes
+
+Next.js runs one function in front of every route: `proxy` in `proxy.ts`, or `middleware` in `middleware.ts`, where a default export does as well. The file is in the folder that contains `app` or `pages`, and a file of that name anywhere else is an ordinary module. No code registers the function, so the pack declares it with `runsInFrontOf` on a `fileConvention` pattern, and the adapter matches it with each route by folder and by `config.matcher`.
+
+The function gets a summary of its own. Its responses are added to each route it covers, and `NextResponse.next()`, `NextResponse.rewrite(url)` and returning nothing hand the request on. A throw of `redirect()` or `notFound()` there is a 500, because Next.js reads those errors only under `app`.
+
+A matcher is a path-to-regexp pattern, and a route's path has parameters in it. suss fills the parameters with a word, a number and an id, and tries the matcher on each of them. When it matches all of them, the route is covered. When it matches some, such as `/api/orders/:id(\\d+)`, the responses have low confidence.
+
+The two names have separate version ranges. Next.js 16 renamed `middleware` to `proxy` and still runs either, and a build fails when a project has both. A function in `middleware.ts` could only redirect or rewrite before 13.1.
+
 ## Functions that throw a status
 
 `redirect`, `permanentRedirect`, `notFound`, `forbidden` and `unauthorized` in `next/navigation` throw an error that Next.js turns into a status. What it sends depends on where the throw gets out, so the pack has three lists of patterns for them:
@@ -36,11 +46,11 @@ When any applied wrapper lacks a summary, `@suss/checker` skips findings that re
 |---|---|
 | A route handler under `app` | 307, 308, 404, 403 and 401 |
 | A server action | For a redirect, version 16 sends 303 when a form is posted without JavaScript, and 200 when the browser calls the action and navigates itself. The other three send their own status. |
-| A pages API handler | 500, because only code under `app` reads these errors |
+| A pages API handler, `proxy.ts` | 500, because only code under `app` reads these errors |
 
 A helper has the statuses of a route handler, since suss reads it once for all its callers. A server action's redirect has no status, because the request decides which one it is.
 
-The statuses for a route handler are right from these versions on:
+The statuses for a route handler are right from these versions on, and each pattern has its range in `versions`:
 
 | Function | From | Before that |
 |---|---|---|

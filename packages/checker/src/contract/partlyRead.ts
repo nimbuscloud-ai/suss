@@ -73,6 +73,20 @@ export function catchIsUncertain(transition: Transition): boolean {
 }
 
 /**
+ * Why the outcome may not be sent as recorded, whatever path leads to
+ * it: a handler may catch it first, or its status may be another one.
+ * Null when suss has no such doubt.
+ */
+export function outcomeDoubtReason(transition: Transition): string | null {
+  if (catchIsUncertain(transition)) {
+    return readWrapperMetadata(transition)?.from === undefined
+      ? "a handler written around the code that sends this outcome may catch it first, and suss could not tell whether it does"
+      : "an error handler adds this outcome, and suss could not tell whether it catches what the route throws";
+  }
+  return lowConfidenceReason(transition);
+}
+
+/**
  * Why a path may never run on this route, or null when suss read what
  * decides it. A reader checks the reason against the code.
  */
@@ -80,14 +94,9 @@ export function unreadConditionReason(
   handler: BehavioralSummary,
   transition: Transition,
 ): string | null {
-  if (catchIsUncertain(transition)) {
-    return readWrapperMetadata(transition)?.from === undefined
-      ? "a handler written around the code that sends this outcome may catch it first, and suss could not tell whether it does"
-      : "an error handler adds this outcome, and suss could not tell whether it catches what the route throws";
-  }
-  const low = lowConfidenceReason(transition);
-  if (low !== null) {
-    return low;
+  const doubt = outcomeDoubtReason(transition);
+  if (doubt !== null) {
+    return doubt;
   }
   const unread = transition.conditions.find((p) => conditionUnread(handler, p));
   if (unread === undefined) {
@@ -107,8 +116,7 @@ export function reachedThroughUnreadCondition(
   transition: Transition,
 ): boolean {
   return (
-    catchIsUncertain(transition) ||
-    lowConfidenceReason(transition) !== null ||
+    outcomeDoubtReason(transition) !== null ||
     transition.conditions.some((p) => conditionUnread(handler, p))
   );
 }
@@ -128,8 +136,11 @@ function lowConfidenceReason(transition: Transition): string | null {
   );
 }
 
-/** A guard that stops a request redirects or fails it, and doesn't send a success. */
-const LOWEST_GUARD_STATUS = 300;
+/** No summaries to look a wrapper up in, so every wrapper counts as unread. */
+export const NO_WRAPPER_SUMMARIES: WrapperIndex = new Map();
+
+/** A wrapper that stops a request redirects it or refuses it, and never reports a success. */
+export const LOWEST_SENT_IN_FRONT = 300;
 
 /** The statuses a handler may send on a path no transition describes, and why. */
 export interface UnreadStatuses {
@@ -173,7 +184,7 @@ export function statusesSentUnread(
   if (hook !== undefined) {
     const where = hook.at === undefined ? "" : ` at ${hook.at}`;
     return {
-      from: LOWEST_GUARD_STATUS,
+      from: LOWEST_SENT_IN_FRONT,
       reason: `suss couldn't read what ${hook.callee ?? "a hook"}${where} does, and it runs in a hook on the route and may send this status`,
     };
   }
@@ -185,7 +196,7 @@ export function statusesSentUnread(
   );
   if (unreadWrapper !== undefined) {
     return {
-      from: LOWEST_GUARD_STATUS,
+      from: LOWEST_SENT_IN_FRONT,
       reason: `suss did not read all of ${unreadWrapper.name} (${unreadWrapper.file}), which runs on the route and may send this status`,
     };
   }
@@ -197,6 +208,32 @@ export function statusesSentUnread(
     };
   }
   return null;
+}
+
+/**
+ * What runs in front of a handler and sends responses suss couldn't
+ * read, or null when there is none: a file the framework runs that suss
+ * couldn't follow to a function, or a wrapper some of whose own responses
+ * went unread. A wrapper from a library is left out, since most of them
+ * never send a response.
+ */
+export function sendsUnreadInFront(
+  handler: BehavioralSummary,
+  wrappers: WrapperIndex,
+): string | null {
+  const unread = (readWrapperMetadata(handler)?.applied ?? []).find(
+    (reference) => {
+      const wrapper = wrapperFor(wrappers, reference);
+      return (
+        reference.unresolved === true ||
+        (wrapper !== undefined &&
+          runsOnARoutePath(handler, reference, wrappers) &&
+          (wrapper.gaps.some((gap) => gap.type === "unreadOutcome") ||
+            wrapper.transitions.some(hasOpaqueStatus)))
+      );
+    },
+  );
+  return unread === undefined ? null : `${unread.name} (${unread.file})`;
 }
 
 /**

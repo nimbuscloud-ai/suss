@@ -1,61 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { createTestProject } from "@suss/test-project";
-
-import { nextjsFramework } from "./index.js";
-
-import type { BehavioralSummary, Transition } from "@suss/behavioral-ir";
+import { extract, outcome, outcomesOf } from "./__fixtures__/outcomes.js";
 
 const ROUTE = "app/api/orders/[id]/route.ts";
-
-const NAVIGATION = {
-  "node_modules/next/package.json": `{ "name": "next", "version": "16.0.0" }`,
-  "node_modules/next/navigation.d.ts": `
-    export declare function redirect(url: string, type?: string): never;
-    export declare function permanentRedirect(url: string, type?: string): never;
-    export declare function notFound(): never;
-    export declare function forbidden(): never;
-    export declare function unauthorized(): never;
-  `,
-  "lib/store.ts": `
-    export declare function find(id: string): Promise<{ id: string } | null>;
-    export declare function role(request: Request): string;
-  `,
-};
-
-async function extract(
-  files: Record<string, string>,
-): Promise<BehavioralSummary[]> {
-  const project = createTestProject();
-  for (const [file, text] of Object.entries({ ...NAVIGATION, ...files })) {
-    project.createSourceFile(file, text);
-  }
-  return createTypeScriptAdapter({
-    project,
-    frameworks: [nextjsFramework()],
-  }).extractAll();
-}
-
-/** What each path of one unit ends in, with the reason beside a doubted one. */
-async function outcomesOf(
-  name: string,
-  files: Record<string, string>,
-): Promise<string[]> {
-  const unit = (await extract(files)).find((one) => one.identity.name === name);
-  return (unit?.transitions ?? []).map(outcome);
-}
-
-function outcome({ output, confidence }: Transition): string {
-  const doubt = confidence?.level === "low" ? " in doubt" : "";
-  if (output.type === "response") {
-    const status = output.statusCode;
-    return `${status?.type === "literal" ? status.value : "unread"}${doubt}`;
-  }
-  return output.type === "throw"
-    ? `throw ${output.exceptionType}${doubt}`
-    : `${output.type}${doubt}`;
-}
 
 function route(imports: string, body: string): Record<string, string> {
   return {

@@ -360,7 +360,7 @@ export function makeFallthroughTerminal(
       exceptionType: null,
       message: null,
       component: null,
-      delegateTarget: null,
+      delegateTarget: pattern.kind === "delegate" ? "the route" : null,
       emitEvent: null,
       renderTree: null,
       location: { start: line, end: line },

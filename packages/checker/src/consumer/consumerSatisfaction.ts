@@ -1,6 +1,7 @@
 import { statusAccessorsFor } from "../contract/declaredContract.js";
 import {
   allMarkedLow,
+  NO_WRAPPER_SUMMARIES,
   statusesSentUnread,
   type UnreadStatuses,
 } from "../contract/partlyRead.js";
@@ -21,9 +22,6 @@ import type {
   WrapperIndex,
 } from "@suss/behavioral-ir";
 import type { DeclaredStatusRange } from "../coverage/responseMatch.js";
-
-/** No summaries to look a wrapper up in, so every wrapper counts as unread. */
-const NO_WRAPPER_SUMMARIES: WrapperIndex = new Map();
 
 export function checkConsumerSatisfaction(
   provider: BehavioralSummary,
