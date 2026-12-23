@@ -1,0 +1,26 @@
+{
+  "packages": { "hono": "4.13.28" },
+  "routes": [
+    { "method": "GET", "path": "/", "statuses": [200] },
+    { "method": "GET", "path": "/account", "statuses": [200, 401] },
+    { "method": "GET", "path": "/api/version", "statuses": [200] },
+    { "method": "GET", "path": "/archive", "statuses": [410] },
+    { "method": "GET", "path": "/forecast", "statuses": [500] },
+    { "method": "GET", "path": "/hosts", "statuses": [200] },
+    { "method": "POST", "path": "/hosts", "statuses": [201] },
+    { "method": "GET", "path": "/hosts/{}", "statuses": [200] },
+    { "method": "GET", "path": "/listen", "statuses": [301] },
+    { "method": "GET", "path": "/members/notes", "statuses": [200, 401] },
+    { "method": "*", "path": "/ping", "statuses": [200] },
+    { "method": "DELETE", "path": "/requests", "statuses": [204] },
+    { "method": "GET", "path": "/requests", "statuses": [200] },
+    { "method": "POST", "path": "/requests", "statuses": [201] },
+    { "method": "GET", "path": "/schedule", "statuses": [200, 400] },
+    { "method": "GET", "path": "/shows", "statuses": [200, 403] },
+    { "method": "POST", "path": "/shows", "statuses": [201, 403] },
+    { "method": "GET", "path": "/shows/{}", "statuses": [200, 403, 404] },
+    { "method": "GET", "path": "/studio/guests", "statuses": [200, 401] },
+    { "method": "PATCH", "path": "/volume", "statuses": [200] },
+    { "method": "PUT", "path": "/volume", "statuses": [200] }
+  ]
+}

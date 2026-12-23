@@ -1,0 +1,59 @@
+{
+  "requests": [
+    { "route": "GET /", "url": "/" },
+    { "route": "GET /requests", "url": "/requests" },
+    { "route": "POST /requests", "url": "/requests" },
+    { "route": "DELETE /requests", "url": "/requests" },
+    { "route": "PUT /volume", "url": "/volume" },
+    { "route": "PATCH /volume", "url": "/volume" },
+    { "route": "* /ping", "method": "GET", "url": "/ping" },
+    { "route": "* /ping", "method": "POST", "url": "/ping" },
+    { "route": "GET /listen", "url": "/listen" },
+    { "route": "GET /account", "url": "/account" },
+    {
+      "route": "GET /account",
+      "url": "/account",
+      "headers": { "authorization": "ada" }
+    },
+    { "route": "GET /studio/guests", "url": "/studio/guests" },
+    {
+      "route": "GET /studio/guests",
+      "url": "/studio/guests",
+      "headers": { "authorization": "Basic YWRhOm9uLWFpcg==" }
+    },
+    { "route": "GET /members/notes", "url": "/members/notes" },
+    {
+      "route": "GET /members/notes",
+      "url": "/members/notes",
+      "headers": { "authorization": "ada" }
+    },
+    { "route": "GET /schedule", "url": "/schedule" },
+    { "route": "GET /schedule", "url": "/schedule?day=friday" },
+    { "route": "GET /archive", "url": "/archive" },
+    { "route": "GET /forecast", "url": "/forecast" },
+    { "route": "GET /shows", "url": "/shows" },
+    {
+      "route": "GET /shows",
+      "url": "/shows",
+      "headers": { "x-region": "blocked" }
+    },
+    { "route": "GET /shows/{}", "url": "/shows/jazz" },
+    { "route": "GET /shows/{}", "url": "/shows/opera" },
+    {
+      "route": "GET /shows/{}",
+      "url": "/shows/jazz",
+      "headers": { "x-region": "blocked" }
+    },
+    { "route": "POST /shows", "url": "/shows", "body": { "title": "News" } },
+    {
+      "route": "POST /shows",
+      "url": "/shows",
+      "headers": { "x-region": "blocked" },
+      "body": { "title": "News" }
+    },
+    { "route": "GET /hosts", "url": "/hosts" },
+    { "route": "POST /hosts", "url": "/hosts" },
+    { "route": "GET /hosts/{}", "url": "/hosts/ada" },
+    { "route": "GET /api/version", "url": "/api/version" }
+  ]
+}
