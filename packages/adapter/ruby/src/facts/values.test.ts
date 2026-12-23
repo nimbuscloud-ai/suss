@@ -128,6 +128,24 @@ describe("ruby value facts", () => {
     );
   });
 
+  it.each([
+    { block: "{ |row| later = -> { row } }", around: ["", ""] },
+    { block: "do |row|\n  later = -> { row }\nend", around: ["", ""] },
+    { block: "{ |row| -> { -> { row } } }", around: ["", ""] },
+    { block: "{ |row| -> { row } }", around: ["def load(rows)\n", "\nend"] },
+    { block: "{ |row| -> { row } }", around: ["run = ->(rows) { ", " }"] },
+  ])(
+    "reads the parameter of the block a lambda is written in, for $block in '$around'",
+    async ({ block, around }) => {
+      const source = `${around[0]}rows.each ${block}${around[1]}\n`;
+      const db = await factsFor(source);
+      expect(rows(db, "returnsValue")).toContainEqual([
+        keyOf(source, "-> { row }"),
+        `${keyOf(source, block)}#row`,
+      ]);
+    },
+  );
+
   it("runs the receiver for a call written as call or as bare parens", async () => {
     const source = 'GET.call("A")\nGET.("B")\n';
     const db = await factsFor(source);
