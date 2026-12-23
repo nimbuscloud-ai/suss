@@ -14,6 +14,7 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { literalOf, record, text, type Value } from "@suss/values";
 
+import { hasBody } from "../resolve/unfollowedCall.js";
 import { climbSyntax } from "../walk/unwrap.js";
 import { boundArguments, boundValue } from "./boundExpression.js";
 import { importedDecoratorLocals } from "./decoratedMembers.js";
@@ -169,9 +170,10 @@ function frameworkArgs(
     resolution,
   );
   if (made.length === 0) {
-    return resolution.resolveCallable(calleeOf(decorator)) === null
-      ? argumentsOnClass(decorator)
-      : null;
+    const wrapper = resolution.resolveCallable(calleeOf(decorator));
+    return wrapper !== null && hasBody(wrapper)
+      ? null
+      : argumentsOnClass(decorator);
   }
   const taken = made.length === 1 ? made[0] : callTaken(made, resolution);
   return taken === undefined
