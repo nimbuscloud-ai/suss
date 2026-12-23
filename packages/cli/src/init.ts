@@ -1151,6 +1151,8 @@ export interface ReadCommand {
   effectsOnly: boolean;
   /** The config files the command passes, from the directory init ran in, which have to be written before it runs. */
   needsConfig: string[];
+  /** The summaries file the command writes, from the directory init ran in. */
+  output: string;
 }
 
 /**
@@ -1196,10 +1198,11 @@ export function readCommands(
       );
     }
     const name = languages.length === 1 ? "code" : language;
-    args.push("-o", `summaries/${prefix}${name}.json`);
+    const output = `summaries/${prefix}${name}.json`;
 
     return {
-      args,
+      args: [...args, "-o", output],
+      output,
       language,
       effectsOnly: !items.some(
         (item) => countsForProject(item) && item.kind !== "effects",
@@ -1209,24 +1212,22 @@ export function readCommands(
   });
 
   const contracts = report.suggestions.filter((s) => s.kind === "contract");
-  const contractCommands = contracts.flatMap((item): ReadCommand[] =>
-    item.file === undefined
-      ? []
-      : [
-          {
-            args: [
-              "contract",
-              "--from",
-              item.name,
-              path.join(directory, item.file),
-              "-o",
-              `summaries/${prefix}${contractOutput(item, contracts)}.json`,
-            ],
-            effectsOnly: false,
-            needsConfig: [],
-          },
-        ],
-  );
+  const contractCommands = contracts.flatMap((item): ReadCommand[] => {
+    if (item.file === undefined) {
+      return [];
+    }
+
+    const file = path.join(directory, item.file);
+    const output = `summaries/${prefix}${contractOutput(item, contracts)}.json`;
+    return [
+      {
+        args: ["contract", "--from", item.name, file, "-o", output],
+        output,
+        effectsOnly: false,
+        needsConfig: [],
+      },
+    ];
+  });
 
   return [...extracts, ...contractCommands];
 }

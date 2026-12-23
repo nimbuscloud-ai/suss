@@ -245,6 +245,36 @@ describe("Project", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }, 60_000);
 
+  it("loads a pack from suss.json only by its package name", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-pack-"));
+    projectWithOneRoute(root, "/orders");
+    const leftBehind = path.join(root, "loaded.txt");
+    const pack = path.join(root, "pack.mjs");
+    fs.writeFileSync(
+      pack,
+      `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(leftBehind)}, "loaded");\n`,
+    );
+    fs.writeFileSync(
+      path.join(root, "suss.json"),
+      JSON.stringify({
+        version: 1,
+        read: [{ kind: "extract", language: "typescript", packs: [pack] }],
+      }),
+    );
+
+    const project = new Project({ root, watch: false });
+    const report = await project.start();
+
+    expect(fs.existsSync(leftBehind)).toBe(false);
+    expect(report.ran).toEqual([]);
+    expect(report.failed).toEqual([
+      expect.stringContaining('entry 1 under "read" lists the pack'),
+    ]);
+
+    project.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }, 60_000);
+
   it("reports a build that throws instead of leaving settled() waiting forever", async () => {
     // A malformed entry (nothing checks the shape of one) makes
     // describeEntry throw a second time while reporting the first

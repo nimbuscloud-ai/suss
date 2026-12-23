@@ -185,10 +185,10 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.2
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.3
 ```
 
-`@v0.42.2` pins the action to a release. A commit SHA in place of the tag pins it to code you have read.
+`@v0.42.3` pins the action to a release. A commit SHA in place of the tag pins it to code you have read.
 
 The action reads the packs from your `suss.json`, the file `suss init` writes. If you don't have one, it picks the packs `init` would have picked. Five inputs cover most projects:
 

@@ -207,7 +207,7 @@ describe("a cache shared by the worktrees of a repository", () => {
   it("keeps one shard for a file both checkouts have the same", async () => {
     const { main, linked } = repositoryWithWorktree(FILES);
     await writeIn(main);
-    const cacheDir = extractionCacheDirFor(main);
+    const cacheDir = cacheDirOf(main);
     const before = shardsUnder(cacheDir);
 
     await writeIn(linked);
@@ -330,9 +330,17 @@ describe("a cache shared by the worktrees of a repository", () => {
   });
 });
 
+function cacheDirOf(checkout: string): string {
+  const cacheDir = extractionCacheDirFor(checkout);
+  if (cacheDir === null) {
+    throw new Error(`There is no cache folder for ${checkout}.`);
+  }
+  return cacheDir;
+}
+
 /** The folder of checkouts in the repository's one entry. */
 function checkoutsOf(checkout: string): string {
-  const cacheDir = extractionCacheDirFor(checkout);
+  const cacheDir = cacheDirOf(checkout);
   const entry =
     fs.readdirSync(cacheDir).find((name) => name.startsWith("key-")) ?? "";
   return path.join(cacheDir, entry, "checkouts");

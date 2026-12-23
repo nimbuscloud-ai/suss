@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { configurationNeed, settledValues } from "./init.js";
+import { whyLeftAlone } from "./leftAlone.js";
 import {
   PROJECT_FILE,
   projectFileFor,
@@ -42,13 +43,24 @@ export function writeProjectSetup(
   root: string,
   targets: readonly SetupTarget[],
 ): SetupLine[] {
+  // Without a `suss.json` to list them, nothing would read the config files.
+  const leftAlone = whyLeftAlone(root, PROJECT_FILE);
+  if (leftAlone !== null) {
+    return [{ tone: "note", text: leftAlone }];
+  }
+
   const lines = targets.flatMap((target) =>
     target.report.suggestions.flatMap((suggestion) => {
       if (suggestion.configuration === undefined) {
         return [];
       }
 
-      const line = configurePack(target, suggestion, suggestion.configuration);
+      const line = configurePack(
+        root,
+        target,
+        suggestion,
+        suggestion.configuration,
+      );
       return line === null ? [] : [line];
     }),
   );
@@ -90,6 +102,7 @@ export function setupReads(
  * already there is kept as it is, since it has this project's own values.
  */
 function configurePack(
+  root: string,
   target: SetupTarget,
   suggestion: PackSuggestion,
   configuration: PackConfiguration,
@@ -102,6 +115,11 @@ function configurePack(
       tone: "done",
       text: `Kept ${shown}, which was already here, for the ${pack} pack.`,
     };
+  }
+
+  const leftAlone = whyLeftAlone(root, shown);
+  if (leftAlone !== null) {
+    return { tone: "note", text: leftAlone };
   }
 
   const settled = settledValues(

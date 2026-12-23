@@ -1720,6 +1720,7 @@ export {
   chosenCacheRoot,
   extractionCacheDirFor,
   liveRecordFor,
+  type MapFolder,
   mapFolderFor,
 } from "./cacheLocation.js";
 export { storedPathsOfRun } from "./cachePaths.js";
@@ -1752,6 +1753,7 @@ export {
 } from "./framework.js";
 export { makeIgnoredDirectory } from "./ignoredDirectory.js";
 export { KeptParses } from "./keptParses.js";
+export { linkLeadingOut } from "./linkedFolders.js";
 export { byOrigin, lastValueWins } from "./ops.js";
 export {
   describeMissingPath,

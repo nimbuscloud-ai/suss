@@ -247,7 +247,7 @@ Reading what suss.json says.
 Wrote 5 summaries to /projects/orders-api/summaries.json in 0.30s
 ```
 
-`-f` overrides the file for one run, and it's repeatable: `suss extract -f hono -f prisma`. A `-f` name the CLI doesn't ship resolves as a package. To run a pack you wrote yourself, pass its package name, such as `-f @acme/suss-pack-itty-router`.
+`-f` overrides the file for one run, and it's repeatable: `suss extract -f hono -f prisma`. A `-f` name the CLI doesn't ship resolves as a package. To run a pack you wrote yourself, pass its package name, such as `-f @acme/suss-pack-itty-router`, or list that name under `packs` in `suss.json`. The file [takes package names only](/reference/cli/extract#custom-packs).
 
 Commit `suss.json`. Everyone who works on the project needs the same packs.
 

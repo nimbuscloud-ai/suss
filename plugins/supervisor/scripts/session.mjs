@@ -369,6 +369,56 @@ function currentFile(projectDir) {
 }
 
 /**
+ * Whether `.suss` or `.suss/session` is a link that leads out of the
+ * repository, which git can check out like any file. The record's files
+ * are replaced and deleted, so the hooks don't keep one there.
+ *
+ * @param {string} projectDir
+ */
+export function recordLeadsOut(projectDir) {
+  const own = path.join(projectDir, ".suss");
+  return [own, path.join(own, "session")].some(
+    (folder) =>
+      fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink() ===
+        true && !leadsInto(folder, repositoryAround(projectDir)),
+  );
+}
+
+/**
+ * Git's own folder doesn't count as a part of the repository here.
+ *
+ * @param {string} link
+ * @param {string} folder
+ */
+function leadsInto(link, folder) {
+  try {
+    const relative = path.relative(folder, fs.realpathSync(link));
+    const inGit = relative.toLowerCase().split(path.sep).includes(".git");
+    return !inGit && !relative.startsWith("..") && !path.isAbsolute(relative);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The nearest folder at or above the project with a `.git`, or the
+ * project itself outside git.
+ *
+ * @param {string} projectDir
+ */
+function repositoryAround(projectDir) {
+  const project = fs.realpathSync(projectDir);
+  let dir = project;
+  while (!fs.existsSync(path.join(dir, ".git"))) {
+    if (path.dirname(dir) === dir) {
+      return project;
+    }
+    dir = path.dirname(dir);
+  }
+  return dir;
+}
+
+/**
  * The session a slash command acts on: the id it passed, when that
  * session has a record, or else the one a hook last marked as current.
  * An id still reading `${...}` was never filled in, and is ignored.
@@ -378,6 +428,9 @@ function currentFile(projectDir) {
  * @returns {Session | null}
  */
 export function currentSession(projectDir, named) {
+  if (recordLeadsOut(projectDir)) {
+    return null;
+  }
   if (named !== undefined && named !== "" && !named.includes("${")) {
     const session = new Session(projectDir, named);
     if (session.exists()) {

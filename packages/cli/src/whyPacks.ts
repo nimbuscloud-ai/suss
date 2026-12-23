@@ -18,10 +18,10 @@ import {
   resolveFramework,
   resolvePythonPack,
   resolveRubyPack,
-  splitSpec,
 } from "./extract.js";
 import { withoutIncludedPacks } from "./includedPacks.js";
 import { LANGUAGE_LABEL } from "./language.js";
+import { splitSpec } from "./packSpec.js";
 import { declaredReads, extractEntryFor } from "./projectRead.js";
 import { loadStubs, stubOverlayOf } from "./stubs.js";
 

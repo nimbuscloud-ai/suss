@@ -1516,6 +1516,58 @@ describe("the store of shards", () => {
     expect(await store.cache.plan(store.input)).toBeNull();
   });
 
+  it.each(["", "checkouts", "checkouts/local", "shards", "records"])(
+    "goes without an entry whose folder '%s' is a link, and writes nothing behind it",
+    async (at) => {
+      const store = await storeOf({ "a.ts": "export const a = 1;" });
+      const summaries = [unitIn(path.join(store.dir, "a.ts"), "first")];
+      await store.write(summaries);
+      const entryDir = await store.entryDir();
+      const link = path.join(entryDir, at);
+      // What the link leads to is an entry that would be used otherwise.
+      const outside = path.join(await makeTempDir(), "moved");
+      await fs.rename(link, outside);
+      await fs.symlink(outside, link);
+      const files = fsSync.readdirSync(outside, { recursive: true });
+
+      const cache = createCacheLayer(path.dirname(entryDir));
+      const input = { files: store.input.files, adapterPacksDigest: "test@1" };
+      fsSync.writeFileSync(
+        path.join(store.dir, "a.ts"),
+        "export const a = 22;",
+      );
+
+      expect((await cache.lookup(input)).kind).toBe("miss");
+      expect(await cache.plan(input)).toBeNull();
+      await cache.write(input, summaries, NOTHING_UNREAD);
+      expect(fsSync.readdirSync(outside, { recursive: true })).toEqual(files);
+      expect(fsSync.lstatSync(link).isSymbolicLink()).toBe(true);
+    },
+  );
+
+  it("replaces a link that has the name of one of its files", async () => {
+    const store = await storeOf({ "a.ts": "export const a = 1;" });
+    const summaries = [unitIn(path.join(store.dir, "a.ts"), "first")];
+    await store.write(summaries);
+    const outside = path.join(await makeTempDir(), "notes.txt");
+    const missing = path.join(path.dirname(outside), "missing.txt");
+    await fs.writeFile(outside, "mine");
+    const checkoutDir = await store.checkoutDir();
+    for (const name of ["manifest.json", "stored.json", "index.json"]) {
+      await fs.rm(path.join(checkoutDir, name));
+      await fs.symlink(outside, path.join(checkoutDir, name));
+    }
+    const ignore = path.join(await store.entryDir(), "..", ".gitignore");
+    await fs.rm(ignore);
+    await fs.symlink(missing, ignore);
+
+    await store.write(summaries);
+
+    expect(await fs.readFile(outside, "utf8")).toBe("mine");
+    expect(fsSync.existsSync(missing)).toBe(false);
+    expect(await store.cache.tryHit(store.input)).toHaveLength(1);
+  });
+
   it("indexes the boundaries and calls in each shard, and copies an unchanged shard's entries", async () => {
     const files = {
       "a.ts": "export const a = 1;",

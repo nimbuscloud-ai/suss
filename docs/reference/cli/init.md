@@ -173,6 +173,10 @@ A folder that another project's read covers isn't listed.
 
 `suss.json` is what [`extract`](/reference/cli/extract) reads when it isn't given `-f`, and what [`inspect`](/reference/cli/inspect), [`check`](/reference/cli/check) and the MCP server read when they aren't given any arguments. Without the file, those commands pick the same packs `init` would have picked, and print their choice on stderr.
 
+`init` leaves a file alone when it, or a folder it is in, is a link that leads out of the repository, and says which one. It writes through a link that stays in the repository.
+
+When `suss.json` lists a pack by a path or a URL, `init` stops with the same error [`extract`](/reference/cli/extract#custom-packs) gives. `suss init --write --overwrite` replaces the file.
+
 ### Agent instruction files
 
 `suss init --write` writes a marked block (`<!-- suss:start -->` to `<!-- suss:end -->`) into the project instruction files coding agents read. The interactive form asks before writing them.
@@ -216,6 +220,8 @@ A project that lists both `sqlmodel` and `sqlalchemy` gets the sqlmodel pack alo
 ### Paths in suss.json
 
 Every path in `suss.json` starts from the folder the file is in. In a monorepo, each package gets its own read, with the package's folder as `dir` and its tsconfig as `project`, such as `"dir": "apps/web", "project": "apps/web/tsconfig.json"`.
+
+A pack is listed by its package name. `packs` [doesn't take a path](/reference/cli/extract#custom-packs).
 
 suss 0.34.0 left `dir` out and wrote each tsconfig path from inside its package. A command that reads a file like that gives each read the folder of the package `init` finds with the same packs. It prints a note on stderr suggesting `suss init --write --overwrite`. That command writes the folders into the file.
 

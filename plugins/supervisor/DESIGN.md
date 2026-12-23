@@ -81,6 +81,8 @@ The hook reads what `intent check --json` printed three ways, in `verdictsFrom`.
 
 Beside the session folders, `.suss/session/current.json` says which session a slash command acts on. `SessionStart` and each prompt write it, so with two sessions open in one project it points at the one the developer last typed in, and `SessionEnd` removes it when it still points at that session. `/suss:keep-intent` reads it when the command is not given the session id. The Claude Code docs say `${CLAUDE_SESSION_ID}` is filled in for a skill, and do not say so for a command.
 
+When `.suss` or `.suss/session` is a link that leads out of the repository, the hooks don't keep a record and don't check the session. `SessionStart` tells the developer, and the other hooks print nothing.
+
 ## Which suss the hooks run
 
 `scripts/suss.mjs` looks for `@suss/cli` in `node_modules` from the project directory upward, and uses it when its version is at least the plugin's. Otherwise it looks the same way from the plugin's directory, and then falls back to `npx --yes --package=@suss/cli@<plugin version> suss`. The MCP server is found the same way, as `@suss/mcp`.

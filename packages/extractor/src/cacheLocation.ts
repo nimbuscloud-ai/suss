@@ -18,8 +18,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { checkoutOf } from "./checkout.js";
+import { linkLeadingOut } from "./linkedFolders.js";
 
 export const CACHE_DIR_ENV = "SUSS_CACHE_DIR";
+
+const OWN_FOLDER = ".suss";
 
 /** The directory the environment names, made absolute, or null when it names none. */
 export function chosenCacheRoot(): string | null {
@@ -55,9 +58,10 @@ function hashKey(text: string): string {
  * The extraction cache for the files read under `projectDir`. Every
  * worktree of a repository shares one: under the main checkout, at the
  * project's place in it, or under the chosen root by the repository and
- * that place. A directory outside git keeps a cache of its own.
+ * that place. A directory outside git keeps a cache of its own. Null, after
+ * saying why, when a link on the way there leads out of the repository.
  */
-export function extractionCacheDirFor(projectDir: string): string {
+export function extractionCacheDirFor(projectDir: string): string | null {
   const shared = placeInRepository(projectDir);
   const root = chosenCacheRoot();
   if (root !== null) {
@@ -70,10 +74,32 @@ export function extractionCacheDirFor(projectDir: string): string {
     );
   }
   if (shared === null || shared.main === null) {
-    return path.join(projectDir, ".suss", "cache");
+    return cacheUnder(projectDir, []);
   }
-  return path.join(shared.main, shared.relative, ".suss", "cache");
+  return cacheUnder(
+    shared.main,
+    shared.relative.split(path.sep).filter((part) => part !== ""),
+  );
 }
+
+/** The cache under `project`, given as its place under `base`, whose own folders can be links too. */
+function cacheUnder(base: string, project: readonly string[]): string | null {
+  const inside = [...project, OWN_FOLDER, "cache"];
+  const link = linkLeadingOut(base, inside);
+  if (link === null) {
+    return path.join(base, ...inside);
+  }
+
+  if (!linksSaid.has(link)) {
+    linksSaid.add(link);
+    process.stderr.write(
+      `[suss] extraction cache off: ${link} is a link that leads out of the repository. Pass --cache-dir <path> to keep the cache somewhere else.\n`,
+    );
+  }
+  return null;
+}
+
+const linksSaid = new Set<string>();
 
 /** Where `projectDir` is in its repository, the same for every worktree, or null outside git. */
 function placeInRepository(
@@ -89,23 +115,40 @@ function placeInRepository(
     : { commonDir: checkout.commonDir, main: checkout.main, relative };
 }
 
-/**
- * The folder `suss map` writes its page and the summaries behind it to:
- * `.suss` in the project, or a folder of its own under the chosen root.
- */
-export function mapFolderFor(projectDir: string): string {
-  const root = chosenCacheRoot();
-  if (root === null) {
-    return path.join(projectDir, ".suss");
-  }
-  return path.join(root, "map", projectKey(projectDir));
+/** Where `suss map` writes its page, and the folder for the summaries behind it. */
+export interface MapFolder {
+  dir: string;
+  summaries: string;
 }
 
-/** The file where the server for `projectDir` says how to reach it. */
-export function liveRecordFor(projectDir: string): string {
+/**
+ * `.suss` in the project, or a folder of its own under the chosen root.
+ * Null when a link there leads out of the repository.
+ */
+export function mapFolderFor(projectDir: string): MapFolder | null {
   const root = chosenCacheRoot();
-  if (root === null) {
-    return path.join(projectDir, ".suss", "live", "server.json");
+  if (root !== null) {
+    return mapFolderAt(path.join(root, "map", projectKey(projectDir)));
   }
-  return path.join(root, "live", `${projectKey(projectDir)}.json`);
+  return linkLeadingOut(projectDir, [OWN_FOLDER, "summaries"]) === null
+    ? mapFolderAt(path.join(projectDir, OWN_FOLDER))
+    : null;
+}
+
+function mapFolderAt(dir: string): MapFolder {
+  return { dir, summaries: path.join(dir, "summaries") };
+}
+
+/**
+ * The file where the server for `projectDir` says how to reach it. Null
+ * when a link on the way there leads out of the repository.
+ */
+export function liveRecordFor(projectDir: string): string | null {
+  const root = chosenCacheRoot();
+  if (root !== null) {
+    return path.join(root, "live", `${projectKey(projectDir)}.json`);
+  }
+  return linkLeadingOut(projectDir, [OWN_FOLDER, "live"]) === null
+    ? path.join(projectDir, OWN_FOLDER, "live", "server.json")
+    : null;
 }

@@ -293,6 +293,8 @@ A name that isn't on the list gets treated as a module to import, and that is ho
 
 If all three imports fail, the run stops and prints the built-in list.
 
+In `suss.json`, a pack has to be listed by its package name. A file inside a package works too, such as `@acme/suss-pack/rails`. When an entry gives a file path or a URL, the run stops before it loads any pack, and the error says which entry it is. Install the pack in the project and list its package name, or pass it with `-f`.
+
 ## Configuring a pack
 
 Write `-f <pack>=<config.json>` and the file's contents go to the pack as its options.

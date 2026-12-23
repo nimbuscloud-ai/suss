@@ -137,6 +137,27 @@ describe("LiveSocket", () => {
     ).toBe("*\n");
   });
 
+  it("leaves its record out when a link leads the folder out of the project", async () => {
+    const root = projectWithOneRoute("/orders");
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "suss-outside-"));
+    cleanups.push(() => fs.rmSync(outside, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(outside, "server.json"), '{"pid":1}');
+    fs.symlinkSync(outside, path.join(root, ".suss"));
+    fs.symlinkSync(outside, path.join(outside, "live"));
+    const said = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    const { live } = await open(root, socketPath());
+    live.close();
+
+    const lines = said.mock.calls.map(([text]) => String(text)).join("");
+    said.mockRestore();
+    expect(lines).toContain("a link that leads out of the repository");
+    expect(fs.readdirSync(outside).sort()).toEqual(["live", "server.json"]);
+    expect(fs.readFileSync(path.join(outside, "server.json"), "utf8")).toBe(
+      '{"pid":1}',
+    );
+  });
+
   it("serves extract --out-dir with what the tree says now", async () => {
     const root = projectWithOneRoute("/orders");
     const at = socketPath();
