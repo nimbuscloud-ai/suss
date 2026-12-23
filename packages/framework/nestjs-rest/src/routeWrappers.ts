@@ -94,12 +94,12 @@ export const NEST_ROUTE_WRAPPERS: RouteWrapperForms = {
       method: "use",
       passedOnBy: ["use", "setGlobalPrefix", "getHttpAdapter", "getInstance"],
       types: {
-        importModules: [
+        importedFrom: [
           "@nestjs/common",
           "@nestjs/platform-express",
           "@nestjs/platform-fastify",
         ],
-        names: [
+        named: [
           "INestApplication",
           "NestExpressApplication",
           "NestFastifyApplication",

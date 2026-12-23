@@ -44,7 +44,7 @@ const FORMS: RouteWrapperForms = {
     onApplication: {
       method: "use",
       passedOnBy: ["use"],
-      types: { importModules: ["@acme/web"], names: ["App"] },
+      types: { importedFrom: ["@acme/web"], named: ["App"] },
       errorHandlerParameters: 4,
     },
   },

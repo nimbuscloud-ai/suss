@@ -21,6 +21,7 @@ import { recordMountPrefix } from "../depTracking.js";
 import { compareText } from "../shapes/typeText.js";
 import { inTestFile } from "../testCode.js";
 import { evaluatedValue } from "../values/evaluator.js";
+import { typedAsExported } from "../values/receiverType.js";
 import {
   applicationsMadeIn,
   isApplication,
@@ -360,8 +361,8 @@ function ownMiddleware(
 
 /**
  * Whether the call is on the application or on the server under it. A
- * parameter or a property counts by the type the code declares for it,
- * since a test may pass the same function an application of its own.
+ * receiver of an application's type counts too, since a test may pass
+ * `configure(app: INestApplication)` an application of its own.
  */
 function isOnApplication(
   call: CallExpression,
@@ -377,13 +378,9 @@ function isOnApplication(
       return false;
     }
     const receiver = callee.getExpression();
-    const declared = declaredTypeOf(receiver);
     if (
       isApplication(receiver, forms, resolution) ||
-      (declared !== null &&
-        resolution
-          .importedAsOf(declared, types.importModules)
-          .some((name) => types.names.includes(name)))
+      typedAsExported(receiver, { origin: "typed", ...types }, resolution)
     ) {
       return true;
     }
@@ -394,15 +391,6 @@ function isOnApplication(
         : null;
   }
   return false;
-}
-
-/** The name of the type the code declares for a parameter, a property or a variable, or null when it declares none. */
-function declaredTypeOf(value: Node): Node | null {
-  const declaration = value.getSymbol()?.getValueDeclaration();
-  const type = Node.isTyped(declaration)
-    ? declaration.getTypeNode()
-    : undefined;
-  return Node.isTypeReference(type) ? type.getTypeName() : null;
 }
 
 /**

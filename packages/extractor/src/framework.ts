@@ -34,6 +34,7 @@ import type {
   ModuleMemberName,
   ReceiverOrigin,
   SubUnitOpsCarrier,
+  Typed,
   UrlTarget,
   ValueOps,
 } from "./ops.js";
@@ -1372,7 +1373,7 @@ export interface ApplicationMiddlewareForm {
    */
   passedOnBy: string[];
   /** The types code declares for an application it didn't make itself, NestJS's `INestApplication`. */
-  types: { importModules: string[]; names: string[] };
+  types: Pick<Typed, "importedFrom" | "named">;
   /** The number of parameters that makes a function an error handler in place of middleware. None of these gets what a route throws, since the framework responds to that. */
   errorHandlerParameters: number;
 }
