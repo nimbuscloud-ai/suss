@@ -1,25 +1,9 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "method": "GET", "path": "/seeds" },
-      "missing": true,
-      "bug": "router.get(\"/\", exports.listSeeds) passes a handler that the file assigned to its exports. suss doesn't find the route."
-    },
-    {
       "row": { "kind": "route", "path": "/price-lists/{}" },
       "removes": { "statuses": [500] },
       "bug": "next(err) goes to the app's error handler, which sends 500. suss has a gap about next and leaves the status out."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "restMethodOnUnknownPath",
-        "boundary": "GET /seeds",
-        "severity": "error",
-        "unit": "listSeeds"
-      },
-      "bug": "GET /seeds is missing, so the client is said to call a path that only takes POST."
     },
     {
       "extra": {
