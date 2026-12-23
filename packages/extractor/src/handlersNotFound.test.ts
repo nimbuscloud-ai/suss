@@ -120,7 +120,7 @@ describe("the deployed functions a run has no summary for", () => {
       }),
       deployed("a.any", ["src/a"], { routeInfo: { method: null, path: null } }),
       deployed("late.run", ["src/skipped/late"], {
-        channelInfo: { messageBus: "sqs", channel: "jobs" },
+        channelInfo: { messageBus: "aws_sqs", channel: "jobs" },
       }),
       deployed("dist.run", ["dist/a"], {
         resolverInfo: { typeName: "Query", fieldName: "a" },
@@ -162,7 +162,9 @@ describe("the deployed functions a run has no summary for", () => {
         line: 3,
         reason: "notRead",
         file: "src/skipped/late.js",
-        sides: [{ semantics: "message-bus", role: "consumer", system: "sqs" }],
+        sides: [
+          { semantics: "message-bus", role: "consumer", system: "aws_sqs" },
+        ],
       },
       {
         written: "dist.run",

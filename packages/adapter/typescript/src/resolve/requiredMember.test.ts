@@ -336,11 +336,16 @@ describe("a name with several writes behind a require", () => {
   });
 });
 
-it("doesn't make a CommonJS export a unit of its own", async () => {
-  expect(
-    await reachedFrom({
-      "/entry.ts":
-        "function run() { return helper(); }\nfunction helper() { return 1; }\nmodule.exports = { run };",
-    }),
-  ).toEqual([]);
-});
+it.each([
+  ["module.exports", "module.exports = { run };"],
+  ["an export list", "export { run };"],
+])(
+  "starts from a function the pack looks for in %s",
+  async (_name, exported) => {
+    expect(
+      await reachedFrom({
+        "/entry.ts": `function run() { return helper(); }\nfunction helper() { return 1; }\n${exported}`,
+      }),
+    ).toEqual(["/entry.ts"]);
+  },
+);
