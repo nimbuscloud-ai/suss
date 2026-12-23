@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { Database, notLit, rule, variable } from "@suss/datalog";
 
+import { DependencyLedger } from "./dependencyLedger.js";
 import {
   askResolution,
   askResolutionUnder,
+  observeDemand,
   resolutionUnderProgram,
   UNDER_QUESTION_ROW_BUDGET,
   underQuestionSpend,
@@ -236,6 +238,22 @@ describe("a question that runs past its budget", () => {
     expect(afterOne.rows).toBeGreaterThan(0);
     expect(afterTwo.rows).toBeGreaterThan(afterOne.rows);
     expect(afterTwo.asked).toBe(2);
+  });
+
+  it("runs out at the same row whether or not the run keeps a cache", () => {
+    const needed = factsDb();
+    askWithin(needed, UNDER_QUESTION_ROW_BUDGET);
+    const { rows } = underQuestionSpend(needed);
+    const observed = (): Database => {
+      const db = factsDb();
+      observeDemand(db, new DependencyLedger([]));
+      return db;
+    };
+
+    expect(askWithin(factsDb(), rows)).toBe("answered");
+    expect(askWithin(observed(), rows)).toBe("answered");
+    expect(askWithin(factsDb(), rows - 1)).toBe("abandoned");
+    expect(askWithin(observed(), rows - 1)).toBe("abandoned");
   });
 
   it("hands back anything else the rules throw", () => {

@@ -25,9 +25,11 @@ import {
   RESOLUTION_RULES,
   UNDER_ANSWER_RELATIONS,
 } from "./index.js";
+import { namesLookedUp, recordingJoins } from "./joinedValues.js";
 
 import type { Database, OnDemandRules, Rule, Tuple } from "@suss/datalog";
 import type { DependencyLedger } from "./dependencyLedger.js";
+import type { RecordingProgram } from "./joinedValues.js";
 
 /**
  * The facts that say somebody is asking. Each seeds one family of
@@ -392,6 +394,18 @@ function valuesTouched(
   return values;
 }
 
+/** The program to evaluate for this caller, which also derives what it joined on when somebody observes the database. */
+function observedProgram(
+  program: OnDemandRules,
+  observer: DependencyLedger | undefined,
+): RecordingProgram {
+  return observer === undefined
+    ? { program, added: NOTHING_ADDED, lookups: [] }
+    : recordingJoins(program, ASKING_RELATIONS);
+}
+
+const NOTHING_ADDED: ReadonlySet<string> = new Set();
+
 /** Which keys have been asked about under which relation, per database. */
 const askedByDb = new WeakMap<Database, Map<string, Set<string>>>();
 
@@ -424,12 +438,13 @@ export function askResolution(
   db: Database,
   keys: Iterable<string>,
   asking = "wanted",
-  program: OnDemandRules = resolutionProgram(),
+  given: OnDemandRules = resolutionProgram(),
 ): void {
   const asked = askedOf(db, asking);
   const all = [...keys];
   const fresh = all.filter((key) => !asked.has(key));
   const observer = observersByDb.get(db);
+  const { program, lookups } = observedProgram(given, observer);
   if (observer !== undefined && fresh.length < all.length) {
     observer.reasked(
       asking,
@@ -446,7 +461,12 @@ export function askResolution(
   const complete = observer === undefined ? [] : completeRelations(program);
   const countsBefore = rowCounts(db, complete);
   evaluate(db, program.rules);
-  observer?.evaluated(asking, fresh, valuesTouched(db, program, countsBefore));
+  observer?.evaluated(
+    asking,
+    fresh,
+    valuesTouched(db, program, countsBefore),
+    namesLookedUp(db, lookups),
+  );
   const forget = queryFacts(program);
   if (forget.length > 0) {
     clearRelations(db, program.rules, forget);
@@ -529,7 +549,7 @@ export function underQuestionSpend(db: Database): Readonly<UnderSpend> {
 export function askResolutionUnder(
   db: Database,
   pairs: Iterable<readonly [string, string]>,
-  program: OnDemandRules = resolutionUnderProgram(),
+  given: OnDemandRules = resolutionUnderProgram(),
   questionBudget: number = UNDER_QUESTION_ROW_BUDGET,
   runBudget: number = UNDER_RUN_ROW_BUDGET,
 ): UnderOutcome {
@@ -541,6 +561,7 @@ export function askResolutionUnder(
   const all = [...pairs].map((pair) => ({ pair, key: tupleKey([...pair]) }));
   const fresh = all.filter(({ key }) => !asked.has(key));
   const observer = observersByDb.get(db);
+  const { program, added, lookups } = observedProgram(given, observer);
   if (observer !== undefined && fresh.length < all.length) {
     observer.reasked(
       "wantedUnder",
@@ -578,13 +599,15 @@ export function askResolutionUnder(
       "wantedUnder",
       fresh.map(({ key }) => key),
       valuesTouched(db, program, countsBefore),
+      namesLookedUp(db, lookups),
     );
     if (forget.length > 0) {
       clearRelations(db, program.rules, forget);
     }
   };
 
-  const budget = rowBudget(questionBudget);
+  // A cached run and an uncached one have to run out at the same row.
+  const budget = rowBudget(questionBudget, added);
   try {
     evaluate(db, program.rules, undefined, budget);
   } catch (error) {

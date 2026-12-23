@@ -109,6 +109,43 @@ describe("DependencyLedger", () => {
     expect(charge.values).toContain(`${BILLING}:10-40`);
   });
 
+  it.each([
+    {
+      written: "an import",
+      facts: [["imports", `${ORDERS}#load`, "b", "load"]],
+    },
+    {
+      written: "a name declared by an import",
+      facts: [
+        ["imports", `${ORDERS}:0-30`, "b", "load"],
+        ["binds", `${ORDERS}#load`, `${ORDERS}:0-30`],
+      ],
+    },
+  ])(
+    "charges $written of a function for its first call, before anything calls it",
+    ({ facts }) => {
+      const db = new Database();
+      const load = `${BILLING}:10-40`;
+      db.add("func", [load]);
+      db.add("exportsAs", ["b", "load", load]);
+      db.add("paramOf", [load, "0", `${load}#key`]);
+      for (const [relation = "", ...row] of facts) {
+        db.add(relation, row);
+      }
+      const ledger = new DependencyLedger([ORDERS, BILLING]);
+      observeDemand(db, ledger);
+      const charge = noDependencies();
+
+      ledger.charging(charge, () =>
+        askResolution(db, [`${load}#key`], "wantedWritten"),
+      );
+
+      for (const [, key] of facts) {
+        expect(charge.values).toContain(key);
+      }
+    },
+  );
+
   it("charges every piece of work that is running, the outer one included", async () => {
     const db = boundProject();
     const ledger = new DependencyLedger([ORDERS, BILLING]);
