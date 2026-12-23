@@ -1,0 +1,82 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/shelves" },
+      "missing": true,
+      "bug": "app.route(path).get().post() isn't read, so neither route is found."
+    },
+    {
+      "row": { "kind": "route", "path": "/members/{}" },
+      "missing": true,
+      "bug": "router.route(path).get() isn't read, on a router as on the app."
+    },
+    {
+      "row": { "kind": "route", "path": "/about" },
+      "missing": true,
+      "bug": "app.get([\"/about\", \"/contact\"], handler) serves both paths. suss finds the handler and doesn't give it a path."
+    },
+    {
+      "row": { "kind": "route", "path": "/contact" },
+      "missing": true,
+      "bug": "The second path of the same list, app.get([\"/about\", \"/contact\"], handler)."
+    },
+    {
+      "row": { "kind": "route", "path": "/{}.txt" },
+      "missing": true,
+      "bug": "app.get(/^\\/(.+)\\.txt$/, handler) has a regular expression for a path. suss finds the handler and doesn't give it a path."
+    },
+    {
+      "versions": ["5"],
+      "row": { "kind": "route", "path": "/scans/{}" },
+      "instead": { "path": "/scans/*page" },
+      "bug": "The wildcard in /scans/*page keeps Express's spelling, so check never pairs a client's /scans/{page} with the route."
+    },
+    {
+      "versions": ["4"],
+      "row": { "kind": "route", "path": "/scans/{}" },
+      "instead": { "path": "/scans/*" },
+      "bug": "The same wildcard as Express 4 spells it, /scans/*."
+    },
+    {
+      "row": { "kind": "route", "path": "/export" },
+      "removes": { "statuses": [500] },
+      "bug": "next(err) goes to the app's error handler, which sends 500. suss has a gap about next and leaves the status out."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /export",
+        "severity": "warning",
+        "unit": "exportRows",
+        "statuses": [500]
+      },
+      "bug": "The 500 that next(err) sends is missing, so the client's 500 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /books/{}",
+        "severity": "warning",
+        "unit": "canReadBook",
+        "statuses": [403]
+      },
+      "bug": "A client that returns response.ok tells its caller about every status. suss only counts a test in a branch."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /books/{}",
+        "severity": "warning",
+        "unit": "canReadBook",
+        "statuses": [404]
+      },
+      "bug": "The same return response.ok, for the 404."
+    }
+  ]
+}

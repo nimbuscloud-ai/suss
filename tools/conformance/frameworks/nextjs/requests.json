@@ -1,0 +1,87 @@
+{
+  "requests": [
+    { "route": "GET /api/orders", "url": "/api/orders" },
+    {
+      "route": "GET /api/orders",
+      "url": "/api/orders",
+      "headers": { "authorization": "ada" }
+    },
+    {
+      "route": "POST /api/orders",
+      "url": "/api/orders",
+      "body": { "product": "Rug" }
+    },
+    {
+      "route": "POST /api/orders",
+      "url": "/api/orders",
+      "headers": { "authorization": "ada" },
+      "body": { "product": "Rug" }
+    },
+    {
+      "route": "POST /api/orders",
+      "url": "/api/orders",
+      "headers": { "authorization": "ada" },
+      "body": {}
+    },
+    { "route": "GET /api/orders/{}", "url": "/api/orders/1" },
+    {
+      "route": "GET /api/orders/{}",
+      "url": "/api/orders/1",
+      "headers": { "authorization": "ada" }
+    },
+    {
+      "route": "GET /api/orders/{}",
+      "url": "/api/orders/2",
+      "headers": { "authorization": "ada" }
+    },
+    { "route": "DELETE /api/orders/{}", "url": "/api/orders/1" },
+    {
+      "route": "DELETE /api/orders/{}",
+      "url": "/api/orders/1",
+      "headers": { "authorization": "ada" }
+    },
+    { "route": "GET /api/session", "url": "/api/session" },
+    {
+      "route": "GET /api/session",
+      "url": "/api/session",
+      "headers": { "cookie": "session=ada" }
+    },
+    { "route": "GET /api/help", "url": "/api/help" },
+    { "route": "GET /api/latest", "url": "/api/latest" },
+    { "route": "GET /api/moved", "url": "/api/moved" },
+    { "route": "GET /api/manuals/{}", "url": "/api/manuals/lamp/wiring" },
+    { "route": "GET /api/forecast", "url": "/api/forecast" },
+    { "route": "GET /api/cart", "url": "/api/cart" },
+    { "route": "* /api/status", "method": "GET", "url": "/api/status" },
+    { "route": "* /api/status", "method": "POST", "url": "/api/status" },
+    { "route": "* /api/profile", "method": "GET", "url": "/api/profile" },
+    { "route": "* /api/profile", "method": "POST", "url": "/api/profile" },
+    {
+      "route": "* /api/reviews/{}",
+      "method": "GET",
+      "url": "/api/reviews/lamp"
+    },
+    {
+      "route": "* /api/reviews/{}",
+      "method": "POST",
+      "url": "/api/reviews/lamp"
+    },
+    {
+      "route": "* /api/reviews/{}",
+      "method": "DELETE",
+      "url": "/api/reviews/lamp"
+    },
+    {
+      "route": "* /api/contact",
+      "method": "POST",
+      "url": "/api/contact",
+      "body": { "message": "hello" }
+    },
+    {
+      "route": "* /api/contact",
+      "method": "POST",
+      "url": "/api/contact",
+      "body": {}
+    }
+  ]
+}

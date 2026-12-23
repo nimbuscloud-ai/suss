@@ -1,0 +1,63 @@
+{
+  "requests": [
+    { "route": "GET /health", "url": "/health" },
+    { "route": "GET /shelves", "url": "/shelves" },
+    {
+      "route": "POST /shelves",
+      "url": "/shelves",
+      "body": { "name": "travel" }
+    },
+    { "route": "POST /shelves", "url": "/shelves", "body": {} },
+    { "route": "* /echo", "method": "GET", "url": "/echo" },
+    { "route": "* /echo", "method": "PUT", "url": "/echo" },
+    { "route": "GET /catalogue", "url": "/catalogue" },
+    { "route": "GET /account", "url": "/account" },
+    {
+      "route": "GET /account",
+      "url": "/account",
+      "headers": { "authorization": "card 7" }
+    },
+    { "route": "POST /holds", "url": "/holds", "body": { "book": "1" } },
+    { "route": "GET /about", "url": "/about" },
+    { "route": "GET /contact", "url": "/contact" },
+    { "route": "GET /{}.txt", "url": "/hours.txt" },
+    { "route": "GET /loans/{}-{}", "url": "/loans/may-june" },
+    { "route": "GET /scans/{}", "url": "/scans/atlas/3" },
+    { "route": "GET /stock", "url": "/stock?branch=main" },
+    {
+      "route": "GET /stock",
+      "url": "/stock?branch=east",
+      "versions": ["5"]
+    },
+    { "route": "GET /report", "url": "/report" },
+    { "route": "GET /export", "url": "/export?format=csv" },
+    { "route": "GET /export", "url": "/export?format=pdf" },
+    { "route": "GET /staff", "url": "/staff" },
+    { "route": "GET /members/{}", "url": "/members/7" },
+    { "route": "GET /books", "url": "/books" },
+    {
+      "route": "GET /books",
+      "url": "/books",
+      "headers": { "x-suspended": "yes" }
+    },
+    { "route": "GET /books/new", "url": "/books/new" },
+    {
+      "route": "GET /books/new",
+      "url": "/books/new",
+      "headers": { "x-suspended": "yes" }
+    },
+    { "route": "GET /books/{}", "url": "/books/1" },
+    { "route": "GET /books/{}", "url": "/books/2" },
+    {
+      "route": "GET /books/{}",
+      "url": "/books/1",
+      "headers": { "x-suspended": "yes" }
+    },
+    { "route": "DELETE /books/{}", "url": "/books/1" },
+    {
+      "route": "DELETE /books/{}",
+      "url": "/books/1",
+      "headers": { "x-suspended": "yes" }
+    }
+  ]
+}

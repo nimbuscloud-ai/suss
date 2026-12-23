@@ -1,0 +1,112 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/api/orders" },
+      "removes": { "statuses": [401] },
+      "bug": "proxy.ts sends 401 before the route runs. suss doesn't add a proxy's responses to the routes its matcher covers."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/orders/{}" },
+      "removes": { "statuses": [401] },
+      "bug": "The same 401 from proxy.ts, on the path with an id."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/session" },
+      "removes": { "statuses": [404] },
+      "bug": "notFound() from next/navigation sends 404 in a route handler. suss leaves it out, without a gap."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/help" },
+      "removes": { "statuses": [307] },
+      "bug": "redirect() from next/navigation sends 307 in a route handler."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/moved" },
+      "instead": { "statuses": [307] },
+      "bug": "NextResponse.redirect(url, 301) sends 301. The pack's README says it always records 307."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/forecast" },
+      "removes": { "statuses": [500] },
+      "bug": "Next.js sends 500 for an error a route handler throws. suss has the throw and doesn't give it a status."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/contact" },
+      "removes": { "statuses": [307] },
+      "bug": "res.redirect(307, url) in pages/api isn't read as a response."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/orders",
+        "severity": "warning",
+        "unit": "listOrders",
+        "statuses": [401]
+      },
+      "bug": "The proxy's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "POST /api/orders",
+        "severity": "warning",
+        "unit": "createOrder",
+        "statuses": [401]
+      },
+      "bug": "The proxy's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "DELETE /api/orders/{}",
+        "severity": "warning",
+        "unit": "cancelOrder",
+        "statuses": [401]
+      },
+      "bug": "The proxy's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "misreadProviderResponse",
+        "boundary": "GET /api/orders/{}",
+        "severity": "error",
+        "field": "message",
+        "unit": "orderProduct",
+        "statuses": [404]
+      },
+      "bug": "The client reads body.message ?? body.error, and the proxy's 401 is the response with message. Without the 401, the read is reported as an error."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/session",
+        "severity": "warning",
+        "unit": "loadSession",
+        "statuses": [404]
+      },
+      "bug": "The 404 from notFound() is missing, so the client's 404 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/forecast",
+        "severity": "warning",
+        "unit": "loadForecast",
+        "statuses": [500]
+      },
+      "bug": "The 500 for a thrown error is missing, so the client's 500 branch is reported as dead."
+    }
+  ]
+}
