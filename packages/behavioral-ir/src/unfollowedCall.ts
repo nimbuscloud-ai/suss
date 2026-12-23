@@ -51,7 +51,11 @@ export type UnfollowedReason =
   | "unfollowedHook"
   | "callInHook"
   /** Something the framework runs before a route's handler, such as a guard, that no summary describes. */
-  | "unreadBeforeRoute";
+  | "unreadBeforeRoute"
+  /** The same, for something that runs before the handler and again on what it sends. */
+  | "unreadAroundRoute"
+  /** The same, for something that runs only after an error. */
+  | "unreadOnError";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
@@ -95,6 +99,8 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   unfollowedHook: true,
   callInHook: true,
   unreadBeforeRoute: true,
+  unreadAroundRoute: true,
+  unreadOnError: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -168,6 +174,10 @@ const STOP_SENTENCE: Record<
     `The call to ${callee}${at === undefined ? "" : ` at ${at}`} is in a hook that runs for this route, and suss couldn't follow it. Any response it sends or error it throws is missing from this summary`,
   unreadBeforeRoute: ({ callee, wrapperKind }) =>
     `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`,
+  unreadAroundRoute: ({ callee, wrapperKind }) =>
+    `The ${wrapperKind ?? "wrapper"} ${callee} runs around this route's handler, and may respond first or change what the handler sends. suss didn't read it, so what it does is missing from this summary`,
+  unreadOnError: ({ callee, wrapperKind }) =>
+    `The ${wrapperKind ?? "error handler"} ${callee} runs when this route throws, and may change what the route sends. suss didn't read it, so what it sends is missing from this summary`,
 };
 
 /** The stops at a hook that can respond before the unit's own body does. */

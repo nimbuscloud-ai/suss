@@ -317,6 +317,7 @@ A route the matcher covers only in part gets the responses at low confidence. Wh
     decorators: Record<string, number | null>;
     statusKey: string;
   };
+  wrappers?: RouteWrapperForms;
 }
 ```
 
@@ -334,6 +335,7 @@ A route the matcher covers only in part gets the responses at low confidence. Wh
 | `globalPrefix` | The call that puts one path in front of every route. | unset |
 | `versioning` | How a route states an API version and how the application serves one, NestJS's `@Controller({ version })` with `app.enableVersioning()`. | unset |
 | `declaredStatuses` | Decorators on a route or its class that list a status it can respond with, such as `@ApiNotFoundResponse()`. A check doesn't expect a path to produce these. | unset |
+| `wrappers` | What the framework runs around a route besides its handler, NestJS's guards, pipes, exception filters and middleware. Each one that runs on a route leaves a gap on it that says which one it is. | unset |
 
 ```ts
 @Controller("users")
@@ -366,6 +368,25 @@ create(@Body() order: CreateOrder) { ... }
 - `exclude` says where the call's second argument lists routes the prefix leaves out: under `option`, as a path or as an object with the path under `pathKey` and the method under `methodKey`. `methods` maps each member of the library's method enum, by its number, to a verb, with `*` for every verb.
 
 The file has to import at least one of the method decorators from `importModule`, or the pattern doesn't discover any units in it. The prefix applies only when every such call in the run agrees on it.
+
+#### `wrappers` on a `decoratedRoute`
+
+`wrappers` lists each kind in the order the framework runs them, with every way to list one:
+
+```ts
+{
+  what: "guard",
+  runs: "before",
+  decorator: "UseGuards",
+  applicationMethod: "useGlobalGuards",
+  token: "APP_GUARD",
+}
+```
+
+- `runs` is `before` for one that may respond and stop the request, `around` for one that may also change what the handler sends, and `onThrow` for an error handler.
+- `onParameters` is for one that runs on the handler's parameters. It says which parameter decorators give it a value.
+- `middleware` gives the methods of a chain such as `consumer.apply(log).exclude("health").forRoutes(CatsController)`.
+- `library` lists the library's own that respond on no route, or only where a parameter's type is a class.
 
 #### `routeTable`
 

@@ -198,6 +198,7 @@ export {
 export { commonDirectoryOf, runRootOf } from "./projectRoot.js";
 export {
   type CaughtTest,
+  caughtByAnyOf,
   classTestsOn,
   type HandlerBody,
   type RaiseAfter,
@@ -330,10 +331,13 @@ export type {
   ResponsePropertyMapping,
   ResponsePropertyMeaning,
   RouteHook,
+  RouteMiddlewareForm,
   RouteOptions,
   RouteRedirect,
   RouteTableMatch,
   RouteVersioning,
+  RouteWrapperForm,
+  RouteWrapperForms,
   RpcClaim,
   RpcRecognizer,
   RunnerCalls,

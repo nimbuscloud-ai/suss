@@ -340,6 +340,8 @@ export type DiscoveryMatch =
       declaredStatuses?: DeclaredStatusDecorators;
       /** A decorator that makes a route redirect, NestJS's `@Redirect`. */
       redirect?: RouteRedirect;
+      /** What the framework runs around a route, NestJS's guards and the like. */
+      wrappers?: RouteWrapperForms;
     }
   | {
       /**
@@ -1329,6 +1331,93 @@ export interface RouteVersioning {
   pathPrefix: { key: string; default: string };
   /** The key for the versions a route that states none serves. */
   defaultVersionKey: string;
+}
+
+/**
+ * What a framework runs around a decorated route besides its handler:
+ * NestJS's middleware, guards, interceptors, pipes and exception
+ * filters. Any of them may respond in the handler's place, and nothing in
+ * the handler's body says so.
+ */
+export interface RouteWrapperForms {
+  /** In the order they run. The middleware runs before all of them. */
+  forms: RouteWrapperForm[];
+  /** How the application is made, as for a global prefix, and the method that looks up something it built. */
+  application: GlobalPrefixCall["application"] & { lookup: string };
+  /** How a module registers one for every route, `{ provide: APP_GUARD, useClass: RolesGuard }`. */
+  provider: {
+    /** The module that exports the tokens. */
+    importModule: string;
+    tokenKey: string;
+    /** The keys whose value is what gets registered. */
+    valueKeys: string[];
+  };
+  middleware: RouteMiddlewareForm;
+  /**
+   * The library's own that respond on no route or only on some, by the
+   * module that exports them. `neverResponds` leaves no trace on a route,
+   * and `checksClassTypes` leaves one only where the handler takes a
+   * parameter whose type is a class, NestJS's `ValidationPipe`.
+   */
+  library: Readonly<
+    Record<
+      string,
+      Readonly<Record<string, "neverResponds" | "checksClassTypes">>
+    >
+  >;
+}
+
+/** One kind of thing a framework runs around a route. */
+export interface RouteWrapperForm {
+  /** What a reader calls one, "guard". */
+  what: string;
+  /**
+   * When it runs. `before` may respond and stop the request there,
+   * `around` may also change what the handler sends, and `onThrow` runs
+   * only after something threw, as an exception filter does.
+   */
+  runs: "before" | "around" | "onThrow";
+  /** The decorator that lists them on a method or a class, NestJS's `UseGuards`. */
+  decorator: string;
+  /** The method on the application that registers them for every route, NestJS's `useGlobalGuards`. */
+  applicationMethod: string;
+  /** The provider token that registers one for every route, NestJS's `APP_GUARD`. */
+  token: string;
+  /** The decorator on its class that lists the errors it takes, NestJS's `Catch`. Without one it takes any. */
+  catchesDecorator?: string;
+  /**
+   * Set for one that runs on the handler's parameters, as a pipe does. A
+   * parameter's own decorator lists them too, `@Param("id", ParseIntPipe)`.
+   */
+  onParameters?: {
+    /** The library's parameter decorators whose value goes through it. So does the value of any other package's or a project's own. */
+    on: string[];
+    /** Its others, `Req` for one. */
+    notOn: string[];
+    /** Those of `on` where one that `checksClassTypes` looks at the parameter's type. */
+    classTypesOn: string[];
+  };
+}
+
+/** How a module puts middleware in front of routes, `consumer.apply(log).exclude("health").forRoutes(CatsController)`. */
+export interface RouteMiddlewareForm {
+  /** What a reader calls one, "middleware". */
+  what: string;
+  /** The method that lists the middleware, NestJS's `apply`. */
+  registers: string;
+  /**
+   * The method that lists what it covers: a controller, a path that also
+   * covers everything under it, or an object with one path and its method.
+   */
+  covers: string;
+  /** The method that lists the routes to leave out. */
+  leavesOut: string;
+  pathKey: string;
+  methodKey: string;
+  /** Where an object gives its version. One without a version covers the unversioned routes and the ones at the default version. */
+  versionKey: string;
+  /** The verb each member of the library's method enum means, by its number, with `*` for every verb. */
+  methods: Record<number, string>;
 }
 
 /**

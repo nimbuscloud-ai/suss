@@ -29,6 +29,8 @@ describe("unfollowed calls", () => {
       unfollowedHook: true,
       callInHook: true,
       unreadBeforeRoute: true,
+      unreadAroundRoute: true,
+      unreadOnError: true,
     };
     for (const [reason, expected] of Object.entries(recorded)) {
       expect(worthRecording(reason as UnfollowedReason)).toBe(expected);
@@ -58,6 +60,8 @@ describe("unfollowed calls", () => {
       unfollowedHook: "is a hook this route sets",
       callInHook: "is in a hook that runs for this route",
       unreadBeforeRoute: "may respond first",
+      unreadAroundRoute: "change what the handler sends",
+      unreadOnError: "runs when this route throws",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {
       const gap = unfollowedCallGap({

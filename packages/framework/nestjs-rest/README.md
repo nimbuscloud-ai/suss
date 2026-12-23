@@ -35,8 +35,31 @@ export class OrdersController {
 | `throw new NotFoundException()` | the HTTP status for built-in `@nestjs/common` exceptions (such as 404, 400, 401, 403, 409), even when thrown inside a called service |
 | `throw new HttpException(body, 422)` | the status it is given |
 | `@Res()` or `@Next()` | response sends on Express `res` or Fastify `reply` (`{ passthrough: true }` keeps Nest's return response) |
+| a guard, interceptor, pipe, exception filter or middleware | a gap on every route it runs on that says which one it is. See [below](#guards-pipes-filters-and-middleware). |
 | `@ApiResponse({ status })`, `@ApiNotFoundResponse()` | statuses declared in `@nestjs/swagger`, accepted during OpenAPI contract checks |
 | `@Body()`, `@Param()`, `@Query()`, `@Headers()`, `@Req()`, `@Session()`, `@UploadedFile()` | which parts of the request the handler reads |
+
+## Guards, pipes, filters and middleware
+
+suss doesn't read what these send yet. It works out which of them run on a route, and leaves a gap on the route for each one:
+
+```
+The guard RolesGuard runs before this route's handler and may respond first.
+```
+
+A client that handles a status the handler never sends then gets a low-confidence finding that says which guard may send it.
+
+| Where you list it | Which routes get the gap |
+|---|---|
+| `@UseGuards(RolesGuard)` on a method, a class, or a class it extends | that method, or every route of the class |
+| `@Admin()`, a decorator of your own that calls `UseGuards` | the same |
+| `app.useGlobalGuards(...)` or `{ provide: APP_GUARD, useClass }` | every route of the application |
+| `@Param("id", ParseIntPipe)` | that method |
+| `consumer.apply(audit).exclude("health").forRoutes(CatsController)` | the routes it covers. suss reads controllers, paths and `{ path, method }` objects. |
+
+A pipe counts only on a method with a parameter it runs on, such as `@Body()`. `ValidationPipe` counts only where the type of an `@Body()`, `@Query()` or `@Param()` parameter is a class, and `DefaultValuePipe` never counts.
+
+When `forRoutes` lists a path suss can't read, every route gets the gap.
 
 ## Options
 
@@ -61,6 +84,9 @@ suss can't see what a decorator from a package does with its arguments. It takes
 - `@Param("id")` and `@Query("search")` record that the handler reads path or query parameters, not the individual field names.
 - A thrown exception class of your own that extends `HttpException` is recorded as a throw without its status.
 - When `@HttpCode(config.created)` or a redirect's status doesn't come to one number, suss records the status as unread, with the text you wrote.
+- Middleware from a package, such as `helmet()`, and middleware registered with `app.use(...)` in the bootstrap leave no gap.
+- A guard that a package's own decorator applies leaves no gap either, since suss has no source for the decorator.
+- `ValidationPipe` with `validateCustomDecorators` or `expectedType` checks more parameters than suss counts it on.
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.
 - Route methods declared on a base class without `@Controller` aren't discovered on the base class and are missing from the `@Controller` subclass too.
 

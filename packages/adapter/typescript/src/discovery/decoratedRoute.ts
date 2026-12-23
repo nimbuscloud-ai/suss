@@ -26,7 +26,12 @@ import {
   objectLiteralOf,
   propertyOf,
 } from "./resolveValue.js";
-import { routeVersionSegments, routeVersionsIn } from "./routeVersioning.js";
+import {
+  mayBeDefaultVersion,
+  routeVersionSegments,
+  routeVersionsIn,
+} from "./routeVersioning.js";
+import { routeWrappersIn, type ServedPath } from "./routeWrappers.js";
 
 import type {
   DeclaredBinding,
@@ -327,6 +332,14 @@ export function discoverDecoratedRoutes(
           constants,
           resolution,
         );
+  const wrappersOf =
+    match.wrappers === undefined || resolution === undefined
+      ? () => ({})
+      : routeWrappersIn(
+          sourceFile,
+          { forms: match.wrappers, modules: acceptedModules, resolution },
+          mountPrefixes,
+        );
 
   const results: DiscoveredUnit[] = [];
   for (const cls of sourceFile.getClasses()) {
@@ -387,10 +400,19 @@ export function discoverDecoratedRoutes(
         ...statusDecoratedOn(handler.decorator, statuses),
         ...(declared.length === 0 ? {} : { declaredStatuses: declared }),
       };
+      const wrappersAt = (path: ServedPath | null) =>
+        wrappersOf({
+          controller: cls,
+          member: handler.decorator.getParent(),
+          func: handler.func,
+          method: httpMethod ?? "*",
+          path,
+        });
 
       if (pathPrefix === null || pathSuffix === null) {
         results.push({
           ...unit,
+          ...wrappersAt(null),
           routeInfo: { method: httpMethod, path: null },
           unreadBinding: PREFIX_NOT_READ,
         });
@@ -405,6 +427,11 @@ export function discoverDecoratedRoutes(
       if (segments === null) {
         results.push({
           ...unit,
+          ...wrappersAt({
+            served: path,
+            declared: path,
+            atDefaultVersion: true,
+          }),
           routeInfo: { method: httpMethod, path: null },
           unreadBinding: VERSION_NOT_READ,
         });
@@ -412,13 +439,20 @@ export function discoverDecoratedRoutes(
       }
 
       for (const segment of segments) {
+        const served = joinRoutePath(segment ?? "", path);
         const routePath = pathUnderGlobalPrefix(
           globalPrefix,
           httpMethod,
-          joinRoutePath(segment ?? "", path),
+          served,
         );
         results.push({
           ...unit,
+          ...wrappersAt({
+            served,
+            declared: path,
+            atDefaultVersion:
+              versions === null || mayBeDefaultVersion(versions, segment),
+          }),
           routeInfo: { method: httpMethod, path: routePath },
         });
       }
