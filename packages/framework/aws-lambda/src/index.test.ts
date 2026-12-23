@@ -91,7 +91,7 @@ describe("awsLambdaFramework: pack shape", () => {
     ).toEqual({
       name: "manifest",
       dataLinks: 0,
-      functionLinks: ["entries"],
+      functionLinks: ["entries", "functions"],
       astLinks: [],
       example: null,
     });
