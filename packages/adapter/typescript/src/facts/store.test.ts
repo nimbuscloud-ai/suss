@@ -65,6 +65,14 @@ const TRACING_WRAPPER = {
   argument: 0,
 };
 
+/** The same library's `traced`, which returns the function that does the wrapping. */
+const CURRIED_WRAPPER = {
+  module: "@acme/tracing",
+  name: "traced",
+  argument: 0,
+  curried: true,
+} as const;
+
 /** The library installed, with `declarations` as its types. */
 function tracingInstalled(declarations: string): Record<string, string> {
   return {
@@ -81,7 +89,7 @@ function tracingInstalled(declarations: string): Record<string, string> {
 function wrappedHandler(files: Record<string, string>): string | null {
   const project = projectOf(files);
   return resolvedBody(
-    new ResolutionStore([TRACING_WRAPPER]),
+    new ResolutionStore([TRACING_WRAPPER, CURRIED_WRAPPER]),
     exportValue(project, "/mod.ts", "handler"),
   );
 }
@@ -291,6 +299,33 @@ describe("resolveCallable", () => {
         `,
       }),
     ).toContain("renamed import");
+  });
+
+  it.each([
+    [
+      "in place",
+      `import { traced } from "@acme/tracing";
+       export const handler = traced({ name: "orders" })(async () => "handled");`,
+    ],
+    [
+      "through a name for what it returned",
+      `import { traced } from "@acme/tracing";
+       const wrap = traced({ name: "orders" });
+       export const handler = wrap(async () => "handled");`,
+    ],
+    [
+      "around another wrapper",
+      `import { traced, wrapHandler } from "@acme/tracing";
+       const wrap = traced({ name: "orders" });
+       export const handler = wrap(wrapHandler(traced()(async () => "handled")));`,
+    ],
+    [
+      "after a require",
+      `const { traced } = require("@acme/tracing");
+       export const handler = traced()(async () => "handled");`,
+    ],
+  ])("unwraps a call of what a curried wrapper returned, %s", (_, source) => {
+    expect(wrappedHandler({ "/mod.ts": source })).toContain("handled");
   });
 
   it("ignores a local object spelled like a declared wrapper when nothing imported the library", () => {

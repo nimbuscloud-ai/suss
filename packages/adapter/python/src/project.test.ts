@@ -1542,18 +1542,24 @@ describe("a wrapper a pack declares", () => {
     discovery: [],
     transparentWrappers: [
       { module: "tracing", name: "wrap_handler", argument: 0 },
+      { module: "tracing", name: "traced", argument: 0, curried: true },
     ],
   };
 
   /** The functions `handler` in app/orders.py comes down to. */
-  async function handlerResolvesTo(importLine: string): Promise<string[]> {
+  async function handlerResolvesTo(
+    importLine: string,
+    ...wrapping: string[]
+  ): Promise<string[]> {
     const source = [
       importLine,
       "",
       "def process_order(event):",
       "    return event",
       "",
-      "handler = wrap_handler(process_order)",
+      ...(wrapping.length > 0
+        ? wrapping
+        : ["handler = wrap_handler(process_order)"]),
       "",
     ].join("\n");
     const root = (await parsePython(source)).rootNode;
@@ -1578,4 +1584,26 @@ describe("a wrapper a pack declares", () => {
       await handlerResolvesTo("from app.local import wrap_handler"),
     ).toEqual([]);
   });
+
+  it.each([
+    ["in place", ['handler = traced("orders")(process_order)']],
+    [
+      "through a name for what it returned",
+      ['wrap = traced("orders")', "handler = wrap(process_order)"],
+    ],
+    [
+      "around another wrapper",
+      ['handler = traced("orders")(wrap_handler(process_order))'],
+    ],
+  ])(
+    "follows a call of what a curried wrapper returned, %s",
+    async (_, wrapping) => {
+      expect(
+        await handlerResolvesTo(
+          "from tracing import wrap_handler, traced",
+          ...wrapping,
+        ),
+      ).toEqual(["app/orders.py:42-84"]);
+    },
+  );
 });

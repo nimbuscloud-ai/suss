@@ -2322,6 +2322,13 @@ export interface TransparentWrapper {
   name: string;
   /** Which argument the wrapped function is passed as. */
   argument: number;
+  /**
+   * Set when `name` returns the function that does the wrapping, as
+   * `withPlugin(options)(config)` does. `argument` is then a position in
+   * the second call, which may be made through a name for what the first
+   * returned.
+   */
+  curried?: true;
 }
 
 /**
