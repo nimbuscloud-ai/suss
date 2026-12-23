@@ -322,7 +322,9 @@ transitions:
 
 A `removes` entry doesn't compile to a document, because a document states what a boundary does.
 
-It leaves out a boundary that isn't served by anything in `--dir`, a boundary whose entries don't quote a request, an effect entry without an `at`, and a file that is already there. Each one gets a line with its reason under `Left out:`.
+It leaves out a boundary that isn't served by anything in `--dir`, a boundary whose entries don't quote a request, an effect entry without an `at`, and a file that is already there. It also leaves out a file that is a link out of the repository, or is in a folder that is one. Each one gets a line with its reason under `Left out:`.
+
+To keep the documents in another repository, pass that folder's own path with `--into`.
 
 ### Exit codes
 

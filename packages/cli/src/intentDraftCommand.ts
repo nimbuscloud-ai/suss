@@ -41,6 +41,7 @@ import { EVERY_FIELD } from "@suss/ir-core";
 import { readSummariesFromDir } from "./inspect.js";
 import { draftedReceives } from "./intentReceives.js";
 import { draftedWhen } from "./intentWhen.js";
+import { saysLeftAlone, writeDrafts } from "./leftAlone.js";
 import { statusOf } from "./map/mapEntries.js";
 import { readSummaries } from "./summaryFile.js";
 import { UsageError } from "./usageError.js";
@@ -772,6 +773,9 @@ export function intentDraft(options: IntentDraftOptions): number {
     return 1;
   }
 
+  if (saysLeftAlone(dir)) {
+    return 1;
+  }
   const existing = docsIn(dir);
   if (existing.length > 0 && destination.overExisting === "refuse") {
     throw new UsageError(
@@ -785,12 +789,10 @@ export function intentDraft(options: IntentDraftOptions): number {
     );
   }
 
-  fs.mkdirSync(dir, { recursive: true });
-  for (const doc of result.drafted) {
-    fs.writeFileSync(path.join(dir, doc.file), doc.yaml);
+  const count = writeDrafts(dir, result.drafted);
+  if (count === 0) {
+    return 1;
   }
-
-  const count = result.drafted.length;
   process.stdout.write(
     `Drafted ${count} boundary intent doc${count === 1 ? "" : "s"} in ${dir}, ` +
       "each with purpose and audience left blank. Fill them in, rename the " +

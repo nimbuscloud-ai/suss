@@ -28,6 +28,7 @@ import {
   readProjectSaying,
 } from "../projectRead.js";
 import { READ_LIMIT_OPTIONS, readLimitChoices } from "../readLimits.js";
+import { shownPath } from "../shownPath.js";
 import { UsageError } from "../usageError.js";
 import { pickCards } from "./mapCards.js";
 import { buildMapModel } from "./mapModel.js";
@@ -391,10 +392,4 @@ function readLines(file: string): string[] {
   } catch {
     return [];
   }
-}
-
-/** A path as a reader in the working directory would type it. */
-function shownPath(file: string): string {
-  const relative = path.relative(process.cwd(), file);
-  return relative !== "" && !relative.startsWith("..") ? relative : file;
 }

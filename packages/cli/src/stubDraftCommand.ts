@@ -20,6 +20,7 @@ import { findNearestTsconfig } from "@suss/adapter-typescript/project-files";
 import { resolveSource } from "./extract.js";
 import { languageOfProject } from "./language.js";
 import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
+import { saysLeftAlone } from "./leftAlone.js";
 import { rubyRootClassNames } from "./stubs.js";
 import { UsageError } from "./usageError.js";
 
@@ -504,14 +505,22 @@ export async function stubDraft(options: StubDraftOptions): Promise<number> {
   const targets: string[] = [];
   for (const draft of result.drafts) {
     const target = options.output ?? draft.target;
-    if (fs.existsSync(target)) {
+    const file = path.resolve(target);
+    if (saysLeftAlone(file)) {
+      continue;
+    }
+
+    if (fs.existsSync(file)) {
       throw new UsageError(
         `${target} already exists. Move it aside, or pass -o for another path.`,
       );
     }
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, draft.yaml);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, draft.yaml);
     targets.push(target);
+  }
+  if (targets.length === 0) {
+    return 1;
   }
 
   process.stdout.write(SUMMARY_LINE[result.language](result, targets));

@@ -20,6 +20,7 @@ import { displayLabel } from "@suss/behavioral-ir";
 import { readIntentDirectory } from "@suss/contract-intent";
 import { ownValue } from "@suss/ir-core";
 
+import { shownPath } from "./shownPath.js";
 import { UsageError } from "./usageError.js";
 
 import type { LoadedIntentDoc } from "@suss/contract-intent";
@@ -167,7 +168,7 @@ export function renderOutcomes(rows: IntentOutcomeRow[]): string {
   let lastFile = "";
   for (const row of rows) {
     if (row.file !== lastFile) {
-      lines.push(...(lastFile === "" ? [] : [""]), where(row.file));
+      lines.push(...(lastFile === "" ? [] : [""]), shownPath(row.file));
       lastFile = row.file;
     }
 
@@ -180,15 +181,6 @@ export function renderOutcomes(rows: IntentOutcomeRow[]): string {
 
 function widest(values: string[]): number {
   return values.reduce((widest, value) => Math.max(widest, value.length), 0);
-}
-
-/** The path relative to the working directory, or absolute when the file is outside it. */
-function where(file: string): string {
-  const here = path.relative(process.cwd(), file);
-  if (here === "" || here.startsWith("..")) {
-    return file;
-  }
-  return here;
 }
 
 // ---------------------------------------------------------------------------

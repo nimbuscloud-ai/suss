@@ -1834,7 +1834,7 @@ export {
   packagesFound,
 } from "./installedPackages.js";
 export { KeptParses } from "./keptParses.js";
-export { obstacleOnTheWay } from "./linkedFolders.js";
+export { linkOutOnTheWayTo, obstacleOnTheWay } from "./linkedFolders.js";
 export { byOrigin, lastValueWins } from "./ops.js";
 export {
   describeMissingPath,
