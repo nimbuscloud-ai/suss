@@ -765,6 +765,41 @@ describe("responseBranches, the clauses of a begin and of a method", () => {
   });
 });
 
+describe("responseBranches, a call that checks the request", () => {
+  const CHECKED: Partial<ControllerActions> = {
+    ...RAILS_LIKE,
+    responseStatusCalls: [
+      ...(RAILS_LIKE.responseStatusCalls ?? []),
+      { name: "check_token", defaultStatusCode: 401, checksTheRequest: true },
+    ],
+  };
+
+  it.each([
+    [
+      "check_token { |token| known?(token) }\n    head :created",
+      ["401 when !check_token", "201 when check_token"],
+    ],
+    [
+      "check_token if params[:secret]\n    head :created",
+      [
+        "401 when params[:secret], !check_token",
+        "201 when params[:secret], check_token",
+        "201 when !params[:secret]",
+      ],
+    ],
+    ["other.check_token\n    head :created", ["201 when "]],
+  ])("responds only where the check fails: %s", async (body, outcomes) => {
+    const branches = await branchesOf(`    ${body}`, CHECKED);
+    const written = conditions(branches);
+    expect(
+      readings(branches).map((reading, index) => {
+        const status = reading.kind === "written" ? reading.value : "implicit";
+        return `${status} when ${written[index]?.join(", ")}`;
+      }),
+    ).toEqual(outcomes);
+  });
+});
+
 describe("responseBranches, an endless method", () => {
   it.each([
     ["def create = head(:not_found)", ["404"]],

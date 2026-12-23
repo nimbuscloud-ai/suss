@@ -60,6 +60,7 @@ import {
   filterOf,
   filterReference,
   filterUnit,
+  isLibraryCheck,
   unreadFilterReference,
 } from "./filters.js";
 import {
@@ -790,9 +791,10 @@ async function controllerActionUnits(
     ancestry,
     options,
   );
+  const projectFilters = filters.filter((filter) => !isLibraryCheck(filter));
   askSourcesOfBodies(
     [
-      ...filters.map((filter) => ({
+      ...projectFilters.map((filter) => ({
         file: filter.file,
         method: filter.method,
       })),
@@ -811,14 +813,19 @@ async function controllerActionUnits(
         const classes = caught.get(filter);
         return classes === undefined ? [] : [classes];
       });
-  for (const filter of filters) {
-    const displayPath = options.displayPathOf?.(filter.file) ?? filter.file;
+  const displayPath = (file: string): string =>
+    options.displayPathOf?.(file) ?? file;
+  for (const filter of filters.filter(isLibraryCheck)) {
+    const body = { bodyContent: "statements" as const };
+    units.push(filterUnit(filter, pattern, displayPath(filter.file), body));
+  }
+  for (const filter of projectFilters) {
     const body = bodyOfMethod(filter.method, filter.file, {
       ...options,
       formatSwitch: pattern.formatSwitch,
     });
     const handler = filter.filter.onThrow === true;
-    const raw = filterUnit(filter, pattern, displayPath, body, {
+    const raw = filterUnit(filter, pattern, displayPath(filter.file), body, {
       facts: options.facts,
       respondingHelper,
       ...(handler
@@ -845,8 +852,6 @@ async function controllerActionUnits(
     });
   }
 
-  const displayPath = (file: string): string =>
-    options.displayPathOf?.(file) ?? file;
   const referenceTo = (
     link: FilterLink,
     actionName: string,
