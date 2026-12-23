@@ -18,16 +18,21 @@ import {
 } from "graphql";
 import { Node } from "ts-morph";
 
+import { isTestFileIn } from "@suss/behavioral-ir/files";
 import { DEFAULT_IMPORT_NAME } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
 import { loadsBehind } from "../facts/moduleLoads.js";
+import { couldDefineFragment } from "../fragmentText.js";
+import { isOwnSourcePath, listedFilesOf } from "../listedFiles.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo } from "../programMemo.js";
 import { runReadsOf } from "../runReads.js";
+import { inTestFile } from "../testCode.js";
 import { functionNameOf } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import { stringValueOf } from "./resolveValue.js";
+import { unloadedFragmentSources } from "./unloadedFragments.js";
 
 import type { RunReads } from "@suss/extractor";
 import type { Project, SourceFile, Symbol as TsSymbol } from "ts-morph";
@@ -452,7 +457,7 @@ function fillDanglingSpreads(
   if (spreads.dangling.length === 0 || assembly.tagOrigin !== "project") {
     return { text, unresolved: spreads.dangling, ambiguous: [] };
   }
-  const definitions = projectFragmentDefinitions(arg.getProject());
+  const definitionOf = fragmentLookupFor(arg);
   const settled = new Set<string>(spreads.defined);
   const unresolved = new Set<string>();
   const ambiguous = new Set<string>();
@@ -464,7 +469,7 @@ function fillDanglingSpreads(
       if (settled.has(name) || unresolved.has(name)) {
         continue;
       }
-      const definition = definitions.get(name);
+      const definition = definitionOf(name);
       if (definition === undefined) {
         unresolved.add(name);
         continue;
@@ -495,29 +500,46 @@ interface IndexedFragment {
   spreads: string[];
 }
 
-/**
- * Every fragment the project defines, by name. A `null` value means two
- * documents define that name differently.
- */
+/** Fragments by name. A `null` value means two documents define that name differently. */
 type FragmentDefinitions = ReadonlyMap<string, IndexedFragment | null>;
 
+interface ProjectFragments {
+  everywhere: FragmentDefinitions;
+  /** The ones outside test code. */
+  inApp: FragmentDefinitions;
+}
+
 interface CachedFragmentIndex {
-  definitions: FragmentDefinitions;
+  definitions: ProjectFragments;
   /** What the project looked like when this index was built. */
   signature: string;
 }
 
 const fragmentIndexes = createProgramMemo<Project, CachedFragmentIndex>();
 
-/** No fragment is defined in a file that never writes the word. */
-const FRAGMENT_DEFINITION_TEXT = /\bfragment\s+\w+\s+on\b/;
+/**
+ * A query in the app prefers the app's fragment to a test's own copy. It can
+ * still take one from test code, which an app's `stories` folder counts as.
+ */
+function fragmentLookupFor(
+  document: Node,
+): (name: string) => IndexedFragment | null | undefined {
+  const { everywhere, inApp } = projectFragmentDefinitions(
+    document.getProject(),
+  );
+  if (inTestFile(document)) {
+    return (name) => everywhere.get(name);
+  }
+
+  return (name) => (inApp.has(name) ? inApp.get(name) : everywhere.get(name));
+}
 
 /**
  * The project's fragment definitions, built on the first document that
  * needs one and kept for the rest of the run. A run adds source files
  * as it follows imports, so an index built before that is rebuilt.
  */
-function projectFragmentDefinitions(project: Project): FragmentDefinitions {
+function projectFragmentDefinitions(project: Project): ProjectFragments {
   const signature = projectSignature(project);
   const cached = fragmentIndexes.get(project, project);
   if (cached !== undefined && cached.signature === signature) {
@@ -543,8 +565,15 @@ function projectSignature(project: Project): string {
   return `${files}:${characters}`;
 }
 
-function buildFragmentIndex(project: Project): FragmentDefinitions {
-  const definitions = new Map<string, IndexedFragment | null>();
+function buildFragmentIndex(project: Project): ProjectFragments {
+  const everywhere = new Map<string, IndexedFragment | null>();
+  const inApp = new Map<string, IndexedFragment | null>();
+  const record = (file: string, text: string): void => {
+    recordFragmentDefinitions(
+      text,
+      isTestFileIn(project, file) ? [everywhere] : [everywhere, inApp],
+    );
+  };
   const sourceFiles = [...project.getSourceFiles()]
     .filter(
       (sourceFile) =>
@@ -553,20 +582,60 @@ function buildFragmentIndex(project: Project): FragmentDefinitions {
     .sort((left, right) =>
       left.getFilePath().localeCompare(right.getFilePath()),
     );
+  const loaded = new Set<string>(
+    sourceFiles.map((sourceFile) => sourceFile.getFilePath()),
+  );
+  for (const [file, texts] of unloadedDocuments(project, loaded)) {
+    if (!loaded.has(file)) {
+      texts.forEach((text) => record(file, text));
+    }
+  }
   for (const sourceFile of sourceFiles) {
     // The text test comes first because this runs over every file the
     // project has, and walking the AST of each is the expensive half.
-    if (!FRAGMENT_DEFINITION_TEXT.test(sourceFile.getFullText())) {
+    if (!couldDefineFragment(sourceFile.getFullText())) {
       continue;
     }
     for (const text of documentTextsIn(sourceFile)) {
-      recordFragmentDefinitions(text, definitions);
+      record(sourceFile.getFilePath(), text);
     }
   }
-  for (const text of graphqlFileTextsNear(sourceFiles, runReadsOf(project))) {
-    recordFragmentDefinitions(text, definitions);
+  const sourcePaths = [
+    ...loaded,
+    ...listedFilesOf(project).filter(isOwnSourcePath),
+  ];
+  for (const one of graphqlFilesNear(sourcePaths, runReadsOf(project))) {
+    record(one.file, one.text);
   }
-  return definitions;
+  return { everywhere, inApp };
+}
+
+/** By file, what the source files this run had not loaded write as documents. */
+type UnloadedDocuments = ReadonlyMap<string, readonly string[]>;
+
+const unloadedByProject = createProgramMemo<Project, UnloadedDocuments>();
+
+/**
+ * Searched once for a run, while the index is built again whenever the run
+ * loads another file. The caller leaves out what has been loaded since.
+ */
+function unloadedDocuments(
+  project: Project,
+  loaded: ReadonlySet<string>,
+): UnloadedDocuments {
+  const known = unloadedByProject.get(project, project);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const found = new Map(
+    unloadedFragmentSources(project, loaded).map((sourceFile) => [
+      sourceFile.getFilePath() as string,
+      documentTextsIn(sourceFile),
+    ]),
+  );
+  unloadedByProject.set(project, project, found);
+  return found;
 }
 
 /**
@@ -575,13 +644,11 @@ function buildFragmentIndex(project: Project): FragmentDefinitions {
  * fragment written in one is a fragment the build can put into any
  * document that spreads it.
  */
-function graphqlFileTextsNear(
-  sourceFiles: ReadonlyArray<SourceFile>,
+function graphqlFilesNear(
+  sourcePaths: ReadonlyArray<string>,
   reads: RunReads,
-): string[] {
-  const roots = new Set(
-    sourceFiles.map((sourceFile) => path.dirname(sourceFile.getFilePath())),
-  );
+): Array<{ file: string; text: string }> {
+  const roots = new Set(sourcePaths.map((file) => path.dirname(file)));
   const files = [...roots]
     .flatMap((root) => reads.list(path.join(root, "*.{graphql,gql}")))
     .map((entry) => entry.path)
@@ -589,7 +656,7 @@ function graphqlFileTextsNear(
   return files.flatMap((file) => {
     reads.file(file);
     try {
-      return [fs.readFileSync(file, "utf8")];
+      return [{ file, text: fs.readFileSync(file, "utf8") }];
     } catch {
       // A file the run cannot read says nothing either way.
       return [];
@@ -622,7 +689,7 @@ function documentTextsIn(sourceFile: SourceFile): string[] {
 
 function recordFragmentDefinitions(
   text: string,
-  definitions: Map<string, IndexedFragment | null>,
+  indexes: ReadonlyArray<Map<string, IndexedFragment | null>>,
 ): void {
   let doc: GraphqlDocumentNode;
   try {
@@ -634,18 +701,31 @@ function recordFragmentDefinitions(
     if (definition.kind !== GraphqlKind.FRAGMENT_DEFINITION) {
       continue;
     }
-    const name = definition.name.value;
-    const printed = graphqlPrint(definition);
-    const found = definitions.get(name);
-    if (found === undefined) {
-      const spreads = new Set<string>();
-      collectDanglingSpreads(definition.selectionSet, NO_NAMES, spreads);
-      definitions.set(name, { text: printed, spreads: [...spreads] });
-      continue;
+    const spreads = new Set<string>();
+    collectDanglingSpreads(definition.selectionSet, NO_NAMES, spreads);
+    const fragment = {
+      text: graphqlPrint(definition),
+      spreads: [...spreads],
+    };
+    for (const index of indexes) {
+      addDefinition(index, definition.name.value, fragment);
     }
-    if (found?.text !== printed) {
-      definitions.set(name, null);
-    }
+  }
+}
+
+function addDefinition(
+  index: Map<string, IndexedFragment | null>,
+  name: string,
+  fragment: IndexedFragment,
+): void {
+  const found = index.get(name);
+  if (found === undefined) {
+    index.set(name, fragment);
+    return;
+  }
+
+  if (found?.text !== fragment.text) {
+    index.set(name, null);
   }
 }
 

@@ -12,6 +12,11 @@ import type { LoadedSummaries } from "@suss/cli";
 const SPREADS_PARTS =
   "const ORDER = graphql(`query Order { order { ...Parts } }`);";
 
+const partsModule = (fields: string): string =>
+  `import { graphql } from "./gql.js";
+export const parts = graphql(\`fragment Parts on Order { ${fields} }\`);
+`;
+
 function projectWithOneRoute(root: string, routePath: string): void {
   fs.mkdirSync(path.join(root, "src"), { recursive: true });
   fs.writeFileSync(
@@ -561,6 +566,12 @@ describe("Project", () => {
       SPREADS_PARTS,
       { "parts.graphql": "fragment Parts on Order { id }" },
       { "parts.graphql": "fragment Parts on Order { id total }" },
+    ],
+    [
+      "a fragment is edited in a module nothing imports",
+      SPREADS_PARTS,
+      { "parts.ts": partsModule("id") },
+      { "parts.ts": partsModule("id total") },
     ],
     [
       "a fragment is added",

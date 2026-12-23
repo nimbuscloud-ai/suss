@@ -24,6 +24,7 @@ import { matchesTestFileName } from "@suss/extractor";
 import { generatedModulesOf } from "../facts/generatedModules.js";
 import { namesAnyPackage } from "../facts/moduleGraph.js";
 import { specifiersInText } from "../facts/moduleLoads.js";
+import { noteListedFiles } from "../listedFiles.js";
 import {
   collectPackGates,
   collectPackMarks,
@@ -410,7 +411,11 @@ function readSpecifierPaths(
   return paths;
 }
 
-function readFileText(project: Project, filePath: string): string | null {
+/** The text the project has for a file, or the one on disk. Null when the file is gone or can't be opened. */
+export function readFileText(
+  project: Project,
+  filePath: string,
+): string | null {
   const loaded = project.getSourceFile(filePath);
   if (loaded !== undefined) {
     return loaded.getFullText();
@@ -423,15 +428,16 @@ function readFileText(project: Project, filePath: string): string | null {
 }
 
 /**
- * Give the project the options that decide which listed files the
- * compiler takes in. The project reads its options from the tsconfig
- * file itself, which for a solution-style tsconfig leaves out what its
- * references allow.
+ * Tell the project which files the tsconfig lists, and give it the options
+ * that decide which of them the compiler takes in. The project reads its
+ * options from the tsconfig file itself, which for a solution-style
+ * tsconfig leaves out what its references allow.
  */
 export function admitListedFiles(
   project: Project,
   tsconfig: TsconfigRead,
 ): void {
+  noteListedFiles(project, tsconfig.fileNames);
   if (
     tsconfig.options.allowJs === true &&
     project.getCompilerOptions().allowJs !== true

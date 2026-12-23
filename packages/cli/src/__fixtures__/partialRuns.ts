@@ -28,6 +28,8 @@ export interface Change {
   readonly after: Files;
   /** The packs both runs use, when they aren't the shop's own. */
   readonly packs?: readonly string[];
+  /** The folder both runs read, when it isn't the whole project. */
+  readonly folder?: string;
 }
 
 export interface Run {
@@ -123,6 +125,7 @@ export async function runIn(
   root: string,
   cache: string,
   packs: readonly string[] = PACKS,
+  folder = "",
 ): Promise<Run> {
   // A run takes a package installed in the 10 ms before it for one
   // installed while it runs, and the next run then starts over.
@@ -137,7 +140,7 @@ export async function runIn(
   });
   try {
     await extract({
-      dir: path.join(root, "shop"),
+      dir: path.join(root, "shop", folder),
       ...(fs.existsSync(tsconfig) ? { tsconfig } : {}),
       frameworks: [...packs],
       output,
@@ -161,14 +164,16 @@ export async function runBothWays(
 ): Promise<BothWays> {
   const root = projectFor(change, linked);
   const shop = path.join(root, "shop");
-  const before = await runIn(root, "filled-before", change.packs);
+  const run = (cache: string): Promise<Run> =>
+    runIn(root, cache, change.packs, change.folder);
+  const before = await run("filled-before");
   writeInto(shop, change.after);
-  const after = await runIn(root, "filled-after", change.packs);
-  const made = await runIn(root, "filled-before", change.packs);
+  const after = await run("filled-after");
+  const made = await run("filled-before");
   writeInto(shop, change.before);
-  const undone = await runIn(root, "filled-after", change.packs);
+  const undone = await run("filled-after");
   writeInto(shop, change.after);
-  const again = await runIn(root, "filled-after", change.packs);
+  const again = await run("filled-after");
   return { empty: { before, after }, reused: { made, undone, again } };
 }
 
