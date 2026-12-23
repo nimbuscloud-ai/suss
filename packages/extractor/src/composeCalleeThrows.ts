@@ -387,11 +387,15 @@ function exceptionOfRaise(raise: HelperRaise): ExceptionRead {
   return raise.exception ?? { exceptionType: null };
 }
 
-/** Whether one of the route's error handlers may catch a raise, so it needs the raise's class. */
+/**
+ * Whether an error handler may catch a raise, so it needs the raise's
+ * class. The handlers are the route's, so a wrapper can't rule them out.
+ */
 function mayBeHandled(raise: HelperRaise, caller: Caller): boolean {
   return (
     raise.exception !== null &&
-    caughtOnRoute(caller.handlers.read, exceptionOfRaise(raise)) !== "no"
+    (caller.unit.kind === "middleware" ||
+      caughtOnRoute(caller.handlers.read, exceptionOfRaise(raise)) !== "no")
   );
 }
 
