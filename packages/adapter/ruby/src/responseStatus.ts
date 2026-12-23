@@ -449,7 +449,9 @@ function conditionOf(
     sourceText: condition.sourceText,
     structured:
       responded?.predicate ??
-      (expression === null ? null : predicateOf(expression, reading.inputs)),
+      (expression === null
+        ? null
+        : predicateOf(expression, reading.inputs, reading.facts)),
     polarity: condition.polarity,
     source: condition.source,
   };
@@ -502,12 +504,13 @@ function respondedTest(
 
 /**
  * The input each subject of a method's conditions reads, asked once for
- * every path through it.
+ * every path through it. `known` has what the caller worked out already.
  */
 function conditionInputs(
   method: RbNode,
   paths: ReadonlyArray<readonly PathCondition[]>,
   facts: Database | undefined,
+  known?: GuardInputs,
 ): GuardInputs | undefined {
   if (facts === undefined) {
     return undefined;
@@ -518,8 +521,11 @@ function conditionInputs(
     ),
   );
   return operands.length === 0
-    ? undefined
-    : guardInputs(operands, { facts, unit: method });
+    ? known
+    : new Map([
+        ...(known ?? []),
+        ...guardInputs(operands, { facts, unit: method }),
+      ]);
 }
 
 interface Outcome {
@@ -780,6 +786,7 @@ export function returnPathBranches(
   endingOfReturn: ReturnEnding = returnWithoutValue,
   reached: readonly EndingCall[] = [],
   exceptions: RunExceptions = RUBY_EXCEPTIONS,
+  known?: GuardInputs,
 ): RawBranch[] | null {
   const body = statementsOf(method);
   if (body === null) {
@@ -816,6 +823,7 @@ export function returnPathBranches(
         endings: true,
         catchers,
         facts,
+        splitsOn: keepsArms,
       }),
     keepsArms,
   });
@@ -826,6 +834,7 @@ export function returnPathBranches(
       claimingMethodOf(method, facts) ?? method,
       [...enumerated.byTerminal.values(), enumerated.fallthrough].flat(),
       facts,
+      known,
     ),
     facts,
     settled: new Map(),
