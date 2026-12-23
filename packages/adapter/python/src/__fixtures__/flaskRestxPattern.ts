@@ -52,6 +52,7 @@ export function flaskRestxTestTable(
     },
     from: modules,
     joins: "merged",
+    unreadPrefix: "keepsPath",
     loops: ["for"],
     throughWrappers: true,
     roles: {

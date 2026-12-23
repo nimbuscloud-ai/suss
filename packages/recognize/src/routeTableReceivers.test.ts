@@ -269,12 +269,14 @@ function composedSet(
   });
 }
 
-/** Each outcome on a line: a route by its method, path and handler, and an unread one by its reason. */
+/** Each outcome on a line: a route by its method, path and handler, with why its path is in doubt, and an unread one by its reason. */
 function said(outcomes: readonly RouteOutcome[]): string[] {
   return outcomes.map((outcome) => {
     const handler = "handler" in outcome ? outcome.handler.source?.() : "";
     if (outcome.kind === "route") {
-      return `${outcome.method} ${outcome.path} ${handler}`;
+      const doubt =
+        outcome.doubt === undefined ? "" : ` (${outcome.doubt.reason})`;
+      return `${outcome.method} ${outcome.path} ${handler}${doubt}`;
     }
     const loops =
       "loops" in outcome && outcome.loops !== undefined
@@ -1477,6 +1479,119 @@ describe("a decorator written as the library's own name", () => {
   });
 });
 
+describe("a table that keeps the path below a prefix that did not read", () => {
+  const KEPT: RouteTableDeclaration = { ...TABLE, unreadPrefix: "keepsPath" };
+
+  it("says why each path is in doubt, a router's own prefix ahead of its mount's", () => {
+    const root = app();
+    const outer = router(path("/outer"));
+    const own = router(opaque("load()"));
+    const mount = router(path("/items"));
+    const replaced = call({
+      name: "Namespace",
+      keywords: { path: path("/kept") },
+    });
+    const outcomes = compose(
+      [
+        {
+          path: MAIN,
+          calls: [
+            root,
+            outer,
+            own,
+            mount,
+            replaced,
+            include(root, ref(outer), opaque("load()")),
+            include(outer, ref(own), path("/own")),
+            include(outer, ref(mount), path("/mount")),
+            add(root, ref(replaced), opaque("load()")),
+          ],
+          decorated: [
+            under(fn("own"), get(own, "/a")),
+            under(fn("mount"), get(mount, "/b")),
+            under(fn("replaced"), get(replaced, "/c")),
+            under(
+              fn("unread"),
+              call({ name: "get", on: own, args: [opaque("p")] }),
+            ),
+          ],
+        },
+      ],
+      KEPT,
+    );
+    expect(said(outcomes)).toEqual([
+      "GET /outer/own/a own (prefixUnread)",
+      "pathUnread unread",
+      "GET /outer/mount/items/b mount (mountUnread)",
+      "GET /kept/c replaced (mountUnread)",
+    ]);
+    expect(
+      outcomes.map((outcome) =>
+        "doubt" in outcome ? outcome.doubt?.router?.site?.() : null,
+      ),
+    ).toEqual([own.site?.(), own.site?.(), outer.site?.(), replaced.site?.()]);
+  });
+
+  it("gives no path to a router in no place, or in one a loop may take", () => {
+    const root = app();
+    const alone = router(opaque("load()"));
+    const nowhere = router();
+    const rivalled = router(path("/items"));
+    expect(
+      said(
+        compose(
+          [
+            {
+              path: MAIN,
+              calls: [
+                root,
+                alone,
+                nowhere,
+                rivalled,
+                include(nowhere, ref(call({ name: "Other" }))),
+                include(root, ref(rivalled), opaque("load()"), {
+                  caller: "one",
+                }),
+                include(root, unlistable(), path("/plugins"), {
+                  caller: "two",
+                }),
+              ],
+              decorated: [
+                under(fn("alone"), get(alone, "/a")),
+                under(fn("rivalled"), get(rivalled, "/b")),
+              ],
+            },
+          ],
+          KEPT,
+        ),
+      ),
+    ).toEqual([
+      "rivalledMount rivalled (1 loops)",
+      "unlistedLoop alone (1 loops)",
+    ]);
+  });
+
+  it("records a mount of a value no role reads without a path below one in doubt", () => {
+    const root = app();
+    const items = router(opaque("load()"));
+    const { gaps } = composedSet(
+      [
+        {
+          path: MAIN,
+          calls: [
+            root,
+            items,
+            include(root, ref(items)),
+            include(items, ref(call({ name: "Other" })), path("/auth")),
+          ],
+        },
+      ],
+      KEPT,
+    );
+    expect(gaps).toEqual([{ kind: "unread", file: MAIN, name: "include" }]);
+  });
+});
+
 describe("a root with a path of its own and a carrier", () => {
   const CARRIED: RouteTableDeclaration = {
     ...TABLE,
@@ -1781,10 +1896,57 @@ describe("a root with a path of its own and a carrier", () => {
     },
   );
 
+  const KEPT: RouteTableDeclaration = { ...CARRIED, unreadPrefix: "keepsPath" };
+
+  /** The path each reason leaves a route whose namespace is at `/orders`, for a table that keeps one. The others leave it none. */
+  const KEPT_PATHS: Readonly<Record<string, string>> = {
+    rootPrefixUnread: "/orders/<id>",
+    carrierUnfollowed: "/orders/<id>",
+    carrierPrefixUnread: "/orders/<id>",
+    carrierRegistrationUnread: "/api/orders/<id>",
+  };
+
+  it.each(unread)(
+    "keeps the rest of the path for %s when the table says so and the route is in one place",
+    (reason, setUp) => {
+      const { root, setup } = setUp();
+      const ns = namespace();
+      const outcomes = compose(
+        [
+          {
+            path: MAIN,
+            calls: [...setup, root, ns, add(root, ref(ns, "ns"))],
+            imports: WEB,
+            decorated: [
+              under(
+                cls("Order", "get"),
+                call({ name: "route", on: ns, args: [path("/<id>")] }),
+              ),
+            ],
+          },
+        ],
+        KEPT,
+      );
+      const kept = KEPT_PATHS[reason];
+      expect(said(outcomes)).toEqual([
+        kept === undefined
+          ? `${reason} Order.get`
+          : `GET ${kept} Order.get (${reason})`,
+      ]);
+      expect(
+        outcomes.map((outcome) =>
+          "doubt" in outcome
+            ? outcome.doubt?.router?.site?.()
+            : "router" in outcome && outcome.router?.site?.(),
+        ),
+      ).toEqual([root.site?.()]);
+    },
+  );
+
   it("says a namespace's own missing path ahead of a reason about the root", () => {
     const ns = call({ name: "Namespace", args: [opaque("NAME")] });
     const root = app({ keywords: { prefix: opaque("computed()") } });
-    expect(
+    const served = (table: RouteTableDeclaration) =>
       said(
         compose(
           [
@@ -1800,10 +1962,32 @@ describe("a root with a path of its own and a carrier", () => {
               ],
             },
           ],
-          CARRIED,
+          table,
+        ),
+      );
+    expect(served(CARRIED)).toEqual(["prefixUnstated Order.get"]);
+    expect(served(KEPT)).toEqual(["GET /<id> Order.get (prefixUnstated)"]);
+  });
+
+  it("doubts an entry on a name assigned two roots that agree when either is in doubt", () => {
+    const [a, b] = [app(), app({ keywords: { prefix: opaque("load()") } })];
+    expect(
+      said(
+        compose(
+          [
+            {
+              path: MAIN,
+              calls: [a, b],
+              imports: WEB,
+              decorated: [
+                under(fn("either"), get(null, "/x", { shared: [a, b] })),
+              ],
+            },
+          ],
+          KEPT,
         ),
       ),
-    ).toEqual(["prefixUnstated Order.get"]);
+    ).toEqual(["GET /x either (rootPrefixUnread)"]);
   });
 
   it("serves an entry on a name assigned two roots under the path both put in front, and leaves it unread when they disagree", () => {

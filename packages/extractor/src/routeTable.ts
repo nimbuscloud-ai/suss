@@ -80,6 +80,15 @@ export interface RouteTableDeclaration {
    * path. Unset reads every piece that does not read that way.
    */
   readonly deploymentBase?: true;
+  /**
+   * What a route gets when a prefix in front of it does not read.
+   * `keepsPath` gives it the rest of its path, with a `doubt` that says
+   * why the path may be wrong. Unset gives it no path. A route in several
+   * places the table does not follow, or in none, has no path either way.
+   * Only the Python adapter reads the doubt, so a `routeTable` pattern
+   * leaves this unset.
+   */
+  readonly unreadPrefix?: "keepsPath";
 }
 
 /** The calls a table starts from, such as `<owner>.routes.draw do`, and the order each kind runs in. */
@@ -584,6 +593,12 @@ export interface MountHop {
   readonly value: CallOps;
 }
 
+/** Why a route's path may be missing a prefix or have the wrong one, and the value that says so, as an unread outcome's `reason` and `router` do. */
+export interface PathDoubt {
+  readonly reason: "prefixUnread" | ReceiverUnread;
+  readonly router?: CallOps;
+}
+
 /** What one entry of a table whose handlers are values came to, in the order the walk met it. */
 export type RouteOutcome =
   | {
@@ -600,6 +615,8 @@ export type RouteOutcome =
       readonly on?: CallOps;
       /** For a decorated entry, the path in front of its own, so a reader that reads the entry's path its own way can serve it. */
       readonly prefix?: string;
+      /** For a table that keeps a path below a prefix that did not read, why the path may be wrong. */
+      readonly doubt?: PathDoubt;
       /** For a decorator written as a call to a project wrapper, the library call the wrapper returns. */
       readonly made?: CallOps;
       /** What runs around the handler, outermost first: each scope's wrappers, then the entry's own. */
@@ -622,6 +639,8 @@ export type RouteOutcome =
       readonly mounts?: readonly MountHop[];
       /** For a decorated entry whose own path is what did not read, the path in front of it. */
       readonly prefix?: string;
+      /** Why that prefix may be wrong, as a route's `doubt` says. */
+      readonly doubt?: PathDoubt;
       /** For a decorator written as a call to a project wrapper, the library call the wrapper returns. */
       readonly made?: CallOps;
       /** For an entry found through a receiver, the call that built the value it is made on, when its receiver comes to one. */

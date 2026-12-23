@@ -32,7 +32,19 @@ A resource declared on a namespace is served under the namespace's own path, and
 | `api.add_namespace(ns, "/over")` | `/over`, whatever the namespace states |
 | `app.register_blueprint(bp, url_prefix="/v2")` | under `/v2`, in place of the blueprint's own `url_prefix` |
 
-The table follows a namespace however a file gets to it: imported from another module, kept on a field, mounted in a function or a loop over a list. A route gets no path, under its name and with a recorded reason, when one of the prefixes above does not read, when nothing mounts the namespace, or when the blueprint is registered inside another blueprint or twice. It does not pair with anything then, because a guessed path could pair it with the wrong route. The Python adapter's DESIGN.md has a table for each place a prefix is written.
+The table follows a namespace however a file gets to it: imported from another module, kept on a field, mounted in a function or a loop over a list. The Python adapter's DESIGN.md has a table for each place a prefix is written.
+
+When suss can't read a path, it depends on why:
+
+| What suss can't read | What the route gets |
+| --- | --- |
+| One prefix, such as `Namespace("orders", path=load())` or `Api(prefix=settings.PREFIX)` | The rest of its path, at low confidence, with the reason |
+| The object an `Api` is built on, such as `Api(make_blueprint())`, or an `app` that `init_app` gets as a parameter | The same |
+| The route's own path, as in `@ns.route(PATHS[0])` | Nothing. The class isn't listed |
+| Where the namespace is added, because no call to `add_namespace` reaches it | No path, with the reason |
+| Which path a blueprint has, because it's registered twice or on another blueprint | No path, with the reason |
+
+A route with no path doesn't pair with anything, because a guessed path could pair it with the wrong call.
 
 A `register_blueprint`, `add_namespace` or `init_app` call that only tests run doesn't count for a blueprint, a namespace or an `Api` that production code makes, so its routes get the path they would have with the tests deleted.
 
