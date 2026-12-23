@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "../adapter.js";
 import { readTsconfig } from "./lazyProjectInit.js";
-import { readTsconfigFile } from "./tsconfigFile.js";
+import { compilerSettingsText, readTsconfigFile } from "./tsconfigFile.js";
 
 let repo: string;
 
@@ -180,6 +180,20 @@ describe("a tsconfig whose extends resolves to nothing", () => {
     });
 
     expect(readTsconfig(tsconfig).problems).toEqual([]);
+  });
+
+  it("gives other settings for another option in the config it extends, and for another compiler", () => {
+    const tsconfig = write("tsconfig.json", { extends: "./base.json" });
+    const settingsWith = (base: object): string => {
+      write("base.json", { compilerOptions: base });
+      return compilerSettingsText(readTsconfig(tsconfig).options);
+    };
+
+    const strict = settingsWith({ strict: true });
+
+    expect(settingsWith({ strict: false })).not.toBe(strict);
+    expect(settingsWith({ strict: true })).toBe(strict);
+    expect(strict).toContain(ts.version);
   });
 
   it("reads a referenced tsconfig that is not there as no files, and says so", () => {

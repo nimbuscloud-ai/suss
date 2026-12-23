@@ -141,3 +141,5 @@ export {
   type Value,
   writtenLiteralOf,
 } from "./value.js";
+
+export type { Kept, ReadCounter } from "./reads.js";

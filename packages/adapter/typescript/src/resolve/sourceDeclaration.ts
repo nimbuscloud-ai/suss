@@ -17,6 +17,7 @@ import path from "node:path";
 import { namedPackageDirAbove } from "@suss/behavioral-ir/files";
 
 import { sourceFileFor } from "../bootstrap/sourceFileLookup.js";
+import { recordFileDependency } from "../depTracking.js";
 import { resolvePackageExportsCached } from "../packageExports.js";
 
 import type { Node } from "ts-morph";
@@ -44,9 +45,9 @@ export function sourceDeclarationsBehind(
   visited.add(packageDir);
 
   const project = file.getProject();
-  const { entries } = resolvePackageExportsCached(
-    path.join(packageDir, "package.json"),
-  );
+  const manifest = path.join(packageDir, "package.json");
+  recordFileDependency(manifest);
+  const { entries } = resolvePackageExportsCached(manifest);
   const found: Node[] = [];
   for (const entry of entries) {
     const published = sourceFileFor(project, entry.publishedFile);

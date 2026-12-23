@@ -13,11 +13,7 @@
  * since its first questions saw fewer facts than a repeat would.
  */
 
-import {
-  recordFileDependency,
-  recordHookThrow,
-  withReadsNoted,
-} from "./depTracking.js";
+import { recordReads, withReadsNoted } from "./depTracking.js";
 import {
   definitionsInProgress,
   withDefinitionsNoted,
@@ -27,6 +23,7 @@ import {
 import type { PackRecognizer, PackTally, RawCondition } from "@suss/extractor";
 import type { Node } from "ts-morph";
 import type { ResolutionStore } from "./facts/store.js";
+import type { Reads } from "./reads.js";
 import type {
   InvocationEffectLocation,
   RecognizedEffectLocation,
@@ -56,8 +53,7 @@ interface KeptWalk {
   facts: number;
   walk: BodyWalk;
   definitions: DefinitionMention[];
-  files: string[];
-  hookThrew: boolean;
+  reads: Reads;
   effectsByTally: Map<PackTally, number>;
 }
 
@@ -117,8 +113,7 @@ export function walkBodyOnce(
     facts,
     walk: copyWalk(value),
     definitions: noted,
-    files: read.files,
-    hookThrew: read.hookThrew,
+    reads: read.reads,
     effectsByTally,
   };
   const forBody = keptByBody.get(body);
@@ -132,12 +127,7 @@ export function walkBodyOnce(
 
 function replay(kept: KeptWalk): BodyWalk {
   writeNotedDefinitions(kept.definitions);
-  for (const filePath of kept.files) {
-    recordFileDependency(filePath);
-  }
-  if (kept.hookThrew) {
-    recordHookThrow();
-  }
+  recordReads(kept.reads);
   for (const [tally, count] of kept.effectsByTally) {
     tally.effectsRecognized += count;
   }

@@ -17,6 +17,7 @@ import { Node, SyntaxKind, ts } from "ts-morph";
 import { constant, SET_CAP, string, textPiece, type Value } from "@suss/values";
 
 import { referencedSymbol } from "../facts/extract.js";
+import { typeOf } from "../resolve/typeOrigins.js";
 
 import type { Type } from "ts-morph";
 
@@ -25,7 +26,7 @@ export function declaredValueOf(node: Node): Value | null {
   if (mayBeLeftOut(node)) {
     return null;
   }
-  const type = node.getType();
+  const type = typeOf(node, "all");
   // A numeric enum member, `HttpStatus.NO_CONTENT`, has one number as
   // its type. A union of numbers is left out, since nothing read
   // through one has needed it.
@@ -95,7 +96,7 @@ function allowsNothing(typeNode: Node | undefined): boolean {
  * properties, such as `{}` or a mapped type over a type parameter.
  */
 export function fieldsSpreadMaySet(node: Node): ReadonlySet<string> | null {
-  const names = fieldsOfType(spreadSource(node).getType());
+  const names = fieldsOfType(typeOf(spreadSource(node), "source"));
   return names === null ? null : new Set(names);
 }
 
@@ -152,7 +153,7 @@ function fieldsOfType(type: Type): string[] | null {
  * `{}` or one with an index signature, may have it.
  */
 export function declaredTypeLacks(node: Node, name: string): boolean {
-  return !typeMayHave(node.getType(), name);
+  return !typeMayHave(typeOf(node, "source"), name);
 }
 
 function typeMayHave(type: Type, name: string): boolean {
@@ -180,7 +181,7 @@ function typeMayHave(type: Type, name: string): boolean {
  * `string & { brand: "id" }`, since no value is both.
  */
 export function declaredPrimitive(node: Node): boolean {
-  return holdsPrimitive(node.getType());
+  return holdsPrimitive(typeOf(node, "source"));
 }
 
 function holdsPrimitive(type: Type): boolean {

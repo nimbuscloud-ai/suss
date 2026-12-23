@@ -49,6 +49,7 @@ import {
 } from "./value.js";
 
 import type { Lowering, Parameter } from "./language.js";
+import type { ReadCounter } from "./reads.js";
 
 /** A name a destructured parameter binds out of the argument at `position`. */
 function destructured(
@@ -2142,6 +2143,82 @@ describe("Evaluator", () => {
       expect(literalOf(force(evaluator.evaluate(inArm)))).toBe("/a/b");
       expect(literalOf(force(evaluator.evaluate(inArm)))).toBe("/a/b");
       expect(literalOf(force(evaluator.evaluate(written)))).toBe("/c");
+    });
+  });
+
+  describe("a lowering that counts what it reads", () => {
+    /** Asks each question in turn, and gives back the names each one followed to where they are written. */
+    function followedBy(questions: readonly TestNode[]): string[][] {
+      let followed = new Set<unknown>();
+      const reads: ReadCounter<unknown[]> = {
+        noted: (work) => {
+          const outer = followed;
+          followed = new Set();
+          const value = work();
+          const inner = [...followed];
+          followed = new Set([...outer, ...inner]);
+          return { value, reads: inner };
+        },
+        again: (kept) => {
+          for (const one of kept) {
+            followed.add(one);
+          }
+        },
+      };
+      const evaluator = new Evaluator<TestNode>({
+        ...testLowering,
+        writtenTo: (node) => {
+          followed.add(testLowering.holeNameOf(node));
+          return testLowering.writtenTo(node);
+        },
+        reads,
+      });
+      return questions.map((question) => {
+        followed = new Set();
+        force(evaluator.evaluate(question));
+        return [...followed].map(String).sort();
+      });
+    }
+
+    const status = () => name("OK", lit(200));
+
+    it("counts them again for a second name that leads to the same place", () => {
+      const shared = status();
+      const [first, second] = [name("ok", shared), name("code", shared)];
+      module([expr(first), expr(second)]);
+      expect(followedBy([first, second])).toEqual([
+        ["OK", "ok"],
+        ["OK", "code"],
+      ]);
+    });
+
+    it("counts them again for a second use of a variable, and for a use after more statements", () => {
+      const uses = [name("code"), name("code"), name("both")];
+      module([
+        declare({ code: status() }),
+        expr(uses[0] as TestNode),
+        expr(uses[1] as TestNode),
+        declare({ both: op("+", name("code"), name("LIMIT", lit(10))) }),
+        expr(uses[2] as TestNode),
+      ]);
+      expect(followedBy(uses)).toEqual([["OK"], ["OK"], ["LIMIT", "OK"]]);
+    });
+
+    it("counts them again for a second read of a field", () => {
+      const codes = name("CODES", record({ ok: status() }));
+      const [first, second] = [member(codes, "ok"), member(codes, "ok")];
+      module([expr(first), expr(second)]);
+      expect(followedBy([first, second])).toEqual([
+        ["CODES", "OK"],
+        ["CODES", "OK"],
+      ]);
+    });
+
+    it("counts them again for a second call of a function", () => {
+      const read = fn([], [ret(status())]);
+      const calls = [0, 1].map(() => call(null, "read", [], { calls: read }));
+      module([read, ...calls.map((one) => expr(one))]);
+      expect(followedBy(calls)).toEqual([["OK"], ["OK"]]);
     });
   });
 

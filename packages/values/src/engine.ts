@@ -31,6 +31,7 @@ import {
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
 import { type RecordContent, spreadOnto, withField } from "./operations.js";
+import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
 import {
   concat,
   constant,
@@ -168,9 +169,11 @@ interface Outcome {
  * differently never share one.
  */
 interface Memo {
-  readonly stateAfterStatement: Map<unknown, State>;
+  /** Each state with what every statement up to there read. */
+  readonly stateAfterStatement: Map<unknown, Kept<State>>;
+  /** Always lazy, so forcing one counts its reads. */
   readonly outerByNode: Map<unknown, Value>;
-  readonly writtenByNode: Map<unknown, Value>;
+  readonly writtenByNode: Map<unknown, Kept<Value>>;
 }
 
 function emptyMemo(): Memo {
@@ -254,6 +257,7 @@ export class Evaluator<N extends object> {
   private openParameters: N | undefined;
   private readonly statementBudget: number;
   private readonly sound: boolean;
+  private readonly reads: ReadCounter;
   /** Whether the current `evaluate` call ran out of statements. */
   private exhausted = false;
   /** The memo every run without open parameters shares. */
@@ -308,6 +312,7 @@ export class Evaluator<N extends object> {
   ) {
     this.statementBudget = options.statementBudget ?? STATEMENT_BUDGET;
     this.sound = options.sound ?? false;
+    this.reads = lowering.reads ?? COUNTS_NOTHING;
     this.methodRows = groupBy(
       lowering.rows.filter((row) => row.kind === "method"),
       (row) => row.method,
@@ -325,6 +330,22 @@ export class Evaluator<N extends object> {
 
   private idOf(node: N): unknown {
     return this.lowering.idOf === undefined ? node : this.lowering.idOf(node);
+  }
+
+  /** Any lazy value may end up in a memo, so each one counts its reads. */
+  private deferred(compute: () => Value, name?: string): Value {
+    return deferred(compute, name, this.reads);
+  }
+
+  /** A hole bound to a name takes that name, since a reader finds that name in the source. */
+  private named(value: Value, name: string): Value {
+    if (value.kind === "hole") {
+      return hole(name);
+    }
+
+    return value.kind === "deferred"
+      ? this.deferred(() => this.named(force(value), name), name)
+      : value;
   }
 
   /**
@@ -620,7 +641,7 @@ export class Evaluator<N extends object> {
     state: State,
     root: N,
     depth: number,
-    memo: Map<unknown, State> | null,
+    memo: Memo["stateAfterStatement"] | null,
   ): State {
     const [target, ...rest] = path;
     if (target === undefined) {
@@ -631,26 +652,37 @@ export class Evaluator<N extends object> {
       return state;
     }
     let current = state;
+    let before: Kept<State> | undefined;
     let from = 0;
     if (memo !== null) {
       for (let i = at - 1; i >= 0; i--) {
         const stmt = body[i];
-        const remembered =
-          stmt === undefined ? undefined : memo.get(this.idOf(stmt));
-        if (remembered !== undefined) {
-          current = cloneState(remembered);
+        before = stmt === undefined ? undefined : memo.get(this.idOf(stmt));
+        if (before !== undefined) {
+          current = cloneState(before.value);
+          this.reads.again(before.reads);
           from = i + 1;
           break;
         }
       }
     }
+    // Only a state that is kept needs its reads.
+    const counter = memo === null ? COUNTS_NOTHING : this.reads;
     for (let i = from; i < at; i++) {
       const stmt = body[i];
       if (stmt === undefined) {
         continue;
       }
-      const outcome = this.execute(stmt, current, root, depth);
-      memo?.set(this.idOf(stmt), cloneState(current));
+      const { value: outcome, reads } = counter.noted(() => {
+        if (before !== undefined) {
+          counter.again(before.reads);
+        }
+        return this.execute(stmt, current, root, depth);
+      });
+      if (memo !== null) {
+        before = { value: cloneState(current), reads };
+        memo.set(this.idOf(stmt), before);
+      }
       if (!outcome.completes) {
         this.notReached(current);
         break;
@@ -682,7 +714,7 @@ export class Evaluator<N extends object> {
     state: State,
     root: N,
     depth: number,
-    memo: Map<unknown, State> | null,
+    memo: Memo["stateAfterStatement"] | null,
   ): State {
     const shape = this.lowering.statement(stmt);
     const next = rest[0];
@@ -766,7 +798,10 @@ export class Evaluator<N extends object> {
         const value =
           binding.value === null
             ? hole(binding.name)
-            : named(this.expression(binding.value, state, depth), binding.name);
+            : this.named(
+                this.expression(binding.value, state, depth),
+                binding.name,
+              );
         state.bindings.set(
           binding.name,
           this.unlessNestedWrite(root, binding.name, value, state),
@@ -845,7 +880,7 @@ export class Evaluator<N extends object> {
     if (!this.lowering.mutatedInNestedFunction(root, name)) {
       return value;
     }
-    return named(widenAway(force(this.materialize(value, state))), name);
+    return this.named(widenAway(force(this.materialize(value, state))), name);
   }
 
   /**
@@ -1182,7 +1217,7 @@ export class Evaluator<N extends object> {
     if (shape.kind === "name") {
       const value =
         operator === null
-          ? named(written, shape.text)
+          ? this.named(written, shape.text)
           : this.operator(
               operator,
               [this.expression(target, state, depth), written],
@@ -1480,7 +1515,7 @@ export class Evaluator<N extends object> {
       // An object read from outside this function is already
       // materialized, so there is no heap to follow. When it is not a
       // record or a sequence, the lowering resolves the member read.
-      return deferred(
+      return this.deferred(
         () => this.memberOf(force(object), name, node) ?? this.outerValue(node),
       );
     }
@@ -1536,7 +1571,7 @@ export class Evaluator<N extends object> {
     if (cached !== undefined) {
       return cached;
     }
-    const value = deferred(
+    const value = this.deferred(
       () =>
         throughScopes
           ? this.outerName(node, name)
@@ -1587,13 +1622,17 @@ export class Evaluator<N extends object> {
       ? this.memo.writtenByNode.get(id)
       : undefined;
     if (cached !== undefined) {
-      return cached;
+      this.reads.again(cached.reads);
+      return cached.value;
     }
-    const value = this.writtenValue(node, id, ask, shape);
-    if (this.remembers()) {
-      this.memo.writtenByNode.set(id, value);
+    if (!this.remembers()) {
+      return this.writtenValue(node, id, ask, shape);
     }
-    return value;
+    const kept = this.reads.noted(() =>
+      this.writtenValue(node, id, ask, shape),
+    );
+    this.memo.writtenByNode.set(id, kept);
+    return kept.value;
   }
 
   private writtenValue(
@@ -1613,7 +1652,7 @@ export class Evaluator<N extends object> {
     try {
       // Forced here so a chain of writes that comes back to this node
       // meets the guard while it is still set.
-      return named(
+      return this.named(
         force(this.valueAt(written)),
         this.lowering.holeNameOf(node),
       );
@@ -1668,7 +1707,7 @@ export class Evaluator<N extends object> {
       return this.inlineOrEscape(node, argValues, state, depth);
     }
     const madeBy = this.deferredCalls++;
-    return deferred(() =>
+    return this.deferred(() =>
       this.keepingAllocations(madeBy, state, () =>
         this.inlineOrEscape(node, argValues, state, depth),
       ),
@@ -2063,7 +2102,7 @@ export class Evaluator<N extends object> {
     seen = new Set<number>(),
   ): Value {
     if (value.kind === "deferred") {
-      return deferred(() => this.materialize(force(value), state, seen));
+      return this.deferred(() => this.materialize(force(value), state, seen));
     }
     if (value.kind === "ref") {
       if (seen.has(value.id)) {
@@ -2165,17 +2204,6 @@ function forcedThrough(value: Value): Value {
 
 function literalValue(value: Literal): Value {
   return typeof value === "string" ? text(value) : constant(value);
-}
-
-/** A hole bound to a name takes that name, since a reader finds that name in the source. */
-function named(value: Value, name: string): Value {
-  if (value.kind === "hole") {
-    return hole(name);
-  }
-  if (value.kind === "deferred") {
-    return deferred(() => named(force(value), name), name);
-  }
-  return value;
 }
 
 function literalOfValue(value: Value): string | null {

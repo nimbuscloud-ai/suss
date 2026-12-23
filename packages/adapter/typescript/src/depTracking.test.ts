@@ -75,25 +75,49 @@ describe("withDependencySink", () => {
   it("collects a throw in work whose files were noted on the way", () => {
     const sink = createDependencySink();
     withDependencySink(sink, () => {
-      expect(withReadsNoted(() => recordHookThrow()).hookThrew).toBe(true);
-      expect(withReadsNoted(() => undefined).hookThrew).toBe(false);
+      const threw = withReadsNoted(() => recordHookThrow());
+      const didNot = withReadsNoted(() => undefined);
+      expect(threw.reads.hookThrew).toBe(true);
+      expect(didNot.reads.hookThrew).toBe(false);
     });
 
     expect(sink.hookThrew).toBe(true);
   });
 
-  it("collects a throw in work an error then cut short", () => {
+  it("collects what was read, and a throw, in work an error then cut short", () => {
     const sink = createDependencySink();
     withDependencySink(sink, () => {
       expect(() =>
         withReadsNoted(() => {
+          recordFileDependency("/p/a.ts");
           recordHookThrow();
           throw new Error("boom");
         }),
       ).toThrow("boom");
+      recordFileDependency("/p/after.ts");
     });
 
     expect(sink.hookThrew).toBe(true);
+    expect([...sink.files]).toEqual(["/p/a.ts", "/p/after.ts"]);
+  });
+
+  it("notes what work read inside other noted work, each to its own", () => {
+    const sink = createDependencySink();
+    const { value, reads } = withDependencySink(sink, () =>
+      withReadsNoted(() => {
+        recordFileDependency("/p/outer.ts");
+        return withReadsNoted(() => recordFileDependency("/p/inner.ts"));
+      }),
+    );
+
+    expect([...value.reads.files()]).toEqual(["/p/inner.ts"]);
+    expect([...reads.files()]).toEqual(["/p/outer.ts", "/p/inner.ts"]);
+    expect([...sink.files]).toEqual(["/p/outer.ts", "/p/inner.ts"]);
+  });
+
+  it("notes what work read with nobody collecting", () => {
+    const { reads } = withReadsNoted(() => recordFileDependency("/p/a.ts"));
+    expect([...reads.files()]).toEqual(["/p/a.ts"]);
   });
 
   it("leaves a throw in a nested sink out of the outer one", () => {

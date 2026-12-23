@@ -18,6 +18,7 @@ import { Node } from "ts-morph";
 import { force, hole, text, type Value } from "@suss/values";
 
 import { ResolutionStore } from "../facts/store.js";
+import { createAnswersPerRun } from "../readOnce.js";
 import { evaluatedValueThrough } from "../values/evaluator.js";
 import {
   constructionEndpoint,
@@ -255,9 +256,9 @@ function writtenText(node: Node, store: ResolutionStore): string {
   return value === null ? node.getText() : value.getText();
 }
 
-const constructionsByStore = new WeakMap<
-  ResolutionStore,
-  WeakMap<ReadonlyArray<GraphqlClientSpec>, GraphqlClientConstruction[]>
+const constructionsBySpecs = createAnswersPerRun<
+  ReadonlyArray<GraphqlClientSpec>,
+  GraphqlClientConstruction[]
 >();
 
 /** Read once per run: every construction in the project's own files. */
@@ -266,23 +267,11 @@ function constructionsInProject(
   specs: ReadonlyArray<GraphqlClientSpec>,
   store: ResolutionStore,
 ): GraphqlClientConstruction[] {
-  const bySpecs =
-    constructionsByStore.get(store) ??
-    new WeakMap<
-      ReadonlyArray<GraphqlClientSpec>,
-      GraphqlClientConstruction[]
-    >();
-  constructionsByStore.set(store, bySpecs);
-  const known = bySpecs.get(specs);
-  if (known !== undefined) {
-    return known;
-  }
-
-  const files = sourceFile
-    .getProject()
-    .getSourceFiles()
-    .filter((file) => !file.isDeclarationFile() && !file.isInNodeModules());
-  const found = graphqlClientConstructions(files, specs, store);
-  bySpecs.set(specs, found);
-  return found;
+  return constructionsBySpecs.of(store, specs, () => {
+    const files = sourceFile
+      .getProject()
+      .getSourceFiles()
+      .filter((file) => !file.isDeclarationFile() && !file.isInNodeModules());
+    return graphqlClientConstructions(files, specs, store);
+  });
 }

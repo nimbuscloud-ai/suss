@@ -10,6 +10,7 @@
  * language shares the engine. Only the lowering and the table change.
  */
 
+import type { ReadCounter } from "./reads.js";
 import type { Truthiness } from "./truthiness.js";
 import type { Value } from "./value.js";
 
@@ -254,6 +255,8 @@ export interface Lowering<N> {
    * write apart. A language that leaves this out never has a fork taken.
    */
   forkTest?(fork: N, root: N): ForkTest | null;
+  /** How to count what the lowering reads. A cache that keeps no account of it leaves this out. */
+  readonly reads?: ReadCounter;
 }
 
 /** What a fork tests, as `Lowering.forkTest` says it. */
