@@ -5,19 +5,7 @@ export {
   extractCodeStructure,
 } from "./adapter.js";
 export { extractRawBranches } from "./assembly.js";
-export {
-  readTsconfig,
-  readTsconfigFileList,
-  type TsconfigRead,
-} from "./bootstrap/lazyProjectInit.js";
-export {
-  createProjectWithoutTsconfig,
-  findNearestTsconfig,
-  isSkippedDirectory,
-  SKIP_DIRECTORIES,
-  SOURCE_SUFFIXES,
-  TSCONFIG_NAMES,
-} from "./bootstrap/noTsconfigProject.js";
+export { createProjectWithoutTsconfig } from "./bootstrap/noTsconfigProject.js";
 export { projectOptionsFor } from "./bootstrap/tsconfigFile.js";
 export { collectAncestorBranches } from "./conditions.js";
 export { readContract, readContractForClientCall } from "./contract.js";
@@ -81,6 +69,7 @@ export {
   resolveAliasedSymbol,
 } from "./moduleExports.js";
 export { parseConditionExpression } from "./predicates.js";
+export * from "./projectFiles.js";
 // The executor ops a declared pack runs on. Exported so a pack's test
 // harness can build the same context the adapter threads through.
 export { callOpsFor, rootIdentifier } from "./resolve/callOps.js";
@@ -111,14 +100,6 @@ export {
 } from "./stubEvidence.js";
 export { resolveSubject } from "./subjects.js";
 export { createTsSubUnitContext } from "./subUnitContext.js";
-export {
-  type FilePlace,
-  pathFromRun,
-  placeOutsideRun,
-  projectPlaceOf,
-  workspaceNameFor,
-  workspaceRootFor,
-} from "./summaryIdentity.js";
 export { findTerminals } from "./terminals/index.js";
 export { readSitesOf } from "./values/readSites.js";
 export {

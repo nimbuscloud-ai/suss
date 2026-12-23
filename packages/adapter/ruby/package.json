@@ -32,6 +32,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
+    },
+    "./project-files": {
+      "types": "./dist/projectFiles.d.ts",
+      "import": "./dist/projectFiles.js",
+      "require": "./dist/projectFiles.cjs"
     }
   },
   "files": [

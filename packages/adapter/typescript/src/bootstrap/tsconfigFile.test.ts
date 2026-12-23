@@ -14,8 +14,8 @@ import { ts } from "ts-morph";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "../adapter.js";
-import { readTsconfig } from "./lazyProjectInit.js";
 import { compilerSettingsText, readTsconfigFile } from "./tsconfigFile.js";
+import { readTsconfig } from "./tsconfigRead.js";
 
 let repo: string;
 

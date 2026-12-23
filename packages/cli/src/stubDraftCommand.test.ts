@@ -10,7 +10,18 @@ import {
   draftYaml,
   stubDraft,
 } from "./stubDraftCommand.js";
-import { loadStubs } from "./stubs.js";
+import { loadStubs, rubyRootClassNames } from "./stubs.js";
+
+const rootClassNames = new Set(
+  Object.values(await rubyRootClassNames()).flat(),
+);
+
+function draftRuby(
+  packageName: string,
+  evidence: Parameters<typeof draftRubyYaml>[1],
+): string {
+  return draftRubyYaml(packageName, evidence, rootClassNames);
+}
 
 const created: string[] = [];
 
@@ -144,7 +155,7 @@ describe("draftPythonYaml", () => {
 
 describe("draftRubyYaml", () => {
   it("fills class from an observed superclass outside graphql-ruby's own root classes, and leaves extends for the author", () => {
-    const yaml = draftRubyYaml("acme_graphql", {
+    const yaml = draftRuby("acme_graphql", {
       requires: [],
       extendsSites: [
         {
@@ -163,7 +174,7 @@ describe("draftRubyYaml", () => {
   });
 
   it("drafts a blank statement from a require alone, with the known bases in a comment", () => {
-    const yaml = draftRubyYaml("acme_graphql", {
+    const yaml = draftRuby("acme_graphql", {
       requires: [{ target: "acme_graphql", file: "Gemfile.rb", line: 1 }],
       extendsSites: [],
     });
@@ -173,7 +184,7 @@ describe("draftRubyYaml", () => {
   });
 
   it("drafts a blank statement when the only class found extends a graphql-ruby root directly, since a stub cannot add to its ancestry", () => {
-    const yaml = draftRubyYaml("graphql", {
+    const yaml = draftRuby("graphql", {
       requires: [],
       extendsSites: [
         {
@@ -193,7 +204,7 @@ describe("draftRubyYaml", () => {
   });
 
   it("drafts a blank statement when the only class found extends a Rails root directly", () => {
-    const yaml = draftRubyYaml("actioncontroller-api", {
+    const yaml = draftRuby("actioncontroller-api", {
       requires: [],
       extendsSites: [
         {

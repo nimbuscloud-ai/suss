@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -173,6 +174,82 @@ describe("a cache shared by the worktrees of a repository", () => {
     expect(plan?.reuse(new Set(input.files)).summaries).toEqual(
       summariesIn(linked).summaries,
     );
+  });
+
+  describe("when the files import an installed package", () => {
+    const install = (checkout: string, version: string): void => {
+      const at = path.join(checkout, "node_modules/pricing");
+      fs.mkdirSync(at, { recursive: true });
+      fs.writeFileSync(
+        path.join(at, "package.json"),
+        JSON.stringify({ name: "pricing", version }),
+      );
+    };
+
+    /** The entry a run in the main checkout wrote, with version 1.0.0 installed there. */
+    async function entryWithPricing(): Promise<{
+      main: string;
+      linked: string;
+    }> {
+      const { main, linked } = repositoryWithWorktree(FILES);
+      install(main, "1.0.0");
+      // A run started within a tick of the file system's clock wouldn't trust the install.
+      await sleep(20);
+      const { summaries, attribution } = summariesIn(main);
+      const cache = createCacheLayer(extractionCacheDirFor(main));
+      const input = inputIn(main);
+      await cache.lookup(input);
+      await cache.write(input, summaries, NOTHING_UNREAD, {
+        ...attribution,
+        packages: { from: [path.join(main, "src")], names: ["pricing"] },
+      });
+      return { main, linked };
+    }
+
+    it.each([
+      ["the same version", "1.0.0", true],
+      ["another version", "1.0.1", false],
+      ["none", null, false],
+    ])("given %s in the worktree", async (_name, version, reused) => {
+      const { linked } = await entryWithPricing();
+      if (version !== null) {
+        install(linked, version);
+      }
+      const cache = createCacheLayer(extractionCacheDirFor(linked));
+      const input = inputIn(linked);
+      await cache.lookup(input);
+
+      expect((await cache.plan(input)) !== null).toBe(reused);
+    });
+
+    it("says so when another version is installed in the same checkout", async () => {
+      const { main } = await entryWithPricing();
+      const cache = createCacheLayer(extractionCacheDirFor(main));
+      expect((await cache.lookup(inputIn(main))).kind).toBe("hit");
+
+      install(main, "1.0.1");
+
+      expect((await cache.lookup(inputIn(main))).diagnostic.missReason).toBe(
+        "packages-changed",
+      );
+    });
+
+    it("doesn't trust a package installed while the run went on", async () => {
+      const { main } = repositoryWithWorktree(FILES);
+      const { summaries, attribution } = summariesIn(main);
+      const cache = createCacheLayer(extractionCacheDirFor(main));
+      const input = inputIn(main);
+      await cache.lookup(input);
+      install(main, "1.0.0");
+      await cache.write(input, summaries, NOTHING_UNREAD, {
+        ...attribution,
+        packages: { from: [path.join(main, "src")], names: ["pricing"] },
+      });
+
+      expect((await cache.lookup(inputIn(main))).diagnostic.missReason).toBe(
+        "packages-changed",
+      );
+    });
   });
 
   it("shares the entry when a pack reads a file no walk reads", async () => {

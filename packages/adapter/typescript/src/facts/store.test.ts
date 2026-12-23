@@ -2157,6 +2157,63 @@ describe("subjectConstructionOf through a project wrapper", () => {
       null,
     );
   });
+
+  it("asks once for every library, and still counts the files it read", () => {
+    const project = projectOf({
+      "/routers.ts": `
+        import { Router } from "express";
+        export function buildItems() {
+          return Router();
+        }
+      `,
+      "/items.ts": `
+        import { buildItems } from "./routers";
+        export const router = buildItems();
+        router.get("/:id", () => {});
+      `,
+    });
+    const store = new ResolutionStore();
+    const subject = subjectReceiverOf(project, "/items.ts", "get");
+    const other = store.subjectConstructionOf(subject, "koa", "Router");
+    const sink = createDependencySink();
+    const { result, profile } = profileEvaluation(() =>
+      withDependencySink(sink, () =>
+        store.subjectConstructionOf(subject, "express", "Router"),
+      ),
+    );
+
+    expect(other).toBeNull();
+    expect(result?.getText()).toBe("Router()");
+    expect(profile.evaluations).toBe(0);
+    expect([...sink.files].sort()).toEqual(["/items.ts", "/routers.ts"]);
+  });
+
+  it("asks about a parameter again once a caller is read, whichever library was asked about first", () => {
+    const project = projectOf({
+      "/mount.ts": `
+        export function mount(router: any) {
+          router.get("/:id", () => {});
+        }
+      `,
+      "/main.ts": `
+        import { Router } from "express";
+        import { mount } from "./mount";
+        export const items = Router();
+        mount(items);
+      `,
+    });
+    const store = new ResolutionStore();
+    store.notePossibleCallers([project.getSourceFileOrThrow("/mount.ts")]);
+    const subject = subjectReceiverOf(project, "/mount.ts", "get");
+    const other = store.subjectConstructionOf(subject, "koa", "Router");
+    const early = store.subjectConstructionOf(subject, "express", "Router");
+    store.resolveObject(exportValue(project, "/main.ts", "items"));
+    const late = store.subjectConstructionOf(subject, "express", "Router");
+
+    expect(other).toBeNull();
+    expect(early).toBeNull();
+    expect(late?.getText()).toBe("Router()");
+  });
 });
 
 describe("a binding declared without a value", () => {
@@ -2250,6 +2307,36 @@ describe("importedNamesOf", () => {
     expect(
       store.importedNamesOf(wrapper.getExpression(), ["@nestjs/common"]),
     ).toEqual([]);
+  });
+
+  it("asks once for every library, and still counts the files it read", () => {
+    const project = projectOf({
+      "/section.ts": `
+        import { Controller } from "@nestjs/common";
+        export const Section = (path: string) => Controller(path);
+      `,
+      "/items.ts": `
+        import { Section } from "./section";
+        Section("/items");
+      `,
+    });
+    const store = new ResolutionStore();
+    const callee = project
+      .getSourceFileOrThrow("/items.ts")
+      .getDescendantsOfKind(SyntaxKind.CallExpression)[0]
+      .getExpression();
+    const other = store.importedNamesOf(callee, ["@other/pkg"]);
+    const sink = createDependencySink();
+    const { result, profile } = profileEvaluation(() =>
+      withDependencySink(sink, () =>
+        store.importedNamesOf(callee, ["@nestjs/common"]),
+      ),
+    );
+
+    expect(other).toEqual([]);
+    expect(result).toEqual(["Controller"]);
+    expect(profile.evaluations).toBe(0);
+    expect([...sink.files].sort()).toEqual(["/items.ts", "/section.ts"]);
   });
 });
 
