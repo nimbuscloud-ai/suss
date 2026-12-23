@@ -142,8 +142,9 @@ const ASKS_FOR_METHOD = [
 /**
  * A `before_action` runs before the action and ends the request when its
  * method responds. `only:` and `except:` limit it to some actions, and
- * `skip_before_action` removes it again. A `rescue_from` handler runs
- * only after the action raised.
+ * `skip_before_action` removes it again, or removes it for the requests
+ * its `if:` or `unless:` picks out. A `rescue_from` handler runs only
+ * after the action raised.
  */
 const CONTROLLER_FILTERS = [
   {
@@ -151,6 +152,7 @@ const CONTROLLER_FILTERS = [
     methodFrom: "argument" as const,
     skippedBy: "skip_before_action",
     actionKeywords: { include: "only", exclude: "except" },
+    conditionKeywords: ["if", "unless"],
   },
   {
     name: "rescue_from",
@@ -322,6 +324,7 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
     ],
     routesFile,
     filters: CONTROLLER_FILTERS,
+    classMethodsModule: "ClassMethods",
     routesFor: (controllerQualifiedName, actionName) => {
       const key = controllerKeyFromQualified(controllerQualifiedName, acronyms);
       const found = routeTable();
