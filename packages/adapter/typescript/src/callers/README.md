@@ -59,4 +59,11 @@ shop.orders.load("1");
 - **Another call that gets the same object.** In `fill(options); return send(options)`, `fill` could write to `options`, and the hash for `send.ts` doesn't have that call. With it, an edit to any call that gets `options` would count for all of them. A result that read `options` depends on `book.ts` directly, so it goes stale anyway.
 - **Who decides what a caller is.** The rules in `facts/` do. A hash only has to change whenever their answer could, and changing too often costs time without making a result wrong.
 
-`tools/differential/randomEdits.mjs` checks all of this. It makes random edits to small programs and compares a run that uses the cache with one that doesn't.
+## When a rule reads something new
+
+Nothing here reads the rules, so a new rule could follow a value that no hash covers. Two checks in `tools/differential` look for that.
+
+- `randomEdits.mjs` makes random edits to small programs and compares a run that uses the cache with one that doesn't. It finds what the rules get wrong today.
+- `randomFactEdits.mjs` makes the same edits and compares the facts that lead from an import with what the cache notices. It counts a fact whether or not a rule uses it yet, so it can fail before any rule does.
+
+`npm test` runs a few edits of each. When the second one fails, add what it prints to the hash. If the hash is right to leave it out, say why in the `LEFT_OUT` table of `factsAgainstHash.test.ts`. A new fact with two columns or more also needs a direction in `factDirections.ts`, which says which of its values is made from the others.

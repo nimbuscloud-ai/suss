@@ -1572,7 +1572,7 @@ function emitParameterPropertyRead(
  * the one candidate, so it is written down only for a parameter, where a
  * call through the name may run it. A name written again is left out.
  */
-export function emitBindingElementFacts(
+function emitBindingElementFacts(
   db: Database,
   table: NodeTable,
   element: BindingElement,
@@ -1769,17 +1769,45 @@ function takenApartKey(
   return container === undefined ? null : emitValue(db, table, container);
 }
 
+/** Whether a question can start at a node: an expression, or a function, a method or a destructured name where it's declared. */
+export function canBeAsked(node: Node): boolean {
+  return (
+    Node.isExpression(node) ||
+    Node.isFunctionDeclaration(node) ||
+    Node.isMethodDeclaration(node) ||
+    Node.isBindingElement(node)
+  );
+}
+
+/** The facts of a value a question starts at, which its file may not have stated. */
+export function emitAskedValue(
+  db: Database,
+  table: NodeTable,
+  value: Node,
+): void {
+  if (Node.isFunctionDeclaration(value) || Node.isMethodDeclaration(value)) {
+    emitFunctionDeclaration(db, table, value);
+    return;
+  }
+
+  if (Node.isBindingElement(value)) {
+    emitBindingElementFacts(db, table, value);
+    return;
+  }
+
+  if (Node.isExpression(value)) {
+    emitValue(db, table, value);
+    emitAssignedValue(db, table, value);
+  }
+}
+
 /**
  * `o.n = v` and `o[k] = v`: the value assigned to a site, as the source
  * writes it on the right of the `=`. The value keeps any `await` or cast
  * around it, since what a reader records is what the program wrote there,
  * and its own facts are stated when something asks about it.
  */
-export function emitAssignedValue(
-  db: Database,
-  table: NodeTable,
-  site: Node,
-): void {
+function emitAssignedValue(db: Database, table: NodeTable, site: Node): void {
   const assignment = site.getParent();
   if (
     !(
@@ -2512,7 +2540,7 @@ function emitDecorators(
  * A function written as a declaration rather than as a value: its key,
  * that it is a function, and the facts of its body. Returns the key.
  */
-export function emitFunctionDeclaration(
+function emitFunctionDeclaration(
   db: Database,
   table: NodeTable,
   declaration: Node,

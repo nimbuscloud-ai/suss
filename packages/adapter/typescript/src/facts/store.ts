@@ -90,13 +90,11 @@ import { inTestFile } from "../testCode.js";
 import { commonJsExportsOf, WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
 import {
+  canBeAsked,
   createNodeTable,
   dottedPathOf,
-  emitAssignedValue,
-  emitBindingElementFacts,
+  emitAskedValue,
   emitClassFacts,
-  emitFunctionDeclaration,
-  emitValue,
   environmentObjectsIn,
   extractCallFacts,
   extractExportFacts,
@@ -2824,10 +2822,7 @@ export class ResolutionStore {
    * through a JSX tag or a framework that discovers it some other way.
    */
   private seedValue(value: Node): void {
-    const declared =
-      Node.isFunctionDeclaration(value) || Node.isMethodDeclaration(value);
-    const bound = Node.isBindingElement(value);
-    if (!declared && !bound && !Node.isExpression(value)) {
+    if (!canBeAsked(value)) {
       return;
     }
     const id = nodeId(value);
@@ -2836,16 +2831,7 @@ export class ResolutionStore {
     }
     this.seededValues.add(id);
     this.stale = true;
-    if (declared) {
-      emitFunctionDeclaration(this.db, this.table, value);
-      return;
-    }
-    if (bound) {
-      emitBindingElementFacts(this.db, this.table, value);
-      return;
-    }
-    emitValue(this.db, this.table, value);
-    emitAssignedValue(this.db, this.table, value);
+    emitAskedValue(this.db, this.table, value);
   }
 
   private lookupObject(value: Node): Node | null {

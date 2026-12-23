@@ -46,6 +46,7 @@ connected, and the sound-tier property runs against both.
 | `fuzzPython.mjs` | the Python differential run (`node fuzzPython.mjs 200 42`); needs python3 with `python/requirements.txt` installed |
 | `src/edits/*` | random edits to small projects: a run that uses the cache has to say what a run without one says (see below) |
 | `randomEdits.mjs` | as many random edits as you like, at any seed (`node randomEdits.mjs 500 42`) |
+| `randomFactEdits.mjs` | the same edits, checking that the cache notices each one that changes the facts about an import (`node randomFactEdits.mjs 5000 42`) |
 
 ## The families under `src/shape`
 
@@ -97,6 +98,15 @@ still find a few edits that suss gets wrong, so run more with
 cache, and look at the ones that only fail after it. Each failure
 prints the numbers that picked the edit, and
 `node randomEdits.mjs --draw '<numbers>'` runs that edit alone.
+
+The TypeScript adapter keeps a hash of what a file does with each file
+it imports, and `node randomFactEdits.mjs <edits> <seed>` checks those
+hashes. It makes the same edits and compares two things for each
+import: the facts that lead from it, and whether the cache notices the
+edit. An edit fails when the facts change and the cache doesn't notice,
+even if no rule uses those facts yet. An edit whose text TypeScript
+can't parse is skipped. `npx vitest run src/edits` makes 1,000 of these
+at a fixed seed, and it takes about ten seconds.
 
 ## The client URL check
 
