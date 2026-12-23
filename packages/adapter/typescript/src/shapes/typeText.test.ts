@@ -94,6 +94,45 @@ describe("reading a type the same way whatever the checker read first", () => {
     expect(Object.keys(recordProperties(cold.shape))).toEqual(["id", "total"]);
   });
 
+  it("lists a property only the other branch writes after the ones an object has", () => {
+    const source = [
+      "declare const read: string;",
+      "declare function each<T>(make: () => T): T[];",
+      "const value = each(() => read ? { text: read } : { hole: read, at: 1 });",
+    ].join("\n");
+    const [cold, primed] = bothWays(
+      source,
+      "export const early = [Math.random() ? { hole: 1 } : { at: 1, text: 1 }];",
+    );
+
+    expect(primed).toEqual(cold);
+    expect(JSON.stringify(primed.shape)).toBe(JSON.stringify(cold.shape));
+    expect(cold.shape).toEqual({
+      type: "array",
+      items: {
+        type: "union",
+        variants: [
+          {
+            type: "record",
+            properties: {
+              hole: { type: "text" },
+              at: { type: "number" },
+              text: { type: "undefined" },
+            },
+          },
+          {
+            type: "record",
+            properties: {
+              text: { type: "text" },
+              at: { type: "undefined" },
+              hole: { type: "undefined" },
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it("prints an object type the checker builds with its members in name order", () => {
     const source = [
       'declare const view: { [K in "status" | "total" | "id"]: string };',
@@ -107,6 +146,23 @@ describe("reading a type the same way whatever the checker read first", () => {
     expect(primed).toEqual(cold);
     expect(cold.text).toBe("{ id: string; status: string; total: string; }");
   });
+
+  it.each([
+    ["what loads a module", 'const value = import("./early");'],
+    [
+      "a module as an object",
+      'import * as early from "./early";\nconst value = [early];',
+    ],
+  ])(
+    "prints %s without the path from the root of the disk",
+    (_what, source) => {
+      const node = valueAfter(source, "export const early = 1;", false);
+
+      expect(stableTypeText(node.getType(), node)).toMatch(
+        /typeof import\("[^/"][^"]*\/early"\)/,
+      );
+    },
+  );
 
   it("names a property keyed by a symbol the way the source writes it", () => {
     const node = valueAfter(
