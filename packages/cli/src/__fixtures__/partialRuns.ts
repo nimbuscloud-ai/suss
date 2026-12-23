@@ -3,6 +3,7 @@
  * cache and with one filled on the other side of the edit.
  */
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -103,6 +104,31 @@ export function projectFor(
   roots.push(root);
   const shop = path.join(root, "shop");
   writeInto(shop, { ...PROJECT, ...change.files, ...change.before });
+  installInto(shop, linked);
+  return root;
+}
+
+/** Commits the shop and checks it out again in `folder`, as a second worktree. */
+export function secondWorktree(root: string, folder: string): string {
+  const shop = path.join(root, "shop");
+  const second = path.join(root, folder);
+  const git = (...args: string[]): void => {
+    execFileSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+      { cwd: shop, stdio: "ignore" },
+    );
+  };
+  writeInto(shop, { ".gitignore": "node_modules\n" });
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "first");
+  git("worktree", "add", "-q", second);
+  installInto(second, ["express"]);
+  return second;
+}
+
+function installInto(shop: string, linked: readonly string[]): void {
   fs.mkdirSync(path.join(shop, "node_modules", "@shop"), { recursive: true });
   for (const name of linked) {
     fs.symlinkSync(
@@ -116,20 +142,21 @@ export function projectFor(
       path.join(shop, "node_modules", "@shop", "parcels"),
     );
   }
-  return root;
 }
 
+/** Reads the shop, or the copy of it in `folder`. */
 export async function runIn(
   root: string,
   cache: string,
   packs: readonly string[] = PACKS,
+  folder = "shop",
 ): Promise<Run> {
   // A run takes a package installed in the 10 ms before it for one
   // installed while it runs, and the next run then starts over.
   await sleep(20);
   setCacheDir(path.join(root, cache));
   const output = path.join(root, `${cache}.json`);
-  const tsconfig = path.join(root, "shop", "tsconfig.json");
+  const tsconfig = path.join(root, folder, "tsconfig.json");
   const said: string[] = [];
   const stderr = vi.spyOn(process.stderr, "write").mockImplementation((one) => {
     said.push(String(one));
@@ -137,7 +164,7 @@ export async function runIn(
   });
   try {
     await extract({
-      dir: path.join(root, "shop"),
+      dir: path.join(root, folder),
       ...(fs.existsSync(tsconfig) ? { tsconfig } : {}),
       frameworks: [...packs],
       output,
@@ -172,7 +199,7 @@ export async function runBothWays(
   return { empty: { before, after }, reused: { made, undone, again } };
 }
 
-function writeInto(root: string, files: Files): void {
+export function writeInto(root: string, files: Files): void {
   for (const [name, text] of Object.entries(files)) {
     const file = path.join(root, name);
     if (text === null) {
