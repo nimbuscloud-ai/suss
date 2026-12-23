@@ -525,7 +525,7 @@ export function importSpecifierOf(declaration: Node): string | null {
 }
 
 /** "@scope/pkg/sub" and "pkg/sub" both name their package. */
-function packagePartOf(specifier: string): string {
+export function packagePartOf(specifier: string): string {
   const parts = specifier.split("/");
   const take = specifier.startsWith("@") ? 2 : 1;
   return parts.slice(0, take).join("/");

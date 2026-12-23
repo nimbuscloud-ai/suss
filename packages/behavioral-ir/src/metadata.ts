@@ -978,6 +978,12 @@ export const HttpMetadataSchema = z.object({
    */
   urlPartUnread: z.boolean().optional(),
   /**
+   * True when the route's path may be missing a prefix, or have the
+   * wrong one. The summary's confidence is low then, and its reason says
+   * why. A call that ends in this path may be a call to this route.
+   */
+  pathUncertain: z.boolean().optional(),
+  /**
    * True when a path of this client returns the response its request
    * produced, as it came back, so its caller and not this unit handles
    * the status. A generated SDK function, `return client.get({ url })`,

@@ -277,32 +277,45 @@ function wrappersAround(
     { subjectId, anchor: routePlaceOf(unit), mounting: false },
     mountCalls,
   );
-  const perChain = chains.map((chain) =>
-    chain.flatMap((step) => runningAt(step, bySubject, leadingTo)),
+  const perChain = chains.map(
+    (chain) =>
+      new Map(
+        chain
+          .flatMap((step) => runningAt(step, bySubject, leadingTo))
+          .map((one) => [registrationKey(one), one]),
+      ),
   );
-  const seenIn = new Map<WrapperCandidate, number>();
-  const unread = new Set<WrapperCandidate>();
-  const ordered: RunningWrapper[] = [];
+  const seenIn = new Map<string, number>();
+  const unread = new Set<string>();
+  const ordered = new Map<string, RunningWrapper>();
   for (const running of perChain) {
-    for (const one of running) {
-      const count = seenIn.get(one.wrapper) ?? 0;
-      seenIn.set(one.wrapper, count + 1);
+    for (const [key, one] of running) {
+      seenIn.set(key, (seenIn.get(key) ?? 0) + 1);
       if (one.orderNotRead) {
-        unread.add(one.wrapper);
+        unread.add(key);
       }
-      if (count === 0) {
-        ordered.push(one);
+      if (!ordered.has(key)) {
+        ordered.set(key, one);
       }
     }
   }
-  return ordered.map(({ wrapper, reference }) => {
-    if (seenIn.get(wrapper) !== perChain.length) {
+  return [...ordered].map(([key, { reference }]) => {
+    if (seenIn.get(key) !== perChain.length) {
       return { ...reference, mayNotRun: notEveryMount(reference) };
     }
-    return unread.has(wrapper)
+    return unread.has(key)
       ? { ...reference, mayNotRun: orderNotRead(reference) }
       : reference;
   });
+}
+
+/**
+ * One key for a function registered by one call, since two of a pack's
+ * patterns can read the same call. A router mounted twice gives one call
+ * a scope under each mount, and those are kept apart.
+ */
+function registrationKey({ wrapper, reference }: RunningWrapper): string {
+  return [wrapper.callId, wrapper.targetId, reference.scope ?? ""].join("|");
 }
 
 function notEveryMount(reference: WrapperReference): string {
@@ -559,10 +572,10 @@ export function discoverWrapperRegistrations(
       return;
     }
     const subjectId = nodeId(subjectNode);
-    const mountedScope =
+    const mountedScopes =
       registered.scope === undefined
-        ? undefined
-        : mountedAt(subjectId, mountPrefixes, registered.scope);
+        ? [undefined]
+        : scopesWhenMounted(subjectId, mountPrefixes, registered.scope);
 
     for (const position of registered.positions) {
       const targetArg = args[position] as Node;
@@ -582,20 +595,22 @@ export function discoverWrapperRegistrations(
       }
 
       candidates.push(
-        candidateOf(
-          {
-            subjectId,
-            callId: nodeId(node),
-            target,
-            label: labelFor(targetArg, wraps),
-            byArity: wraps.arity !== undefined,
-            onThrow: wraps.throwParam !== undefined,
-            scope: mountedScope,
-            place: { call: node, position },
-            inStackOrder: wraps.inStackOrder === true,
-          },
-          pattern,
-          sourceFile,
+        ...mountedScopes.map((scope) =>
+          candidateOf(
+            {
+              subjectId,
+              callId: nodeId(node),
+              target,
+              label: labelFor(targetArg, wraps),
+              byArity: wraps.arity !== undefined,
+              onThrow: wraps.throwParam !== undefined,
+              scope,
+              place: { call: node, position },
+              inStackOrder: wraps.inStackOrder === true,
+            },
+            pattern,
+            sourceFile,
+          ),
         ),
       );
     }
@@ -810,20 +825,20 @@ function labelFor(targetArg: Node, wraps: WrapperMethodRegistration): string {
 }
 
 /**
- * `scope` with the prefix its router was mounted under folded in, so it
- * is written in the same terms as the paths of the routes it covers.
- *
- * A mount chain that cannot be stated composes to nothing here, which
- * leaves the scope as written. That is what a route does with its own
- * path in the same situation, and the two stay comparable.
+ * `scope` under each prefix its router is mounted at, so it is written
+ * in the same terms as the paths of the routes it covers. With no prefix
+ * read, the scope is kept as written, and covers no route, since a route
+ * on that router has no path to test against it.
  */
-function mountedAt(
+function scopesWhenMounted(
   subjectId: string,
   mountPrefixes: MountPrefixIndex | undefined,
   scope: string,
-): string {
-  const prefix = mountPrefixes?.prefixForId?.(subjectId) ?? "";
-  return joinMountedPath(prefix, scope);
+): string[] {
+  const paths = mountPrefixes?.pathsForId?.(subjectId) ?? [];
+  return paths.length === 0
+    ? [scope]
+    : paths.map((prefix) => joinMountedPath(prefix, scope));
 }
 
 /**

@@ -2274,6 +2274,20 @@ export class ResolutionStore {
   }
 
   /**
+   * The key of every module this value was imported from, or was made by
+   * calling into: the specifier the import writes, and the file's path
+   * when it resolved to one.
+   */
+  modulesBehind(value: Node): string[] {
+    const target = factKeyOf(value);
+    return this.askAbout(target, "wantedCallOrigin", () => {
+      this.derive();
+      const pairs = this.answerPairsFor("wantedCallOriginPair", nodeId(target));
+      return [...new Set(pairs.map((pair) => pairHalves(pair).module))];
+    });
+  }
+
+  /**
    * The names from `modules` this value was imported under, as those
    * modules export them, through an alias or a project barrel. A value
    * that only calls into one of them is left out.
@@ -2916,6 +2930,17 @@ export class ResolutionStore {
     fileSets: ReadonlyArray<FileSetQuery>,
   ): ReadonlyArray<ReadonlySet<SourceFile>> {
     return this.graph.filesReachingAnyPackage(fileSets);
+  }
+
+  /** Which of these files import `target`, directly or through other files. */
+  filesReaching(
+    sourceFiles: ReadonlySet<SourceFile>,
+    target: SourceFile,
+  ): readonly SourceFile[] {
+    const [reaching = []] = this.graph.filesReachingFile([
+      { sourceFiles, target },
+    ]);
+    return reaching;
   }
 
   /**

@@ -398,6 +398,8 @@ Every route has a method and a path, and the path doesn't start with a base the 
 
 A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/health`. A call to `/shop/health` reaches it when the deployment sets `ROOT` to `/shop`. The run doesn't say what `ROOT` is. A service with such a route isn't checked.
 
+A route whose path may be missing a prefix, because suss couldn't follow the app's mounts, counts as read. A call to that path under a prefix, such as `/api/orders` for a route written `/orders`, is reported at low confidence, with the mount's file and line in the reason.
+
 There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
 
 | Pack | What else it reads as serving requests |
@@ -418,6 +420,7 @@ What a pack can't read covers part of the route table, and a call to that part i
 | Next.js | A `.js` route file beside the others that the TypeScript program leaves out | its own path, for every method |
 | Express | A mount of anything the pack can't follow | the mount's prefix |
 | Express | A mount whose prefix doesn't read, such as `app.use(settings.basePath, orders)`, or reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)` | every path |
+| Express | A mount that starts with a package's value when suss can't find the package's types, such as `app.use(cors(), orders)` before `npm install`. suss takes the value to be middleware, and gives the router's routes low confidence. | every path |
 | Rails | Any other declaration in `config/routes.rb` the pack doesn't read. That includes a route, and every route under a `scope`, whose path doesn't read, such as `scope ENV.fetch("BASE_PATH") do`. | every path |
 | Rails | A route whose controller suss doesn't recognize, such as one built on `ActionController::Metal` | its own path |
 | FastAPI, flask-restx | A route added on a router, a blueprint or a namespace whose prefix suss can't put together | every path |

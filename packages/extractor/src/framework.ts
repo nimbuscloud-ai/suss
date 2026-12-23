@@ -1282,11 +1282,9 @@ export interface DiscoveryPattern {
    * when `match.type` is `"registrationCall"`, since mount discovery uses
    * that match's `importModule` and `importName` to find the routables.
    *
-   * The adapter adds the prefix to every route on the mounted value, in
-   * the mounting file or in the file an import leads to. A mount whose
-   * prefix is not a string literal, or whose target the resolution store
-   * cannot follow, adds nothing, and its routes keep the path they were
-   * written with.
+   * The adapter adds the prefix to every route on the mounted value, and
+   * gives a value mounted several times one route per mount. A route
+   * under a prefix that doesn't come to one string gets no path.
    */
   mount?: {
     /** Method name that registers a sub-router at a prefix, e.g. "use" or "route". */
@@ -1295,6 +1293,13 @@ export interface DiscoveryPattern {
     prefixPosition: number;
     /** Argument position of the mounted router/sub-app value. */
     targetPosition: number;
+    /**
+     * The imports whose value serves nothing until it is mounted, as
+     * Express's `Router()` does and `express()` does not. When no mount
+     * of one is found and some mount's router couldn't be followed, that
+     * may be its mount, so its routes get no path.
+     */
+    servesOnlyMounted?: readonly string[];
   };
   /**
    * How this framework registers a function that runs around a

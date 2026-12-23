@@ -12,6 +12,7 @@ Most unpaired calls are not missing routes. On a public Next.js app, a check lea
 
   A route written `` app.get(`${process.env.ROOT}/health`, h) `` reads as `GET {ROOT}/health`, and pairing reads the base as the origin, so it pairs with a call to `/health`. Whether a call to `/shop/health` reaches it depends on the value the deployment gives `ROOT`, which nothing in the run says, so the service is not checked. That also leaves out a mistyped call such as `/shop/helth`, which fails under every base. Reading the base as any number of segments would keep that call, and would need every served-beside entry under the base written with the base in front.
 - **The routes.** A route that meets the call under its method, whatever the call's holes are, may serve it, as `/teams/{id}/invites` may serve `/teams/{id}/{kind}`. Pairing does not pair those, because it never guesses that a hole equals a written segment, and this pass does not report them either.
+- **A route whose path is in doubt.** When suss couldn't follow a mount, a route may be missing its prefix (`pathUncertain` on its http metadata). A call that ends in that route's path is still reported, at low confidence with the route's reason.
 
 ## Key files
 
