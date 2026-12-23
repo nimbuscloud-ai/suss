@@ -55,11 +55,12 @@ jobs:
   # behaviour is skipped on a narrower condition, and so are the three
   # suites in checks that run the CLI over fixtures: refs/behaved/ records
   # a hash of only what those read, packages and fixtures,
-  # the scripts that drive them, and the intent documents the self check
-  # compares against. Tests, READMEs and coverage output
-  # are left out. A push that only adds a test or edits a README keeps
-  # the same behaviour hash even though the tree changed, so behaviour
-  # skips while test and the rest of checks still run over the new tree.
+  # the scripts that drive them, the Node version they run on, and the
+  # intent documents the self check compares against. Tests, READMEs and
+  # coverage output are left out. A push that only adds a test or edits a
+  # README keeps the same behaviour hash even though the tree changed, so
+  # behaviour skips while test and the rest of checks still run over the
+  # new tree.
   guard:
     runs-on: ubuntu-latest
     if: ${{ !github.event.pull_request.draft }}
@@ -94,7 +95,7 @@ jobs:
                 $2 == "intent/README.md" { next }
                 { print }
               '
-              git ls-tree HEAD -- package.json package-lock.json turbo.json
+              git ls-tree HEAD -- .nvmrc package.json package-lock.json turbo.json
             } | sha256sum | cut -c1-16
           )
           echo "behaviour_inputs=$HASH" >> "$GITHUB_OUTPUT"
@@ -273,6 +274,27 @@ jobs:
       - name: Client URLs against the libraries
         if: steps.prepare.outputs.docs_only != 'true'
         run: npm run check:client-urls
+
+      # People run suss on their own Node, and @suss/cli supports 20 and
+      # later. The journeys start the CLI with the Node that runs them.
+      # These steps come last, because they change the job's Node.
+      - uses: actions/setup-node@v4
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        with:
+          node-version: 20
+
+      - name: Acceptance journeys on Node 20
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        run: npm run test:acceptance
+
+      - uses: actions/setup-node@v4
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        with:
+          node-version: 22
+
+      - name: Acceptance journeys on Node 22
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        run: npm run test:acceptance
 
       # Save whatever turbo produced even when a step above failed, so
       # the next run of this job still finds it. See turbo-cache-save.

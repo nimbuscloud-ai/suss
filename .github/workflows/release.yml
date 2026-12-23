@@ -65,8 +65,8 @@ jobs:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
 
-      # Trusted publishing needs npm 11.5.1 or newer, which is ahead of
-      # what any Node release currently bundles.
+      # Trusted publishing needs npm 11.5.1 or newer, and the first
+      # releases of Node 24 came with an older one.
       - name: Use an npm that can publish over OIDC
         run: npm install --global npm@latest
 
