@@ -1067,6 +1067,109 @@ describe("a method a base class calls on self", () => {
   });
 });
 
+describe("which parameter the first written argument fills", () => {
+  /** The classes whose `post` the call on `ledger` in the last file comes to. */
+  async function postedTo(lines: readonly string[]): Promise<string[]> {
+    const { facts, dir } = await factsFor({
+      "ledger.py": [
+        "class Ledger:",
+        "    def post(self):",
+        "        return 1",
+        "class Journal:",
+        "    def post(self):",
+        "        return 2",
+        "",
+      ].join("\n"),
+      "app.py": ["from ledger import Journal, Ledger", ...lines, ""].join("\n"),
+    });
+    const source = fs.readFileSync(path.join(dir, "ledger.py"), "utf8");
+    return resolvedAfterAsking(facts, attributeRead(facts, "post")).map(
+      (key) => {
+        const offset = Number(
+          key.slice(key.lastIndexOf(":") + 1).split("-")[0],
+        );
+        return offset < source.indexOf("class Journal") ? "Ledger" : "Journal";
+      },
+    );
+  }
+
+  it("is a staticmethod's first", async () => {
+    expect(
+      await postedTo([
+        "class Tools:",
+        "    @staticmethod",
+        "    def record(journal, ledger):",
+        "        return ledger.post()",
+        "",
+        "Tools.record(Journal(), Ledger())",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
+
+  it("is a classmethod's second, whose first is the class", async () => {
+    expect(
+      await postedTo([
+        "class Tools:",
+        "    @classmethod",
+        "    def record(cls, ledger):",
+        "        return ledger.post()",
+        "",
+        "Tools.record(Ledger())",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
+
+  it.each([
+    ["Base.record(self, ledger, 1)", "Base"],
+    ["Base.record(self, ledger, 1)", "Generic[T], Base[T]"],
+    ["Base.__init__(self, ledger, 1)", "Middle"],
+    ["(lambda: Base.record(self, ledger, 1))()", "Base"],
+  ])("is the one after self in %s, with the bases %s", async (call, bases) => {
+    const method = call.includes("__init__") ? "__init__" : "record";
+    expect(
+      await postedTo([
+        "class Base:",
+        `    def ${method}(self, ledger, count):`,
+        "        ledger.post()",
+        "",
+        "class Middle(Base):",
+        "    pass",
+        "",
+        `class Orders(${bases}):`,
+        "    def close(self, count):",
+        "        ledger = Ledger()",
+        `        ${call}`,
+        "",
+        "    def post(self):",
+        "        pass",
+      ]),
+    ).toEqual(["Ledger"]);
+  });
+
+  it.each([
+    ["a function in a module", "def close(self):", "audit.record(self, 1)"],
+    ["a method of self", "def close(self):", "self.record(self, 1)"],
+    [
+      "a method called through its class in a classmethod",
+      "@classmethod\n    def close(cls):",
+      "Base.record(cls, 1)",
+    ],
+  ])("is self itself for %s", async (_, opening, call) => {
+    const { facts } = await factsFor({
+      "app.py": `import audit\n\nclass Orders(Base):\n    ${opening}\n        ${call}\n`,
+    });
+    expect(facts.facts("callArg").map((row) => row[1])).toEqual(["0", "1"]);
+  });
+
+  it("is the one after self when a method calls another through its own class", async () => {
+    const { facts } = await factsFor({
+      "app.py":
+        "class Orders:\n    def close(self):\n        Orders.record(self, 1)\n",
+    });
+    expect(facts.facts("callArg").map((row) => row[1])).toEqual(["0"]);
+  });
+});
+
 function attributeRead(db: Database, name: string): string {
   const row = db.facts("readsProperty").find((one) => String(one[2]) === name);
   if (row === undefined) {

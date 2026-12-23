@@ -47,6 +47,7 @@ import {
   sourcesOfValues,
 } from "./provenance.js";
 import { positionalParameters } from "./reach/closure.js";
+import { isMethod } from "./receivers.js";
 import { type HandOffOptions, responseHandOffs } from "./responseHandOff.js";
 import { type ResponseReads, withResponseReads } from "./responseReads.js";
 import {
@@ -55,7 +56,6 @@ import {
   parameterDefaults,
 } from "./values/evaluator.js";
 import { forkCondition } from "./values/forks.js";
-import { isMethod } from "./values/lowering.js";
 import { originOf } from "./values/origin.js";
 
 import type { StatusMembers } from "@suss/behavioral-ir";

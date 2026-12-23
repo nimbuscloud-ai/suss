@@ -208,6 +208,9 @@ export const POSITION_COUNTER = "enumerate";
 /** The builtin that builds each element of a new collection by calling a function on one element of another. */
 export const MAPPING_BUILTIN = "map";
 
+/** The method Python runs on a new instance. */
+export const INIT_METHOD = "__init__";
+
 /** The decorator that passes a method the class it was called on in place of an instance. */
 export const CLASS_METHOD_DECORATOR = "classmethod";
 
