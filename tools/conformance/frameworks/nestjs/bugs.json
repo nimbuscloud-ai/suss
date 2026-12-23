@@ -10,11 +10,6 @@
       "bug": "@UseFilters(StaffOnlyFilter) turns the exception into 451. suss gives the 403 of the exception."
     },
     {
-      "row": { "kind": "route", "method": "PUT", "path": "/api/exhibits/{}" },
-      "removes": { "statuses": [401, 403] },
-      "bug": "@UseGuards(AuthGuard) sends 401 when the guard throws UnauthorizedException, and 403 when it returns false. suss leaves out what a guard sends."
-    },
-    {
       "row": { "kind": "route", "method": "GET", "path": "/api/tours" },
       "removes": { "statuses": [503] },
       "bug": "consumer.apply(maintenance).forRoutes(ToursController) runs a middleware that sends 503. suss leaves out what it sends."
@@ -49,19 +44,6 @@
         "statuses": [403]
       },
       "bug": "The route never sends the 403 that the filter replaces, and the client is told to handle it."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "PUT /api/exhibits/{}",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "renameExhibit",
-        "statuses": [401, 403]
-      },
-      "bug": "The guard's 401 and 403 are missing, so the client's branch for them is reported as dead."
     },
     {
       "extra": {
