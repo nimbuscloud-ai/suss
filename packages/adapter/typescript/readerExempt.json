@@ -7,7 +7,7 @@
   "src/discovery/decoratedMethod.ts": "resolveResolverClassTypeName",
   "src/discovery/decoratorComposition.ts": "statesAValue",
   "src/discovery/graphqlClientConstruction.ts": "constructionRegistryStatus, constructionRef",
-  "src/discovery/graphqlShared.ts": "writtenStringText, isDocumentTag, documentTagOrigin, declarationFileOf, importCarrying, singleLine, importedVariableInitializers, resolveGqlTemplateText, resolveTypedDocumentHeader, evaluateObjectLiteralAsJson, and documentNodeCastTypeArgs, which reads the type written on a cast rather than peeling the cast off",
+  "src/discovery/graphqlShared.ts": "writtenStringText, isDocumentTag, documentTagOrigin, declarationFileOf, loadCarrying, singleLine, importedVariableInitializers, resolveGqlTemplateText, resolveTypedDocumentHeader, evaluateObjectLiteralAsJson, and documentNodeCastTypeArgs, which reads the type written on a cast rather than peeling the cast off",
   "src/discovery/graphqlWrapper.ts": "parameterBehind",
   "src/discovery/helperIndex.ts": "declaredFunctions",
   "src/discovery/helperReading.ts": "readValue, objectValue, propertyKey",

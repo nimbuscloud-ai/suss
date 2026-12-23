@@ -19,6 +19,7 @@ import {
 } from "ts-morph";
 
 import { recordFileDependency } from "../depTracking.js";
+import { loadedFileOf, loadsBehind } from "../facts/moduleLoads.js";
 import { hasSeveralValues, memberOfRequiredModule } from "./severalWrites.js";
 
 import type { UnfollowedReason } from "@suss/behavioral-ir";
@@ -78,14 +79,9 @@ function isExternalDeclaration(declaration: Node): boolean {
   if (isInExternalCode(declaration.getSourceFile())) {
     return true;
   }
-  if (
-    Node.isImportSpecifier(declaration) ||
-    Node.isImportClause(declaration) ||
-    Node.isNamespaceImport(declaration)
-  ) {
-    const target = declaration
-      .getFirstAncestorByKind(SyntaxKind.ImportDeclaration)
-      ?.getModuleSpecifierSourceFile();
+  const [from] = loadsBehind(declaration);
+  if (from !== undefined) {
+    const target = loadedFileOf(from.load);
     return target === undefined || isInExternalCode(target);
   }
   return declaresAnotherModule(declaration);

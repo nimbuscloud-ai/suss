@@ -19,5 +19,40 @@
     "commit": "541552e841aac5253c0ddcb15534f55245c0c3c3",
     "stack": "typescript",
     "sides": "SAM Lambda handlers in src/ fed by SQS queues and DynamoDB streams, writing to DynamoDB; no client in the repository"
+  },
+  {
+    "name": "node-express-boilerplate",
+    "url": "https://github.com/hagopj13/node-express-boilerplate.git",
+    "commit": "179ae84efec61b14206d0305d941daed6c6d07f9",
+    "stack": "typescript",
+    "sides": "Express API over Mongoose models, written in CommonJS JavaScript; no client in the repository"
+  },
+  {
+    "name": "nodebb",
+    "url": "https://github.com/NodeBB/NodeBB.git",
+    "commit": "f6e09e0b23496201438046124cc963aea1ab9784",
+    "stack": "typescript",
+    "sides": "Express routes in src/routes, written in CommonJS JavaScript, browser client in public/src calling them"
+  },
+  {
+    "name": "train-travel-api",
+    "url": "https://github.com/bump-sh-examples/train-travel-api.git",
+    "commit": "d0996aff3c4951a3c3618e2744e011ae6115f2f5",
+    "stack": "typescript",
+    "sides": "Express server in server/src with its compiled CommonJS output in server/lib, described by openapi.yaml"
+  },
+  {
+    "name": "fastify-api",
+    "url": "https://github.com/siegfriedgrimbeek/fastify-api.git",
+    "commit": "67ab5d7b81effe9c566c8c41c04feee358a745b5",
+    "stack": "typescript",
+    "sides": "Fastify API over a Mongoose model, written in CommonJS JavaScript; no client in the repository"
+  },
+  {
+    "name": "uptime-kuma",
+    "url": "https://github.com/louislam/uptime-kuma.git",
+    "commit": "40e3957cdcfda5ae4e32750d8f723bfa664123d3",
+    "stack": "typescript",
+    "sides": "Express and Socket.IO server in server/, written in CommonJS JavaScript, Vue client in src/"
   }
 ]

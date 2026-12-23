@@ -18,19 +18,18 @@ import {
 } from "graphql";
 import { Node } from "ts-morph";
 
+import { DEFAULT_IMPORT_NAME } from "@suss/resolution";
+
+import { loadsBehind } from "../facts/moduleLoads.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo } from "../programMemo.js";
 import { functionNameOf } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import { stringValueOf } from "./resolveValue.js";
 
-import type {
-  ImportDeclaration,
-  Project,
-  SourceFile,
-  Symbol as TsSymbol,
-} from "ts-morph";
+import type { Project, SourceFile, Symbol as TsSymbol } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
+import type { ModuleLoad } from "../facts/moduleLoads.js";
 import type { ResolutionStore } from "../facts/store.js";
 
 /**
@@ -42,6 +41,9 @@ import type { ResolutionStore } from "../facts/store.js";
  * say which module the way it says which module a transparent wrapper uses.
  */
 const DOCUMENT_TAGS = new Set(["gql", "graphql"]);
+
+/** The package whose default export is a document tag, which a file can import under any name. */
+const DEFAULT_TAG_MODULE = "graphql-tag";
 
 /**
  * The one tag name taken at face value without checking where it came
@@ -782,15 +784,15 @@ function isDocumentTag(tag: Node): boolean {
   if (symbol === undefined) {
     return false;
   }
-  for (const declaration of symbol.getDeclarations()) {
-    if (
-      Node.isImportSpecifier(declaration) &&
-      DOCUMENT_TAGS.has(declaration.getName())
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return symbol
+    .getDeclarations()
+    .flatMap(loadsBehind)
+    .some(
+      ({ load, name }) =>
+        DOCUMENT_TAGS.has(name.canonical) ||
+        (name.canonical === DEFAULT_IMPORT_NAME &&
+          load.specifier === DEFAULT_TAG_MODULE),
+    );
 }
 
 /**
@@ -817,8 +819,8 @@ function documentTagOrigin(tag: Node): DocumentTagOrigin {
   if (symbol === undefined) {
     return "library";
   }
-  const importDeclaration = importCarrying(symbol);
-  if (importDeclaration === null) {
+  const load = loadCarrying(symbol);
+  if (load === null) {
     return originOf(declarationFileOf(symbol));
   }
   // Through the alias chain, so a project module that passes a
@@ -830,7 +832,7 @@ function documentTagOrigin(tag: Node): DocumentTagOrigin {
   // The import resolves to nothing, which is the usual state of the
   // generated directory: it is gitignored, so a fresh checkout has only
   // the specifier to go on.
-  return isProjectSpecifier(importDeclaration) ? "project" : "library";
+  return isProjectSpecifier(load) ? "project" : "library";
 }
 
 function originOf(declaredIn: SourceFile | null): DocumentTagOrigin {
@@ -842,34 +844,17 @@ function originOf(declaredIn: SourceFile | null): DocumentTagOrigin {
 /** The file a name is written in, past the imports that carry it. */
 function declarationFileOf(symbol: TsSymbol | undefined): SourceFile | null {
   for (const declaration of symbol?.getDeclarations() ?? []) {
-    if (importDeclarationAround(declaration) === null) {
+    if (loadsBehind(declaration).length === 0) {
       return declaration.getSourceFile();
     }
   }
   return null;
 }
 
-/** The import a name came in through, or null when it is written here. */
-function importCarrying(symbol: TsSymbol): ImportDeclaration | null {
-  for (const declaration of symbol.getDeclarations()) {
-    const importDeclaration = importDeclarationAround(declaration);
-    if (importDeclaration !== null) {
-      return importDeclaration;
-    }
-  }
-  return null;
-}
-
-/** The `import ... from "..."` a declaration is part of, if it is one. */
-function importDeclarationAround(declaration: Node): ImportDeclaration | null {
-  if (Node.isImportSpecifier(declaration)) {
-    return declaration.getImportDeclaration();
-  }
-  if (!Node.isImportClause(declaration)) {
-    return null;
-  }
-  const parent = declaration.getParent();
-  return Node.isImportDeclaration(parent) ? parent : null;
+/** The import or `require` a name came in through, or null when it is written here. */
+function loadCarrying(symbol: TsSymbol): ModuleLoad | null {
+  const [first] = symbol.getDeclarations().flatMap(loadsBehind);
+  return first?.load ?? null;
 }
 
 /**
@@ -878,12 +863,11 @@ function importDeclarationAround(declaration: Node): ImportDeclaration | null {
  * convention, or anything an alias in the project's
  * `compilerOptions.paths` covers.
  */
-function isProjectSpecifier(importDeclaration: ImportDeclaration): boolean {
-  const specifier = importDeclaration.getModuleSpecifierValue();
+function isProjectSpecifier({ specifier, at }: ModuleLoad): boolean {
   if (/^[./~]/.test(specifier)) {
     return true;
   }
-  const aliases = importDeclaration.getProject().getCompilerOptions().paths;
+  const aliases = at.getProject().getCompilerOptions().paths;
   for (const alias of Object.keys(aliases ?? {})) {
     if (aliasCovers(alias, specifier)) {
       return true;
@@ -1075,15 +1059,12 @@ export function resolveGqlTemplateText(
   if (symbol === undefined) {
     return null;
   }
-  // `.graphql` / `.gql` file import resolves against the local import
-  // declaration: the aliased symbol points at a synthetic module with
-  // no readable initializer, so this branch reads the on-disk file.
-  for (const decl of symbol.getDeclarations()) {
-    if (Node.isImportClause(decl) || Node.isImportSpecifier(decl)) {
-      const fromGraphqlFile = resolveGraphqlFileImport(decl);
-      if (fromGraphqlFile !== null) {
-        return fromGraphqlFile;
-      }
+  // A `.graphql` or `.gql` file is read from disk, since the symbol an
+  // import of one gives has no initializer to read.
+  for (const { load } of symbol.getDeclarations().flatMap(loadsBehind)) {
+    const fromGraphqlFile = graphqlFileText(load);
+    if (fromGraphqlFile !== null) {
+      return fromGraphqlFile;
     }
   }
   // A tagged const in this module, or one reached through the import to
@@ -1351,25 +1332,12 @@ function evaluateObjectLiteralAsJson(node: Node): unknown {
   return undefined;
 }
 
-function resolveGraphqlFileImport(decl: Node): string | null {
-  const importDecl = Node.isImportSpecifier(decl)
-    ? decl.getImportDeclaration()
-    : Node.isImportClause(decl)
-      ? decl.getParent()
-      : null;
-  if (
-    importDecl === null ||
-    importDecl === undefined ||
-    !Node.isImportDeclaration(importDecl)
-  ) {
-    return null;
-  }
-  const specifier = importDecl.getModuleSpecifierValue();
+/** The text of the `.graphql` or `.gql` file a load brings in, or null for any other module. */
+function graphqlFileText({ specifier, at }: ModuleLoad): string | null {
   if (!/\.graphql$|\.gql$/.test(specifier)) {
     return null;
   }
-  const sourceFile = importDecl.getSourceFile();
-  const baseDir = path.dirname(sourceFile.getFilePath());
+  const baseDir = path.dirname(at.getSourceFile().getFilePath());
   const absolute = path.resolve(baseDir, specifier);
   try {
     return fs.readFileSync(absolute, "utf8");

@@ -23,6 +23,7 @@ import { matchesTestFileName } from "@suss/extractor";
 
 import { generatedModulesOf } from "../facts/generatedModules.js";
 import { namesAnyPackage } from "../facts/moduleGraph.js";
+import { specifiersInText } from "../facts/moduleLoads.js";
 import {
   collectPackGates,
   collectPackMarks,
@@ -319,6 +320,17 @@ export function forgetImportsOf(
   }
 }
 
+/**
+ * Drop where every import of a project resolves. A caller that supplies
+ * its own project can swap the files in it between two adapters, and an
+ * import would then still resolve to a file that is gone.
+ */
+export function forgetAllImports(project: Project): void {
+  resolutionCachesByProject.delete(project);
+  specifiersByProject.delete(project);
+  depthsByProject.delete(project);
+}
+
 /** Read from the load walk's record, never from the checker. */
 export function importedFilePathsOf(
   project: Project,
@@ -406,12 +418,11 @@ function readSpecifierPaths(
     return [];
   }
 
-  const scanned = ts.preProcessFile(text, true, true);
   const cache = resolutionCacheFor(project, options);
   const paths: string[] = [];
-  for (const imported of scanned.importedFiles) {
+  for (const specifier of specifiersInText(text)) {
     const resolved = ts.resolveModuleName(
-      imported.fileName,
+      specifier,
       filePath,
       options,
       host,
@@ -666,10 +677,9 @@ async function readImportsConcurrently(
       const p = paths[i];
       try {
         const text = await fs.readFile(p, "utf-8");
-        const pre = ts.preProcessFile(text, true, false);
         results[i] = {
           path: p,
-          importedModules: pre.importedFiles.map((f) => f.fileName),
+          importedModules: specifiersInText(text),
           marked: marks.some((mark) => text.includes(mark)),
         };
       } catch {

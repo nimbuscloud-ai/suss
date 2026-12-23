@@ -30,7 +30,7 @@ import type {
  * @example
  *   discovery: httpRouteDiscovery({
  *     importModule: "express",
- *     importNames: ["Router", "express"],
+ *     importNames: ["Router", "default"],
  *     methods: [".get", ".post", ".put", ".delete", ".patch"],
  *   })
  */

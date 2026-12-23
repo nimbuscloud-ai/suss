@@ -31,8 +31,7 @@ import {
 } from "./declaredVersion.js";
 import { recordFileDependency } from "./depTracking.js";
 import { functionNameOrAnon } from "./discovery/graphqlShared.js";
-import { importDeclarationsOf } from "./discovery/importScan.js";
-import { stringValueOf } from "./discovery/resolveValue.js";
+import { loadsOfModules } from "./discovery/importScan.js";
 import { findEnclosingFunction, isFunctionRoot } from "./discovery/shared.js";
 import { parameterPositionOf } from "./terminals/shared.js";
 import { climbSyntax, peelSyntax } from "./walk/unwrap.js";
@@ -348,34 +347,7 @@ function filesImportingAny(
   const scan = resolution === undefined ? {} : { resolution };
   return sourceFiles
     .filter(
-      (sourceFile) =>
-        importDeclarationsOf(sourceFile, modules, scan).length > 0 ||
-        requiresAny(sourceFile, modules, resolution),
+      (sourceFile) => loadsOfModules(sourceFile, modules, scan).length > 0,
     )
     .map((sourceFile) => sourceFile.getFilePath());
-}
-
-/** `require("express-async-errors")` as a statement of its own. */
-function requiresAny(
-  sourceFile: SourceFile,
-  modules: readonly string[],
-  resolution: ResolutionStore | undefined,
-): boolean {
-  return sourceFile.getStatements().some((statement) => {
-    const call = Node.isExpressionStatement(statement)
-      ? statement.getExpression()
-      : undefined;
-    if (call === undefined || !Node.isCallExpression(call)) {
-      return false;
-    }
-    const [specifier] = call.getArguments();
-    if (
-      call.getExpression().getText() !== "require" ||
-      specifier === undefined
-    ) {
-      return false;
-    }
-    const required = stringValueOf(specifier, resolution);
-    return required !== null && modules.includes(required);
-  });
 }

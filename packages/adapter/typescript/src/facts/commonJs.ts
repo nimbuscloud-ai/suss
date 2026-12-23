@@ -8,13 +8,14 @@
 
 import { Node, SyntaxKind, ts } from "ts-morph";
 
+import { checkerReads } from "../bootstrap/sourceFileLookup.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import {
   forEachDescendantWhere,
   statementsOfKind,
 } from "../walk/rawDescent.js";
-import { peelValue } from "../walk/unwrap.js";
+import { peelParens, peelValue } from "../walk/unwrap.js";
 import { isNotYetPlaceholder } from "./assignments.js";
 
 import type { BinaryExpression, Expression, SourceFile } from "ts-morph";
@@ -22,35 +23,117 @@ import type { BinaryExpression, Expression, SourceFile } from "ts-morph";
 /** The export name of what `module.exports = value` or `export = value` makes the whole module. */
 export const WHOLE_EXPORT_NAME = "export=";
 
-/** The module `require("./fast")` loads, or null when the expression is something else or the specifier is computed. */
-export function requiredSpecifierOf(expression: Node): string | null {
+/** An expression that loads a module as the program runs. */
+export interface RuntimeLoad {
+  readonly specifier: string;
+  /**
+   * What the expression gives: whatever `module.exports` is, or an object
+   * with the module's exports on it, `default` among them.
+   */
+  readonly gives: "exports" | "namespace";
+}
+
+/** What `require("p")`, `import("p")` or `__importDefault(require("p"))` loads, or null for anything else, a computed specifier included. */
+export function runtimeLoadOf(expression: Node): RuntimeLoad | null {
   const call = Node.isExpression(expression)
     ? peelValue(expression)
     : expression;
   if (!Node.isCallExpression(call)) {
     return null;
   }
-  const callee = call.getExpression();
   const [argument] = call.getArguments();
-  return Node.isIdentifier(callee) &&
-    callee.getText() === "require" &&
-    Node.isStringLiteral(argument) &&
-    !hasItsOwnRequire(callee)
-    ? argument.getLiteralText()
-    : null;
+  const callee = call.getExpression();
+  if (Node.isStringLiteral(argument)) {
+    const specifier = argument.getLiteralText();
+    if (callee.getKind() === SyntaxKind.ImportKeyword) {
+      return { specifier, gives: "namespace" };
+    }
+    return isModuleRequire(callee) ? { specifier, gives: "exports" } : null;
+  }
+  const wrapped =
+    argument !== undefined && isInteropHelper(callee)
+      ? runtimeLoadOf(argument)
+      : null;
+  return wrapped === null ? null : { ...wrapped, gives: "namespace" };
 }
 
-/** Whether the project declares the `require` called here, other than as `createRequire(import.meta.url)`. */
-function hasItsOwnRequire(callee: Node): boolean {
-  const declarations = callee.getSymbol()?.getDeclarations() ?? [];
-  return declarations.some(
-    (declaration) =>
-      !declaration.getSourceFile().isDeclarationFile() &&
-      !(
-        Node.isVariableDeclaration(declaration) &&
-        /\bcreateRequire\(/.test(declaration.getInitializer()?.getText() ?? "")
-      ),
+/**
+ * The functions TypeScript, tslib, Babel, swc and esbuild put around a
+ * `require`, so that compiled code can read `default` off what it gives.
+ */
+const INTEROP_HELPER =
+  /^(?:\w+\.)?(?:__importDefault|__importStar|__toESM|_interopRequireDefault|_interopRequireWildcard|_interop_require_default|_interop_require_wildcard)(?:\._)?$/;
+
+/** Whether a call goes to one of those helpers. */
+export function isInteropHelper(callee: Node): boolean {
+  return INTEROP_HELPER.test(calledThroughComma(callee).getText());
+}
+
+/** The `lib.make` of `(0, lib.make)()`, which compilers write so that the call gets no `this`. */
+export function calledThroughComma(callee: Node): Node {
+  const inner = peelParens(callee);
+  return Node.isBinaryExpression(inner) &&
+    inner.getOperatorToken().getKind() === SyntaxKind.CommaToken &&
+    Node.isNumericLiteral(inner.getLeft())
+    ? inner.getRight()
+    : callee;
+}
+
+/** The names a file gives what `createRequire(import.meta.url)` returns. */
+const requireNamesByFile = createPerFileCache<ReadonlySet<string>>();
+
+function requireNamesIn(sourceFile: SourceFile): ReadonlySet<string> {
+  const known = requireNamesByFile.get(sourceFile);
+  if (known !== undefined) {
+    return known;
+  }
+  const names = new Set(["require"]);
+  if (sourceFile.getFullText().includes("createRequire")) {
+    forEachDescendantWhere(sourceFile, ts.isVariableDeclaration, (node) => {
+      if (Node.isVariableDeclaration(node) && isMadeByCreateRequire(node)) {
+        names.add(node.getName());
+      }
+      return false;
+    });
+  }
+  requireNamesByFile.set(sourceFile, names);
+  return names;
+}
+
+function isMadeByCreateRequire(declaration: Node): boolean {
+  const made = Node.isVariableDeclaration(declaration)
+    ? declaration.getInitializer()
+    : undefined;
+  return (
+    Node.isCallExpression(made) &&
+    /^(?:\w+\.)?createRequire$/.test(made.getExpression().getText())
   );
+}
+
+/** Whether a callee is Node's `require`, or one `createRequire` made, and not a function the project calls `require`. */
+function isModuleRequire(callee: Node): boolean {
+  if (
+    !Node.isIdentifier(callee) ||
+    !requireNamesIn(callee.getSourceFile()).has(callee.getText())
+  ) {
+    return false;
+  }
+  return declarationsAt(callee).every(
+    (declaration) =>
+      declaration.getSourceFile().isDeclarationFile() ||
+      isMadeByCreateRequire(declaration),
+  );
+}
+
+/**
+ * What the checker says a name in a CommonJS file refers to. A tsconfig
+ * that leaves JavaScript out gives nothing here, since the checker throws
+ * on a file its program doesn't have.
+ */
+export function declarationsAt(name: Node): readonly Node[] {
+  return checkerReads(name.getProject(), name.getSourceFile().getFilePath())
+    ? (name.getSymbol()?.getDeclarations() ?? [])
+    : [];
 }
 
 const exportsByFile = createPerFileCache<ReadonlyMap<string, Node>>();
@@ -287,7 +370,7 @@ function isFree(node: Node, name: string): boolean {
   return (
     Node.isIdentifier(node) &&
     node.getText() === name &&
-    !(node.getSymbol()?.getDeclarations() ?? []).some(
+    !declarationsAt(node).some(
       (one) =>
         Node.isParameterDeclaration(one) ||
         Node.isBindingElement(one) ||

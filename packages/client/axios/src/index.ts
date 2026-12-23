@@ -140,11 +140,14 @@ const METHODS: Record<string, RequestMethod> = {
   request: CONFIG_CALL,
 };
 
+/** axios's own function, its default export, under any name a file gives it. */
+const AXIOS_ITSELF = { from: ["axios"], named: ["axios", "default"] };
+
 /**
- * Where a client comes from: the module's export called on directly,
- * which counts as the default import only under the export's own name,
- * as `axios.get(url)`, and an instance a call of the export makes, under
- * any name the file imports it as.
+ * Where a configured factory's client comes from: the export called on
+ * directly, and an instance a call of it makes. A module's default export
+ * may be something else, so it counts as the export called on directly
+ * only under the export's own name.
  */
 function madeFrom(module: string, name: string): ReceiverOrigin {
   const from = [module];
@@ -158,11 +161,9 @@ function madeFrom(module: string, name: string): ReceiverOrigin {
 /** axios itself, and the instances `axios.create` makes. */
 export const AXIOS = httpRequests({
   client: anyOf(
-    madeFrom("axios", "axios"),
-    returnedBy(
-      "create",
-      imported({ from: ["axios"], named: ["axios", "default"] }),
-    ),
+    imported(AXIOS_ITSELF),
+    constructedFrom(AXIOS_ITSELF),
+    returnedBy("create", imported(AXIOS_ITSELF)),
   ),
 })
   .methods(METHODS)

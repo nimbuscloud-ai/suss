@@ -37,6 +37,7 @@ import {
   CALLS_LEADING_TO_QUESTION,
   CALLS_RUN_QUESTION,
   CLASS_BODY_QUESTION,
+  DEFAULT_IMPORT_NAME,
   DISPATCH_QUESTION,
   ELEMENTS_RUN_QUESTION,
   type ExplainStats,
@@ -46,6 +47,7 @@ import {
   type HandedInAt,
   type HeldUses,
   HOLDERS_QUESTION,
+  NAMESPACE_IMPORT_NAME,
   PASSED_THROUGH_ANSWER,
   PASSED_THROUGH_QUESTION,
   proofRules,
@@ -116,6 +118,12 @@ import {
   ModuleGraph,
   namesAnyPackage,
 } from "./moduleGraph.js";
+import {
+  isModuleItself,
+  loadedFileOf,
+  loadsBehind,
+  type ModuleLoad,
+} from "./moduleLoads.js";
 
 import type { Atom, Proof } from "@suss/datalog";
 import type {
@@ -129,7 +137,6 @@ import type {
 } from "@suss/extractor";
 import type {
   ClassDeclaration,
-  ImportDeclaration,
   Project,
   SourceFile,
   VariableDeclaration,
@@ -2226,7 +2233,11 @@ export class ResolutionStore {
         continue;
       }
       const name = String(tuple[3]);
-      if (name === importName) {
+      // Calling a whole module, as `require("p")()` does, calls its default.
+      if (
+        name === importName ||
+        (name === NAMESPACE_IMPORT_NAME && importName === DEFAULT_IMPORT_NAME)
+      ) {
         return true;
       }
       if (
@@ -2304,18 +2315,16 @@ export class ResolutionStore {
     if (modules.length === 0 || !Node.isIdentifier(name)) {
       return [];
     }
-    return (name.getSymbol()?.getDeclarations() ?? []).flatMap(
-      (declaration) => {
-        if (!Node.isImportSpecifier(declaration)) {
-          return [];
-        }
-        const statement = declaration.getImportDeclaration();
-        return modules.includes(statement.getModuleSpecifierValue()) ||
-          importsGeneratedCopy(statement, modules, this.generatedModules)
-          ? [declaration.getName()]
-          : [];
-      },
-    );
+    return (name.getSymbol()?.getDeclarations() ?? [])
+      .flatMap(loadsBehind)
+      .filter(
+        ({ load, name: loaded }) =>
+          (!isModuleItself(loaded.canonical) ||
+            Node.isImportSpecifier(loaded.declaration)) &&
+          (modules.includes(load.specifier) ||
+            loadsGeneratedCopy(load, modules, this.generatedModules)),
+      )
+      .map((one) => one.name.canonical);
   }
 
   /**
@@ -2329,19 +2338,10 @@ export class ResolutionStore {
     if (!Node.isIdentifier(name)) {
       return [];
     }
-    return (name.getSymbol()?.getDeclarations() ?? []).flatMap(
-      (declaration) => {
-        const statement = declaration.getFirstAncestor((ancestor) =>
-          Node.isImportDeclaration(ancestor),
-        );
-        const imported = importedNameOf(declaration);
-        return statement !== undefined &&
-          imported !== null &&
-          importsOneOf(statement, modules, this.generatedModules)
-          ? [imported]
-          : [];
-      },
-    );
+    return (name.getSymbol()?.getDeclarations() ?? [])
+      .flatMap(loadsBehind)
+      .filter(({ load }) => loadsOneOf(load, modules, this.generatedModules))
+      .map((one) => one.name.canonical);
   }
 
   private namesReached(
@@ -3114,34 +3114,31 @@ function exportNamesOf(
 }
 
 /**
- * Whether the import statement imports one of the modules, as written or
- * as the project file it resolves to, which is how a module given by its
- * path from the project root is asked.
+ * Whether an import or a `require` loads one of the modules, as written
+ * or as the project file it resolves to, which is how a module given by
+ * its path from the project root is asked.
  */
-function importsOneOf(
-  statement: Node,
+function loadsOneOf(
+  load: ModuleLoad,
   modules: readonly string[],
   generated: GeneratedModules,
 ): boolean {
-  if (!Node.isImportDeclaration(statement)) {
-    return false;
-  }
-  const resolved = statement.getModuleSpecifierSourceFile()?.getFilePath();
+  const resolved = loadedFileOf(load)?.getFilePath();
   return (
-    modules.includes(statement.getModuleSpecifierValue()) ||
+    modules.includes(load.specifier) ||
     (resolved !== undefined && modules.includes(resolved)) ||
-    importsGeneratedCopy(statement, modules, generated)
+    loadsGeneratedCopy(load, modules, generated)
   );
 }
 
 /**
- * Whether the import points into a module a pack's generator wrote into
- * the project as a copy of one of these packages. The `imports` facts
- * read such an import as the package, and a question asked of the
- * statement has to read it the same way.
+ * Whether it loads a module a pack's generator wrote into the project as
+ * a copy of one of these packages. The `imports` facts read such an
+ * import as the package, and a question asked of the code has to read it
+ * the same way.
  */
-function importsGeneratedCopy(
-  statement: ImportDeclaration,
+function loadsGeneratedCopy(
+  load: ModuleLoad,
   modules: readonly string[],
   generated: GeneratedModules,
 ): boolean {
@@ -3149,23 +3146,12 @@ function importsGeneratedCopy(
     generated.declared &&
     generated
       .packagesAt(
-        statement.getSourceFile().getFilePath(),
-        statement.getModuleSpecifierValue(),
-        statement.getProject().getCompilerOptions(),
+        load.at.getSourceFile().getFilePath(),
+        load.specifier,
+        load.at.getProject().getCompilerOptions(),
       )
       .some((one) => modules.includes(one))
   );
-}
-
-/** The export an import declaration binds, `default` for a default import and `*` for a namespace, or null for no import. */
-function importedNameOf(declaration: Node): string | null {
-  if (Node.isImportSpecifier(declaration)) {
-    return declaration.getName();
-  }
-  if (Node.isImportClause(declaration)) {
-    return "default";
-  }
-  return Node.isNamespaceImport(declaration) ? "*" : null;
 }
 
 function namesFrom(pairs: string[], packages: string[]): string[] {

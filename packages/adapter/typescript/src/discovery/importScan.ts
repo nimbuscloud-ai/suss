@@ -14,16 +14,18 @@
 
 import path from "node:path";
 
-import {
-  type ImportDeclaration,
-  type Project,
-  type SourceFile,
-  SyntaxKind,
-} from "ts-morph";
+import { Node, type Project, type SourceFile } from "ts-morph";
 
 import { commonDirectoryOf } from "@suss/extractor";
 
-import { statementsOfKind } from "../walk/rawDescent.js";
+import {
+  isModuleItself,
+  type LoadedName,
+  loadedFileOf,
+  type ModuleLoad,
+  moduleLoadsOf,
+  withMembersTaken,
+} from "../facts/moduleLoads.js";
 
 import type { ResolutionStore } from "../facts/store.js";
 
@@ -64,19 +66,28 @@ export function namedImportsOf(
   modules: readonly string[],
   options: ImportScanOptions = {},
 ): NamedImport[] {
-  const found: NamedImport[] = [];
-  for (const decl of importDeclarationsOf(sourceFile, modules, options)) {
-    const specifier = decl.getModuleSpecifierValue();
-    for (const named of decl.getNamedImports()) {
-      const canonical = named.getName();
-      found.push({
-        local: named.getAliasNode()?.getText() ?? canonical,
+  return loadsOfModules(sourceFile, modules, options).flatMap((load) =>
+    load.names
+      .filter((name) => !isWholeModule(name) || takesOneMember(name))
+      .map(({ local, canonical }) => ({
+        local,
         canonical,
-        specifier,
-      });
-    }
-  }
-  return found;
+        specifier: load.specifier,
+      })),
+  );
+}
+
+/** Whether a name is for the module itself, its default export included. */
+export function isWholeModule(name: LoadedName): boolean {
+  return isModuleItself(name.canonical);
+}
+
+/** `import { default as x }` and `const { default: x } = require("p")` write the default as a member. */
+function takesOneMember(name: LoadedName): boolean {
+  return (
+    Node.isImportSpecifier(name.declaration) ||
+    Node.isBindingElement(name.declaration)
+  );
 }
 
 /**
@@ -101,18 +112,11 @@ export function importedRootsOf(
   modules: readonly string[],
   options: ImportScanOptions = {},
 ): Set<string> {
-  const roots = new Set<string>();
-  for (const decl of importDeclarationsOf(sourceFile, modules, options)) {
-    const defaultImport = decl.getDefaultImport()?.getText();
-    if (defaultImport !== undefined) {
-      roots.add(defaultImport);
-    }
-    const namespaceImport = decl.getNamespaceImport()?.getText();
-    if (namespaceImport !== undefined) {
-      roots.add(namespaceImport);
-    }
-  }
-  return roots;
+  return new Set(
+    loadsOfModules(sourceFile, modules, options).flatMap((load) =>
+      load.names.filter(isWholeModule).map((name) => name.local),
+    ),
+  );
 }
 
 /**
@@ -143,22 +147,16 @@ export function moduleImportedWholeAs(
   sourceFile: SourceFile,
   local: string,
 ): string | null {
-  for (const decl of statementsOfKind(
-    sourceFile,
-    SyntaxKind.ImportDeclaration,
-  )) {
-    const bound =
-      decl.getNamespaceImport()?.getText() ??
-      decl.getDefaultImport()?.getText();
-    if (bound !== local) {
-      continue;
-    }
-    const target = decl.getModuleSpecifierSourceFile();
-    return target !== undefined && !target.isInNodeModules()
-      ? target.getFilePath()
-      : decl.getModuleSpecifierValue();
+  const load = moduleLoadsOf(sourceFile).find((one) =>
+    one.names.some((name) => name.local === local && isWholeModule(name)),
+  );
+  if (load === undefined) {
+    return null;
   }
-  return null;
+  const target = loadedFileOf(load);
+  return target !== undefined && !target.isInNodeModules()
+    ? target.getFilePath()
+    : load.specifier;
 }
 
 /**
@@ -170,48 +168,34 @@ export function specifierImportedAs(
   sourceFile: SourceFile,
   local: string,
 ): string | null {
-  for (const decl of statementsOfKind(
-    sourceFile,
-    SyntaxKind.ImportDeclaration,
-  )) {
-    const bound = [
-      decl.getDefaultImport()?.getText(),
-      decl.getNamespaceImport()?.getText(),
-      ...decl
-        .getNamedImports()
-        .map((named) => named.getAliasNode()?.getText() ?? named.getName()),
-    ];
-    if (bound.includes(local)) {
-      return decl.getModuleSpecifierValue();
-    }
-  }
-  return null;
+  const load = moduleLoadsOf(sourceFile).find((one) =>
+    one.names.some((name) => name.local === local),
+  );
+  return load?.specifier ?? null;
 }
 
-/** Every import declaration in the file that names one of `modules`. */
-export function importDeclarationsOf(
+/** Every place the file loads one of `modules`, by an import or a `require`. */
+export function loadsOfModules(
   sourceFile: SourceFile,
   modules: readonly string[],
   options: ImportScanOptions = {},
-): ImportDeclaration[] {
-  const found: ImportDeclaration[] = [];
-  for (const moduleName of modules) {
-    for (const decl of matchingImportDeclarations(
-      sourceFile,
-      moduleName,
-      options.resolution,
-      options.subpaths === true,
-    )) {
-      if (!found.includes(decl)) {
-        found.push(decl);
-      }
-    }
-  }
-  return found;
+): ModuleLoad[] {
+  return [
+    ...new Set(
+      modules.flatMap((moduleName) =>
+        loadsOfModule(
+          sourceFile,
+          moduleName,
+          options.resolution,
+          options.subpaths === true,
+        ),
+      ),
+    ),
+  ];
 }
 
 /**
- * This file's own import declarations that name `importModule`.
+ * Every place this file loads `importModule`.
  *
  * A bare specifier ("axios") is compared as written: two files
  * spelling a package's name the same way mean the same package by
@@ -229,24 +213,22 @@ export function importDeclarationsOf(
  * project the type checker can't place) still has calls to match by
  * the text its own file states, the way this pack always has.
  */
-export function matchingImportDeclarations(
+export function loadsOfModule(
   sourceFile: SourceFile,
   importModule: string,
   resolution?: ResolutionStore,
   subpaths = false,
-): ImportDeclaration[] {
+): ModuleLoad[] {
   const target = isPathShapedSpecifier(importModule)
     ? resolvedModuleFile(sourceFile.getProject(), importModule, resolution)
     : null;
-  if (target !== null) {
-    return statementsOfKind(sourceFile, SyntaxKind.ImportDeclaration).filter(
-      (decl) => decl.getModuleSpecifierSourceFile() === target,
-    );
-  }
-  return statementsOfKind(sourceFile, SyntaxKind.ImportDeclaration).filter(
-    (decl) =>
-      specifierMatches(decl.getModuleSpecifierValue(), importModule, subpaths),
-  );
+  return moduleLoadsOf(sourceFile)
+    .filter((load) =>
+      target !== null
+        ? loadedFileOf(load) === target
+        : specifierMatches(load.specifier, importModule, subpaths),
+    )
+    .map(withMembersTaken);
 }
 
 /** A relative or absolute specifier points at a location rather than a package. */

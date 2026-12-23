@@ -22,6 +22,26 @@ export function withConfig(pack, options) {
   return { pack, options };
 }
 
+/**
+ * A tsconfig over one directory of JavaScript, for an app whose own
+ * tsconfig leaves that directory out. The harness writes it to a file.
+ */
+export function withTsconfig(directory) {
+  return {
+    tsconfig: {
+      compilerOptions: {
+        allowJs: true,
+        module: "commonjs",
+        moduleResolution: "node10",
+        target: "es2022",
+        esModuleInterop: true,
+        noEmit: true,
+      },
+      include: [inBase(directory)],
+    },
+  };
+}
+
 const POSTGRES = { storageSystem: "postgresql" };
 
 function dir(location) {
@@ -229,6 +249,10 @@ export const FIXTURE_INPUTS = [
   fixture("cloudflare-worker-triggers/typed", [
     ...project("fixtures/cloudflare-worker-triggers/typed/tsconfig.json"),
     ...packs("cloudflare-workers"),
+  ]),
+  fixture("commonjs-app", [
+    ...dir("fixtures/commonjs-app"),
+    ...packs("express", "axios", "aws-lambda", "node"),
   ]),
   ...COMPAT_CASES.map((sub) =>
     fixture(`compat/${sub}`, [
@@ -1016,6 +1040,59 @@ const STORY_DIRECTORIES = [
 ];
 
 /**
+ * Servers written in CommonJS, which the other inputs hardly have. One is
+ * read twice, from its source and from the JavaScript compiled out of it,
+ * and both should give the same routes.
+ */
+const COMMONJS_APPS = [
+  {
+    name: "commonjs-express",
+    repo: "node-express-boilerplate",
+    args: packs("express", "fetch", "mongoose", "node"),
+  },
+  {
+    name: "commonjs-fastify",
+    repo: "fastify-api",
+    args: packs("fastify", "fetch", "mongoose", "node"),
+  },
+  {
+    name: "commonjs-source",
+    repo: "train-travel-api",
+    args: [...dir("server/src"), ...packs("express", "fetch", "node")],
+  },
+  {
+    name: "commonjs-compiled",
+    repo: "train-travel-api",
+    args: [
+      ...project(withTsconfig("server/lib")),
+      ...packs("express", "fetch", "node"),
+    ],
+  },
+  {
+    name: "commonjs-sockets",
+    repo: "uptime-kuma",
+    args: [
+      ...project(withTsconfig("server")),
+      ...packs("axios", "express", "pg", "redis", "fetch", "node"),
+    ],
+  },
+  {
+    name: "commonjs-forum",
+    repo: "nodebb",
+    args: packs("express", "pg", "redis", "fetch", "node"),
+  },
+  // Its own tsconfig lists only TypeScript files, and most of it isn't.
+  {
+    name: "commonjs-publishing",
+    repo: "ghost",
+    args: [
+      ...project(withTsconfig("ghost/core/core")),
+      ...packs("express", "hono", "fetch", "aws-s3", "node"),
+    ],
+  },
+].map((input) => ({ ...input, group: "extra" }));
+
+/**
  * Apps that each exercise one library no standard input reaches in the
  * field, which --extra adds to a run. The packs are the ones `suss init`
  * suggests for each. `--extra all --only storybook` reads the stories
@@ -1261,6 +1338,7 @@ export const EXTRA_INPUTS = [
     ],
   },
   ...RAILS_APPS,
+  ...COMMONJS_APPS,
   {
     name: "openproject-engines",
     group: "extra",

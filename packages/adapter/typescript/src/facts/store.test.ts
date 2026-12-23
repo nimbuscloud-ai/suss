@@ -2245,6 +2245,20 @@ describe("importedAsOf", () => {
     ).toEqual(["*"]);
   });
 
+  it.each([
+    ["default", 'const send = require("undici").default;'],
+    ["request", 'const send = require("undici").request;'],
+  ])(
+    "reads the %s a variable takes from a package with %s",
+    (imported, load) => {
+      const callee = calleeIn(`export const run = () => send();\n${load}`);
+
+      expect(new ResolutionStore().importedAsOf(callee, ["undici"])).toEqual([
+        imported,
+      ]);
+    },
+  );
+
   it("answers a callee an import binds without walking into the module it names", () => {
     const callee = calleeIn(`
       import { useEffect } from "react";

@@ -21,6 +21,11 @@ import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
 import { createPerFileCache } from "../perFileCache.js";
 import { statementsOfKind } from "../walk/rawDescent.js";
 import { type GeneratedModules, NO_GENERATOR } from "./generatedModules.js";
+import {
+  loadedFileOf,
+  loadedSpecifiersOf,
+  moduleLoadsOf,
+} from "./moduleLoads.js";
 
 /**
  * `importsFile(f, g)` says f writes a specifier resolving to file g.
@@ -250,7 +255,7 @@ export class ModuleGraph {
     if (known !== undefined) {
       return known;
     }
-    const read = readModuleSpecifiers(sourceFile);
+    const read = loadedSpecifiersOf(sourceFile);
     this.specifiers.set(filePath, read);
     return read;
   }
@@ -328,26 +333,6 @@ export class ModuleGraph {
   }
 }
 
-function readModuleSpecifiers(sourceFile: SourceFile): string[] {
-  const specifiers: string[] = [];
-  for (const importDecl of statementsOfKind(
-    sourceFile,
-    SyntaxKind.ImportDeclaration,
-  )) {
-    specifiers.push(importDecl.getModuleSpecifierValue());
-  }
-  for (const exportDecl of statementsOfKind(
-    sourceFile,
-    SyntaxKind.ExportDeclaration,
-  )) {
-    const specifier = exportDecl.getModuleSpecifierValue();
-    if (specifier !== undefined) {
-      specifiers.push(specifier);
-    }
-  }
-  return specifiers;
-}
-
 /**
  * Where a file's specifiers resolve depends on its text and on which
  * files exist, and a kept project starts over when the set of files
@@ -367,11 +352,8 @@ function resolveModuleSpecifiers(sourceFile: SourceFile): SourceFile[] {
 
 function resolveModuleSpecifiersOf(sourceFile: SourceFile): SourceFile[] {
   const resolved: SourceFile[] = [];
-  for (const importDecl of statementsOfKind(
-    sourceFile,
-    SyntaxKind.ImportDeclaration,
-  )) {
-    const target = importDecl.getModuleSpecifierSourceFile();
+  for (const load of moduleLoadsOf(sourceFile)) {
+    const target = loadedFileOf(load);
     if (target !== undefined) {
       resolved.push(target);
     }

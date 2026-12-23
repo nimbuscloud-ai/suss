@@ -38,6 +38,7 @@ import {
   type FunctionRoot,
 } from "../conditions.js";
 import { declaredByPackage } from "../facts/generatedModules.js";
+import { loadsBehind } from "../facts/moduleLoads.js";
 import { lineRangeOf, startLineOf } from "../lines.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import {
@@ -434,23 +435,10 @@ function rootIdentifier(expression: Node): Node {
   return root;
 }
 
-/** Whether an import-shaped declaration imports from `expectedModule`. */
+/** Whether a declaration's name is loaded from `expectedModule`. */
 function importSpecifierMatches(decl: Node, expectedModule: string): boolean {
-  if (Node.isImportSpecifier(decl)) {
-    return (
-      decl.getImportDeclaration().getModuleSpecifierValue() === expectedModule
-    );
-  }
-  // An ImportClause's parent is the declaration; a NamespaceImport is
-  // one level deeper, under the clause.
-  const owner = Node.isNamespaceImport(decl) ? decl.getParent() : decl;
-  if (!Node.isImportClause(owner)) {
-    return false;
-  }
-  const importDecl = owner.getParent();
-  return (
-    Node.isImportDeclaration(importDecl) &&
-    importDecl.getModuleSpecifierValue() === expectedModule
+  return loadsBehind(decl).some(
+    ({ load }) => load.specifier === expectedModule,
   );
 }
 

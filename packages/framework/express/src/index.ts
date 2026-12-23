@@ -31,10 +31,10 @@ const METHODS = [
   ".all",
 ];
 
-// Routes go on `Router()` or on `express()`. A function the app is passed
-// to often types its parameter `Express` or `Application`, and what it
-// registers there goes on the app too.
-const ROUTABLES = ["Router", "express", "Express", "Application"];
+// Routes go on `Router()` or on what the package's default export makes. A
+// function the app is passed to often types its parameter `Express` or
+// `Application`, and what it registers there goes on the app too.
+const ROUTABLES = ["Router", "default", "Express", "Application"];
 
 // These methods return `res`, so `res.set(...).status(404).json(body)`
 // sends the same response as it would without the header call.

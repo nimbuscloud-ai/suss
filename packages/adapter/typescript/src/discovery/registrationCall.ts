@@ -19,12 +19,13 @@ import {
 
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 
+import { calledThroughComma } from "../facts/commonJs.js";
 import { nodeId } from "../facts/extract.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
 import { functionNameOrAnon } from "./graphqlShared.js";
-import { importDeclarationsOf } from "./importScan.js";
+import { loadsOfModules } from "./importScan.js";
 import {
   type BesideMounts,
   type MountBeside,
@@ -626,7 +627,7 @@ export function storeCanFindSubjects(
   if (resolution === undefined) {
     return false;
   }
-  if (importDeclarationsOf(sourceFile, [match.importModule]).length > 0) {
+  if (loadsOfModules(sourceFile, [match.importModule]).length > 0) {
     return true;
   }
   return methods.length > 0 && callsOnCallResult(sourceFile, methods);
@@ -731,7 +732,7 @@ export function registrationSubjectsOf(
       }
       const calleeText =
         Node.isCallExpression(init) || Node.isNewExpression(init)
-          ? init.getExpression().getText()
+          ? calledThroughComma(init.getExpression()).getText()
           : null;
       if (calleeText !== null && spellings.includes(calleeText)) {
         subjects.set(node.getName(), init);
@@ -872,7 +873,7 @@ function unboundConstructionsOf(
   sourceFile.forEachDescendant((node) => {
     if (
       (Node.isCallExpression(node) || Node.isNewExpression(node)) &&
-      spellings.includes(node.getExpression().getText()) &&
+      spellings.includes(calledThroughComma(node.getExpression()).getText()) &&
       !Node.isVariableDeclaration(node.getParent())
     ) {
       constructions.push(node);
