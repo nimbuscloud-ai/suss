@@ -73,3 +73,13 @@ The pack doesn't read `next.config.*` for `experimental.authInterrupts`, so 403 
 ## Paths served beside API routes
 
 `SERVED_BESIDE` declares `app/**/page.*`, App Router metadata files (`sitemap`, `robots`, `manifest`, `icon`, `apple-icon`, `opengraph-image`, `twitter-image`, `favicon`), `pages/**`, `public/**`, `middleware.*` / Next 16 `proxy.*` matchers, and `rewrites` / `redirects` in `next.config.*`. Missing-route checks consult those paths before flagging a client call inside the app. If `next.config.*` sets `basePath`, `i18n`, `pageExtensions`, or `exportPathMap`, every URL in the app can shift in ways the static rules don't replay, and missing-route checks stand down for that app.
+
+### Functions the config goes through
+
+`CONFIG_WRAPPERS` lists the library functions that a `next.config` file passes its object through. Each entry says which argument is the config, which versions of the library the entry is right for, and which paths the function adds. They were read in the code each library publishes, one copy for every major version of the range.
+
+The same list is in the pack's `transparentWrappers`, so the shared rules follow a call of one of them to the object. `withPlausibleProxy(options)(config)` takes the config in a second call, and `curried` on its entry says so.
+
+- suss doesn't know which version a project has. When two entries describe the same function, the paths of both count.
+- An entry is only for a function that returns the config it was given. A function that isn't listed may add routes, so it stays out of the shared rules. The adapter still reads the object it was passed and adds a `wrapper` entry, which gives a missing-route finding low confidence.
+- `nextra` sends `/:path*/_meta` to `/404`. Such a rewrite doesn't serve anything, so the list leaves it out.

@@ -85,6 +85,33 @@ export const POST = requireSession(async (req, session) => {
 
 When a route file wraps its handler in a project function such as `requireSession`, suss reads both the inner handler and the wrapper. Responses the wrapper returns before calling the handler (such as a 401 when the caller isn't signed in) are added to the route. If a wrapper comes from an external package, reads extra options from the factory call, or runs code after the handler returns, suss still reads the inner handler and marks the wrapper as unread.
 
+## Config wrappers
+
+```ts
+// next.config.ts
+const config = {
+  async rewrites() {
+    return [{ source: "/old-orders", destination: "/orders" }];
+  },
+};
+
+export default withSentryConfig(withMDX(config), { tunnelRoute: "/errors" });
+```
+
+suss reads `config` behind both calls, so a client that calls `/old-orders` or `/errors` isn't reported for a missing route. These functions add paths of their own:
+
+| Function | Versions | Paths it adds |
+|---|---|---|
+| `withSentryConfig` from `@sentry/nextjs` | 7 to 10 | its `tunnelRoute` option |
+| `withPlausibleProxy` from `next-plausible` | 3 and 4 | the script and the event path, with the options that move them |
+| `withAxiom`, `withAxiomNextConfig` from `next-axiom` | 0.18 to 1 | `/_axiom/web-vitals`, `/_axiom/logs` |
+| `withBetterStack`, `withLogtail` and their `NextConfig` forms from `@logtail/next` | 0.5 | `/_betterstack/web-vitals`, `/_betterstack/logs` |
+| `withHighlightConfig` from `@highlight-run/next` | 7.9 | `/highlight-events`, `/v1/traces`, `/v1/metrics`, `/v1/logs` |
+| `withBotId` from `botid` | 1.5 | the two paths under its own prefix |
+| `withVercelToolbar` from `@vercel/toolbar` | 0.2 | `/.well-known/vercel-toolbar/*` |
+
+The pack also knows functions that don't add a path, such as those of `@next/mdx`, `@next/bundle-analyzer`, `next-intl`, `next-pwa`, `nextra`, `next-transpile-modules` and `@vanilla-extract/next-plugin`, and it reads the list `withPlugins` from `next-compose-plugins` takes. With any other function, a call to a missing route is reported at low confidence, with the function's name in the reason.
+
 ## Options
 
 This pack doesn't take any options.
@@ -98,7 +125,8 @@ This pack doesn't take any options.
 - When a route file re-exports handlers built inside an external library (such as `export { GET, POST } from "@/auth"` from NextAuth), suss skips the route because its handler body isn't in your project.
 - When a `"use server"` action is built through a library builder (such as `client.schema(s).action(...)`), suss can't follow the export to the function it runs.
 - When a project helper wraps a `"use server"` action, suss reads the inner function without merging redirects or responses from the wrapper around it.
-- When `next.config.*` sets `basePath`, `i18n`, `pageExtensions`, or `exportPathMap`, suss turns off missing-route checks for that app rather than guessing the shifted URLs.
+- When `next.config.*` sets `basePath`, `i18n`, `pageExtensions`, or `exportPathMap`, suss turns off missing-route checks for that app rather than guessing the shifted URLs. It does the same when the config spreads an object it can't follow, or builds its rewrites in a loop.
+- When a `next.config.*` puts `tunnelRoute` under a `sentry` key, as version 7 of `@sentry/nextjs` allows, suss doesn't read that path.
 
 ## More
 
