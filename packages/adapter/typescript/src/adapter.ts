@@ -128,6 +128,7 @@ import {
   readTsconfig,
   rememberResolvedImports,
 } from "./bootstrap/lazyProjectInit.js";
+import { shareLibraryFiles } from "./bootstrap/libraryFiles.js";
 import { scopeFilesAsModules } from "./bootstrap/moduleScope.js";
 import {
   filesImportingThrough,
@@ -3191,6 +3192,7 @@ export function createTypeScriptAdapter(
   // Which files are test code is measured from the same directory, so a
   // unit the facts treat as a test's is one pairing leaves out too.
   const prepared = (made: Project): Project => {
+    shareLibraryFiles(made);
     scopeFilesAsModules(made);
     if (runRoot !== undefined) {
       readTestFilesFrom(made, runRoot);
