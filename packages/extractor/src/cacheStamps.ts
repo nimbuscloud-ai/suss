@@ -37,6 +37,13 @@ export interface FileStamp {
 const RECENT_CHANGE_MS = 2000;
 
 /**
+ * How far that coarse clock can be behind, on a kernel that ticks a hundred
+ * times a second. A file written right after a run starts can have a time
+ * from before the start.
+ */
+const CLOCK_TICK_MS = 10;
+
+/**
  * Whether a write after `statAt` could leave this file's mtime and size
  * where the stat saw them, because its last change was that recent.
  */
@@ -55,7 +62,7 @@ interface StatAtStart {
 
 /** What a run saw before its adapter read anything. */
 export interface RunStart {
-  /** Taken before the first stat. */
+  /** From before the first stat. Every file written since then has this time or a later one. */
   startedAt: number;
   config: StatAtStart | null;
   /** Sorted by path. */
@@ -68,7 +75,7 @@ export async function startRun(
   files: ReadonlyArray<string>,
   configPath: string | undefined,
 ): Promise<RunStart> {
-  const startedAt = Date.now();
+  const startedAt = Date.now() - CLOCK_TICK_MS;
   const config =
     configPath === undefined ? null : await statAtStart(configPath);
   // The stats run concurrently, limited by libuv's thread pool. On a
