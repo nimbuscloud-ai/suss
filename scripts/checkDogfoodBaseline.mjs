@@ -22,6 +22,7 @@ import { reportRegressions } from "./baselineCompare.mjs";
 import { buildAt } from "./comparisonBuild.mjs";
 import {
   assembleBaseline,
+  isPartial,
   readCommittedBaseline,
   readCounts,
 } from "./dogfoodBaseline.mjs";
@@ -106,7 +107,8 @@ function committedCounts(sha) {
 function builtCounts(sha) {
   const build = buildAt(sha);
   const log = path.join(build.dir, "scripts", "dogfood-run.log");
-  if (!readCounts(build.dir).found) {
+  const kept = readCounts(build.dir);
+  if (!kept.found || isPartial(kept.value)) {
     console.log(`Running dogfood at ${build.sha}, with its output in ${log}.`);
     const out = fs.openSync(log, "w");
     const res = spawnSync(process.execPath, ["scripts/dogfood.mjs"], {
@@ -143,6 +145,7 @@ const head = readCounts();
 if (!head.found) {
   fail(`${COUNTS_REL_PATH} is missing. Run \`npm run dogfood\` first.`);
 }
+const partial = isPartial(head.value);
 
 const mergeBase = gitOrFail(
   ["merge-base", "HEAD", values.base],
@@ -151,18 +154,27 @@ const mergeBase = gitOrFail(
 const headSha = gitOrFail(["rev-parse", "HEAD"], "Cannot resolve HEAD.");
 const short = mergeBase.slice(0, 9);
 
-// Counts measured over uncommitted edits are not HEAD's tree's counts.
+/** Why this run's counts are not the counts of HEAD's tree, or null when they are. */
+function reasonNotToRecord() {
+  if (partial) {
+    return "The dogfood run was partial";
+  }
+  if (git(["status", "--porcelain", "--untracked-files=no"]).out !== "") {
+    return "Tracked files have uncommitted changes";
+  }
+  return null;
+}
+
 if (values["record-dir"] !== undefined) {
-  if (git(["status", "--porcelain", "--untracked-files=no"]).out === "") {
+  const reason = reasonNotToRecord();
+  if (reason === null) {
     record(
       values["record-dir"],
       gitOrFail(["rev-parse", "HEAD^{tree}"], "Cannot resolve HEAD's tree."),
       head.file,
     );
   } else {
-    console.log(
-      "Tracked files have uncommitted changes, so this run's counts are not recorded.",
-    );
+    console.log(`${reason}, so this run's counts are not recorded.`);
   }
 }
 
@@ -200,13 +212,26 @@ for (const [label, declaration] of declared) {
   const change = declaration.gone ? "gone" : declaration.change;
   console.log(`  declared in a commit message: ${label} ${change}`);
 }
-console.log("\nTotals:");
-for (const line of result.totalLines) {
-  console.log(line);
+const measured = Object.keys(head.value.packages).length;
+const packagesInBase = Object.keys(base.counts.packages).length;
+if (partial) {
+  console.log(
+    `\nThe dogfood run was partial: it read ${measured} of ${packagesInBase} packages. The rest and the totals are not compared here. CI compares them all.`,
+  );
+} else {
+  console.log("\nTotals:");
+  for (const line of result.totalLines) {
+    console.log(line);
+  }
 }
 console.log("\nPer package:");
 for (const line of result.packageLines) {
   console.log(line);
+}
+for (const label of result.notCompared) {
+  console.log(
+    `\nA commit message declares a move of "${label}", which this partial run did not measure.`,
+  );
 }
 for (const label of result.unmatched) {
   console.log(
@@ -224,7 +249,20 @@ const failed = reportRegressions({
 if (failed) {
   process.exit(1);
 }
+if (result.lost.length > 0) {
+  fail(
+    `The partial run was asked for ${result.lost.join(", ")} and counted nothing there, while ${short} has counts for it. The run's own output says why. If the package is meant to go, a complete \`npm run dogfood\` shows which totals to declare.`,
+  );
+}
 
+if (partial && measured === 0) {
+  console.log("Nothing was compared, because the run read no package.");
+  process.exit(0);
+}
+
+const compared = partial
+  ? `No dogfood count of the ${measured} measured package(s)`
+  : "No dogfood count";
 console.log(
-  `\n✓ No dogfood count moved further than this branch declares, against ${short}.`,
+  `\n✓ ${compared} moved further than this branch declares, against ${short}.`,
 );

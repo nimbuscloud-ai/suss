@@ -24,12 +24,15 @@
 //   6. Checks the invariants: the things that have to be true of any
 //      run, whatever source it ran over.
 //
+// `--package <name or directory>`, once per package, reads only those. The
+// dogfooding notes in design/ say what such a partial run leaves out.
 // Exits non-zero if a package failed to extract or an invariant broke.
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { Worker } from "node:worker_threads";
 
 import { checkAll, pairSummaries } from "../packages/checker/dist/index.js";
@@ -46,7 +49,14 @@ import {
   SUMMARIES_DIR,
   SUMMARIES_FILE,
 } from "./dogfoodOutputs.mjs";
+import { selectPackages } from "./dogfoodSelection.mjs";
 import { countUnfollowedCalls } from "./dogfoodUnfollowed.mjs";
+import { findManifests } from "./workspacePackages.mjs";
+
+const { values: options } = parseArgs({
+  options: { package: { type: "string", multiple: true, default: [] } },
+});
+const partial = options.package.length > 0;
 
 async function mapWithConcurrency(items, limit, fn) {
   const results = new Array(items.length);
@@ -97,7 +107,7 @@ for (const entry of fs.readdirSync(packagesRoot, { withFileTypes: true })) {
   }
 }
 
-const packages = packageJsonPaths
+const allPackages = packageJsonPaths
   .map((p) => ({
     packageJsonPath: p,
     packageJson: JSON.parse(fs.readFileSync(p, "utf8")),
@@ -106,7 +116,40 @@ const packages = packageJsonPaths
   .filter((p) => typeof p.packageJson.name === "string")
   .filter((p) => p.packageJson.name.startsWith("@suss/"));
 
-packages.sort((a, b) => a.packageJson.name.localeCompare(b.packageJson.name));
+allPackages.sort((a, b) =>
+  a.packageJson.name.localeCompare(b.packageJson.name),
+);
+
+const inRepo = (dir) => path.relative(repoRoot, dir).split(path.sep).join("/");
+
+/** The workspace packages outside packages/, which dogfood never reads. */
+function packagesNotRead() {
+  return ["plugins", "tools"]
+    .flatMap((dir) => findManifests(path.join(repoRoot, dir)))
+    .map((manifest) => ({
+      name: JSON.parse(fs.readFileSync(manifest, "utf8")).name,
+      dir: inRepo(path.dirname(manifest)),
+    }));
+}
+
+const { selected, notRead, unknown } = selectPackages(options.package, {
+  read: allPackages.map((pkg) => ({
+    name: pkg.packageJson.name,
+    dir: inRepo(pkg.dir),
+    pkg,
+  })),
+  others: partial ? packagesNotRead() : [],
+});
+if (unknown.length > 0) {
+  console.error(
+    `✗ This workspace has no package called ${unknown.join(" or ")}. Give a name such as @suss/checker, or a directory such as packages/checker.`,
+  );
+  process.exit(1);
+}
+for (const { name } of notRead) {
+  console.log(`Dogfood only reads packages/, so it leaves out ${name}.`);
+}
+const packages = selected.map(({ pkg }) => pkg);
 
 function sourceBytes(pkg) {
   const src = path.join(pkg.dir, "src");
@@ -132,6 +175,7 @@ const largestFirst = packages
 
 const report = {
   generatedAt: new Date().toISOString(),
+  partial,
   packages: [],
 };
 
@@ -140,7 +184,9 @@ let totalInternal = 0;
 let totalConsumers = 0;
 let totalPackagesWithExports = 0;
 let totalUnfollowedCalls = 0;
-const sussPackageNames = packages.map((p) => p.packageJson.name);
+// A partial run looks for calls into every package too, or its consumer
+// counts would come out lower than a complete run's.
+const sussPackageNames = allPackages.map((p) => p.packageJson.name);
 // Also track sub-paths we know about so `@suss/behavioral-ir/schemas`
 // consumers pair correctly: the import-site matches the module
 // specifier exactly.
@@ -155,12 +201,18 @@ const sussImportTargetsList = [...sussImportTargets];
 // Only those files are read as tests, which keeps the run's cost flat.
 const coveringTestFiles = testFilesListedIn(path.join(repoRoot, "intent"));
 
+// New objects start in V8's young generation, which is 48 MB in a thread
+// unless it asks for more. With 192 MB the largest package takes 7% less
+// CPU, and four threads together use at most 0.6 GB more.
+const YOUNG_GENERATION_MB = 192;
+
 function spawnWorker() {
   return new Worker(workerScript, {
     workerData: {
       sussImportTargets: sussImportTargetsList,
       coveringTestFiles,
     },
+    resourceLimits: { maxYoungGenerationSizeMb: YOUNG_GENERATION_MB },
   });
 }
 
@@ -249,12 +301,9 @@ async function extractOne(pkg, lane) {
 // DOGFOOD_CONCURRENCY pins the worker count. The perf gate sets it so
 // peak memory means the same thing on any machine class; unset, the run
 // uses every core the machine has. Zero reads as unset.
-const concurrency = Math.max(
-  2,
-  Math.min(
-    packages.length,
-    Number(process.env.DOGFOOD_CONCURRENCY) || os.cpus().length,
-  ),
+const concurrency = Math.min(
+  packages.length,
+  Math.max(2, Number(process.env.DOGFOOD_CONCURRENCY) || os.cpus().length),
 );
 console.log(
   `Extracting ${packages.length} @suss/* packages with concurrency ${concurrency}…`,
@@ -383,69 +432,82 @@ for (const result of extractResults) {
 // Cross-package pairing
 // ---------------------------------------------------------------------------
 
-console.log("\n=== Cross-package pairing ===");
-const pairing = pairSummaries(allSummaries);
+/** Pair the summaries of every package, run the checker over them, print both and add the pairs to the report. */
+function pairPackages(summaries) {
+  console.log("\n=== Cross-package pairing ===");
+  const pairing = pairSummaries(summaries);
 
-// The checker itself runs over the union too. Extraction alone said
-// nothing about whether a finding pass still works, or whether one has
-// started reporting our own packages wrongly, and both belong in the
-// number a pull request is compared against.
-const checked = checkAll(allSummaries);
-const findingsBySeverity = { error: 0, warning: 0, info: 0 };
-for (const finding of checked.findings) {
-  findingsBySeverity[finding.severity] += 1;
-}
-console.log(
-  `  findings:            ${checked.findings.length} (${findingsBySeverity.error} error, ${findingsBySeverity.warning} warning, ${findingsBySeverity.info} info)`,
-);
-for (const finding of checked.findings) {
-  if (finding.severity === "error") {
-    console.log(`    [ERROR] ${finding.kind}: ${finding.description}`);
+  // Extraction alone doesn't show whether a finding pass still works, or
+  // whether one has started to report our own packages wrongly.
+  const checked = checkAll(summaries);
+  const findingsBySeverity = { error: 0, warning: 0, info: 0 };
+  for (const finding of checked.findings) {
+    findingsBySeverity[finding.severity] += 1;
   }
-}
-console.log(`  pairs:               ${pairing.pairs.length}`);
-console.log(`  unmatched providers: ${pairing.unmatched.providers.length}`);
-console.log(`  unmatched consumers: ${pairing.unmatched.consumers.length}`);
-if (process.env.DOGFOOD_LIST_UNMATCHED === "1") {
-  for (const entry of pairing.unmatched.consumers) {
-    console.log(`    ${JSON.stringify(entry).slice(0, 160)}`);
-  }
-}
-const unpairableByReason = new Map();
-for (const entry of pairing.unmatched.unpairable) {
-  unpairableByReason.set(
-    entry.reason,
-    (unpairableByReason.get(entry.reason) ?? 0) + 1,
+  console.log(
+    `  findings:            ${checked.findings.length} (${findingsBySeverity.error} error, ${findingsBySeverity.warning} warning, ${findingsBySeverity.info} info)`,
   );
-}
-for (const [reason, count] of unpairableByReason) {
-  console.log(`  unpairable (${reason}): ${count}`);
+  for (const finding of checked.findings) {
+    if (finding.severity === "error") {
+      console.log(`    [ERROR] ${finding.kind}: ${finding.description}`);
+    }
+  }
+  console.log(`  pairs:               ${pairing.pairs.length}`);
+  console.log(`  unmatched providers: ${pairing.unmatched.providers.length}`);
+  console.log(`  unmatched consumers: ${pairing.unmatched.consumers.length}`);
+  if (process.env.DOGFOOD_LIST_UNMATCHED === "1") {
+    for (const entry of pairing.unmatched.consumers) {
+      console.log(`    ${JSON.stringify(entry).slice(0, 160)}`);
+    }
+  }
+  const unpairableByReason = new Map();
+  for (const entry of pairing.unmatched.unpairable) {
+    unpairableByReason.set(
+      entry.reason,
+      (unpairableByReason.get(entry.reason) ?? 0) + 1,
+    );
+  }
+  for (const [reason, count] of unpairableByReason) {
+    console.log(`  unpairable (${reason}): ${count}`);
+  }
+
+  // Group paired edges by provider package for a readable top-level map.
+  const edgesByProvider = new Map();
+  for (const pair of pairing.pairs) {
+    const providerPkg =
+      pair.provider.identity.boundaryBinding?.semantics?.package ?? "?";
+    const providerExport =
+      pair.provider.identity.boundaryBinding?.semantics?.exportPath?.join(
+        ".",
+      ) ?? pair.provider.identity.name;
+    const providerKey = `${providerPkg}::${providerExport}`;
+    const bucket = edgesByProvider.get(providerKey) ?? [];
+    bucket.push({
+      consumerFunction: pair.consumer.identity.name,
+      consumerFile: path.relative(repoRoot, pair.consumer.location.file),
+    });
+    edgesByProvider.set(providerKey, bucket);
+  }
+
+  console.log("\n  top consumed exports:");
+  const ranked = [...edgesByProvider.entries()].sort(
+    (a, b) => b[1].length - a[1].length,
+  );
+  for (const [key, consumers] of ranked.slice(0, 10)) {
+    console.log(`    ${key}  ← ${consumers.length} callers`);
+  }
+
+  report.pairing = {
+    pairs: pairing.pairs.length,
+    unmatchedProviders: pairing.unmatched.providers.length,
+    unmatchedConsumers: pairing.unmatched.consumers.length,
+    unpairable: Object.fromEntries(unpairableByReason),
+    edgesByProvider: Object.fromEntries(ranked),
+  };
+  return { pairing, findingErrors: findingsBySeverity.error };
 }
 
-// Group paired edges by provider package for a readable top-level map.
-const edgesByProvider = new Map();
-for (const pair of pairing.pairs) {
-  const providerPkg =
-    pair.provider.identity.boundaryBinding?.semantics?.package ?? "?";
-  const providerExport =
-    pair.provider.identity.boundaryBinding?.semantics?.exportPath?.join(".") ??
-    pair.provider.identity.name;
-  const providerKey = `${providerPkg}::${providerExport}`;
-  const bucket = edgesByProvider.get(providerKey) ?? [];
-  bucket.push({
-    consumerFunction: pair.consumer.identity.name,
-    consumerFile: path.relative(repoRoot, pair.consumer.location.file),
-  });
-  edgesByProvider.set(providerKey, bucket);
-}
-
-console.log("\n  top consumed exports:");
-const ranked = [...edgesByProvider.entries()].sort(
-  (a, b) => b[1].length - a[1].length,
-);
-for (const [key, consumers] of ranked.slice(0, 10)) {
-  console.log(`    ${key}  ← ${consumers.length} callers`);
-}
+const paired = partial ? null : pairPackages(allSummaries);
 
 report.totalPackages = packages.length;
 report.totalPackagesWithExports = totalPackagesWithExports;
@@ -453,13 +515,6 @@ report.totalExports = totalExports;
 report.totalInternal = totalInternal;
 report.totalConsumers = totalConsumers;
 report.totalUnfollowedCalls = totalUnfollowedCalls;
-report.pairing = {
-  pairs: pairing.pairs.length,
-  unmatchedProviders: pairing.unmatched.providers.length,
-  unmatchedConsumers: pairing.unmatched.consumers.length,
-  unpairable: Object.fromEntries(unpairableByReason),
-  edgesByProvider: Object.fromEntries(ranked),
-};
 
 const reportPath = path.join(__dirname, "dogfood-report.json");
 fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
@@ -498,16 +553,24 @@ writeCounts({
         },
       ]),
   ),
-  shared: {
-    pairs: pairing.pairs.length,
-    // Errors run the same way: our own checker over our own packages
-    // says zero today, and a rise means a pass broke or the code did.
-    findingErrors: findingsBySeverity.error,
-  },
+  shared:
+    paired === null
+      ? {}
+      : {
+          pairs: paired.pairing.pairs.length,
+          // Errors run the same way: our own checker over our own packages
+          // says zero today, and a rise means a pass broke or the code did.
+          findingErrors: paired.findingErrors,
+        },
+  requested: partial ? selected.map(({ dir }) => dir) : undefined,
 });
 
+const edges =
+  paired === null
+    ? `This run is partial. It read ${packages.length} of ${allPackages.length} packages and didn't pair them. check:self needs a complete run.`
+    : `${paired.pairing.pairs.length} cross-package edges paired.`;
 console.log(
-  `\nSummary: ${totalExports} export + ${totalInternal} internal + ${totalConsumers} consumer summaries across ${packages.length} @suss/* packages. ${pairing.pairs.length} cross-package edges paired.`,
+  `\nSummary: ${totalExports} export + ${totalInternal} internal + ${totalConsumers} consumer summaries across ${packages.length} @suss/* packages. ${edges}`,
 );
 console.log(`Report written to ${path.relative(repoRoot, reportPath)}`);
 console.log(`Counts written to ${COUNTS_REL_PATH}`);
@@ -564,7 +627,7 @@ const invariants = evaluateInvariants({
       packageJson: r.pkg.packageJson,
       summaries: r.summaries,
     })),
-  pairing,
+  pairing: paired?.pairing ?? null,
 });
 
 let brokenInvariants = 0;
