@@ -57,6 +57,7 @@ A discovery pattern also says where a route's method and path come from, how a r
 | [`jsxReturn`](/packs/patterns/terminals-and-inputs#jsxreturn) | a return of a JSX element |
 | [`functionFallthrough`](/packs/patterns/terminals-and-inputs#functionfallthrough) | the end of a body that neither returns nor throws |
 | [`parameterCall`](/packs/patterns/terminals-and-inputs#parametercall) | a call to a parameter, `next()`, which the adapter builds from `wraps` |
+| [`returnedDecision`](/packs/patterns/terminals-and-inputs#returneddecision) | a return that lets a request go on or turns it away, which the adapter builds from `returnDecides` |
 | [`TerminalExtraction`](/packs/patterns/terminals-and-inputs#terminalextraction) | the status code and body a terminal produces |
 
 `inputMapping` says how a unit's arguments arrive:
