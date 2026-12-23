@@ -23,6 +23,8 @@ const RESOLVED = "\u0000checkout";
 const AS_GIVEN = "\u0000checkout-as-given";
 /** Added to a placeholder for the root percent-encoded, as a key with a file in it has it. */
 const ENCODED = "-encoded";
+/** For a placeholder that the project's own code has in it, as this file does. */
+const FROM_SOURCE = "\u0000checkout-from-source";
 
 export interface StoredPaths {
   /** The text an entry's key is hashed from, with the checkout's root as a placeholder. */
@@ -98,13 +100,20 @@ export function storedPathsFor(resolved: string, given: string): StoredPaths {
       endsAt: endsPath,
     }),
   );
-  // A placeholder that starts with another goes back first.
-  const restore = [
-    [AS_GIVEN + ENCODED, encodeURIComponent(given)],
-    [AS_GIVEN, given],
-    [RESOLVED + ENCODED, encodeURIComponent(resolved)],
-    [RESOLVED, resolved],
-  ].map(([from, to]) => [jsonText(from ?? ""), jsonText(to ?? "")] as const);
+  // A placeholder that starts with another comes before it, so it's tried first.
+  const restore = new Map(
+    [
+      [FROM_SOURCE, RESOLVED],
+      [AS_GIVEN + ENCODED, encodeURIComponent(given)],
+      [AS_GIVEN, given],
+      [RESOLVED + ENCODED, encodeURIComponent(resolved)],
+      [RESOLVED, resolved],
+    ].map(([from = "", to = ""]) => [jsonText(from), jsonText(to)]),
+  );
+  const anyPlaceholder = new RegExp(
+    [...restore.keys()].map((one) => one.replace("\\", "\\\\")).join("|"),
+    "g",
+  );
   // An adapter's dependency hashes put every fact atom through `keyText`,
   // and most have no path in them.
   const mentions = spellings.flatMap(([spelling]) => [
@@ -114,17 +123,19 @@ export function storedPathsFor(resolved: string, given: string): StoredPaths {
   const forKey = [...encoded, ...raw];
   // Every placeholder starts with this one.
   const placed = jsonText(RESOLVED);
+  const fromSource = jsonText(FROM_SOURCE);
   // Line by line, so a stored file too large for one string still reads.
   const restored = (text: string): string =>
     text.includes(placed)
-      ? restore.reduce((line, [from, to]) => line.replaceAll(from, to), text)
+      ? text.replace(anyPlaceholder, (one) => restore.get(one) ?? one)
       : text;
   return {
     keyText: (text) =>
       mentions.some((one) => text.includes(one))
         ? replacedEach(text, forKey)
         : text,
-    storedPiece: (piece) => replacedEach(piece, [...encoded, ...json]),
+    storedPiece: (piece) =>
+      replacedEach(piece.replaceAll(placed, fromSource), [...encoded, ...json]),
     read: (file) => readJsonFile(file, restored),
   };
 }
