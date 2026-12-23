@@ -2551,3 +2551,54 @@ describe("expressFramework: a path that hands on the continuation", () => {
     expect(statuses).toEqual({ "/login": [500, 200] });
   });
 });
+
+describe("expressFramework: middleware on a path the route's own file doesn't have", () => {
+  it("keeps the middleware the mounted path is under, and leaves out the rest", async () => {
+    const project = createTestProject();
+    const files = {
+      "config.ts": `export const base = "/api/v1";`,
+      "orders.ts": `
+        import { Router } from "express";
+        export const orders = Router();
+        orders.get("/:id", (req: any, res: any) => {
+          res.status(200).json({ id: req.params.id });
+        });
+      `,
+      "app.ts": `
+        import express from "express";
+        import { base } from "./config";
+        import { orders } from "./orders";
+        function signedIn(req: any, res: any, next: any) {
+          if (!req.user) { return res.status(401).json({}); }
+          next();
+        }
+        function isAdmin(req: any, res: any, next: any) {
+          if (!req.admin) { return res.status(403).json({}); }
+          next();
+        }
+        const app = express();
+        app.use("/api/v1/orders", signedIn);
+        app.use("/orders", isAdmin);
+        app.use(base + "/orders", orders);
+      `,
+    };
+    for (const [name, text] of Object.entries(files)) {
+      project.createSourceFile(name, text);
+    }
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [expressFramework()],
+    }).extractAll();
+    const route = summaries.find((one) => one.kind === "handler");
+
+    expect(route?.identity.boundaryBinding?.semantics).toMatchObject({
+      path: "/api/v1/orders/:id",
+    });
+    expect(
+      route === undefined
+        ? undefined
+        : readWrapperMetadata(route)?.applied?.map(({ name }) => name),
+    ).toEqual(["signedIn"]);
+    expect(route === undefined ? [] : statusesOf(route)).toEqual([401, 200]);
+  });
+});
