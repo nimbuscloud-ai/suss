@@ -4,6 +4,7 @@ import { CLIENT_SEEDS } from "./seeds/clients.js";
 import { ENVIRONMENT_SEEDS } from "./seeds/environment.js";
 import { GRAPHQL_SEEDS } from "./seeds/graphql.js";
 import { MESSAGE_SEEDS } from "./seeds/messages.js";
+import { packageExportsSeed } from "./seeds/packages.js";
 import { QUEUE_SEEDS } from "./seeds/queues.js";
 import { cloudflareWorkersSeed } from "./seeds/routes/cloudflareWorkers.js";
 import { expressSeed } from "./seeds/routes/express.js";
@@ -47,6 +48,10 @@ export const SEED_GROUPS: Readonly<Record<string, readonly ProgramSeed[]>> = {
   "Queues, topics and messages": [...QUEUE_SEEDS, ...MESSAGE_SEEDS],
   Environment: ENVIRONMENT_SEEDS,
   "GraphQL and the browser": [...GRAPHQL_SEEDS, ...BROWSER_SEEDS],
+  "Packages of a workspace": [
+    packageExportsSeed(typescript),
+    packageExportsSeed(commonjs),
+  ],
 };
 
 export const PROGRAM_SEEDS = Object.values(SEED_GROUPS).flat();

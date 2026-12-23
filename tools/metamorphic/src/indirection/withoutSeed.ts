@@ -17,6 +17,4 @@ export const WITHOUT_SEED: Readonly<Record<string, string>> = {
   minitest: READS_TESTS,
   "factory-bot": READS_BUILDS,
   fabrication: READS_BUILDS,
-  "package-exports":
-    "It reads what one package exports and another imports, and there is no library whose object could move.",
 };

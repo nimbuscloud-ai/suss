@@ -5,9 +5,16 @@
  * has no way to write it.
  */
 
-import { lines } from "./language.js";
+import { EXPORT_FORMS, lines } from "./language.js";
 
-import type { FunctionText, Import, Language, Parameter } from "./language.js";
+import type {
+  ExportForm,
+  ExportForms,
+  FunctionText,
+  Import,
+  Language,
+  Parameter,
+} from "./language.js";
 import type {
   ByHandObject,
   FunctionObject,
@@ -43,6 +50,7 @@ export const FORMS = [
   TWO_CALLERS,
   "a bound method",
   "a destructured method",
+  ...EXPORT_FORMS,
 ] as const;
 
 export type Form = (typeof FORMS)[number];
@@ -80,6 +88,16 @@ export interface Placed {
   /** The helper, where a function that has a decorator can be wrapped by a second one. */
   readonly decorator?: string;
   readonly register?: Register;
+  /** The definition with its export, in place of both. */
+  readonly exported?: string;
+}
+
+/** How the program can export a function, and under which name. */
+export interface Exported {
+  readonly as: string;
+  readonly forms: ExportForms;
+  /** The file somebody looks for, when it can be one that only passes the function on. */
+  readonly module?: string;
 }
 
 export type DefinedObject = Exclude<SeedObject, GivenObject | ByHandObject>;
@@ -91,6 +109,8 @@ export interface Moving {
   readonly definitionCalled: (name: string) => DefinedObject | undefined;
   /** The second object of the same kind, when the seed has one. */
   readonly second: SecondObject | undefined;
+  /** Undefined when nothing outside the program looks for the object. */
+  readonly exported: Exported | undefined;
 }
 
 type Writer = Pick<Moving, "language" | "written">;
@@ -614,6 +634,30 @@ function madeByFactory(object: DefinedObject, moving: Moving): Placed | null {
   };
 }
 
+function exportedAs(
+  object: DefinedObject,
+  { exported, written }: Moving,
+  form: ExportForm,
+): Placed | null {
+  const write = exported?.forms[form];
+  return object.kind !== "function" ||
+    exported === undefined ||
+    write === undefined
+    ? null
+    : {
+        ref: exported.as,
+        exported: write(functionText(exported.as, object.func, written, [])),
+      };
+}
+
+function forExports<Value>(
+  value: (form: ExportForm) => Value,
+): Record<ExportForm, Value> {
+  return Object.fromEntries(
+    EXPORT_FORMS.map((form) => [form, value(form)]),
+  ) as Record<ExportForm, Value>;
+}
+
 type Forms<Kind extends SeedObject> = Record<
   Form,
   (object: Kind, moving: Moving) => Placed | null
@@ -638,7 +682,17 @@ const MADE_FORMS: Forms<DefinedObject> = {
     };
   },
   "a re-export": (object, moving) => {
-    const name = topNameOf(object, moving.language);
+    const { language, exported } = moving;
+    const name = topNameOf(object, language);
+    if (exported?.module !== undefined) {
+      const { module, as } = exported;
+      return {
+        ref: name,
+        exported: language.passOn(module, `/${object.name}`, name, as),
+        files: inItsOwnFile(object, moving),
+      };
+    }
+
     return {
       ref: name,
       imports: [{ from: "/shared", names: [name] }],
@@ -646,7 +700,7 @@ const MADE_FORMS: Forms<DefinedObject> = {
         ...inItsOwnFile(object, moving),
         shared: {
           imports: [],
-          text: moving.language.passOn("shared", `/${object.name}`, name),
+          text: language.passOn("shared", `/${object.name}`, name),
         },
       },
     };
@@ -780,6 +834,10 @@ const MADE_FORMS: Forms<DefinedObject> = {
   },
   "a destructured method": (object, moving) =>
     madeMethod(object, moving, "a destructured method"),
+  ...forExports(
+    (form) => (object: DefinedObject, moving: Moving) =>
+      exportedAs(object, moving, form),
+  ),
 };
 
 /** `c.req` goes in a field called `req`. */
@@ -945,6 +1003,7 @@ const GIVEN_FORMS: Forms<GivenObject> = {
     givenMethod(object, moving, "a bound method"),
   "a destructured method": (object, moving) =>
     givenMethod(object, moving, "a destructured method"),
+  ...forExports(() => () => null),
 };
 
 /** What `form` puts in place of `object`, or null when it can't be written. */

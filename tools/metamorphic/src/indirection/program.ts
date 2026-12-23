@@ -13,7 +13,13 @@ import {
 } from "./forms.js";
 import { lines } from "./language.js";
 
-import type { DefinedObject, Form, Placed, Register } from "./forms.js";
+import type {
+  DefinedObject,
+  Exported,
+  Form,
+  Placed,
+  Register,
+} from "./forms.js";
 import type { Import, Language } from "./language.js";
 import type {
   CallUse,
@@ -391,12 +397,9 @@ function writeExport(writing: Writing, use: ExportUse): void {
     return;
   }
 
-  // The file somebody looks for can be the one that passes the function on.
-  if (applied.form === "a re-export") {
-    sheets.add(
-      home,
-      language.passOn(home, `/${object.name}`, object.name, use.as),
-    );
+  const { exported } = applied.placed;
+  if (exported !== undefined) {
+    sheets.add(home, exported);
     return;
   }
 
@@ -418,14 +421,21 @@ function movedWith({ parts, applied }: Writing, name: string): Import[] {
 }
 
 function writeUse(writing: Writing, use: Use): void {
-  const { parts, sheets, written } = writing;
+  const { parts, sheets, written, applied } = writing;
   if (use.kind === "export") {
     writeExport(writing, use);
     return;
   }
 
   if (use.kind === "statement") {
-    sheets.add(use.module ?? parts.main, use.text(written), use.imports);
+    const exported = applied?.placed.exported;
+    sheets.add(
+      use.module ?? parts.main,
+      use.exports === undefined || exported === undefined
+        ? use.text(written)
+        : exported,
+      use.imports,
+    );
     return;
   }
 
@@ -530,6 +540,25 @@ function definedElsewhere(
   );
 }
 
+/** How the program exports the object, when one of its uses does. */
+function exportedFrom(
+  { uses, language, main }: Parts,
+  name: string,
+  { ref }: Written,
+): Exported | undefined {
+  for (const use of uses) {
+    if (use.kind === "export" && use.object === name) {
+      const { as, module = main } = use;
+      return { as, forms: language.exportForms, module };
+    }
+
+    if (use.kind === "statement" && use.exports?.object === name) {
+      return { as: ref[name] ?? "", forms: use.exports.forms };
+    }
+  }
+  return undefined;
+}
+
 function applyChange(
   parts: Parts,
   change: Change | null,
@@ -546,6 +575,7 @@ function applyChange(
     written: direct,
     definitionCalled: (name) => definedObject(parts, name),
     second,
+    exported: exportedFrom(parts, change.object, direct),
   });
   return placed === null || !canBind(parts, change, seedObject)
     ? null

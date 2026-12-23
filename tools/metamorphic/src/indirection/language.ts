@@ -35,6 +35,23 @@ export interface HolderText {
   readonly method: FunctionText;
 }
 
+/** The ways to export a function beside the one the direct program uses. */
+export const EXPORT_FORMS = [
+  "an export by the function's name",
+  "a function written in the export",
+  "module.exports.x by the function's name",
+  "a function written in module.exports.x",
+  "a function written in the exported object",
+  "a method of the exported object",
+] as const;
+
+export type ExportForm = (typeof EXPORT_FORMS)[number];
+
+/** What a file writes to define a function and export it, in each way there is. */
+export type ExportForms = Readonly<
+  Partial<Record<ExportForm, (text: FunctionText) => string>>
+>;
+
 /** A file with a variable that one function sets and another one gives back. */
 export interface KeptText {
   readonly text: string;
@@ -61,6 +78,7 @@ export interface Language {
   readonly define: (name: string, value: string) => string;
   /** The definition of `name`, so that another file can import it. */
   readonly exported: (name: string, definition: string) => string;
+  readonly exportForms: ExportForms;
   /** A file that only passes `name` on, under another name with `as`. */
   readonly passOn: (
     module: string,
@@ -194,6 +212,31 @@ function untypedList(parameters: readonly Parameter[]): string {
   return parameters.map((one) => one.name).join(", ");
 }
 
+/** A function without a name of its own. */
+function arrow({ isAsync, body }: FunctionText, parameters: string): string {
+  return `${isAsync === true ? "async " : ""}(${parameters}) => {\n${indented(body, "  ")}\n}`;
+}
+
+export function typedArrow(text: FunctionText): string {
+  return arrow(text, typedList(text.parameters));
+}
+
+function typedFunction(text: FunctionText): string {
+  return bracedFunction("function ", text, typedList(text.parameters));
+}
+
+function untypedFunction(text: FunctionText): string {
+  return bracedFunction("function ", text, untypedList(text.parameters));
+}
+
+function untypedMethod(text: FunctionText): string {
+  return bracedFunction("", text, untypedList(text.parameters));
+}
+
+function untypedArrow(text: FunctionText): string {
+  return arrow(text, untypedList(text.parameters));
+}
+
 function bracedObject(field: string, value: string): string {
   return `{ ${field === value ? field : `${field}: ${value}`} }`;
 }
@@ -230,6 +273,12 @@ export const typescript: Language = {
   topName: same,
   define: (name, value) => `const ${name} = ${value};`,
   exported: (_name, definition) => exportedText(definition),
+  exportForms: {
+    "an export by the function's name": (text) =>
+      `${typedFunction(text)}\n\nexport { ${text.name} };`,
+    "a function written in the export": (text) =>
+      `export const ${text.name} = ${typedArrow(text)};`,
+  },
   passOn: (module, from, name, as = name) =>
     `export { ${as === name ? name : `${name} as ${as}`} } from "${relative(module, from)}.js";`,
   sharedFunction: (name, definition) => ({
@@ -258,10 +307,9 @@ export const typescript: Language = {
     }),
     argument: bracedObject,
   },
-  func: (text) => bracedFunction("function ", text, typedList(text.parameters)),
+  func: typedFunction,
   // The library's types say what the parameters are, so nobody writes them.
-  inline: (text) =>
-    `${text.isAsync === true ? "async " : ""}(${untypedList(text.parameters)}) => {\n${indented(text.body, "  ")}\n}`,
+  inline: untypedArrow,
   method: (text) => bracedFunction("", text, typedList(text.parameters)),
   classWithField: (name, field, value) =>
     `class ${name} {\n  readonly ${field} = ${value};\n}`,
@@ -294,6 +342,20 @@ export const commonjs: Language = {
       .join("\n"),
   exported: (name, definition) =>
     `${definition}\n\nmodule.exports = { ${name} };`,
+  exportForms: {
+    "an export by the function's name": (text) =>
+      `${untypedFunction(text)}\n\nexports.${text.name} = ${text.name};`,
+    "a function written in the export": (text) =>
+      `exports.${text.name} = ${untypedArrow(text)};`,
+    "module.exports.x by the function's name": (text) =>
+      `${untypedFunction(text)}\n\nmodule.exports.${text.name} = ${text.name};`,
+    "a function written in module.exports.x": (text) =>
+      `module.exports.${text.name} = ${untypedArrow(text)};`,
+    "a function written in the exported object": (text) =>
+      `module.exports = {\n${indented(`${text.name}: ${untypedArrow(text)},`, "  ")}\n};`,
+    "a method of the exported object": (text) =>
+      `module.exports = {\n${indented(`${untypedMethod(text)},`, "  ")}\n};`,
+  },
   passOn: (module, from, name, as = name) =>
     `module.exports = { ${as}: require("${relative(module, from)}").${name} };`,
   sharedFunction: (name, definition) => ({
@@ -310,9 +372,8 @@ export const commonjs: Language = {
     ...typescript.apart,
     parameter: ({ name }) => ({ name: `{ ${name} }` }),
   },
-  func: (text) =>
-    bracedFunction("function ", text, untypedList(text.parameters)),
-  method: (text) => bracedFunction("", text, untypedList(text.parameters)),
+  func: untypedFunction,
+  method: untypedMethod,
   classWithField: (name, field, value) =>
     `class ${name} {\n  constructor() {\n    this.${field} = ${value};\n  }\n}`,
   holder: ({ name, field, method }) =>
@@ -351,6 +412,8 @@ export const python: Language = {
   topName: same,
   define: (name, value) => `${name} = ${value}`,
   exported: (_name, definition) => definition,
+  // Anything outside finds a function by its name, however it is written.
+  exportForms: {},
   passOn: (_module, from, name, as = name) =>
     `from ${pythonModule(from)} import ${as === name ? name : `${name} as ${as}`}\n\n__all__ = ["${as}"]`,
   sharedFunction: (name, definition) => ({ text: definition, ref: name }),
@@ -424,6 +487,8 @@ export const ruby: Language = {
   topName: (name) => name.toUpperCase(),
   define: (name, value) => `${name} = ${value}`,
   exported: (_name, definition) => definition,
+  // Anything outside finds a function by its name, however it is written.
+  exportForms: {},
   passOn: (module, from) =>
     `require_relative "${relative(module, from).replace(/^\.\//, "")}"`,
   sharedFunction: (name, definition) => ({

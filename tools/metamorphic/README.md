@@ -152,18 +152,22 @@ can't be moved to the top of a file, for example.
    write it.
 3. If the languages spell it differently, add a piece to `Language` and
    write it in all four.
-4. Ruby methods aren't values, so a Rails action or a resolver in
+4. For another way to export a function, add its title to `EXPORT_FORMS`
+   and write it in `exportForms`, in each language that has it. A pack
+   that finds a function by its export gets it without a change to its
+   seed.
+5. Ruby methods aren't values, so a Rails action or a resolver in
    graphql-ruby has its forms written by hand in `rubyMethods.ts` and
    `rails.ts`. A rewrite that isn't there is left out for them.
-5. Write its gaps with `indirection:write "the title"`, and change the
+6. Write its gaps with `indirection:write "the title"`, and change the
    numbers in `knownGaps.test.ts`.
 
 ### What the table doesn't have yet
 
 - **Languages:** Go and Rust have no writer in `language.ts`. JavaScript
   with `require` is there for Express, Fastify, Hono, Next.js, Lambda,
-  axios, pg, Node and Apollo Server.
-- **Packs:** `withoutSeed.ts` has eleven, each with the reason. The gRPC
+  axios, pg, Node, Apollo Server and the exports of a package.
+- **Packs:** `withoutSeed.ts` has ten, each with the reason. The gRPC
   and Connect packs need a seed with their first pattern.
 - **Values a pack declares:** a program has one use of each object. No
   rewrite moves an error handler, a request's body or headers, a

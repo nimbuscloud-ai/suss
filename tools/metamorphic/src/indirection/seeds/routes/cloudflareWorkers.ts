@@ -1,11 +1,11 @@
 import cloudflareWorkersFramework from "@suss/packs/cloudflare-workers";
 
-import { typescript } from "../../language.js";
+import { indented, typedArrow, typescript } from "../../language.js";
 import { typescriptReader } from "../../readers.js";
 import { comparedAsUnits } from "../../units.js";
 import { ROUTE_ORDER } from "./order.js";
 
-import type { Import } from "../../language.js";
+import type { ExportForms, Import } from "../../language.js";
 import type { ProgramSeed } from "../../seed.js";
 
 const ENV = `declare global {
@@ -18,6 +18,16 @@ export interface Env {
   SESSIONS: KVNamespace;
 }
 `;
+
+/** The ways to write the default export, which has the handler in its `fetch` field. */
+const DEFAULT_EXPORTS: ExportForms = {
+  "an export by the function's name": (text) =>
+    `${typescript.func(text)}\n\nconst worker = { fetch: ${text.name} };\n\nexport default worker;`,
+  "a function written in the exported object": (text) =>
+    `export default {\n${indented(`fetch: ${typedArrow(text)},`, "  ")}\n};`,
+  "a method of the exported object": (text) =>
+    `export default {\n${indented(`${typescript.method({ ...text, name: "fetch" })},`, "  ")}\n};`,
+};
 
 const ENV_TYPE: Import = { from: "/env", names: ["Env"], typeOnly: true };
 
@@ -92,6 +102,7 @@ return Response.json({ latest: await ${use.env} }, { status: 200 });`,
         {
           kind: "statement",
           text: ({ ref }) => `export default { fetch: ${ref.handler} };`,
+          exports: { object: "handler", forms: DEFAULT_EXPORTS },
         },
       ],
     },

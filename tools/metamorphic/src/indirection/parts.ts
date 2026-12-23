@@ -6,7 +6,7 @@
  */
 
 import type { Form, Placed } from "./forms.js";
-import type { Import, Language, Parameter } from "./language.js";
+import type { ExportForms, Import, Language, Parameter } from "./language.js";
 
 /** What a program writes to reach each object, and to do the one thing it does with it. */
 export interface Written {
@@ -162,6 +162,8 @@ export interface StatementUse {
   readonly imports?: readonly Import[];
   /** The file, when it isn't the main one. */
   readonly module?: string;
+  /** For a statement that exports a function its framework looks for: the function, and the other ways to write both. */
+  readonly exports?: { readonly object: string; readonly forms: ExportForms };
 }
 
 export type Use = CallUse | ExportUse | StatementUse;
