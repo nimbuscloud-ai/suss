@@ -123,7 +123,7 @@ async function projectOf(one: Case): Promise<string> {
           strict: true,
           ...one.options,
         },
-        include: ["src", "packages"],
+        include: ["src", "packages/*/src"],
       }),
       "src/orders.ts": HANDLER,
       "src/pages.ts": pagesWith(one.importing),
@@ -159,7 +159,71 @@ const ADDS_SIZES: readonly Step[] = [
   { remove: ["src/sizes.ts"] },
 ];
 
+const DECLARES_READ_SIZE =
+  "export declare function readSize(name: string): number;\n";
+const PASSES_ON_READ_SIZE = 'export { readSize } from "./read";\n';
+const toolsManifest = (types: string) =>
+  JSON.stringify({ name: "@acme/tools", types });
+
+/**
+ * A sibling package the project gets `readSize` from through an entry with
+ * no source. The `sizes` entry can lead to the source, once its built file
+ * and its source are both there. The package's own handler calls the source
+ * too, which gives it a summary to link to.
+ */
+const TWO_ENTRIES: Files = {
+  "packages/tools/package.json": JSON.stringify({
+    name: "@acme/tools",
+    exports: { ".": "./dist/main.d.ts", "./sizes": "./dist/sizes.d.ts" },
+  }),
+  "packages/tools/dist/main.d.ts": PASSES_ON_READ_SIZE,
+  "packages/tools/dist/read.d.ts": DECLARES_READ_SIZE,
+  "packages/tools/src/server.ts":
+    'import { readSize } from "./sizes";\nexport const get = (id: string) => readSize(id);\n',
+};
+const LINKS_TOOLS = { "node_modules/@acme/tools": "packages/tools" };
+
 const CASES: Record<string, Case> = {
+  "the built file of an entry in a sibling package": {
+    importing: 'import { readSize } from "@acme/tools";',
+    files: { ...TWO_ENTRIES, "packages/tools/src/sizes.ts": readSize(1) },
+    links: LINKS_TOOLS,
+    steps: [
+      { write: { "packages/tools/dist/sizes.d.ts": PASSES_ON_READ_SIZE } },
+      { remove: ["packages/tools/dist/sizes.d.ts"] },
+    ],
+  },
+  "the source of an entry in a sibling package": {
+    importing: 'import { readSize } from "@acme/tools";',
+    files: {
+      ...TWO_ENTRIES,
+      "packages/tools/dist/sizes.d.ts": PASSES_ON_READ_SIZE,
+    },
+    links: LINKS_TOOLS,
+    steps: [
+      { write: { "packages/tools/src/sizes.ts": readSize(1) } },
+      { remove: ["packages/tools/src/sizes.ts"] },
+    ],
+  },
+  "a sibling's package.json that points at its source or its built files": {
+    importing: 'import { readSize } from "../packages/tools/dist/read";',
+    files: {
+      ...TWO_ENTRIES,
+      "packages/tools/package.json": toolsManifest("src/sizes.ts"),
+      "packages/tools/dist/sizes.d.ts": PASSES_ON_READ_SIZE,
+      "packages/tools/src/sizes.ts": readSize(1),
+    },
+    steps: [
+      {
+        write: {
+          "packages/tools/package.json": toolsManifest("dist/sizes.d.ts"),
+        },
+      },
+      {
+        write: { "packages/tools/package.json": toolsManifest("src/sizes.ts") },
+      },
+    ],
+  },
   "sizes.ts": { importing: FROM_SIZES, steps: ADDS_SIZES },
   "sizes.tsx": {
     importing: FROM_SIZES,

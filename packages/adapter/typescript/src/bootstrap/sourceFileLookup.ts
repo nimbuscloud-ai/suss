@@ -102,6 +102,10 @@ export function sourceFileFor(
 
 const JAVASCRIPT_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
 
+export function isJavaScript(filePath: string): boolean {
+  return JAVASCRIPT_EXTENSIONS.has(path.extname(filePath));
+}
+
 /**
  * Whether the compiler binds the file at this path, which it has to
  * before the checker can answer anything about it. A project that does
@@ -110,7 +114,7 @@ const JAVASCRIPT_EXTENSIONS = new Set([".js", ".jsx", ".mjs", ".cjs"]);
  * default for `allowJs` follows `checkJs`, the way the compiler reads it.
  */
 export function checkerReads(project: Project, filePath: string): boolean {
-  if (!JAVASCRIPT_EXTENSIONS.has(path.extname(filePath))) {
+  if (!isJavaScript(filePath)) {
     return true;
   }
   const options = project.getCompilerOptions();

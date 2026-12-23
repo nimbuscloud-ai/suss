@@ -14,7 +14,7 @@ import { peelValue } from "../walk/unwrap.js";
 import { valuesGiven, valuesInNoOrder } from "./severalWrites.js";
 import { declarationsBehind } from "./unfollowedCall.js";
 
-import type { ResolutionStore } from "../facts/store.js";
+import type { PassedRequire, ResolutionStore } from "../facts/store.js";
 
 /** Whether a callee the type checker declares nothing for is a member of a project file's module. */
 export function readsRequiredProjectFile(
@@ -32,19 +32,16 @@ export function readsRequiredProjectFile(
 }
 
 /**
- * The callees the rules followed through a `require` and past a name with
- * several writes in no order. In a TypeScript file the type checker can't
- * show the walk that name, and the rules leave out a write they can't
+ * Whether the rules followed a callee through a `require` and past a name
+ * with several writes in no order. In a TypeScript file the type checker
+ * can't show the walk that name, and the rules leave out a write they can't
  * follow, so the function they came to may not be the one that runs.
  */
 export function followedPastSeveralWrites(
-  callees: readonly Node[],
-  resolution: ResolutionStore,
-): ReadonlySet<Node> {
-  const passed = resolution.passedThroughRequire(callees);
-  return new Set(
-    callees.filter((callee) => passed.get(callee)?.some(mayBeSeveral) ?? false),
-  );
+  callee: Node,
+  passed: PassedRequire,
+): boolean {
+  return passed.get(callee)?.some(mayBeSeveral) ?? false;
 }
 
 function mayBeSeveral(passed: Node): boolean {

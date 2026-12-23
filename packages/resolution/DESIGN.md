@@ -1981,9 +1981,13 @@ passedThrough(x, o)  :- passedThrough(x, y), readsProperty(y, o, n)
 
 `wantedPassedThrough(x, y)` is the answer, and the caller checks each `y`
 for a name with several writes. Unlike `sourceChain`, this takes the
-property step, so it goes on into the member an object contains. The
-TypeScript adapter asks it only once a file has a `require` of a project
-file.
+property step, so it goes on into the member an object contains.
+
+`resolves` had to ask for each of these steps to find the function. So
+the TypeScript adapter adds `wantedPassed(x)` to the question that found
+it, before that question is cleared, and the list costs one join over
+steps that are already there. The adapter adds it only once a file has a
+`require` of a project file.
 
 ## A type the callers declare
 
