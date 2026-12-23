@@ -26,6 +26,7 @@ const COMMON = `
   export declare class ParseIntPipe { constructor(options?: object); }
   export declare class DefaultValuePipe { constructor(value: unknown); }
   export declare class ValidationPipe { constructor(options?: object); }
+  export interface INestApplication { use(...args: unknown[]): this; }
   export declare class HttpException extends Error { constructor(body: unknown, status: number); }
   export declare class NotFoundException extends HttpException { constructor(message?: string); }
 `;
@@ -645,6 +646,15 @@ describe("the middleware a NestJS application takes itself", () => {
       ...files,
     },
   });
+  /** The same, with the application passed to what a second file declares. */
+  const calling = (body: string, setup: string): App =>
+    started(body, {
+      "setup.ts": `
+        import type { INestApplication } from "@nestjs/common";
+        import type { NestExpressApplication } from "@nestjs/platform-express";
+        import { requireLogin } from "./login";
+        ${setup}`,
+    });
   const LOGIN = "middleware requireLogin";
 
   it.each([
@@ -741,18 +751,38 @@ describe("the middleware a NestJS application takes itself", () => {
          run() { this.app.use(requireLogin); }
        }`,
     ],
+    [
+      "an application that may be missing",
+      "configure(app);",
+      "export function configure(app?: INestApplication | null) { app?.use(requireLogin); }",
+    ],
+    [
+      "a type of the project's own for it",
+      "configure(app);",
+      `interface Api extends INestApplication { started: boolean }
+       type Server = Api;
+       export function configure(app: Server) { app.use(requireLogin); }`,
+    ],
+    [
+      "a type parameter",
+      "configure(app);",
+      "export function configure<T extends INestApplication>(app: T): T { app.use(requireLogin); return app; }",
+    ],
   ])("follows %s", async (_, body, setup) => {
-    const app = started(body, {
-      "setup.ts": `
-        import type { INestApplication } from "@nestjs/common";
-        import type { NestExpressApplication } from "@nestjs/platform-express";
-        import { requireLogin } from "./login";
-        ${setup}`,
-    });
-    expect(await gapsAround("@Get() go() {}", app)).toEqual([
+    expect(await gapsAround("@Get() go() {}", calling(body, setup))).toEqual([
       LOGIN,
       "middleware Maintenance",
     ]);
+  });
+
+  it("follows one when the library isn't installed", async () => {
+    const app = calling(
+      "configure(app);",
+      "export function configure(app: INestApplication | undefined) { app?.use(requireLogin); }",
+    );
+    expect(
+      await gapsAround("@Get() go() {}", { ...app, installed: false }),
+    ).toEqual([LOGIN, "middleware Maintenance"]);
   });
 });
 
