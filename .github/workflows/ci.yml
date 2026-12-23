@@ -137,14 +137,18 @@ jobs:
       # One `tsc --build` over the project graph, not one process per
       # package. The incremental state under each package's .tsbuild is
       # cached, so an unchanged package costs nothing. The key moves
-      # with the same sources as the turbo cache, so a run over sources
-      # already typechecked saves nothing.
+      # with the sources, so a run over sources already typechecked
+      # saves nothing.
+      - uses: ./.github/actions/typecheck-hash
+        id: sources
+        if: steps.prepare.outputs.docs_only != 'true'
+
       - name: Cache the typecheck graph
         if: steps.prepare.outputs.docs_only != 'true'
         uses: actions/cache@v4
         with:
           path: "**/.tsbuild"
-          key: tsbuild-${{ runner.os }}-${{ steps.prepare.outputs.inputs }}
+          key: tsbuild-${{ runner.os }}-${{ steps.sources.outputs.hash }}
           restore-keys: |
             tsbuild-${{ runner.os }}-
 
@@ -301,25 +305,15 @@ jobs:
         if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
         run: npm run test:acceptance
 
-      # Save whatever turbo produced even when a step above failed, so
-      # the next run of this job still finds it. See turbo-cache-save.
-      - name: Save the turbo cache
-        if: always()
-        uses: ./.github/actions/turbo-cache-save
-        with:
-          key: ${{ steps.prepare.outputs.key }}
-
       # Kept as a run artifact so the warm-cache workflow can save this
       # entry under main's own ref once the pull request merges, since a
       # cache entry this job saves is scoped to the pull request's ref.
-      - name: Upload the turbo cache for warm-cache
-        if: always() && steps.prepare.outputs.docs_only != 'true'
+      - name: Upload the typecheck graph for warm-cache
+        if: steps.prepare.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: turbo-checks-${{ steps.prepare.outputs.inputs }}
-          path: |
-            .turbo
-            **/.tsbuild
+          name: tsbuild-${{ steps.sources.outputs.hash }}
+          path: "**/.tsbuild"
           include-hidden-files: true
           retention-days: 2
 
@@ -354,21 +348,6 @@ jobs:
       - name: Tests of the plugins and tools
         if: steps.prepare.outputs.docs_only != 'true'
         run: npm run test:tools
-
-      - name: Save the turbo cache
-        if: always()
-        uses: ./.github/actions/turbo-cache-save
-        with:
-          key: ${{ steps.prepare.outputs.key }}
-
-      - name: Upload the turbo cache for warm-cache
-        if: always() && steps.prepare.outputs.docs_only != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: turbo-test-${{ steps.prepare.outputs.inputs }}
-          path: .turbo
-          include-hidden-files: true
-          retention-days: 2
 
   behaviour:
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -417,21 +396,6 @@ jobs:
       - name: Self check
         if: steps.prepare.outputs.docs_only != 'true'
         run: npm run check:self
-
-      - name: Save the turbo cache
-        if: always()
-        uses: ./.github/actions/turbo-cache-save
-        with:
-          key: ${{ steps.prepare.outputs.key }}
-
-      - name: Upload the turbo cache for warm-cache
-        if: always() && steps.prepare.outputs.docs_only != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: turbo-behaviour-${{ steps.prepare.outputs.inputs }}
-          path: .turbo
-          include-hidden-files: true
-          retention-days: 2
 
   # The name a branch ruleset requires. It waits on the three jobs, so
   # that splitting the work above did not change what a pull request
