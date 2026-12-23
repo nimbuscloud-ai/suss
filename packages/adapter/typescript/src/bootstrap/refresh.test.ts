@@ -96,6 +96,7 @@ async function makeProject(): Promise<string> {
     ].join("\n"),
   );
   await write(dir, "src/status.ts", statusFile(200));
+  await clockTick();
   return dir;
 }
 
@@ -120,20 +121,29 @@ async function freshRun(dir: string): Promise<BehavioralSummary[]> {
 }
 
 /**
- * Stats `file` with its mtime and ctime held at `at`, as a file system
- * whose clock has not ticked since would report them. `Date.now()` stays
- * at `at` too, so however long the test runs, no time has passed.
- * Returns the undo.
+ * An adapter made within a tick of the file system's clock can take a file
+ * written before it for one that changed after it.
  */
-function holdClockFor(file: string, at: number): () => void {
+const clockTick = (): Promise<void> => setTimeout(20);
+
+/**
+ * Stats `file`, or everything in it when it is a folder, with its mtime and
+ * ctime held at `changedAt`, as a file system whose clock has not ticked
+ * since would report them. `Date.now()` stays at `at`, so however long the
+ * test runs, no time has passed. Returns the undo.
+ */
+function holdClockFor(file: string, at: number, changedAt = at): () => void {
   vi.useFakeTimers({ toFake: ["Date"], now: at });
-  const hold = <S extends { mtimeMs: number; ctimeMs: number }>(
+  const hold = <S extends { mtimeMs: number; ctimeMs: number } | undefined>(
     target: unknown,
     stat: S,
   ): S => {
-    if (String(target) === file) {
-      stat.mtimeMs = at;
-      stat.ctimeMs = at;
+    if (
+      stat !== undefined &&
+      `${target}${path.sep}`.startsWith(file + path.sep)
+    ) {
+      stat.mtimeMs = changedAt;
+      stat.ctimeMs = changedAt;
     }
     return stat;
   };
@@ -317,14 +327,38 @@ describe("an adapter kept between runs", () => {
     expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
   });
 
-  it("starts over when a package.json sends an import elsewhere, and not for another field", async () => {
-    const dir = await makeProject();
+  /** Makes `./status` a folder whose package.json says which of two files an import gets. */
+  async function withStatusFolder(dir: string) {
     const manifest = (fields: object): Promise<void> =>
       write(dir, "src/status/package.json", JSON.stringify(fields));
     await fs.rm(path.join(dir, "src/status.ts"));
     await write(dir, "src/status/ok.ts", statusFile(200));
     await write(dir, "src/status/teapot.ts", statusFile(418));
     await manifest({ main: "./ok.ts" });
+    await clockTick();
+    return manifest;
+  }
+
+  it("starts over when a package.json changes and the file system's clock is behind", async () => {
+    const dir = await makeProject();
+    const manifest = await withStatusFolder(dir);
+    const now = Date.now();
+    const release = holdClockFor(path.join(dir, "src/status"), now, now - 8);
+    try {
+      const kept = adapterFor(dir);
+      await kept.extractAll();
+
+      await manifest({ main: "./teapot.ts" });
+
+      expect(kept.refresh().startedOver).toContain("package.json");
+    } finally {
+      release();
+    }
+  });
+
+  it("starts over when a package.json sends an import elsewhere, and not for another field", async () => {
+    const dir = await makeProject();
+    const manifest = await withStatusFolder(dir);
     const kept = adapterFor(dir);
     await kept.loadProgram();
     const before = await kept.extractAll();
@@ -397,8 +431,7 @@ describe("an adapter kept between runs", () => {
         `${at}/index.d.ts`,
         `export declare function price(): { status: ${status} };\n`,
       );
-      // An adapter made in the same millisecond takes this for a later install.
-      await setTimeout(2);
+      await clockTick();
     };
     const importsPricing = (dir: string): Promise<void> =>
       write(
@@ -458,6 +491,31 @@ describe("an adapter kept between runs", () => {
       expect(comparable(await kept.extractAll())).toEqual(
         comparable(await freshRun(dir)),
       );
+    });
+
+    it("starts over for an install right after a check, with the file system's clock behind", async () => {
+      const dir = await makeProject();
+      await install(dir, "pricing", "1.0.0", 200);
+      const kept = adapterFor(dir);
+      await kept.extractAll();
+      expect(kept.refresh().startedOver).toBeNull();
+      await importsPricing(dir);
+      const now = Date.now();
+      const release = holdClockFor(
+        path.join(dir, "node_modules"),
+        now,
+        now - 8,
+      );
+      try {
+        expect(kept.refresh().startedOver).toBeNull();
+        await kept.extractAll();
+
+        await install(dir, "pricing", "2.0.0", 404);
+
+        expect(kept.refresh().startedOver).toBe("an installed package changed");
+      } finally {
+        release();
+      }
     });
   });
 

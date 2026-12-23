@@ -10,7 +10,11 @@
 
 import path from "node:path";
 
-import { packageNameIn, packagesFound } from "@suss/extractor";
+import {
+  earliestFileTime,
+  packageNameIn,
+  packagesFound,
+} from "@suss/extractor";
 
 import { takesEveryTypesPackage } from "./automaticTypes.js";
 
@@ -80,7 +84,7 @@ export function checkPackages(
   before: PackagesSeen | null,
   madeAt: number,
 ): { seen: PackagesSeen; changed: boolean } {
-  const checkedAt = Date.now();
+  const checkedAt = earliestFileTime();
   const asked = packageLookupsIn(project);
   const lookups = JSON.stringify(asked);
   const { hash, changedAt } = packagesFound(asked);
