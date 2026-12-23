@@ -535,8 +535,8 @@ function thrownBy(
 
 /**
  * Why a handler's outcome for this throw may not happen: the framework
- * may not hand the throw on, or a handler before it may catch it, for
- * the reason the throw already gives.
+ * may not hand the throw on, the wrapper that throws may not run, or a
+ * handler before it may catch it, for the reason the throw already gives.
  */
 function doubtOfThrow(
   transition: Transition,
@@ -544,6 +544,10 @@ function doubtOfThrow(
 ): ConfidenceInfo | undefined {
   if (rejections !== undefined) {
     return lowConfidence(rejections.reason);
+  }
+  const mayNotRun = readWrapperMetadata(transition)?.from?.mayNotRun;
+  if (mayNotRun !== undefined) {
+    return lowConfidence(mayNotRun);
   }
   return mayBeCaught(transition) && transition.confidence?.level === "low"
     ? transition.confidence

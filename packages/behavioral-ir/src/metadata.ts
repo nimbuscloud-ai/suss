@@ -254,7 +254,8 @@ const WrapperReferenceSchema = z.object({
   /**
    * Why the wrapper may not run for this unit, when it may not: a router
    * mounted in two places where only one of them registers it. The
-   * outcomes it adds are low confidence with this reason.
+   * outcomes it adds are low confidence with this reason, and so is what
+   * an error handler sends for its throw.
    */
   mayNotRun: z.string().optional(),
   /**
