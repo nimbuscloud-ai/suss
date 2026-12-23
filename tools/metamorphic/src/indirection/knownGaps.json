@@ -1102,7 +1102,7 @@
     ],
     "hono": ["401, with a router", "an error handler, with a router"],
     "hono, require": ["401, with a router", "an error handler, with a router"],
-    "nestjs-rest": ["401", "an error handler"],
+    "nestjs-rest": ["401"],
     "nextjs": ["400", "401"],
     "nextjs, require": ["400", "401"],
     "ts-rest": ["everything"],
