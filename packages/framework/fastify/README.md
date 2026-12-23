@@ -47,6 +47,19 @@ A hook can be one function or a list, and each one gets a summary of its own. If
 
 The options can be in a variable, spread from another object or imported. When suss can't read part of them, it still lists the route and says which part is missing.
 
+## Plugins
+
+```ts
+app.register(orders, { prefix: "/v1" });
+app.register(import("./users.js"), { prefix: "/v1" });
+
+async function orders(one: FastifyInstance) {
+  one.get("/orders/:id", getOrder);
+}
+```
+
+suss follows each plugin written in the project and puts the prefix in front of its routes, so this gives `GET /v1/orders/:id`. A plugin can register others, and their prefixes add up. A plugin wrapped in `fastify-plugin` registers on the app outside it and ignores the prefix, as in Fastify.
+
 ## Route helpers
 
 ```ts
@@ -67,16 +80,18 @@ This pack doesn't take any options. If an older config file still sets `registra
 
 ## What it can't read
 
-Most Fastify apps keep their routes in plugins, and suss doesn't read those yet. It tells you which calls it skipped:
+suss tells you about some of the calls it skips:
 
 | You write | What suss says |
 |---|---|
-| `app.register(orders, { prefix: "/v1" })` | `suss check` lists the call under `Not read`, with its file and line. The routes in the plugin are missing. |
-| `app.addHook("preHandler", fn)`, and `onRequest`, `preParsing` or `preValidation` | The same. Each route on that app also gets a gap saying the hook may respond before the handler does. |
+| `app.register(cors)`, or `@fastify/autoload` | `suss check` lists the call under `Not read`, with its file and line. Any routes that plugin adds are missing. |
+| `app.addHook("preHandler", fn)`, and `onRequest`, `preParsing` or `preValidation` | The same. Each route the hook runs for, in plugins too, also gets a gap saying the hook may respond before the handler does. |
 
 - `suss check` lists `setErrorHandler` and `setNotFoundHandler` the same way. The responses they send are missing.
-- For a plugin, suss lists the `register` call that adds it. It doesn't list the calls inside the plugin.
-- `suss check` doesn't report a client's call to a route a Fastify app doesn't have, because that route may be in a plugin.
+- `suss check` doesn't report a client's call to a route a Fastify app doesn't have, because that route may be in a plugin suss didn't read.
+- When two plugins pass their apps to one helper, the routes in it are left out, and a gap says so.
+- When suss can't read a plugin's prefix, its routes keep the path they're written with, at low confidence.
+- A route written without a leading slash gets the wrong path when its plugin's prefix ends in one. For `get("a")` under `/v1/`, suss says `/v1a` and Fastify serves `/v1/a`.
 - suss doesn't read a call chained on another route, such as the second one in `app.get("/a", a).get("/b", b)`. It does read a route called on `app.withTypeProvider()`.
 - When a route's options set a hook from a package, or one suss can't follow such as `app.authenticate`, the route gets a gap that says which hook it is. The responses that hook sends are missing.
 - A status that a `preSerialization` or `onSend` hook sets with `reply.code(...)` isn't recorded.

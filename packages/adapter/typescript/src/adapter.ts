@@ -213,6 +213,7 @@ import {
   buildMountPrefixIndex,
   type MountPrefixIndex,
 } from "./discovery/mountPrefix.js";
+import { findPluginApps, recordPluginApps } from "./discovery/pluginApps.js";
 import { readRegisteringFiles } from "./discovery/registrationCall.js";
 import {
   expandRestWrapperCallers,
@@ -3897,6 +3898,9 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   timer.time("filesGivenRoutables", () =>
     addFilesGivenRoutables(packsByFile, resolution, reading.mayWalk),
   );
+  const plugins = timer.time("pluginApps", () =>
+    findPluginApps(packsByFile, resolution, reading.mayWalk),
+  );
   const sourceFiles = [
     ...new Set([...reading.sourceFiles, ...packsByFile.keys()]),
   ];
@@ -3917,7 +3921,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   // A route on a mounted router needs the mount's prefix folded into
   // its path before the walk below builds its binding.
   const mountPrefixes = timer.time("mountPrefix", () =>
-    buildMountPrefixIndex(packsByFile, resolution, root),
+    buildMountPrefixIndex(packsByFile, resolution, root, plugins),
   );
 
   // A route's own body is not all of its wire behaviour, so the
@@ -4064,6 +4068,10 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         const walked = withDependencySink(sink, () => {
           for (const helperFile of projectHelpers.helperFilesFor(sourceFile)) {
             recordFileDependency(helperFile);
+          }
+
+          if (applicablePacks.some((pack) => pack.plugins !== undefined)) {
+            recordPluginApps(rootPath, resolution);
           }
 
           for (const manifest of mountPrefixes.manifestsReadFor?.(rootPath) ??
@@ -4270,6 +4278,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     mounts: mountPrefixes.servedBeside ?? new Map(),
     servers: mountPrefixes.servers ?? new Map(),
     listedMounts: mountPrefixes.listedMounts ?? new Set(),
+    pluginsFollowed: mountPrefixes.pluginsFollowed ?? new Set(),
     helpers: projectHelpers,
   };
   timer.time("stampServedBeside", () => stampServedBesideOn(enriched, beside));

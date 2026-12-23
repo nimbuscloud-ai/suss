@@ -68,6 +68,8 @@ export interface ServedBesideRun {
   servers: ReadonlyMap<string, ReadonlySet<string>>;
   /** The literals of each list whose every router a loop mounted, so storing a router there hides no route. */
   listedMounts: ReadonlySet<string>;
+  /** The calls that register a plugin suss followed, by node id. */
+  pluginsFollowed: ReadonlySet<string>;
   /** The registrations inside project helpers that their call sites fill in. */
   helpers: ExpandedRegistrations;
 }
@@ -137,7 +139,10 @@ function stampFrom(
  * Each call on an app a pack builds that the pack says it doesn't read. An app with no route suss read has no summary to say this on.
  */
 export function registrationsUnreadIn(
-  run: Pick<ServedBesideRun, "frameworks" | "servers" | "store">,
+  run: Pick<
+    ServedBesideRun,
+    "frameworks" | "servers" | "store" | "pluginsFollowed"
+  >,
 ): RegistrationUnread[] {
   return run.frameworks.flatMap((pack) => {
     const methods = new Set(pack.registersUnread ?? []);
@@ -157,7 +162,11 @@ export function registrationsUnreadIn(
     return uses.flatMap(({ calls }) =>
       calls.flatMap(({ call, method }) => {
         const node = run.store.factAccess().nodeOf(call);
-        if (node === undefined || !Node.isCallExpression(node)) {
+        if (
+          node === undefined ||
+          !Node.isCallExpression(node) ||
+          run.pluginsFollowed.has(call)
+        ) {
           return [];
         }
 
