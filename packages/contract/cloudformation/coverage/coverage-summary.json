@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 1128,
-      "covered": 1006,
+      "covered": 1003,
       "skipped": 0,
-      "pct": 89.18
+      "pct": 88.91
     },
     "branchesTrue": {
       "total": 0,
@@ -182,9 +182,9 @@
     },
     "branches": {
       "total": 273,
-      "covered": 252,
+      "covered": 251,
       "skipped": 0,
-      "pct": 92.3
+      "pct": 91.94
     }
   },
   "src/messageWiring.ts": {
@@ -234,9 +234,9 @@
     },
     "branches": {
       "total": 96,
-      "covered": 85,
+      "covered": 83,
       "skipped": 0,
-      "pct": 88.54
+      "pct": 86.45
     }
   },
   "src/templatePlace.ts": {

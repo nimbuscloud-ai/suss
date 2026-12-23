@@ -83,32 +83,6 @@
       "pct": 92.24
     }
   },
-  "src/hcl.d.ts": {
-    "lines": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
-    },
-    "functions": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
-    },
-    "statements": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
-    },
-    "branches": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
-    }
-  },
   "src/hclDocument.ts": {
     "lines": {
       "total": 7,
@@ -237,32 +211,6 @@
       "covered": 31,
       "skipped": 0,
       "pct": 96.87
-    }
-  },
-  "src/pack.ts": {
-    "lines": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
-    },
-    "functions": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
-    },
-    "statements": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
-    },
-    "branches": {
-      "total": 0,
-      "covered": 0,
-      "skipped": 0,
-      "pct": 100
     }
   },
   "src/references.ts": {

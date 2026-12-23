@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 325,
-      "covered": 308,
+      "covered": 305,
       "skipped": 0,
-      "pct": 94.76
+      "pct": 93.84
     },
     "branchesTrue": {
       "total": 0,
@@ -130,9 +130,9 @@
     },
     "branches": {
       "total": 130,
-      "covered": 125,
+      "covered": 123,
       "skipped": 0,
-      "pct": 96.15
+      "pct": 94.61
     }
   },
   "src/spec.ts": {
@@ -208,9 +208,9 @@
     },
     "branches": {
       "total": 102,
-      "covered": 93,
+      "covered": 92,
       "skipped": 0,
-      "pct": 91.17
+      "pct": 90.19
     }
   }
 }

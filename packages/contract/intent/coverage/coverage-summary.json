@@ -20,9 +20,9 @@
     },
     "branches": {
       "total": 64,
-      "covered": 58,
+      "covered": 57,
       "skipped": 0,
-      "pct": 90.62
+      "pct": 89.06
     },
     "branchesTrue": {
       "total": 0,
@@ -52,9 +52,9 @@
     },
     "branches": {
       "total": 64,
-      "covered": 58,
+      "covered": 57,
       "skipped": 0,
-      "pct": 90.62
+      "pct": 89.06
     }
   }
 }
