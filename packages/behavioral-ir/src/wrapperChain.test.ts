@@ -43,6 +43,20 @@ describe("wrapperIndex", () => {
     ).toBe(first);
   });
 
+  it("takes the function a factory returns when both are on one line", () => {
+    const factory = unit("requires", "src/guards.ts", 2);
+    const returned = unit("requires", "src/guards.ts", 2);
+    returned.identity.nameKind = "label";
+
+    expect(
+      wrapperFor(wrapperIndex([factory, returned]), {
+        file: "src/guards.ts",
+        name: "requires",
+        line: 2,
+      }),
+    ).toBe(returned);
+  });
+
   it("finds nothing for a file the run has no summaries from", () => {
     expect(
       wrapperFor(index, { file: "src/other.ts", name: "use" }),

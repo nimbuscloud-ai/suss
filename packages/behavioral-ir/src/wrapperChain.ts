@@ -38,7 +38,9 @@ export function wrapperIndex(
 /**
  * The summary this reference points at, or undefined when the run has
  * none. Two inline functions registered in one file can share a name,
- * and the line tells them apart.
+ * and the line tells them apart. A factory written as
+ * `(role) => (req, res, next) => ...` shares its name and its line with
+ * the function it returns, whose name is only a label.
  */
 export function wrapperFor(
   index: WrapperIndex,
@@ -48,8 +50,12 @@ export function wrapperFor(
   if (reference.line === undefined) {
     return sharing[0];
   }
+  const onLine = sharing.filter(
+    (one) => one.location.range.start === reference.line,
+  );
   return (
-    sharing.find((one) => one.location.range.start === reference.line) ??
+    onLine.find((one) => one.identity.nameKind === "label") ??
+    onLine[0] ??
     sharing[0]
   );
 }

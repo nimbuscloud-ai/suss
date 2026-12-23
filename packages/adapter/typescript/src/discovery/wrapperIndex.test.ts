@@ -858,7 +858,7 @@ describe("wrapper registrations, end to end", () => {
     const summaries = await adapter.extractAll();
 
     expect(wrappersOf(summaries, "/orders")).toEqual([
-      { file: "/app.ts", name: "defaultHook" },
+      { file: "/app.ts", name: "defaultHook", line: 6 },
     ]);
     expect(statusesOf(summaryFor(summaries, "/orders"))).toEqual([422, 200]);
   });
