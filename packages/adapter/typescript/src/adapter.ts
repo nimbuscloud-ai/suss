@@ -1782,6 +1782,29 @@ function discoverUnitsOrReport(
   );
 }
 
+/**
+ * The library calls each pack's own discovery found in a file, by pack
+ * and file, for the pass over wrappers, which looks up the call a
+ * wrapper makes.
+ */
+type CallsFound = Map<string, readonly DiscoveredUnit[]>;
+
+function callsFoundKey(pack: PatternPack, file: SourceFile): string {
+  return `${pack.name}:${file.getFilePath()}`;
+}
+
+/** The units found at a library call by the pack's own patterns and hooks, the ones a file is asked for again without the project's helpers. */
+function ownCallsAmong(
+  units: readonly DiscoveredUnit[],
+  pack: PatternPack,
+): DiscoveredUnit[] {
+  return units.filter(
+    ({ callSite, pattern }) =>
+      callSite !== undefined &&
+      (pattern === undefined || pack.discovery.includes(pattern)),
+  );
+}
+
 function extractFromSourceFile(
   sourceFile: SourceFile,
   frameworks: PatternPack[],
@@ -1793,6 +1816,7 @@ function extractFromSourceFile(
   wrappers?: WrapperIndex,
   projectHelpers?: ProjectHelperIndex,
   rejectionReader?: RejectionReader,
+  callsFound?: CallsFound,
 ): BehavioralSummary[] {
   const summaries: BehavioralSummary[] = [];
   const recognizers = bodyRecognizersOf(frameworks, tallies, projectHelpers);
@@ -1825,6 +1849,10 @@ function extractFromSourceFile(
       resolution,
       mountPrefixes,
       projectHelpers,
+    );
+    callsFound?.set(
+      callsFoundKey(pack, sourceFile),
+      ownCallsAmong(units, pack),
     );
 
     // The wrapper index settles which registrations are error handlers
@@ -2442,6 +2470,7 @@ interface CallerReading {
   tallies: Map<string, PackTally>;
   projectHelpers: ProjectHelperIndex;
   resolution: ResolutionStore;
+  callsFound: CallsFound;
 }
 
 /** The library call inside a wrapper, and how its pack reads a request off it. */
@@ -2472,7 +2501,6 @@ function expandWrapperCallers(
   // Building the lookup walks the project's directory tree, so it waits
   // for the first summary that needs it.
   let lookup: SourceFileLookup | null = null;
-  const discovered = new Map<string, DiscoveredUnit[]>();
 
   for (const s of summaries) {
     const pack = wrapperPackOf(s, frameworks);
@@ -2490,7 +2518,7 @@ function expandWrapperCallers(
     ) {
       continue;
     }
-    const sink = sinkIn(func, pack, s, discovered, resolution);
+    const sink = sinkIn(func, pack, s, reading);
     if (
       sink === null ||
       sinkReading(sink, parametersAsHoles(func), resolution) !== null
@@ -2581,36 +2609,47 @@ function wrapperPackOf(
 }
 
 /**
- * The function's first library call, found by asking the pack's
- * discovery about the file again, when this summary was built from it.
- * A function that makes more than one request has a summary for each,
- * and the order they come in differs between a cold run and one that
- * reuses the cache, so the call decides which summary the wrapper is.
- * What each file gave back is kept, so a file with several client calls
- * is read once.
+ * The library calls the pack finds in a file: what the walk found, or
+ * for a file the walk took from the cache, what discovery finds now. The
+ * answer is kept, so a file with several client calls is read once.
+ */
+function libraryCallsIn(
+  file: SourceFile,
+  pack: PatternPack,
+  { callsFound, resolution }: CallerReading,
+): readonly DiscoveredUnit[] {
+  const key = callsFoundKey(pack, file);
+  const known = callsFound.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const units = discoverUnits(
+    file,
+    pack.discovery,
+    resolution,
+    undefined,
+    undefined,
+    pack,
+  );
+  const found = ownCallsAmong(units, pack);
+  callsFound.set(key, found);
+  return found;
+}
+
+/**
+ * The function's first library call, when this summary was built from
+ * it. A function that makes more than one request has a summary for
+ * each, and the order they come in differs between a cold run and one
+ * that reuses the cache, so the call decides which summary the wrapper
+ * is.
  */
 function sinkIn(
   func: FunctionRoot,
   pack: PatternPack,
   summary: BehavioralSummary,
-  discovered: Map<string, DiscoveredUnit[]>,
-  resolution: ResolutionStore,
+  reading: CallerReading,
 ): WrapperSink | null {
-  const file = func.getSourceFile();
-  const key = `${pack.name}:${file.getFilePath()}`;
-  let units = discovered.get(key);
-  if (units === undefined) {
-    units = discoverUnits(
-      file,
-      pack.discovery,
-      resolution,
-      undefined,
-      undefined,
-      pack,
-    );
-    discovered.set(key, units);
-  }
-  for (const unit of units) {
+  for (const unit of libraryCallsIn(func.getSourceFile(), pack, reading)) {
     const pattern =
       unit.pattern ?? pack.discovery.find((d) => d.kind === unit.kind);
     const read = unit.callSite?.request?.read;
@@ -3962,6 +4001,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const sinkByRoot = new Map<string, DependencySink>();
   const ownersBySummary = new Map<BehavioralSummary, Set<string>>();
   const skipped = new SkippedFiles(reading.skipFailedFiles);
+  const callsFound: CallsFound = new Map();
   timer.time("extract per-file", () => {
     for (const sourceFile of sourceFiles) {
       const rootPath = sourceFile.getFilePath();
@@ -4007,6 +4047,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             wrappers,
             projectHelpers,
             rejectionReader,
+            callsFound,
           );
         });
         for (const summary of walked) {
@@ -4048,7 +4089,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       wrapperInput,
       project,
       frameworks,
-      { packsByFile, tallies, projectHelpers, resolution },
+      { packsByFile, tallies, projectHelpers, resolution, callsFound },
       options,
     ),
   );

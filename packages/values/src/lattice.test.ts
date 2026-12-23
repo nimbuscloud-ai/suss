@@ -7,14 +7,17 @@ import {
   holePiece,
   type Item,
   mayBeReplaced,
+  mayChangeWhenAsked,
   namesOpenTo,
   openOnlyTo,
+  piecesOf,
   record,
   replaceable,
   sequence,
   string,
   text,
   textPiece,
+  unaskedHole,
   unbounded,
   type Value,
 } from "./value.js";
@@ -182,6 +185,51 @@ describe("join", () => {
     expect(
       namesOpenTo(join(limited, record([["method", text("POST")]], true))),
     ).toBeUndefined();
+  });
+
+  /** A hole for a read left unasked, which has an answer or doesn't. */
+  function unasked(hasAnswer: boolean): Value {
+    return unaskedHole("base", () => hasAnswer);
+  }
+
+  it.each<[string, (base: Value) => Value]>([
+    ["a hole", (base) => base],
+    ["a string", (base) => string([...piecesOf(base), textPiece(["/a"])])],
+    ["a sequence", (base) => sequence([base])],
+    ["a record", (base) => record([["url", base]])],
+    [
+      "a record in a record",
+      (base) => record([["to", record([["url", base]])]]),
+    ],
+  ])("asks about both reads that left the same value, in %s", (_, around) => {
+    const made = (hasAnswer: boolean): Value => around(unasked(hasAnswer));
+    for (const meet of [join, widen]) {
+      expect(meet(made(false), made(false))).toEqual(around(hole("base")));
+      expect(mayChangeWhenAsked(meet(made(false), made(false)))).toBe(false);
+      expect(mayChangeWhenAsked(meet(made(false), made(true)))).toBe(true);
+      expect(mayChangeWhenAsked(meet(made(true), made(false)))).toBe(true);
+      expect(mayChangeWhenAsked(meet(made(false), around(hole("base"))))).toBe(
+        true,
+      );
+    }
+  });
+
+  it("asks about the element two lists of any length have", () => {
+    const either = join(unbounded(unasked(false)), unbounded(unasked(true)));
+    expect(either).toEqual(unbounded(hole("base")));
+    expect(
+      either.kind === "unbounded" && mayChangeWhenAsked(either.element),
+    ).toBe(true);
+  });
+
+  it("forgets the question when only one side is a hole, since the other side may run", () => {
+    expect(mayChangeWhenAsked(join(unasked(false), text("/a")))).toBe(true);
+    expect(mayChangeWhenAsked(join(text("/a"), unasked(false)))).toBe(true);
+  });
+
+  it("gives back the same value when neither side has a question", () => {
+    const kept = record([["url", hole("base")]]);
+    expect(join(kept, record([["url", hole("base")]]))).toBe(kept);
   });
 });
 

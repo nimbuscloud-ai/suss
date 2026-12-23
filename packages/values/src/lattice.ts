@@ -9,11 +9,13 @@
  */
 
 import {
+  askingBoth,
   type Constant,
   force,
   hole,
   holePiece,
   type Item,
+  keepingMark,
   mayBeReplaced,
   type Piece,
   type Range,
@@ -23,6 +25,7 @@ import {
   textPiece,
   unbounded,
   type Value,
+  withoutQuestion,
 } from "./value.js";
 
 const CONSTANT_CAP = 8;
@@ -31,11 +34,7 @@ export function join(left: Value, right: Value): Value {
   const a = force(left);
   const b = force(right);
   if (sameValue(a, b)) {
-    // A default taken over an unread value on either side keeps its mark.
-    if (takenOverUnread(a) || takenOverUnread(b)) {
-      return takenOverUnread(b) ? b : a;
-    }
-    return mayBeReplaced(b) ? b : a;
+    return joinAlike(a, b);
   }
   const joined = joinUnlike(a, b);
   return (mayBeReplaced(a) || mayBeReplaced(b)) && joined.kind !== "hole"
@@ -43,12 +42,71 @@ export function join(left: Value, right: Value): Value {
     : joined;
 }
 
-function joinUnlike(a: Value, b: Value): Value {
-  if (a.kind === "hole") {
+function joinAlike(a: Value, b: Value): Value {
+  // A default taken over an unread value on either side keeps its mark.
+  if (takenOverUnread(a) || takenOverUnread(b)) {
+    return takenOverUnread(b) ? b : a;
+  }
+  return mayBeReplaced(b) ? withQuestionsOf(b, a) : withQuestionsOf(a, b);
+}
+
+/**
+ * `left`, with the questions left unasked about `right` on the same
+ * holes, since an answer to either could change what they join to. The
+ * two are the same value, so their parts line up.
+ */
+function withQuestionsOf(left: Value, right: Value): Value {
+  const a = force(left);
+  const b = force(right);
+  if (a === b) {
     return a;
   }
+  if (a.kind === "hole") {
+    return askingBoth(a, b);
+  }
+  if (a.kind === "string" && b.kind === "string") {
+    const pieces = a.pieces.map((piece, at) =>
+      askingBoth(piece, b.pieces[at] ?? piece),
+    );
+    return pieces.every((piece, at) => piece === a.pieces[at])
+      ? a
+      : keepingMark(a, { ...a, pieces });
+  }
+  if (a.kind === "sequence" && b.kind === "sequence") {
+    const items = a.items.map((item, at) => itemAsking(item, b.items[at]));
+    return items.every((item, at) => item === a.items[at])
+      ? a
+      : keepingMark(a, { ...a, items });
+  }
+  if (a.kind === "unbounded" && b.kind === "unbounded") {
+    const element = withQuestionsOf(a.element, b.element);
+    return element === force(a.element) ? a : keepingMark(a, { ...a, element });
+  }
+  if (a.kind === "record" && b.kind === "record") {
+    const fields = [...a.fields].map(
+      ([name, item]) => [name, itemAsking(item, b.fields.get(name))] as const,
+    );
+    return fields.every(([name, item]) => item === a.fields.get(name))
+      ? a
+      : keepingMark(a, { ...a, fields: new Map(fields) });
+  }
+  return a;
+}
+
+function itemAsking(item: Item, other: Item | undefined): Item {
+  if (other === undefined) {
+    return item;
+  }
+  const value = withQuestionsOf(item.value, other.value);
+  return value === force(item.value) ? item : { ...item, value };
+}
+
+function joinUnlike(a: Value, b: Value): Value {
+  if (a.kind === "hole") {
+    return withoutQuestion(a);
+  }
   if (b.kind === "hole") {
-    return b;
+    return withoutQuestion(b);
   }
   if (a.kind === "string" && b.kind === "string") {
     return joinStrings(a.pieces, b.pieces);
@@ -252,7 +310,7 @@ export function widen(before: Value, after: Value): Value {
   const a = force(before);
   const b = force(after);
   if (sameValue(a, b)) {
-    return a;
+    return withQuestionsOf(a, b);
   }
   if (isSequenceLike(a) && isSequenceLike(b)) {
     return unbounded(joinAll([...elementsOf(a), ...elementsOf(b)]));

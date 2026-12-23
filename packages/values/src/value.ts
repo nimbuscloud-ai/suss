@@ -165,6 +165,92 @@ export function defaultTakenOver(value: Value): string | undefined {
 }
 
 /**
+ * Holes the evaluator left for a read without asking about it, each with
+ * the question, which says whether the read has an answer.
+ */
+const LEFT_UNASKED = new WeakMap<Value | Piece, () => boolean>();
+
+/** A hole for a read nobody asked about yet. `hasAnswer` asks. */
+export function unaskedHole(name: string, hasAnswer: () => boolean): Value {
+  const made = hole(name);
+  LEFT_UNASKED.set(made, hasAnswer);
+  return made;
+}
+
+/** `to`, a hole that is one only because `from` is, so the question about `from` is the question about it. */
+export function sharingQuestion<Hole extends Value | Piece>(
+  from: Value,
+  to: Hole,
+): Hole {
+  const hasAnswer = LEFT_UNASKED.get(from);
+  if (hasAnswer !== undefined) {
+    LEFT_UNASKED.set(to, hasAnswer);
+  }
+  return to;
+}
+
+/** `a`, a hole two reads left alike, with the question of both. It has none when either has none. */
+export function askingBoth<Hole extends Value | Piece>(
+  a: Hole,
+  b: Value | Piece,
+): Hole {
+  const first = LEFT_UNASKED.get(a);
+  const second = LEFT_UNASKED.get(b);
+  if (first === undefined || first === second) {
+    return a;
+  }
+  const made = { ...a };
+  if (second !== undefined) {
+    LEFT_UNASKED.set(made, () => first() || second());
+  }
+  return made;
+}
+
+/** A hole that wins over another value where two branches meet. Which branch runs could change it too, so its own question isn't enough. */
+export function withoutQuestion(unread: Value): Value {
+  return LEFT_UNASKED.has(unread) ? { ...unread } : unread;
+}
+
+/**
+ * Whether asking what the evaluator left unasked could give another
+ * value. A hole says so when it still has its question. A hole without
+ * one, a choice between several values, and anything else that is open
+ * could each depend on something nobody asked, so they always count.
+ */
+export function mayChangeWhenAsked(value: Value): boolean {
+  if (
+    value.kind === "deferred" ||
+    takenOverUnread(value) ||
+    mayBeReplaced(value)
+  ) {
+    return true;
+  }
+  if (value.kind === "string") {
+    return value.pieces.some((piece) =>
+      piece.kind === "text" ? piece.options.length !== 1 : hasAnswer(piece),
+    );
+  }
+  if (value.kind === "constant") {
+    return value.options.length !== 1;
+  }
+  if (value.kind === "sequence") {
+    return value.items.some(itemMayChange);
+  }
+  if (value.kind === "record") {
+    return value.open || [...value.fields.values()].some(itemMayChange);
+  }
+  return value.kind !== "hole" || hasAnswer(value);
+}
+
+function itemMayChange({ value, presence }: Item): boolean {
+  return presence === "optional" || mayChangeWhenAsked(value);
+}
+
+function hasAnswer(unread: Value | Piece): boolean {
+  return LEFT_UNASKED.get(unread)?.() ?? true;
+}
+
+/**
  * Values written into an object before something suss couldn't read
  * that may write over them, such as `"GET"` in `{ method: "GET",
  * ...options }`. The value is still the likeliest one, so only a reader
@@ -304,7 +390,7 @@ export function piecesOf(value: Value): readonly Piece[] {
     return [textPiece(forced.options.map((option) => String(option)))];
   }
   if (forced.kind === "hole") {
-    return [holePiece(forced.name)];
+    return [sharingQuestion(forced, holePiece(forced.name))];
   }
   return [holePiece("value")];
 }

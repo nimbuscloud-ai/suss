@@ -33,6 +33,7 @@ import { join, joinAll, sameValue, widen } from "./lattice.js";
 import { type RecordContent, spreadOnto, withField } from "./operations.js";
 import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
 import {
+  askingBoth,
   concat,
   constant,
   deferred,
@@ -40,19 +41,25 @@ import {
   hole,
   type Item,
   keepingMark,
+  mayChangeWhenAsked,
   mayHaveUnread,
   namesOpenTo,
   openOnlyTo,
   overUnread,
   overUnreadFrom,
+  sharingQuestion,
   takenOverUnread,
   text,
+  unaskedHole,
   unbounded,
   type Value,
 } from "./value.js";
 
 const INLINE_DEPTH_CAP = 3;
 const STATEMENT_BUDGET = 20_000;
+
+/** The question of a hole that stays one whatever the lowering is asked, such as a name declared with no value. */
+const NEVER_ANSWERED = (): boolean => false;
 
 /**
  * Whether an outer read passes the allocation site to the lowering.
@@ -151,6 +158,16 @@ interface ForkRun<N> {
   reached: boolean;
 }
 
+/**
+ * A run under a site that leaves a read unasked when the plain reading
+ * found nothing for it.
+ */
+interface FirstRun {
+  leftUnasked: boolean;
+  /** Set when the run used a value that an answer to something left unasked would replace. */
+  usedReplaceable: boolean;
+}
+
 interface AllocatedByDeferredCall {
   readonly content: Value;
   /** The number of the deferred call whose content this is. */
@@ -174,6 +191,8 @@ interface Memo {
   /** Always lazy, so forcing one counts its reads. */
   readonly outerByNode: Map<unknown, Value>;
   readonly writtenByNode: Map<unknown, Kept<Value>>;
+  /** The nodes among those that neither the lowering nor a declared type had a value for. */
+  readonly nothingFound: Set<unknown>;
 }
 
 function emptyMemo(): Memo {
@@ -181,6 +200,7 @@ function emptyMemo(): Memo {
     stateAfterStatement: new Map(),
     outerByNode: new Map(),
     writtenByNode: new Map(),
+    nothingFound: new Set(),
   };
 }
 
@@ -251,6 +271,8 @@ export class Evaluator<N extends object> {
   private statements = 0;
   /** The allocation site the current `evaluate` call is running under. */
   private underSite: string | undefined;
+  /** The run that leaves reads unasked, while one is running. */
+  private firstRun: FirstRun | undefined;
   /** The current call's `given` values, keyed by `idOf`. */
   private givenById: ReadonlyMap<unknown, Value> | undefined;
   /** The function whose own parameters the current `evaluate` call reads as unwritten. */
@@ -340,7 +362,7 @@ export class Evaluator<N extends object> {
   /** A hole bound to a name takes that name, since a reader finds that name in the source. */
   private named(value: Value, name: string): Value {
     if (value.kind === "hole") {
-      return hole(name);
+      return sharingQuestion(value, hole(name));
     }
 
     return value.kind === "deferred"
@@ -543,9 +565,44 @@ export class Evaluator<N extends object> {
     }
     this.underSite = options.site;
     try {
-      return force(this.valueAt(node, options, TARGET));
+      return (
+        this.withoutAsking(node, options) ??
+        force(this.valueAt(node, options, TARGET))
+      );
     } finally {
       this.underSite = undefined;
+    }
+  }
+
+  /**
+   * The value under the site, from a run that leaves a read unasked when
+   * the plain reading found nothing for it. A method reads a lot that no
+   * construction says anything about, such as an environment variable,
+   * and each question costs as much as one that has an answer. Null when
+   * an answer to one left out could change the value, so a full run has
+   * to give it.
+   */
+  private withoutAsking(node: N, options: EvaluateOptions<N>): Value | null {
+    // A caller picks arms for the forks a full run leaves open, and this
+    // run would leave more of them open.
+    if (this.forkRun !== undefined) {
+      return null;
+    }
+    const run: FirstRun = { leftUnasked: false, usedReplaceable: false };
+    this.firstRun = run;
+    try {
+      const value = force(this.valueAt(node, options, TARGET));
+      const mayChange =
+        run.leftUnasked &&
+        (run.usedReplaceable || this.exhausted || mayChangeWhenAsked(value));
+      if (!mayChange) {
+        return value;
+      }
+      this.statements = 0;
+      this.exhausted = false;
+      return null;
+    } finally {
+      this.firstRun = undefined;
     }
   }
 
@@ -797,7 +854,7 @@ export class Evaluator<N extends object> {
       for (const binding of shape.bindings) {
         const value =
           binding.value === null
-            ? hole(binding.name)
+            ? unaskedHole(binding.name, NEVER_ANSWERED)
             : this.named(
                 this.expression(binding.value, state, depth),
                 binding.name,
@@ -1515,14 +1572,36 @@ export class Evaluator<N extends object> {
       // An object read from outside this function is already
       // materialized, so there is no heap to follow. When it is not a
       // record or a sequence, the lowering resolves the member read.
-      return this.deferred(
-        () => this.memberOf(force(object), name, node) ?? this.outerValue(node),
-      );
+      return this.deferred(() => {
+        const content = force(object);
+        return (
+          this.memberOf(content, name, node) ??
+          this.readOffUnread(content, this.outerValue(node))
+        );
+      });
     }
+    const content = this.contentOf(object, state);
     return (
-      this.memberOf(this.contentOf(object, state), name, node) ??
-      this.declaredValue(node)
+      this.memberOf(content, name, node) ??
+      this.readOffUnread(content, this.declaredValue(node))
     );
+  }
+
+  /**
+   * What a member read gives when its object isn't a value with members,
+   * or a method call when no row is for a receiver like it. An answer
+   * for the object would come first, so a run that left the object
+   * unasked has to ask about both.
+   */
+  private readOffUnread(object: Value, read: Value): Value {
+    if (this.firstRun === undefined || object.kind !== "hole") {
+      return read;
+    }
+    if (read.kind === "hole") {
+      return askingBoth(read, object);
+    }
+    this.firstRun.usedReplaceable ||= mayChangeWhenAsked(object);
+    return read;
   }
 
   /** What a record, a sequence or an unbounded list has under a name, or null when it is none of those. */
@@ -1641,12 +1720,16 @@ export class Evaluator<N extends object> {
     ask: OuterAsk,
     shape: OuterShape,
   ): Value {
-    const written = this.lowering.writtenTo(
-      node,
-      ask === UNDER_SITE ? this.underSite : undefined,
-    );
-    if (written === null || this.same(written, node)) {
-      return shape === A_READ ? this.declaredValue(node) : this.unwritten(node);
+    const site = ask === UNDER_SITE ? this.underSite : undefined;
+    const left = this.leftUnasked(node, id, site);
+    if (left !== null) {
+      return left;
+    }
+
+    const written = this.answerTo(node, site);
+    if (written === null) {
+      const declared = shape === A_READ ? this.declaredFor(node) : null;
+      return declared ?? this.nothingFor(node, id);
     }
     this.computing.add(id);
     try {
@@ -1663,12 +1746,59 @@ export class Evaluator<N extends object> {
 
   /** The value a declared type allows, for a name or member read that nothing wrote. */
   private declaredValue(node: N): Value {
-    return this.lowering.declaredValueOf?.(node) ?? this.unwritten(node);
+    return this.declaredFor(node) ?? this.unwritten(node);
+  }
+
+  private declaredFor(node: N): Value | null {
+    return this.lowering.declaredValueOf?.(node) ?? null;
   }
 
   /** A hole in place of an expression, with the name the lowering gives it. */
   private unwritten(node: N): Value {
     return hole(this.lowering.holeNameOf(node));
+  }
+
+  /** The hole for a node that has no value now that it was asked about. */
+  private nothingFor(node: N, id: unknown): Value {
+    if (this.remembers()) {
+      this.memo.nothingFound.add(id);
+    }
+    return this.firstRun === undefined
+      ? this.unwritten(node)
+      : unaskedHole(this.lowering.holeNameOf(node), NEVER_ANSWERED);
+  }
+
+  /**
+   * The hole a first run leaves for a node the plain reading found
+   * nothing for. Null for one no plain reading came to, since finding
+   * out would cost a question as well.
+   */
+  private leftUnasked(
+    node: N,
+    id: unknown,
+    site: string | undefined,
+  ): Value | null {
+    const run = this.firstRun;
+    const kept = this.memo.writtenByNode.get(id);
+    if (
+      run === undefined ||
+      kept === undefined ||
+      !this.memo.nothingFound.has(id)
+    ) {
+      return null;
+    }
+    this.reads.again(kept.reads);
+    run.leftUnasked = true;
+    return unaskedHole(
+      this.lowering.holeNameOf(node),
+      () => this.answerTo(node, site) !== null,
+    );
+  }
+
+  /** What the lowering finds for a node, or null when that is nothing or the node itself. */
+  private answerTo(node: N, site: string | undefined): N | null {
+    const written = this.lowering.writtenTo(node, site);
+    return written === null || this.same(written, node) ? null : written;
   }
 
   private call(
@@ -1702,15 +1832,19 @@ export class Evaluator<N extends object> {
       args.some(
         (arg) => this.lowering.expression(arg.node).kind === "function",
       );
+    const returned = (): Value => {
+      const value = this.inlineOrEscape(node, argValues, state, depth);
+      return receiver !== null && this.methodRows.has(callee.name ?? "")
+        ? this.readOffUnread(this.contentOf(receiver, state), value)
+        : value;
+    };
     if (touchesHeap) {
       this.escapeCallbacks(args, state);
-      return this.inlineOrEscape(node, argValues, state, depth);
+      return returned();
     }
     const madeBy = this.deferredCalls++;
     return this.deferred(() =>
-      this.keepingAllocations(madeBy, state, () =>
-        this.inlineOrEscape(node, argValues, state, depth),
-      ),
+      this.keepingAllocations(madeBy, state, returned),
     );
   }
 
@@ -1991,7 +2125,7 @@ export class Evaluator<N extends object> {
     for (const key of path) {
       const content = this.contentOf(current, state);
       if (content.kind !== "record") {
-        return hole(name);
+        return sharingQuestion(content, hole(name));
       }
       const field = content.fields.get(key);
       if (field === undefined) {
