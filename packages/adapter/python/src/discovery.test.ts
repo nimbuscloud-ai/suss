@@ -2569,6 +2569,75 @@ describe("a status set on a response object before the route returns", () => {
     ).toEqual([["null", []]]);
   });
 
+  it("sends a plain value with the decorator's status, whatever the returns beside it send", async () => {
+    const beside = (returned: string, ...rest: string[]) =>
+      createOutcomes(["if other:", `    return ${returned}`, ...rest]);
+    const built = "JSONResponse({}, status_code=404)";
+
+    for (const plain of ['return {"ok": True}', "return None", "return"]) {
+      expect(await beside(built, plain), plain).toEqual([
+        ["404", ["truthinessCheck"]],
+        ["201", ["!truthinessCheck"]],
+      ]);
+    }
+    expect(await beside(built)).toEqual([
+      ["404", ["truthinessCheck"]],
+      ["201", ["!truthinessCheck"]],
+    ]);
+    expect(
+      await beside("JSONResponse({}, status_code=chosen())", "return other"),
+    ).toEqual([
+      ["null", ["truthinessCheck"]],
+      ["201", ["!truthinessCheck"]],
+    ]);
+    expect(await createOutcomes(["return other", `return ${built}`])).toEqual([
+      ["201", []],
+    ]);
+  });
+
+  describe("in a body whose paths suss can't read", () => {
+    /** A `finally` that returns is control flow the path engine doesn't follow. */
+    const unreadPaths = (returned: string, ...before: string[]) => [
+      ...before,
+      "try:",
+      `    return ${returned}`,
+      "finally:",
+      "    if other:",
+      `        return ${returned}`,
+    ];
+    const statusesOf = async (body: string[]) =>
+      (await createOutcomes(body))?.map(([status]) => status);
+
+    it("keeps the status of each return, and gives none to the end the run may not get to", async () => {
+      expect(
+        await statusesOf([
+          ...unreadPaths("JSONResponse({}, status_code=404)"),
+          "return other",
+        ]),
+      ).toEqual(["404", "404", "201", "null"]);
+    });
+
+    it("gives that end a status when every return sends the same one", async () => {
+      expect(await statusesOf(unreadPaths("other"))).toEqual([
+        "201",
+        "201",
+        "201",
+      ]);
+      expect(
+        await statusesOf(unreadPaths("JSONResponse({}, status_code=201)")),
+      ).toEqual(["201", "201", "201"]);
+    });
+
+    it("gives a plain return none when the route sets a status somewhere", async () => {
+      expect(
+        await statusesOf([
+          ...unreadPaths("other", "response.status_code = 202"),
+          "return JSONResponse({}, status_code=404)",
+        ]),
+      ).toEqual(["null", "null", "404", "null"]);
+    });
+  });
+
   it("sends the status make_response is given, or the one set on what it built", async () => {
     const source = [
       "from flask import make_response",

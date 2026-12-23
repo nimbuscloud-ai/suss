@@ -14,19 +14,6 @@
       "bug": "create_express_order reads order.quantity only in a call's argument and in the dict it returns, and its summary records no read of the body. create_order reads the same field in an if and records it."
     },
     {
-      "language": "python",
-      "row": { "kind": "route", "method": "GET", "path": "/orders/{}" },
-      "removes": {
-        "statuses": [200],
-        "responds": { "200": ["id", "quantity"] }
-      },
-      "adds": {
-        "statuses": ["unread"],
-        "responds": { "unread": ["id", "quantity"] }
-      },
-      "bug": "get_order returns a dict on one branch and a JSONResponse on the other, and the route has no status_code, so FastAPI sends the dict with its default 200. The pack claims no status for that branch."
-    },
-    {
       "language": "ruby",
       "row": { "kind": "route", "method": "POST" },
       "removes": { "requestRead": { "params": ["quantity"] } },

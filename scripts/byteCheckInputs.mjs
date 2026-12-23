@@ -386,6 +386,11 @@ export const FIXTURE_INPUTS = [
     ...dir("fixtures/express-two-apps"),
     ...packs("express"),
   ]),
+  fixture("fastapi-plain-returns", [
+    ...lang("python"),
+    ...dir("fixtures/fastapi-plain-returns"),
+    ...packs("fastapi", "httpx"),
+  ]),
   fixture("fastapi-tenant", [
     ...lang("python"),
     ...dir("fixtures/fastapi-tenant"),
