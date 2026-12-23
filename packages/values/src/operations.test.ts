@@ -53,6 +53,7 @@ import {
   record,
   sequence,
   settledConstantOf,
+  settledLiteralOf,
   string,
   takenOverUnread,
   text,
@@ -445,6 +446,15 @@ describe("row helpers", () => {
     );
     expect(takenOverUnread(overAbsent)).toBe(false);
     expect(settledConstantOf(overAbsent)).toBe(404);
+    expect(settledLiteralOf(overAbsent)).toBe(404);
+  });
+
+  it("settles on no literal for a default taken over an unread value", () => {
+    const written = readableFallback(hole("x"), text("id"), isPresent);
+    expect(settledLiteralOf(written)).toBeUndefined();
+    expect(settledLiteralOf(text("id"))).toBe("id");
+    expect(settledLiteralOf(constant(null))).toBeNull();
+    expect(settledLiteralOf(hole("x"))).toBeUndefined();
   });
 
   it("names the unread value a default was taken over, and keeps the name in a string built from one such default", () => {

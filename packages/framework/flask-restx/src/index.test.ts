@@ -466,6 +466,28 @@ describe("the status of a response a resource builds", () => {
   ])("reads %s as %s", async (line, status) => {
     expect(await endingsOf([line])).toEqual([`response ${status}`]);
   });
+
+  it.each([
+    ['return Response("no", 404)', "404"],
+    ['return make_response({"a": 1})', "200"],
+    ['return redirect("/x")', "302"],
+    ['return {"a": 1}, 404', "404"],
+    ['return {"a": 1}, chosen()', "unread"],
+  ])(
+    "doesn't change what a plain return beside %s sends",
+    async (line, status) => {
+      for (const plain of [
+        'return {"a": 1}',
+        "return None",
+        "print(item_id)",
+      ]) {
+        expect(
+          await endingsOf(['if item_id == "x":', `    ${line}`, plain]),
+          plain,
+        ).toEqual([`response ${status}`, "response 200"]);
+      }
+    },
+  );
 });
 
 describe("a response make_response builds", () => {

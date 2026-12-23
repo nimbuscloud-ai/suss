@@ -22,7 +22,11 @@ import { guardInputs } from "../provenance.js";
 import { lowerPythonBody } from "./lowering.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
 import { settledConditionOf } from "./settledConditions.js";
-import { type StatusWrite, statusSetLastOn } from "./statusWrites.js";
+import {
+  type StatusWrite,
+  statusSetLastOn,
+  statusSetSomewhere,
+} from "./statusWrites.js";
 
 import type { Predicate, RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -36,6 +40,7 @@ import type {
   RawCondition,
   RawEffect,
   RawTerminal,
+  Reading,
   SettledCondition,
   TerminalPlacement,
 } from "@suss/extractor";
@@ -118,6 +123,8 @@ export interface EnumerateBodyOptions {
   branchOf: (terminal: BodyTerminal) => TerminalBranch;
   /** What a path that runs off the end of the body does. When unset, those paths are dropped. */
   fallthrough?: TerminalBranch;
+  /** The same for a body whose paths suss couldn't read, where the run may never get to the end. `fallthrough` when unset. */
+  fallthroughUnproven?: () => TerminalBranch;
   /** The project's facts, so a condition over a named constant reads the value that constant was written as. */
   facts?: Database | undefined;
   /** What a condition reads at a node, where the caller knows more than the node says. */
@@ -188,17 +195,11 @@ interface StatusSent {
 
 const NOTHING_SENT: StatusSent = { on: [], passed: [] };
 
-/** The branch with the status the path at `at` set last, when it set one on what the terminal sends. */
+/** The branch with the status its path set last, when it set one on what the terminal sends. */
 function withStatusSet(
   branch: TerminalBranch,
-  sent: StatusSent,
-  at: number,
-  writesAt: ReadonlyMap<number, readonly StatusWrite[]>,
+  reading: Reading<number> | null,
 ): TerminalBranch {
-  const reading =
-    sent.on.length === 0
-      ? null
-      : statusSetLastOn(sent.passed[at] ?? [], writesAt, sent.on);
   if (reading === null) {
     return branch;
   }
@@ -271,6 +272,11 @@ export function enumerateBodyBranches(
     }
   });
   const sendsStatusOf = options.sendsStatusOf ?? (() => []);
+  const pathsRead = enumerated.degraded === null;
+  const statusSetOn = (sent: StatusSent, at: number) =>
+    pathsRead
+      ? statusSetLastOn(sent.passed[at] ?? [], writesAt, sent.on)
+      : statusSetSomewhere(writes, sent.on);
 
   const inputs = conditionInputs(
     [...enumerated.byTerminal.values(), enumerated.fallthrough],
@@ -309,7 +315,7 @@ export function enumerateBodyBranches(
       const conditions: RawCondition[] = path.map(conditionOf);
       const caught = caughtThrows[at] ?? [];
       const ending = {
-        ...withStatusSet(branch, sent, at, writesAt),
+        ...withStatusSet(branch, statusSetOn(sent, at)),
         conditions,
         ...(loopAround === undefined ? {} : { loopAround }),
         ...skippedBy(caught),
@@ -346,9 +352,12 @@ export function enumerateBodyBranches(
       );
     }
   }
-  if (options.fallthrough !== undefined) {
+  const offTheEnd = pathsRead
+    ? options.fallthrough
+    : (options.fallthroughUnproven?.() ?? options.fallthrough);
+  if (offTheEnd !== undefined) {
     push(
-      options.fallthrough,
+      offTheEnd,
       null,
       enumerated.fallthrough,
       enumerated.fallthroughCaughtThrows,

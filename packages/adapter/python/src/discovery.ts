@@ -14,7 +14,6 @@
 import { dispatchByType, restBinding } from "@suss/behavioral-ir";
 import {
   absentReading,
-  ambiguousReading,
   andThenReading,
   effectsFiringOn,
   firstWrittenReading,
@@ -567,10 +566,7 @@ function classRouteUnits(
             skipReceiverParam: true,
             responseShape: absentReading,
             statusCode: defaultedStatus(
-              readReturnedStatus(pattern, maybeMethod, {
-                module,
-                facts: options.facts,
-              }),
+              absentReading,
               pattern.defaultStatusCode,
             ),
             storage: options.storage,
@@ -793,6 +789,15 @@ function returnStatusReading(
       range,
     );
   }
+  return plainReturnStatus(ctx);
+}
+
+/**
+ * The status a plain value is sent with, which is the decorator's. What
+ * the body's other returns send never changes it. A library that reads
+ * the tuple sends its own default instead.
+ */
+function plainReturnStatus(ctx: TerminalContext): Reading<number> {
   return ctx.pattern.statusFromReturnedTuple === true
     ? absentReading
     : ctx.declaredStatus.reading;
@@ -861,9 +866,30 @@ function fallthroughBranch(
 ): TerminalBranch {
   return responseBranchAt(
     rangeOf(definitionNode),
-    ctx.pattern.statusFromReturnedTuple === true
-      ? absentReading
-      : ctx.declaredStatus.reading,
+    plainReturnStatus(ctx),
+    ctx.responseShape.reading,
+    ctx,
+  );
+}
+
+/**
+ * The same end when suss couldn't read the body's paths, so the run may
+ * never get there. It has a status only when every return sends that
+ * status as well, because the route may not send it otherwise.
+ */
+function fallthroughUnproven(
+  definitionNode: PyNode,
+  ctx: TerminalContext,
+): TerminalBranch {
+  const range = rangeOf(definitionNode);
+  return responseBranchAt(
+    range,
+    everyReturnSendsPlainStatus(definitionNode, ctx)
+      ? plainReturnStatus(ctx)
+      : unreadableReading(
+          "suss couldn't tell whether this route can run past its last line without returning, so that outcome has no status here",
+          range,
+        ),
     ctx.responseShape.reading,
     ctx,
   );
@@ -955,6 +981,8 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
     effects: options.effects,
     branchOf: (found) => terminalBranchOf(found, options.ctx),
     fallthrough: fallthroughBranch(options.definitionNode, options.ctx),
+    fallthroughUnproven: () =>
+      fallthroughUnproven(options.definitionNode, options.ctx),
     facts: options.ctx.facts,
     statusWrites: sets.writes,
     sendsStatusOf: (found) => statusSentFrom(found, sets, options.ctx),
@@ -1121,69 +1149,22 @@ export function returnedStatusExpression(
     : null;
 }
 
-/**
- * The status a handler's own returns write: one built into a returned
- * response object, or one off the returned tuple for a library that reads
- * that. Anything less definite than a single status every return agrees
- * on claims nothing, so the library default does not take the place of a
- * status the body actually sets.
- */
-function readReturnedStatus(
-  pattern: PythonDiscoveryPattern,
+/** Whether every `return` in the body sends a plain value, or a response with the status a plain value is sent with. */
+function everyReturnSendsPlainStatus(
   definitionNode: PyNode,
-  options: ReturnedStatusOptions,
-): Reading<number> {
-  if (
-    pattern.statusFromReturnedTuple !== true &&
-    (pattern.responseConstructors ?? []).length === 0
-  ) {
-    return absentReading;
-  }
-
-  const range = rangeOf(definitionNode);
-  const statuses = new Set<number>();
-  let plainReturns = 0;
-  let unreadable = 0;
-  for (const statement of returnStatements(field(definitionNode, "body"))) {
-    const read = statusOfReturnIn(statement, pattern, options);
-    if (read.kind === "status") {
-      statuses.add(read.value);
-    } else if (read.kind === "none") {
-      plainReturns += 1;
-    } else {
-      unreadable += 1;
-    }
-  }
-
-  if (unreadable > 0) {
-    return unreadableReading(
-      "This route returns a status this reading cannot resolve to a number, so it has no status here",
-      range,
+  ctx: TerminalContext,
+): boolean {
+  const plain = plainReturnStatus(ctx);
+  const sent =
+    plain.kind === "absent"
+      ? ctx.declaredStatus.libraryDefault
+      : valueToReadFurtherFrom(plain);
+  return returnStatements(field(definitionNode, "body")).every((statement) => {
+    const read = statusOfReturnIn(statement, ctx.pattern, ctx);
+    return (
+      read.kind === "none" || (read.kind === "status" && read.value === sent)
     );
-  }
-
-  if (statuses.size === 0) {
-    return absentReading;
-  }
-
-  const candidates = [...statuses];
-  if (statuses.size > 1 || plainReturns > 0) {
-    return ambiguousReading(
-      candidates,
-      "This route returns more than one status depending on which branch runs, and this reading doesn't say which, so it has no status here",
-      range,
-    );
-  }
-
-  return writtenReading(candidates[0] as number, range);
-}
-
-/** A status the decorator writes wins; otherwise whatever the body's returns say. */
-function declaredOrReturnedStatus(
-  declared: Reading<number>,
-  returned: Reading<number>,
-): Reading<number> {
-  return declared.kind === "absent" ? returned : declared;
+  });
 }
 
 function defaultedStatus(
@@ -1407,16 +1388,10 @@ function functionRouteUnits(
                 readResponseModel(pattern, classification, module, as),
             }),
         statusCode: defaultedStatus(
-          declaredOrReturnedStatus(
-            readStatusCode(pattern, classification, {
-              module,
-              facts: options.facts,
-            }),
-            readReturnedStatus(pattern, functionNode, {
-              module,
-              facts: options.facts,
-            }),
-          ),
+          readStatusCode(pattern, classification, {
+            module,
+            facts: options.facts,
+          }),
           unstatedStatus(pattern, classification, module),
         ),
         definitionsCtx: ctx,
