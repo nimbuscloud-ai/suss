@@ -243,7 +243,7 @@ const TABLE: RouteTableDeclaration = {
       children: { in: "receiver" },
       noValue: "unstated",
       trailingSlash: "trimmed",
-      prefixRequired: true,
+      defaultPath: { slashThen: [{ at: 0 }] },
     },
   },
 };
@@ -777,9 +777,11 @@ describe("a route a table whose entries are made on a value claims no path for",
     const root = app();
     const unreadOwn = router(opaque("settings.PREFIX"));
     const unreadMount = router(path("/m"));
-    const required = call({ name: "Namespace" });
+    const byName = call({ name: "Namespace", args: [path("tags")] });
+    const unnamed = call({ name: "Namespace", args: [opaque("NAME")] });
     const nothing = call({
       name: "Namespace",
+      args: [path("files")],
       keywords: { path: value({ source: "None", nothing: true }) },
     });
     const trimmed = call({
@@ -804,7 +806,8 @@ describe("a route a table whose entries are made on a value claims no path for",
               root,
               include(root, ref(unreadOwn), path("/api")),
               include(root, ref(unreadMount), opaque("prefix()")),
-              add(root, ref(required)),
+              add(root, ref(byName)),
+              add(root, ref(unnamed)),
               add(root, ref(nothing)),
               add(root, ref(trimmed)),
               add(root, ref(emptyMount), value({ source: '""', literal: "" })),
@@ -814,7 +817,8 @@ describe("a route a table whose entries are made on a value claims no path for",
             decorated: [
               under(fn("own"), get(unreadOwn, "/a")),
               under(fn("mount"), get(unreadMount, "/b")),
-              under(fn("required"), get(required, "/c")),
+              under(fn("byName"), get(byName, "/c")),
+              under(fn("unnamed"), get(unnamed, "/c")),
               under(fn("nothing"), get(nothing, "/d")),
               under(fn("trimmed"), get(trimmed, "/e")),
               under(fn("emptyMount"), get(emptyMount, "/f")),
@@ -827,11 +831,12 @@ describe("a route a table whose entries are made on a value claims no path for",
     ).toEqual([
       "prefixUnread own",
       "mountUnread mount",
-      "prefixUnstated required",
-      "prefixUnstated nothing",
+      "GET /tags/c byName",
+      "prefixUnstated unnamed",
+      "GET /files/d nothing",
       "GET /ns/e trimmed",
       "GET /kept/f emptyMount",
-      "prefixReplaced replaced",
+      "GET /over/g replaced",
       "prefixUnread zero",
     ]);
   });
@@ -1224,7 +1229,7 @@ describe("why a table whose entries are made on a value says a router no walk re
     expect(said(outcomes)).toEqual(["rivalledMount list (1 loops)"]);
   });
 
-  it("says a mount whose path replaces the mounted value's own, and reads no prefix of a scope that reads none the library's way", () => {
+  it("says a value mounted onto a router nothing mounts is unreached, and reads no prefix of a scope that reads none the library's way", () => {
     const root = app();
     const lonely = named("lonely", path("/lonely"));
     const ns = call({ name: "Namespace", keywords: { path: path("/ns") } });
@@ -1239,7 +1244,7 @@ describe("why a table whose entries are made on a value says a router no walk re
           include(root, ref(plain)),
         ],
         decorated: [
-          under(fn("replaced"), get(ns, "/a")),
+          under(fn("below"), get(ns, "/a")),
           under(fn("plain"), get(plain, "/b")),
           under(fn("orphan"), get(orphan, "/c")),
         ],
@@ -1247,7 +1252,7 @@ describe("why a table whose entries are made on a value says a router no walk re
     ];
     expect(said(compose(files))).toEqual([
       "GET /b plain",
-      "prefixReplaced replaced",
+      "unreached below",
       "prefixUnread orphan",
     ]);
     const { noValue: _noValue, ...asWritten } = TABLE.roles
@@ -1259,7 +1264,7 @@ describe("why a table whose entries are made on a value says a router no walk re
           roles: { ...TABLE.roles, Router: asWritten },
         }),
       ),
-    ).toEqual(["GET /b plain", "prefixReplaced replaced", "unreached orphan"]);
+    ).toEqual(["GET /b plain", "unreached below", "unreached orphan"]);
   });
 
   it("leaves out a router its function builds and drops, as it leaves out a root", () => {
@@ -1481,15 +1486,16 @@ describe("a root with a path of its own and a carrier", () => {
       path: [{ keyword: "prefix" }],
       noValue: "unstated",
       carrier: {
-        at: { at: 0 },
+        at: [{ at: 0 }, { keyword: "app" }],
         handedBy: "hand",
         from: ["web"],
         paths: { Group: [{ keyword: "url_prefix" }] },
         noValue: "unstated",
         registeredBy: {
           method: "register",
-          at: { at: 0 },
+          at: [{ at: 0 }],
           path: [{ keyword: "url_prefix" }],
+          noValue: "nullUnstated",
         },
       },
     },
@@ -1543,15 +1549,47 @@ describe("a root with a path of its own and a carrier", () => {
     ]);
   });
 
-  it("reads a carrier the root is handed after it is built", () => {
+  it("reads a carrier the root is handed after it is built, by position or by keyword", () => {
     const bp = group();
-    const root = app();
+    for (const handed of [
+      { args: [ref(bp, "bp")] },
+      { keywords: { app: ref(bp, "bp") } },
+    ]) {
+      const root = app();
+      expect(
+        served(root, [bp, call({ name: "hand", on: root, ...handed })]),
+      ).toEqual([
+        "GET /api/orders/<id> Order.get",
+        "GET /api/health Health.get",
+      ]);
+    }
+  });
+
+  it.each([
+    ["the path it is registered with", path("/over"), "/over"],
+    ["no path, when it is registered with an empty one", path(""), ""],
+    [
+      "its own path, when it is registered with none",
+      value({ source: "None", nothing: true }),
+      "/api",
+    ],
+  ])("serves a registered carrier under %s", (_what, registered, prefix) => {
+    const [bp, web] = [group(), call({ name: "Web" })];
     expect(
-      served(root, [
+      served(app({ args: [ref(bp, "bp")] }), [
         bp,
-        call({ name: "hand", on: root, args: [ref(bp, "bp")] }),
+        web,
+        call({
+          name: "register",
+          on: web,
+          args: [ref(bp, "bp")],
+          keywords: { url_prefix: registered },
+        }),
       ]),
-    ).toEqual(["GET /api/orders/<id> Order.get", "GET /api/health Health.get"]);
+    ).toEqual([
+      `GET ${prefix}/orders/<id> Order.get`,
+      `GET ${prefix}/health Health.get`,
+    ]);
   });
 
   it("puts nothing in front for a carrier its modules build with no path, nor for a root built with none", () => {
@@ -1667,7 +1705,7 @@ describe("a root with a path of its own and a carrier", () => {
       },
     ],
     [
-      "carrierRepathed",
+      "carrierRegistrationUnread",
       () => {
         const [bp, web] = [group(), call({ name: "Web" })];
         return {
@@ -1679,7 +1717,7 @@ describe("a root with a path of its own and a carrier", () => {
               name: "register",
               on: web,
               args: [ref(bp, "bp")],
-              keywords: { url_prefix: opaque("None") },
+              keywords: { url_prefix: opaque("computed()") },
             }),
           ],
         };
@@ -1744,7 +1782,7 @@ describe("a root with a path of its own and a carrier", () => {
   );
 
   it("says a namespace's own missing path ahead of a reason about the root", () => {
-    const ns = call({ name: "Namespace" });
+    const ns = call({ name: "Namespace", args: [opaque("NAME")] });
     const root = app({ keywords: { prefix: opaque("computed()") } });
     expect(
       said(

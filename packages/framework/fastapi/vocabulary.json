@@ -5,6 +5,8 @@
   "response_model": "FastAPI: route-decorator keyword naming the declared response body model",
   "status_code": "FastAPI: route-decorator keyword naming the declared response status. Starlette: the attribute an HTTPException keeps its status in",
   "response_class": "FastAPI: route-decorator keyword naming the response class a returned value is sent as",
+  "Jinja2Templates": "Starlette: the constructor for the object that renders Jinja2 templates",
+  "TemplateResponse": "Starlette: the Jinja2Templates method that builds a response from a template",
   "sse_starlette": "sse-starlette: the package whose EventSourceResponse sends server-sent events",
   "content": "Starlette: the keyword, and the first positional argument, of JSONResponse(...) that takes the value sent as the JSON body",
   "responses": "FastAPI: keyword on a route decorator, APIRouter, include_router or FastAPI listing extra responses by status",
