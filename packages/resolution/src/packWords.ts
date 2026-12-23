@@ -54,6 +54,8 @@ export interface UnwrapsByName {
   module: string;
   name: string;
   argument: number;
+  /** The argument is in the call of what that call returned, as `config` is in `withPlugin(options)(config)`. */
+  curried?: true;
 }
 
 /** A field given a call of `module`'s `name` declares an association. */
@@ -124,7 +126,11 @@ export function addPackWords(db: Database, words: PackWords): void {
     ]);
   }
   for (const word of words.unwrapsByName ?? []) {
-    db.add("unwrapsByName", [word.module, word.name, String(word.argument)]);
+    db.add(word.curried === true ? "unwrapsWhenCalled" : "unwrapsByName", [
+      word.module,
+      word.name,
+      String(word.argument),
+    ]);
   }
   for (const word of words.associationConstructor ?? []) {
     db.add("associationConstructor", [word.module, word.name]);

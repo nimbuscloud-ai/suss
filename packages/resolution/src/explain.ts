@@ -184,6 +184,17 @@ const DEFAULT_PHRASES: Record<string, StepPhrase> = {
       ],
     };
   },
+  "declared curried wrapper": ({ tuple, premises, describe }) => {
+    const [module, name, argument] = (
+      premises.find((one) => one.relation === "unwrapsWhenCalled")?.tuple ?? []
+    ).map(String);
+    return {
+      reason: `${describe(tuple[0])} calls what ${name} from ${module} returned, which passes argument ${argument} through, so it comes down to ${describe(tuple[1])}`,
+      assumptions: [
+        `what ${name} from ${module} returns passes argument ${argument} through to its result, as a pack or the language adapter declares`,
+      ],
+    };
+  },
   "returns its receiver": ({ tuple, premises, describe }) => {
     const method = String(premises[1].tuple[2]);
     return {

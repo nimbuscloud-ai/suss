@@ -2210,6 +2210,94 @@ describe("a wrapper the caller declared transparent", () => {
   });
 });
 
+describe("a wrapper the caller declared transparent once it's called", () => {
+  /** configured = traced(options), with the word on `tracing`'s traced. */
+  const CONFIGURED: Array<[string, ...string[]]> = [
+    ["func", "body"],
+    ["unwrapsWhenCalled", "tracing", "traced", "0"],
+    ["call", "configured", "tracedRef"],
+    ["callArg", "configured", "0", "options"],
+    ["func", "options"],
+  ];
+  const IMPORTED: [string, ...string[]] = [
+    "imports",
+    "tracedRef",
+    "tracing",
+    "traced",
+  ];
+
+  it("resolves a call of what the wrapper returned, written in place", () => {
+    // traced(options)(body)
+    expect(
+      resolutionsOf(
+        [
+          ...CONFIGURED,
+          IMPORTED,
+          ["call", "handler", "configured"],
+          ["callArg", "handler", "0", "body"],
+        ],
+        "handler",
+      ),
+    ).toEqual(["body"]);
+  });
+
+  it("resolves one written through names for what the wrapper returned", () => {
+    // const wrap = traced(options); const again = wrap; again(body)
+    expect(
+      resolutionsOf(
+        [
+          ...CONFIGURED,
+          IMPORTED,
+          ["binds", "wrap", "configured"],
+          ["binds", "again", "wrap"],
+          ["call", "handler", "again"],
+          ["callArg", "handler", "0", "body"],
+        ],
+        "handler",
+      ),
+    ).toEqual(["body"]);
+  });
+
+  it("resolves a wrapper around another one", () => {
+    // traced(options)(wrapHandler(traced(options)(body)))
+    expect(
+      resolutionsOf(
+        [
+          ...CONFIGURED,
+          IMPORTED,
+          ["unwrapsByName", "tracing", "wrapHandler", "0"],
+          ["imports", "wrapHandlerRef", "tracing", "wrapHandler"],
+          ["call", "outer", "configured"],
+          ["callArg", "outer", "0", "middle"],
+          ["call", "middle", "wrapHandlerRef"],
+          ["callArg", "middle", "0", "inner"],
+          ["call", "inner", "configured"],
+          ["callArg", "inner", "0", "body"],
+        ],
+        "outer",
+      ),
+    ).toEqual(["body"]);
+  });
+
+  it("doesn't take the first call for the wrapped value", () => {
+    expect(resolutionsOf([...CONFIGURED, IMPORTED], "configured")).toEqual([]);
+  });
+
+  it("ignores a function spelled the same way that another module exports", () => {
+    expect(
+      resolutionsOf(
+        [
+          ...CONFIGURED,
+          ["imports", "tracedRef", "./lib/tracing", "traced"],
+          ["call", "handler", "configured"],
+          ["callArg", "handler", "0", "body"],
+        ],
+        "handler",
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("a parameter a decorator supplies", () => {
   /**
    * `constructor(@InjectRepository(Order) repo)`, and `repoRef` reads
