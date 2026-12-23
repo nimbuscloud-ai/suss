@@ -3,10 +3,10 @@
  * with no route in them.
  *
  * NestJS takes a guard for every route from `app.useGlobalGuards(...)` or
- * from a module's `{ provide: APP_GUARD, useClass }`, and middleware from
- * `consumer.apply(...).exclude(...).forRoutes(...)`. In a run with several
- * applications, a registration counts for a controller only when one
- * bootstrap imports both of their files, or when none imports one of them.
+ * a module's `{ provide: APP_GUARD, useClass }`, and middleware from
+ * `app.use(...)` and `consumer.apply(...).forRoutes(...)`. In a run with
+ * several applications, a registration counts for a controller only when
+ * one bootstrap imports both of their files, or none imports one of them.
  *
  * Middleware from a package is left out, as it is for Express. Most of it
  * parses, logs or sets headers, and a gap for it on every route would hide
@@ -42,6 +42,7 @@ import {
   writtenNodeOf,
 } from "./resolveValue.js";
 import { leftmostName } from "./wrappedExport.js";
+import { factoryStopOf } from "./wrapperFactory.js";
 
 import type { RouteMiddlewareForm, RouteWrapperForms } from "@suss/extractor";
 import type { CallExpression, ObjectLiteralExpression } from "ts-morph";
@@ -62,6 +63,8 @@ export interface CoveredRoute {
 
 /** Which routes a middleware runs for. */
 export interface MiddlewareRoutes {
+  /** Set for one the application takes itself. Its paths include the global prefix, and it runs before what a module registers. */
+  onApplication?: true;
   controllers: { file: string; name: string }[];
   covers: CoveredRoute[];
   leavesOut: CoveredRoute[];
@@ -178,23 +181,33 @@ function registeredIn(
   const text = sourceFile.getFullText();
   const mentioned = [
     middleware.covers,
+    `.${middleware.onApplication.method}(`,
     ...forms.flatMap((form) => [form.applicationMethod, form.token]),
   ].some((name) => text.includes(name));
   if (!mentioned) {
     return [];
   }
 
-  const found: RegisteredWrapper[] = [];
+  const found: { at: number; wrappers: RegisteredWrapper[] }[] = [];
   sourceFile.forEachDescendant((node) => {
     if (Node.isCallExpression(node)) {
-      found.push(...registeredByCall(node, reading));
+      const callee = node.getExpression();
+      // The last call of a chain is the outermost, so a call's start gives no order.
+      const at = Node.isPropertyAccessExpression(callee)
+        ? callee.getNameNode().getStart()
+        : node.getStart();
+      found.push({ at, wrappers: registeredByCall(node, reading) });
     }
 
     if (Node.isObjectLiteralExpression(node)) {
-      found.push(...registeredByProvider(node, reading));
+      const wrappers = registeredByProvider(node, reading);
+      found.push({ at: node.getStart(), wrappers });
     }
   });
-  return found;
+  return found
+    .filter(({ wrappers }) => wrappers.length > 0)
+    .sort((a, b) => a.at - b.at)
+    .flatMap(({ wrappers }) => wrappers);
 }
 
 /** What `app.useGlobalGuards(...)` or a middleware chain registers. */
@@ -206,9 +219,17 @@ function registeredByCall(
   if (!Node.isPropertyAccessExpression(callee)) {
     return [];
   }
-  if (callee.getName() === reading.forms.middleware.covers) {
+  const { middleware } = reading.forms;
+  if (callee.getName() === middleware.covers) {
     return registeredMiddleware(call, reading);
   }
+
+  if (callee.getName() === middleware.onApplication.method) {
+    return isOnApplication(call, reading)
+      ? registeredOnApplication(call, reading)
+      : [];
+  }
+
   const form = reading.forms.forms.find(
     (one) => one.applicationMethod === callee.getName(),
   );
@@ -307,19 +328,131 @@ function registeredMiddleware(
     return [];
   }
 
-  const own = entriesOf(unbound(registers.getArguments()), resolution).filter(
-    ({ node }) => !fromPackage(node),
-  );
   const routes = middlewareRoutes(
     covers.getArguments(),
     between.flatMap((call) => call.getArguments()),
     reading,
   );
-  const form: ListedForm = { what: middleware.what, runs: "before" };
-  return own.flatMap((entry) => {
-    const listed = wrapperListed(entry, form, reading);
-    return listed === null ? [] : [{ ...listed, routes }];
-  });
+  return ownMiddleware(
+    entriesOf(unbound(registers.getArguments()), resolution),
+    routes,
+    reading,
+  );
+}
+
+/** The entries that aren't a package's, each in front of these routes. */
+function ownMiddleware(
+  entries: readonly BoundExpression[],
+  routes: MiddlewareRoutes,
+  reading: WrapperReading,
+): RegisteredWrapper[] {
+  const form: ListedForm = {
+    what: reading.forms.middleware.what,
+    runs: "before",
+  };
+  return entries
+    .filter(({ node }) => !fromPackage(node, reading.resolution))
+    .flatMap((entry) => {
+      const listed = wrapperListed(entry, form, reading);
+      return listed === null ? [] : [{ ...listed, routes }];
+    });
+}
+
+/**
+ * Whether the call is on the application or on the server under it. A
+ * parameter or a property counts by the type the code declares for it,
+ * since a test may pass the same function an application of its own.
+ */
+function isOnApplication(
+  call: CallExpression,
+  { forms, resolution }: WrapperReading,
+): boolean {
+  const { passedOnBy, types } = forms.middleware.onApplication;
+  const seen: CallExpression[] = [];
+  let link: CallExpression | null = call;
+  while (link !== null && !seen.includes(link)) {
+    seen.push(link);
+    const callee = link.getExpression();
+    if (!Node.isPropertyAccessExpression(callee)) {
+      return false;
+    }
+    const receiver = callee.getExpression();
+    const declared = declaredTypeOf(receiver);
+    if (
+      isApplication(receiver, forms, resolution) ||
+      (declared !== null &&
+        resolution
+          .importedAsOf(declared, types.importModules)
+          .some((name) => types.names.includes(name)))
+    ) {
+      return true;
+    }
+    const before = callOnReceiver(link, resolution);
+    link =
+      before !== null && passedOnBy.includes(methodOf(before) ?? "")
+        ? before
+        : null;
+  }
+  return false;
+}
+
+/** The name of the type the code declares for a parameter, a property or a variable, or null when it declares none. */
+function declaredTypeOf(value: Node): Node | null {
+  const declaration = value.getSymbol()?.getValueDeclaration();
+  const type = Node.isTyped(declaration)
+    ? declaration.getTypeNode()
+    : undefined;
+  return Node.isTypeReference(type) ? type.getTypeName() : null;
+}
+
+/**
+ * What `app.use(path?, ...middleware)` puts in front of every route, or
+ * of the ones under its path. A first argument that isn't a function is
+ * the path when more follow, and one that doesn't read may cover any.
+ */
+function registeredOnApplication(
+  call: CallExpression,
+  reading: WrapperReading,
+): RegisteredWrapper[] {
+  const { forms, resolution } = reading;
+  const { middleware } = forms;
+  const [first, ...rest] = call
+    .getArguments()
+    .map((argument) => entriesOf(unbound([argument]), resolution));
+  if (first === undefined) {
+    return [];
+  }
+  const scoped =
+    rest.length > 0 &&
+    !first.some(({ node }) => givesMiddleware(node, resolution));
+  const covers = scoped
+    ? first.map(
+        ({ node }): CoveredRoute => ({
+          ...coveredBy(evaluatedValue(node, resolution), middleware),
+          andBelow: true,
+        }),
+      )
+    : [EVERY_ROUTE];
+  const entries = (scoped ? rest : [first, ...rest]).flat();
+  return ownMiddleware(
+    entries.filter(
+      ({ node }) =>
+        functionValueOf(node, resolution)?.getParameters().length !==
+        middleware.onApplication.errorHandlerParameters,
+    ),
+    { onApplication: true, controllers: [], covers, leavesOut: [] },
+    reading,
+  );
+}
+
+const EVERY_ROUTE: CoveredRoute = { path: "/", method: "*", andBelow: true };
+
+function givesMiddleware(node: Node, resolution: ResolutionStore): boolean {
+  return (
+    functionValueOf(node, resolution) !== null ||
+    factoryStopOf(node) !== null ||
+    fromPackage(node, resolution)
+  );
 }
 
 /** The calls from the one before `covers` down to the one that lists the middleware, or none when that one isn't there. */
@@ -360,12 +493,19 @@ function callOnReceiver(
   return Node.isCallExpression(made) ? made : null;
 }
 
-function fromPackage(entry: Node): boolean {
-  const made =
-    Node.isCallExpression(entry) || Node.isNewExpression(entry)
-      ? entry.getExpression()
-      : entry;
-  return importedFromPackage(entry.getSourceFile(), leftmostName(made));
+/** Whether a package gives it, written there as `helmet()` or kept in a constant first. */
+function fromPackage(entry: Node, resolution: ResolutionStore): boolean {
+  const written = [entry, writtenNodeOf(entry, resolution)];
+  return written.some((value) => {
+    if (value === null) {
+      return false;
+    }
+    const made =
+      Node.isCallExpression(value) || Node.isNewExpression(value)
+        ? value.getExpression()
+        : value;
+    return importedFromPackage(value.getSourceFile(), leftmostName(made));
+  });
 }
 
 function middlewareRoutes(

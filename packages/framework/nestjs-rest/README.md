@@ -56,10 +56,14 @@ A client that handles a status the handler never sends then gets a low-confidenc
 | `app.useGlobalGuards(...)` or `{ provide: APP_GUARD, useClass }` | every route of the application |
 | `@Param("id", ParseIntPipe)` | that method |
 | `consumer.apply(audit).exclude("health").forRoutes(CatsController)` | the routes it covers. suss reads controllers, paths and `{ path, method }` objects. |
+| `app.use(requireLogin)` | every route of the application |
+| `app.use("/api/cats", requireLogin)` | the routes under that path, with the global prefix counted in |
 
 A pipe counts only on a method with a parameter it runs on, such as `@Body()`. `ValidationPipe` counts only where the type of an `@Body()`, `@Query()` or `@Param()` parameter is a class, and `DefaultValuePipe` never counts.
 
-When `forRoutes` lists a path suss can't read, every route gets the gap.
+When `forRoutes` or `app.use` has a path suss can't read, every route gets the gap.
+
+suss reads `app.use(...)` where the code calls `NestFactory.create`, and in a function or a class that declares the type of `app`, such as `configure(app: INestApplication)`.
 
 ## Options
 
@@ -84,7 +88,8 @@ suss can't see what a decorator from a package does with its arguments. It takes
 - `@Param("id")` and `@Query("search")` record that the handler reads path or query parameters, not the individual field names.
 - A thrown exception class of your own that extends `HttpException` is recorded as a throw without its status.
 - When `@HttpCode(config.created)` or a redirect's status doesn't come to one number, suss records the status as unread, with the text you wrote.
-- Middleware from a package, such as `helmet()`, and middleware registered with `app.use(...)` in the bootstrap leave no gap.
+- Middleware from a package, such as `helmet()`, leaves no gap.
+- Middleware on an Express app you pass to Nest yourself, as in `new ExpressAdapter(server)`, leaves no gap either.
 - A guard that a package's own decorator applies leaves no gap either, since suss has no source for the decorator.
 - `ValidationPipe` with `validateCustomDecorators` or `expectedType` checks more parameters than suss counts it on.
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.

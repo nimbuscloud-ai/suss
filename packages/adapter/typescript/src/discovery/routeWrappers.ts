@@ -25,6 +25,7 @@ import {
 import {
   type CoveredRoute,
   type MiddlewareRoutes,
+  type RegisteredWrapper,
   registeredAround,
 } from "./registeredWrappers.js";
 import { couldNameAValue, writtenNodeOf } from "./resolveValue.js";
@@ -47,7 +48,7 @@ export interface ServedRoute {
   path: ServedPath | null;
 }
 
-/** Where a route is served below the global prefix. */
+/** Where a route is served. The first two are below the global prefix. */
 export interface ServedPath {
   /** With its version in front, when the path has one. */
   served: string;
@@ -55,6 +56,8 @@ export interface ServedPath {
   declared: string;
   /** Whether a middleware's path without a version covers it too, as for a route at the default version. */
   atDefaultVersion: boolean;
+  /** The whole path a request has, or null when suss couldn't read the version in it. */
+  whole: string | null;
 }
 
 export type RouteWrapping = Pick<
@@ -75,7 +78,13 @@ export function routeWrappersIn(
   mountPrefixes: MountPrefixIndex | undefined,
 ): (route: ServedRoute) => RouteWrapping {
   const { forms } = reading.forms;
-  const registered = registeredAround(mountPrefixes, reading.forms, sourceFile);
+  const found = registeredAround(mountPrefixes, reading.forms, sourceFile);
+  const onApplication = ({ routes }: RegisteredWrapper): boolean =>
+    routes?.onApplication === true;
+  const registered = [
+    ...found.filter(onApplication),
+    ...found.filter((one) => !onApplication(one)),
+  ];
   const everywhere = registered.filter((one) => one.routes === undefined);
   const listed = new WrapperDecorators(reading);
 
@@ -295,8 +304,18 @@ function runsFor(routes: MiddlewareRoutes, route: ServedRoute): boolean {
   const name = route.controller.getName();
   const covered =
     routes.controllers.some((one) => one.file === file && one.name === name) ||
-    routes.covers.some((one) => mayCover(one, route));
+    routes.covers.some((one) =>
+      routes.onApplication === true
+        ? mayCoverWhole(one, route)
+        : mayCover(one, route),
+    );
   return covered && !routes.leavesOut.some((one) => surelyCovers(one, route));
+}
+
+/** Whether a path the application matches may cover the route, whatever its method. */
+function mayCoverWhole({ path }: CoveredRoute, route: ServedRoute): boolean {
+  const whole = route.path?.whole ?? null;
+  return path === null || whole === null || pathMayCover(path, true, whole);
 }
 
 const EVERY_VERB = "*";
