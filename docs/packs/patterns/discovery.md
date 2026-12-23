@@ -433,10 +433,16 @@ A `UnitSpec` can say which of the unit's parameters the platform fills when it c
 #### `manifest`
 
 ```typescript
-{ type: "manifest"; entries: (filePath: string) => ManifestEntry[] }
+{
+  type: "manifest";
+  entries: (filePath: string) => ManifestEntry[];
+  functions?: (files: readonly string[]) => ManifestFunction[];
+}
 ```
 
 `manifest` finds the functions a deploy manifest beside the project says the platform calls in a file. The pack reads the manifest and returns one entry per function.
+
+`functions` lists everything the manifests over the project deploy in the pack's language, whether or not the code has it. A run reports each one it doesn't have a summary for, with the manifest's line.
 
 | `ManifestEntry` field | What it does | Default |
 |---|---|---|
