@@ -14,6 +14,7 @@ import path from "node:path";
 
 /** @typedef {import("./types.js").EditRequest} EditRequest */
 /** @typedef {import("./types.js").EditResult} EditResult */
+/** @typedef {import("./types.js").GitAnswer} GitAnswer */
 /** @typedef {import("./types.js").SnapshotMeta} SnapshotMeta */
 /** @typedef {import("./types.js").StopRecord} StopRecord */
 /** @typedef {"baseline" | "current" | "next"} Snapshot */
@@ -334,6 +335,49 @@ export class Session {
     });
   }
 
+  /**
+   * What git said about the project's suss, kept so that not every edit
+   * asks git again.
+   *
+   * @returns {GitAnswer | null}
+   */
+  gitAnswer() {
+    return readJson(this.file("git.json"), null);
+  }
+
+  /** @param {GitAnswer} answer */
+  setGitAnswer(answer) {
+    writeJson(this.file("git.json"), answer);
+  }
+
+  /**
+   * Keeps the line that says why the plugin leaves the project's suss
+   * out, for the next hook that ends to tell the developer.
+   *
+   * @param {string} line
+   */
+  setLeftOut(line) {
+    const file = this.file("leftOut.json");
+    if (!fs.existsSync(file)) {
+      writeJson(file, { line, told: false });
+    }
+  }
+
+  /**
+   * That line the first time, and null after that.
+   *
+   * @returns {string | null}
+   */
+  takeLeftOut() {
+    const file = this.file("leftOut.json");
+    const { line, told } = readJson(file, { line: null, told: true });
+    if (told === true) {
+      return null;
+    }
+    writeJson(file, { line, told: true });
+    return line;
+  }
+
   ended() {
     return fs.existsSync(this.file("ended"));
   }
@@ -427,21 +471,41 @@ function unlessRefused(look, otherwise) {
 }
 
 /**
- * The nearest folder at or above the project with a `.git`, or the
- * project itself outside git.
+ * The repository the project is in, or the project itself outside git.
  *
  * @param {string} projectDir
  */
 function repositoryAround(projectDir) {
   const project = fs.realpathSync(projectDir);
-  let dir = project;
-  while (!fs.existsSync(path.join(dir, ".git"))) {
-    if (path.dirname(dir) === dir) {
-      return project;
-    }
+  return repositoryAbove(project) ?? project;
+}
+
+/**
+ * The nearest folder at or above this one with a `.git`, or null.
+ *
+ * @param {string} folder
+ * @returns {string | null}
+ */
+export function repositoryAbove(folder) {
+  return (
+    foldersUp(folder).find((dir) => fs.existsSync(path.join(dir, ".git"))) ??
+    null
+  );
+}
+
+/**
+ * This folder and every one above it, nearest first.
+ *
+ * @param {string} start
+ */
+export function foldersUp(start) {
+  const dirs = [start];
+  let dir = start;
+  while (path.dirname(dir) !== dir) {
     dir = path.dirname(dir);
+    dirs.push(dir);
   }
-  return dir;
+  return dirs;
 }
 
 /**

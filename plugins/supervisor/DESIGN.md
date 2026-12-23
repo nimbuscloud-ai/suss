@@ -31,6 +31,8 @@ scripts/policy.mjs           which findings reach the agent after an edit, and w
 scripts/report.mjs           the text the agent and the developer read
 scripts/session.mjs          the session record on disk
 scripts/suss.mjs             which suss to run, and running it
+scripts/checkedIn.mjs        whether the project's copy was installed or is checked into git
+scripts/runFetched.mjs       runs the suss npx fetched, in the project
 scripts/live.mjs             asking the MCP server to run a command instead of the CLI
 scripts/keepIntent.mjs       what /suss:keep-intent runs: finds the session and its list, then suss intent keep
 demo/play.mjs                plays a recorded session through the hooks, with no Claude Code
@@ -76,6 +78,8 @@ The hook reads what `intent check --json` printed three ways, in `verdictsFrom`.
 | `reports.jsonl` | every stop report |
 | `worker.lock`, `worker.log` | the running worker's process id, and what it ran |
 | `disabled.json` | why the session is not being checked, when suss could not read the project |
+| `git.json` | what git said about the project's copy of suss, and the state of git's index then |
+| `leftOut.json` | the line that says why the project's copy doesn't run, and whether the developer has seen it |
 
 `SessionEnd` removes `state/`, which is most of the record's size, and leaves the rest.
 
@@ -85,7 +89,15 @@ When `.suss` or `.suss/session` is a link that leads out of the repository, or t
 
 ## Which suss the hooks run
 
-`scripts/suss.mjs` looks for `@suss/cli` in `node_modules` from the project directory upward, and uses it when its version is at least the plugin's. Otherwise it looks the same way from the plugin's directory, and then falls back to `npx --yes --package=@suss/cli@<plugin version> suss`. The MCP server is found the same way, as `@suss/mcp`.
+`scripts/suss.mjs` looks for `@suss/cli` in `node_modules` from the project directory upward, and uses it when somebody installed it and its version is at least the plugin's. Otherwise it looks the same way from the plugin's directory, and then falls back to `npx --yes --package=@suss/cli@<plugin version>`. The MCP server is found the same way, as `@suss/mcp`.
+
+In a repository, the project's copy runs only when git says that it doesn't track any file the copy loads. When git gives an error or isn't on the machine, the plugin runs its own copy. Outside a repository, every copy counts as installed.
+
+`scripts/checkedIn.mjs` asks git about the package's folder and about every `node_modules` folder above it, at both ends of a link. A package behind a link can be in another repository, such as a submodule, so each folder is asked about in the repository it is in. The question takes about 15 ms. The session record keeps the answer, and the plugin asks again only when git's index has changed.
+
+The first hook that ends after a copy was left out tells the developer, once in a session. The MCP launcher prints the same line on stderr.
+
+npm takes packages, settings and programs from the folder it starts in. The plugin's own copy has to be the same in every project, so `npx` starts in the plugin's `scripts` folder and runs `scripts/runFetched.mjs` there, which goes to the project and loads the package. npm still reads the developer's own `~/.npmrc`, so a registry has to be set there and not in the project.
 
 Before starting the CLI, `runSuss` asks the MCP server. The server that keeps the project's program writes its socket's path to `.suss/live/server.json` (under `SUSS_CACHE_DIR` when that is set), and it runs `extract --out-dir` and `check --since --json` itself, returning what the CLI would have printed. It keeps the program between edits, so a read after an edit parses only the files that changed and starts no process. When no server is up, or it does not serve the command, the CLI runs as before.
 

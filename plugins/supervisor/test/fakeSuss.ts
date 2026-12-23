@@ -132,19 +132,41 @@ const commands = {
 process.exitCode = await commands[args[0]]();
 `;
 
-export function installFakeSuss(project: string, script: FakeScript): void {
-  const pkg = path.join(project, "node_modules", "@suss", "cli");
-  fs.mkdirSync(pkg, { recursive: true });
+export interface FakePackage {
+  pkg: string;
+  bin: string;
+  version: string;
+  /** What the executable does. Without it the package has none, like a checkout nobody built. */
+  source?: string;
+}
+
+/** Puts a package into the folder's `node_modules`, and returns the path of its executable. */
+export function installPackage(dir: string, fake: FakePackage): string {
+  const folder = path.join(dir, "node_modules", fake.pkg);
+  const file = path.join(folder, "dist", "bin.js");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
-    path.join(pkg, "package.json"),
+    path.join(folder, "package.json"),
     JSON.stringify({
-      name: "@suss/cli",
-      version: "99.0.0",
+      name: fake.pkg,
+      version: fake.version,
       type: "module",
-      bin: { suss: "bin.mjs" },
+      bin: { [fake.bin]: "./dist/bin.js" },
     }),
   );
-  fs.writeFileSync(path.join(pkg, "bin.mjs"), BIN);
+  if (fake.source !== undefined) {
+    fs.writeFileSync(file, fake.source);
+  }
+  return file;
+}
+
+export function installFakeSuss(project: string, script: FakeScript): void {
+  installPackage(project, {
+    pkg: "@suss/cli",
+    bin: "suss",
+    version: "99.0.0",
+    source: BIN,
+  });
   scriptFakeSuss(project, script);
 }
 

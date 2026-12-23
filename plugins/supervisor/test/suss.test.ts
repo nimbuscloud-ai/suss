@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { atLeast, findSuss } from "../scripts/suss.mjs";
+import { installPackage } from "./fakeSuss.js";
 
 let work: string;
 let project: string;
@@ -27,20 +28,12 @@ afterEach(() => {
 });
 
 function install(dir: string, version: string, built = true): string {
-  const pkg = path.join(dir, "node_modules", "@suss", "cli");
-  fs.mkdirSync(path.join(pkg, "dist"), { recursive: true });
-  fs.writeFileSync(
-    path.join(pkg, "package.json"),
-    JSON.stringify({
-      name: "@suss/cli",
-      version,
-      bin: { suss: "./dist/bin.js" },
-    }),
-  );
-  if (built) {
-    fs.writeFileSync(path.join(pkg, "dist", "bin.js"), "");
-  }
-  return path.join(pkg, "dist", "bin.js");
+  return installPackage(dir, {
+    pkg: "@suss/cli",
+    bin: "suss",
+    version,
+    ...(built ? { source: "" } : {}),
+  });
 }
 
 describe("which suss the hooks run", () => {
@@ -85,6 +78,9 @@ describe("which suss the hooks run", () => {
     expect(suss.prefix).toEqual([
       "--yes",
       "--package=@suss/cli@0.40.0",
+      "node",
+      "runFetched.mjs",
+      "@suss/cli",
       "suss",
     ]);
   });

@@ -1,16 +1,16 @@
 /**
  * Starts the suss MCP server over stdio for Claude Code, found the same
- * way the hooks find suss: the project's `@suss/mcp` when it is recent
- * enough, then the plugin's own. The server reads the directory Claude
- * Code starts it in, which is the project.
+ * way the hooks find suss: the project's `@suss/mcp` when somebody
+ * installed it and it is recent enough, then the plugin's own. The
+ * server reads the directory Claude Code starts it in, which is the
+ * project.
  */
 
-import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { crashOfferFor } from "./feedback.mjs";
-import { findExecutable } from "./suss.mjs";
+import { findExecutable, startExecutable } from "./suss.mjs";
 
 const pluginRoot =
   process.env.CLAUDE_PLUGIN_ROOT ??
@@ -23,9 +23,12 @@ const server = findExecutable({
   projectDir,
   pluginRoot,
 });
-const child = spawn(server.command, [...server.prefix, projectDir], {
+if (server.leftOut !== undefined) {
+  process.stderr.write(`[suss] ${server.leftOut}\n`);
+}
+const child = startExecutable(server, [projectDir], {
+  cwd: projectDir,
   stdio: "inherit",
-  shell: server.shell,
 });
 
 for (const signal of /** @type {const} */ (["SIGINT", "SIGTERM"])) {
