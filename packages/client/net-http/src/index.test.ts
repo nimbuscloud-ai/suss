@@ -254,7 +254,11 @@ describe("a helper that takes the method from its caller", () => {
   }
 
   /** Whether a condition on `input` is true when the input is `value`. */
-  function holdsWith(predicate: Predicate, input: string, value: unknown) {
+  function holdsWith(
+    predicate: Predicate,
+    input: string,
+    value: unknown,
+  ): boolean {
     if (predicate.type === "negation") {
       return !holdsWith(predicate.operand, input, value);
     }
