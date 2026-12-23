@@ -32,10 +32,31 @@
       "path": "packages/mcp/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/client/aiohttp/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/client/apollo/tsconfig.typecheck.json"
     },
     {
       "path": "packages/client/axios/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/client/faraday/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/client/hey-api/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/client/httpx/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/client/net-http/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/client/openapi-fetch/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/client/requests/tsconfig.typecheck.json"
     },
     {
       "path": "packages/client/web/tsconfig.typecheck.json"
@@ -110,6 +131,9 @@
       "path": "packages/framework/bigquery/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/bigquery-python/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/bigquery-ruby/tsconfig.typecheck.json"
     },
     {
@@ -165,6 +189,9 @@
     },
     {
       "path": "packages/framework/nestjs-graphql/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/nestjs-microservices/tsconfig.typecheck.json"
     },
     {
       "path": "packages/framework/nestjs-rest/tsconfig.typecheck.json"
@@ -281,6 +308,9 @@
       "path": "tools/call-accounting/tsconfig.typecheck.json"
     },
     {
+      "path": "tools/conformance/tsconfig.typecheck.json"
+    },
+    {
       "path": "tools/differential/tsconfig.typecheck.json"
     },
     {
@@ -297,6 +327,9 @@
     },
     {
       "path": "tools/test-project/tsconfig.typecheck.json"
+    },
+    {
+      "path": "tools/trace-oracle/tsconfig.typecheck.json"
     }
   ]
 }

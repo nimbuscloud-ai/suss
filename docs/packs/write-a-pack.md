@@ -279,7 +279,7 @@ function readRoutes(file: string) {
 
 A pack in `@suss/packs` has one more rule. `suss init` and `suss check` read what every pack there declares, and a declaration with a function in it, such as `readFromProject`, is imported from its pack. That pack can't import an adapter or `ts-morph` at the top, because every `check` would then load it. `packages/cli/src/loadedModules.test.ts` fails when one does.
 
-Contributing the pack to suss takes a few more edits. A check fails for each one you miss, except the coverage entry:
+Contributing the pack to suss takes a few more edits. A check fails for each one you miss:
 
 | Edit | What reads it |
 |---|---|
@@ -288,7 +288,8 @@ Contributing the pack to suss takes a few more edits. A check fails for each one
 | `<name>: "@suss/packs/<name>"` in `BUILTIN_FRAMEWORKS` in `packages/cli/src/extract.ts`, since `-f <name>` resolves through that table | `npm run check:packs` |
 | `<name>: "<language>"` in `PACK_LANGUAGE` in the same file, when the pack reads a language other than TypeScript | `packages/cli/src/extract.test.ts`, which compares it with the language `declares` gives |
 | `sides` on `declares`, and a sample of code the pack reads in `packages/cli/src/__fixtures__/packSamples.ts` | `packages/cli/src/packSides.test.ts`, which runs every pack over its sample and compares the boundaries that come out with `sides` |
-| An entry in `scripts/coverage-packages.mjs` | the coverage gate and the badge in the catalog. `npm run check:coverage-packages` skips a manifest with `private: true`, and every pack has one. Without the entry the pack has no coverage baseline and no badge. |
+| An entry in `scripts/coverage-packages.mjs`, for the coverage gate and the badge in the catalog | `npm run check:coverage-packages` |
+| The pack's `tsconfig.typecheck.json` in the `references` of the one at the repository's root | `npm run check:coverage-packages` |
 | A mention in the [pack catalog](/packs/catalog) | `npm run check:pack-counts` |
 
 Each entry in `sides` is one side of a boundary the pack reads, such as `{ semantics: "storage", role: "consumer", system: "redis" }` in the Redis pack. On a message bus the provider sends and the consumer receives. Leave `system` out when an option picks the store. When a pack leaves `sides` out, suss assumes it reads every side of its kind.

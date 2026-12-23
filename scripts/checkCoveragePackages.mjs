@@ -1,31 +1,24 @@
 #!/usr/bin/env node
-// checkCoveragePackages.mjs: every package this repo publishes has to be
-// under the coverage gate.
-//
-// The badge generator and the regression gate both read
-// scripts/coverage-packages.mjs. A package missing from that list gets no
-// badge and no baseline, so its coverage can be zero, or fall to
-// zero, without failing anything. Four packages shipped that way for
-// months before this check existed, and nothing in the build would have
-// said so.
-//
-// Publishable means what preparePublish.mjs means by it: a package.json
-// under packages/, found by the walk both scripts share. A manifest
-// carrying `private: true` is skipped here, though preparePublish will
-// object to it separately, since under packages/ everything ships.
-//
-// The package table in docs/packs/catalog.md is the same kind of
-// hand-kept list against the same workspace, so it is checked here too:
-// a package readers cannot find is a milder version of the same
-// omission.
-//
-// Usage: `node scripts/checkCoveragePackages.mjs`
+/**
+ * checkCoveragePackages.mjs: the lists of packages somebody keeps by hand
+ * have to contain every package.
+ *
+ * - The coverage gate and the badges read scripts/coverage-packages.mjs.
+ *   The coverage of a package that isn't in it can fall to zero without
+ *   failing anything. Packs count too: their manifests are private, and
+ *   @suss/packs publishes their code.
+ * - The typecheck reads the root tsconfig.typecheck.json.
+ * - Readers find a package in the table in docs/packs/catalog.md.
+ *
+ * Usage: `node scripts/checkCoveragePackages.mjs`
+ */
 
 import fs from "node:fs";
 import path from "node:path";
 
 import { coveragePackages } from "./coverage-packages.mjs";
 import { builtinPacks } from "./packTables.mjs";
+import { typecheckProblems } from "./typecheckProjects.mjs";
 import { ROOT, readWorkspacePackages } from "./workspacePackages.mjs";
 
 /**
@@ -48,13 +41,9 @@ const EXEMPT = new Map([
 
 const listedDirs = new Map(coveragePackages);
 const workspace = readWorkspacePackages();
-const problems = [];
+const problems = typecheckProblems();
 
 for (const pkg of workspace) {
-  if (pkg.isPrivate) {
-    continue;
-  }
-
   const exemption = EXEMPT.get(pkg.dir);
   if (exemption !== undefined) {
     if (listedDirs.has(pkg.dir)) {
@@ -67,7 +56,7 @@ for (const pkg of workspace) {
 
   if (!listedDirs.has(pkg.dir)) {
     problems.push(
-      `${pkg.dir} (${pkg.name}) publishes but is missing from scripts/coverage-packages.mjs, so it has no badge and no coverage baseline.`,
+      `${pkg.dir} (${pkg.name}) is missing from scripts/coverage-packages.mjs, so it has no badge and no coverage baseline.`,
     );
     continue;
   }
@@ -195,13 +184,13 @@ for (const doc of COUNT_CLAIMS) {
 
 if (problems.length > 0) {
   process.stderr.write(
-    `\n✗ ${problems.length} coverage-list ${problems.length === 1 ? "problem" : "problems"}:\n`,
+    `\n✗ ${problems.length} ${problems.length === 1 ? "problem" : "problems"} in the lists of packages:\n`,
   );
   for (const problem of problems) {
     process.stderr.write(`  ${problem}\n`);
   }
   process.stderr.write(
-    "\nAdd each package to scripts/coverage-packages.mjs as [dir, badgeSlug], give it a row in docs/packs/catalog.md, run \`npm run test:badges\`, and commit the badge. If a package cannot be measured at all, add it to EXEMPT in scripts/checkCoveragePackages.mjs with a reason.\n",
+    "\nTo put a package under the coverage gate, add it to scripts/coverage-packages.mjs as [dir, badgeSlug], give it a row in docs/packs/catalog.md, run \`npm run test:badges\`, and commit the badge. If a package cannot be measured at all, add it to EXEMPT in scripts/checkCoveragePackages.mjs with a reason.\n",
   );
   process.exit(1);
 }
@@ -223,5 +212,5 @@ for (const dir of missingSummaries) {
 const exemptNote =
   EXEMPT.size > 0 ? `, ${EXEMPT.size} exempt by name` : ", none exempt";
 process.stdout.write(
-  `✓ All ${listedDirs.size} publishable packages are under the coverage gate${exemptNote}.\n`,
+  `✓ All ${listedDirs.size} packages are under the coverage gate${exemptNote}, and the typecheck covers the whole workspace.\n`,
 );
