@@ -543,11 +543,26 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         by: "unread",
         file: "web/next.config.js",
         line: 3,
-        written: "withPlugin(config)",
+        written: "...shared",
       },
-      line: "web/next.config.js:3: what `withPlugin(config)` adds, because the nextjs pack doesn't read it, and it can add routes or middleware.",
+      line: "web/next.config.js:3: what `...shared` adds, because the nextjs pack doesn't read it, and it can add routes or middleware.",
       clause:
-        "suss didn't read what `withPlugin(config)` adds at web/next.config.js:3, because the nextjs pack doesn't read it, and it can add routes or middleware",
+        "suss didn't read what `...shared` adds at web/next.config.js:3, because the nextjs pack doesn't read it, and it can add routes or middleware",
+    },
+    {
+      part: {
+        kind: "servedBeside",
+        directory: "web",
+        sides: [],
+        pack: "nextjs",
+        by: "wrapper",
+        file: "web/next.config.js",
+        line: 3,
+        written: "withPlugin",
+      },
+      line: "web/next.config.js:3: what `withPlugin` adds to the config, because the nextjs pack couldn't work it out, and it can add routes.",
+      clause:
+        "suss didn't read what `withPlugin` adds to the config at web/next.config.js:3, because the nextjs pack couldn't work it out, and it can add routes",
     },
     {
       part: {
