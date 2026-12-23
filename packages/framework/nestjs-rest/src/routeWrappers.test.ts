@@ -560,6 +560,11 @@ describe("the middleware in front of a NestJS route", () => {
       { ...everyRoute(M), "DogsController.dogs": ["middleware audit"] },
     ],
     [
+      "a route both chains cover, in order",
+      "consumer.apply(audit).forRoutes(DogsController).apply(Maintenance).forRoutes(DogsController);",
+      { ...everyRoute([]), "DogsController.dogs": ["middleware audit", ...M] },
+    ],
+    [
       "a chain kept in a variable",
       'const chain = consumer.apply(Maintenance); chain.forRoutes("dogs");',
       { ...everyRoute([]), "DogsController.dogs": M },
@@ -607,6 +612,147 @@ describe("the middleware in front of a NestJS route", () => {
       },
     );
     expect(byRoute.go).toEqual(M);
+  });
+});
+
+describe("the middleware a NestJS application takes itself", () => {
+  const started = (body: string, files: Record<string, string> = {}): App => ({
+    files: {
+      "main.ts": `
+        import helmet from "helmet";
+        import { json } from "express";
+        import rateLimit from "express-rate-limit";
+        import { requireLogin, requireRole, onError, limiter } from "./login";
+        import { audit } from "./around";
+        ${MAIN.replace("BODY", body)}`,
+      "login.ts": `
+        import rateLimit from "express-rate-limit";
+        export function requireLogin(req: any, res: any, next: () => void) {
+          if (!req.headers.authorization) { return res.status(401).end(); }
+          next();
+        }
+        export const requireRole = (role: string) => (req: any, res: any, next: () => void) => next();
+        export function onError(err: unknown, req: any, res: any, next: () => void) { res.status(500).end(); }
+        export const limiter = rateLimit({ max: 10 });`,
+      "app.module.ts": `
+        import { MiddlewareConsumer, Module } from "@nestjs/common";
+        import { Maintenance } from "./around";
+        import { CatsController } from "./cats.controller";
+        @Module({ controllers: [CatsController] })
+        export class AppModule {
+          configure(consumer: MiddlewareConsumer) { consumer.apply(Maintenance).forRoutes("*"); }
+        }`,
+      ...files,
+    },
+  });
+  const LOGIN = "middleware requireLogin";
+
+  it.each([
+    ["a function", "app.use(requireLogin);", [LOGIN]],
+    [
+      "a function written in the call",
+      "app.use((req: any, res: any, next: () => void) => next());",
+      [expect.stringMatching(/^middleware written on line \d+$/)],
+    ],
+    [
+      "one a function of the project makes",
+      'app.use(requireRole("admin"));',
+      ["middleware requireRole"],
+    ],
+    [
+      "several, in order",
+      "app.use(requireLogin, audit);",
+      [LOGIN, "middleware audit"],
+    ],
+    ["a list", "app.use([requireLogin, audit]);", [LOGIN, "middleware audit"]],
+    [
+      "each call of a chain",
+      "app.use(requireLogin).use(audit);",
+      [LOGIN, "middleware audit"],
+    ],
+    [
+      "what the server under the application takes",
+      "const server = app.getHttpAdapter().getInstance(); server.use(requireLogin);",
+      [LOGIN],
+    ],
+    [
+      "one for the route's path below the prefix",
+      'app.setGlobalPrefix("api"); app.use("/api/cats", requireLogin);',
+      [LOGIN],
+    ],
+    [
+      "nothing for the path without the prefix",
+      'app.setGlobalPrefix("api"); app.use("/cats", requireLogin);',
+      [],
+    ],
+    [
+      "one for several paths",
+      'app.use(["/dogs", "/cats"], requireLogin);',
+      [LOGIN],
+    ],
+    ["nothing for another path", 'app.use("/dogs", requireLogin);', []],
+    [
+      "one for a path it can't read",
+      "app.use(process.env.GUARDED, requireLogin);",
+      [LOGIN],
+    ],
+    ["one for a pattern", "app.use(/^\\/cats/, requireLogin);", [LOGIN]],
+    ["nothing for a package's", "app.use(helmet());", []],
+    [
+      "nothing for a package's kept in a constant",
+      "app.use(limiter); const own = rateLimit({}); app.use(own);",
+      [],
+    ],
+    [
+      "the project's own beside a package's",
+      'app.use(helmet(), requireLogin); app.use("/cats", json(), audit);',
+      [LOGIN, "middleware audit"],
+    ],
+    ["nothing for an error handler", "app.use(onError);", []],
+    [
+      "nothing for what something else takes",
+      "const other: any = {}; other.use(requireLogin);",
+      [],
+    ],
+  ])("lists %s", async (_, body, expected) => {
+    expect(await gapsAround("@Get() go() {}", started(body))).toEqual([
+      ...expected,
+      "middleware Maintenance",
+    ]);
+  });
+
+  it.each([
+    [
+      "a function the application is passed to",
+      "configure(app);",
+      "export function configure(app: INestApplication) { app.use(requireLogin); }",
+    ],
+    [
+      "a function a test passes its own application to",
+      "configure(app);",
+      `export function configure(app: NestExpressApplication) { app.use(requireLogin); }
+       export function forTests(module: any) { configure(module.createNestApplication()); }`,
+    ],
+    [
+      "a class that keeps the application",
+      "new Setup(app).run();",
+      `export class Setup {
+         constructor(private readonly app: INestApplication) {}
+         run() { this.app.use(requireLogin); }
+       }`,
+    ],
+  ])("follows %s", async (_, body, setup) => {
+    const app = started(body, {
+      "setup.ts": `
+        import type { INestApplication } from "@nestjs/common";
+        import type { NestExpressApplication } from "@nestjs/platform-express";
+        import { requireLogin } from "./login";
+        ${setup}`,
+    });
+    expect(await gapsAround("@Get() go() {}", app)).toEqual([
+      LOGIN,
+      "middleware Maintenance",
+    ]);
   });
 });
 

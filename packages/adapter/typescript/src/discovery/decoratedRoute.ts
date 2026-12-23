@@ -431,6 +431,7 @@ export function discoverDecoratedRoutes(
             served: path,
             declared: path,
             atDefaultVersion: true,
+            whole: null,
           }),
           routeInfo: { method: httpMethod, path: null },
           unreadBinding: VERSION_NOT_READ,
@@ -452,6 +453,7 @@ export function discoverDecoratedRoutes(
             declared: path,
             atDefaultVersion:
               versions === null || mayBeDefaultVersion(versions, segment),
+            whole: routePath,
           }),
           routeInfo: { method: httpMethod, path: routePath },
         });

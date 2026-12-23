@@ -41,6 +41,12 @@ const FORMS: RouteWrapperForms = {
     methodKey: "method",
     versionKey: "version",
     methods: { 0: "GET", 5: "*" },
+    onApplication: {
+      method: "use",
+      passedOnBy: ["use"],
+      types: { importModules: ["@acme/web"], names: ["App"] },
+      errorHandlerParameters: 4,
+    },
   },
   library: {},
 };
@@ -171,6 +177,20 @@ describe("what the files of a run register around routes", () => {
             var chain = chain.exclude("a");
             chain.forRoutes(CatsController);
           }`,
+      }),
+    ).toEqual([]);
+  });
+
+  it("leaves out what is put on something other than the application", () => {
+    expect(
+      registeredBy({
+        "/main.ts": boot(
+          "app.build().use(own); app.get(Open).use(own); app.use(); router.use(own);",
+          `declare const router: any;
+           const own = (req: any, res: any, next: any) => next();`,
+        ),
+        "/loop.ts": `
+          export function wire() { var chain = chain.use(1); chain.use(2); }`,
       }),
     ).toEqual([]);
   });

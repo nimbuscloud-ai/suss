@@ -311,7 +311,7 @@ The file has to import at least one of the method decorators from `importModule`
 
 - `runs` is `before` for one that may respond and stop the request, `around` for one that may also change what the handler sends, and `onThrow` for an error handler.
 - `onParameters` is for one that runs on the handler's parameters. It says which parameter decorators give it a value.
-- `middleware` gives the methods of a chain such as `consumer.apply(log).exclude("health").forRoutes(CatsController)`.
+- `middleware` gives the methods of a chain such as `consumer.apply(log).exclude("health").forRoutes(CatsController)`. Its `onApplication` is for `app.use(path?, ...middleware)`, where the path is the whole path of a request.
 - `library` lists the library's own that respond on no route, or only where a parameter's type is a class.
 
 #### `routeTable`

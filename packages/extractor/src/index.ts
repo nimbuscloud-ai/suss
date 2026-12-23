@@ -241,6 +241,7 @@ export {
 
 export type {
   AccessRecognizer,
+  ApplicationMiddlewareForm,
   ArgumentParser,
   ArgumentPlace,
   AssociationMeaning,

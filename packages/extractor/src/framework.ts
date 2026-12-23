@@ -1355,6 +1355,26 @@ export interface RouteMiddlewareForm {
   versionKey: string;
   /** The verb each member of the library's method enum means, by its number, with `*` for every verb. */
   methods: Record<number, string>;
+  onApplication: ApplicationMiddlewareForm;
+}
+
+/**
+ * How the application itself takes middleware, NestJS's
+ * `app.use(path?, ...middleware)`. It runs before what a module puts in
+ * front of routes. A path covers what is under it, and it is the whole
+ * path of a request, with the global prefix.
+ */
+export interface ApplicationMiddlewareForm {
+  method: string;
+  /**
+   * The methods that give back the application or the server under it,
+   * which takes middleware the same way, `app.getHttpAdapter().use(log)`.
+   */
+  passedOnBy: string[];
+  /** The types code declares for an application it didn't make itself, NestJS's `INestApplication`. */
+  types: { importModules: string[]; names: string[] };
+  /** The number of parameters that makes a function an error handler in place of middleware. None of these gets what a route throws, since the framework responds to that. */
+  errorHandlerParameters: number;
 }
 
 /**

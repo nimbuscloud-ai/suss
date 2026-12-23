@@ -90,6 +90,23 @@ export const NEST_ROUTE_WRAPPERS: RouteWrapperForms = {
     methodKey: "method",
     versionKey: "version",
     methods: REQUEST_METHODS,
+    onApplication: {
+      method: "use",
+      passedOnBy: ["use", "setGlobalPrefix", "getHttpAdapter", "getInstance"],
+      types: {
+        importModules: [
+          "@nestjs/common",
+          "@nestjs/platform-express",
+          "@nestjs/platform-fastify",
+        ],
+        names: [
+          "INestApplication",
+          "NestExpressApplication",
+          "NestFastifyApplication",
+        ],
+      },
+      errorHandlerParameters: 4,
+    },
   },
   library: {
     "@nestjs/common": {
