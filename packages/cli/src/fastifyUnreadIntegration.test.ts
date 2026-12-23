@@ -36,7 +36,7 @@ export async function loadAccount() {
 `;
 
 const WHY =
-  "adds to the app, because the fastify pack doesn't read that kind of call yet.";
+  "adds to the app, because the fastify pack couldn't read that call.";
 
 let root: string;
 
@@ -105,7 +105,7 @@ describe("check on a Fastify app with calls the pack doesn't read", () => {
     const report = await checked(`import Fastify from "fastify";
 import { orders } from "./orders.js";
 const app = Fastify();
-app.addHook("preHandler", async (request, reply) => reply.code(401).send({}));
+app.addHook("preHandler", app.authenticate);
 app.get("/health", async () => ({ ok: true }));
 app.register(orders, { prefix: "/v1/orders" });
 app.register(import("some-routes-package"));
@@ -145,14 +145,39 @@ app.route({ method: "GET", url: "/account", ${option}handler: async () => ({ ok:
     },
   );
 
-  it("doubts that the branch is dead when app.addHook may send the 401", async () => {
-    const report = await checked(`import Fastify from "fastify";
+  it.each([
+    ["isn't one suss can follow", "app.authenticate", "app.addHook"],
+    [
+      "calls a package that may throw one",
+      "async (request) => { await request.jwtVerify(); }",
+      "request.jwtVerify at app.ts:3",
+    ],
+    ["does nothing", "async () => {}", null],
+    ["only calls done", "(request, reply, done) => { done(); }", null],
+  ])(
+    "doubts that the 401 branch is dead when app.addHook may send it: one that %s",
+    async (_case, hook, inReason) => {
+      const report = await checked(`import Fastify from "fastify";
 const app = Fastify();
-app.addHook("preHandler", async (request, reply) => reply.code(401).send({}));
+app.addHook("preHandler", ${hook});
 app.get("/account", async () => ({ ok: true }));
 `);
 
-    expect(doubtIn(report)).toContain("app.addHook");
+      expect(report).toContain("deadConsumerBranch");
+      expect(doubtIn(report)).toEqual(
+        inReason === null ? null : expect.stringContaining(inReason),
+      );
+    },
+  );
+
+  it("doesn't call the 401 branch dead when app.addHook sends it", async () => {
+    const report = await checked(`import Fastify from "fastify";
+const app = Fastify();
+app.addHook("preHandler", (request, reply) => reply.code(401).send({}));
+app.get("/account", async () => ({ ok: true }));
+`);
+
+    expect(report).not.toContain("deadConsumerBranch");
   });
 
   it("lists them when the app has no other route", async () => {

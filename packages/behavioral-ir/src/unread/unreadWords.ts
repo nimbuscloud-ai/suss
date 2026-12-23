@@ -259,7 +259,7 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
       where,
       what,
       object: `${what} at ${where}`,
-      why: `the ${part.pack} pack doesn't read that kind of call yet`,
+      why: `the ${part.pack} pack couldn't read that call`,
     };
   },
   submoduleNotCheckedOut: (part) => ({

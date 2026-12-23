@@ -271,9 +271,9 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         written: "app.register",
         line: 22,
       },
-      line: "src/app.ts:22: what app.register adds to the app, because the fastify pack doesn't read that kind of call yet.",
+      line: "src/app.ts:22: what app.register adds to the app, because the fastify pack couldn't read that call.",
       clause:
-        "suss didn't read what app.register adds to the app at src/app.ts:22, because the fastify pack doesn't read that kind of call yet",
+        "suss didn't read what app.register adds to the app at src/app.ts:22, because the fastify pack couldn't read that call",
     },
   ],
   submoduleNotCheckedOut: [
