@@ -5,9 +5,9 @@
  * A list has an instance, `new RolesGuard("admin")`, a class the
  * framework makes itself, `RolesGuard`, a function, or a call that gives
  * back one of those, such as passport's `AuthGuard("jwt")`. One the pack
- * lists comes out with what it sends. suss doesn't read what any other
- * does yet, so that one's reference only says where to look, under a name
- * that never matches a function's summary.
+ * lists comes out with what it sends, and a guard of the project's with
+ * its `canActivate`. suss doesn't read any other yet. Its reference only
+ * says where to look, under a name no function's summary has.
  */
 
 import { Node } from "ts-morph";
@@ -23,6 +23,7 @@ import { type KnownWrapper, knownWrapperOf } from "./libraryWrapperReading.js";
 import { arrayElementsOf, writtenNodeOf } from "./resolveValue.js";
 import { toFunctionRoot } from "./shared.js";
 import { declaredIn } from "./wrappedExport.js";
+import { methodCalledOn } from "./wrapperMethod.js";
 
 import type { LibraryOutcomes, WrapperReference } from "@suss/behavioral-ir";
 import type {
@@ -37,8 +38,9 @@ import type {
 import type { ResolutionStore } from "../facts/store.js";
 import type { BoundExpression } from "./boundExpression.js";
 import type { LibraryListing } from "./libraryWrapperReading.js";
+import type { DiscoveredUnit } from "./shared.js";
 
-/** One thing the framework runs around a route, in plain data a cache can store. */
+/** One thing the framework runs around a route. Everything but `unit` is plain data, which a cache can store. */
 export interface ListedWrapper {
   /** What a reader calls one, "guard". */
   what: string;
@@ -46,6 +48,12 @@ export interface ListedWrapper {
   /** What a gap calls this one. */
   callee: string;
   reference: WrapperReference;
+  /** Set when suss doesn't know all that it sends, with why for one it read in part. The route gets a gap. */
+  unread?: { because?: string };
+  /** The function the reference points at, for one suss reads. */
+  unit?: DiscoveredUnit;
+  /** The decorators that can turn it off for a route, for a library's. */
+  turnedOffBy?: RouteDecorators;
   /** Set for one that checks a value against the rules on its class, and lets any other value through. */
   classCheck?: {
     /** What it sends for a class without rules, or null when it lets that one through too. */
@@ -55,9 +63,15 @@ export interface ListedWrapper {
   };
 }
 
+/** Decorators that a package exports. */
+export interface RouteDecorators {
+  module: string;
+  names: readonly string[];
+}
+
 export type ListedForm = Pick<
   RouteWrapperForm,
-  "what" | "runs" | "catchesDecorator" | "onParameters"
+  "what" | "runs" | "catchesDecorator" | "onParameters" | "method"
 >;
 
 /** What reading a list needs beside the list. */
@@ -133,12 +147,21 @@ export function wrapperListed(
       : written;
   const cls = resolution.resolveWrittenClass(named) ?? undefined;
   const { callee, ...place } = placeOf(named, cls, form.what, resolution);
+  const called =
+    form.method === undefined
+      ? null
+      : methodCalledOn(
+          [...new Set([named, written])],
+          { what: form.what, method: form.method },
+          resolution,
+        );
   return {
     what: form.what,
     runs: form.runs,
     callee,
+    ...(called ?? { unread: {} }),
     reference: {
-      ...place,
+      ...(called?.reference ?? place),
       ...(form.runs === "onThrow"
         ? { onThrow: true, ...caughtBy(cls, form, modules, resolution) }
         : {}),
@@ -157,15 +180,18 @@ function fromLibrary(
   }
 
   const check = onParameters?.checksClass;
+  const names = known.entries.flatMap(({ turnedOffBy }) => turnedOffBy ?? []);
   return {
     what,
     runs,
     callee: name,
+    ...(names.length === 0 ? {} : { turnedOffBy: { module, names } }),
     reference: {
       file: module,
       name: `${what} ${name}`,
       ...(outcomes === null ? {} : { library: outcomes }),
     },
+    ...(outcomes === null ? { unread: {} } : {}),
     ...(check?.name === name ? { classCheck: classCheckBy(known, check) } : {}),
   };
 }
