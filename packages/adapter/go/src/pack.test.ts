@@ -136,6 +136,105 @@ func main() {
     );
   });
 
+  it("reads the routes production makes as if a test that mounts them weren't there", async () => {
+    const table: RouteTableDeclaration = {
+      roots: { kinds: { App: 0 }, children: { in: "receiver" }, in: "file" },
+      from: ["example.com/lib"],
+      joins: "asWritten",
+      loops: [],
+      roles: {
+        get: {
+          role: "serves",
+          methods: ["GET"],
+          path: [{ at: 0 }],
+          handler: { value: [{ at: 1 }] },
+        },
+        use: {
+          role: "mount",
+          table: [{ at: 1 }],
+          at: [{ at: 0 }],
+          prefix: "inFront",
+        },
+        Router: {
+          role: "scopes",
+          path: [{ at: 0 }],
+          children: { in: "receiver" },
+          noValue: "unreadable",
+        },
+      },
+    };
+    const pack: GoPack = {
+      name: "made-up",
+      protocol: "http",
+      routes: [{ table }],
+    };
+    const production = {
+      "lib/lib.go": `package lib
+
+type Mux struct{}
+
+func App() *Mux { return nil }
+
+func Router(prefix string) *Mux { return nil }
+`,
+      "main.go": `package main
+
+import "example.com/lib"
+
+var items = lib.Router("/items")
+
+func register(r *lib.Mux) {
+	r.get("/orders", orders)
+}
+
+func main() {
+	items.get("/all", all)
+	app := lib.App()
+	app.use("/v1", items)
+	register(app)
+}
+`,
+    };
+    const tests = {
+      "main_test.go": `package main
+
+import (
+	"testing"
+
+	"example.com/lib"
+)
+
+func TestRoutes(t *testing.T) {
+	app := lib.App()
+	app.use("/api", items)
+	outer := lib.Router("/outer")
+	register(outer)
+	outer.get("/fails", fails)
+	app.use("/test", outer)
+}
+`,
+    };
+    const routesOf = async (files: Record<string, string>) => {
+      const at = await packProject(files);
+      const [set] = goRouteSets(at.files(), [pack], at.db);
+      return set?.set.outcomes.map((outcome) =>
+        outcome.kind === "route"
+          ? `${outcome.method} ${outcome.path}`
+          : outcome.reason,
+      );
+    };
+
+    expect(await routesOf(production)).toEqual([
+      "GET /orders",
+      "GET /v1/items/all",
+    ]);
+    expect(await routesOf({ ...production, ...tests })).toEqual([
+      "GET /orders",
+      "GET /v1/items/all",
+      "GET /test/outer/fails",
+    ]);
+  });
+
   it("puts a discovery pattern that throws on its pack's tally and finds nothing for it", async () => {
     const at = await packProject({ "main.go": "package main\n" });
     const tally = emptyTally();

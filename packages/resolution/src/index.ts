@@ -50,7 +50,7 @@ export {
 export { environmentsReaching } from "./environmentReach.js";
 export { exitCodeFunctions } from "./exitCode.js";
 export { explainResolutionProof, renderExplanation } from "./explain.js";
-export { importedFilesByFile } from "./fileImports.js";
+export { filesOnlyTestsRun, importedFilesByFile } from "./fileImports.js";
 export {
   type HandedInAt,
   handedNamesReaching,

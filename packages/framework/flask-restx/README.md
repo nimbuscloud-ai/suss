@@ -27,6 +27,8 @@ A resource declared on a namespace is served under the namespace's own path, and
 
 The table follows a namespace however a file gets to it: imported from another module, kept on a field, mounted in a function or a loop over a list. A route still gets no path, under its name and with a recorded reason, when the namespace states no `path` of its own, when the `add_namespace` call sets a `path` that replaces it, when nothing mounts it, or when the blueprint is registered with a prefix of the registration's own, inside another blueprint, or twice. It does not pair with anything then, because a guessed path could pair it with the wrong route. The Python adapter's DESIGN.md has a table for each place a prefix is written.
 
+A `register_blueprint`, `add_namespace` or `init_app` call that only tests run doesn't count for a blueprint, a namespace or an `Api` that production code makes, so its routes get the path they would have with the tests deleted.
+
 ## Where it fits in suss
 
 The pack depends on `@suss/adapter-python`, for the `PythonPack` type and the Python extraction pipeline, on `@suss/extractor` for the route table's types, and on `@suss/recognize` for the `Flask`, `Api` and `Namespace` constructions its request hooks and error handlers are registered on. It has no analysis logic of its own: `@suss/recognize` composes the table.

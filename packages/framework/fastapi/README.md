@@ -48,6 +48,8 @@ The pack never guesses a path. A route keeps its name and has no path when:
 - the router is mounted onto a router nothing mounts, or routers mount each other, or
 - the decorator is written on a name assigned two routers. Routes bind when the decorator runs, so which router it saw depends on the order things run in.
 
+An `include_router` call that only tests run doesn't count for a router that production code makes. The route gets the path it would have with the tests deleted, which is none when only a test mounts its router. A router that a test makes gets the path the test serves it at.
+
 Mounted sub-apps are not read. `suss check` takes what `mount` puts under a path as served there.
 
 ## A module that re-exports FastAPI

@@ -472,6 +472,13 @@ export interface RouteSources {
     readonly singular: (word: string) => string;
     readonly plural: (word: string) => string;
   };
+  /**
+   * Whether only tests run a call. A test that mounts a router production
+   * makes, or registers what one is built on, says nothing about where
+   * production serves it, so the table leaves those calls out. Unset
+   * counts every call as production's.
+   */
+  readonly inTestCode?: (call: CallOps) => boolean;
 }
 
 export interface TableRoute {
