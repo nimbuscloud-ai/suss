@@ -438,12 +438,15 @@ export function ownerOfName(
   if (readAsType(node) === "constant") {
     return null;
   }
+  // A lambda also sees the parameters of the blocks it is written in, so
+  // the search in the scope around it goes on from the lambda.
+  let from = node;
   for (const scope of scopesAround(enclosing)) {
     const names = namesOfScope(scope, node);
     // Walking up the parents allocates a wrapper per step, so the scope's
     // own names rule out every name no block declares before that walk.
     if (names.blockParams.has(name)) {
-      const block = blockDeclaring(node, name);
+      const block = blockDeclaring(from, name);
       if (block !== null) {
         return block;
       }
@@ -451,6 +454,7 @@ export function ownerOfName(
     if (scope !== null && names.locals.has(name)) {
       return scope;
     }
+    from = scope ?? from;
   }
   return null;
 }
@@ -465,14 +469,16 @@ export function isLocalName(
   name: string,
   enclosing: RbNode | null,
 ): boolean {
+  let from = node;
   for (const scope of scopesAround(enclosing)) {
     const names = namesOfScope(scope, node);
-    if (names.blockParams.has(name) && blockDeclaring(node, name) !== null) {
+    if (names.blockParams.has(name) && blockDeclaring(from, name) !== null) {
       return true;
     }
     if (names.locals.has(name)) {
       return true;
     }
+    from = scope ?? from;
   }
   return false;
 }
