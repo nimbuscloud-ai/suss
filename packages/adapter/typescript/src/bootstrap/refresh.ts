@@ -19,12 +19,14 @@ import { existingAmong, stampMayMissAWrite } from "@suss/extractor";
 
 import { forgetProgramMemos } from "../programMemo.js";
 import { forgetAllImports, forgetImportsOf } from "./lazyProjectInit.js";
+import { checkPackages } from "./packageLookups.js";
 import { forgetProgramImportsOf, importLookupsIn } from "./programImports.js";
 import { isRefused, refusedFilesIn } from "./refusedFiles.js";
 import { compilerSettingsText } from "./tsconfigFile.js";
 
 import type { Project, SourceFile } from "ts-morph";
 import type { TsconfigRead } from "./lazyProjectInit.js";
+import type { PackagesSeen } from "./packageLookups.js";
 
 /** What the project was last checked against, kept by the adapter. */
 export interface LoadedState {
@@ -35,10 +37,13 @@ export interface LoadedState {
   configStamp: string | null;
   /** The compiler options the project was built with. */
   settings: string | null;
+  /** When the project was about to be made, which lists the `@types` packages. */
+  readonly madeAt: number;
   /** When the project's files were about to be loaded. */
   loadedAt: number;
   /** What each package.json the imports went through said when last checked, null for one that isn't there. */
   readonly manifests: Map<string, string | null>;
+  packages: PackagesSeen | null;
 }
 
 export interface RefreshOutcome {
@@ -54,8 +59,10 @@ export function emptyLoadedState(): LoadedState {
     fileList: null,
     configStamp: null,
     settings: null,
+    madeAt: Date.now(),
     loadedAt: 0,
     manifests: new Map(),
+    packages: null,
   };
 }
 
@@ -124,6 +131,11 @@ export function refreshLoadedProject(
   const [appeared] = existingAmong([...lookups.missingImports.values()].flat());
   if (appeared !== undefined) {
     return { changed: [], startOver: `an import can lead to ${appeared} now` };
+  }
+  const packages = checkPackages(project, state.packages, state.madeAt);
+  state.packages = packages.seen;
+  if (packages.changed) {
+    return { changed: [], startOver: "an installed package changed" };
   }
 
   for (const known of alsoChanged) {

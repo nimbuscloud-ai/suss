@@ -57,12 +57,14 @@ import {
 } from "./cacheStamps.js";
 import { existingAmong } from "./existingAmong.js";
 import { makeIgnoredDirectory } from "./ignoredDirectory.js";
+import { packagesFound } from "./installedPackages.js";
 import { listingsChanged } from "./runReads.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { StoredPaths } from "./cachePaths.js";
 import type { ShardContent } from "./cacheShards.js";
 import type { FileStamp, RunStart } from "./cacheStamps.js";
+import type { PackageLookups, PackagesFound } from "./installedPackages.js";
 import type { RunReads } from "./runReads.js";
 import type { RunUnread } from "./runUnread.js";
 
@@ -139,6 +141,8 @@ export interface CacheAttribution<Meta = unknown, UnitData = unknown> {
   reachedByFile?: ReadonlyMap<string, string>;
   /** What the whole run read besides the files it walked. A change to any of it makes the next run a partial one. */
   readByRun?: Pick<RunReads, "files" | "listings">;
+  /** The installed packages the run's files asked for. When one of them is another version now, or is installed since, nothing in the entry is reused. */
+  packages?: PackageLookups;
 }
 
 /** A root's record, with its `meta` in a file of its own. */
@@ -195,6 +199,8 @@ interface Manifest<UnitData> {
   reachedByFile?: [number, string][];
   /** See `CacheAttribution.readByRun`. The files' stamps are in `outside`. */
   readByRun?: { files: string[]; listings: [glob: string, hash: string][] };
+  /** See `CacheAttribution.packages`, with a hash of what the run found. */
+  packages?: PackageLookups & Pick<PackagesFound, "hash">;
   unread: RunUnread;
 }
 
@@ -206,12 +212,14 @@ export interface CacheDiagnostic {
    * `key-changed` means the cache directory contains entries, but none
    * under this run's schema, adapter, packs and config path.
    * `files-changed` means the include set is not the one the entry
-   * was written from.
+   * was written from. `packages-changed` means an installed package the
+   * run's files import is another one than before.
    */
   missReason?:
     | "no-manifest"
     | "key-changed"
     | "config-changed"
+    | "packages-changed"
     | "files-changed";
   /** Set when kind === "partial". */
   partial?: {
@@ -393,6 +401,9 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     if (!(await sameConfig(manifest.configStamp, run))) {
       return missDiag("config-changed");
     }
+    if (packagesChanged(manifest)) {
+      return missDiag("packages-changed");
+    }
     // A file that was skipped is read again as if it had changed.
     if (
       manifest.unread.filesSkipped.length > 0 ||
@@ -459,6 +470,10 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
       }
       const run = await runFor(input);
       if (!(await sameConfig(manifest.configStamp, run))) {
+        return null;
+      }
+      // The lookup compared these for the checkout's own manifest.
+      if (own === null && packagesChanged(manifest)) {
         return null;
       }
       const summaries = storedSummaries(place, manifest);
@@ -528,6 +543,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         summaryCount: summaries.length,
         shards,
         ...(encoded === null ? {} : encoded.stored),
+        ...storedPackages(attribution?.packages, run),
         unread,
       };
       writeFileAtomically(
@@ -921,6 +937,9 @@ async function buildPlan<Meta, UnitData>(
         missingImports: storedMissing,
         importManifests,
         reachedByFile,
+        ...(manifest.packages === undefined
+          ? {}
+          : { packages: manifest.packages }),
         ...(manifest.readByRun === undefined
           ? {}
           : {
@@ -1034,8 +1053,8 @@ function nowAtMissingImports<UnitData>(manifest: Manifest<UnitData>): string[] {
 
 /**
  * The project's own files a walk read without them being walked. An
- * installed library's files are left out, since the packs' and adapter's
- * hashes in the key stand in for what suss knows about libraries. So is a
+ * installed package's files are left out, since the cache compares the
+ * packages a run's files import by their package.json. So is a
  * dependency that isn't a path, which only the adapter can compare.
  */
 function readOutsideWalk(
@@ -1148,6 +1167,32 @@ function encodeAttribution<Meta, UnitData>(
     },
     owners,
   };
+}
+
+/**
+ * `packages` as the manifest stores it. Packages installed while the run
+ * went on may not be the ones it read, so then the hash is one that no
+ * lookup finds.
+ */
+function storedPackages(
+  packages: PackageLookups | undefined,
+  run: RunStart,
+): Pick<Manifest<unknown>, "packages"> {
+  if (packages === undefined) {
+    return {};
+  }
+  const { from, names } = packages;
+  const { hash, changedAt } = packagesFound(packages);
+  return {
+    packages: { from, names, hash: changedAt < run.startedAt ? hash : "" },
+  };
+}
+
+function packagesChanged<UnitData>(manifest: Manifest<UnitData>): boolean {
+  return (
+    manifest.packages !== undefined &&
+    packagesFound(manifest.packages).hash !== manifest.packages.hash
+  );
 }
 
 /**
