@@ -21,11 +21,35 @@ import {
   opensWithBase,
   pathAfterBase,
   restSemantics,
+  routeOf,
   routePathAdmits,
 } from "./rest.js";
 
 import type { Deployment } from "../deployment.js";
 import type { BoundaryBinding } from "../index.js";
+
+describe("routeOf", () => {
+  it("gives the one method and path of a route", () => {
+    const get = { name: "rest", method: "get", path: "/orders" } as const;
+    expect(routeOf(get)).toEqual({ method: "GET", path: "/orders" });
+    expect(routeOf({ ...get, method: "*" })?.method).toBeNull();
+    expect(routeOf({ ...get, method: null, path: null })).toEqual({
+      method: null,
+      path: null,
+    });
+  });
+
+  it("gives nothing for another protocol", () => {
+    expect(
+      routeOf({
+        name: "message-bus",
+        messageBus: "aws_sqs",
+        channel: "orders",
+      }),
+    ).toBeNull();
+    expect(routeOf(undefined)).toBeNull();
+  });
+});
 
 describe("routePathAdmits", () => {
   it("admits an exact path and refuses a different one", () => {

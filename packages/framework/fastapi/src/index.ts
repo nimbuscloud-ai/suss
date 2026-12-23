@@ -37,7 +37,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "11";
+const VERSION = "12";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -450,20 +450,24 @@ const REQUEST_SPELLING = {
   body: { path: ["requestBody"], saysWhichField: true },
 };
 
+const REQUEST_PARAMETER_TYPES = [
+  "fastapi.Request",
+  "fastapi.requests.Request",
+  "starlette.requests.Request",
+];
+
 // The classes FastAPI supplies a parameter for when the parameter is
 // annotated with one, under every module that exports them.
 const INJECTED_PARAMETER_TYPES = [
-  "fastapi.Request",
+  ...REQUEST_PARAMETER_TYPES,
   "fastapi.Response",
   "fastapi.BackgroundTasks",
   "fastapi.WebSocket",
-  "fastapi.requests.Request",
   "fastapi.requests.HTTPConnection",
   "fastapi.responses.Response",
   "fastapi.background.BackgroundTasks",
   "fastapi.websockets.WebSocket",
   "fastapi.security.SecurityScopes",
-  "starlette.requests.Request",
   "starlette.requests.HTTPConnection",
   "starlette.responses.Response",
   "starlette.background.BackgroundTasks",
@@ -689,6 +693,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
     version: VERSION,
     protocol: "http",
     requestSpelling: REQUEST_SPELLING,
+    requestMethod: [["request", "method"]],
     servedBeside: fastapiServedBeside(modules),
     ...(options.wrapperModules !== undefined
       ? { projectModules: options.wrapperModules }
@@ -705,6 +710,7 @@ export function fastapiFramework(options: FastapiPackOptions = {}): PythonPack {
         injectedParameterCallees: ["Depends", "Security"],
         // FastAPI also hands a route these objects by the annotation alone.
         injectedParameterTypes: INJECTED_PARAMETER_TYPES,
+        requestParameters: { types: REQUEST_PARAMETER_TYPES, role: "request" },
         parameterSources: PARAMETER_SOURCES,
         parameterAliasKeyword: "alias",
         // FastAPI returns 200 for a route that declares no status.

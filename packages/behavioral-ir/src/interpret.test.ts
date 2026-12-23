@@ -70,6 +70,27 @@ describe("evalValueRef", () => {
     expect(evalValueRef(call, env({}))).toEqual({ type: "unknown" });
   });
 
+  it.each([
+    ["toUpperCase", "GET"],
+    ["upper", "GET"],
+    ["upcase", "GET"],
+    ["toLowerCase", "get"],
+    ["lower", "get"],
+    ["downcase", "get"],
+  ])("changes the case of a known text through %s", (method, value) => {
+    const recased = (from: ValueRef): ValueRef => ({
+      type: "derived",
+      from,
+      derivation: { type: "methodCall", method, args: [] },
+    });
+
+    expect(evalValueRef(recased(lit("Get")), {})).toEqual({
+      type: "known",
+      value,
+    });
+    expect(evalValueRef(recased(lit(4)), {})).toEqual({ type: "unknown" });
+  });
+
   it("walks input paths when present", () => {
     const ref: ValueRef = {
       type: "input",

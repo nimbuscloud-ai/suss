@@ -25,7 +25,12 @@ import {
   withDeclaredDelivery,
   wrappersAround,
 } from "@suss/behavioral-ir";
-import { accessDetail } from "@suss/checker";
+import {
+  accessDetail,
+  onlyToOthersReason,
+  sendsOnlyToOthers,
+  servedTo,
+} from "@suss/checker";
 import {
   applySuppressionsToFindings,
   bodyShapesMatch,
@@ -141,14 +146,20 @@ export type CheckedIntent = CheckedBoundaryIntent | CheckedPrd;
 /**
  * Intent that was loaded and not compared, and why. `unkeyable` is a
  * whole document whose boundary cannot be paired. `unreadValue` is one
- * `from` source the code gave no answer to compare against.
+ * `from` source the code gave no answer to compare against. `unreadMethod`
+ * is a document for a method suss read no response to in the handler.
  * `unfollowedCall` is a covering test that never reaches its subject
  * through the calls suss followed, and makes calls suss did not follow.
  */
 export interface UncheckedIntent {
   /** The intent doc's `name` (boundary) or `title` (prd). */
   intent: string;
-  reason: "unkeyable" | "unreadValue" | "unfollowedCall" | "possibleCall";
+  reason:
+    | "unkeyable"
+    | "unreadValue"
+    | "unreadMethod"
+    | "unfollowedCall"
+    | "possibleCall";
   /** The outcome the claim is on, for a claim narrower than the document. */
   outcomeId?: string;
   /** The scenario the claim is on, by its title or its position, for a covering test. */
@@ -396,11 +407,23 @@ function checkBoundaryIntent(
   }
   const findings: IntentFinding[] = [];
   const unchecked: UncheckedIntent[] = [];
+  const compared: BehavioralSummary[] = [];
   for (const impl of impls) {
+    const served = servedTo(impl, intent.boundary);
+    if (sendsOnlyToOthers(impl, served)) {
+      unchecked.push({
+        intent: intent.name,
+        reason: "unreadMethod",
+        detail: `${label}: ${onlyToOthersReason(impl)}`,
+      });
+      continue;
+    }
+
+    compared.push(impl);
     findings.push(
       ...compareIntentToImpl(
         intent,
-        impl,
+        served,
         label,
         deploymentOfUnit(impl),
         wrappersOfUnit(impl),
@@ -410,14 +433,17 @@ function checkBoundaryIntent(
   }
   return {
     findings,
-    checked: [
-      {
-        kind: "boundary",
-        intent: intent.name,
-        boundary: label,
-        implementations: impls.map(codeRef),
-      },
-    ],
+    checked:
+      compared.length === 0
+        ? []
+        : [
+            {
+              kind: "boundary",
+              intent: intent.name,
+              boundary: label,
+              implementations: compared.map(codeRef),
+            },
+          ],
     unchecked,
   };
 }

@@ -58,6 +58,8 @@ The code implements the boundary, but its transitions don't produce one of the o
 
 An outcome can also declare the effects it results in, and the same finding covers those: a queue consumer whose intent says an outcome results in a write to `aws.dynamodb:Invoices`, while its transitions never write that table.
 
+A handler that serves every method and tests `req.method` itself is compared on the outcomes for the document's method. When suss didn't read a response for that method, the document goes under `unchecked` as `unreadMethod` instead.
+
 For a declared effect, the storage pass can resolve an access whose container the code receives as an argument, but this pass can't. Such an access doesn't match anything here.
 
 ### `outcomeShapeMismatch`

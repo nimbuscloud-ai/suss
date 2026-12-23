@@ -166,7 +166,7 @@ describe("the Python and Ruby packs", () => {
         pattern?.match.type === "manifest" ? pattern.match.entries(file) : [];
       expect(pattern?.kind).toBe("handler");
       expect(entries[0]?.path).toEqual(["handler"]);
-      expect(pack.version).toBe("1");
+      expect(pack.version).toBe("2");
       expect(pack.discoveryInputs?.([file])).toEqual([
         path.join(root, "sam/template.yaml"),
       ]);

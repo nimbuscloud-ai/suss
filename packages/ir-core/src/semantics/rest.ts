@@ -30,6 +30,7 @@ import {
 
 import type { Reference } from "../boundaryName.js";
 import type { Deployment } from "../deployment.js";
+import type { Semantics } from "./registry.js";
 
 export const RestSemanticsSchema = z.object({
   name: z.literal("rest"),
@@ -254,6 +255,24 @@ export function routePathAdmits(
 /** Whether two declared route paths serve at least one request in common. */
 export function routePathsMeet(a: string, b: string): boolean {
   return pathsMeet(normalizePath(a), normalizePath(b));
+}
+
+/**
+ * The one method and path of a REST boundary, each null when suss
+ * couldn't read it. The method is also null for a handler that serves
+ * every one. Null for a boundary of another protocol.
+ */
+export function routeOf(
+  semantics: Semantics | undefined,
+): { method: string | null; path: string | null } | null {
+  if (semantics?.name !== "rest") {
+    return null;
+  }
+  const { method, path } = semantics;
+  return {
+    method: method === null || method === "*" ? null : method.toUpperCase(),
+    path,
+  };
 }
 
 /** The host when suss read all of it, and undefined otherwise. */

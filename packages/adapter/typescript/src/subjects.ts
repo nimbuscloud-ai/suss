@@ -250,7 +250,37 @@ function subjectAt(expr: Expression, place: Place): ValueRef {
     return resolved ?? { type: "unresolved", sourceText };
   }
 
-  return { type: "unresolved", sourceText };
+  return recasedText(expr, place) ?? { type: "unresolved", sourceText };
+}
+
+const CASE_METHODS: ReadonlySet<string> = new Set([
+  "toLowerCase",
+  "toUpperCase",
+]);
+
+/**
+ * `req.method.toUpperCase()` as the value it changes the case of, since
+ * a test on it still tests that value. Null for any other expression.
+ */
+function recasedText(expr: Expression, place: Place): ValueRef | null {
+  if (!Node.isCallExpression(expr) || expr.getArguments().length > 0) {
+    return null;
+  }
+  const callee = expr.getExpression();
+  if (
+    !Node.isPropertyAccessExpression(callee) ||
+    !CASE_METHODS.has(callee.getName())
+  ) {
+    return null;
+  }
+  const from = subjectAt(callee.getExpression(), deeper(place));
+  return from.type === "unresolved"
+    ? null
+    : {
+        type: "derived",
+        from,
+        derivation: { type: "methodCall", method: callee.getName(), args: [] },
+      };
 }
 
 /** Whether a function around the unit declares the local. A local the module declares resolves the same in every unit. */
@@ -473,5 +503,9 @@ function resolveInitializer(
 }
 
 function resolveValue(value: Expression, place: Place): ValueRef {
-  return resolveCallInitializer(value) ?? subjectAt(value, deeper(place));
+  return (
+    recasedText(value, place) ??
+    resolveCallInitializer(value) ??
+    subjectAt(value, deeper(place))
+  );
 }

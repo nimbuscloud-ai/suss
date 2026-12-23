@@ -37,6 +37,11 @@ import { checkSemanticBridging } from "./pairing/semanticBridging.js";
 import { isStory, productionCode } from "./pairing/testCode.js";
 import { checkRenderProps } from "./render/renderProps.js";
 import {
+  otherMethodsOnly,
+  sendsOnlyToOthers,
+  servedTo,
+} from "./requestMethod.js";
+import {
   checkRuntimeConfig,
   type UncheckedRead,
 } from "./runtime-config/runtimeConfigPairing.js";
@@ -260,6 +265,11 @@ export {
 } from "./reach/unitReach.js";
 export { checkRenderProps } from "./render/renderProps.js";
 export {
+  onlyToOthersReason,
+  sendsOnlyToOthers,
+  servedTo,
+} from "./requestMethod.js";
+export {
   checkRuntimeConfig,
   type EnvVarRead,
   type RuntimeReads,
@@ -376,15 +386,28 @@ function checkSpelledOutPair(
   consumer: BehavioralSummary,
   wrappers: WrapperIndex | undefined,
 ): Finding[] {
-  return findingPerConsumerPath([
-    ...checkProviderCoverage(provider, consumer),
-    ...checkResponseMisread(provider, consumer),
-    ...checkNullableReads(provider, consumer),
+  // A declared contract covers every method, and a status the handler
+  // sends for another method is still one it produces.
+  const forEveryMethod = [
     ...checkConsumerSatisfaction(provider, consumer, wrappers),
     ...checkContractConsistency(provider, consumer),
     ...checkConsumerContract(provider, consumer),
-    ...checkBodyCompatibility(provider, consumer),
-    ...checkSemanticBridging(provider, consumer),
+  ];
+  const served = keepingExtracted(
+    servedTo(provider, consumer.identity.boundaryBinding),
+    provider,
+  );
+  if (sendsOnlyToOthers(provider, served)) {
+    return findingPerConsumerPath(forEveryMethod);
+  }
+
+  return findingPerConsumerPath([
+    ...checkProviderCoverage(served, consumer),
+    ...checkResponseMisread(served, consumer),
+    ...checkNullableReads(served, consumer),
+    ...forEveryMethod,
+    ...checkBodyCompatibility(served, consumer),
+    ...checkSemanticBridging(served, consumer),
   ]);
 }
 
@@ -409,6 +432,7 @@ export interface CheckAllResult {
    * is one: it may run there or not, so it is neither a finding nor clear.
    * A contract document that nothing serves or calls is another, and so
    * is a REST call suss read in full whose service it could not settle.
+   * So is a call to a handler with no response read for its method.
    */
   unchecked: {
     runtimeConfig: UncheckedRead[];
@@ -592,10 +616,10 @@ export function checkAll(summaries: BehavioralSummary[]): CheckAllResult {
   findings.push(...checkMessageBus(production, interactionIndex, pairInfo));
   findings.push(...checkUnitInvocation(production, interactionIndex, pairInfo));
   findings.push(...checkMetric(production, interactionIndex));
-  const uncheckedRoutes: UncheckedRoute[] = severalMethodsUnchecked(
-    production,
-    restSeveralMethods,
-  );
+  const uncheckedRoutes: UncheckedRoute[] = [
+    ...severalMethodsUnchecked(production, restSeveralMethods),
+    ...otherMethodsOnly(restPairs.filter(pairIsCheckable)),
+  ];
   findings.push(
     ...checkUnknownRoutes(production, unmatched.consumers, uncheckedRoutes),
   );

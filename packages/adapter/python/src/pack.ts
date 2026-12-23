@@ -108,6 +108,8 @@ export interface PythonPack {
   requestObjects?: RequestObject[];
   /** Where a route reads each part of the request, recorded on every route the pack finds. */
   requestSpelling?: RequestSpellingMetadata;
+  /** Where a route reads which method the request used, in the same words, for a route that serves several and tests it. */
+  requestMethod?: string[][];
   /** How the library's test runner collects tests, so a PRD scenario can say which test covers it. */
   tests?: PyTestCases[];
   /** How the library runs a project function as a background job, and the calls that enqueue one. DESIGN.md says how each is read. */
@@ -380,6 +382,8 @@ export interface RouteConventions {
    * nothing for such a parameter either.
    */
   injectedParameterTypes?: string[];
+  /** Which of those classes are the request itself, and the role a parameter annotated with one gets. */
+  requestParameters?: { types: string[]; role: string };
   /** The status the library returns for a declared response when the route does not set one. */
   defaultStatusCode?: number;
   /**

@@ -60,6 +60,7 @@ import type {
   RaisedClass,
   RejectionReach,
   RenderNode,
+  RequestRouteReads,
   RequestSpellingMetadata,
   TestMetadata,
   Transition,
@@ -755,6 +756,12 @@ export interface RawCodeStructure {
   rejections?: RejectionReach;
   /** Where a REST pack's handlers read each part of the request, from the pack. */
   requestSpelling?: RequestSpellingMetadata;
+  /** Where a REST pack's handlers read which method the request used, from the pack. */
+  requestMethod?: string[][];
+  /** What a REST pack's handlers read to ask whether the request used one method, from the pack. */
+  requestMethodTests?: { path: string[]; method: string }[];
+  /** Where a REST pack's handlers read which route the request matched, from the pack. */
+  requestRoute?: RequestRouteReads;
   /** What a test pack found about a `test` unit: whether it is skipped, and what it replaces with a mock. */
   test?: TestMetadata;
   /** A pack's own metadata namespaces, merged onto the summary's `metadata` as given. */
@@ -1246,6 +1253,15 @@ function buildHttpMetadataValue(raw: RawCodeStructure): HttpMetadata | null {
   }
   if (raw.declaredStatuses !== undefined && raw.declaredStatuses.length > 0) {
     http.declaredStatuses = raw.declaredStatuses;
+  }
+  if (raw.requestMethod !== undefined) {
+    http.requestMethod = raw.requestMethod;
+  }
+  if (raw.requestMethodTests !== undefined) {
+    http.requestMethodTests = raw.requestMethodTests;
+  }
+  if (raw.requestRoute !== undefined) {
+    http.requestRoute = raw.requestRoute;
   }
   return Object.keys(http).length > 0 ? http : null;
 }

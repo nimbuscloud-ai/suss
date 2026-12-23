@@ -571,6 +571,7 @@ export function flaskRestxFramework(
       params: { path: ["pathParams"], saysWhichField: true },
       body: { path: ["request", "json"], saysWhichField: true },
     },
+    requestMethod: [["request", "method"]],
   };
 }
 

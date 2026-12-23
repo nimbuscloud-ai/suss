@@ -268,6 +268,7 @@ export function nestjsRestFramework(
         unlessOption: "passthrough",
       },
     },
+    requestMethod: [["request", "method"]],
   };
 }
 

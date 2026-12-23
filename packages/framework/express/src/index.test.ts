@@ -6,6 +6,7 @@ import { createTypeScriptAdapter } from "@suss/adapter-typescript";
 import {
   type BehavioralSummary,
   readWrapperMetadata,
+  servingMethods,
 } from "@suss/behavioral-ir";
 import { createFixtureProject, createTestProject } from "@suss/test-project";
 
@@ -49,6 +50,40 @@ describe("expressFramework: pack shape", () => {
 // ---------------------------------------------------------------------------
 // Integration: run the adapter against the express fixture
 // ---------------------------------------------------------------------------
+
+describe("expressFramework: a handler for every method", () => {
+  it("says where it reads the method, so its responses split by it", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "app.ts",
+      `
+        import express from "express";
+        const app = express();
+        app.all("/orders", (req, res) => {
+          if (req.method === "POST") {
+            res.status(201).json({ id: 1 });
+            return;
+          }
+          res.json({ orders: [] });
+        });
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [expressFramework()],
+    }).extractAll();
+    const route = summaries.find(
+      (one) => one.identity.boundaryBinding?.semantics.name === "rest",
+    ) as BehavioralSummary;
+    const statuses = (method: string) =>
+      servingMethods(route, [method]).transitions.map((t) =>
+        t.output.type === "response" ? t.output.statusCode : null,
+      );
+
+    expect(statuses("POST")).toEqual([{ type: "literal", value: 201 }]);
+    expect(statuses("GET")).toEqual([{ type: "literal", value: 200 }]);
+  });
+});
 
 describe("expressFramework: a path built by joining strings", () => {
   const pathsOf = (summaries: BehavioralSummary[]): (string | null)[] =>
