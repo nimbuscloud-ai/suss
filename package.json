@@ -106,7 +106,7 @@
     "test:coverage": "turbo test:coverage --concurrency=3",
     "test:scripts": "node --test scripts/*.test.mjs",
     "test:tools": "turbo test --concurrency=3 --filter='./plugins/*' --filter='./tools/*' --filter='!@suss/acceptance' --filter='!@suss/conformance' --filter='!@suss/differential'",
-    "typecheck": "tsc --build tsconfig.typecheck.json",
+    "typecheck": "node scripts/reopenStaleTypechecks.mjs && tsc --build tsconfig.typecheck.json",
     "fuzz:properties": "vitest run packages/datalog/src packages/resolution/src"
   },
   "lint-staged": {

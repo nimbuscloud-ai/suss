@@ -44,6 +44,7 @@
     "@suss/framework-nestjs-graphql": "*",
     "@suss/framework-nestjs-rest": "*",
     "@suss/framework-react": "*",
+    "@suss/ir-core": "*",
     "@suss/runtime-node": "*",
     "fast-check": "^3.23.1",
     "ts-morph": "^23.0.0"
