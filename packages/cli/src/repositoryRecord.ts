@@ -1,11 +1,14 @@
 /**
  * The git repository an extract ran in, as each summary records it under
  * `location.repository`. The name is the repository's folder, the remote
- * is `origin` with any credentials left out, and the commit is HEAD.
+ * is `origin` with any credentials left out, and the commit is HEAD. A
+ * linked worktree has the name of the main checkout's folder.
  */
 
 import fs from "node:fs";
 import path from "node:path";
+
+import { folderNameOf } from "@suss/behavioral-ir/files";
 
 import { git, repositoryOf } from "./checkBase.js";
 
@@ -28,7 +31,7 @@ export function repositoryRecord(projectRoot: string): RepositoryRecord | null {
     .split(path.sep)
     .join("/");
   return {
-    name: path.basename(top),
+    name: folderNameOf(top),
     path: relative,
     ...(remote === undefined || remote === ""
       ? {}

@@ -63,15 +63,44 @@ export function projectNameOf(dir: string): string | null {
   if (named !== null) {
     return packageNameAt(named);
   }
-  const folder = path.basename(path.resolve(dir));
+  const folder = folderNameOf(path.resolve(dir));
   return folder.length > 0 ? folder : null;
+}
+
+/**
+ * What a folder is called. A linked worktree has the name of the main
+ * checkout's folder, so every worktree of a repository says the same.
+ */
+export function folderNameOf(dir: string): string {
+  return path.basename(mainCheckoutOf(dir) ?? dir);
+}
+
+/**
+ * The main checkout, when `dir` is the top of a linked worktree. There
+ * `.git` is a file that says which folder git keeps the worktree's own
+ * records in, and `commondir` in it leads to the repository's.
+ */
+function mainCheckoutOf(dir: string): string | null {
+  try {
+    const written = fs.readFileSync(path.join(dir, ".git"), "utf8");
+    const records = path.resolve(dir, written.replace(/^gitdir:/, "").trim());
+    const shared = path.resolve(
+      records,
+      fs.readFileSync(path.join(records, "commondir"), "utf8").trim(),
+    );
+    return path.basename(shared) === ".git" ? path.dirname(shared) : null;
+  } catch {
+    // A main checkout, whose .git is a folder, a submodule, or no checkout.
+    return null;
+  }
 }
 
 /**
  * The nearest directory at or above `start` whose package.json has a
  * name. A built `dist/package.json` that only sets `type` is skipped,
  * so a declaration file under `dist/` resolves to the package that
- * built it.
+ * built it. A package.json above the repository says where somebody put
+ * the checkout, so the walk ends at the repository's top.
  */
 export function namedPackageDirAbove(start: string): string | null {
   let at = path.resolve(start);
@@ -79,6 +108,11 @@ export function namedPackageDirAbove(start: string): string | null {
     if (packageNameAt(at) !== null) {
       return at;
     }
+
+    if (fs.existsSync(path.join(at, ".git"))) {
+      break;
+    }
+
     const parent = path.dirname(at);
     if (parent === at) {
       break;

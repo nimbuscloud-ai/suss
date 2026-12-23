@@ -19,6 +19,7 @@ export {
 export {
   defaultProjectRoot,
   documentSourceLabel,
+  folderNameOf,
   isSameOrUnder,
   namedPackageDirAbove,
   packageNameAt,

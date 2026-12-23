@@ -189,4 +189,40 @@ describe("projectNameOf", () => {
     expect(projectNameOf(root)).toBe(path.basename(root));
     expect(projectNameOf(path.parse(root).root)).toBeNull();
   });
+
+  it("is the main checkout's folder in a linked worktree", () => {
+    const main = path.join(folder(), "shop");
+    const records = path.join(main, ".git", "worktrees", "second");
+    fs.mkdirSync(records, { recursive: true });
+    fs.writeFileSync(path.join(records, "commondir"), "../..\n");
+    const second = folder();
+    fs.writeFileSync(path.join(second, ".git"), `gitdir: ${records}\n`);
+
+    expect(projectNameOf(second)).toBe("shop");
+    expect(projectNameOf(main)).toBe("shop");
+  });
+
+  it("is the folder's own name in a submodule and in a worktree of a bare repository", () => {
+    const bare = folder();
+    const records = path.join(bare, "worktrees", "second");
+    fs.mkdirSync(records, { recursive: true });
+    const second = folder();
+    fs.writeFileSync(path.join(second, ".git"), `gitdir: ${records}\n`);
+    expect(projectNameOf(second)).toBe(path.basename(second));
+
+    fs.writeFileSync(path.join(records, "commondir"), "../..\n");
+    expect(projectNameOf(second)).toBe(path.basename(second));
+  });
+
+  it("leaves out a package.json above the repository", () => {
+    const home = folder();
+    fs.writeFileSync(
+      path.join(home, "package.json"),
+      JSON.stringify({ name: "somebodys-home" }),
+    );
+    const app = path.join(home, "code", "shop");
+    fs.mkdirSync(path.join(app, ".git"), { recursive: true });
+
+    expect(projectNameOf(app)).toBe("shop");
+  });
 });

@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { isSameOrUnder } from "@suss/behavioral-ir/files";
+import { folderNameOf, isSameOrUnder } from "@suss/behavioral-ir/files";
 import { obstacleOnTheWay } from "@suss/extractor";
 
 import { isInlineConfig, packSpecFrom } from "./extract.js";
@@ -386,7 +386,7 @@ function treeFor(top: string, project: string, commit: string): string {
   return path.join(
     fs.realpathSync(os.tmpdir()),
     `suss-base-${key}`,
-    path.basename(top),
+    folderNameOf(top),
   );
 }
 
