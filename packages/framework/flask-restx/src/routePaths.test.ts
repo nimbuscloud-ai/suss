@@ -9,6 +9,7 @@ import path from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
+import { readHttpMetadata } from "@suss/behavioral-ir";
 
 import { flaskRestxFramework } from "./index.js";
 
@@ -34,8 +35,12 @@ bp = Blueprint("api", __name__, url_prefix="/own")
 api = Api(bp, prefix="/v1")
 `;
 
-/** Each route's path, or why it has none. */
+/** Each route's path, with ", in doubt" after one suss isn't sure of, or why it has none. */
 async function pathsOf(source: string): Promise<string[]> {
+  return (await routesOf(source)).map(pathOf);
+}
+
+async function routesOf(source: string): Promise<BehavioralSummary[]> {
   const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "suss-restx-paths-")),
   );
@@ -47,13 +52,17 @@ async function pathsOf(source: string): Promise<string[]> {
     roots: [root],
     cacheDir: null,
   });
-  return summaries.filter((one) => one.kind === "handler").map(pathOf);
+  return summaries.filter((one) => one.kind === "handler");
 }
 
 function pathOf(summary: BehavioralSummary): string {
   const semantics = summary.identity.boundaryBinding?.semantics;
   const route = semantics?.name === "rest" ? semantics.path : null;
-  return route ?? summary.gaps.map((gap) => gap.description).join(" ");
+  if (route === null) {
+    return summary.gaps.map((gap) => gap.description).join(" ");
+  }
+  const doubted = readHttpMetadata(summary)?.pathUncertain === true;
+  return doubted ? `${route}, in doubt` : route;
 }
 
 describe("the path flask-restx serves a namespace's route at", () => {
@@ -192,5 +201,110 @@ bp = Blueprint("api", __name__, None, None, None, "/own")
 api = Api(bp)
 ${listedOn("api")}`),
     ).toEqual(["/own/list"]);
+  });
+});
+
+describe("a route below a prefix suss can't read", () => {
+  const OWN = `bp = Blueprint("api", __name__, url_prefix="/own")`;
+
+  it.each([
+    [
+      "the registration's",
+      `${BLUEPRINT}app.register_blueprint(bp, url_prefix=load())`,
+      "/own/v1/list",
+    ],
+    [
+      "the blueprint's",
+      `bp = Blueprint("api", __name__, url_prefix=load())\napi = Api(bp, prefix="/v1")`,
+      "/v1/list",
+    ],
+    ["the API's", `${OWN}\napi = Api(bp, prefix=load())`, "/own/list"],
+    [
+      "that of whatever a call returns",
+      `api = Api(load(), prefix="/v1")`,
+      "/v1/list",
+    ],
+    [
+      "that of an app a function is handed",
+      `api = Api(prefix="/v1")\ndef setup(app):\n    api.init_app(app)\n`,
+      "/v1/list",
+    ],
+  ])("keeps the rest of its path, for %s", async (_whose, api, expected) => {
+    expect(await pathsOf(`${api}\n${listedOn("api")}`)).toEqual([
+      `${expected}, in doubt`,
+    ]);
+  });
+
+  it.each([
+    [
+      "the path the namespace is added with",
+      `ns = Namespace("orders", path="/o")\napi.add_namespace(ns, path=load())`,
+      "/o/list",
+    ],
+    [
+      "the namespace's path",
+      `ns = Namespace("orders", path=load())\napi.add_namespace(ns)`,
+      "/list",
+    ],
+    [
+      "the namespace's name",
+      "ns = Namespace(load())\napi.add_namespace(ns)",
+      "/list",
+    ],
+  ])("keeps the rest of its path, for %s", async (_whose, ns, expected) => {
+    expect(await pathsOf(`api = Api(app)\n${ns}\n${listedOn("ns")}`)).toEqual([
+      `${expected}, in doubt`,
+    ]);
+  });
+
+  it("says why at low confidence", async () => {
+    const [route] = await routesOf(
+      `api = Api(app)\nns = Namespace("orders", path=load())\napi.add_namespace(ns)\n${listedOn("ns")}`,
+    );
+    expect(route?.confidence).toMatchObject({
+      level: "low",
+      reason:
+        "The router this route is declared on declares a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one",
+    });
+  });
+
+  it("has a certain path where the namespace is added with a path that reads", async () => {
+    expect(
+      await pathsOf(`
+one = Api(app, prefix="/one")
+two = Api(app, prefix=load())
+ns = Namespace("orders")
+one.add_namespace(ns)
+two.add_namespace(ns, "/other")
+${listedOn("ns")}`),
+    ).toEqual(["/one/orders/list", "/other/list, in doubt"]);
+  });
+
+  it.each([
+    [
+      "a blueprint inside another",
+      `outer = Blueprint("outer", __name__, url_prefix="/outer")\n${BLUEPRINT}outer.register_blueprint(bp)\napp.register_blueprint(outer)`,
+      "is built from one registered inside another",
+    ],
+    [
+      "a blueprint registered twice",
+      `${BLUEPRINT}app.register_blueprint(bp)\napp.register_blueprint(bp, url_prefix="/admin", name="admin")`,
+      "is built from one registered more than once",
+    ],
+    [
+      "two blueprints",
+      `other = Blueprint("other", __name__)\n${BLUEPRINT}api.init_app(other)`,
+      "is built from more than one candidate",
+    ],
+  ])("has no path on an API built on %s", async (_what, api, reason) => {
+    const [path] = await pathsOf(`${api}\n${listedOn("api")}`);
+    expect(path).toContain(reason);
+  });
+
+  it("has no path when nothing adds its namespace", async () => {
+    const [path] = await pathsOf(
+      `api = Api(app)\nns = Namespace("orders", path=load())\n${listedOn("ns")}`,
+    );
+    expect(path).toContain("is never mounted");
   });
 });

@@ -551,8 +551,7 @@ function classRouteUnits(
             name: `${className}.${methodName}`,
             exportPath: [className, methodName],
             method: route.method,
-            routePath: entry.routePath,
-            ...(entry.mount !== undefined ? { mount: entry.mount } : {}),
+            ...entry,
             requestBodyFromAnnotatedClass:
               pattern.annotatedClassIsRequestBody === true,
             pattern,
@@ -588,14 +587,24 @@ function classRouteUnits(
   return units;
 }
 
+/** Where a route is served at one of its paths. */
 interface RoutePathEntry {
+  /** The boundary binding only gets a path when this came back written. */
   routePath: Reading<PathTemplateReading>;
+  /** Set when several mounts serve the router and this is one of them. */
   mount?: { siblings: number; prefix: string };
+  /** Why the path may be missing a prefix or have the wrong one. */
+  uncertainPath?: string;
 }
 
 /** What a route says when the router it is declared on gives it no path, with the reason worded to follow "the router this route is declared on". */
 function routerUnread(reason: string): string {
   return `The router this route is declared on ${reason}, so the binding has no path and doesn't pair with anything`;
+}
+
+/** The same, for a route that keeps the part of its path that read. */
+function pathInDoubt(reason: string): string {
+  return `The router this route is declared on ${reason}, so the path here may be missing a prefix or have the wrong one`;
 }
 
 /**
@@ -617,8 +626,9 @@ function declaredRoutePaths(
       },
     ];
   }
-  const servedUnder = (prefix: string): Reading<PathTemplateReading> =>
-    andThenReading(
+  const siblings = route.prefixes.length;
+  return route.prefixes.map(({ prefix, doubt }) => {
+    const routePath = andThenReading(
       andThenReading(pathArgument, (literal, range) =>
         writtenReading(
           joinedTablePath(pattern.routes.table, prefix, literal),
@@ -627,14 +637,14 @@ function declaredRoutePaths(
       ),
       (path, range) => readPathTemplate(pattern, path, range),
     );
-  const [only] = route.prefixes;
-  if (only !== undefined && route.prefixes.length === 1) {
-    return [{ routePath: servedUnder(only) }];
-  }
-  return route.prefixes.map((prefix) => ({
-    routePath: servedUnder(prefix),
-    mount: { siblings: route.prefixes.length, prefix },
-  }));
+    return {
+      routePath,
+      ...(siblings === 1 ? {} : { mount: { siblings, prefix } }),
+      ...(doubt === undefined || routePath.kind !== "written"
+        ? {}
+        : { uncertainPath: pathInDoubt(doubt) }),
+    };
+  });
 }
 
 /** If the status keyword does not come to a number, falling back to the library's default would claim a status the running app does not return. */
@@ -1360,9 +1370,7 @@ function functionRouteUnits(
         exportPath: [functionName],
         wrapperIndex: options.wrappers,
         declaredStatuses,
-        method: entry.method,
-        routePath: entry.routePath,
-        ...(entry.mount !== undefined ? { mount: entry.mount } : {}),
+        ...entry,
         requestBodyFromAnnotatedClass:
           pattern.annotatedClassIsRequestBody === true,
         pattern,
@@ -1499,13 +1507,11 @@ function declaredStatusesOf(
   return [...new Set(statuses)].sort((a, b) => a - b);
 }
 
-interface BuildRouteUnitOptions {
+interface BuildRouteUnitOptions extends RoutePathEntry {
   pack: PythonPack;
   name: string;
   exportPath: string[];
   method: string;
-  /** The boundary binding only gets a path when this came back written. */
-  routePath: Reading<PathTemplateReading>;
   requestBodyFromAnnotatedClass: boolean;
   /** The pattern the route matched, for what its returns say about the status. */
   pattern: PythonDiscoveryPattern;
@@ -1538,8 +1544,6 @@ interface BuildRouteUnitOptions {
   responseReading?: ResponseReading;
   /** The response model the decorator states, read in another context. Absent when the route sends what it returns, past any model. */
   readDeclaredModel?: (ctx: AnnotationContext) => Reading<TypeShape>;
-  /** Set when several mounts serve the router and this unit is one of them. */
-  mount?: { siblings: number; prefix: string };
 }
 
 /**
@@ -1789,6 +1793,9 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
       : {}),
     ...(unsettledKeys.length > 0 ? { packMetadata: { unsettledKeys } } : {}),
     ...(options.mount !== undefined ? { mount: options.mount } : {}),
+    ...(options.uncertainPath !== undefined
+      ? { uncertainPath: options.uncertainPath }
+      : {}),
     ...(options.wrappers !== undefined && options.wrappers.length > 0
       ? { wrappers: options.wrappers }
       : {}),

@@ -992,11 +992,9 @@ describe("prefix composition for a class-decorator route", () => {
     };
     const units = await unitsOf(
       [
-        "import os",
-        "from flask_restx import Api, Namespace",
+        "from flask_restx import Namespace",
         "",
-        'api = Api(title="Example")',
-        'ns = Namespace("orders", path=os.environ["ORDERS_PATH"])',
+        'ns = Namespace("orders", path="/orders")',
         "",
         "",
         "class Order:",
@@ -1007,9 +1005,6 @@ describe("prefix composition for a class-decorator route", () => {
         "class OrderDetail:",
         "    def post(self, order_id, payload: Order):",
         "        return {}",
-        "",
-        "",
-        "api.add_namespace(ns)",
         "",
       ].join("\n"),
       [bodyPack],
@@ -1039,7 +1034,7 @@ describe("prefix composition for a class-decorator route", () => {
     );
   });
 
-  it("abstains when the namespace states no path and its name does not read", async () => {
+  it("keeps the route's own path, in doubt, when the namespace states no path and its name does not read", async () => {
     const units = await unitsOf(
       [
         "import os",
@@ -1060,8 +1055,8 @@ describe("prefix composition for a class-decorator route", () => {
       ].join("\n"),
       [namespaceLike],
     );
-    expect(pathOf(units, "BehaviorDetail.get")).toBeNull();
-    expect(unreadTextOf(units[0])).toContain("states no path, and its name");
+    expect(pathOf(units, "BehaviorDetail.get")).toBe("/{behavior_id}");
+    expect(units[0]?.uncertainPath).toContain("states no path, and its name");
   });
 
   it.each([
@@ -1814,7 +1809,17 @@ describe("prefix composition through the object a mount is called on", () => {
 
   async function pathFor(lines: string[]) {
     const units = await unitsOf(app(lines), [blueprintLike]);
+    expect(units[0]?.uncertainPath).toBeUndefined();
     return pathOf(units, "OrderDetail.get");
+  }
+
+  /** The part of the path that read, and why it is in doubt. */
+  async function doubtFor(lines: string[]) {
+    const units = await unitsOf(app(lines), [blueprintLike]);
+    return {
+      path: pathOf(units, "OrderDetail.get"),
+      why: units[0]?.uncertainPath,
+    };
   }
 
   async function reasonFor(lines: string[]) {
@@ -1997,7 +2002,7 @@ describe("prefix composition through the object a mount is called on", () => {
     expect(unreadTextOf(units[0])).not.toContain("The router this route");
   });
 
-  it("abstains on a route declared on an Api whose prefix nobody can read", async () => {
+  it("keeps the path of a route declared on an Api, in doubt, when nobody can read its prefix", async () => {
     const units = await unitsOf(
       declaredOnApi([
         "import os",
@@ -2012,24 +2017,27 @@ describe("prefix composition through the object a mount is called on", () => {
       ]),
       [blueprintLike],
     );
-    expect(pathOf(units, "Health.get")).toBeNull();
-    expect(unreadTextOf(units[0])).toContain(
+    expect(pathOf(units, "Health.get")).toBe("/health");
+    expect(units[0]?.uncertainPath).toContain(
       "is built from one whose prefix is not a string literal",
     );
   });
 
-  it("abstains when the Api is built from a call rather than a name", async () => {
+  it("keeps the namespace's path, in doubt, when the Api is built from a call rather than a name", async () => {
     expect(
-      await reasonFor([
+      await doubtFor([
         "def make_blueprint():",
         '    return Blueprint("api", __name__, url_prefix="/api/v1")',
         "",
         "",
         "api = Api(make_blueprint())",
       ]),
-    ).toContain(
-      "is mounted on an object that is built from something this reading cannot follow",
-    );
+    ).toEqual({
+      path: "/orders/{order_id}",
+      why: expect.stringContaining(
+        "is mounted on an object that is built from something this reading cannot follow",
+      ),
+    });
   });
 
   it("abstains when the Api is both built with a blueprint and handed one", async () => {
@@ -2045,9 +2053,9 @@ describe("prefix composition through the object a mount is called on", () => {
     );
   });
 
-  it("abstains when the Api's own prefix is not a string literal", async () => {
+  it("keeps the prefixes around the Api's, in doubt, when its own is not a string literal", async () => {
     expect(
-      await reasonFor([
+      await doubtFor([
         "import os",
         "",
         "",
@@ -2058,14 +2066,17 @@ describe("prefix composition through the object a mount is called on", () => {
         'bp = Blueprint("api", __name__, url_prefix="/api/v1")',
         "api = Api(bp, prefix=computed())",
       ]),
-    ).toContain(
-      "is mounted on an object that states a prefix of its own that is not a string literal",
-    );
+    ).toEqual({
+      path: "/api/v1/orders/{order_id}",
+      why: expect.stringContaining(
+        "is mounted on an object that states a prefix of its own that is not a string literal",
+      ),
+    });
   });
 
-  it("abstains when the blueprint's prefix is not a string literal", async () => {
+  it("keeps the namespace's path, in doubt, when the blueprint's prefix is not a string literal", async () => {
     expect(
-      await reasonFor([
+      await doubtFor([
         "import os",
         "",
         "",
@@ -2076,9 +2087,12 @@ describe("prefix composition through the object a mount is called on", () => {
         'bp = Blueprint("api", __name__, url_prefix=computed())',
         "api = Api(bp)",
       ]),
-    ).toContain(
-      "is mounted on an object that is built from one whose prefix is not a string literal",
-    );
+    ).toEqual({
+      path: "/orders/{order_id}",
+      why: expect.stringContaining(
+        "is mounted on an object that is built from one whose prefix is not a string literal",
+      ),
+    });
   });
 
   it("reads the blueprint a name was last assigned before the Api is built", async () => {
@@ -2128,9 +2142,9 @@ describe("prefix composition through the object a mount is called on", () => {
     },
   );
 
-  it("abstains when the registration's prefix is not a string literal", async () => {
+  it("keeps the blueprint's own prefix, in doubt, when the registration's is not a string literal", async () => {
     expect(
-      await reasonFor([
+      await doubtFor([
         "import os",
         "",
         'bp = Blueprint("api", __name__, url_prefix="/api/v1")',
@@ -2138,9 +2152,10 @@ describe("prefix composition through the object a mount is called on", () => {
         "api = Api(bp)",
         'app.register_blueprint(bp, url_prefix=os.environ["PREFIX"])',
       ]),
-    ).toContain(
-      "is mounted on an object that is built from one registered under a prefix that is not a string literal",
-    );
+    ).toEqual({
+      path: "/api/v1/orders/{order_id}",
+      why: "The router this route is declared on is mounted on an object that is built from one registered under a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one",
+    });
   });
 
   it("abstains when the blueprint is registered inside another blueprint", async () => {

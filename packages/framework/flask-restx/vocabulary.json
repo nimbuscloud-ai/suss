@@ -18,6 +18,7 @@
   "trimmed": "suss: route table trailingSlash, defined in @suss/extractor; says the library drops trailing slashes off a namespace path before a route path joins it",
   "unstated": "suss: route table noValue, defined in @suss/extractor; says the library reads a path written as an empty string, None, False or zero the way it reads no path at all",
   "nullUnstated": "suss: route table noValue, defined in @suss/extractor; says the library reads None as no prefix, and an empty string as an empty one",
+  "keepsPath": "suss: route table unreadPrefix, defined in @suss/extractor; says a route below a prefix that does not read keeps the rest of its path, in doubt",
   "merged": "suss: route table joins, defined in @suss/extractor; says the library serves a path with repeated slashes at the merged one",
   "request": "flask: the module-level object a view reads the current request from",
   "headers": "flask: request.headers, the request's headers",

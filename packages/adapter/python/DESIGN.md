@@ -73,7 +73,12 @@ Every cell describes what the library itself does. We read that off the library'
 
 The two libraries differ on one point, and each library's pack declares which way it goes. flask-restx checks whether the path is truthy, so in both places all four no-value spellings mean the same as writing nothing. FastAPI requires a string, so an empty string is an ordinary prefix that adds nothing, and the other three stop the app from starting.
 
-The reader then uses the result like this. A stated prefix goes into the path. At a flask-restx mount it takes the place of the constructor's. An unstated one adds nothing, unless the pack declares with `defaultPath` what the library makes a path from, as flask-restx does from a namespace's name. An unreadable prefix makes the route abstain, and so does a name that does not read. A route that abstains keeps its name and has no path, and the summary records why.
+The reader then uses the result like this. A stated prefix goes into the path. At a flask-restx mount it takes the place of the constructor's. An unstated one adds nothing, unless the pack declares with `defaultPath` what the library makes a path from, as flask-restx does from a namespace's name.
+
+What an unreadable prefix does is each pack's choice too, and a name that does not read counts as one:
+
+- **FastAPI's routes abstain.** The route keeps its name and has no path, and the summary records why.
+- **flask-restx's routes keep the rest of their path.** The pack declares `unreadPrefix: "keepsPath"`. The summary then has low confidence, with a reason such as "The router this route is declared on declares a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one". A finding about the route repeats that reason at low confidence. A route that several mounts serve is in doubt only under the prefix that did not read.
 
 `api.namespace("orders")` builds a namespace and adds it to the API in one call. Its arguments are the constructor's, so the first table covers it.
 
@@ -117,7 +122,7 @@ The tables below have no FastAPI column. A FastAPI app has no prefix of its own 
 | `url_prefix="/over"` | `/over` + the rest, replacing the blueprint's | stated, in place of the blueprint's |
 | `url_prefix=""` | the rest, replacing the blueprint's with nothing | stated, in place of the blueprint's |
 | `url_prefix=None` | where the blueprint's own `url_prefix` put it | the blueprint's prefix |
-| anything the evaluator cannot settle | whatever it evaluates to | abstain |
+| anything the evaluator cannot settle | whatever it evaluates to | the blueprint's prefix, in doubt |
 | registered on another blueprint | the outer blueprint's prefix in front of everything | abstain |
 | registered twice | flask-restx refuses to start | abstain |
 | never registered | nothing at all | the blueprint's prefix |
