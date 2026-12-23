@@ -21,6 +21,38 @@ describe("parseHandler", () => {
   });
 });
 
+describe("where a function's code is", () => {
+  const elsewhere = (properties: Record<string, unknown>): boolean =>
+    readServerlessFunctions({
+      Resources: {
+        Fn: {
+          Type: "AWS::Serverless::Function",
+          Properties: { Handler: "index.handler", ...properties },
+        },
+      },
+    })[0]?.codeElsewhere === true;
+
+  it.each([
+    {},
+    { CodeUri: null },
+    { CodeUri: "./service" },
+    { CodeUri: "build.zipped/" },
+  ])("is in the project for %j", (properties) => {
+    expect(elsewhere(properties)).toBe(false);
+  });
+
+  it.each([
+    { InlineCode: "exports.handler = () => {};" },
+    { Handler: "${self:custom.entry}.handler" },
+    { CodeUri: "s3://bucket/key" },
+    { CodeUri: "build/fn.zip" },
+    { CodeUri: "${self:custom.build}" },
+    { CodeUri: { Bucket: "bucket", Key: "key" } },
+  ])("is somewhere else for %j", (properties) => {
+    expect(elsewhere(properties)).toBe(true);
+  });
+});
+
 describe("readServerlessFunctions", () => {
   const template: CloudFormationTemplate = {
     Globals: { Function: { CodeUri: "./service" } },
