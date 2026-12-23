@@ -25,7 +25,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "4";
+const VERSION = "5";
 
 const ROUTE_METHODS = [
   "GET",
@@ -125,12 +125,70 @@ const APP_TERMINALS: TerminalPattern[] = [
   { kind: "throw", match: { type: "throwExpression" }, extraction: {} },
 ];
 
+/** What a call to one of the functions in `next/navigation` that throw does to the path it's on. */
+function navigationThrow(
+  functionName: string,
+  sends: { status?: number; otherStatusDoubt?: string } = {},
+): TerminalPattern {
+  const { status, otherStatusDoubt } = sends;
+  return {
+    kind: "throw",
+    match: {
+      type: "throwingCall",
+      functionName,
+      importedFrom: ["next/navigation"],
+      errorClass: "Error",
+      ...(otherStatusDoubt === undefined ? {} : { otherStatusDoubt }),
+    },
+    extraction: status === undefined ? {} : { defaultStatusCode: status },
+  };
+}
+
+/** Next.js 15.1 added both functions behind this setting, and without it they throw an ordinary error, a 500. */
+const AUTH_INTERRUPTS_DOUBT =
+  "Next.js sends this status only when `experimental.authInterrupts` is on in its config, which suss doesn't read, and a 500 otherwise";
+
+/**
+ * The functions of `next/navigation` that throw, with the status Next.js
+ * sends for each when nothing catches it. The statuses are right for
+ * `redirect` from version 13.4.3, `notFound` from 13.2,
+ * `permanentRedirect` from 13.5.4, and the other two from 15.1. Any
+ * function of the app can call them, so every unit is read with them.
+ */
+const NAVIGATION_THROWS: TerminalPattern[] = [
+  navigationThrow("redirect", { status: 307 }),
+  navigationThrow("permanentRedirect", { status: 308 }),
+  navigationThrow("notFound", { status: 404 }),
+  navigationThrow("forbidden", {
+    status: 403,
+    otherStatusDoubt: AUTH_INTERRUPTS_DOUBT,
+  }),
+  navigationThrow("unauthorized", {
+    status: 401,
+    otherStatusDoubt: AUTH_INTERRUPTS_DOUBT,
+  }),
+].map((pattern) => ({ ...pattern, inEveryUnit: true }));
+
+/** Next.js reads these throws under `app` alone. In a pages handler each is an ordinary error, a 500. */
+const NAVIGATION_FAILURES: TerminalPattern[] = [
+  "redirect",
+  "permanentRedirect",
+  "notFound",
+  "forbidden",
+  "unauthorized",
+].map((functionName) => navigationThrow(functionName, { status: 500 }));
+
 /**
  * A server action returns a value where a route handler sends a response,
  * so it keeps its own terminals. An action that runs off its end returns
- * nothing to the client, which is a normal outcome for a form action.
+ * nothing to the client, which is a normal outcome for a form action. A
+ * redirect in one has no status here, because the request decides it:
+ * version 16 sends 303 for a form posted without JavaScript and 200 for
+ * a call from the browser.
  */
 const ACTION_TERMINALS: TerminalPattern[] = [
+  navigationThrow("redirect"),
+  navigationThrow("permanentRedirect"),
   { kind: "return", match: { type: "returnStatement" }, extraction: {} },
   { kind: "throw", match: { type: "throwExpression" }, extraction: {} },
   { kind: "return", match: { type: "functionFallthrough" }, extraction: {} },
@@ -314,10 +372,12 @@ export function nextjsFramework(): PatternPack {
       SERVER_ACTIONS,
     ],
 
-    // Only a pages handler is read with these, since the other units bring
-    // their own. A pages handler in the edge runtime returns a Response
-    // the way an app handler does, so it gets the app terminals too.
+    // Past the calls every unit is read with, only a pages handler is read
+    // with these. One in the edge runtime returns a Response the way an app
+    // handler does, so it gets the app terminals too.
     terminals: [
+      ...NAVIGATION_THROWS,
+      ...NAVIGATION_FAILURES,
       ...APP_TERMINALS,
       // A pages handler writes to the response object passed to it, as
       // an Express handler does.
