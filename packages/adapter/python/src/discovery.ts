@@ -48,8 +48,10 @@ import {
   stringLiteralValue,
   stripDecorators,
 } from "./ast.js";
+import { checkBefore } from "./checkingDecorators.js";
 import { clientCallReceivers, clientCallUnits } from "./clientCalls.js";
 import { readCallArguments } from "./decorators.js";
+import { libraryClassRaised, withStatusAttribute } from "./exceptionClasses.js";
 import { nodeId } from "./facts/values.js";
 import { enqueueEffects, enqueuesAmong } from "./jobQueues.js";
 import { plainResponse, REQUEST, responseReadingOf } from "./modelKeys.js";
@@ -1745,6 +1747,7 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
   if (branches.length > 0) {
     branches.unshift(
       ...validationFailureBranches(pattern, refusal, rangeOf(definitionNode)),
+      ...failedCheckBranches(options, rangeOf(definitionNode)),
     );
   }
 
@@ -1892,8 +1895,8 @@ function filledParameters(
 
 /**
  * The response the library sends on its own when a request input the
- * route reads fails validation. The body never runs on that path, so the
- * branch has no effects. None when every input takes whatever is sent.
+ * route reads fails validation. None when every input takes whatever is
+ * sent.
  */
 function validationFailureBranches(
   pattern: PythonDiscoveryPattern,
@@ -1905,34 +1908,92 @@ function validationFailureBranches(
     return [];
   }
   return [
-    {
-      conditions: [
-        {
-          sourceText: "request input fails validation",
-          structured: null,
-          polarity: "positive",
-          source: "earlyThrow",
-          testedByFramework: true,
-        },
-      ],
-      terminal: {
-        kind: "response",
-        statusCode: { type: "literal", value: status },
-        ...(verdict.kind === "unread" ? { statusDoubt: verdict.why } : {}),
-        body: null,
+    refusedBefore(
+      {
+        status,
         exceptionType: null,
-        message: null,
-        component: null,
-        renderTree: null,
-        delegateTarget: null,
-        emitEvent: null,
-        location: range,
+        doubt: verdict.kind === "unread" ? verdict.why : undefined,
       },
-      effects: [],
-      location: range,
-      isDefault: false,
+      range,
+    ),
+  ];
+}
+
+/** The exception the library raises when a check a decorator turned on fails, which an error handler may catch. */
+function failedCheckBranches(
+  { definitionNode, pattern, facts }: BuildRouteUnitOptions,
+  range: SourceRange,
+): RawBranch[] {
+  const check = checkBefore(
+    definitionNode,
+    pattern.checkingDecorators ?? [],
+    facts,
+  );
+  if (check === null) {
+    return [];
+  }
+
+  const { status, raises } = check.form;
+  return [
+    {
+      ...refusedBefore(
+        {
+          status,
+          exceptionType: raises.split(".").at(-1) ?? raises,
+          doubt: check.doubt,
+        },
+        range,
+      ),
+      raised: withStatusAttribute(
+        libraryClassRaised(raises, facts),
+        status,
+        facts,
+      ),
     },
   ];
+}
+
+/** What the library refuses a request with before it calls the route's function. */
+interface LibraryRefusal {
+  status: number;
+  /** The class it raises to do so, or null when it sends the response itself. */
+  exceptionType: string | null;
+  doubt: string | undefined;
+}
+
+/** The body never runs on this path, so the branch has no effects. */
+function refusedBefore(
+  { status, exceptionType, doubt }: LibraryRefusal,
+  range: SourceRange,
+): RawBranch {
+  return {
+    conditions: [
+      {
+        sourceText: "request input fails validation",
+        structured: null,
+        polarity: "positive",
+        source: "earlyThrow",
+        testedByFramework: true,
+      },
+    ],
+    terminal: {
+      kind: exceptionType === null ? "response" : "throw",
+      ...(exceptionType === null ? {} : { producesResponse: true }),
+      statusCode: { type: "literal", value: status },
+      ...(doubt === undefined ? {} : { statusDoubt: doubt }),
+      body: null,
+      exceptionType,
+      message: null,
+      component: null,
+      renderTree: null,
+      delegateTarget: null,
+      emitEvent: null,
+      location: range,
+    },
+    effects: [],
+    location: range,
+    isDefault: false,
+  };
 }
 
 /** One reading covers every parameter, because an unread path is the same reason for all of them. An injected parameter also has no role, but for a different reason, and it does not trigger this. */

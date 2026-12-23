@@ -6,23 +6,6 @@
       "bug": "The method returns a list that the file defines, return FILMS. suss doesn't read that as a response, so the 200 is missing."
     },
     {
-      "row": { "kind": "route", "method": "POST", "path": "/api/v1/films" },
-      "removes": { "statuses": [400] },
-      "bug": "@api.expect(film, validate=True) has flask-restx send 400 for a body that doesn't match the model. suss doesn't read expect."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "POST /api/v1/films",
-        "severity": "warning",
-        "unit": "addFilm",
-        "statuses": [400]
-      },
-      "bug": "That 400 is missing, so the client's 400 branch is reported as dead."
-    },
-    {
       "row": { "kind": "route", "path": "/api/v1/films/all" },
       "missing": true,
       "bug": "@api.route(\"/\", \"/all\") serves the same resource at a second path, on the same namespace."

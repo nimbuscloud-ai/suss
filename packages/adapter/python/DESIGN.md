@@ -741,6 +741,8 @@ Wrappers run in the order the library runs them: middleware first, then dependen
 
 A pack that sets `validationFailureStatus` says the library refuses a request itself when a declared input doesn't validate. `requestValidation.ts` decides whether that can happen, from the route's own inputs and those of every dependency it runs, however deep. An input can be refused when it's part of a body, when it's required and isn't in the path, when its type takes less than any text, or when a keyword in the pack's `requestChecks` constrains it. The first such input settles it. When none can be refused and suss couldn't read what one of them accepts, or which inputs a dependency takes, the response has low confidence with that reason.
 
+A decorator can turn on a check the library runs before it calls the function, as `@api.expect(order, validate=True)` does in flask-restx. A pack lists those in `checkingDecorators`. The outermost one decides, because each replaces what the one under it said. The route gets the check when the decorator's own keyword is true and an argument was made by one of the pack's `checks`. It has none for an argument made by one of its `documents`. For anything else the response has low confidence, with the argument or the setting as the reason. The library raises to refuse the request, so the response has the class of the exception and an error handler can replace it.
+
 A decorator written on the route's function below the one that registers it wraps the function the library calls, so it runs inside everything registered on the way, and the route lists it there, outermost first:
 
 ```python
