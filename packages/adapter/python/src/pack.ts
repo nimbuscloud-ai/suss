@@ -17,7 +17,6 @@ import type {
 } from "@suss/behavioral-ir";
 import type {
   ClassBodyDeclaration,
-  ConstructedFrom,
   DeclaredDiscoveryPattern,
   EntryPick,
   InvocationRecognizer,
@@ -140,7 +139,8 @@ export interface PyServedBeside {
 }
 
 export interface PyServer {
-  made: ConstructedFrom;
+  /** The calls that return one. */
+  made: ReceiverOrigin;
   /**
    * Where a path a call on it states is served: at that path, on the
    * app, or under a prefix this reading does not put together, on a
@@ -489,8 +489,8 @@ export type PyWrapperForm = PyDependencyForm | PyDecoratedWrapperForm;
 
 /** Where a wrapper is registered, and which routes the registration reaches. */
 export interface PyWrapperRegistrar {
-  /** The construction the registration is written on: `constructedFrom({ from: ["fastapi"], named: ["APIRouter"] })`. */
-  made: ConstructedFrom;
+  /** The calls that return what the registration is written on: `constructedFrom({ from: ["fastapi"], named: ["APIRouter"] })`. */
+  made: ReceiverOrigin;
   /**
    * `everyRoute` for the app, whose registration reaches every route of
    * the pack in the run. `ownRoutes` for a router or a blueprint, whose
@@ -589,10 +589,11 @@ export interface PyStatusOrder {
 export interface PyStatusCall {
   /**
    * The callee as the file imports it, module and name together,
-   * `fastapi.HTTPException`. A method is listed under the class its
-   * object is built from, `flask_restx.Namespace.abort`.
+   * `fastapi.HTTPException`, or the name of a method of `on`.
    */
   callee: string;
+  /** What the method is called on, as `ns.abort(404)` is on what `Namespace(...)` built. */
+  on?: ReceiverOrigin;
   /** The keyword whose value gives the status, FastAPI's `status_code`. */
   statusKeyword?: string;
   /** The index of the positional argument giving the status, 0 for `abort(404)`. */
@@ -893,10 +894,8 @@ export interface RouterUnreadWords {
   ontoPrefixUnread: string;
   /** The router it is mounted onto, or one above that, gives it no path. */
   chain: string;
-  /** It states no prefix, where its library makes one up. Unset says it with `chain`, for a library whose routers never lack one. */
+  /** It states no prefix, and the value its library makes one from does not read. Unset says it with `chain`. */
   prefixUnstated?: string;
-  /** Its mount states a prefix that replaces its own. Unset says it with `chain`. */
-  prefixReplaced?: string;
   /** Why the root the route is served from gives it no path. Unset says it with `chain`, for a library whose roots state no path. */
   root?: RootUnreadWords;
 }
@@ -920,8 +919,8 @@ export interface RootUnreadWords {
   carrierShared: string;
   /** That value's prefix does not read. */
   carrierPrefixUnread: string;
-  /** That value is registered with a prefix of the registration's own. */
-  carrierRepathed: string;
+  /** The prefix that value is registered with does not read. */
+  carrierRegistrationUnread: string;
   /** That value is registered on another of its kind. */
   carrierNested: string;
   /** That value is registered more than once. */

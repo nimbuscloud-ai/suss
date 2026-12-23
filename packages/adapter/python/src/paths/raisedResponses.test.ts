@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { anyOf, constructedFrom, returnedBy } from "@suss/recognize";
+
 import { TEST_ROUTE_MODELS } from "../__fixtures__/modelLibrary.js";
 import {
   handlerNamed,
@@ -82,11 +84,17 @@ const MISSING: TypeShape = {
 };
 
 describe("the status a returned library response is sent with", () => {
+  const ERRORS = constructedFrom({ from: ["errors"], named: ["Errors"] });
   const redirects = modelRoutePack({
     ...TEST_ROUTE_MODELS,
     responseClassKeyword: "response_class",
     responseStatusCalls: [
-      { callee: "errors.Errors.abort", statusArgument: 0, raises: true },
+      {
+        callee: "abort",
+        on: anyOf(ERRORS, returnedBy("child", ERRORS)),
+        statusArgument: 0,
+        raises: true,
+      },
     ],
     responseConstructors: [
       {
@@ -102,7 +110,8 @@ describe("the status a returned library response is sent with", () => {
         defaultStatusCode: 307,
       },
       {
-        callee: "pages.Pages.render",
+        callee: "render",
+        on: constructedFrom({ from: ["pages"], named: ["Pages"] }),
         statusKeyword: "status_code",
         statusOrders: [
           { text: 0, status: 2 },
@@ -181,10 +190,17 @@ ${lines.map((line) => `    ${line}`).join("\n")}
     ).toEqual([null]);
   });
 
-  it("ends the request at a method the pack lists, on an object the library's class built", async () => {
-    expect(
-      await statusesOf(["if missing():", "    errors.abort(404)", "return {}"]),
-    ).toEqual([status(404), status(200)]);
+  it("ends the request at a method the pack lists, on an object from the origin it's listed with", async () => {
+    for (const object of ["errors", 'errors.child("x")', "nested"]) {
+      expect(
+        await statusesOf([
+          'nested = errors.child("y")',
+          "if missing():",
+          `    ${object}.abort(404)`,
+          "return {}",
+        ]),
+      ).toEqual([status(404), status(200)]);
+    }
     expect(
       await statusesOf(["if missing():", "    job.abort(404)", "return {}"]),
     ).toEqual([status(200)]);

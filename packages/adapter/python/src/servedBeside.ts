@@ -17,7 +17,12 @@ import path from "node:path";
 import { restBinding, wrapperFor, wrapperIndex } from "@suss/behavioral-ir";
 import { stampServedBeside } from "@suss/extractor";
 import { boundaryKey } from "@suss/ir-core";
-import { constructedFrom, imported, pickedFrom } from "@suss/recognize";
+import {
+  constructedFrom,
+  imported,
+  namesCalled,
+  pickedFrom,
+} from "@suss/recognize";
 import { factCallOps } from "@suss/recognize/ops";
 
 import { rangeOf } from "./ast.js";
@@ -142,7 +147,7 @@ function callsMentioning(
 function wordsOf(pack: PythonPack, declared: PyServedBeside): string[] {
   return [
     ...declared.servers.flatMap((server) => [
-      ...(server.made.named ?? []),
+      ...namesCalled(server.made),
       ...Object.keys(server.calls),
     ]),
     ...pack.discovery.flatMap((pattern) => {
@@ -796,7 +801,7 @@ function carriersOf(pack: PythonPack, calls: readonly FileCall[]): Set<string> {
           call.method() === carrier.handedBy &&
           call.receiverIsFrom(root));
       const site = handing
-        ? builtBy(pickedFrom(call, [carrier.at]))?.site?.()
+        ? builtBy(pickedFrom(call, carrier.at))?.site?.()
         : undefined;
       if (site !== undefined) {
         sites.add(site);

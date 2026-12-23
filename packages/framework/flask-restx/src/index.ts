@@ -5,14 +5,14 @@
  * that verb.
  *
  * The route table puts the blueprint's prefix, the `Api`'s and the
- * namespace's path in front of a route's own. The README lists the
- * cases where a route keeps its name and gets no path. The pack does not
- * read response marshaling (`@ns.marshal_with`, `@ns.expect`).
+ * namespace's path in front of a route's own. The README lists when a
+ * route's path is in doubt and when it has none. The pack does not read
+ * response marshaling (`@ns.marshal_with`, `@ns.expect`).
  */
 
 import { z } from "zod";
 
-import { constructedFrom, returnedBy } from "@suss/recognize";
+import { anyOf, constructedFrom, returnedBy } from "@suss/recognize";
 
 import type {
   PyLibraryException,
@@ -24,14 +24,18 @@ import type {
   PyWrapperForm,
   RouterUnreadWords,
 } from "@suss/adapter-python";
-import type { RouteTableDeclaration } from "@suss/extractor";
+import type {
+  ReceiverOrigin,
+  RouteTableDeclaration,
+  ScopesRole,
+} from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
 /**
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "7";
+const VERSION = "8";
 
 /**
  * The CLI checks a `-f flask-restx=config.json` file against this schema.
@@ -62,12 +66,27 @@ const VERB_METHOD_NAMES: Record<string, string> = {
 };
 
 /**
+ * A namespace, `Namespace("orders", path="/orders")` or
+ * `api.namespace("orders", path="/orders")`. flask-restx serves one that
+ * states no path under a slash and its name.
+ */
+const NAMESPACE: ScopesRole = {
+  role: "scopes",
+  path: [{ keyword: "path" }, { at: 2 }],
+  defaultPath: { slashThen: [{ at: 0 }, { keyword: "name" }] },
+  children: { in: "receiver" },
+  noValue: "unstated",
+  trailingSlash: "trimmed",
+};
+
+/**
  * flask-restx's API and namespaces as a route table. A route is a class
  * decorated with `route` on either, and `add_namespace` mounts a
- * namespace onto the API. Werkzeug serves a route at the blueprint's
- * prefix, then the API's, then the namespace's path, then the route's,
- * joined as written with repeated slashes merged. The Python adapter's
- * DESIGN.md has a table of what each way of writing a prefix means.
+ * namespace onto the API, which `api.namespace(...)` does as it builds
+ * one. Werkzeug serves a route at the blueprint's prefix, then the
+ * API's, then the namespace's path, then the route's, joined as written
+ * with repeated slashes merged. The Python adapter's DESIGN.md has a
+ * table of what each way of writing a prefix means.
  */
 export function flaskRestxRoutes(
   modules: readonly string[],
@@ -80,20 +99,22 @@ export function flaskRestxRoutes(
       path: [{ keyword: "prefix" }],
       noValue: "unstated",
       carrier: {
-        at: { at: 0 },
+        at: [{ at: 0 }, { keyword: "app" }],
         handedBy: "init_app",
         from: ["flask"],
-        paths: { Blueprint: [{ keyword: "url_prefix" }] },
+        paths: { Blueprint: [{ keyword: "url_prefix" }, { at: 5 }] },
         noValue: "unstated",
         registeredBy: {
           method: "register_blueprint",
-          at: { at: 0 },
+          at: [{ at: 0 }, { keyword: "blueprint" }],
           path: [{ keyword: "url_prefix" }],
+          noValue: "nullUnstated",
         },
       },
     },
     from: modules,
     joins: "merged",
+    unreadPrefix: "keepsPath",
     loops: ["for"],
     throughWrappers: true,
     roles: {
@@ -105,21 +126,28 @@ export function flaskRestxRoutes(
       },
       add_namespace: {
         role: "mount",
-        table: [{ at: 0 }],
-        at: [{ keyword: "path" }],
+        table: [{ at: 0 }, { keyword: "ns" }],
+        at: [{ keyword: "path" }, { at: 1 }],
         prefix: "replaces",
         noValue: "unstated",
       },
-      Namespace: {
-        role: "scopes",
-        path: [{ keyword: "path" }],
-        children: { in: "receiver" },
-        noValue: "unstated",
-        trailingSlash: "trimmed",
-        prefixRequired: true,
-      },
+      Namespace: NAMESPACE,
+      namespace: NAMESPACE,
     },
   };
+}
+
+/** `Api(...)`. */
+function madeApi(modules: readonly string[]): ReceiverOrigin {
+  return constructedFrom({ from: modules, named: ["Api"] });
+}
+
+/** `Namespace(...)`, and `api.namespace(...)`, which returns one. */
+function madeNamespace(modules: readonly string[]): ReceiverOrigin {
+  return anyOf(
+    constructedFrom({ from: modules, named: ["Namespace"] }),
+    returnedBy("namespace", madeApi(modules)),
+  );
 }
 
 /**
@@ -150,14 +178,8 @@ export function flaskRestxWrappers(
       // registered.
       registrars: [
         { made: app, covers: "everyRoute", picksNearestClass: true },
-        {
-          made: constructedFrom({ from: modules, named: ["Api"] }),
-          covers: "everyRoute",
-        },
-        {
-          made: constructedFrom({ from: modules, named: ["Namespace"] }),
-          covers: "ownRoutes",
-        },
+        { made: madeApi(modules), covers: "everyRoute" },
+        { made: madeNamespace(modules), covers: "ownRoutes" },
       ],
       // `def handle(error)`.
       throwParam: 0,
@@ -360,14 +382,14 @@ const LIBRARY_EXCEPTIONS: Record<string, PyLibraryException> = {
  * 500 when the call gives no status. Flask's comes from Werkzeug.
  */
 function abortCalls(modules: readonly string[]): PyStatusCall[] {
-  const restx = modules.flatMap((module) => [
-    `${module}.abort`,
-    `${module}.Namespace.abort`,
-    `${module}.Api.abort`,
-  ]);
+  const restx = [
+    ...modules.map((module) => ({ callee: `${module}.abort` })),
+    { callee: "flask_restx.errors.abort" },
+    { callee: "abort", on: anyOf(madeApi(modules), madeNamespace(modules)) },
+  ];
   return [
-    ...[...restx, "flask_restx.errors.abort"].map((callee) => ({
-      callee,
+    ...restx.map((call) => ({
+      ...call,
       statusKeyword: "code",
       defaultStatusCode: 500,
     })),
@@ -477,7 +499,7 @@ export function flaskRestxServedBeside(
         inert: BLUEPRINT_INERT,
       },
       {
-        made: constructedFrom({ from: modules, named: ["Api"] }),
+        made: madeApi(modules),
         paths: "underPrefix",
         builtIn: [
           { keyword: "doc", path: "/", methods: PAGE_METHODS, under: "routes" },
@@ -487,7 +509,7 @@ export function flaskRestxServedBeside(
         inert: RESTX_INERT,
       },
       {
-        made: constructedFrom({ from: modules, named: ["Namespace"] }),
+        made: madeNamespace(modules),
         paths: "underPrefix",
         calls: ADD_RESOURCE,
         inert: RESTX_INERT,
@@ -511,9 +533,7 @@ export const ROUTER_UNREAD: RouterUnreadWords = {
     "is mounted onto a router that declares a prefix that is not a string literal",
   chain: "is mounted through a chain of routers this reading cannot compose",
   prefixUnstated:
-    "doesn't state a prefix where it is constructed, and its library derives one from elsewhere",
-  prefixReplaced:
-    "is mounted under a prefix that replaces the one it was constructed with, which this reading does not follow",
+    "states no path, and its name, which flask-restx makes one from, is not a string literal",
   root: {
     mountedOn: "is mounted on an object that {reason}",
     rootPrefixUnread: "states a prefix of its own that is not a string literal",
@@ -523,8 +543,8 @@ export const ROUTER_UNREAD: RouterUnreadWords = {
       "is built from one whose variable name holds a second construction",
     carrierPrefixUnread:
       "is built from one whose prefix is not a string literal",
-    carrierRepathed:
-      "is built from one registered under a prefix stated where it is registered",
+    carrierRegistrationUnread:
+      "is built from one registered under a prefix that is not a string literal",
     carrierNested:
       "is built from one registered inside another, one hop past what this reading follows",
     carrierRegisteredTwice: "is built from one registered more than once",
@@ -580,7 +600,7 @@ export const declares: PackDeclaration = {
   package: "@suss/framework-flask-restx",
   sides: [{ semantics: "rest", role: "provider" }],
   dependencies: [{ ecosystem: "pypi", name: "flask-restx" }],
-  reads: `flask-restx \`Resource\` routes (Python), including a project's own wrapper module that re-exports the route decorator. A route is served under its blueprint's \`url_prefix\`, its \`Api\`'s \`prefix\` and its namespace's \`path\`.`,
+  reads: `flask-restx \`Resource\` routes (Python), including a project's own wrapper module that re-exports the route decorator. A route is served under its blueprint's \`url_prefix\`, its \`Api\`'s \`prefix\` and its namespace's \`path\`, or its namespace's name when that states no path.`,
 };
 
 export default flaskRestxFramework;

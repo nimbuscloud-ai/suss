@@ -994,17 +994,19 @@ const FASTAPI_ROUTES: RouteTableDeclaration = {
   rules settle, through `returnedItems()`. A loop that takes each
   element apart, which `elementPart()` says, is one the table cannot
   list.
-  `prefix: "inFront"` puts the mount's path in front of the value's own;
-  `"replaces"`, which the table does not follow, leaves every route
-  under it unread.
+  `prefix: "inFront"` puts the mount's path in front of the value's own.
+  `"replaces"` puts it in place of the value's own, which then isn't
+  read, so a value whose own path does not read still gets one.
 - A scopes role with `noValue` reads its path the way a library reads a
   router's prefix. `unstated` reads `""`, `0`, `false` and the
-  language's literal for no value as no path, and `unreadable` keeps
-  only a string. `trailingSlash: "trimmed"` trims the path, and
-  `prefixRequired` leaves the routes under a scope that states none
-  unread. A path that does not read leaves them unread too, ahead of
-  what the mounts above say, since the router's own prefix is what it is
-  built with.
+  language's literal for no value as no path, `nullUnstated` reads only
+  that literal as none, and `unreadable` keeps only a string.
+  `trailingSlash: "trimmed"` trims the path. For a scope that states
+  none, `defaultPath` says what its library makes one from:
+  `{ slashThen: [{ at: 0 }] }` is a slash and the first argument, which
+  is a flask-restx namespace's name. A path that does not read leaves
+  the routes under the scope unread, ahead of what the mounts above say,
+  since the router is built with its own prefix.
 - `joins` puts a prefix and a path together as strings: `asWritten`
   writes one after the other, as FastAPI does, and `merged` then merges
   repeated slashes, as Werkzeug serves a path. A reader that reads an
@@ -1026,9 +1028,12 @@ roots: {
   kinds: { Api: 0 }, children: { in: "receiver" }, in: "file",
   path: [{ keyword: "prefix" }], noValue: "unstated",
   carrier: {
-    at: { at: 0 }, handedBy: "init_app", from: ["flask"],
-    paths: { Blueprint: [{ keyword: "url_prefix" }] }, noValue: "unstated",
-    registeredBy: { method: "register_blueprint", at: { at: 0 }, path: [{ keyword: "url_prefix" }] },
+    at: [{ at: 0 }, { keyword: "app" }], handedBy: "init_app", from: ["flask"],
+    paths: { Blueprint: [{ keyword: "url_prefix" }, { at: 5 }] }, noValue: "unstated",
+    registeredBy: {
+      method: "register_blueprint", at: [{ at: 0 }, { keyword: "blueprint" }],
+      path: [{ keyword: "url_prefix" }], noValue: "nullUnstated",
+    },
   },
 },
 ```
@@ -1043,10 +1048,10 @@ roots: {
   puts nothing there. The carrier is read with `asCall({ follow:
   "namesAndFields" })`, and a name written as two values is told apart
   through `asCalls()`.
-- A carrier's registrations, the `registeredBy` calls whose `at` comes
-  to it, are read only for whether they move it somewhere its own path
-  no longer says: a registration that states a path at all, one made on
-  another carrier with a path, or a second registration.
+- A carrier's registration is the `registeredBy` call whose `at` comes
+  to it. The path it states takes the place of the carrier's own. The
+  table claims no path for a carrier registered on another carrier that
+  has a path, or registered a second time.
 
 What such a table cannot claim a path for comes back as an outcome
 with a `ReceiverUnread` reason. A `routeTable` pattern says a sentence
@@ -1060,15 +1065,14 @@ with no path where to look, so each cause has its own.
 | `unlistedLoop` | the same, while a mount written in a loop the table cannot list, in a directory that contains the entry's file, may mount it, so the unit can point at the loop |
 | `rivalledMount` | a mount above it is written in a function while such a loop elsewhere may mount the value instead, and which of the two the app runs is not written down |
 | `mountUnread` | a mount above it states a path that does not read, which the reader fixes at the mount and not at the router's own prefix |
-| `prefixUnstated` | a scope above it states no path where its library makes one up, as flask-restx does for a namespace, so the path served is one the source never states |
-| `prefixReplaced` | a mount above it states a path that replaces the scope's own, which flask-restx does and the table does not follow |
+| `prefixUnstated` | a scope above it states no path, and the value its library makes one from, a flask-restx namespace's name, does not read |
 | `cycle` | a mount above it leads back into a value the walk is already inside. The value's entries are walked once more with no path claimed, so every route on the cycle, and under it, is unread, since the cycle gives it no one path |
 | `rootPrefixUnread` | the path its root states does not read |
 | `carrierSeveral` | its root is built within one carrier and handed another, or handed two |
 | `carrierUnfollowed` | its root's carrier comes to no construction from the carrier's modules |
 | `carrierShared` | its root's carrier is a name assigned more than one value |
 | `carrierPrefixUnread` | the path its root's carrier states does not read |
-| `carrierRepathed` | its root's carrier is registered with a path of the registration's own, which Flask reads three ways depending on what it is |
+| `carrierRegistrationUnread` | the path its root's carrier is registered with does not read |
 | `carrierNested` | its root's carrier is registered on another carrier, which the table does not follow |
 | `carrierRegisteredTwice` | its root's carrier is registered more than once |
 
@@ -1076,17 +1080,30 @@ A reason about a root or its carrier is said before any reason about
 what is mounted under it, except a scope's own path, since a router is
 built with its prefix whatever it is mounted on.
 
+A table can keep a route's path when one prefix in front of it does not
+read, with `unreadPrefix: "keepsPath"`. The route then comes out with
+the rest of its path and a `doubt`, which has the reason and the value
+it is about. flask-restx's table does this, and its reader gives the
+route low confidence. `KEEPS_PATH` lists the reasons it applies to:
+`prefixUnread`, `prefixUnstated`, `mountUnread`, `rootPrefixUnread`,
+`carrierUnfollowed`, `carrierPrefixUnread` and
+`carrierRegistrationUnread`, which keeps the path the carrier was built
+with. For each of them the path is missing one prefix or has the wrong
+one. The other reasons leave a route in several places, or in none, and
+it has no path under either setting. So does an entry no walk reaches,
+which is `unreached` even when its value's own prefix does not read.
+
 An outcome also says where it is, so a reader can word the reason the
 way the library's users would and run what is registered on the way.
 A route, and an entry whose own path does not read, has the `mounts`
 the walk came down, outermost first, each the mount call and the value
-it mounts, and the `prefix` in front of its own path. An unread one
-has `on`, the value it is made on, and `router`, the value its reason
-is about: the scope whose path did not read, the value a mount that
-did not read or that a loop rivals mounts, the value a cycle leads
-back into, or the root for a reason about the root or its carrier. A
-decorated entry's unread outcome has its `method`, one for each method
-it would serve.
+it mounts, and the `prefix` in front of its own path. Every decorated
+entry has `on`, the value it is made on. An unread one has `router`, the
+value its reason is about: the scope whose path did not read, the value
+a mount that did not read or that a loop rivals mounts, the value a
+cycle leads back into, or the root for a reason about the root or its
+carrier. A decorated entry's unread outcome has its `method`, one for
+each method it would serve.
 
 An entry no walk reaches is read the way a walk would have read it, in
 the order a library stops serving a route: its value's own prefix,

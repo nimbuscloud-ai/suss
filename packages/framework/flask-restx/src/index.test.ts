@@ -19,7 +19,7 @@ describe("flaskRestxFramework", () => {
   it("accepts flask_restx's own module by default", () => {
     const pack = flaskRestxFramework();
     expect(pack.name).toBe("flask-restx");
-    expect(pack.version).toBe("7");
+    expect(pack.version).toBe("8");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -35,17 +35,13 @@ describe("flaskRestxFramework", () => {
         responseStatusCalls: [
           { callee: "flask_restx.abort", statusKeyword: "code", default: 500 },
           {
-            callee: "flask_restx.Namespace.abort",
-            statusKeyword: "code",
-            default: 500,
-          },
-          {
-            callee: "flask_restx.Api.abort",
-            statusKeyword: "code",
-            default: 500,
-          },
-          {
             callee: "flask_restx.errors.abort",
+            statusKeyword: "code",
+            default: 500,
+          },
+          {
+            callee: "abort",
+            on: expect.anything(),
             statusKeyword: "code",
             default: 500,
           },
@@ -315,6 +311,21 @@ describe("what a flask-restx app serves beside its resources", () => {
     ]);
   });
 
+  it("lists a resource added by a call on a namespace the API builds, and leaves out the call that builds it", async () => {
+    const built = ORDERS_API.filter(
+      (line) => line !== "api.add_namespace(ns)",
+    ).map((line) =>
+      line.startsWith("ns = ") ? 'ns = api.namespace("orders")' : line,
+    );
+    const unread = async (lines: readonly string[]): Promise<string[]> =>
+      (await besideOf(lines)).filter((entry) => entry.startsWith("unread"));
+
+    expect(await unread(built)).toEqual([]);
+    expect(
+      await unread([...built, 'ns.add_resource(OrderDetail, "/legacy")']),
+    ).toEqual(["unread * any"]);
+  });
+
   it("serves the static folder where its keywords put it, and nothing when it is None", async () => {
     const at = async (construction: string): Promise<string[]> =>
       (
@@ -371,7 +382,13 @@ describe("what a flask-restx app serves beside its resources", () => {
 });
 
 /** How each way out of a GET on `/items/{item_id}` ends, when its body is these lines. */
-async function endingsOf(body: readonly string[]): Promise<string[]> {
+async function endingsOf(
+  body: readonly string[],
+  namespace: readonly string[] = [
+    'ns = Namespace("items", path="/items")',
+    "api.add_namespace(ns)",
+  ],
+): Promise<string[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flask-restx-ending-"));
   tempDirs.push(dir);
   fs.writeFileSync(
@@ -393,8 +410,7 @@ async function endingsOf(body: readonly string[]): Promise<string[]> {
       "from flask_restx import Namespace, Resource, abort",
       "from extensions import api",
       "",
-      'ns = Namespace("items", path="/items")',
-      "api.add_namespace(ns)",
+      ...namespace,
       "",
       '@ns.route("/<string:item_id>")',
       "class Item(Resource):",
@@ -431,6 +447,27 @@ describe("a request abort ends", () => {
     expect(
       await endingsOf([`if item_id == "x":`, `    ${call}`, 'return {"a": 1}']),
     ).toEqual([`response ${status}`, "response 200"]);
+  });
+
+  it("reads the abort and the error handlers of a namespace the API builds", async () => {
+    expect(
+      await endingsOf(
+        [
+          'if item_id == "x":',
+          "    ns.abort(404)",
+          'if item_id == "y":',
+          "    raise KeyError(item_id)",
+          'return {"a": 1}',
+        ],
+        [
+          'ns = api.namespace("items")',
+          "",
+          "@ns.errorhandler(KeyError)",
+          "def lost(error):",
+          '    return {"error": "lost"}, 410',
+        ],
+      ),
+    ).toEqual(["response 404", "throw", "response 200", "response 410"]);
   });
 
   it("ends the request wherever in an expression a namespace's abort runs", async () => {

@@ -45,15 +45,22 @@ export interface MountHop {
   parentKey: string | null;
 }
 
+/** A prefix a route is served under, with the reason the path may be wrong when suss kept the part of it that read. */
+export interface ServedPrefix {
+  readonly prefix: string;
+  readonly doubt?: string;
+}
+
 /**
  * What one decorator declares for one method: the prefixes its route is
  * served under, or why it has no path. `through` is the key of the
  * library call a project wrapper the decorator calls returns, which the
  * route's wrappers are read off. `router` is the key of the call that
- * built the router the decorator is made on, unset for the app itself.
+ * built the app or the router the decorator is made on, unset when it
+ * comes to no one value.
  */
 export type DeclaredRoute = (
-  | { kind: "served"; method: string; prefixes: readonly string[] }
+  | { kind: "served"; method: string; prefixes: readonly ServedPrefix[] }
   | { kind: "unread"; method: string; reason: string }
 ) & { through?: string; router?: string };
 
@@ -76,7 +83,7 @@ export interface DeclaredRouteIndex {
   declared(pattern: PythonDiscoveryPattern): readonly TableDeclared[];
 }
 
-/** A route the table read off a decorator: the method it serves and its whole path as the library writes it, each null where it did not read. */
+/** A route the table read off a decorator: the method it serves and its whole path as the library writes it, each null where it did not read or is in doubt. */
 export interface TableDeclared {
   method: string | null;
   path: string | null;
@@ -86,6 +93,12 @@ export interface TableDeclared {
 
 type Unread = Extract<RouteOutcome, { kind: "unread"; handler: unknown }>;
 type Walked = Extract<RouteOutcome, { handler: unknown }>;
+
+/** What a reason's sentence is made from: why a route has no path, or why its path is in doubt. */
+type Why = Pick<
+  Unread,
+  "reason" | "router" | "loops" | "shared" | "mounts" | "on"
+>;
 
 /** What one pattern's table gave, by decorator and by router. */
 interface PatternRoutes {
@@ -171,7 +184,10 @@ export function buildRouteTables(
             ? [
                 {
                   method: outcome.method ?? null,
-                  path: outcome.kind === "route" ? outcome.path : null,
+                  path:
+                    outcome.kind === "route" && outcome.doubt === undefined
+                      ? outcome.path
+                      : null,
                   call: outcome.entry.call,
                 },
               ]
@@ -283,7 +299,7 @@ function foldedRoute(
   sentences: Sentences,
 ): DeclaredRoute {
   const made = outcomes[0]?.made?.site?.();
-  const router = routerOf(outcomes[0]);
+  const router = outcomes[0]?.on?.site?.();
   const through = {
     ...(made === undefined ? {} : { through: made }),
     ...(router === undefined ? {} : { router }),
@@ -297,25 +313,48 @@ function foldedRoute(
   if (first !== undefined) {
     return { kind: "unread", method, reason: first.text, ...through };
   }
-  const prefixes = [
-    ...new Set(outcomes.map((outcome) => outcome.prefix ?? "")),
-  ];
-  return { kind: "served", method, prefixes, ...through };
+  return {
+    kind: "served",
+    method,
+    prefixes: servedPrefixes(outcomes, sentences),
+    ...through,
+  };
 }
 
 /**
- * The key of the call that built what a route's decorator is made on:
- * the value the last mount down to it mounts, or for an entry no walk
- * reached, the one its receiver comes to. Unset for a route on the root.
+ * Each prefix the outcomes serve a route under, once. A prefix one of
+ * them doubts is in doubt, though another serves the route there, since
+ * the route may be at a second path suss doesn't list.
  */
-function routerOf(outcome: Walked | undefined): string | undefined {
-  const mounts = outcome?.mounts;
-  if (mounts === undefined) {
-    return outcome !== undefined && "on" in outcome
-      ? outcome.on?.site?.()
-      : undefined;
+function servedPrefixes(
+  outcomes: readonly Walked[],
+  sentences: Sentences,
+): ServedPrefix[] {
+  const served = new Map<string, ServedPrefix>();
+  for (const outcome of outcomes) {
+    const prefix = outcome.prefix ?? "";
+    const known = served.get(prefix);
+    if (known?.doubt === undefined) {
+      const doubt = doubtSaid(outcome, sentences);
+      served.set(prefix, { prefix, ...(doubt === null ? {} : { doubt }) });
+    }
   }
-  return mounts[mounts.length - 1]?.value.site?.();
+  return [...served.values()];
+}
+
+/** Why the prefix an outcome serves a route under is in doubt, worded as a reason for no path is, or null when it isn't. */
+function doubtSaid(outcome: Walked, sentences: Sentences): string | null {
+  const { doubt, mounts, on } = outcome;
+  return doubt === undefined
+    ? null
+    : reasonOf(
+        {
+          ...doubt,
+          ...(mounts === undefined ? {} : { mounts }),
+          ...(on === undefined ? {} : { on }),
+        },
+        sentences,
+      ).text;
 }
 
 /** Where along the mounts to a route the router an outcome's reason is about is. */
@@ -326,12 +365,9 @@ type Place = "own" | "onto" | "above";
  * An outcome no walk reached has no mounts, and the table then says a
  * router other than its own only when it is the one it is mounted onto.
  */
-function placeOf(outcome: Unread): Place {
-  const mounts = outcome.mounts;
-  const own =
-    mounts === undefined ? outcome.on : mounts[mounts.length - 1]?.value;
-  const router = outcome.router;
-  if (router === undefined || sameCall(router, own)) {
+function placeOf(outcome: Why): Place {
+  const { mounts, router } = outcome;
+  if (router === undefined || sameCall(router, outcome.on)) {
     return "own";
   }
   if (
@@ -357,7 +393,7 @@ interface Said {
 const REASONS: Readonly<
   Record<
     Unread["reason"],
-    (outcome: Unread, place: Place, sentences: Sentences) => Said
+    (outcome: Why, place: Place, sentences: Sentences) => Said
   >
 > = {
   unreached: (outcome, _place, { words }) => unreachedAs(outcome, words),
@@ -372,8 +408,6 @@ const REASONS: Readonly<
   prefixUnread: (_outcome, place, { words }) => PREFIX_UNREAD[place](words),
   prefixUnstated: (_outcome, place, { words }) =>
     ownWhenSaid(place, words.prefixUnstated, words),
-  prefixReplaced: (_outcome, place, { words }) =>
-    ownWhenSaid(place, words.prefixReplaced, words),
   cycle: chainOnly,
   pathUnread: chainOnly,
   rootPrefixUnread: rootReason("rootPrefixUnread"),
@@ -381,17 +415,13 @@ const REASONS: Readonly<
   carrierUnfollowed: rootReason("carrierUnfollowed"),
   carrierShared: rootReason("carrierShared"),
   carrierPrefixUnread: rootReason("carrierPrefixUnread"),
-  carrierRepathed: rootReason("carrierRepathed"),
+  carrierRegistrationUnread: rootReason("carrierRegistrationUnread"),
   carrierNested: rootReason("carrierNested"),
   carrierRegisteredTwice: rootReason("carrierRegisteredTwice"),
 };
 
 /** A reason the words say only as a chain of routers: a cycle, and a path of the route's own, which the adapter reads. */
-function chainOnly(
-  _outcome: Unread,
-  _place: Place,
-  sentences: Sentences,
-): Said {
+function chainOnly(_outcome: Why, _place: Place, sentences: Sentences): Said {
   return chain(sentences.words);
 }
 
@@ -411,16 +441,16 @@ function ownWhenSaid(
  */
 function rootReason(
   reason: Exclude<keyof RootUnreadWords, "mountedOn">,
-): (outcome: Unread, place: Place, sentences: Sentences) => Said {
-  return (outcome, _place, { words }) => {
+): (outcome: Why, place: Place, sentences: Sentences) => Said {
+  return (_outcome, place, { words }) => {
     const root = words.root;
     if (root === undefined) {
       return chain(words);
     }
     return own(
-      (outcome.mounts ?? []).length > 0
-        ? root.mountedOn.replace("{reason}", root[reason])
-        : root[reason],
+      place === "own"
+        ? root[reason]
+        : root.mountedOn.replace("{reason}", root[reason]),
     );
   };
 }
@@ -434,14 +464,14 @@ const PREFIX_UNREAD: Readonly<
 };
 
 /** A router no walk reached: on a name assigned two, mounted onto a router no walk reached either, or mounted by nothing. */
-function unreachedAs(outcome: Unread, words: RouterUnreadWords): Said {
+function unreachedAs(outcome: Why, words: RouterUnreadWords): Said {
   if (outcome.shared === true) {
     return own(words.shared);
   }
   return outcome.router === undefined ? own(words.unreached) : chain(words);
 }
 
-function reasonOf(outcome: Unread, sentences: Sentences): Said {
+function reasonOf(outcome: Why, sentences: Sentences): Said {
   return REASONS[outcome.reason](outcome, placeOf(outcome), sentences);
 }
 
@@ -454,11 +484,7 @@ function chain(words: RouterUnreadWords): Said {
 }
 
 /** The words with "a loop at main.py:14 mounts" or "loops at main.py:14, api.py:9 mount" in place of `{loops}`, each loop once, at the line its `for` is written on. */
-function withLoops(
-  text: string,
-  outcome: Unread,
-  sentences: Sentences,
-): string {
+function withLoops(text: string, outcome: Why, sentences: Sentences): string {
   const locations = [
     ...new Set(
       (outcome.loops ?? []).flatMap((loop) => {

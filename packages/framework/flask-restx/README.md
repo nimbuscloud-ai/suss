@@ -25,13 +25,32 @@ class Order(Resource):
 
 A resource declared on a namespace is served under the namespace's own path, and its decorator gives only the part after it. The pack declares flask-restx's `Api`, its namespaces and the Flask blueprint an `Api` is built from as a route table, which puts the blueprint's `url_prefix`, the `Api`'s `prefix` and the namespace's `path` in front of the route's own, in that order. So `Namespace(path="/orders")` with `@ns.route("/<int:order_id>")` comes out as `/orders/{order_id}`, and `@ns.route("")` comes out as `/orders`. A parameter written into the namespace's path becomes a path parameter like any other.
 
-The table follows a namespace however a file gets to it: imported from another module, kept on a field, mounted in a function or a loop over a list. A route still gets no path, under its name and with a recorded reason, when the namespace states no `path` of its own, when the `add_namespace` call sets a `path` that replaces it, when nothing mounts it, or when the blueprint is registered with a prefix of the registration's own, inside another blueprint, or twice. It does not pair with anything then, because a guessed path could pair it with the wrong route. The Python adapter's DESIGN.md has a table for each place a prefix is written.
+| Written | Where flask-restx serves the namespace |
+| --- | --- |
+| `Namespace("orders", path="/o")`, or `api.namespace("orders", path="/o")` | `/o` |
+| `Namespace("orders")`, or `api.namespace("orders")` | `/orders`, from its name |
+| `api.add_namespace(ns, "/over")` | `/over`, whatever the namespace states |
+| `app.register_blueprint(bp, url_prefix="/v2")` | under `/v2`, in place of the blueprint's own `url_prefix` |
+
+The table follows a namespace however a file gets to it: imported from another module, kept on a field, mounted in a function or a loop over a list. The Python adapter's DESIGN.md has a table for each place a prefix is written.
+
+When suss can't read a path, it depends on why:
+
+| What suss can't read | What the route gets |
+| --- | --- |
+| One prefix, such as `Namespace("orders", path=load())` or `Api(prefix=settings.PREFIX)` | The rest of its path, at low confidence, with the reason |
+| The object an `Api` is built on, such as `Api(make_blueprint())`, or an `app` that `init_app` gets as a parameter | The same |
+| The route's own path, as in `@ns.route(PATHS[0])` | Nothing. The class isn't listed |
+| Where the namespace is added, because no call to `add_namespace` reaches it | No path, with the reason |
+| Which path a blueprint has, because it's registered twice or on another blueprint | No path, with the reason |
+
+A route with no path doesn't pair with anything, because a guessed path could pair it with the wrong call.
 
 A `register_blueprint`, `add_namespace` or `init_app` call that only tests run doesn't count for a blueprint, a namespace or an `Api` that production code makes, so its routes get the path they would have with the tests deleted.
 
 ## Where it fits in suss
 
-The pack depends on `@suss/adapter-python`, for the `PythonPack` type and the Python extraction pipeline, on `@suss/extractor` for the route table's types, and on `@suss/recognize` for the `Flask`, `Api` and `Namespace` constructions its request hooks and error handlers are registered on. It has no analysis logic of its own: `@suss/recognize` composes the table.
+The pack depends on `@suss/adapter-python`, for the `PythonPack` type and the Python extraction pipeline, on `@suss/extractor` for the route table's types, and on `@suss/recognize` for the calls that return a `Flask`, `Api` or `Namespace`, which its request hooks and error handlers are registered on. It has no analysis logic of its own: `@suss/recognize` composes the table.
 
 ## A module that re-exports flask-restx
 

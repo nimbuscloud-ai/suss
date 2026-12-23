@@ -394,6 +394,8 @@ export type {
   IncludeRole,
   MountHop,
   MountRole,
+  NoValue,
+  PathDoubt,
   ReceiverUnread,
   ReplayRole,
   RootRule,
