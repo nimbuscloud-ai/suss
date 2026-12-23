@@ -568,6 +568,59 @@ describe("check --base", () => {
     expect(report.resolved).toEqual([]);
   });
 
+  it("copies its files over a link in the base, and never through one", async () => {
+    const config = JSON.parse(
+      fs.readFileSync(path.join(project, "suss.json"), "utf8"),
+    );
+    const outside = path.join(work, "outside");
+    writeFiles(outside, {
+      "notes.txt": "mine",
+      "config/suss.express.json": "mine",
+      "cache/notes.txt": "mine",
+    });
+    fs.rmSync(path.join(project, "suss.json"));
+    const links = {
+      "suss.json": "notes.txt",
+      config: "config",
+      ".suss": "",
+    };
+    for (const [name, to] of Object.entries(links)) {
+      fs.symlinkSync(path.join(outside, to), path.join(project, name));
+    }
+    git("add", "-A", "--force", ".suss", "suss.json", "config");
+    commit("base with links");
+    for (const name of Object.keys(links)) {
+      fs.rmSync(path.join(project, name));
+    }
+    config.read[0].packs = config.read[0].packs.map((pack: string) =>
+      pack === "express" ? "express=config/suss.express.json" : pack,
+    );
+    writeFiles(project, {
+      "suss.json": JSON.stringify(config),
+      "config/suss.express.json": "{}\n",
+    });
+    edit(ADD_409);
+
+    const run = await quietly(["check", "--base", "HEAD", "--json"]);
+
+    expect(run.exit, run.stderr).toBe(0);
+    expect(
+      JSON.parse(run.stdout).findings.map((f: { kind: string }) => f.kind),
+    ).toEqual(["unhandledProviderCase"]);
+    expect(
+      (fs.readdirSync(outside, { recursive: true }) as string[]).sort(),
+    ).toEqual([
+      "cache",
+      path.join("cache", "notes.txt"),
+      "config",
+      path.join("config", "suss.express.json"),
+      "notes.txt",
+    ]);
+    for (const file of ["notes.txt", "config/suss.express.json"]) {
+      expect(fs.readFileSync(path.join(outside, file), "utf8")).toBe("mine");
+    }
+  });
+
   it("reads an unchanged base the way it reads the checkout when an uncommitted Rails config gives a root", async () => {
     const app = path.join(work, "refunds-app");
     writeFiles(app, RAILS_APP);
