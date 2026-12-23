@@ -9,7 +9,7 @@ import type { KnownGaps } from "./knownGaps.js";
  * and lowers these with it. They only go up in a change that adds a seed
  * or a rewrite.
  */
-const COUNTS = { wrong: 21, missing: 602, noted: 251, missingDirectly: 21 };
+const COUNTS = { wrong: 21, missing: 601, noted: 302, missingDirectly: 17 };
 
 const NONE: KnownGaps = {
   wrong: {},
