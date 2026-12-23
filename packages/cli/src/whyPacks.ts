@@ -70,7 +70,7 @@ const RESOLVE_PACK: {
 export async function whyPacksFor(root: string): Promise<WhyPacks> {
   const { reads } = await declaredReads(root);
   const declarations = await builtinDeclarations();
-  const overlay = stubOverlayOf(loadStubs(root));
+  const overlay = await stubOverlayOf(loadStubs(root));
   const unloaded: UnloadedPack[] = [];
   const load = async <L extends Language>(
     language: L,

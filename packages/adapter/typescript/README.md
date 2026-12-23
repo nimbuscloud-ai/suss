@@ -58,7 +58,7 @@ The MCP server reads a project again after every edit, and it keeps one adapter 
 
 What was worked out from a changed file goes with it. The load walk forgets the file's imports and the chain depth of every file that reaches it. Every refresh also empties the memos made with `createProgramMemo`, even when no loaded file changed, since a memo like that can rest on a file the program doesn't have. A result that depends on one file's text alone uses `createPerFileCache`, which expires when that file is parsed again.
 
-A file that joins or leaves the tsconfig's include set can change where an unchanged file's imports resolve. So can a file outside it that appears where an import was looked for, such as a generated client. A tsconfig edit changes the compiler options. In each case the adapter starts over with a new `Project`, and the run costs what a run with a warm disk cache costs.
+A file that joins or leaves the tsconfig's include set can change where an unchanged file's imports resolve. So can a file outside it that appears where an import was looked for, such as a generated client. An install can change the types of a package. A tsconfig edit changes the compiler options. In each case the adapter starts over with a new `Project`, and the run costs what a run with a warm disk cache costs.
 
 A caller can also supply its own `Project` and give the same one to several adapters. Each new adapter works out again where most of its imports lead. After removing or replacing a file, make a new `Project`: a file that imports the old one can otherwise still lead to it, or stop the run with an error.
 

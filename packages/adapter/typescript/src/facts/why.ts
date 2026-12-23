@@ -19,11 +19,9 @@ import { explainResolutionProof, renderExplanation } from "@suss/resolution";
 
 import { shareLibraryFiles } from "../bootstrap/libraryFiles.js";
 import { scopeFilesAsModules } from "../bootstrap/moduleScope.js";
-import {
-  createProjectWithoutTsconfig,
-  findNearestTsconfig,
-} from "../bootstrap/noTsconfigProject.js";
+import { createProjectWithoutTsconfig } from "../bootstrap/noTsconfigProject.js";
 import { openWholeProject } from "../bootstrap/refusedFiles.js";
+import { findNearestTsconfig } from "../bootstrap/sourceFolders.js";
 import { workspaceRootFor } from "../summaryIdentity.js";
 import { ResolutionStore } from "./store.js";
 

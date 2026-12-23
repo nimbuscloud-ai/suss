@@ -30,10 +30,9 @@ import {
   collectPackNameGates,
   packIsUngated,
 } from "./preFilter.js";
-import { readTsconfigFile } from "./tsconfigFile.js";
+import { readTsconfig, type TsconfigRead } from "./tsconfigRead.js";
 
-import type { PackTally, PatternPack, TsconfigProblem } from "@suss/extractor";
-import type { RefusedFolders } from "./refusedFolders.js";
+import type { PackTally, PatternPack } from "@suss/extractor";
 
 export type { Project } from "ts-morph";
 
@@ -42,18 +41,6 @@ export interface LazyProjectInit {
   candidatePaths: string[];
   /** Every file in the tsconfig include set, loaded or not. */
   projectFileSet: ReadonlySet<string>;
-}
-
-/** A tsconfig's include set and compiler options, read once for a run. */
-export interface TsconfigRead {
-  fileNames: string[];
-  options: ts.CompilerOptions;
-  /** Where it and the tsconfigs it references write compiled code. */
-  outputDirectories: string[];
-  /** Errors TypeScript reported reading it and the tsconfigs it references. */
-  problems: TsconfigProblem[];
-  /** Folders their include sets go through, whose files the list doesn't have. */
-  refusedFolders: RefusedFolders;
 }
 
 /**
@@ -90,20 +77,6 @@ function filesUnder(files: ReadonlyArray<string>, directory: string): string[] {
     ? directory
     : `${directory}${path.sep}`;
   return files.filter((file) => path.resolve(file).startsWith(prefix));
-}
-
-/** Reads no source, so a cache hit never pays for the bootstrap. */
-export function readTsconfigFileList(tsConfigFilePath: string): string[] {
-  return parseTsconfig(tsConfigFilePath).fileNames;
-}
-
-/**
- * The include set and the options, from one walk of the directories. It
- * doesn't read any source, so a run the cache serves can still say what
- * TypeScript could not read and what the tsconfig leaves out.
- */
-export function readTsconfig(tsConfigFilePath: string): TsconfigRead {
-  return parseTsconfig(tsConfigFilePath);
 }
 
 /**
@@ -447,82 +420,6 @@ function readFileText(project: Project, filePath: string): string | null {
   } catch {
     return null;
   }
-}
-
-/**
- * A solution-style tsconfig lists no files of its own and points at
- * `tsconfig.app.json` and `tsconfig.spec.json` under `references`, so
- * the file list is the union of what those list.
- */
-function parseTsconfig(
-  tsConfigFilePath: string,
-  seen: Set<string> = new Set(),
-): TsconfigRead {
-  seen.add(tsConfigFilePath);
-  const { parsed, problems, refusedFolders } =
-    readTsconfigFile(tsConfigFilePath);
-  if (parsed === null) {
-    return {
-      fileNames: [],
-      options: {},
-      outputDirectories: [],
-      problems,
-      refusedFolders,
-    };
-  }
-
-  const { outDir } = parsed.options;
-  const outputDirectories = outDir === undefined ? [] : [outDir];
-  if (parsed.fileNames.length > 0) {
-    return {
-      fileNames: parsed.fileNames,
-      options: parsed.options,
-      outputDirectories,
-      problems,
-      refusedFolders,
-    };
-  }
-  const referenced = (parsed.projectReferences ?? [])
-    .map((reference) => ts.resolveProjectReferencePath(reference))
-    .filter((referencePath) => !seen.has(referencePath))
-    .map((referencePath) => parseTsconfig(referencePath, seen));
-  const fileNames = [
-    ...new Set(referenced.flatMap((reference) => reference.fileNames)),
-  ];
-  return {
-    fileNames,
-    options: admittingReferencedJavaScript(parsed.options, referenced),
-    outputDirectories: [
-      ...outputDirectories,
-      ...referenced.flatMap((reference) => reference.outputDirectories),
-    ],
-    problems: [
-      ...problems,
-      ...referenced.flatMap((reference) => reference.problems),
-    ],
-    refusedFolders: new Map([
-      ...refusedFolders,
-      ...referenced.flatMap((reference) => [...reference.refusedFolders]),
-    ]),
-  };
-}
-
-/**
- * A solution-style tsconfig usually sets no options of its own, while the
- * references it lists do. A program built with the solution's options
- * would leave out the JavaScript files a reference allows, and the checker
- * throws on a file the program left out, so JavaScript is allowed when
- * any reference allows it.
- */
-function admittingReferencedJavaScript(
-  options: ts.CompilerOptions,
-  referenced: ReadonlyArray<TsconfigRead>,
-): ts.CompilerOptions {
-  const allowed = referenced.some(
-    (reference) =>
-      reference.options.allowJs ?? reference.options.checkJs ?? false,
-  );
-  return allowed ? { ...options, allowJs: true } : options;
 }
 
 /**

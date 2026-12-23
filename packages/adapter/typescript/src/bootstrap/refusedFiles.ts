@@ -14,9 +14,10 @@ import fs from "node:fs";
 import * as tsMorph from "ts-morph";
 import { Project } from "ts-morph";
 
-import { readTsconfigFileList } from "./lazyProjectInit.js";
-import { isRefusal } from "./refusedFolders.js";
+import { isRefusal } from "@suss/extractor";
+
 import { projectOptionsFor } from "./tsconfigFile.js";
+import { readTsconfigFileList } from "./tsconfigRead.js";
 
 import type { SkippedFile } from "@suss/extractor";
 import type { ProjectOptions } from "ts-morph";

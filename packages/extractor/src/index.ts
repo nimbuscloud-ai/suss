@@ -1769,6 +1769,12 @@ export {
   stampClaimMetadata,
 } from "./framework.js";
 export { makeIgnoredDirectory } from "./ignoredDirectory.js";
+export {
+  type PackageLookups,
+  type PackagesFound,
+  packageNameIn,
+  packagesFound,
+} from "./installedPackages.js";
 export { KeptParses } from "./keptParses.js";
 export { byOrigin, lastValueWins } from "./ops.js";
 export {
@@ -1801,6 +1807,7 @@ export {
   SkippedFiles,
   withoutFailedFiles,
 } from "./skippedFiles.js";
+export { isGone, isRefusal } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
 
 export type {

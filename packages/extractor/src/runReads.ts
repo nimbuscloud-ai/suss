@@ -13,6 +13,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { machineRanOut } from "./systemErrors.js";
+
 export interface FolderEntry {
   path: string;
   isDirectory: boolean;
@@ -60,26 +62,48 @@ export function listingsChanged(
 function entriesOf(glob: string): FolderEntry[] {
   const folder = path.dirname(glob);
   const pattern = path.basename(glob);
-  const recursive = pattern === "**";
-  let found: fs.Dirent[];
-  try {
-    found = fs.readdirSync(folder, { withFileTypes: true, recursive });
-  } catch {
-    return [];
+  if (pattern === "**") {
+    return filesBelow(folder);
   }
 
   const endings = endingsOf(pattern);
-  return found
-    .filter((entry) =>
-      recursive
-        ? entry.isFile() && !isInstalled(entry.parentPath)
-        : endings.length === 0 ||
-          (entry.isFile() && endings.some((one) => entry.name.endsWith(one))),
+  return directlyIn(folder)
+    .filter(
+      (entry) =>
+        endings.length === 0 ||
+        (entry.isFile() && endings.some((one) => entry.name.endsWith(one))),
     )
-    .map((entry) => ({
-      path: path.join(entry.parentPath, entry.name),
-      isDirectory: entry.isDirectory(),
-    }));
+    .map((entry) => entryAt(folder, entry));
+}
+
+/** Node's own recursive listing gives up on every folder when it can't list one of them. */
+function filesBelow(folder: string): FolderEntry[] {
+  return path.basename(folder) === "node_modules"
+    ? []
+    : directlyIn(folder).flatMap((entry) => {
+        if (entry.isDirectory()) {
+          return filesBelow(path.join(folder, entry.name));
+        }
+        return entry.isFile() ? [entryAt(folder, entry)] : [];
+      });
+}
+
+function directlyIn(folder: string): fs.Dirent[] {
+  try {
+    return fs.readdirSync(folder, { withFileTypes: true });
+  } catch (error) {
+    if (machineRanOut(error)) {
+      throw error;
+    }
+    return [];
+  }
+}
+
+function entryAt(folder: string, entry: fs.Dirent): FolderEntry {
+  return {
+    path: path.join(folder, entry.name),
+    isDirectory: entry.isDirectory(),
+  };
 }
 
 /** The endings `*.txt` or `*.{graphql,gql}` asks for, and none for `*`. */
@@ -91,10 +115,6 @@ function endingsOf(pattern: string): string[] {
 
   const listed = /^\.\{(.+)\}$/.exec(ending)?.[1]?.split(",");
   return listed?.map((one) => `.${one}`) ?? [ending];
-}
-
-function isInstalled(folder: string): boolean {
-  return folder.split(path.sep).includes("node_modules");
 }
 
 /** Hashed relative to the folder, since worktrees of one repository share a cache. */

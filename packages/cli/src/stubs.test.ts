@@ -97,9 +97,9 @@ describe("loading stubs", () => {
 });
 
 describe("routing statements into pack options", () => {
-  it("routes a composed decorator to both nestjs packs", () => {
+  it("routes a composed decorator to both nestjs packs", async () => {
     const root = projectWith({ "kit.yaml": DECORATOR_STUB });
-    const overlay = stubOverlayOf(loadStubs(root));
+    const overlay = await stubOverlayOf(loadStubs(root));
 
     expect(valuesOf(overlay, "nestjs-rest", "classDecorators")).toEqual([
       "ApiController",
@@ -123,7 +123,7 @@ statements:
     expect(() => loadStubs(root)).toThrow(/Invalid discriminator value/);
   });
 
-  it("routes an extended base class and a re-exported module", () => {
+  it("routes an extended base class and a re-exported module", async () => {
     const root = projectWith({
       "wrap.yaml": `
 package: acme_api
@@ -135,7 +135,7 @@ statements:
     of: fastapi
 `,
     });
-    const overlay = stubOverlayOf(loadStubs(root));
+    const overlay = await stubOverlayOf(loadStubs(root));
     expect(valuesOf(overlay, "graphql-ruby", "baseClassNames")).toEqual([
       "AcmeResolver",
     ]);
@@ -147,7 +147,7 @@ statements:
     ]);
   });
 
-  it("gives a base class to graphql-ruby alone when it extends one of that pack's roots", () => {
+  it("gives a base class to graphql-ruby alone when it extends one of that pack's roots", async () => {
     const root = projectWith({
       "gql.yaml": `
 package: acme_graphql
@@ -157,14 +157,14 @@ statements:
     extends: GraphQL::Schema::Object
 `,
     });
-    const overlay = stubOverlayOf(loadStubs(root));
+    const overlay = await stubOverlayOf(loadStubs(root));
     expect(valuesOf(overlay, "graphql-ruby", "baseClassNames")).toEqual([
       "AcmeGraphql::AuthenticatedObject",
     ]);
     expect(overlay.get("rails")).toBeUndefined();
   });
 
-  it("gives a base class to rails alone when it extends one of that pack's roots", () => {
+  it("gives a base class to rails alone when it extends one of that pack's roots", async () => {
     const root = projectWith({
       "api.yaml": `
 package: acme_api
@@ -174,14 +174,14 @@ statements:
     extends: ActionController::API
 `,
     });
-    const overlay = stubOverlayOf(loadStubs(root));
+    const overlay = await stubOverlayOf(loadStubs(root));
     expect(valuesOf(overlay, "rails", "baseClassNames")).toEqual([
       "Acme::ApiController",
     ]);
     expect(overlay.get("graphql-ruby")).toBeUndefined();
   });
 
-  it("drops statements no pack consumes", () => {
+  it("drops statements no pack consumes", async () => {
     const root = projectWith({
       "odd.yaml": `
 package: acme_odd
@@ -193,10 +193,10 @@ statements:
     spec: {}
 `,
     });
-    expect(stubOverlayOf(loadStubs(root)).size).toBe(0);
+    expect((await stubOverlayOf(loadStubs(root))).size).toBe(0);
   });
 
-  it("routes a performs-call to the pack for its system", () => {
+  it("routes a performs-call to the pack for its system", async () => {
     const root = projectWith({
       "native.yaml": `
 package: "@acme/ledger-native"
@@ -207,7 +207,7 @@ statements:
     spec: { subject: { at: 0 }, payload: { at: 1 } }
 `,
     });
-    const overlay = stubOverlayOf(loadStubs(root));
+    const overlay = await stubOverlayOf(loadStubs(root));
     expect(valuesOf(overlay, "aws-sqs", "producers")).toEqual([
       {
         module: "@acme/ledger-native",
@@ -220,8 +220,8 @@ statements:
 });
 
 describe("merging the overlay into a pack's options", () => {
-  it("keeps hand-written entries first and appends the stub's", () => {
-    const overlay = stubOverlayOf([
+  it("keeps hand-written entries first and appends the stub's", async () => {
+    const overlay = await stubOverlayOf([
       {
         package: "@acme/http-kit",
         statements: [
@@ -251,7 +251,7 @@ describe("merging the overlay into a pack's options", () => {
 });
 
 /** The guide's stub with its spec swapped for `spec`, loaded from disk. */
-function sqsStubWithSpec(spec: string): StubOverlay {
+function sqsStubWithSpec(spec: string): Promise<StubOverlay> {
   const root = projectWith({
     "acme-ledger-native.yaml": `
 package: "@acme/ledger-native"
@@ -279,22 +279,22 @@ function refusalFor(
 }
 
 describe("checking what a stub adds against the pack that reads it", () => {
-  it("takes the stub the teach-a-dependency guide shows", () => {
-    const overlay = sqsStubWithSpec(
+  it("takes the stub the teach-a-dependency guide shows", async () => {
+    const overlay = await sqsStubWithSpec(
       "{ subject: { at: 0 }, payload: { at: 1 } }",
     );
     expect(refusalFor("aws-sqs", sqsOptions, overlay)).toBe("");
   });
 
-  it("takes a dispatcher stated by its receiver type", () => {
-    const overlay = sqsStubWithSpec(
+  it("takes a dispatcher stated by its receiver type", async () => {
+    const overlay = await sqsStubWithSpec(
       "{ receiver: Ledger, method: append, subjectArg: 0, bodyArg: 1 }",
     );
     expect(refusalFor("aws-sqs", sqsOptions, overlay)).toBe("");
   });
 
-  it("says which file and which field a shape the pack cannot read went wrong at", () => {
-    const overlay = sqsStubWithSpec("{ subject: 0, payload: { at: 1 } }");
+  it("says which file and which field a shape the pack cannot read went wrong at", async () => {
+    const overlay = await sqsStubWithSpec("{ subject: 0, payload: { at: 1 } }");
     const said = refusalFor("aws-sqs", sqsOptions, overlay);
 
     expect(said).toMatch(
@@ -306,8 +306,8 @@ describe("checking what a stub adds against the pack that reads it", () => {
     );
   });
 
-  it("names a field neither form reads", () => {
-    const overlay = sqsStubWithSpec("{ queue: { at: 0 } }");
+  it("names a field neither form reads", async () => {
+    const overlay = await sqsStubWithSpec("{ queue: { at: 0 } }");
     const said = refusalFor("aws-sqs", sqsOptions, overlay);
 
     expect(said).toContain(
@@ -316,14 +316,14 @@ describe("checking what a stub adds against the pack that reads it", () => {
     expect(said).toContain("statements.0.spec.subject: Invalid input");
   });
 
-  it("refuses a drafted stub whose spec was left blank", () => {
-    const overlay = sqsStubWithSpec("{}");
+  it("refuses a drafted stub whose spec was left blank", async () => {
+    const overlay = await sqsStubWithSpec("{}");
     expect(refusalFor("aws-sqs", sqsOptions, overlay)).toContain(
       "statements.0.spec.subject",
     );
   });
 
-  it("takes an axios factory as before, and refuses one with a spec axios does not read", () => {
+  it("takes an axios factory as before, and refuses one with a spec axios does not read", async () => {
     const factory = (spec: string) =>
       stubOverlayOf(
         loadStubs(
@@ -340,16 +340,20 @@ statements:
         ),
       );
 
-    expect(refusalFor("axios", axiosOptions, factory("{}"))).toBe("");
+    expect(refusalFor("axios", axiosOptions, await factory("{}"))).toBe("");
     expect(
-      refusalFor("axios", axiosOptions, factory("{ subject: { at: 0 } }")),
+      refusalFor(
+        "axios",
+        axiosOptions,
+        await factory("{ subject: { at: 0 } }"),
+      ),
     ).toContain(
       "statements.0.spec.subject is not a field the axios pack reads.",
     );
   });
 
-  it("leaves a pack the stub says nothing to alone", () => {
-    const overlay = sqsStubWithSpec("{ subject: 0 }");
+  it("leaves a pack the stub says nothing to alone", async () => {
+    const overlay = await sqsStubWithSpec("{ subject: 0 }");
     expect(refusalFor("aws-eventbridge", sqsOptions, overlay)).toBe("");
   });
 });

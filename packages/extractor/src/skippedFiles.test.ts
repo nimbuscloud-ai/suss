@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -78,32 +79,70 @@ describe("SkippedFiles", () => {
   });
 
   it("finds nothing in a folder it can't list, and records the folder", () => {
-    const gone = path.join(import.meta.dirname, "gone");
+    const notAFolder = import.meta.filename;
     const skipped = new SkippedFiles(true);
     const record = {
-      file: gone,
+      file: notAFolder,
       cause: "notListed" as const,
-      message: "no such file or directory",
+      message: "not a directory",
     };
 
     expect(
       skipped.entriesIn(import.meta.dirname).map(({ name }) => name),
     ).toContain("skippedFiles.test.ts");
-    expect(skipped.entriesIn(gone)).toEqual([]);
+    expect(skipped.entriesIn(notAFolder)).toEqual([]);
     expect(skipped.list()).toEqual([record]);
-    expect(() => new SkippedFiles(false).entriesIn(gone)).toThrow(
+    expect(() => new SkippedFiles(false).entriesIn(notAFolder)).toThrow(
       new FileNotOpened(record),
     );
   });
 
-  it("doesn't record a folder git ignores", () => {
+  it("doesn't record a folder git ignores, or one that's gone", () => {
     const repository = path.resolve(import.meta.dirname, "../../..");
+    const ignored = path.join(repository, "node_modules", ".package-lock.json");
     const skipped = new SkippedFiles(true);
 
-    expect(
-      skipped.entriesIn(path.join(repository, "node_modules", "gone")),
-    ).toEqual([]);
+    expect(fs.existsSync(ignored)).toBe(true);
+    expect(skipped.entriesIn(ignored)).toEqual([]);
+    expect(skipped.entriesIn(path.join(import.meta.dirname, "gone"))).toEqual(
+      [],
+    );
     expect(skipped.list()).toEqual([]);
+  });
+
+  it("ends the run when the machine has too many files open", () => {
+    const tooMany = Object.assign(new Error("EMFILE: too many open files"), {
+      errno: -os.constants.errno.EMFILE,
+      code: "EMFILE",
+    });
+    const skipped = new SkippedFiles(true);
+    const ended = (file: string) =>
+      `suss couldn't open ${file}: too many open files.`;
+
+    expect(() => skipped.add("/shop/a.py", tooMany)).toThrow(
+      ended("/shop/a.py"),
+    );
+    expect(() => skipped.addFolder("/shop/db", tooMany)).toThrow(
+      ended("/shop/db"),
+    );
+    const ignored = path.resolve(import.meta.dirname, "../../../node_modules");
+    expect(() => skipped.addFolder(ignored, tooMany)).toThrow(ended(ignored));
+    expect(skipped.list()).toEqual([]);
+  });
+
+  it("finds the files under a folder, and throws when there is no folder", () => {
+    const skipped = new SkippedFiles(true);
+    const under = (root: string) =>
+      skipped.filesUnder(
+        path.join(import.meta.dirname, root),
+        ".test.ts",
+        new Set(["src"]),
+      );
+
+    expect(under(".")).toContain(import.meta.filename);
+    expect(under("..")).toEqual([]);
+    expect(() => under("gone")).toThrow("no such file or directory");
+    expect(() => under("skippedFiles.ts")).toThrow("isn't a folder.");
   });
 
   it("keeps an error about a folder that isn't the system's", () => {

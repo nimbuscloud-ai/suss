@@ -10,6 +10,7 @@ import nodeFs from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 
@@ -140,8 +141,14 @@ function holdClockFor(file: string, at: number): () => void {
   const realAsync = fs.stat.bind(fs);
   const sync = vi
     .spyOn(nodeFs, "statSync")
-    .mockImplementation(((target: nodeFs.PathLike) =>
-      hold(target, realSync(target))) as typeof nodeFs.statSync);
+    .mockImplementation(((
+      target: nodeFs.PathLike,
+      options?: nodeFs.StatSyncOptions,
+    ) =>
+      hold(
+        target,
+        realSync(target, options) as nodeFs.Stats,
+      )) as typeof nodeFs.statSync);
   const promised = vi
     .spyOn(fs, "stat")
     .mockImplementation((async (target: nodeFs.PathLike) =>
@@ -371,6 +378,88 @@ describe("an adapter kept between runs", () => {
       expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
     },
   );
+
+  describe("with an installed package", () => {
+    const install = async (
+      dir: string,
+      name: string,
+      version: string,
+      status: number,
+    ): Promise<void> => {
+      const at = `node_modules/${name}`;
+      await write(
+        dir,
+        `${at}/package.json`,
+        JSON.stringify({ name, version, types: "index.d.ts" }),
+      );
+      await write(
+        dir,
+        `${at}/index.d.ts`,
+        `export declare function price(): { status: ${status} };\n`,
+      );
+      // An adapter made in the same millisecond takes this for a later install.
+      await setTimeout(2);
+    };
+    const importsPricing = (dir: string): Promise<void> =>
+      write(
+        dir,
+        "src/orders.ts",
+        'import { price } from "pricing";\nexport function get() {\n  return price();\n}\n',
+      );
+
+    it.each([
+      ["is installed", null],
+      ["gets another version", "1.0.0"],
+    ])("starts over when one that a file imports %s", async (_name, had) => {
+      const dir = await makeProject();
+      await importsPricing(dir);
+      if (had !== null) {
+        await install(dir, "pricing", had, 200);
+      }
+      const kept = adapterFor(dir);
+      const before = await kept.extractAll();
+      expect(kept.refresh().startedOver).toBeNull();
+
+      await install(dir, "found", "1.0.0", 200);
+      expect(kept.refresh().startedOver).toBeNull();
+
+      await install(dir, "pricing", "2.0.0", 404);
+      const report = kept.refresh();
+      const after = await kept.extractAll();
+
+      expect(report.startedOver).toBe("an installed package changed");
+      expect(comparable(after)).not.toEqual(comparable(before));
+      expect(comparable(after)).toEqual(comparable(await freshRun(dir)));
+    });
+
+    it("starts over once when types are installed before it loads a file", async () => {
+      const dir = await makeProject();
+      const kept = adapterFor(dir);
+      expect(kept.refresh().startedOver).toBeNull();
+
+      await install(dir, "@types/pricing", "1.0.0", 200);
+
+      expect(kept.refresh().startedOver).toBe("an installed package changed");
+      expect(kept.refresh().startedOver).toBeNull();
+    });
+
+    it("starts over when one changes between the run that first read it and the next", async () => {
+      const dir = await makeProject();
+      await install(dir, "pricing", "1.0.0", 200);
+      const kept = adapterFor(dir);
+      await kept.extractAll();
+      await importsPricing(dir);
+      expect(kept.refresh().startedOver).toBeNull();
+      await kept.extractAll();
+
+      await install(dir, "pricing", "2.0.0", 404);
+
+      expect(kept.refresh().startedOver).toBe("an installed package changed");
+      expect(comparable(await kept.extractAll())).toEqual(
+        comparable(await freshRun(dir)),
+      );
+    });
+  });
 
   it("starts over when a loaded file is deleted", async () => {
     const dir = await makeProject();

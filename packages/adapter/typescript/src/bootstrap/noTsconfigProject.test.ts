@@ -6,11 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { testCompilerOptions } from "@suss/test-project";
 
-import {
-  createProjectWithoutTsconfig,
-  findNearestTsconfig,
-  findSourceFiles,
-} from "./noTsconfigProject.js";
+import { createProjectWithoutTsconfig } from "./noTsconfigProject.js";
+import { findNearestTsconfig, findSourceFiles } from "./sourceFolders.js";
 
 describe("reading a project with no tsconfig", () => {
   let dir: string;

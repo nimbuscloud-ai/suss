@@ -13,7 +13,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isSkippedDirectory, SOURCE_SUFFIXES } from "@suss/adapter-typescript";
+import {
+  isSkippedDirectory,
+  SOURCE_SUFFIXES,
+} from "@suss/adapter-typescript/project-files";
 import { LANGUAGE_LABEL } from "@suss/ir-core";
 
 import { sentenceList } from "./sentenceList.js";
