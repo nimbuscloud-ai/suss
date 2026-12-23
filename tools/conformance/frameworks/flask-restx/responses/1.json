@@ -1,0 +1,33 @@
+{
+  "packages": { "flask-restx": "1.3.2" },
+  "routes": [
+    { "method": "GET", "path": "/api/v1/box-office", "statuses": [200, 403] },
+    { "method": "GET", "path": "/api/v1/films", "statuses": [200, 403] },
+    { "method": "POST", "path": "/api/v1/films", "statuses": [201, 400, 403] },
+    { "method": "GET", "path": "/api/v1/films/all", "statuses": [200, 403] },
+    {
+      "method": "POST",
+      "path": "/api/v1/films/all",
+      "statuses": [201, 400, 403]
+    },
+    { "method": "DELETE", "path": "/api/v1/films/{}", "statuses": [204, 403] },
+    {
+      "method": "GET",
+      "path": "/api/v1/films/{}",
+      "statuses": [200, 403, 404]
+    },
+    { "method": "PUT", "path": "/api/v1/films/{}", "statuses": [200, 403] },
+    { "method": "GET", "path": "/api/v1/health", "statuses": [200, 403] },
+    { "method": "GET", "path": "/api/v1/healthz", "statuses": [200, 403] },
+    { "method": "GET", "path": "/api/v1/rooms/{}", "statuses": [200, 403] },
+    { "method": "GET", "path": "/api/v1/snack-bar", "statuses": [200, 403] },
+    { "method": "GET", "path": "/kiosk/passes", "statuses": [301, 403] },
+    { "method": "GET", "path": "/kiosk/tickets", "statuses": [200, 403] },
+    { "method": "POST", "path": "/kiosk/tickets", "statuses": [201, 403] },
+    {
+      "method": "GET",
+      "path": "/kiosk/tickets/{}",
+      "statuses": [200, 403, 404]
+    }
+  ]
+}

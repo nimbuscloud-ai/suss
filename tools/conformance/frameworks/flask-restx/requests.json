@@ -1,0 +1,123 @@
+{
+  "requests": [
+    { "route": "GET /api/v1/films", "url": "/api/v1/films/" },
+    {
+      "route": "GET /api/v1/films",
+      "url": "/api/v1/films/",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /api/v1/films/all", "url": "/api/v1/films/all" },
+    {
+      "route": "GET /api/v1/films/all",
+      "url": "/api/v1/films/all",
+      "headers": { "x-banned": "yes" }
+    },
+    {
+      "route": "POST /api/v1/films",
+      "url": "/api/v1/films/",
+      "body": { "title": "Alien" }
+    },
+    { "route": "POST /api/v1/films", "url": "/api/v1/films/", "body": {} },
+    {
+      "route": "POST /api/v1/films",
+      "url": "/api/v1/films/",
+      "headers": { "x-banned": "yes" },
+      "body": { "title": "Alien" }
+    },
+    {
+      "route": "POST /api/v1/films/all",
+      "url": "/api/v1/films/all",
+      "body": { "title": "Alien" }
+    },
+    {
+      "route": "POST /api/v1/films/all",
+      "url": "/api/v1/films/all",
+      "body": {}
+    },
+    {
+      "route": "POST /api/v1/films/all",
+      "url": "/api/v1/films/all",
+      "headers": { "x-banned": "yes" },
+      "body": { "title": "Alien" }
+    },
+    { "route": "GET /api/v1/films/{}", "url": "/api/v1/films/1" },
+    { "route": "GET /api/v1/films/{}", "url": "/api/v1/films/9" },
+    {
+      "route": "GET /api/v1/films/{}",
+      "url": "/api/v1/films/1",
+      "headers": { "x-banned": "yes" }
+    },
+    {
+      "route": "PUT /api/v1/films/{}",
+      "url": "/api/v1/films/1",
+      "body": { "title": "Alien" }
+    },
+    {
+      "route": "PUT /api/v1/films/{}",
+      "url": "/api/v1/films/1",
+      "headers": { "x-banned": "yes" },
+      "body": { "title": "Alien" }
+    },
+    { "route": "DELETE /api/v1/films/{}", "url": "/api/v1/films/1" },
+    {
+      "route": "DELETE /api/v1/films/{}",
+      "url": "/api/v1/films/1",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /api/v1/rooms/{}", "url": "/api/v1/rooms/2" },
+    {
+      "route": "GET /api/v1/rooms/{}",
+      "url": "/api/v1/rooms/2",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /api/v1/health", "url": "/api/v1/health" },
+    {
+      "route": "GET /api/v1/health",
+      "url": "/api/v1/health",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /api/v1/healthz", "url": "/api/v1/healthz" },
+    {
+      "route": "GET /api/v1/healthz",
+      "url": "/api/v1/healthz",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /api/v1/box-office", "url": "/api/v1/box-office" },
+    {
+      "route": "GET /api/v1/box-office",
+      "url": "/api/v1/box-office",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /api/v1/snack-bar", "url": "/api/v1/snack-bar" },
+    {
+      "route": "GET /api/v1/snack-bar",
+      "url": "/api/v1/snack-bar",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /kiosk/tickets", "url": "/kiosk/tickets/" },
+    {
+      "route": "GET /kiosk/tickets",
+      "url": "/kiosk/tickets/",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "POST /kiosk/tickets", "url": "/kiosk/tickets/" },
+    {
+      "route": "POST /kiosk/tickets",
+      "url": "/kiosk/tickets/",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /kiosk/tickets/{}", "url": "/kiosk/tickets/a1" },
+    { "route": "GET /kiosk/tickets/{}", "url": "/kiosk/tickets/z9" },
+    {
+      "route": "GET /kiosk/tickets/{}",
+      "url": "/kiosk/tickets/a1",
+      "headers": { "x-banned": "yes" }
+    },
+    { "route": "GET /kiosk/passes", "url": "/kiosk/passes" },
+    {
+      "route": "GET /kiosk/passes",
+      "url": "/kiosk/passes",
+      "headers": { "x-banned": "yes" }
+    }
+  ]
+}

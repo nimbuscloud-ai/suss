@@ -1,0 +1,8 @@
+{
+  "lang": "python",
+  "packs": ["flask-restx", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "serve.py"],
+  "packages": ["flask-restx"],
+  "versions": ["1"]
+}
