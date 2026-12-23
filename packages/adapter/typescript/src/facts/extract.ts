@@ -114,6 +114,7 @@ import type {
   ClassDeclaration,
   Decorator,
   ElementAccessExpression,
+  ExportDeclaration,
   ImportDeclaration,
   JsxAttribute,
   JsxElement,
@@ -3118,11 +3119,28 @@ function extractReExportFacts(db: Database, sourceFile: SourceFile): void {
       fact(db, "reExportsAll", filePath, moduleKey);
       continue;
     }
+    const modules = reExportedKeysOf(moduleKey, exportDecl);
     for (const named of exportDecl.getNamedExports()) {
       const exportedName = named.getAliasNode()?.getText() ?? named.getName();
-      fact(db, "reExports", filePath, exportedName, moduleKey, named.getName());
+      for (const module of modules) {
+        fact(db, "reExports", filePath, exportedName, module, named.getName());
+      }
     }
   }
+}
+
+/**
+ * The keys a re-export's module is recorded under. A pack asks about an
+ * installed package by the specifier the file writes, `next/navigation`,
+ * so that is one of them. A project file has its path alone.
+ */
+function reExportedKeysOf(
+  moduleKey: string,
+  declaration: ImportDeclaration | ExportDeclaration,
+): string[] {
+  return packagesDeclaring(moduleKey).length === 0
+    ? [moduleKey]
+    : [...new Set(moduleKeysOf(moduleKey, moduleSpecifierOf(declaration)))];
 }
 
 /**
@@ -3413,15 +3431,11 @@ function emitExportedDeclaration(
       SyntaxKind.ImportDeclaration,
     );
     const moduleKey = importDecl === undefined ? null : moduleKeyOf(importDecl);
-    if (moduleKey !== null) {
-      fact(
-        db,
-        "reExports",
-        filePath,
-        alias,
-        moduleKey,
-        importedNameOf(declaration),
-      );
+    if (importDecl !== undefined && moduleKey !== null) {
+      const name = importedNameOf(declaration);
+      for (const module of reExportedKeysOf(moduleKey, importDecl)) {
+        fact(db, "reExports", filePath, alias, module, name);
+      }
     }
 
     return;
