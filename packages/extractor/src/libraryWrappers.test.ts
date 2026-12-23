@@ -9,7 +9,11 @@ import {
 
 import { composeUnits } from "./composeUnits.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
-import { doubtedOutcomes, libraryOutcomes } from "./libraryWrappers.js";
+import {
+  doubtedOutcomes,
+  libraryOutcomes,
+  refusalRaised,
+} from "./libraryWrappers.js";
 
 import type {
   BehavioralSummary,
@@ -436,6 +440,31 @@ describe("doubtedOutcomes", () => {
       ],
       mayAlso: "a plugin can send another status",
     });
+  });
+});
+
+describe("refusalRaised", () => {
+  const raises = { 403: ["@acme/web.Forbidden", "globalThis.Error"] };
+
+  it("is the exception of the refusal's status, with the status in its fields", () => {
+    expect(
+      refusalRaised({ status: 403, raises, statusFields: ["status"] }),
+    ).toEqual({
+      exceptionType: "@acme/web.Forbidden",
+      exceptionAncestors: ["globalThis.Error"],
+      statusFields: { status: 403 },
+    });
+  });
+
+  it("may be any error for a status without a class", () => {
+    expect(refusalRaised({ status: 401, raises })).toEqual({
+      exceptionType: "Error",
+      ancestryIncomplete: true,
+    });
+  });
+
+  it("is nothing when the framework writes the response itself", () => {
+    expect(refusalRaised({ status: 403 })).toBeUndefined();
   });
 });
 
