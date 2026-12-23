@@ -13,7 +13,13 @@ import {
 } from "../__fixtures__/pairs.js";
 import { checkResponseMisread } from "./responseMisread.js";
 
-import type { Predicate, TypeShape, ValueRef } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  Predicate,
+  Transition,
+  TypeShape,
+  ValueRef,
+} from "@suss/behavioral-ir";
 
 const record = (properties: Record<string, TypeShape>): TypeShape => ({
   type: "record",
@@ -831,5 +837,64 @@ describe("checkResponseMisread", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0].description).toContain('reads "hint"');
     expect(findings[0].description).toContain("the 404 body");
+  });
+});
+
+const optional: TypeShape = {
+  type: "union",
+  variants: [unknown, { type: "undefined" }],
+};
+
+/** A consumer whose `!res.ok` branch reads this off the body. */
+function failureReading(body: TypeShape): BehavioralSummary {
+  const branch = reading("ct", { conditions: [successFlag(true)], fields: [] });
+  return consumer("client", [{ ...branch, expectedInput: record({ body }) }]);
+}
+
+describe("a read the consumer has something to use in place of", () => {
+  const p = provider("api", [
+    transition("t-401", { output: response(401, record({ message: text })) }),
+    transition("t-404", { output: response(404, record({ error: text })) }),
+  ]);
+
+  /** What a client reads that ends in `throw new Error(body.message ?? body.error)`. */
+  const eitherOf = (...keys: string[]): TypeShape => ({
+    type: "record",
+    properties: Object.fromEntries(keys.map((key) => [key, optional])),
+    requiredAnyOf: [{ keys }],
+  });
+
+  it("needs one of the fields it takes the first of", () => {
+    expect(
+      checkResponseMisread(p, failureReading(eitherOf("message", "error"))),
+    ).toEqual([]);
+
+    const findings = checkResponseMisread(
+      p,
+      failureReading(eitherOf("message", "detail")),
+    );
+    expect(findings.map((f) => f.description)).toEqual([
+      'This consumer branch reads "message" or "detail", but the 404 body the provider sends includes none of them, and nothing on the path tells the 404 apart from the 401 whose body does include one of them.',
+    ]);
+  });
+
+  it("needs nothing where a literal takes the field's place", () => {
+    expect(
+      checkResponseMisread(p, failureReading(record({ reason: optional }))),
+    ).toEqual([]);
+  });
+
+  it("still needs the object an optional field is read off, unless that read is null-safe", () => {
+    // `body.problem.title ?? "failed"`, then `body.problem?.title ?? "failed"`.
+    const problem = record({ title: optional });
+    const plain = failureReading(record({ problem }));
+    const nullSafe = failureReading(
+      record({ problem: { ...problem, nullSafe: true } as TypeShape }),
+    );
+
+    expect(
+      checkResponseMisread(p, plain).map((f) => f.provider.transitionId),
+    ).toEqual(["t-401", "t-404"]);
+    expect(checkResponseMisread(p, nullSafe)).toEqual([]);
   });
 });

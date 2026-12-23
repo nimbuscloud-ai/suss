@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
+
 import {
   type HandOffSite,
   handOffAt,
@@ -630,6 +632,50 @@ describe("mergeReadShapes", () => {
     expect(
       mergeReadShapes(record({ a: unknown }), nullSafe({ b: unknown })),
     ).toEqual(record({ a: unknown, b: unknown }));
+  });
+
+  it("keeps a field optional only when both readers can do without it", () => {
+    const optional: TypeShape = {
+      type: "union",
+      variants: [unknown, { type: "undefined" }],
+    };
+    const oneOf = (...keys: string[]): TypeShape => ({
+      type: "record",
+      properties: Object.fromEntries(keys.map((key) => [key, optional])),
+      requiredAnyOf: [{ keys }],
+    });
+
+    expect(
+      mergeReadShapes(oneOf("a", "b"), record({ c: optional, a: optional })),
+    ).toEqual({
+      type: "record",
+      properties: { a: optional, b: optional, c: optional },
+      requiredAnyOf: [{ keys: ["a", "b"] }],
+    });
+    expect(mergeReadShapes(oneOf("a", "b"), record({ a: unknown }))).toEqual(
+      record({ a: unknown, b: optional }),
+    );
+    expect(mergeReadShapes(record({ a: unknown }), oneOf("a", "b"))).toEqual(
+      record({ a: unknown, b: optional }),
+    );
+  });
+
+  it("joins the fields of an object that one reader can do without", () => {
+    const error = (field: string) => record({ [field]: unknown });
+    const both = record({ code: unknown, text: unknown });
+
+    expect(
+      mergeReadShapes(
+        record({ error: optionalShape(error("code")) }),
+        record({ error: error("text") }),
+      ),
+    ).toEqual(record({ error: both }));
+    expect(
+      mergeReadShapes(
+        record({ error: optionalShape(error("code")) }),
+        record({ error: optionalShape(error("text")) }),
+      ),
+    ).toEqual(record({ error: optionalShape(both) }));
   });
 
   it("gives a split branch the fields its helper read, and the fields the caller read", () => {

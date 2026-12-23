@@ -287,6 +287,14 @@ export {
   withWrapperMetadata,
 } from "./metadata.js";
 export {
+  copesWithout,
+  isOptionalShape,
+  neededKeys,
+  needsNothingOf,
+  optionalShape,
+  shapeWhereSent,
+} from "./neededReads.js";
+export {
   goesThroughRelation,
   type Interaction,
   interactionDetail,

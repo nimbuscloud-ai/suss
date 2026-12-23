@@ -224,6 +224,7 @@ export {
   type ResponseRead,
   type ResponseReading,
   readShapeOf,
+  type WhenMissing,
 } from "./responseReads.js";
 export { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
 export { RunReads } from "./runReads.js";
@@ -237,6 +238,11 @@ export {
   type WalkEnd,
   writtenValueRef,
 } from "./valueSources.js";
+export {
+  type Fallback,
+  type FallbackReading,
+  whenMissingAt,
+} from "./whenMissing.js";
 
 export type {
   AccessRecognizer,

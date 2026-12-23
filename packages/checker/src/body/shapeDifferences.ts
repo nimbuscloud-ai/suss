@@ -10,6 +10,8 @@
  * own fact, keyed on the declared object it is in and the field.
  */
 
+import { isOptionalShape } from "@suss/behavioral-ir";
+
 import { markedLow } from "../confidence.js";
 import { isUnstatedNull } from "../unstatedNull.js";
 import { flatVariants } from "./unionVariants.js";
@@ -105,7 +107,7 @@ function causeOfPlace(
   d: ShapeDifference,
   nouns: SideNouns,
 ): { key: string; description: string } {
-  if (d.actual.type === "null" && allowsUndefined(d.declared)) {
+  if (d.actual.type === "null" && isOptionalShape(d.declared)) {
     return {
       key: "null-where-optional",
       description: `${nouns.actual} may return null at properties ${nouns.declared} marks optional and never null`,
@@ -136,12 +138,6 @@ function causeOfPlace(
     ].join(" "),
     description: differenceText(d, field === "" ? "the body" : field, nouns),
   };
-}
-
-function allowsUndefined(shape: TypeShape): boolean {
-  return (
-    shape.type === "union" && shape.variants.some((v) => v.type === "undefined")
-  );
 }
 
 /** An enum, or one literal: what is left once a null and an absent value are set aside is literals. */

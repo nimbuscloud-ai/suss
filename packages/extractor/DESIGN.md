@@ -289,6 +289,32 @@ The caller has a fall-through branch with no conditions as well as the two arms.
 
 `readShapeOf` turns the reads into the record a transition stores, nesting reads that share a member. A method called on a field of the body, such as `order.lines.map(...)`, is not itself a field, and the TypeScript reader drops it. Python and Ruby count only a key read, and only one under one of the pack's body members, since an attribute of the response object, such as `status_code`, is not part of the body.
 
+### A field the client can do without
+
+Many clients read an error body like this, because one server puts the text under `message` and another under `error`:
+
+```ts
+throw new Error(body.message ?? body.error);
+```
+
+That client needs one of the two fields. With each read stored as a field it needs, a 404 with `{ error }` was reported as a body without `message`, on an app that works. So a read also says what the code does when the value is missing, as a `WhenMissing`:
+
+| Written | `whenMissing` | Stored as |
+|---|---|---|
+| `body.message ?? body.error` | `another`, one of 2 | both optional, with the pair under `requiredAnyOf` |
+| `body.message ?? "failed"` | `another`, one of 2, and only one is a field | optional |
+| `body.items ? body.items.length : 0` | `tested` | an optional record |
+| `const message = body.message` | `named` | whatever the reads of `message` say |
+| `String(body.message) ?? "failed"` | none | needed |
+
+`whenMissingAt` works it out for every adapter by climbing the expression around the read. The adapter's `FallbackReading` says how its language writes a fallback and a test. In Python and Ruby, that includes the default in `body.get("message", "failed")` and `body.fetch("message", "failed")`, and says that `body["message"]` in Python and a `fetch` without a default in Ruby raise, so no `or` after them ever takes over.
+
+When a field is read twice, one read that needs it is enough to make it needed, unless another read tests it. The rule doesn't check that the test comes first.
+
+A default may also replace an object, as in `(body.error ?? {}).message`. The code can do without the object only when it can also do without the fields it reads off it, so this one still needs `error`, and `(body.error ?? {}).message ?? "failed"` doesn't.
+
+Two forms are still stored as needed. In Python and Ruby a read is a key read and never a name, so `message = body.get("message")` followed by `message or "failed"` counts as needing the message. An `if` arm of `body["a"] if "a" in body else None` does too, because `"a" in body` isn't a read.
+
 ## Extraction cache
 
 A second run over an unchanged repository returns the first run's summaries from disk, and a run after an edit re-extracts only the files the edit can affect. The TypeScript adapter keeps the cache in `.suss/cache/` beside the tsconfig, or in the walked directory when a run reads only part of the tsconfig, and turns it off for a project the caller supplied. `--no-cache` skips it for one run. In a git repository that directory is the one in the main checkout, at the same place, so every worktree of the repository uses one cache. "Worktrees share one cache" below says how. The rest of this section describes the design.

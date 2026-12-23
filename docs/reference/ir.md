@@ -408,6 +408,8 @@ After branching on a status the client reads fields off the body, `result.body.n
 
 The client reads `body.name` and `body.email`. A provider `200` without `email` is a mismatch. The field is absent on provider transitions, and on client transitions where the field tracking couldn't resolve the accesses.
 
+A field the client can do without is a `union` with `undefined`. `body.message ?? "failed"` gives an optional `message`. `body.message ?? body.error` gives two optional fields, with the pair under [`requiredAnyOf`](#typeshape), since the client needs one of them.
+
 #### `provenance`
 
 `provenance` says where the value in each column an effect writes, or picks rows by, came from: a path off one of the unit's inputs, a literal, or the place suss stopped following it.
@@ -894,7 +896,7 @@ A `TypeShape` has enough structure to describe a response body or a return value
 
 **Record against dictionary.** A `record` is a closed struct with a fixed set of named fields. A `dictionary` is an index signature (`Record<string, T>`), where the key set is open and every access returns a `T`. A comparison has to keep them apart, because a dictionary accepts any key and a record accepts only the ones listed.
 
-**One key of several.** `requiredAnyOf` lists sets of keys of which a value needs at least one. A pydantic request model that accepts a field under its alias or its name has both keys, each optional, and the pair under `requiredAnyOf`. In JSON Schema that's an `anyOf` of `required` lists. A reader that skips it sees each key as optional.
+**One key of several.** `requiredAnyOf` lists sets of keys of which a value needs at least one. A pydantic request model that accepts a field under its alias or its name has both keys, each optional, and the pair under `requiredAnyOf`. In JSON Schema that's an `anyOf` of `required` lists. In a client's [`expectedInput`](#expectedinput), it lists the fields the client takes the first of. A reader that skips it sees each key as optional.
 
 **`ref` is the escape hatch.** It means the extractor got as far as "this is typed as `User`" and didn't inline the definition.
 

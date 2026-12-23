@@ -13,7 +13,11 @@
  * which values get a place and which do not.
  */
 
-import { testsStatus } from "@suss/behavioral-ir";
+import {
+  needsNothingOf,
+  optionalShape,
+  testsStatus,
+} from "@suss/behavioral-ir";
 
 import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
 import type { RawCondition } from "./index.js";
@@ -224,18 +228,38 @@ export function decidesResponse(
 export interface ResponseRead {
   path: readonly string[];
   nullSafeAt?: ReadonlySet<number>;
+  /** How the code copes when the value is missing. Null or left out for a read that needs the value. */
+  whenMissing?: WhenMissing | null;
 }
+
+/**
+ * What the code does at a read whose value is missing:
+ *
+ *   const message = body.message;                       // named
+ *   throw new Error(body.message ?? body.error);        // another
+ *   return body.items ? body.items.length : 0;          // tested
+ *
+ * `named` only gives the value a name, so the reads through that name
+ * decide. `another` takes another of `among` values instead, and `of` is
+ * the same for each of them. `tested` asks whether the value is there.
+ */
+export type WhenMissing =
+  | { is: "named" }
+  | { is: "another"; of: string | number; among: number }
+  | { is: "tested" };
 
 /**
  * The record of fields a set of reads takes. Reads that share a prefix
  * nest, so `["json", "name"]` and `["json", "email"]` make one `json`
  * record with both fields. A leaf is `unknown`, since a read says the
- * caller needs the field and nothing about its type. A record is
- * `nullSafe` when every read of a field off it is.
+ * caller needs the field and nothing about its type, or optional when
+ * the code copes without it. Fields the code takes one of are listed
+ * together under `requiredAnyOf`. A record is `nullSafe` when every read
+ * of a field off it is.
  */
 export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
   const nested = new Map<string, ResponseRead[]>();
-  const leaves = new Set<string>();
+  const leaves = new Map<string, ResponseRead[]>();
   const counted = reads.filter((read) => read.path.length > 0);
   for (const read of counted) {
     const [head, ...tail] = read.path;
@@ -243,30 +267,101 @@ export function readShapeOf(reads: readonly ResponseRead[]): TypeShape | null {
       continue;
     }
     if (tail.length === 0) {
-      leaves.add(head);
+      leaves.set(head, [...(leaves.get(head) ?? []), read]);
       continue;
     }
     nested.set(head, [
       ...(nested.get(head) ?? []),
-      { path: tail, nullSafeAt: stepsAfterFirst(read.nullSafeAt) },
+      { ...read, path: tail, nullSafeAt: stepsAfterFirst(read.nullSafeAt) },
     ]);
   }
+  const optional = new Set(
+    [...leaves].flatMap(([leaf, own]) => (copesWithout(own) ? [leaf] : [])),
+  );
   const properties: Record<string, TypeShape> = {};
-  for (const leaf of leaves) {
+  for (const leaf of leaves.keys()) {
     if (!nested.has(leaf)) {
-      properties[leaf] = { type: "unknown" };
+      properties[leaf] = optional.has(leaf)
+        ? optionalShape({ type: "unknown" })
+        : { type: "unknown" };
     }
   }
   for (const [name, tails] of nested) {
-    properties[name] = readShapeOf(tails) ?? { type: "unknown" };
+    properties[name] = objectShape(leaves.get(name) ?? [], tails);
   }
   if (Object.keys(properties).length === 0) {
     return null;
   }
+  const requiredAnyOf = oneOfEach(leaves).filter(({ keys }) =>
+    keys.every((key) => optional.has(key) && !nested.has(key)),
+  );
   const nullSafe = counted.every((read) => read.nullSafeAt?.has(0) === true);
-  return nullSafe
-    ? { type: "record", properties, nullSafe: true }
-    : { type: "record", properties };
+  return {
+    type: "record",
+    properties,
+    ...(requiredAnyOf.length > 0 ? { requiredAnyOf } : {}),
+    ...(nullSafe ? { nullSafe } : {}),
+  };
+}
+
+/**
+ * What the code reads off an object, given its reads of the object
+ * itself. Both `body.error ? body.error.message : ""` and
+ * `(body.error ?? {}).message ?? ""` do without the error, and
+ * `(body.error ?? {}).message` alone doesn't, since it needs the message.
+ */
+function objectShape(
+  own: readonly ResponseRead[],
+  tails: readonly ResponseRead[],
+): TypeShape {
+  const asked = own.some(isTested);
+  const shape = readShapeOf(asked ? tails.map(readIfThere) : tails);
+  if (shape?.type !== "record") {
+    return { type: "unknown" };
+  }
+  return asked || (copesWithout(own) && needsNothingOf(shape))
+    ? optionalShape(shape)
+    : shape;
+}
+
+/** A read off an object that was tested first, which no more throws on a null than `?.` does. */
+function readIfThere(read: ResponseRead): ResponseRead {
+  return { ...read, nullSafeAt: new Set([0, ...(read.nullSafeAt ?? [])]) };
+}
+
+const isTested = ({ whenMissing }: ResponseRead): boolean =>
+  whenMissing?.is === "tested";
+
+/** Whether the code can do without a field, given every read of it. */
+function copesWithout(reads: readonly ResponseRead[]): boolean {
+  if (reads.some(isTested)) {
+    return true;
+  }
+  const uses = reads.map((read) => read.whenMissing?.is ?? "needed");
+  return uses.includes("another") && !uses.includes("needed");
+}
+
+/**
+ * The fields of this record that one expression takes the first of. An
+ * expression that can also take something else, such as a literal, needs
+ * none of them.
+ */
+function oneOfEach(
+  leaves: ReadonlyMap<string, readonly ResponseRead[]>,
+): Array<{ keys: string[] }> {
+  const choices = new Map<string | number, { keys: string[]; among: number }>();
+  for (const [leaf, reads] of leaves) {
+    for (const { whenMissing } of reads) {
+      if (whenMissing?.is === "another") {
+        const { of, among } = whenMissing;
+        const known = choices.get(of)?.keys ?? [];
+        choices.set(of, { keys: [...new Set([...known, leaf])], among });
+      }
+    }
+  }
+  return [...choices.values()].flatMap(({ keys, among }) =>
+    keys.length === among ? [{ keys }] : [],
+  );
 }
 
 /** The null-safe steps of a read's tail, counted from the tail's own start. */

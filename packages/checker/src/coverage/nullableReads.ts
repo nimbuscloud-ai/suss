@@ -11,6 +11,8 @@
  * file says which guards count.
  */
 
+import { shapeWhereSent } from "@suss/behavioral-ir";
+
 import {
   containerAllowsStatedNull,
   narrowShape,
@@ -63,6 +65,18 @@ function pathKey(path: readonly string[]): string {
 
 type BodyRecord = Extract<TypeShape, { type: "record" }>;
 
+/**
+ * The fields of `node` the branch reads other fields off. One it can do
+ * without is still among them: `(body.error ?? {}).code` is safe where
+ * there's no error, and a default doesn't replace a null in every language.
+ */
+function objectsReadOff(node: BodyRecord): Array<[string, BodyRecord]> {
+  return Object.entries(node.properties).flatMap(([key, shape]) => {
+    const child = shapeWhereSent(shape);
+    return child.type === "record" ? [[key, child]] : [];
+  });
+}
+
 /** Records in the branch's reads whose every field read uses `?.`, by path. */
 function nullSafeContainers(shape: TypeShape | null): Set<string> {
   const out = new Set<string>();
@@ -71,10 +85,8 @@ function nullSafeContainers(shape: TypeShape | null): Set<string> {
       out.add(pathKey(path));
     }
 
-    for (const [key, child] of Object.entries(node.properties)) {
-      if (child.type === "record") {
-        walk(child, [...path, key]);
-      }
+    for (const [key, child] of objectsReadOff(node)) {
+      walk(child, [...path, key]);
     }
   };
   if (shape !== null && shape.type === "record") {
@@ -119,13 +131,16 @@ function containerReads(
   };
 
   const walk = (node: BodyRecord, containerPath: readonly string[]): void => {
-    for (const [key, child] of Object.entries(node.properties)) {
-      if (containerPath.length === 0 && reading.bodyAccessors.has(key)) {
-        continue;
+    const isAccessor = (key: string): boolean =>
+      containerPath.length === 0 && reading.bodyAccessors.has(key);
+    for (const key of Object.keys(node.properties)) {
+      if (!isAccessor(key)) {
+        record(containerPath, key);
       }
+    }
 
-      record(containerPath, key);
-      if (child.type === "record" && Object.keys(child.properties).length > 0) {
+    for (const [key, child] of objectsReadOff(node)) {
+      if (!isAccessor(key)) {
         walk(child, [...containerPath, key]);
       }
     }

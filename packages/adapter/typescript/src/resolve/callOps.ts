@@ -31,6 +31,7 @@ import { elementCollectionOf } from "../values/elements.js";
 import { decodedIn, encodedIn } from "../values/encoded.js";
 import { keyedReadOf, keysReadOf } from "../values/readSites.js";
 import { typedAsExported } from "../values/receiverType.js";
+import { isFallback } from "../walk/fallback.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { returnedValues } from "../walk/returnedValues.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
@@ -63,7 +64,6 @@ import type {
   ValueOps,
 } from "@suss/extractor";
 import type {
-  BinaryExpression,
   CallExpression,
   ClassDeclaration,
   ClassExpression,
@@ -1168,18 +1168,6 @@ function builtFrom(node: Node): Node[] {
       );
   }
   return [];
-}
-
-/** Whether a value is `a || b` or `a ?? b`, whose value is one side or the other. */
-function isFallback(node: Node): node is BinaryExpression {
-  if (!Node.isBinaryExpression(node)) {
-    return false;
-  }
-  const operator = node.getOperatorToken().getKind();
-  return (
-    operator === SyntaxKind.BarBarToken ||
-    operator === SyntaxKind.QuestionQuestionToken
-  );
 }
 
 /** What one entry of an object written out is written as. */

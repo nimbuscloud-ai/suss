@@ -83,6 +83,7 @@ The path runs on a response the provider sends, reads a field that response's bo
 It's narrow on purpose.
 
 - A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart. `error` coming back undefined on the 200 is what it was testing for.
+- A field the consumer has something else to use for is never reported alone. `body.message ?? "failed"` reports nothing. `body.message ?? body.error` is reported when the body has neither, and the finding says `reads "message" or "error"`. A read inside a condition's test, such as `body.items ? body.items.length : 0`, isn't reported either.
 - A body with spreads or an opaque shape isn't checked, and a status the provider returns across several transitions fires only when every one of them lacks the field.
 - A field no variant of a union body (such as an OpenAPI `oneOf`) has is reported at high confidence. A field only some variants have is covered when the branch's guards leave only variants that have it, such as after `body.kind === "link"`. Otherwise it's reported at low confidence, since the branch may read it before the guard.
 - Reading a field off a body or nested object the provider allows to be null is reported at low confidence. A guard that rules the null out, such as `if (body.courier)` or `body.courier !== null`, clears it, and so does reading with `?.` every time. `body.courier !== undefined` doesn't, since a null gets past it.
