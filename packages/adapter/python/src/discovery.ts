@@ -116,6 +116,7 @@ import type {
   RawProvenance,
   Reading,
   SourceRange,
+  UncertainPath,
 } from "@suss/extractor";
 import type { HoleRange } from "@suss/ir-core";
 import type { AnnotationContext } from "./annotations.js";
@@ -599,8 +600,8 @@ interface RoutePathEntry {
   routePath: Reading<PathTemplateReading>;
   /** Set when several mounts serve the router and this is one of them. */
   mount?: { siblings: number; prefix: string };
-  /** Why the path may be missing a prefix or have the wrong one. */
-  uncertainPath?: string;
+  /** Set when the path may be missing a prefix or have the wrong one. */
+  uncertainPath?: UncertainPath;
 }
 
 /** What a route says when the router it is declared on gives it no path, with the reason worded to follow "the router this route is declared on". */
@@ -609,8 +610,11 @@ function routerUnread(reason: string): string {
 }
 
 /** The same, for a route that keeps the part of its path that read. */
-function pathInDoubt(reason: string): string {
-  return `The router this route is declared on ${reason}, so the path here may be missing a prefix or have the wrong one`;
+function pathInDoubt(reason: string): UncertainPath {
+  return {
+    why: `The router this route is declared on ${reason}, so the path here may be missing a prefix or have the wrong one`,
+    missingPrefix: true,
+  };
 }
 
 /**
@@ -634,10 +638,13 @@ function declaredRoutePaths(
   }
   const siblings = route.prefixes.length;
   return route.prefixes.map(({ prefix, doubt }) => {
+    // `@ns.route("")` below a prefix that wasn't read leaves nothing, and
+    // a binding can't have an empty path.
+    const nothing = doubt === undefined ? "" : "/";
     const routePath = andThenReading(
       andThenReading(pathArgument, (literal, range) =>
         writtenReading(
-          joinedTablePath(pattern.routes.table, prefix, literal),
+          joinedTablePath(pattern.routes.table, prefix, literal) || nothing,
           range,
         ),
       ),

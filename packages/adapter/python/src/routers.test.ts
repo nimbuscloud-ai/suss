@@ -1103,7 +1103,9 @@ describe("prefix composition for a class-decorator route", () => {
       [namespaceLike],
     );
     expect(pathOf(units, "BehaviorDetail.get")).toBe("/{behavior_id}");
-    expect(units[0]?.uncertainPath).toContain("states no path, and its name");
+    expect(units[0]?.uncertainPath?.why).toContain(
+      "states no path, and its name",
+    );
   });
 
   it.each([
@@ -1865,7 +1867,7 @@ describe("prefix composition through the object a mount is called on", () => {
     const units = await unitsOf(app(lines), [blueprintLike]);
     return {
       path: pathOf(units, "OrderDetail.get"),
-      why: units[0]?.uncertainPath,
+      why: units[0]?.uncertainPath?.why,
     };
   }
 
@@ -2065,7 +2067,7 @@ describe("prefix composition through the object a mount is called on", () => {
       [blueprintLike],
     );
     expect(pathOf(units, "Health.get")).toBe("/health");
-    expect(units[0]?.uncertainPath).toContain(
+    expect(units[0]?.uncertainPath?.why).toContain(
       "is built from one whose prefix is not a string literal",
     );
   });

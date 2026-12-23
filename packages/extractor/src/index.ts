@@ -32,9 +32,11 @@ import {
 import { raiseLeaves, whyRaiseMayLeave } from "./caughtOnTheWay.js";
 import { coveringWrappers, lowConfidence } from "./composeWrappers.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
+import { type UncertainPath, withoutPathOfParameters } from "./doubtedPath.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
 import { unreachableOf } from "./settledConditions.js";
 
+export type { UncertainPath } from "./doubtedPath.js";
 export type { InputRead } from "./inputReads.js";
 
 import type {
@@ -841,8 +843,8 @@ export interface RawCodeStructure {
    * `unreadOutcome` gap, so no checker counts it against the unit.
    */
   unreadBinding?: string;
-  /** Why the path the binding states may be wrong, which lowers the summary's confidence. */
-  uncertainPath?: string;
+  /** Set when the path the binding states may be wrong, which lowers the summary's confidence. */
+  uncertainPath?: UncertainPath;
   /**
    * Why the adapter could not read this unit's body, when reading it threw.
    * The summary keeps the unit's identity and binding, and the reason comes
@@ -1109,9 +1111,10 @@ function withNormalizedCallee(effect: Effect): Effect {
 }
 
 export function assembleSummary(
-  raw: RawCodeStructure,
+  unit: RawCodeStructure,
   options: ExtractorOptions = DEFAULT_OPTIONS,
 ): BehavioralSummary {
+  const raw = withoutPathOfParameters(unit);
   const keysBySource = new Map<object, string>();
   const transitions: Transition[] = raw.branches.flatMap((rawBranch) => {
     const leaves = raiseLeaves(rawBranch);
@@ -1520,7 +1523,7 @@ export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
   // than anything its body leaves out.
   return raw.uncertainPath === undefined
     ? bodyConfidence(raw)
-    : lowConfidence(raw.uncertainPath);
+    : lowConfidence(raw.uncertainPath.why);
 }
 
 function bodyConfidence(raw: RawCodeStructure): ConfidenceInfo {

@@ -199,7 +199,9 @@ class OrderDetail:
 
 With `api.add_namespace(ns)` somewhere in the files the run reads, that comes out as `GET /orders/{order_id}`. It's served under the `Api`'s `prefix` and the `url_prefix` of the blueprint it's built from, when those are written.
 
-A namespace that states no `path` is served under its name, so `Namespace("orders")` gives the same path. A `path` on the `add_namespace` call replaces the namespace's own, as it does in flask-restx. When suss can't read one of these prefixes, the route keeps the rest of its path at low confidence, and the summary gives the reason. A namespace that no `add_namespace` call reaches gives its routes a name and a reason without a path.
+A namespace that states no `path` is served under its name, so `Namespace("orders")` gives the same path. A `path` on the `add_namespace` call replaces the namespace's own, as it does in flask-restx.
+
+When suss can't read one of these prefixes, the route keeps the rest of its path at low confidence, and the summary gives the reason. When the rest is only parameters, such as `/{order_id}`, or when no `add_namespace` call reaches the namespace, the route has a name and a reason without a path.
 
 The DESIGN.md of `@suss/adapter-python` has a table of what every spelling means at each site.
 
