@@ -537,6 +537,48 @@ describe("composeCalleeThrows", () => {
     ]);
   });
 
+  it("keeps the class of what a helper raises in code run around a route, for the route's error handlers", () => {
+    const raised = {
+      exceptionType: "HTTPException",
+      exceptionAncestors: ["Exception"],
+    };
+    const wrapper = unit("authorize", "middleware", [
+      ending("passed", { type: "delegate", to: "next" }, [
+        calls("refuse", "app.py::refuse", 4),
+      ]),
+    ]);
+    const on = (name: string, catches: string): WrapperReference => ({
+      file: "app.py",
+      name,
+      onThrow: true,
+      catches: [catches],
+    });
+    const composedWith = (handler: WrapperReference) =>
+      composeUnits([
+        unit(
+          "read_orchard",
+          "handler",
+          [ending("ok", respondsWith(200))],
+          [{ file: "app.py", name: "authorize" }, handler],
+        ),
+        wrapper,
+        unit("refuse", "library", [
+          { ...ending("refuse:401", respondsWith(401)), raised },
+        ]),
+        unit(handler.name, "middleware", [ending("sent", respondsWith(418))]),
+      ])[0];
+
+    expect(outputsOf(composedWith(on("on_http", "HTTPException")))).toEqual([
+      "throw",
+      { type: "literal", value: 200 },
+      { type: "literal", value: 418 },
+    ]);
+    expect(outputsOf(composedWith(on("on_value", "ValueError")))).toEqual([
+      { type: "literal", value: 401 },
+      { type: "literal", value: 200 },
+    ]);
+  });
+
   it("sends the status each throw sets where the error handler sends the error's status", () => {
     const throwing = (id: string, status: number): Transition => ({
       ...ending(id, {
