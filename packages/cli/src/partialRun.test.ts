@@ -366,6 +366,12 @@ pings.get("/ping", ping);
     },
   },
   {
+    name: "the only export of a file that a route calls into, taken away",
+    files: { "src/orders.ts": ordersFinding("./find") },
+    before: { "src/find.ts": FIND_OR_THROW },
+    after: { "src/find.ts": FIND_OR_THROW.replace("export ", "") },
+  },
+  {
     name: "a path in the tsconfig the project's own one extends",
     files: {
       "tsconfig.json": json({
