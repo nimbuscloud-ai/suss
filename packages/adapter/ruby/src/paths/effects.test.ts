@@ -165,6 +165,20 @@ describe("ruby invocation effects", () => {
     ]);
   });
 
+  it("keeps an argument as written when it's a default over a value suss couldn't read", async () => {
+    const effects = await effectsFor([
+      "def total(kind)",
+      "  name = kind || 'id'",
+      "  publish(name, kind || 'id', \"by-#{name}\")",
+      "end",
+    ]);
+    expect(effects[0]?.args).toEqual([
+      { kind: "identifier", name: "name" },
+      { kind: "identifier", name: "kind || 'id'" },
+      { kind: "identifier", name: '"by-#{name}"' },
+    ]);
+  });
+
   it("writes out an argument written as a constant, and one an interpolation folds", async () => {
     const tree = await parseRuby(
       [

@@ -5,7 +5,7 @@
  */
 
 import { sharedGatingConditions, statementSites } from "@suss/extractor";
-import { constantOf, literalOf } from "@suss/values";
+import { settledLiteralOf } from "@suss/values";
 
 import {
   children,
@@ -59,17 +59,15 @@ function literalArgOf(
   if (node.type === "nil") {
     return { kind: "null" };
   }
-  const value = evaluatedValue(node, facts);
-  const text = literalOf(value);
-  if (text !== null) {
-    return { kind: "string", value: text };
+  const literal = settledLiteralOf(evaluatedValue(node, facts));
+  if (typeof literal === "string") {
+    return { kind: "string", value: literal };
   }
-  const constant = constantOf(value);
-  if (typeof constant === "number") {
-    return { kind: "number", value: constant };
+  if (typeof literal === "number") {
+    return { kind: "number", value: literal };
   }
-  if (typeof constant === "boolean") {
-    return { kind: "boolean", value: constant };
+  if (typeof literal === "boolean") {
+    return { kind: "boolean", value: literal };
   }
   return null;
 }
