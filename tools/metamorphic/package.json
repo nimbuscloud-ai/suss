@@ -8,11 +8,15 @@
   "author": "Nimbus Cloud AI LLC",
   "scripts": {
     "test": "vitest run",
+    "indirection": "node --import tsx/esm src/indirection/table.ts",
+    "indirection:write": "node --import tsx/esm src/indirection/table.ts --write",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@suss/adapter-python": "*",
+    "@suss/adapter-ruby": "*",
     "@suss/adapter-typescript": "*",
     "@suss/behavioral-ir": "*",
     "@suss/cli": "*",
@@ -20,15 +24,18 @@
     "@suss/client-web": "*",
     "@suss/extractor": "*",
     "@suss/framework-aws-dynamodb": "*",
+    "@suss/framework-aws-lambda": "*",
     "@suss/framework-express": "*",
     "@suss/framework-fastify": "*",
     "@suss/framework-hono": "*",
     "@suss/framework-redis": "*",
+    "@suss/packs": "*",
     "@suss/recognize": "*"
   },
   "devDependencies": {
     "@suss/test-project": "*",
     "ts-morph": "*",
+    "tsx": "*",
     "typescript": "*",
     "vitest": "*"
   }

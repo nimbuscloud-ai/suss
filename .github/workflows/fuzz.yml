@@ -50,6 +50,16 @@ jobs:
         env:
           SUSS_FUZZ_SEED: ${{ github.run_id }}
 
+      # A pull request runs one in twelve of the rewrites that move a
+      # library's object behind something else. This runs all of them,
+      # and fails on a difference knownGaps.json doesn't have, or has
+      # and shouldn't.
+      - name: Every rewrite of every pack's program
+        if: ${{ !cancelled() }}
+        run: npm run test -w @suss/metamorphic
+        env:
+          ALL_REWRITES: "1"
+
       # The Python differential needs an interpreter and the target
       # frameworks, which only this workflow installs: the runtime
       # side of a fuzz target lives in CI, never in any shipped

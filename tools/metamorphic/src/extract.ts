@@ -59,7 +59,7 @@ const IGNORED_KEYS = new Set([
   "preconditions",
 ]);
 
-function stable(value: unknown): string {
+export function stable(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stable).join(",")}]`;
   }

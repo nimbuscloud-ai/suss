@@ -58,6 +58,115 @@ Pick a pack whose effect is easy to state, which in practice means the
 call writes its container as a literal. Two seeds take about a second,
 and each one after that adds about half a second.
 
+## The object in front of the call
+
+A pack follows an object that a library makes or passes in: an Express
+app, a request, a Prisma client, a queue. The rewrites in
+`src/indirection` put something between that object and its use.
+
+```ts
+app.get("/items", items);
+
+// the same app, "a parameter in another file"
+register(app); // register.ts: other.get("/items", items)
+```
+
+There is a small program for every pack, and each one is rewritten in
+every way `forms.ts` lists. A rewrite is written once. It takes how the
+object is made and the one thing the program does with it, and it
+doesn't know whether it moves a router or a Redis client. `language.ts`
+writes the result as TypeScript, as JavaScript with `require`, as
+Python or as Ruby.
+
+A rewritten program has to give the same answer as the direct one: the
+same route with the same statuses, conditions and middleware, or the
+same call, reached from the same function.
+
+| A rewrite is | When the run on it |
+|---|---|
+| same | says the same as the run on the direct program |
+| wrong | states something that isn't so, such as another route or another table |
+| missing | leaves something out, and nothing in it says so |
+| noted | leaves something out, and says there is something it couldn't read |
+
+`knownGaps.json` lists every rewrite that isn't the same. A new one
+fails the suite, and so does one in the file that is fixed. The numbers
+in `knownGaps.test.ts` say how long each list is, so a change that makes
+a list longer shows up in review.
+
+```sh
+npm run -w @suss/metamorphic indirection express redis  # two packs
+npm run -w @suss/metamorphic indirection                # every pack
+npm run -w @suss/metamorphic indirection:write          # take out what is fixed
+```
+
+`npm test` runs one in twelve of the rewrites, always the same ones.
+The nightly Fuzz workflow runs all of them, with `ALL_REWRITES=1`.
+
+### Adding a seed
+
+A pack without a program fails `seeds.test.ts`.
+
+- For a pack that reads a call, add a `callSeed` in
+  `src/indirection/seeds`. It takes how the object is made, its type,
+  and the call as a function of an expression for the object.
+- For a pack that finds routes or components, write every object of the
+  program out as `Parts`. `hono.ts` is a short one to start from. The
+  rewrites move each object in `objects`, one at a time, and leave the
+  definitions in `fixed` alone.
+- For a pack that doesn't follow any object, add the reason to
+  `withoutSeed.ts`.
+
+The library's type declarations go in `library`, so nothing has to be
+installed. Add the seed to its group in `seeds.ts`, and then write its
+gaps to the file:
+
+```sh
+npm run -w @suss/metamorphic indirection:write kysely
+```
+
+`indirection:write` refuses a gap of any seed it isn't given, because
+that is something suss read before. Read the new entries before you
+commit them. A program that wouldn't run gives a gap that isn't suss's.
+An object that can only be used once, or only while a request runs,
+can't be moved to the top of a file, for example.
+
+### Adding a rewrite
+
+1. Add its title to `FORMS` in `forms.ts`. It becomes a row of the table.
+2. Write it in `MADE_FORMS`, for an object the program makes, and in
+   `GIVEN_FORMS`, for one a function gets with every call. Each says what
+   goes in the object's place: an expression, and the statements or the
+   files it needs. Give null where the program would fail or nobody would
+   write it.
+3. If the languages spell it differently, add a piece to `Language` and
+   write it in all four.
+4. Ruby methods aren't values, so a Rails action or a resolver in
+   graphql-ruby has its forms written by hand in `rubyMethods.ts` and
+   `rails.ts`. A rewrite that isn't there is left out for them.
+5. Write its gaps with `indirection:write "the title"`, and change the
+   numbers in `knownGaps.test.ts`.
+
+### What the table doesn't have yet
+
+- **Languages:** Go and Rust have no writer in `language.ts`. JavaScript
+  with `require` is there for Express, Fastify, Hono, Next.js, Lambda,
+  axios, pg, Node and Apollo Server.
+- **Packs:** `withoutSeed.ts` has eleven, each with the reason. The gRPC
+  and Connect packs need a seed with their first pattern.
+- **Values a pack declares:** a program has one use of each object. No
+  rewrite moves an error handler, a request's body or headers, a
+  transaction that a store passes to a callback, or the command that an
+  AWS client sends.
+- **Ways of passing a value:** nothing goes through an array or a map, a
+  base class, a default parameter, a variable that is assigned twice, or
+  two of the rewrites one after the other.
+- **Python conditions:** suss keeps them as source text, so a rewrite
+  can't show that suss lost track of the request in one.
+- **Programs suss doesn't read directly:** `missingDirectly` in
+  `knownGaps.json` says what is left out of each, and the rewrites of
+  that part aren't judged.
+
 ## Known gaps
 
 `KNOWN_GAPS` in `src/rewrite.test.ts` lists the rewrites suss does not

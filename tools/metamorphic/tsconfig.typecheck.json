@@ -9,6 +9,12 @@
   },
   "references": [
     {
+      "path": "../../packages/adapter/python/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/adapter/ruby/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../packages/adapter/typescript/tsconfig.typecheck.json"
     },
     {
@@ -21,7 +27,13 @@
       "path": "../../packages/framework/aws-dynamodb/tsconfig.typecheck.json"
     },
     {
+      "path": "../../packages/framework/aws-lambda/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../packages/framework/redis/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/packs/tsconfig.typecheck.json"
     },
     {
       "path": "../test-project/tsconfig.typecheck.json"
