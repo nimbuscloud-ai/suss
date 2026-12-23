@@ -1,10 +1,10 @@
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  copySource,
   FRAMEWORKS_DIR,
   frameworkHeading,
   frameworkProblems,
@@ -12,7 +12,6 @@ import {
   readFrameworkApps,
   routesNotCalled,
   routesOutOfStep,
-  sourceDir,
 } from "./frameworkApps.js";
 import { INSTALLERS } from "./installers.js";
 import { clientCalls, findingRowsByUnit, servedRows } from "./project.js";
@@ -28,7 +27,7 @@ import type { ConformanceRow } from "./rows.js";
 const KINDS = ["route", "finding"] as const;
 
 for (const app of readFrameworkApps(FRAMEWORKS_DIR)) {
-  describe(`frameworks/${app.name}`, () => {
+  describe(`frameworks/${app.name} on version ${app.version}`, () => {
     let out = "";
     let copy = "";
     let rows: ConformanceRow[] = [];
@@ -41,7 +40,7 @@ for (const app of readFrameworkApps(FRAMEWORKS_DIR)) {
       copy = runDirectory(root, `${app.name}-app`);
       // Read in place, an app would find the packages this repository
       // installs for itself, in whatever version it has.
-      fs.cpSync(sourceDir(app), copy, { recursive: true });
+      copySource(app, copy);
       const summaries = extractCopy(copy, app.config, out);
       const check = checkSummaries(out);
       run = check.run;
@@ -61,11 +60,11 @@ for (const app of readFrameworkApps(FRAMEWORKS_DIR)) {
       expect(routesOutOfStep(app), outOfStepHeading(app)).toEqual([]);
     });
 
-    it.each(app.config.versions)(
+    it.each(app.config.packages)(
       "has responses from the %s it asks for",
       (name) => {
-        expect(app.responses.versions[name]).toBe(
-          INSTALLERS[app.config.install].pinned(sourceDir(app), name),
+        expect(app.responses.packages[name]).toBe(
+          INSTALLERS[app.config.install].pinned(copy, name),
         );
       },
     );

@@ -1,5 +1,5 @@
 {
-  "versions": { "express": "5.3.0" },
+  "packages": { "express": "4.22.3" },
   "routes": [
     { "method": "GET", "path": "/about", "statuses": [200] },
     { "method": "GET", "path": "/account", "statuses": [200, 401] },
@@ -20,6 +20,7 @@
     { "method": "GET", "path": "/shelves", "statuses": [200] },
     { "method": "POST", "path": "/shelves", "statuses": [201, 400] },
     { "method": "GET", "path": "/staff", "statuses": [200] },
+    { "method": "GET", "path": "/stock", "statuses": [200] },
     { "method": "GET", "path": "/{}.txt", "statuses": [200] }
   ]
 }

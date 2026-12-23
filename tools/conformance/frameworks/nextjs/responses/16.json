@@ -1,5 +1,5 @@
 {
-  "versions": { "next": "16.5.3" },
+  "packages": { "next": "16.5.3" },
   "routes": [
     { "method": "GET", "path": "/api/cart", "statuses": [200] },
     { "method": "*", "path": "/api/contact", "statuses": [307, 500] },

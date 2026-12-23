@@ -4,5 +4,6 @@
   "install": "npm",
   "start": ["npx", "next", "dev"],
   "env": { "NEXT_TELEMETRY_DISABLED": "1" },
-  "versions": ["next"]
+  "packages": ["next"],
+  "versions": ["16"]
 }

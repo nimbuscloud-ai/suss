@@ -1,12 +1,14 @@
 /**
  * One small app per web framework, compared with what the framework
- * itself sent back. `responses.json` has the statuses the running app
- * gave for each request in `requests.json`, and `bugs.json` lists what
- * suss doesn't read yet. suss has to give the routes those two files add
- * up to, and `check` can't report anything about the app's own client,
- * which handles every status, unless `bugs.json` lists that too.
+ * itself sent back. `responses/` has the statuses the running app gave
+ * for each request in `requests.json`, and `bugs.json` lists what suss
+ * doesn't read yet. suss has to give the routes those two add up to, and
+ * `check` can't report anything about the app's own client, which
+ * handles every status, unless `bugs.json` lists that too.
  *
- * Only the `responses` script runs an app. The comparison reads files.
+ * An app is run and read once for each major version of its framework
+ * that `app.json` lists, and each version is a `FrameworkApp` here. Only
+ * the `responses` script runs an app. The comparison reads files.
  */
 
 import fs from "node:fs";
@@ -25,12 +27,20 @@ export interface AppConfig extends LanguageRunner {
   /** The command that starts the app on the port in `PORT`. */
   readonly start: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
-  /** The packages whose versions the responses depend on. */
+  /** The packages whose exact versions are recorded with the responses. */
+  readonly packages: readonly string[];
+  /** The major versions of the framework the app is read for. */
   readonly versions: readonly string[];
 }
 
+/** What a request or a bug can be limited to. */
+interface OnVersions {
+  /** Left out when it is about every version of the app. */
+  readonly versions?: readonly string[];
+}
+
 /** One request, and the route that takes it, such as `GET /books/{}`. */
-export interface RouteRequest {
+export interface RouteRequest extends OnVersions {
   readonly route: string;
   /** Needed for a `*` route, which takes every method. */
   readonly method?: string;
@@ -46,17 +56,20 @@ export interface RouteResponses {
 }
 
 export interface Responses {
-  readonly versions: Readonly<Record<string, string>>;
+  /** The exact version of each package in `app.json`. */
+  readonly packages: Readonly<Record<string, string>>;
   readonly routes: readonly RouteResponses[];
 }
 
-export interface FrameworkBug extends RowChange {
+export interface FrameworkBug extends RowChange, OnVersions {
   /** What suss reads wrongly, or doesn't read, and what the framework does. */
   readonly bug: string;
 }
 
+/** One app on one version of its framework. */
 export interface FrameworkApp {
   readonly name: string;
+  readonly version: string;
   readonly dir: string;
   readonly config: AppConfig;
   readonly requests: readonly RouteRequest[];
@@ -69,34 +82,64 @@ export const FRAMEWORKS_DIR = path.resolve(
   "../frameworks",
 );
 
-export function sourceDir(app: FrameworkApp): string {
-  return path.join(app.dir, "app");
+/**
+ * Writes the app's source for its version into a folder: `app/`, and
+ * over it the files in `app-<version>/`, which are the ones that version
+ * needs in another form. The manifest is always one of them.
+ */
+export function copySource(app: FrameworkApp, to: string): void {
+  fs.cpSync(path.join(app.dir, "app"), to, { recursive: true });
+  const own = path.join(app.dir, `app-${app.version}`);
+  if (fs.existsSync(own)) {
+    fs.cpSync(own, to, { recursive: true });
+  }
 }
 
-export function readFrameworkApp(dir: string): FrameworkApp {
+export function responsesFile(app: FrameworkApp): string {
+  return path.join(app.dir, "responses", `${app.version}.json`);
+}
+
+function isFor(version: string): (one: OnVersions) => boolean {
+  return (one) => one.versions === undefined || one.versions.includes(version);
+}
+
+/** The app once for each version it lists. */
+export function readFrameworkApp(dir: string): FrameworkApp[] {
   const file = (name: string) => path.join(dir, name);
-  return {
-    name: path.basename(dir),
-    dir,
-    config: JSON.parse(fs.readFileSync(file("app.json"), "utf8")) as AppConfig,
-    requests: readJson<{ requests: RouteRequest[] }>(file("requests.json"), {
-      requests: [],
-    }).requests,
-    responses: readJson<Responses>(file("responses.json"), {
-      versions: {},
-      routes: [],
-    }),
-    bugs: readJson<{ bugs: FrameworkBug[] }>(file("bugs.json"), { bugs: [] })
-      .bugs,
-  };
+  const config = JSON.parse(
+    fs.readFileSync(file("app.json"), "utf8"),
+  ) as AppConfig;
+  const { requests } = readJson<{ requests: RouteRequest[] }>(
+    file("requests.json"),
+    { requests: [] },
+  );
+  const { bugs } = readJson<{ bugs: FrameworkBug[] }>(file("bugs.json"), {
+    bugs: [],
+  });
+  return config.versions.map((version) => {
+    const app = {
+      name: path.basename(dir),
+      version,
+      dir,
+      config,
+      requests: requests.filter(isFor(version)),
+      responses: { packages: {}, routes: [] },
+      bugs: bugs.filter(isFor(version)),
+    };
+    return {
+      ...app,
+      responses: readJson<Responses>(responsesFile(app), app.responses),
+    };
+  });
 }
 
 export function readFrameworkApps(root: string): FrameworkApp[] {
   return fs
     .readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map((entry) => readFrameworkApp(path.join(root, entry.name)))
-    .sort((a, b) => (a.name < b.name ? -1 : 1));
+    .map((entry) => entry.name)
+    .sort()
+    .flatMap((name) => readFrameworkApp(path.join(root, name)));
 }
 
 const LITERAL_CHARACTERS = /[.*+?^$()|[\]\\]/g;
@@ -131,14 +174,14 @@ export function frameworkProblems(
     rows.filter((row) => row.kind === kind),
     {
       outOfDate: (entry) =>
-        `bugs.json lists this bug, and suss now reads the app as if it were fixed: ${entry.bug} Take the entry out.`,
+        `bugs.json lists this bug, and suss now reads the app as if it were fixed: ${entry.bug} Take the entry out, or limit it to the versions that still have the bug.`,
       idle: (entry) =>
-        `An entry in bugs.json changes nothing, because its row is not in responses.json or already reads that way: ${whatEntrySays(entry)}`,
+        `An entry in bugs.json changes nothing, because its row is not in ${recorded(app)} or already reads that way: ${whatEntrySays(entry)}`,
     },
   );
 }
 
-/** The routes in `responses.json` that no client call suss read goes to. `check` can't say anything about those. */
+/** The recorded routes that no client call suss read goes to. `check` can't say anything about those. */
 export function routesNotCalled(
   app: FrameworkApp,
   calls: ReadonlyArray<{ method: string; path: string }>,
@@ -155,29 +198,32 @@ export function routesNotCalled(
     .map((route) => `${route.method} ${route.path}`);
 }
 
-/** The routes `requests.json` has and `responses.json` lacks, or the other way round. */
+/** The routes that are requested and have no recorded response, or the other way round. */
 export function routesOutOfStep(app: FrameworkApp): string[] {
   const requested = new Set(app.requests.map((request) => request.route));
-  const recorded = new Set(
+  const sent = new Set(
     app.responses.routes.map((route) => `${route.method} ${route.path}`),
   );
   return [
-    ...[...requested].filter((route) => !recorded.has(route)),
-    ...[...recorded].filter((route) => !requested.has(route)),
+    ...[...requested].filter((route) => !sent.has(route)),
+    ...[...sent].filter((route) => !requested.has(route)),
   ].sort();
 }
 
-const HOW_TO_RECORD = "npm run -w @suss/conformance responses";
+function recorded(app: FrameworkApp): string {
+  return `responses/${app.version}.json`;
+}
+
+function howToRecord(app: FrameworkApp): string {
+  return `\`npm run -w @suss/conformance responses ${app.name}\``;
+}
 
 /** The message a failing comparison prints above its lines. */
 export function frameworkHeading(app: FrameworkApp, kind: string): string {
-  const about = Object.entries(app.responses.versions)
-    .map(([name, version]) => `${name} ${version}`)
-    .join(", ");
-  return `suss gives ${kind} rows for frameworks/${app.name} other than the ones responses.json (${about}) and bugs.json add up to. What suss gets wrong goes in bugs.json until it is fixed. If the app can send a status responses.json lacks, add the request that gets it to requests.json and run \`${HOW_TO_RECORD} ${app.name}\`.`;
+  return `suss gives ${kind} rows for frameworks/${app.name} other than the ones ${recorded(app)} and bugs.json add up to. What suss gets wrong goes in bugs.json until it is fixed. If the app can send a status ${recorded(app)} lacks, add the request that gets it to requests.json and run ${howToRecord(app)}.`;
 }
 
 /** The message for an app whose recorded responses are for other requests. */
 export function outOfStepHeading(app: FrameworkApp): string {
-  return `requests.json and responses.json of frameworks/${app.name} have different routes. Run \`${HOW_TO_RECORD} ${app.name}\`.`;
+  return `requests.json and ${recorded(app)} of frameworks/${app.name} have different routes. Run ${howToRecord(app)}.`;
 }

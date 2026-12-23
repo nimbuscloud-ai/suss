@@ -87,6 +87,16 @@ export async function loadScan(page: string) {
   return scan.page;
 }
 
+export async function loadStock(branch: string) {
+  const response = await fetch(`${base}/stock?branch=${branch}`);
+  if (!response.ok) {
+    return null;
+  }
+
+  const stock = await response.json();
+  return stock.count;
+}
+
 export async function loadReport() {
   const response = await fetch(`${base}/report`);
   if (response.status === 500) {

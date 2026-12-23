@@ -23,6 +23,12 @@
     { "route": "GET /{}.txt", "url": "/hours.txt" },
     { "route": "GET /loans/{}-{}", "url": "/loans/may-june" },
     { "route": "GET /scans/{}", "url": "/scans/atlas/3" },
+    { "route": "GET /stock", "url": "/stock?branch=main" },
+    {
+      "route": "GET /stock",
+      "url": "/stock?branch=east",
+      "versions": ["5"]
+    },
     { "route": "GET /report", "url": "/report" },
     { "route": "GET /export", "url": "/export?format=csv" },
     { "route": "GET /export", "url": "/export?format=pdf" },

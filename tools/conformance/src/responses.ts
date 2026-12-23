@@ -4,10 +4,10 @@
  *
  *   npm run -w @suss/conformance responses express nextjs
  *
- * For each app it copies `app/` to a temporary folder, installs the
- * packages there, starts the app, sends every request in
+ * For each version of an app it copies the source to a temporary folder,
+ * installs the packages there, starts the app, sends every request in
  * `requests.json`, and writes the status each route gave to
- * `responses.json`. It needs a network, so CI doesn't run it. Run it when
+ * `responses/`. It needs a network, so CI doesn't run it. Run it when
  * an app or its requests change, and again for a new major version.
  */
 
@@ -19,10 +19,11 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
+  copySource,
   FRAMEWORKS_DIR,
   pathFits,
   readFrameworkApp,
-  sourceDir,
+  responsesFile,
 } from "./frameworkApps.js";
 import { INSTALLERS } from "./installers.js";
 import { sortedSet } from "./rows.js";
@@ -194,8 +195,8 @@ async function responsesOf(app: FrameworkApp, dir: string): Promise<Responses> {
     await waitUntilOpen(child, port);
     const routes = await sendAll(app, port);
     return {
-      versions: Object.fromEntries(
-        app.config.versions.map((name) => [
+      packages: Object.fromEntries(
+        app.config.packages.map((name) => [
           name,
           installer.installed(dir, name),
         ]),
@@ -209,11 +210,12 @@ async function responsesOf(app: FrameworkApp, dir: string): Promise<Responses> {
 }
 
 function writeResponses(app: FrameworkApp, responses: Responses): void {
-  const file = path.join(app.dir, "responses.json");
+  const file = responsesFile(app);
   const lines = responses.routes.map((route) => JSON.stringify(route));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
     file,
-    `{\n"versions": ${JSON.stringify(responses.versions)},\n"routes": [\n${lines.join(",\n")}\n]\n}\n`,
+    `{\n"packages": ${JSON.stringify(responses.packages)},\n"routes": [\n${lines.join(",\n")}\n]\n}\n`,
   );
   const formatted = spawnSync("npx", ["biome", "format", "--write", file], {
     stdio: "inherit",
@@ -223,11 +225,11 @@ function writeResponses(app: FrameworkApp, responses: Responses): void {
   }
 }
 
-async function record(name: string): Promise<void> {
-  const app = readFrameworkApp(path.join(FRAMEWORKS_DIR, name));
-  const dir = runDirectory(path.join(os.tmpdir(), "suss-responses"), name);
+async function record(app: FrameworkApp): Promise<void> {
+  const root = path.join(os.tmpdir(), "suss-responses");
+  const dir = runDirectory(root, `${app.name}-${app.version}`);
   try {
-    fs.cpSync(sourceDir(app), dir, { recursive: true });
+    copySource(app, dir);
     writeResponses(app, await responsesOf(app, dir));
   } finally {
     removeRunDirectory(dir);
@@ -243,5 +245,7 @@ if (names.length === 0) {
 }
 
 for (const name of names) {
-  await record(name);
+  for (const app of readFrameworkApp(path.join(FRAMEWORKS_DIR, name))) {
+    await record(app);
+  }
 }

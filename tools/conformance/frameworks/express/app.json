@@ -3,5 +3,6 @@
   "packs": ["express", "fetch"],
   "install": "npm",
   "start": ["node", "--import", "tsx", "src/server.ts"],
-  "versions": ["express"]
+  "packages": ["express"],
+  "versions": ["4", "5"]
 }

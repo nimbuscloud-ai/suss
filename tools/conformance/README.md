@@ -81,22 +81,29 @@ A difference no entry explains fails the test, with a line per missing row, extr
 | file | contents |
 |---|---|
 | `app/` | the server, its manifest with exact versions, and a client that calls every route and handles every status |
-| `app.json` | the language and packs suss reads the app with, and how to install and start it |
+| `app.json` | the language and packs suss reads the app with, how to install and start it, and the major versions it runs on |
+| `app-<version>/` | the files one version needs in another form, including its manifest |
 | `requests.json` | each request to send, and the route that takes it |
-| `responses.json` | the statuses each route gave, and the framework's version. The script writes this file. |
+| `responses/<version>.json` | the statuses each route gave on that version. The script writes these files. |
 | `bugs.json` | what suss gets wrong today |
 
-The suite never starts an app. It copies `app/` to a temporary folder, reads it there without installed packages, and fails when:
+The suite never starts an app. For each version it copies `app/` to a temporary folder, puts that version's own files over it, reads the copy without installed packages, and fails when:
 
 - suss has a wrong path or status, or misses one, and `bugs.json` doesn't list it
 - `check` reports anything about the client that `bugs.json` doesn't list
 - an entry in `bugs.json` is fixed, or changes nothing
 - suss doesn't read a client call to one of the routes
-- `responses.json` is for other requests, or another version, than the app has
+- the recorded responses are for other requests, or another version, than the app has
 
 Entries in `bugs.json` work as they do for the other apps, without a `language`. An `extra` finding has the client function in `unit` and the statuses it's about in `statuses`. A limit that a pack's README states goes in as well, so the file has everything a user of that framework would run into. When you fix a bug, take its entries out in the same commit.
 
 A route that takes every method has `*` for its method, and each request to it gives its own. `{}` in a path is a parameter or a wildcard.
+
+### More than one version
+
+`app/` is written for the newest version in `app.json`. A form that another version spells differently goes in a file of its own, and that version's folder has the other spelling. Express 5 has `/*page` in `app/src/scans.ts`, and `app-4/src/scans.ts` has `/*`.
+
+`versions` on a request or on an entry in `bugs.json` limits it to those versions. Express 4 never responds when an async route throws, so the request that makes one throw is for version 5 only.
 
 ### Recording the responses
 
@@ -104,7 +111,7 @@ A route that takes every method has `*` for its method, and each request to it g
 npm run -w @suss/conformance responses express
 ```
 
-Run it after changing an app or its requests, and for a new major version after changing the version in the app's manifest. It installs the packages in a temporary folder without their install scripts, starts the app, sends the requests in order, and writes `responses.json`. It needs a network, so CI doesn't run it.
+Run it after changing an app or its requests, and after adding a version. For each version it installs the packages in a temporary folder without their install scripts, starts the app, sends the requests in order, and writes the version's file in `responses/`. It needs a network, so CI doesn't run it.
 
 ### Adding a framework
 

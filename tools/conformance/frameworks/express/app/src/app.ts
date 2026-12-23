@@ -7,6 +7,8 @@ import express, {
 import { requireCard } from "./auth.js";
 import { books } from "./books.js";
 import { members } from "./members.js";
+import { scans } from "./scans.js";
+import { countCopies } from "./stock.js";
 
 export const app = express();
 const staff = express();
@@ -67,8 +69,9 @@ app.get("/loans/:from-:to", (req, res) => {
   res.json({ from: req.params.from, to: req.params.to });
 });
 
-app.get("/scans/*page", (req, res) => {
-  res.json({ page: req.params.page });
+app.get("/stock", async (req, res) => {
+  const count = await countCopies(String(req.query.branch));
+  res.json({ count });
 });
 
 app.get("/report", () => {
@@ -91,6 +94,7 @@ staff.get("/", (_req, res) => {
 app.use("/staff", staff);
 app.use("/books", books);
 app.use("/members", members);
+app.use("/scans", scans);
 
 app.use((_req, res) => {
   res.status(404).json({ error: "no such page" });
