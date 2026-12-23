@@ -118,6 +118,8 @@ export interface MountPrefixIndex {
   servedBeside?: ReadonlyMap<string, readonly MountBeside[]>;
   /** By pack that states what it serves beside its routes, the creation site of every app and router it builds. */
   servers?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The calls that register a plugin suss followed, by node id. */
+  pluginsFollowed?: ReadonlySet<string> | undefined;
   /** By router node id, every call that mounts it, whether or not its path reads. */
   mountCalls?: ReadonlyMap<string, readonly MountCall[]>;
   /** By mount call, where among its arguments the routers it mounts are. */
@@ -826,6 +828,20 @@ export function receiverOf(
   match: { importModule: string; importName: string },
   resolution: ResolutionStore | undefined,
 ): ResolvedReceiver {
+  // First, since a plugin's parameter often has the outer app's name.
+  const given = resolution?.givenAppsAt(subject) ?? [];
+  const [app] = given;
+  if (app !== undefined) {
+    if (given.length > 1) {
+      return { kind: "several", candidates: given.length };
+    }
+
+    return app.importModule === match.importModule &&
+      app.importName === match.importName
+      ? { kind: "routable", node: app.node }
+      : NOT_A_ROUTABLE;
+  }
+
   if (Node.isIdentifier(subject)) {
     const known = subjects.get(subject.getText());
     if (known !== undefined) {

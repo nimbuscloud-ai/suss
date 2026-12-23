@@ -9,6 +9,8 @@
   "sent": "fastify: reply property that Fastify 4 lets a handler set to true, the older spelling of hijack",
   "params": "fastify: request property with the path parameters the route matched",
   "register": "fastify: app method adding a plugin",
+  "prefix": "fastify: register option, the path in front of the plugin's routes",
+  "encapsulate": "fastify-plugin: option that gives the plugin an app of its own after all",
   "addHttpMethod": "fastify: app method adding a verb the app can register routes for",
   "withTypeProvider": "fastify: app method returning the same app under another type",
   "setErrorHandler": "fastify: app method registering the error handler",

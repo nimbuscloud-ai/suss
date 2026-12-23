@@ -2049,6 +2049,28 @@ export interface PackWords {
   readonly leavesArgumentsAlone?: readonly CallLeavingArgumentsAlone[];
 }
 
+/**
+ * How an app registers a plugin, as Fastify's
+ * `app.register(orders, { prefix: "/v1" })` does. The framework calls
+ * `orders` with an app of its own, whose routes are served under the
+ * prefix. A call to `method` whose plugin can't be followed is listed
+ * among what the run didn't read when `registersUnread` lists it too.
+ */
+export interface PluginRegistration {
+  readonly method: string;
+  /** Argument position of the plugin. A promise of a module gives its default export. */
+  readonly targetPosition: number;
+  /** Which of the plugin's parameters gets the app. */
+  readonly appParameter: number;
+  /** Argument position of the options, and the key in them that sets the prefix. */
+  readonly optionsPosition: number;
+  readonly prefix: string;
+  /** The module whose function, called on a plugin, makes it register on the outer app with no prefix. */
+  readonly sharedBy?: string;
+  /** The key that turns that off when it's true, in the options that function takes second. */
+  readonly encapsulate?: string;
+}
+
 /** One function a pack says leaves its arguments alone, as `PackWords` lists it. */
 export interface CallLeavingArgumentsAlone {
   readonly module: string;
@@ -2425,6 +2447,8 @@ export interface PatternPack {
    * call to one, with its file and line, among what it didn't read.
    */
   registersUnread?: readonly string[];
+  /** How an app registers a plugin, a function the framework calls with an app to register on. */
+  plugins?: PluginRegistration;
   /**
    * The transport written into `BoundaryBinding.transport` on discovered
    * units, such as `"http"` or `"in-process"`. It is required so a pack

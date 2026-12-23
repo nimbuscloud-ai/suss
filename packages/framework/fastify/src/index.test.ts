@@ -633,16 +633,21 @@ app.get("/health", async () => ({ ok: true }));
 app.route({ method: "GET", url: "/users", handler: async () => [] });
 app.register(orders, { prefix: "/v1/orders" });
 app.setErrorHandler((error, request, reply) => reply.code(500).send({}));
+app.register(import("@fastify/cors"));
+app.register(async (inner) => {
+  inner.addHook("onRequest", async () => {});
+});
 app.log.info("up");
 app.listen({ port: 3000 });
 `,
     });
 
-    expect(routes).toHaveLength(2);
-    expect(unread).toEqual([
+    expect(routes).toHaveLength(3);
+    expect([...unread].sort()).toEqual([
       'app.addHook("preHandler") /shop/src/app.ts:4',
-      "app.register /shop/src/app.ts:8",
+      "app.register /shop/src/app.ts:10",
       "app.setErrorHandler /shop/src/app.ts:9",
+      'inner.addHook("onRequest") /shop/src/app.ts:12',
     ]);
   });
 
@@ -679,8 +684,9 @@ app.register(orders, { prefix: "/v1/orders" });
       ).toMatchObject([
         { method: "GET", path: "/health" },
         { method: "POST", path: "/orders" },
+        { method: "GET", path: "/v1/orders/:id" },
       ]);
-      expect(unread).toEqual(["app.register /shop/src/app.ts:7"]);
+      expect(unread).toEqual([]);
     },
   );
 
@@ -700,12 +706,11 @@ app.get("/health", async () => ({ ok: true }));
 
   it("lists them for an app with no route of its own", async () => {
     const { routes, unread } = await run({
-      "orders.ts": ORDERS,
       "app.ts": `import { fastify } from "fastify";
-import { orders } from "./orders.js";
+import autoload from "@fastify/autoload";
 export function build() {
   const app = fastify();
-  app.register(orders, { prefix: "/v1/orders" });
+  app.register(autoload, { dir: "plugins" });
   return app;
 }
 `,
