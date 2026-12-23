@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  formatExtractionReport,
-  formatSkippedFiles,
-  incompletenessPathFor,
-} from "./extract.js";
+import { formatExtractionReport, incompletenessPathFor } from "./extract.js";
+import { formatSkippedFiles } from "./skippedLines.js";
 
 import type { ExtractionReport, PackFunnel } from "@suss/adapter-typescript";
 
@@ -339,6 +336,24 @@ describe("formatSkippedFiles", () => {
     );
     expect(formatSkippedFiles([shut("a.ts"), shut("b.ts")], "/shop")).toBe(
       "Skipped src/a.ts and 1 more file because they couldn't be opened: permission denied\n",
+    );
+  });
+
+  it("counts the folders it couldn't list in a line before the files", () => {
+    const folder = (name: string) => ({
+      file: `/shop/${name}`,
+      cause: "notListed" as const,
+      message: "permission denied",
+    });
+
+    expect(
+      formatSkippedFiles(
+        [shut("a.ts"), folder("pgdata"), folder("redis"), folder("mongo")],
+        "/shop",
+      ),
+    ).toBe(
+      "Skipped the folder pgdata and 2 more folders because they couldn't be opened: permission denied\n" +
+        "Skipped src/a.ts because it couldn't be opened: permission denied\n",
     );
   });
 

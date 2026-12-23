@@ -18,8 +18,10 @@ import path from "node:path";
 import { ts } from "ts-morph";
 
 import { workspaceAt } from "../workspacePatterns.js";
+import { readDirectoryNoting } from "./refusedFolders.js";
 
 import type { TsconfigProblem } from "@suss/extractor";
+import type { RefusedFolders } from "./refusedFolders.js";
 
 export interface TsconfigFileRead {
   /** Null when TypeScript could not read the file as JSON. */
@@ -31,6 +33,7 @@ export interface TsconfigFileRead {
    */
   throughWorkspaceLink: boolean;
   problems: TsconfigProblem[];
+  refusedFolders: RefusedFolders;
 }
 
 /** TypeScript's "File '{0}' not found.", which an `extends` that resolves to nothing reports. */
@@ -46,22 +49,28 @@ export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
       parsed: null,
       throughWorkspaceLink: false,
       problems: problemsOf([error], tsConfigFilePath),
+      refusedFolders: new Map(),
     };
   }
 
+  const refusedFolders = new Map<string, unknown>();
+  const readDirectory = readDirectoryNoting(refusedFolders);
   // Parsed from the source file, so each error says where in it TypeScript found it.
   const plain = parseTsconfigWith(
     ts.readJsonConfigFile(tsConfigFilePath, ts.sys.readFile),
-    ts.sys,
+    { ...ts.sys, readDirectory },
     tsConfigFilePath,
   );
   const linked =
-    missingFiles(plain).size > 0 ? linkedRead(tsConfigFilePath) : null;
+    missingFiles(plain).size > 0
+      ? linkedRead(tsConfigFilePath, readDirectory)
+      : null;
   if (linked === null || !resolvesMore(linked, plain)) {
     return {
       parsed: plain,
       throughWorkspaceLink: false,
       problems: problemsOf(plain.errors, tsConfigFilePath),
+      refusedFolders,
     };
   }
 
@@ -69,6 +78,7 @@ export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
     parsed: linked,
     throughWorkspaceLink: true,
     problems: problemsOf(linked.errors, tsConfigFilePath),
+    refusedFolders,
   };
 }
 
@@ -136,13 +146,16 @@ function resolvesMore(
 }
 
 /** The parse records what it read on the source file, so this read takes a fresh one. */
-function linkedRead(tsConfigFilePath: string): ts.ParsedCommandLine | null {
+function linkedRead(
+  tsConfigFilePath: string,
+  readDirectory: ts.ParseConfigHost["readDirectory"],
+): ts.ParsedCommandLine | null {
   const links = workspaceLinksFor(path.dirname(tsConfigFilePath));
   if (links === null) {
     return null;
   }
 
-  const host = linkingHost(links);
+  const host = linkingHost(links, readDirectory);
   return parseTsconfigWith(
     ts.readJsonConfigFile(tsConfigFilePath, host.readFile),
     host,
@@ -218,12 +231,13 @@ function withForwardSlashes(filePath: string): string {
 /** TypeScript's own host, except that each workspace package is found at its link. */
 function linkingHost(
   links: WorkspaceLinks,
+  readDirectory: ts.ParseConfigHost["readDirectory"],
 ): ts.ParseConfigHost & ts.ModuleResolutionHost {
   const onDisk = (requested: string): string =>
     linkedPath(links, requested) ?? requested;
   return {
     useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
-    readDirectory: (...args) => ts.sys.readDirectory(...args),
+    readDirectory,
     fileExists: (requested) => ts.sys.fileExists(onDisk(requested)),
     readFile: (requested) => ts.sys.readFile(onDisk(requested)),
     directoryExists: (requested) =>

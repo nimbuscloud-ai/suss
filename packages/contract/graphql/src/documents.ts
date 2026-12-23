@@ -159,6 +159,12 @@ export interface GraphqlDocumentFilesOptions extends GraphqlDocumentsOptions {
   projectRoot?: string;
 }
 
+export interface GraphqlDocumentsPathOptions
+  extends GraphqlDocumentFilesOptions {
+  /** Called with each folder the system doesn't let suss list. The rest is still read. */
+  onFolderNotListed?: (folder: string, error: unknown) => void;
+}
+
 /**
  * Reads `.graphql` and `.gql` files and converts them. A file that cannot
  * be read is skipped, so one bad path does not lose the rest.
@@ -194,7 +200,7 @@ export function graphqlDocumentFilesToSummaries(
  */
 export function graphqlDocumentsPathToSummaries(
   specPath: string,
-  options: GraphqlDocumentFilesOptions = {},
+  { onFolderNotListed, ...options }: GraphqlDocumentsPathOptions = {},
 ): BehavioralSummary[] {
   const absolute = path.resolve(specPath);
   if (!fs.existsSync(absolute)) {
@@ -204,7 +210,9 @@ export function graphqlDocumentsPathToSummaries(
   }
   const stat = fs.statSync(absolute);
   const isDirectory = stat.isDirectory();
-  const files = isDirectory ? walkForDocuments(absolute) : [absolute];
+  const files = isDirectory
+    ? walkForDocuments(absolute, onFolderNotListed)
+    : [absolute];
   return graphqlDocumentFilesToSummaries(files, {
     rootDir: isDirectory ? absolute : path.dirname(absolute),
     ...options,
@@ -215,9 +223,17 @@ export function graphqlDocumentsPathToSummaries(
 // File discovery
 // ---------------------------------------------------------------------------
 
-function walkForDocuments(dir: string): string[] {
+function walkForDocuments(
+  dir: string,
+  onFolderNotListed: GraphqlDocumentsPathOptions["onFolderNotListed"],
+): string[] {
   const out: string[] = [];
-  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  let entries: fs.Dirent[] = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    onFolderNotListed?.(dir, error);
+  }
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isFile()) {
@@ -225,7 +241,7 @@ function walkForDocuments(dir: string): string[] {
         out.push(full);
       }
     } else if (entry.isDirectory() && entry.name !== "node_modules") {
-      out.push(...walkForDocuments(full));
+      out.push(...walkForDocuments(full, onFolderNotListed));
     }
   }
   return out.sort();

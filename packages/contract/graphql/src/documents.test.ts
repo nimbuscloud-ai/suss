@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -408,6 +410,31 @@ describe("graphqlDocumentsPathToSummaries", () => {
       /No GraphQL documents found/,
     );
   });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "reads the rest of a directory with a folder in it that suss can't list",
+    () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-documents-"));
+      const shut = path.join(dir, "shut");
+      fs.mkdirSync(shut);
+      fs.writeFileSync(path.join(dir, "shop.graphql"), "query Shop { name }");
+      fs.chmodSync(shut, 0o000);
+      const notListed: string[] = [];
+
+      try {
+        const summaries = graphqlDocumentsPathToSummaries(dir, {
+          onFolderNotListed: (folder) => notListed.push(folder),
+        });
+
+        expect(summaries.map((s) => s.identity.name)).toEqual(["Shop"]);
+        expect(graphqlDocumentsPathToSummaries(dir)).toEqual(summaries);
+        expect(notListed).toEqual([shut]);
+      } finally {
+        fs.chmodSync(shut, 0o755);
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("records each file's path from the project root it is given", () => {
     const summaries = graphqlDocumentsPathToSummaries(fixturesDir, {

@@ -8,7 +8,6 @@
  * calls followed, with no boundary. The README covers the rest.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 
 import { z } from "zod";
@@ -26,6 +25,7 @@ import {
   expandPathPattern,
   readEngines,
 } from "./engines.js";
+import { filesIn } from "./folders.js";
 import { inflectionFiles, readInflections } from "./inflections.js";
 import { drawDirectoryOf, readRoutes, restfulRoutes } from "./routes.js";
 import { LIBRARY_EXCEPTIONS, RACK_STATUS_CODE_NAMES } from "./statusCodes.js";
@@ -399,28 +399,12 @@ function expandPatterns(
  * Locale files are in a subdirectory and are not rendered.
  */
 function configTemplates(railsRoot: string): string[] {
-  const directory = path.join(railsRoot, "config");
-  if (!fs.existsSync(directory)) {
-    return [];
-  }
-  return fs
-    .readdirSync(directory, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".yml"))
-    .map((entry) => path.join(directory, entry.name))
-    .sort();
+  return filesIn(path.join(railsRoot, "config"), ".yml");
 }
 
 /** Every `.rb` file in the directory `draw(:name)` reads from. */
 function drawableRoutesFiles(routesFile: string): string[] {
-  const directory = drawDirectoryOf(routesFile);
-  if (!fs.existsSync(directory)) {
-    return [];
-  }
-  return fs
-    .readdirSync(directory)
-    .filter((name) => name.endsWith(".rb"))
-    .sort()
-    .map((name) => path.join(directory, name));
+  return filesIn(drawDirectoryOf(routesFile), ".rb");
 }
 
 export const declares: PackDeclaration = {

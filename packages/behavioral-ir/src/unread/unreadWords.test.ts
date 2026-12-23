@@ -173,6 +173,18 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
       clause:
         "suss didn't read src/orders.ts, because it couldn't be opened: permission denied",
     },
+    {
+      part: {
+        kind: "fileSkipped",
+        directory: "pgdata",
+        sides: [],
+        cause: "notListed",
+        message: "permission denied",
+      },
+      line: "pgdata: the whole folder, because it couldn't be opened: permission denied.",
+      clause:
+        "suss didn't read pgdata, because it couldn't be opened: permission denied",
+    },
   ],
   exportsUnread: [
     {

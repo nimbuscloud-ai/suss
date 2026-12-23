@@ -9,11 +9,12 @@
  * such a service be checked again.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 
 import { moduleOpsForFile } from "@suss/adapter-ruby";
 import { spelled } from "@suss/recognize";
+
+import { rubyFilesUnder } from "./folders.js";
 
 import type { ServedBesideEntry } from "@suss/behavioral-ir";
 import type { CallOps } from "@suss/extractor";
@@ -64,15 +65,4 @@ function writtenFor(call: CallOps, inApplication: boolean): string[] {
     return [`${call.calleeText()}: middleware suss does not read`];
   }
   return [];
-}
-
-function rubyFilesUnder(directory: string): string[] {
-  if (!fs.existsSync(directory)) {
-    return [];
-  }
-  return fs
-    .readdirSync(directory, { recursive: true, encoding: "utf8" })
-    .filter((name) => name.endsWith(".rb"))
-    .map((name) => path.join(directory, name))
-    .sort();
 }

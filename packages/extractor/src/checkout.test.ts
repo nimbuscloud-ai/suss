@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { checkoutOf, rootAsSpelledBy } from "./checkout.js";
+import { checkoutOf, gitIgnores, rootAsSpelledBy } from "./checkout.js";
 
 const made: string[] = [];
 
@@ -57,6 +57,18 @@ describe("checkoutOf", () => {
     made.push(outside);
 
     expect(checkoutOf(outside)).toBeNull();
+  });
+});
+
+describe("gitIgnores", () => {
+  it("is true only for a folder the repository leaves out", () => {
+    const { parent, repo } = repository();
+    fs.writeFileSync(path.join(repo, ".gitignore"), "pgdata/\n");
+    fs.mkdirSync(path.join(repo, "pgdata"));
+
+    expect(gitIgnores(path.join(repo, "pgdata"))).toBe(true);
+    expect(gitIgnores(path.join(repo, "src"))).toBe(false);
+    expect(gitIgnores(parent)).toBe(false);
   });
 });
 

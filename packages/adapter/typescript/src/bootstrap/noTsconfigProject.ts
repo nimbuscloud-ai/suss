@@ -14,6 +14,8 @@ import {
   ScriptTarget,
 } from "ts-morph";
 
+import { SkippedFiles } from "@suss/extractor";
+
 import { pinAutomaticTypes } from "./automaticTypes.js";
 import { scopeFilesAsModules } from "./moduleScope.js";
 import { openProject } from "./refusedFiles.js";
@@ -64,28 +66,25 @@ export function isSkippedDirectory(name: string): boolean {
   return name.startsWith(".") || SKIP_DIRECTORIES.has(name);
 }
 
-/** Every source file under `rootDir`, skipping build output and dependencies. */
-export function findSourceFiles(rootDir: string, depth = 0): string[] {
+/** Every source file under `rootDir`, skipping build output and dependencies. `skipped` gets the folders the system didn't let suss list. */
+export function findSourceFiles(
+  rootDir: string,
+  skipped: SkippedFiles = new SkippedFiles(true),
+  depth = 0,
+): string[] {
   // Bounded so the walk cannot dominate the run on a deep tree.
   if (depth > 12) {
     return [];
   }
 
   const found: string[] = [];
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(rootDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-
-  for (const entry of entries) {
+  for (const entry of skipped.entriesIn(rootDir)) {
     if (isSkippedDirectory(entry.name)) {
       continue;
     }
     const full = path.join(rootDir, entry.name);
     if (entry.isDirectory()) {
-      found.push(...findSourceFiles(full, depth + 1));
+      found.push(...findSourceFiles(full, skipped, depth + 1));
     } else if (
       SOURCE_EXTENSIONS.has(path.extname(entry.name)) &&
       !entry.name.endsWith(".d.ts")
@@ -100,12 +99,15 @@ export function findSourceFiles(rootDir: string, depth = 0): string[] {
  * A Project covering `rootDir`, for a codebase with no tsconfig to read.
  * Returns the project and the files it loaded.
  */
-export function createProjectWithoutTsconfig(rootDir: string): {
+export function createProjectWithoutTsconfig(
+  rootDir: string,
+  skipped?: SkippedFiles,
+): {
   project: Project;
   files: string[];
 } {
   const project = projectWithoutTsconfig();
-  const files = findSourceFiles(rootDir);
+  const files = findSourceFiles(rootDir, skipped);
   for (const file of files) {
     try {
       project.addSourceFileAtPath(file);
