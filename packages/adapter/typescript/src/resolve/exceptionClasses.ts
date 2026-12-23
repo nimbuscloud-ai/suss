@@ -18,6 +18,7 @@ import { NAMESPACE_IMPORT_NAME } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
 import { isModuleItself, loadsBehind } from "../facts/moduleLoads.js";
+import { nextAliasedSymbol } from "../moduleExports.js";
 import { thrownValueOf } from "./thrownValue.js";
 import { declarationsBehind } from "./unfollowedCall.js";
 
@@ -193,9 +194,7 @@ function noteFilesOnTheWay(written: Node): void {
         recordFileDependency(file.getFilePath());
       }
     }
-    symbol = symbol.isAlias()
-      ? symbol.getImmediatelyAliasedSymbol()
-      : undefined;
+    symbol = nextAliasedSymbol(symbol);
   }
 }
 

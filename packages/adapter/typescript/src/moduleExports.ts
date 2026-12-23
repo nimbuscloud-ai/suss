@@ -63,6 +63,23 @@ export function resolveAliasedSymbol(symbol: TsSymbol): TsSymbol | undefined {
   }
 }
 
+/**
+ * The symbol one import or re-export further on, or undefined at the end.
+ *
+ * `await import("legacy")` of a CommonJS module has a `default` that the
+ * compiler makes up. No declaration says where it comes from, and the
+ * compiler throws an error when it's asked for one step, so this goes
+ * straight to the end for it.
+ */
+export function nextAliasedSymbol(symbol: TsSymbol): TsSymbol | undefined {
+  if (!symbol.isAlias()) {
+    return undefined;
+  }
+  return symbol.getDeclarations().length === 0
+    ? symbol.getAliasedSymbol()
+    : symbol.getImmediatelyAliasedSymbol();
+}
+
 export function warmExportChains(files: ReadonlyArray<SourceFile>): void {
   for (const file of files) {
     warmReExportChains(file, "every import");
