@@ -242,6 +242,7 @@ export {
 export { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
 export { RunReads } from "./runReads.js";
 export { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
+export { type ServesInFront, servesInFront } from "./servesInFront.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
 export { statusFromThrownFields } from "./thrownStatus.js";
 export {

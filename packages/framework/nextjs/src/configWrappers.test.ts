@@ -1,52 +1,13 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
 
-import { afterEach, describe, expect, it } from "vitest";
-
-import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { readServedBesideMetadata } from "@suss/behavioral-ir";
-
+import { servedBeside } from "./__fixtures__/servedBeside.js";
 import { CONFIG_WRAPPERS } from "./configWrappers.js";
-import { nextjsFramework } from "./index.js";
-
-let made: string[] = [];
-
-afterEach(() => {
-  for (const directory of made) {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
-  made = [];
-});
 
 const CONFIG = `{ async rewrites() { return [{ source: "/old", destination: "/new" }]; } }`;
 
 /** The rewrites, and whatever suss is in doubt about, for an app with this config file. */
 async function servedWith(config: string, file = "next.config.ts") {
-  const root = fs.realpathSync(
-    fs.mkdtempSync(path.join(os.tmpdir(), "suss-next-config-")),
-  );
-  made.push(root);
-  const route = path.join(root, "app/api/orders/route.ts");
-  fs.mkdirSync(path.dirname(route), { recursive: true });
-  fs.writeFileSync(
-    route,
-    "export async function GET() { return Response.json({}); }\n",
-  );
-  fs.writeFileSync(path.join(root, file), config);
-  const tsConfigFilePath = path.join(root, "tsconfig.json");
-  fs.writeFileSync(tsConfigFilePath, `{ "include": ["app"] }`);
-
-  const [summary] = await createTypeScriptAdapter({
-    tsConfigFilePath,
-    frameworks: [nextjsFramework()],
-    projectRoot: root,
-  }).extractAll();
-  const entries =
-    summary === undefined
-      ? []
-      : (readServedBesideMetadata(summary)?.entries ?? []);
-  return entries.map(
+  return (await servedBeside({ [file]: config })).map(
     (one) => `${one.by} ${one.path ?? one.pattern ?? one.written}`,
   );
 }
