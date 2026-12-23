@@ -275,6 +275,7 @@ describe("the pipes NestJS has for one value", () => {
               "@nestjs/common.HttpException",
               "globalThis.Error",
             ],
+            statusFields: { status: 422 },
           },
         },
       ],
