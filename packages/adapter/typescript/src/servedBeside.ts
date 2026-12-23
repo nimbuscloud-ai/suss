@@ -608,8 +608,6 @@ function configEntries(
   read: (file: string) => ModuleOps | null,
   syntax: Syntax,
 ): ServedBesideEntry[] {
-  // A CommonJS `module.exports`, or a JavaScript file the program does
-  // not read, states no export, and so reads as a config suss cannot see.
   const config = read(file)?.export(["default"])?.object?.() ?? null;
   if (config === null) {
     return [unreadEntry(file, "the object the config file exports")];

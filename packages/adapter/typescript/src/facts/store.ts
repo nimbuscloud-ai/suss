@@ -87,8 +87,9 @@ import { isFunctionRoot } from "../discovery/shared.js";
 import { askedOnce } from "../readOnce.js";
 import { Reads } from "../reads.js";
 import { inTestFile } from "../testCode.js";
-import { commonJsExportsOf, WHOLE_EXPORT_NAME } from "./commonJs.js";
+import { WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
+import { exportTableOf } from "./exportTable.js";
 import {
   createNodeTable,
   dottedPathOf,
@@ -3147,13 +3148,18 @@ export class ResolutionStore {
    * chain and nothing beside it, to any depth.
    */
   exportsOf(sourceFile: SourceFile): Map<string, Node[]> {
-    return askedOnce(this.exportTables, sourceFile.getFilePath(), () => {
-      try {
-        return this.collectExports(sourceFile);
-      } finally {
-        this.forgetQuery();
-      }
-    });
+    return askedOnce(this.exportTables, sourceFile.getFilePath(), () =>
+      exportTableOf(sourceFile, {
+        store: this,
+        stated: (file) => {
+          try {
+            return this.collectExports(file);
+          } finally {
+            this.forgetQuery();
+          }
+        },
+      }),
+    );
   }
 
   /**
@@ -3194,11 +3200,6 @@ export class ResolutionStore {
         continue;
       }
       const name = String(tuple[1]);
-      // Stated for a call that goes through a `require`. Discovery asks
-      // here, and would make a unit of every one.
-      if (commonJsExportsOf(node.getSourceFile()).has(name)) {
-        continue;
-      }
       const bucket = exports.get(name);
       if (bucket === undefined) {
         exports.set(name, [node]);
