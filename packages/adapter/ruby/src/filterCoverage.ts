@@ -3,18 +3,24 @@
  * leaves of that.
  *
  * Rails turns a skip around: `only:` lists the actions the filter stops
- * running for, and `except:` the only ones it still runs for. A skip
- * with a condition of its own, `if:` or `unless:`, takes the filter off
- * for the requests that meet it, so the filter stays. Where the run
- * can't tell what a call covers, the actions it may change are in doubt,
- * and each of them records why.
+ * running for, and `except:` the only ones it still runs for. An `if:` or
+ * `unless:` on a skip leaves the filter in place, with the opposite of
+ * that condition to meet. Where the run can't tell what a call covers,
+ * the actions it may change are in doubt, and each of them records why.
  */
 
-import { isNothing } from "./callArguments.js";
-import { namesIn } from "./values/literals.js";
+import { literalOf } from "@suss/values";
 
+import { isNothing } from "./callArguments.js";
+import { conditionsFor } from "./filterConditions.js";
+import { listedNames, UNREAD_LIST } from "./values/literals.js";
+
+import type { Predicate } from "@suss/behavioral-ir";
+import type { Database } from "@suss/datalog";
 import type { PassedArguments } from "./callArguments.js";
+import type { GivenConditions, RequestTest } from "./filterConditions.js";
 import type { RbControllerFilter } from "./pack.js";
+import type { ListedNames } from "./values/literals.js";
 
 /** Some of a controller's actions: the ones in `only`, or all of them when it is null, less the ones in `except`. */
 export interface Actions {
@@ -23,6 +29,8 @@ export interface Actions {
 }
 
 export interface Coverage extends Actions {
+  /** What has to hold on a request to one of the actions for the filter to run. */
+  readonly tests: readonly RequestTest[];
   /** The actions the filter may not run for, with the reason. */
   readonly doubts: readonly Doubt[];
 }
@@ -31,21 +39,42 @@ export interface Doubt extends Actions {
   readonly reason: string;
 }
 
-export const EVERY_ACTION: Actions = { only: null, except: new Set() };
+const NONE: ReadonlySet<string> = new Set();
 
-export function includesAction(actions: Actions, action: string): boolean {
+export const EVERY_ACTION: Actions = { only: null, except: NONE };
+
+function includesAction(actions: Actions, action: string): boolean {
   if (actions.except.has(action)) {
     return false;
   }
   return actions.only === null || actions.only.has(action);
 }
 
-/** Why a filter may not run for an action it covers, or undefined when it does run. */
-export function doubtAbout(
-  coverage: Coverage,
-  action: string,
-): string | undefined {
-  return coverage.doubts.find((doubt) => includesAction(doubt, action))?.reason;
+/** Whether the library runs this filter for some request to the action. */
+export function filterCoversAction(filter: Coverage, action: string): boolean {
+  return (
+    includesAction(filter, action) &&
+    conditionsFor(filter.tests, action) !== null
+  );
+}
+
+/** How a filter runs for an action it covers. */
+export interface Running {
+  /** Why it may not run at all, or undefined when it does. */
+  readonly mayNotRun?: string;
+  /** What each request has to meet, or undefined for a filter that runs for every one. */
+  readonly conditions?: Predicate[];
+}
+
+export function runningFor(coverage: Coverage, action: string): Running {
+  const mayNotRun = coverage.doubts.find((doubt) =>
+    includesAction(doubt, action),
+  )?.reason;
+  const conditions = conditionsFor(coverage.tests, action) ?? [];
+  return {
+    ...(mayNotRun === undefined ? {} : { mayNotRun }),
+    ...(conditions.length === 0 ? {} : { conditions }),
+  };
 }
 
 /** The same coverage, with some of the actions in doubt for a reason. */
@@ -58,83 +87,105 @@ export function inDoubt(
   return { ...coverage, doubts: [...coverage.doubts, ...doubts] };
 }
 
-/** The keywords of a filter call that limit it to some actions, as read. */
+/** The keywords of a filter call that limit it to some actions, each null when the call leaves it out. */
 export interface GivenActions {
-  /** The actions listed under each keyword, or null for one the call leaves out. */
-  readonly include: ReadonlySet<string> | null;
-  readonly exclude: ReadonlySet<string> | null;
-  /** Whether the call gives, or may give, a list that couldn't be read. */
-  readonly unread: boolean;
+  readonly include: ListedNames | null;
+  readonly exclude: ListedNames | null;
 }
 
 export function actionsGiven(
   passed: PassedArguments,
   form: RbControllerFilter,
+  facts: Database | undefined,
 ): GivenActions {
   const keywords = form.actionKeywords;
-  if (keywords === undefined) {
-    return { include: null, exclude: null, unread: false };
-  }
-  const include = actionsUnder(passed, keywords.include);
-  const exclude = actionsUnder(passed, keywords.exclude);
-  return {
-    include: include.actions,
-    exclude: exclude.actions,
-    unread: include.unread || exclude.unread,
-  };
+  return keywords === undefined
+    ? { include: null, exclude: null }
+    : {
+        include: actionsUnder(passed, keywords.include, facts),
+        exclude: actionsUnder(passed, keywords.exclude, facts),
+      };
 }
 
-/** The actions a keyword's value comes down to: one symbol, or a list of them. */
+/** The actions a keyword's value comes down to: one symbol, or a list of them. Options that weren't read may give any. */
 function actionsUnder(
   passed: PassedArguments,
   keyword: string,
-): { actions: ReadonlySet<string> | null; unread: boolean } {
+  facts: Database | undefined,
+): ListedNames | null {
   const argument = passed.keyword[keyword];
   if (argument === undefined) {
-    return { actions: null, unread: passed.unreadKeywords !== null };
+    return passed.unreadKeywords === null ? null : UNREAD_LIST;
   }
   const value = argument.value();
   if (isNothing(value)) {
-    return { actions: null, unread: false };
+    return null;
   }
-  const names = namesIn(value);
-  return names === null
-    ? { actions: null, unread: true }
-    : { actions: new Set(names), unread: false };
+  const single = literalOf(value);
+  return single === null
+    ? listedNames(argument.node, value, facts)
+    : { names: new Set([single]), complete: true };
 }
 
-/** What a filter covers when its declaration gives these actions. */
-export function coverageOf(given: GivenActions): Coverage {
+function isUnread(list: ListedNames | null): boolean {
+  return list?.complete === false;
+}
+
+/**
+ * What a filter covers when its declaration gives these actions and
+ * conditions. A name that `only:` lists for certain is covered, whatever
+ * else is in the list, and one that `except:` lists is not.
+ */
+export function coverageOf(
+  { include, exclude }: GivenActions,
+  tests: readonly RequestTest[],
+): Coverage {
   const actions: Actions = {
-    only: given.include,
-    except: given.exclude ?? EVERY_ACTION.except,
+    only: include === null || isUnread(include) ? null : include.names,
+    except: exclude?.names ?? NONE,
   };
-  return {
-    ...actions,
-    doubts: given.unread
-      ? [{ ...actions, reason: "which actions this filter covers wasn't read" }]
-      : [],
-  };
+  const covered = isUnread(exclude) ? NONE : (include?.names ?? NONE);
+  const coverage: Coverage = { ...actions, tests, doubts: [] };
+  return isUnread(include) || isUnread(exclude)
+    ? inDoubt(
+        coverage,
+        [{ ...actions, except: together(actions.except, covered) }],
+        "which actions this filter covers wasn't read",
+      )
+    : coverage;
 }
 
 /** A call that takes a filter off some or all of the actions. */
 export interface Skip {
   readonly given: GivenActions;
-  /** Whether it passes a condition to test on each request. */
-  readonly conditional: boolean;
+  readonly conditions: GivenConditions;
+  /** Why the actions it may take the filter off are in doubt, when its lists couldn't all be read. */
+  readonly unreadReason: string;
 }
 
-/** What a filter covers after a skip that runs, or null when the skip takes it off every action. */
+/** What a filter covers after a skip that runs, or null when the skip takes it off for every request. */
 export function afterSkip(coverage: Coverage, skip: Skip): Coverage | null {
-  const { include, exclude } = skip.given;
-  if (include === null && exclude === null) {
-    return skip.conditional ? coverage : null;
+  const { given, conditions, unreadReason } = skip;
+  const { include, exclude } = given;
+  if (include === null && exclude === null && !conditions.given) {
+    return null;
   }
-  return {
+  const left: Coverage = {
     ...coverage,
-    only: exclude === null ? coverage.only : common(coverage.only, exclude),
-    except: new Set([...coverage.except, ...(include ?? [])]),
+    only:
+      exclude === null || isUnread(exclude)
+        ? coverage.only
+        : common(coverage.only, exclude.names),
+    except: together(coverage.except, include?.names ?? NONE),
+    tests: [...coverage.tests, ...conditions.tests],
   };
+  const doubted: Actions[] = [
+    ...(isUnread(include) ? [EVERY_ACTION] : []),
+    ...(isUnread(exclude)
+      ? [{ only: null, except: exclude?.names ?? NONE }]
+      : []),
+  ];
+  return inDoubt(left, doubted, unreadReason);
 }
 
 function common(
@@ -146,17 +197,25 @@ function common(
     : new Set([...one].filter((action) => other.has(action)));
 }
 
-/** The actions a skip may take a filter off, for one that may not run or whose lists couldn't be read. */
-export function actionsSkipped(skip: Skip): readonly Actions[] {
-  const { include, exclude, unread } = skip.given;
-  if (unread) {
+function together(
+  one: ReadonlySet<string>,
+  other: ReadonlySet<string>,
+): ReadonlySet<string> {
+  return new Set([...one, ...other]);
+}
+
+/** The actions a skip may change a filter for, when the skip itself may not run or may be for another filter. */
+export function actionsSkipped({
+  given: { include, exclude },
+  conditions,
+}: Skip): readonly Actions[] {
+  if (conditions.given || (include === null && exclude === null)) {
     return [EVERY_ACTION];
   }
-  if (include === null && exclude === null) {
-    return skip.conditional ? [] : [EVERY_ACTION];
-  }
   return [
-    ...(include === null ? [] : [{ only: include, except: new Set<string>() }]),
-    ...(exclude === null ? [] : [{ only: null, except: exclude }]),
+    ...(include === null
+      ? []
+      : [{ only: isUnread(include) ? null : include.names, except: NONE }]),
+    ...(exclude === null ? [] : [{ only: null, except: exclude.names }]),
   ];
 }

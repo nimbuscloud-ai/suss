@@ -276,6 +276,8 @@ export interface BodyBlockKind {
   readonly definesClassMethods: boolean;
   /** Whether the block is the body of a module the call makes, so a module-only block counts inside it in a class too. */
   readonly moduleBody: boolean;
+  /** Whether the call adds the options it's given to every call in its block. */
+  readonly passesItsOptions: boolean;
 }
 
 /**
@@ -367,6 +369,18 @@ export function bodyBlockCalls(
 function blockBodyOf(call: RbNode): RbNode | null {
   const block = field(call, "block");
   return block === null ? null : field(block, "body");
+}
+
+/** The statements written in a block, a lambda or a method, without the comments between them. */
+export function statementsWritten(code: RbNode): RbNode[] {
+  const body = field(code, "body");
+  if (body === null) {
+    return [];
+  }
+  // An endless method's body is its one expression.
+  return code.type === "method" && body.type !== "body_statement"
+    ? [body]
+    : children(body).filter((child) => child.type !== "comment");
 }
 
 /**

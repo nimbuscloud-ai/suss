@@ -34,13 +34,13 @@ import {
 import { withOptionsAtTheEnd } from "./callArguments.js";
 import { caughtClassesOf } from "./caughtBy.js";
 import { filterCallsOf } from "./filterCalls.js";
+import { conditionsAfterSkip, conditionsToRun } from "./filterConditions.js";
 import {
   actionsGiven,
   actionsSkipped,
   afterSkip,
   coverageOf,
   EVERY_ACTION,
-  includesAction,
   inDoubt,
 } from "./filterCoverage.js";
 import { classesListedIn } from "./listedClasses.js";
@@ -70,7 +70,8 @@ import type { Range } from "./ast.js";
 import type { PassedArgument, PassedArguments } from "./callArguments.js";
 import type { ClassMethodReading } from "./classMethods.js";
 import type { FilterCall } from "./filterCalls.js";
-import type { Actions, Coverage, Skip } from "./filterCoverage.js";
+import type { ConditionReading } from "./filterConditions.js";
+import type { Actions, Coverage, Running, Skip } from "./filterCoverage.js";
 import type { ListedClasses } from "./listedClasses.js";
 import type { ControllerActions, RbControllerFilter } from "./pack.js";
 import type { RbNode } from "./parser.js";
@@ -148,6 +149,15 @@ export function controllerFilters(
   );
 }
 
+/** What reading a controller's filters needs besides its ancestry. */
+export interface FilterChainReading extends ClassMethodReading {
+  /** How a reason writes the path of a file. */
+  readonly displayPath?: (file: string) => string;
+}
+
+/** The same, with what the conditions on a filter call are read with. */
+type DeclarationReading = FilterChainReading & ConditionReading;
+
 /**
  * Every filter a controller runs, in the order the library runs them:
  * as declared, ancestors first. The ones that run only after a raise
@@ -156,7 +166,7 @@ export function controllerFilters(
 export function controllerFilterChain(
   pattern: ControllerActions,
   ancestry: Ancestry,
-  read: ClassMethodReading = {},
+  read: FilterChainReading = {},
 ): FilterLink[] {
   const forms = pattern.filters ?? [];
   if (forms.length === 0) {
@@ -170,6 +180,15 @@ export function controllerFilterChain(
     ),
   );
   const labels = blockLabels();
+  const reading: DeclarationReading = {
+    ...read,
+    facts: read.facts,
+    ownActionName: pattern.ownActionName,
+    methodNamed: (name) => {
+      const found = filterMethod(ancestry, name, read);
+      return found.type === "found" ? found.method : null;
+    },
+  };
 
   // Built the way the library builds it, in declaration order with
   // ancestors first. A method declared again moves to the end with its
@@ -186,14 +205,15 @@ export function controllerFilterChain(
     const form = declaring.get(call.name);
     if (form !== undefined) {
       const given = withArgumentsAs(form, call);
-      for (const one of declarationsOf(given, form, read.facts, labels)) {
+      for (const one of declarationsOf(given, form, reading, labels)) {
         declared = withDeclaration(declared, one, call);
       }
       continue;
     }
     const skipped = skipping.get(call.name);
     if (skipped !== undefined && call.runs !== "never") {
-      declared = applySkip(declared, withArgumentsAs(skipped, call), skipped);
+      const given = withArgumentsAs(skipped, call);
+      declared = applySkip(declared, given, skipped, reading);
     }
   }
 
@@ -232,7 +252,7 @@ function withDeclaration(
     return [...declared];
   }
   if (call.runs === "maybe") {
-    const reason = "this filter is declared under a condition";
+    const reason = `this filter is declared ${call.where}`;
     return [...declared, doubted(declaration, [declaration.coverage], reason)];
   }
   const kept =
@@ -346,31 +366,23 @@ function filterMethod(
   return found;
 }
 
-/** Whether the library runs this filter for the given action. */
-export function filterCoversAction(
-  filter: Actions,
-  actionName: string,
-): boolean {
-  return includesAction(filter, actionName);
-}
-
 /**
  * The reference an action records, which points at the filter's own
  * unit. `caught` gives a handler's exception classes as the run read
- * them, and `mayNotRun` why the action may not get the filter after all.
+ * them, and `running` how the filter runs for the action.
  */
 export function filterReference(
   filter: ControllerFilter,
   displayPath: string,
   caught?: HandlerClasses,
-  mayNotRun?: string,
+  running: Running = {},
 ): WrapperReference {
   return {
     file: displayPath,
     name: filter.methodName,
     ...(filter.filter.onThrow === true ? { onThrow: true } : {}),
     ...(caught === undefined ? {} : caughtClassesOf(caught)),
-    ...(mayNotRun === undefined ? {} : { mayNotRun }),
+    ...running,
   };
 }
 
@@ -383,13 +395,13 @@ export function filterReference(
 export function unreadFilterReference(
   filter: UnreadFilter,
   displayPath: string,
-  mayNotRun?: string,
+  running: Running = {},
 ): WrapperReference {
   return {
     file: displayPath,
     name: filter.methodName,
     ...(filter.filter.onThrow === true ? { onThrow: true } : {}),
-    ...(mayNotRun === undefined ? {} : { mayNotRun }),
+    ...running,
   };
 }
 
@@ -511,13 +523,28 @@ function handsOn(range: Range, body: FilterBody): RawBranch {
 function declarationsOf(
   call: FilterCall,
   filter: RbControllerFilter,
-  facts: Database | undefined,
+  reading: DeclarationReading,
   labelFor: BlockLabels,
 ): Declaration[] {
-  const coverage = coverageOf(actionsGiven(call.passed, filter));
+  const { passed } = call;
+  const { facts } = reading;
+  const conditions = conditionsToRun(passed, filter, reading);
+  const covered = coverageOf(
+    actionsGiven(passed, filter, facts),
+    conditions.tests,
+  );
+  const [unreadTest] = conditions.unread;
+  const coverage =
+    unreadTest === undefined
+      ? covered
+      : inDoubt(
+          covered,
+          [EVERY_ACTION],
+          `suss couldn't read \`${unreadTest}\` at ${placeOf(call, reading)}, so this filter may not run`,
+        );
   const rescues =
     filter.onThrow === true
-      ? rescuedClasses(call.passed, call.block.info.bodyNesting, facts)
+      ? rescuedClasses(passed, call.block.info.bodyNesting, facts)
       : RESCUES_NOTHING;
   return methodsGiven(call, filter, labelFor).map((given) => ({
     filter,
@@ -682,19 +709,30 @@ function sameFilter(one: Declaration, other: Declaration): boolean {
   );
 }
 
+/** Where a call is written, for a reason that points at it. */
+function placeOf(
+  { call, block }: FilterCall,
+  { displayPath }: FilterChainReading,
+): string {
+  const file = displayPath === undefined ? block.file : displayPath(block.file);
+  return `${file}:${call.startPosition.row + 1}`;
+}
+
 /** What is left once a skip has run. It finds the filters by the symbol they were declared with. */
 function applySkip(
   declared: readonly Declaration[],
   call: FilterCall,
   filter: RbControllerFilter,
+  reading: DeclarationReading,
 ): Declaration[] {
   const { passed } = call;
   const names = passed.positional.map((arg) => literalOf(arg.value()));
+  const conditions = conditionsAfterSkip(passed, filter, reading);
+  const unreadReason = `a \`${call.name}\` whose arguments weren't read may take this filter off`;
   const skip: Skip = {
-    given: actionsGiven(passed, filter),
-    conditional: (filter.conditionKeywords ?? []).some(
-      (keyword) => passed.keyword[keyword] !== undefined,
-    ),
+    given: actionsGiven(passed, filter, reading.facts),
+    conditions,
+    unreadReason,
   };
   const everyNameRead = !names.includes(null) && passed.unreadList === null;
 
@@ -706,16 +744,28 @@ function applySkip(
     if (!named && everyNameRead) {
       return [one];
     }
-    if (!named || skip.given.unread) {
-      const reason = `a \`${call.name}\` whose arguments weren't read may take this filter off`;
-      return [doubted(one, actionsSkipped(skip), reason)];
+    if (!named || passed.unreadKeywords !== null) {
+      return [doubted(one, actionsSkipped(skip), unreadReason)];
     }
     if (call.runs === "maybe") {
-      const reason = `a \`${call.name}\` written under a condition may take this filter off`;
+      const reason = `a \`${call.name}\` written ${call.where} may take this filter off`;
       return [doubted(one, actionsSkipped(skip), reason)];
     }
     const coverage = afterSkip(one.coverage, skip);
-    return coverage === null ? [] : [{ ...one, coverage }];
+    if (coverage === null) {
+      return [];
+    }
+    const [unreadTest] = conditions.unread;
+    const left = { ...one, coverage };
+    return unreadTest === undefined
+      ? [left]
+      : [
+          doubted(
+            left,
+            [EVERY_ACTION],
+            `suss couldn't read \`${unreadTest}\` at ${placeOf(call, reading)}, so a \`${call.name}\` may take this filter off`,
+          ),
+        ];
   });
 }
 

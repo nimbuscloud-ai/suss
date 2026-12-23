@@ -30,7 +30,10 @@ import {
   httpClientTestPack,
   requestCalls,
 } from "./__fixtures__/httpClientRequests.js";
-import { railsTestPack } from "./__fixtures__/railsControllerPattern.js";
+import {
+  BEFORE_ACTION,
+  railsTestPack,
+} from "./__fixtures__/railsControllerPattern.js";
 import { rspecTestPack } from "./__fixtures__/rspecPattern.js";
 import { extractRubyProject, findRubyFiles } from "./project.js";
 
@@ -453,6 +456,66 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(cached).toBe(cold);
       expect(diagnostics[1]?.kind).toBe("partial");
     });
+
+    /** Two controllers behind a filter of their parent, whose declaration the callers edit. */
+    function projectUnder(parentBody: string): {
+      edit: (body: string) => void;
+      files: () => string[];
+      packs: RubyPack[];
+    } {
+      const edit = (body: string): void => {
+        write(
+          "app/controllers/application_controller.rb",
+          `class ApplicationController\n  ${body}\n\n  private\n\n  def check = head(403)\nend\n`,
+        );
+      };
+      edit(parentBody);
+      for (const name of ["Orders", "Items"]) {
+        write(
+          `app/controllers/${name.toLowerCase()}_controller.rb`,
+          `class ${name}Controller < ApplicationController\n  def index\n    head 200\n  end\nend\n`,
+        );
+      }
+      const pack = railsTestPack({
+        root: path.join(tmpDir, "app", "controllers"),
+        routesFor: (controller, action) => [
+          { method: "GET", path: `/${controller}/${action}` },
+        ],
+        filters: [BEFORE_ACTION],
+        responseStatusCalls: [{ name: "head", statusArgument: 0 }],
+      });
+      return { edit, files: () => findRubyFiles(tmpDir), packs: [pack] };
+    }
+
+    for (const [name, before, after] of [
+      [
+        "the condition of a parent's filter changes",
+        "before_action :check, if: :locked?",
+        "before_action :check, if: :closed?",
+      ],
+      [
+        "the condition of a parent's skip changes",
+        "before_action :check\n  skip_before_action :check, unless: :locked?",
+        "before_action :check\n  skip_before_action :check, unless: :closed?",
+      ],
+    ] as const) {
+      it(`gives what a run without the cache gives after ${name}`, async () => {
+        const { edit, files, packs } = projectUnder(before);
+        const diagnostics: CacheDiagnostic[] = [];
+        const first = await bothRuns(files(), packs, diagnostics);
+        edit(after);
+
+        const { cached, cold } = await bothRuns(files(), packs, diagnostics);
+
+        // Both routes list it, on the reference to the filter and on its 403.
+        const tests = (json: string, asked: string): number =>
+          json.split(`"sourceText":"${asked}"`).length - 1;
+        expect(tests(first.cold, "locked?")).toBe(4);
+        expect(tests(cold, "closed?")).toBe(4);
+        expect(tests(cold, "locked?")).toBe(0);
+        expect(cached).toBe(cold);
+      });
+    }
 
     it("gives what a run without the cache gives after an edit to a model every controller reads", async () => {
       const { files, packs } = shopProject();

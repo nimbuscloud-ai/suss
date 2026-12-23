@@ -54,6 +54,13 @@ export function bindRequestAccessors(
   requestAccessorsByDb.set(db, accessors);
 }
 
+/** The methods the run's packs say an action reads the request through. */
+export function requestAccessorsOf(
+  db: Database | undefined,
+): readonly string[] {
+  return db === undefined ? [] : (requestAccessorsByDb.get(db) ?? []);
+}
+
 /**
  * Asks both source questions for these methods at once, so each body's
  * own questions find their keys already asked. DESIGN.md says why a
@@ -279,7 +286,7 @@ function keySources(
 function spellingFor(context: SourceContext): SourceSpelling<SourceLeaf> {
   const { facts } = context;
   const unitKey = resolutionKeyOf(context.unit);
-  const accessors = requestAccessorsByDb.get(facts) ?? [];
+  const accessors = requestAccessorsOf(facts);
   return {
     inputOf: (leaf) => inputOf(leaf, unitKey, facts, accessors),
     literalAt: (key) => literalAt(key, context),

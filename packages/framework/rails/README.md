@@ -68,6 +68,20 @@ Framework pack for [Rails](https://rubyonrails.org/) controller actions and the 
   ```
 
   `new` and `create` don't report the login redirect, and the other actions do. The adapter follows such a call into a concern's `class_methods do` block, a `ClassMethods` module, a module the controller extends, or a parent class, with the arguments the call passes. It does the same for a class method that calls `before_action` or `rescue_from`. When it can't tell which actions a skip is for, or whether the skip runs at all, the filter stays on those actions, its responses get a low confidence, and the reason is printed beside them.
+
+  A condition on a filter or on a skip goes in front of the filter's own tests:
+
+  ```ruby
+  class ApplicationController < ActionController::Base
+    before_action :require_functional!, if: :user_signed_in?
+  end
+
+  class Api::BaseController < ApplicationController
+    skip_before_action :require_functional!, unless: :limited_federation_mode?
+  end
+  ```
+
+  Every route under `Api::BaseController` reports the filter's 403 when `user_signed_in?` and `limited_federation_mode?` are both true. A test of `action_name`, such as `unless: -> { action_name == "show" }`, takes the filter off that action instead.
 - **HTTP authentication**: Rails sends the 401 for its own name and password check, so the pack says which calls make one:
 
   ```ruby
@@ -96,7 +110,8 @@ Framework pack for [Rails](https://rubyonrails.org/) controller actions and the 
 - **Visibility is read top to bottom, at the top level only.** A bare `private`/`protected`/`public`, a `private def name; end` and a `private :a, :b` are all read, in the order the class body has them. A visibility call inside an `if` or a block is not read, and a method it would have marked is treated as public.
 - **`around_action` and `after_action` are not read.** The pack only declares the two calls that decide what a request returns.
 - **A filter whose method comes from a gem has no body to read.** Every action it covers lists it as a filter suss couldn't read. A class method that a gem defines, such as CanCanCan's `load_and_authorize_resource`, isn't followed, so a filter it adds goes unreported.
-- **Two ways to declare filters are not followed.** One is a concern that writes `def self.included(base)` and calls `base.before_action` in it. The other is `with_options only: :show do`, whose options the filters inside don't get.
+- **A filter that a concern declares through `base` is not followed**, as in `def self.included(base)` with `base.before_action` in it.
+- **The conditions of a model's callbacks are not read.** `after_commit :notify, if: :paid?` is reported as a callback that always runs. `before_action` and its skip do give their `if:` and `unless:`.
 - **`routes.rb` is read once, on its own.** A route path or a `to:` target built from values the file itself sets is read to the string Rails serves. Those values can be a local variable in the draw block, a constant above it, an interpolation, `File.join`, or the default of an `ENV.fetch`. A path built from a value the file does not set, such as `ENV["PREFIX"]` or a method defined elsewhere, is not read, and the action it would have bound stays unbound.
 
 ## Where it fits in suss

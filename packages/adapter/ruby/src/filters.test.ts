@@ -4,10 +4,10 @@ import { controllerActionsPattern } from "./__fixtures__/railsControllerPattern.
 import { ancestryOf } from "./ancestry.js";
 import { NodeMap } from "./ast.js";
 import { createConstantFileCache } from "./constantPath.js";
+import { filterCoversAction } from "./filterCoverage.js";
 import {
   controllerFilterChain,
   controllerFilters,
-  filterCoversAction,
   filterOf,
   filterReference,
   filterUnit,

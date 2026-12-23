@@ -53,10 +53,9 @@ import { createConstantFileCache } from "./constantPath.js";
 import { rubyModuleOps } from "./declaredDiscovery.js";
 import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { nodeId, readKey } from "./facts/values.js";
-import { doubtAbout } from "./filterCoverage.js";
+import { filterCoversAction, runningFor } from "./filterCoverage.js";
 import {
   controllerFilterChain,
-  filterCoversAction,
   filterOf,
   filterReference,
   filterUnit,
@@ -774,7 +773,10 @@ async function controllerActionUnits(
     return [];
   }
 
+  const displayPath = (file: string): string =>
+    options.displayPathOf?.(file) ?? file;
   const chain = controllerFilterChain(pattern, ancestry, {
+    displayPath,
     facts: options.facts,
     bodyBlocks: options.bodyBlocks,
     dynamicNames: options.dynamicNames,
@@ -813,8 +815,6 @@ async function controllerActionUnits(
         const classes = caught.get(filter);
         return classes === undefined ? [] : [classes];
       });
-  const displayPath = (file: string): string =>
-    options.displayPathOf?.(file) ?? file;
   for (const filter of filters.filter(isLibraryCheck)) {
     const body = { bodyContent: "statements" as const };
     units.push(filterUnit(filter, pattern, displayPath(filter.file), body));
@@ -856,18 +856,18 @@ async function controllerActionUnits(
     link: FilterLink,
     actionName: string,
   ): WrapperReference => {
-    const mayNotRun = doubtAbout(filterOf(link), actionName);
+    const running = runningFor(filterOf(link), actionName);
     return "read" in link
       ? filterReference(
           link.read,
           displayPath(link.read.file),
           caught.get(link.read),
-          mayNotRun,
+          running,
         )
       : unreadFilterReference(
           link.unread,
           displayPath(link.unread.declaredIn),
-          mayNotRun,
+          running,
         );
   };
 

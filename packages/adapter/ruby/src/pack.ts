@@ -62,6 +62,7 @@ export function bodyBlocksIn(packs: readonly RubyPack[]): BodyBlocks {
         moduleOnly: declared.moduleOnly ?? false,
         definesClassMethods: declared.definesClassMethods ?? false,
         moduleBody: declared.moduleBody ?? false,
+        passesItsOptions: declared.passesItsOptions ?? false,
       });
     }
   }
@@ -365,6 +366,13 @@ export interface RbBodyBlock {
    * only to modules, such as `included do`, then counts inside it.
    */
   moduleBody?: boolean;
+  /**
+   * Set when the call adds the options it's given to every call in its
+   * block, as `with_options only: :show do` does. A call passes its own
+   * options over these. A block that takes a parameter adds them only to
+   * the calls made on that parameter.
+   */
+  passesItsOptions?: boolean;
 }
 
 /**
@@ -627,6 +635,12 @@ export interface ControllerActions {
    * one is left off the action's effect list.
    */
   inheritedMethodNames?: string[];
+  /**
+   * How the running action reads its own name: Rails' `action_name` and
+   * `params[:action]`. A filter's condition that tests only this has one
+   * answer for each action, so it isn't left as a condition.
+   */
+  ownActionName?: { method: string; entry: { of: string; key: string } };
   /** Absolute path of the routes file this pattern read, used in the gap `routingGaps` can report. */
   routesFile: string;
   /**
@@ -693,11 +707,12 @@ export interface RbControllerFilter {
   /** The keywords that limit a filter to some of the actions, Rails' `only` and `except`. */
   actionKeywords?: { include: string; exclude: string };
   /**
-   * The keywords that give a condition to test on each request, Rails'
-   * `if` and `unless`. A skip that passes one leaves the filter in place
-   * for the requests the condition lets through.
+   * The keywords that give what to test on each request, Rails' `if` for
+   * a test that has to be true and `unless` for one that has to be false.
+   * On a skip each means the opposite, since a skip takes the filter off
+   * for the requests that pass it.
    */
-  conditionKeywords?: string[];
+  conditionKeywords?: { holds: string; fails: string };
 }
 
 /**

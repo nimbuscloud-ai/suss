@@ -9,7 +9,7 @@
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { readWrapperMetadata } from "@suss/behavioral-ir";
+import { formatConditions, readWrapperMetadata } from "@suss/behavioral-ir";
 
 import { extractRailsProject } from "./__fixtures__/railsProject.js";
 
@@ -151,7 +151,7 @@ const CLASS_METHODS: readonly Case[] = [
   [
     "if: through **options",
     "include Guards\n  allow if: :preview?",
-    ["login", "login", "login"],
+    ["login if !(preview?)", "login if !(preview?)", "login if !(preview?)"],
   ],
   [
     "self. in front",
@@ -246,12 +246,12 @@ const WRITTEN_IN_THE_CLASS: readonly Case[] = [
   [
     "a skip with if:",
     "skip_before_action :login, if: :preview?",
-    ["login", "login", "login"],
+    ["login if !(preview?)", "login if !(preview?)", "login if !(preview?)"],
   ],
   [
     "a skip with only: and unless:",
     "skip_before_action :login, only: :a, unless: :preview?",
-    ["", "login", "login"],
+    ["", "login if preview?", "login if preview?"],
   ],
   [
     "a skip with only: nil",
@@ -372,9 +372,14 @@ describe("the filters a class method changes", () => {
       const applied =
         route === undefined ? [] : (readWrapperMetadata(route)?.applied ?? []);
       return applied
-        .map((filter) =>
-          filter.mayNotRun === undefined ? filter.name : `${filter.name}?`,
-        )
+        .map(({ name, mayNotRun, conditions = [] }) => {
+          const doubt = mayNotRun === undefined ? "" : "?";
+          const tested =
+            conditions.length === 0
+              ? ""
+              : ` if ${formatConditions(conditions)}`;
+          return `${name}${doubt}${tested}`;
+        })
         .join(" ");
     });
   }
@@ -409,7 +414,7 @@ describe("the filters a class method changes", () => {
     expect(denied?.confidence).toMatchObject({
       level: "low",
       reason:
-        "a `skip_before_action` written under a condition may take this filter off",
+        'a `skip_before_action` written under `if ENV["OPEN"]` may take this filter off',
     });
   });
 });
