@@ -8,11 +8,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { createTypeScriptAdapter } from "../adapter.js";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { PatternPack } from "@suss/extractor";
+import type { createTypeScriptAdapter as createAdapter } from "../adapter.js";
 
 const hashed = vi.hoisted((): string[] => []);
 
@@ -45,6 +52,7 @@ const pack: PatternPack = {
 };
 
 let dir: string;
+let createTypeScriptAdapter: typeof createAdapter;
 
 const write = (name: string, text: string): void =>
   fs.writeFileSync(path.join(dir, "src", name), text);
@@ -59,6 +67,12 @@ async function hashedBy(cacheDir: string | null): Promise<string[]> {
   }).extractAll();
   return [...hashed].sort();
 }
+
+// Another test file may have loaded the adapter without the mocks.
+beforeAll(async () => {
+  vi.resetModules();
+  ({ createTypeScriptAdapter } = await import("../adapter.js"));
+});
 
 beforeEach(() => {
   dir = fs.realpathSync(
