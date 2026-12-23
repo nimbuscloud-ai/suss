@@ -1286,6 +1286,29 @@ describe("evaluate: a row budget", () => {
     expect(budget.examined).toBeLessThan(1_000_000);
   });
 
+  it("doesn't count what the rules of an uncounted relation read", () => {
+    // Both rules read the new `path` facts by their second column, and
+    // the first one pays for the index they share.
+    const last = rule(
+      "reached",
+      [V("y")],
+      [lit("path", V("x"), V("y")), lit("edge", V("y"), V("z"))],
+    );
+    const costOf = (rules: Rule[], uncounted?: ReadonlySet<string>) => {
+      const db = chainOf(30);
+      const budget = rowBudget(1_000_000, uncounted);
+      evaluate(db, rules, undefined, budget);
+      return { rows: budget.examined, reached: db.size("reached") };
+    };
+
+    const without = costOf(CLOSURE);
+    const counted = costOf([...CLOSURE, last]);
+    const uncounted = costOf([...CLOSURE, last], new Set(["reached"]));
+
+    expect(counted.rows).toBeGreaterThan(without.rows);
+    expect(uncounted).toEqual({ rows: without.rows, reached: counted.reached });
+  });
+
   it("refuses a budget together with a tag algebra", () => {
     const shortest: TagAlgebra<number> = {
       asserted: 0,
