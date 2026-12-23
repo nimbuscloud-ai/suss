@@ -43,7 +43,13 @@ import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
 import { configEntries, type OpenedFile } from "./servedConfig.js";
-import { patternEntry, type Syntax, unreadEntry } from "./servedPatterns.js";
+import {
+  anyPathEntry,
+  firstLine,
+  inFile,
+  patternEntry,
+  type Syntax,
+} from "./servedPatterns.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
 import type {
@@ -405,7 +411,7 @@ function unreadEntryAt(
         by: "unread",
         file: node.getSourceFile().getFilePath(),
         line: node.getStartLineNumber(),
-        written: (written.split("\n")[0] ?? "").slice(0, 200),
+        written: firstLine(written),
       },
     ];
   };
@@ -649,19 +655,22 @@ function middlewareEntries(
   }
   const module = read(file);
   if (module === null) {
-    return [unreadEntry(file, "the middleware file")];
+    return [anyPathEntry("middleware", inFile(file, "the middleware file"))];
   }
   const written = matcherWrittenIn(module, declared);
   if (written === "none") {
     return [{ by: "middleware", path: "/{path*}", file, line: 1 }];
   }
   if (written === "unread") {
-    return [unreadEntry(file, "the matcher")];
+    return [anyPathEntry("middleware", inFile(file, "the matcher"))];
   }
   return written.map(({ source }) =>
     source === null
-      ? unreadEntry(file, "a matcher that is not one string")
-      : patternEntry("middleware", source, file, syntax),
+      ? anyPathEntry(
+          "middleware",
+          inFile(file, "a matcher that is not one string"),
+        )
+      : patternEntry("middleware", source, inFile(file, source), syntax),
   );
 }
 
