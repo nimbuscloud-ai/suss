@@ -67,6 +67,24 @@ end
     ["before_action(:member) in guard", "before_action :owner in guard"],
   ],
   [
+    "what a super without arguments passes on",
+    `
+class ApplicationController
+  def self.guard(on)
+    before_action :member if on
+    before_action :guest unless on
+  end
+end
+class OrdersController < ApplicationController
+  def self.guard(on)
+    super
+  end
+  guard true
+end
+`,
+    ["before_action :member in guard", "before_action :guest in guard never"],
+  ],
+  [
     "a concern that calls a method the class defines",
     `
 module Guards
@@ -344,6 +362,41 @@ const CHAINS: ReadonlyArray<
     "a block passed on, and empty ones left out",
     "before_action(&check)\n  before_action {}\n  before_action -> {}",
     ["login a b c", "&check a b c"],
+  ],
+  [
+    "a class method that hands on all it's given",
+    "def self.guard(...) = before_action(...)\n  guard :load, only: :a",
+    ["login a b c", "load a"],
+  ],
+  [
+    "a class method that hands on an unnamed list and unnamed options",
+    "def self.guard(*, **) = before_action(*, **)\n  guard :load, except: :a",
+    ["login a b c", "load b c"],
+  ],
+  [
+    "a list inside a list, flattened",
+    "before_action :load, only: [:a, %i[b]].flatten",
+    ["login a b c", "load a b"],
+  ],
+  [
+    "options of its own that aren't read, under with_options",
+    "with_options only: :a do\n    before_action :load, **Settings.more\n  end",
+    ["login a b c", "load a? b? c?"],
+  ],
+  [
+    "a filter declared with send",
+    "send(:before_action, :load, only: :a)",
+    ["login a b c", "load a"],
+  ],
+  [
+    "a class method whose argument turns off what it calls",
+    "def self.open = skip_before_action(:login)\n  def self.guard(on)\n    open if on\n  end\n  guard false",
+    ["login a b c"],
+  ],
+  [
+    "a class method that calls super where no parent has one",
+    "def self.guard\n    super\n    before_action :load\n  end\n  guard",
+    ["login a b c", "load a b c"],
   ],
   [
     "a block in a class method, under one label",

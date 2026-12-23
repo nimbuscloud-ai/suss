@@ -119,6 +119,16 @@ describe("the ways to write a condition", () => {
       "before_action :load, only: :a, if: ->(c) { c.request.format.json? }",
       "load a[request.format.json?]",
     ],
+    [
+      "a method of the controller that a lambda takes",
+      "before_action :load, only: :a, if: ->(c) { c.current_user }",
+      "load a[current_user]",
+    ],
+    [
+      "a constant with a list that has a lambda in it",
+      "CHECKS = [:signed_in?, -> { local? }]\n  before_action :load, only: :a, if: CHECKS",
+      "load a[signed_in? && local?]",
+    ],
     ["nothing, for nil", "before_action :load, if: nil", "load a b c"],
     [
       "an object that suss can't look into",
@@ -169,6 +179,16 @@ describe("a condition on the action's own name", () => {
       "the name as a symbol",
       "before_action :load, if: -> { %i[a b].include?(action_name.to_sym) }",
       "load a b",
+    ],
+    [
+      "a constant with a list of names",
+      "NAMES = %w[a b]\n  before_action :load, if: -> { NAMES.include?(action_name) }",
+      "load a b",
+    ],
+    [
+      "the name in the params as a symbol",
+      "before_action :load, if: -> { params[:action].to_sym == :a }",
+      "load a",
     ],
     ["a method that tests it", "before_action :load, if: :is_a?", "load a"],
     [
