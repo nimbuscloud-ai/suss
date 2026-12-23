@@ -131,7 +131,7 @@ For each pair the checker runs seven checks. Each check reads only that pair, an
 | Check | What it finds |
 |---|---|
 | Provider coverage | A status the provider produces that the consumer doesn't handle on any branch, and sub-cases within one status that the consumer treats as one. The first finding above is one of these. |
-| Consumer satisfaction | A consumer branch for a status the provider never produces. That branch is dead. |
+| Consumer satisfaction | A consumer branch for a status the provider never produces. That branch is dead, unless the status is a 5xx, which any server can send. |
 | Misread responses | A consumer path that reads a field off a response that doesn't include it, without anything on that path to tell it apart from the response that does. |
 | Contract consistency | A handler that never produces a status its contract declares, or that produces one the contract never declared. |
 | Consumer contract | A consumer that reads a field the declared contract never promised. That consumer depends on an implementation detail. |

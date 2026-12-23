@@ -65,19 +65,6 @@
         "kind": "finding",
         "from": "client",
         "finding": "deadConsumerBranch",
-        "boundary": "GET /forecast",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "forecast",
-        "statuses": [500]
-      },
-      "bug": "The 500 from the error handler is missing, so the client's 500 branch is reported as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
         "boundary": "POST /sailings",
         "severity": "warning",
         "confidence": "low",

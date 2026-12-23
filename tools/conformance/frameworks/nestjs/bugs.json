@@ -44,19 +44,6 @@
         "statuses": [403]
       },
       "bug": "The route never sends the 403 that the filter replaces, and the client is told to handle it."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /api/tours",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "listTours",
-        "statuses": [503]
-      },
-      "bug": "The middleware's 503 is missing, so the client's 503 branch is reported as dead."
     }
   ]
 }

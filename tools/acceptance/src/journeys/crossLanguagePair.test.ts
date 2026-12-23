@@ -57,7 +57,7 @@ describe("pair a TypeScript client against a Python provider", () => {
 
     expect(check.stdout).toContain("deadConsumerBranch");
     expect(check.stdout).toContain(
-      "Consumer expects status 503 but provider never produces it",
+      "Consumer expects status 410 but provider never produces it",
     );
     expect(check.stdout).toContain("shop/main.py::health");
     expect(check.stdout).toContain("consumer.ts::getHealth");
@@ -67,7 +67,7 @@ describe("pair a TypeScript client against a Python provider", () => {
     const check = runSuss(["check", "--dir", summaries]);
 
     expect(check.status).toBe(0);
-    // The 503 branch shows on two of the client's paths, and one finding
+    // The 410 branch shows on two of the client's paths, and one finding
     // lists both.
     expect(check.stdout).toContain("0 error, 1 warning");
   });
