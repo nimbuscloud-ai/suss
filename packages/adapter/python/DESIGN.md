@@ -204,6 +204,8 @@ A `raise` of a value built somewhere else reads the status the call that built i
 
 A response entry's `defaultStatusCode` is what the library sends when the call gives no status, 307 for Starlette's `RedirectResponse`. It's used ahead of the decorator's status, because the library sends a response a handler returns as it is. A project subclass of one of these classes gets the status that reaches the library's constructor, through each `__init__` on the way. The decorator keyword in `responseClassKeyword`, FastAPI's `response_class`, says which class a plain returned value is sent as, and that class's default applies when the decorator states no status. The adapter claims no status when a call spreads `*args` or `**kwargs` that may include one, or when the two sides of a returned conditional send different ones.
 
+Any other value a handler returns goes out with the status its decorator states, or the library's default, and so does running off the end of the body. What the other returns send doesn't change that: a route that returns `JSONResponse(x, 404)` on one path and a dict on another sends 404 and 200. When suss can't read the body's paths, each return still gets a transition with its own status. The end of the body gets a status only when every return sends the same one, because the run may never get there.
+
 A return's body is the value it returns, read by the sound value evaluator, so a body never lists a value the function can't send. A name is read when every write to it is an assignment the run reaches in order, outside a loop, a `try` and a `with`. Any other name is unknown, and never a type named after the local. A dict the function changes after writing it stays open. A response entry with `bodyKeyword` or `bodyArgument`, FastAPI's `JSONResponse(content=...)`, sends that argument as its body, read the same way. Any other response of the library's sends a body the adapter doesn't read, and never the route's response model. When the function has one return and that return states a status or a body of its own, it keeps its own transition instead of the decorator's.
 
 When the adapter cannot resolve a status to a number, it reports the status as the text it was written as. The transition then records that a status was set without claiming which one. A `raise` of anything the pack does not list still becomes a transition, with the exception type on it and no status, because only the framework decides what response that exception turns into.
@@ -230,6 +232,8 @@ A pack lists the attributes that set the status in `statusWrites`, and the class
 - A return of a name a library response was built into, `return resp`, uses the status set on that name.
 - A return of a library response built in place, or of a value with a status of its own such as Flask's tuple, keeps its own status.
 - Any other return, and the end of the body, uses the status set on an injected parameter, ahead of the decorator's.
+
+When suss can't read the body's paths, it doesn't know which of them set a status. A return that would send one set on its path then has no status, with a gap that says why.
 
 The status goes through the same evaluator as a status argument. Flask's `make_response(body, 201)` is one of the pack's `responseConstructors`, so it gives its status the way `JSONResponse(status_code=201)` does.
 

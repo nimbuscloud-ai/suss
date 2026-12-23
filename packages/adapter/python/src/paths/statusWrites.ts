@@ -106,3 +106,21 @@ export function statusSetLastOn(
   }
   return null;
 }
+
+/**
+ * What to say in a body whose paths suss couldn't read, when it sets a
+ * status on one of `targets` somewhere. The path may have set it or not,
+ * so there is no status, only the reason.
+ */
+export function statusSetSomewhere(
+  writes: readonly StatusWrite[],
+  targets: readonly string[],
+): Reading<number> | null {
+  const write = writes.find(({ target }) => targets.includes(target));
+  return write === undefined
+    ? null
+    : unreadableReading(
+        "This route sets a status on the response, and suss couldn't tell which of its paths do, so this outcome has no status here",
+        rangeOf(write.node),
+      );
+}

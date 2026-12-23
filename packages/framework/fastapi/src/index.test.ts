@@ -584,6 +584,69 @@ describe("the status of a response a route builds", () => {
   });
 });
 
+describe("a plain value a route returns beside a response it builds", () => {
+  const beside = (built: string, ...rest: readonly string[]) => [
+    "if hidden():",
+    `    return ${built}`,
+    ...rest,
+  ];
+  const NOT_FOUND = 'JSONResponse({"error": "hidden"}, 404)';
+  const DICT = 'return {"name": "x"}';
+
+  it.each<[string, string, unknown]>([
+    ["a status by position", NOT_FOUND, 404],
+    ["a status by keyword", "JSONResponse({}, status_code=404)", 404],
+    ["a redirect", 'RedirectResponse("/login")', 307],
+    ["the class's default status", 'JSONResponse({"error": "hidden"})', 200],
+    ["a status suss can't read", "JSONResponse({}, chosen())", null],
+  ])("sends 200 beside %s", async (_what, built, status) => {
+    expect(await statusSent(beside(built, DICT))).toEqual([status, 200]);
+  });
+
+  it("sends the decorator's status, or none when suss can't read it", async () => {
+    const sent = (decorator: string) =>
+      statusSent(beside(NOT_FOUND, DICT), { decorator });
+
+    expect(await sent(", status_code=201")).toEqual([404, 201]);
+    expect(await sent(", status_code=chosen()")).toEqual([404, null]);
+    expect(await sent(", response_class=RedirectResponse")).toEqual([404, 307]);
+  });
+
+  const HELPERS = [
+    "class Item(BaseModel):",
+    "    name: str",
+    "",
+    "def as_dict():",
+    '    return {"name": "x"}',
+    "",
+    "def not_found():",
+    "    return JSONResponse({}, 410)",
+  ];
+
+  it.each<[string, readonly string[], number]>([
+    ["a dict in an else", ["else:", '    return {"name": "x"}'], 200],
+    ["a dict in a variable", ['body = {"name": "x"}', "return body"], 200],
+    ["a model", ['return Item(name="x")'], 200],
+    ["None", ["return None"], 200],
+    ["nothing", ["return"], 200],
+    ["the end of the body", ['print("x")'], 200],
+    ["what a project function builds", ["return as_dict()"], 200],
+    ["what a function suss can't read returns", ["return service.find()"], 200],
+    ["a response a project function builds", ["return not_found()"], 410],
+  ])("sends the status of %s", async (_what, rest, status) => {
+    expect(
+      await statusSent(beside(NOT_FOUND, ...rest), { before: HELPERS }),
+    ).toEqual([404, status]);
+  });
+
+  it("keeps two built responses, and one plain return, as they are", async () => {
+    expect(
+      await statusSent(beside(NOT_FOUND, "return JSONResponse({}, 200)")),
+    ).toEqual([404, 200]);
+    expect(await statusSent([DICT])).toEqual([200]);
+  });
+});
+
 describe("a status set on the Response FastAPI hands a route", () => {
   it("sends it ahead of the decorator's, on the paths that set it, and not with a response the route builds", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fastapi-status-set-"));
