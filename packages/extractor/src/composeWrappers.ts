@@ -33,6 +33,12 @@ import {
 } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import {
+  canRun,
+  ruledOutByRegistration,
+  runsForEveryRequest,
+  underRegistration,
+} from "./registeredUnder.js";
+import {
   type ThrowOutput,
   type UncaughtStatus,
   uncaughtStatusOn,
@@ -351,7 +357,7 @@ export function handlerCatches(
   exception: ExceptionRead,
 ): Answer {
   const answer = catchesByClass(handler, exception);
-  return answer === "yes" && handler.reference.mayNotRun !== undefined
+  return answer === "yes" && !runsForEveryRequest(handler.reference)
     ? "maybe"
     : answer;
 }
@@ -541,7 +547,7 @@ function outcomesThrough(
     for (const { one, by } of catching) {
       const how = catchBySummary(by, wrapper.summary);
       const runs = how === undefined ? "no" : pathRuns(path, one.exception);
-      if (runs === "no") {
+      if (runs === "no" || ruledOutByRegistration(path, wrapper.reference)) {
         continue;
       }
 
@@ -699,7 +705,8 @@ function catchersFor(
 
   for (const handler of handlers) {
     if (handler.reference.catches === undefined) {
-      found.set(handler, how("sure"));
+      const runs = runsForEveryRequest(handler.reference);
+      found.set(handler, how(runs ? "sure" : "uncertain"));
     }
   }
 
@@ -775,6 +782,7 @@ function nearestClassFirst(
  * The handlers that may catch one throw, tried in the order they are
  * listed. The first that surely catches it ends the search, and is
  * itself uncertain when a handler tried before it may catch the throw.
+ * One that doesn't run for every request leaves the throw to the next.
  */
 function catchersOf(
   handlers: readonly ResolvedWrapper[],
@@ -783,12 +791,12 @@ function catchersOf(
   const found: Array<[ResolvedWrapper, Catch]> = [];
   for (const handler of handlers) {
     const match = catchMatch(handler.reference, exception);
-    if (match === "yes") {
+    if (match === "yes" && runsForEveryRequest(handler.reference)) {
       found.push([handler, found.length === 0 ? "sure" : "uncertain"]);
       return found;
     }
 
-    if (match === "maybe") {
+    if (match !== "no") {
       found.push([handler, "uncertain"]);
     }
   }
@@ -844,16 +852,21 @@ function gapKey(gap: Gap): string {
 /**
  * The registrations that reach a boundary. A wrapper registered with a
  * pattern runs only for the boundaries inside it, and one that can't be
- * shown to be inside is left out rather than assumed in. An app can
- * register hundreds of wrappers under a few patterns, so each pattern
- * is tested once.
+ * shown to be inside is left out rather than assumed in. One whose
+ * conditions no request can meet never runs. An app can register
+ * hundreds of wrappers under a few patterns, so each pattern is tested
+ * once.
  */
 export function coveringWrappers(
   registered: readonly WrapperReference[],
   binding: BoundaryBinding | null,
 ): WrapperReference[] {
   const covers = new Map<string, boolean>();
-  return registered.filter(({ scope }) => {
+  return registered.filter((reference) => {
+    if (!canRun(reference)) {
+      return false;
+    }
+    const { scope } = reference;
     if (scope === undefined) {
       return true;
     }
@@ -870,19 +883,22 @@ export function coveringWrappers(
 /** Marks each outcome with the wrapper that produced it. */
 function attribute(
   transitions: readonly Transition[],
-  wrapper: ResolvedWrapper,
+  { reference, summary }: ResolvedWrapper,
   catchUncertain = false,
 ): Transition[] {
-  const rejections = readWrapperMetadata(wrapper.summary)?.rejections;
-  return transitions.map((transition) =>
-    attributed(transition, wrapper.reference, catchUncertain, rejections),
-  );
+  const rejections = readWrapperMetadata(summary)?.rejections;
+  return transitions
+    .filter((transition) => !ruledOutByRegistration(transition, reference))
+    .map((transition) =>
+      attributed(transition, reference, catchUncertain, rejections),
+    );
 }
 
 /**
- * A wrapper's outcome on the unit it runs around. A throw keeps what its
- * own summary says of rejections, and an outcome of a wrapper that may
- * not run for the unit is low confidence.
+ * A wrapper's outcome on the unit it runs around, under the conditions
+ * the wrapper is registered with. A throw keeps what its own summary
+ * says of rejections, and an outcome of a wrapper that may not run for
+ * the unit is low confidence.
  */
 function attributed(
   transition: Transition,
@@ -890,10 +906,12 @@ function attributed(
   catchUncertain: boolean,
   rejections?: RejectionReach,
 ): Transition {
+  // The conditions are on the outcome, so this copy leaves them out.
+  const { conditions: _conditions, ...registered } = reference;
   const marked: Transition = {
-    ...transition,
+    ...underRegistration(transition, reference),
     metadata: withWrapperMetadata(transition.metadata, {
-      from: reference,
+      from: registered,
       ...(catchUncertain || mayBeCaught(transition)
         ? { catchUncertain: true }
         : {}),

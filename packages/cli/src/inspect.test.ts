@@ -13,7 +13,7 @@ import {
 } from "@suss/behavioral-ir";
 
 import { extract } from "./extract.js";
-import { formatCondition, inspect, inspectDiff } from "./inspect.js";
+import { inspect, inspectDiff } from "./inspect.js";
 import { runCli } from "./run.js";
 
 import type {
@@ -22,7 +22,6 @@ import type {
   Predicate,
   Transition,
   TypeShape,
-  ValueRef,
   WrapperMetadata,
   WrapperReference,
 } from "@suss/behavioral-ir";
@@ -669,6 +668,26 @@ describe("inspect, a route the wrappers cover", () => {
         const { output } = captureStdout(() => inspect({ file }));
         expect(output).toContain(
           "wrapped by requireCaller (src/requireCaller.ts) for /v1",
+        );
+      },
+    );
+  });
+
+  it("says what a request has to be for a wrapper that runs under a condition", () => {
+    const conditions: Predicate[] = [
+      { type: "opaque", sourceText: "signed_in?", reason: "complexExpression" },
+      {
+        type: "truthinessCheck",
+        subject: { type: "unresolved", sourceText: "admin" },
+        negated: true,
+      },
+    ];
+    withSummaries(
+      [wrapped([{ file: "src/app.ts", name: "requireCaller", conditions }])],
+      (file) => {
+        const { output } = captureStdout(() => inspect({ file }));
+        expect(output).toContain(
+          "wrapped by requireCaller (src/app.ts) only when signed_in? && !admin",
         );
       },
     );
@@ -1696,90 +1715,6 @@ describe("inspect --diff, human output", () => {
       const { output } = captureStdout(() => inspectDiff(paths));
       expect(output).toContain("No behavioral changes.");
     });
-  });
-});
-
-describe("formatCondition", () => {
-  const id: ValueRef = {
-    type: "input",
-    inputRef: "request.params.id",
-    path: [],
-  };
-
-  it("takes a double negation back off", () => {
-    expect(
-      formatCondition({
-        type: "negation",
-        operand: {
-          type: "negation",
-          operand: { type: "truthinessCheck", subject: id, negated: false },
-        },
-      }),
-    ).toBe("request.params.id");
-  });
-
-  it("flips a truthiness or null check rather than wrapping it", () => {
-    expect(
-      formatCondition({
-        type: "negation",
-        operand: { type: "truthinessCheck", subject: id, negated: false },
-      }),
-    ).toBe("!request.params.id");
-    expect(
-      formatCondition({
-        type: "negation",
-        operand: { type: "nullCheck", subject: id, negated: false },
-      }),
-    ).toBe("request.params.id != null");
-    expect(
-      formatCondition({
-        type: "negation",
-        operand: {
-          type: "nullCheck",
-          subject: id,
-          negated: false,
-          strictly: "undefined",
-        },
-      }),
-    ).toBe("request.params.id !== undefined");
-  });
-
-  it("wraps anything else it cannot flip", () => {
-    expect(
-      formatCondition({
-        type: "negation",
-        operand: {
-          type: "comparison",
-          left: id,
-          op: "eq",
-          right: { type: "literal", value: "x" },
-        },
-      }),
-    ).toBe('!(request.params.id === "x")');
-  });
-
-  it("writes a call, a property check and a compound as the code has them", () => {
-    expect(
-      formatCondition({ type: "call", callee: "isAdmin", args: [id] }),
-    ).toBe("isAdmin(request.params.id)");
-    expect(
-      formatCondition({
-        type: "propertyExists",
-        subject: id,
-        property: "role",
-        negated: true,
-      }),
-    ).toBe('!request.params.id.has("role")');
-    expect(
-      formatCondition({
-        type: "compound",
-        op: "or",
-        operands: [
-          { type: "truthinessCheck", subject: id, negated: false },
-          { type: "truthinessCheck", subject: id, negated: true },
-        ],
-      }),
-    ).toBe("request.params.id || !request.params.id");
   });
 });
 

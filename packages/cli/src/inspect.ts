@@ -23,8 +23,12 @@ import {
   diffSummaries,
   dispatchByType,
   displayLabel,
+  formatCondition,
+  formatConditions,
+  formatRef,
   goesThroughRelation,
   leavesTheProcess,
+  onOneLine,
   readHttpMetadata,
   readMountMetadata,
   readReactMetadata,
@@ -64,7 +68,6 @@ import { differenceTexts } from "./valueDiff.js";
 import type {
   BehavioralSummary,
   BoundaryBinding,
-  Derivation,
   Effect,
   Gap,
   Output,
@@ -73,7 +76,6 @@ import type {
   SummaryDiff,
   Transition,
   TypeShape,
-  ValueRef,
   WrapperReference,
 } from "@suss/behavioral-ir";
 import type { InvokesInRun } from "@suss/checker";
@@ -169,117 +171,6 @@ export function formatBodyShape(shape: TypeShape | null | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// Condition rendering
-// ---------------------------------------------------------------------------
-
-/**
- * Source text copied from the program, such as an opaque predicate or a
- * call that spans several lines, keeps its newlines. Printed as is, each
- * newline would break the tree's `│` prefix, so every run of whitespace
- * becomes one space.
- */
-function normalizeSourceText(s: string): string {
-  return s.replace(/\s+/g, " ").trim();
-}
-
-/** `x != null` for a check that matches either empty value, `x !== undefined` for a strict one. */
-function formatNullCheck(p: Extract<Predicate, { type: "nullCheck" }>): string {
-  const equals = p.strictly === undefined ? "=" : "==";
-  return `${formatRef(p.subject)} ${p.negated ? "!" : "="}${equals} ${p.strictly ?? "null"}`;
-}
-
-const CONDITION_FORMATTERS: DispatchTable<Predicate, string> = {
-  comparison: (p) =>
-    `${formatRef(p.left)} ${formatOp(p.op)} ${formatRef(p.right)}`,
-  truthinessCheck: (p) =>
-    p.negated ? `!${formatRef(p.subject)}` : formatRef(p.subject),
-  nullCheck: formatNullCheck,
-  typeCheck: (p) => `typeof ${formatRef(p.subject)} === "${p.expectedType}"`,
-  negation: (p) => {
-    // Print `!(!x)` as `x`, and fold the negation into a check that
-    // already has a negated form.
-    if (p.operand.type === "negation") {
-      return formatCondition(p.operand.operand);
-    }
-    if (p.operand.type === "truthinessCheck") {
-      return formatCondition({ ...p.operand, negated: !p.operand.negated });
-    }
-    if (p.operand.type === "nullCheck") {
-      return formatCondition({ ...p.operand, negated: !p.operand.negated });
-    }
-    return `!(${formatCondition(p.operand)})`;
-  },
-  compound: (p) =>
-    p.operands
-      .map((o) => formatCondition(o))
-      .join(p.op === "and" ? " && " : " || "),
-  call: (p) => `${p.callee}(${p.args.map(formatRef).join(", ")})`,
-  propertyExists: (p) =>
-    `${p.negated ? "!" : ""}${formatRef(p.subject)}.has("${p.property}")`,
-  opaque: (p) => normalizeSourceText(p.sourceText),
-};
-
-/**
- * A condition as inspect prints it. A drafted intent doc uses it too, so
- * its `when` clauses read the same as the report.
- */
-export function formatCondition(p: Predicate): string {
-  return dispatchByType(CONDITION_FORMATTERS, p);
-}
-
-function formatOp(op: string): string {
-  const ops: Record<string, string> = {
-    eq: "===",
-    neq: "!==",
-    gt: ">",
-    gte: ">=",
-    lt: "<",
-    lte: "<=",
-  };
-  return ops[op] ?? op;
-}
-
-const REF_FORMATTERS: DispatchTable<ValueRef, string> = {
-  literal: (v) => JSON.stringify(v.value),
-  input: (v) =>
-    v.path.length > 0 ? `${v.inputRef}.${v.path.join(".")}` : v.inputRef,
-  dependency: (v) => {
-    const name = normalizeSourceText(v.name);
-    return v.accessChain.length > 0
-      ? `${name}().${v.accessChain.join(".")}`
-      : `${name}()`;
-  },
-  derived: (v) => {
-    const deriv = formatDerivation(v.derivation);
-    // An index prints as `foo[0]`, so it gets no dot in front.
-    const sep = v.derivation.type === "indexAccess" ? "" : ".";
-    return `${formatRef(v.from)}${sep}${deriv}`;
-  },
-  state: (v) => `state.${v.name}`,
-  unresolved: (v) => normalizeSourceText(v.sourceText),
-};
-
-/**
- * A value as inspect prints it. A drafted intent doc uses it too, so its
- * values read the same as the report.
- */
-export function formatRef(v: ValueRef): string {
-  return dispatchByType(REF_FORMATTERS, v);
-}
-
-const DERIVATION_FORMATTERS: DispatchTable<Derivation, string> = {
-  propertyAccess: (d) => d.property,
-  indexAccess: (d) => `[${d.index}]`,
-  destructured: (d) => d.field,
-  methodCall: (d) => `${d.method}()`,
-  awaited: () => "await",
-};
-
-function formatDerivation(d: Derivation): string {
-  return dispatchByType(DERIVATION_FORMATTERS, d);
-}
-
-// ---------------------------------------------------------------------------
 // Transition rendering
 // ---------------------------------------------------------------------------
 
@@ -322,7 +213,7 @@ function formatRenderAttrs(attrs: Record<string, string> | undefined): string {
     if (v === "") {
       return k;
     }
-    return `${k}={${normalizeSourceText(v)}}`;
+    return `${k}={${onOneLine(v)}}`;
   });
   const joined = parts.join(" ");
   // A tag with many attributes would push the rest of the line off the
@@ -358,10 +249,10 @@ function formatRenderNode(node: RenderNode, indent: string): string[] {
     return [`${indent}"${node.value}"`];
   }
   if (node.type === "expression") {
-    return [`${indent}{${normalizeSourceText(node.sourceText)}}`];
+    return [`${indent}{${onOneLine(node.sourceText)}}`];
   }
   if (node.type === "conditional") {
-    const cond = normalizeSourceText(node.condition);
+    const cond = onOneLine(node.condition);
     const lines: string[] = [];
     lines.push(`${indent}{${cond} ?`);
     lines.push(...formatRenderNode(node.whenTrue, `${indent}  `));
@@ -726,7 +617,7 @@ function renderLeaf(
  */
 function renderEffect(effect: Effect, ctx: PerSummaryRenderCtx): string | null {
   if (effect.type === "invocation") {
-    const callee = normalizeSourceText(effect.callee);
+    const callee = onOneLine(effect.callee);
     const spawned = consumeSpawnedSubUnit(ctx, callee);
     if (spawned !== null) {
       return `+ ${spawned} →`;
@@ -1394,6 +1285,9 @@ function oneWrapper(wrapper: WrapperReference): string {
   if (wrapper.onThrow === true) {
     parts.push("on a throw");
   }
+  if (wrapper.conditions !== undefined) {
+    parts.push(`only when ${formatConditions(wrapper.conditions)}`);
+  }
   return parts.join(" ");
 }
 
@@ -1420,7 +1314,7 @@ function formatEffectDeps(deps: string[] | null | undefined): string {
   if (deps.length === 0) {
     return " (mount)";
   }
-  return ` [${deps.map(normalizeSourceText).join(", ")}]`;
+  return ` [${deps.map(onOneLine).join(", ")}]`;
 }
 
 // ---------------------------------------------------------------------------

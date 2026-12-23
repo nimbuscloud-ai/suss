@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import { withWrapperMetadata } from "./metadata.js";
 import {
+  registrationConditions,
   wrapperChain,
   wrapperFor,
   wrapperIndex,
   wrappersAround,
 } from "./wrapperChain.js";
 
-import type { BehavioralSummary } from "./index.js";
+import type {
+  BehavioralSummary,
+  Predicate,
+  Transition,
+  WrapperReference,
+} from "./index.js";
 
 function unit(name: string, file: string, line: number): BehavioralSummary {
   return {
@@ -80,6 +86,69 @@ describe("wrapperChain", () => {
 
   it("gives nothing for a unit with no wrappers", () => {
     expect(wrapperChain(unit("route", "src/routes.ts", 1))).toEqual([]);
+  });
+});
+
+describe("registrationConditions", () => {
+  const test = (sourceText: string): Predicate => ({
+    type: "opaque",
+    sourceText,
+    reason: "complexExpression",
+  });
+  const check: WrapperReference = { file: "src/a.ts", name: "check" };
+  const outcome = (
+    conditions: Predicate[],
+    from: WrapperReference = check,
+  ): Transition => ({
+    id: "denied",
+    conditions,
+    output: { type: "delegate", to: "next" },
+    effects: [],
+    location: { start: 1, end: 1 },
+    isDefault: false,
+    metadata: withWrapperMetadata(undefined, { from }),
+  });
+  const registered = (...applied: WrapperReference[]): BehavioralSummary => ({
+    ...unit("route", "src/routes.ts", 1),
+    metadata: withWrapperMetadata(undefined, { applied }),
+  });
+
+  it("gives what the registration tests, without the outcome's own conditions", () => {
+    const route = registered({ ...check, conditions: [test("signed_in")] });
+
+    expect(
+      registrationConditions(
+        route,
+        outcome([test("signed_in"), test("banned")]),
+      ),
+    ).toEqual([test("signed_in")]);
+  });
+
+  it("takes the registration an outcome starts with when there are two", () => {
+    const route = registered(
+      check,
+      { ...check, conditions: [test("signed_in")] },
+      { ...check, conditions: [test("local")] },
+    );
+
+    expect(registrationConditions(route, outcome([test("local")]))).toEqual([
+      test("local"),
+    ]);
+    expect(registrationConditions(route, outcome([test("banned")]))).toEqual(
+      [],
+    );
+  });
+
+  it("gives nothing for the unit's own outcome, or a wrapper that always runs", () => {
+    const route = registered(check, {
+      ...check,
+      line: 8,
+      conditions: [test("local")],
+    });
+    const { metadata: _metadata, ...own } = outcome([test("local")]);
+
+    expect(registrationConditions(route, own)).toEqual([]);
+    expect(registrationConditions(route, outcome([test("local")]))).toEqual([]);
   });
 });
 
