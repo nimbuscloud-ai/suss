@@ -8,8 +8,8 @@
 // because relative paths that escape `docs/` don't render.
 
 import type MarkdownIt from "markdown-it";
-import type StateCore from "markdown-it/lib/rules_core/state_core.js";
-import type Token from "markdown-it/lib/token.js";
+import type StateCore from "markdown-it/lib/rules_core/state_core.mjs";
+import type Token from "markdown-it/lib/token.mjs";
 
 export interface SourceFileLinkOptions {
   /** GitHub URL base for single files, e.g. `https://github.com/org/repo/blob/main`. */

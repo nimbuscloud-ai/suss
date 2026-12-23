@@ -1,9 +1,10 @@
 name: Typecheck hash
 description: >
   Hash the sources the typecheck graph covers: the workspace packages, the
-  root manifests and the shared configs. The checks job caches the graph
-  under this hash, and the warm-cache workflow finds a merged pull request's
-  graph by it, so both compute it here.
+  scripts, the docs site's code, the root manifests and the shared configs.
+  The checks job caches the graph under this hash, and the warm-cache
+  workflow finds a merged pull request's graph by it, so both compute it
+  here.
 
 outputs:
   hash:
@@ -19,6 +20,7 @@ runs:
       run: |
         HASH=$(git rev-parse \
           HEAD:packages HEAD:plugins HEAD:tools \
+          HEAD:scripts HEAD:docs/.vitepress \
           HEAD:package.json HEAD:package-lock.json \
           HEAD:tsconfig.base.json HEAD:tsconfig.typecheck.json \
           HEAD:vitest.shared.ts \

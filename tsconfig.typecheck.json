@@ -2,6 +2,12 @@
   "files": [],
   "references": [
     {
+      "path": "docs/.vitepress/tsconfig.typecheck.json"
+    },
+    {
+      "path": "scripts/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/adapter/go/tsconfig.typecheck.json"
     },
     {

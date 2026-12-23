@@ -1,0 +1,24 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "allowJs": true,
+    "allowImportingTsExtensions": true,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./.tsbuild/tsconfig.tsbuildinfo"
+  },
+  "include": [
+    "*.ts",
+    "*.mts",
+    "../vitest.shared.ts",
+    "../packages/*/*.config.ts",
+    "../packages/*/*/*.config.ts",
+    "../plugins/*/*.config.ts",
+    "../tools/*/*.config.ts"
+  ]
+}
