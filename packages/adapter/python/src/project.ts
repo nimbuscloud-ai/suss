@@ -620,6 +620,10 @@ async function runPython(
     options.workspaceRoot !== undefined
       ? path.relative(options.workspaceRoot, file)
       : file;
+  // The CLI can shorten a path in a field after the run, and not one that
+  // is part of a sentence.
+  const pathInText = (file: string): string =>
+    summaryRoot === undefined ? file : path.relative(summaryRoot, file);
 
   const bound: BoundPythonFile[] = [];
   const parses = options.keptParses;
@@ -698,7 +702,7 @@ async function runPython(
 
   const positions = new PackPositions(options.packs);
   const plainRoutes = timer.time("discover", () =>
-    buildRouteTables(bound, options.packs, db),
+    buildRouteTables(bound, options.packs, db, pathInText),
   );
   const routes =
     ledger === null

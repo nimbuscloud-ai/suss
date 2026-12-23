@@ -111,10 +111,12 @@ interface PatternRoutes {
   readonly gaps: readonly RouteGap[];
 }
 
+/** `pathInText` gives a file's path the way a reason is to write it, the same on every machine. */
 export function buildRouteTables(
   files: readonly BoundPythonFile[],
   packs: readonly PythonPack[],
   facts: Database,
+  pathInText: (file: string) => string = (file) => file,
 ): DeclaredRouteIndex {
   const patterns = packs.flatMap((pack) => pack.discovery);
   const sources =
@@ -124,9 +126,6 @@ export function buildRouteTables(
           module: pythonModuleOps(file, facts),
           displayPath: file.displayPath,
         }));
-  const displayPaths = new Map(
-    files.map((file) => [file.file, file.displayPath]),
-  );
   const onlyTests =
     patterns.length === 0
       ? new Set<string>()
@@ -144,7 +143,7 @@ export function buildRouteTables(
   }
   const sentencesOf = (pattern: PythonDiscoveryPattern): Sentences => ({
     words: pattern.routes.unread,
-    displayPathOf: (file) => displayPaths.get(file) ?? file,
+    pathInText,
     facts,
   });
 
@@ -267,7 +266,7 @@ function hopsOf(
 
 interface Sentences {
   readonly words: RouterUnreadWords;
-  readonly displayPathOf: (file: string) => string;
+  readonly pathInText: (file: string) => string;
   readonly facts: Database;
 }
 
@@ -491,7 +490,7 @@ function withLoops(text: string, outcome: Why, sentences: Sentences): string {
         const at = loopLine(loop, sentences.facts);
         return at === null
           ? []
-          : [`${sentences.displayPathOf(loop.file?.() ?? "")}:${at}`];
+          : [`${sentences.pathInText(loop.file?.() ?? "")}:${at}`];
       }),
     ),
   ].sort();

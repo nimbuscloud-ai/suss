@@ -68,7 +68,7 @@ async function unitsOf(source: string, packs: PythonPack[] = [fastapiLike]) {
     filePath: "main.py",
     absoluteFile: file,
     facts,
-    routes: buildRouteTables(bound, packs, facts),
+    routes: buildRouteTables(bound, packs, facts, () => "main.py"),
   });
 }
 
