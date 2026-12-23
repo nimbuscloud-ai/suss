@@ -12,7 +12,7 @@
 //     (prefers `types`, then `default`, then `import`).
 //   - Falls back to `types`, then `main`, then `module` when no
 //     `exports` field is set.
-//   - Replaces `dist/` → `src/` and `.d.ts` → `.ts` (or `.tsx`) to
+//   - Replaces `dist/` → `src/` and tries each source extension to
 //     recover the pre-build source path, the uniform convention
 //     every `@suss/*` package follows. Packages that build
 //     elsewhere are expected to pass `srcRoot` explicitly.
@@ -23,6 +23,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
+
+import { SOURCE_SUFFIXES } from "./bootstrap/sourceFolders.js";
 
 export interface ResolvedPackageExport {
   /** Name as written in package.json (e.g. `"@suss/behavioral-ir"`). */
@@ -228,9 +230,9 @@ function resolveSourceFor(
     .replace(/\.cjs$/, "")
     .replace(/\.mjs$/, "")
     .replace(/\.ts$/, "");
-  const candidates = [`${stem}.ts`, `${stem}.tsx`];
-  for (const candidate of candidates) {
-    const abs = path.resolve(pkgDir, candidate);
+  // TypeScript first, since a build can leave its output next to the source.
+  for (const suffix of SOURCE_SUFFIXES) {
+    const abs = path.resolve(pkgDir, `${stem}${suffix}`);
     if (fs.existsSync(abs)) {
       return abs;
     }
