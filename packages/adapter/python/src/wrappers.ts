@@ -19,6 +19,7 @@ import {
   callbackHandedOver,
   callbackPositions,
   discoverDeclared,
+  namesCalled,
 } from "@suss/recognize";
 import { factCallOps } from "@suss/recognize/ops";
 import { noteKeyRead, noteLookup } from "@suss/resolution";
@@ -870,13 +871,13 @@ function registerConstructorDependencies({
   }
 }
 
-/** Whether the file's text writes the name of one of the registrars' constructors. */
+/** Whether the file's text writes the name of a call that returns one of the registrars. */
 function mentionsARegistrar(
   module: ModuleOps,
   registrars: readonly PyWrapperRegistrar[],
 ): boolean {
   return registrars.some((registrar) =>
-    (registrar.made.named ?? []).some((name) => module.mentions(name)),
+    namesCalled(registrar.made).some((name) => module.mentions(name)),
   );
 }
 

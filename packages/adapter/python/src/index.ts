@@ -75,6 +75,7 @@ export type {
   ParameterSource,
   PyBuiltInPath,
   PyCallArgument,
+  PyCheckingDecorator,
   PyDecoratedWrapperForm,
   PyDefaultTaskName,
   PyDependencyForm,

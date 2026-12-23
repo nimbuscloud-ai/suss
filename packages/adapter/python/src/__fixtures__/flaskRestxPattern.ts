@@ -7,13 +7,22 @@
 
 import { constructedFrom } from "@suss/recognize";
 
-import type { RouteTableDeclaration } from "@suss/extractor";
+import type { RouteTableDeclaration, ScopesRole } from "@suss/extractor";
 import type {
   DeclaredRoutes,
   DecoratedClassRoute,
   PyWrapperForm,
   RouterUnreadWords,
 } from "../pack.js";
+
+const NAMESPACE: ScopesRole = {
+  role: "scopes",
+  path: [{ keyword: "path" }, { at: 2 }],
+  defaultPath: { slashThen: [{ at: 0 }, { keyword: "name" }] },
+  children: { in: "receiver" },
+  noValue: "unstated",
+  trailingSlash: "trimmed",
+};
 
 /** The route table for an API built by `Api()`, whose resources serve these methods. */
 export function flaskRestxTestTable(
@@ -28,20 +37,22 @@ export function flaskRestxTestTable(
       path: [{ keyword: "prefix" }],
       noValue: "unstated",
       carrier: {
-        at: { at: 0 },
+        at: [{ at: 0 }, { keyword: "app" }],
         handedBy: "init_app",
         from: ["flask"],
-        paths: { Blueprint: [{ keyword: "url_prefix" }] },
+        paths: { Blueprint: [{ keyword: "url_prefix" }, { at: 5 }] },
         noValue: "unstated",
         registeredBy: {
           method: "register_blueprint",
-          at: { at: 0 },
+          at: [{ at: 0 }, { keyword: "blueprint" }],
           path: [{ keyword: "url_prefix" }],
+          noValue: "nullUnstated",
         },
       },
     },
     from: modules,
     joins: "merged",
+    unreadPrefix: "keepsPath",
     loops: ["for"],
     throughWrappers: true,
     roles: {
@@ -53,19 +64,13 @@ export function flaskRestxTestTable(
       },
       add_namespace: {
         role: "mount",
-        table: [{ at: 0 }],
-        at: [{ keyword: "path" }],
+        table: [{ at: 0 }, { keyword: "ns" }],
+        at: [{ keyword: "path" }, { at: 1 }],
         prefix: "replaces",
         noValue: "unstated",
       },
-      Namespace: {
-        role: "scopes",
-        path: [{ keyword: "path" }],
-        children: { in: "receiver" },
-        noValue: "unstated",
-        trailingSlash: "trimmed",
-        prefixRequired: true,
-      },
+      Namespace: NAMESPACE,
+      namespace: NAMESPACE,
     },
   };
 }
@@ -84,9 +89,7 @@ export const FLASK_RESTX_TEST_UNREAD: RouterUnreadWords = {
     "is mounted onto a router that declares a prefix that is not a string literal",
   chain: "is mounted through a chain of routers this reading cannot compose",
   prefixUnstated:
-    "doesn't state a prefix where it is constructed, and its library derives one from elsewhere",
-  prefixReplaced:
-    "is mounted under a prefix that replaces the one it was constructed with, which this reading does not follow",
+    "states no path, and its name, which flask-restx makes one from, is not a string literal",
   root: {
     mountedOn: "is mounted on an object that {reason}",
     rootPrefixUnread: "states a prefix of its own that is not a string literal",
@@ -96,8 +99,8 @@ export const FLASK_RESTX_TEST_UNREAD: RouterUnreadWords = {
       "is built from one whose variable name holds a second construction",
     carrierPrefixUnread:
       "is built from one whose prefix is not a string literal",
-    carrierRepathed:
-      "is built from one registered under a prefix stated where it is registered",
+    carrierRegistrationUnread:
+      "is built from one registered under a prefix that is not a string literal",
     carrierNested:
       "is built from one registered inside another, one hop past what this reading follows",
     carrierRegisteredTwice: "is built from one registered more than once",

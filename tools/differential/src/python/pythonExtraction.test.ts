@@ -29,8 +29,10 @@ import { renderPythonProgram } from "./pythonProgram.js";
 import type { PythonPack } from "@suss/adapter-python";
 import type { RenderedPythonProgram } from "./pythonProgram.js";
 
+// A smaller sample of this seed leaves some of the generator's shapes
+// out, and a shape nobody draws can stay in the wrong tier.
 const SAMPLED = fc.sample(arbPythonProgramSpec, {
-  numRuns: 24,
+  numRuns: 100,
   seed: 20260806,
 });
 

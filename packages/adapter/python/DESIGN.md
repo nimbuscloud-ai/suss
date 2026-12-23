@@ -50,7 +50,7 @@ Every cell describes what the library itself does. We read that off the library'
 
 | Written              | flask-restx serves         | FastAPI serves             | What suss records                                                            |
 | -------------------- | -------------------------- | -------------------------- | ---------------------------------------------------------------------------- |
-| nothing              | `/` + the namespace's name | the route path, no prefix  | unstated                                                                     |
+| nothing              | `/` + the namespace's name | the route path, no prefix  | unstated, and the path the pack says the library makes from the name         |
 | `"/orders"`          | `/orders` + the route path | `/orders` + the route path | stated                                                                       |
 | `"/orders/"`         | `/orders` + the route path | the app does not start     | stated, trailing slashes trimmed where the pack declares it                  |
 | `"/"`                | the route path, no prefix  | the app does not start     | stated, and trimming leaves nothing                                          |
@@ -73,9 +73,16 @@ Every cell describes what the library itself does. We read that off the library'
 
 The two libraries differ on one point, and each library's pack declares which way it goes. flask-restx checks whether the path is truthy, so in both places all four no-value spellings mean the same as writing nothing. FastAPI requires a string, so an empty string is an ordinary prefix that adds nothing, and the other three stop the app from starting.
 
-The reader then uses the result like this. A stated prefix goes into the path. An unstated one adds nothing, unless the pack declares that the library makes up a path of its own when the prefix is unstated. In that case the route abstains, because the path it is served at is somewhere suss never looked. An unreadable prefix makes the route abstain too. A route that abstains keeps its name and has no path, and the summary records why.
+The reader then uses the result like this. A stated prefix goes into the path. At a flask-restx mount it takes the place of the constructor's. An unstated one adds nothing, unless the pack declares with `defaultPath` what the library makes a path from, as flask-restx does from a namespace's name.
 
-The trailing-slash rows differ between the two places. flask-restx trims at the constructor and not at the mount, because only the constructor's path goes through the property that strips the slash. The pack declares trimming per library. The mount side does not need it, because on that library a mount that states a prefix abstains anyway.
+What an unreadable prefix does is each pack's choice too, and a name that does not read counts as one:
+
+- **FastAPI's routes abstain.** The route keeps its name and has no path, and the summary records why.
+- **flask-restx's routes keep the rest of their path.** The pack declares `unreadPrefix: "keepsPath"`. The summary then has low confidence, with a reason such as "The router this route is declared on declares a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one". A finding about the route repeats that reason at low confidence. A route that several mounts serve is in doubt only under the prefix that did not read.
+
+`api.namespace("orders")` builds a namespace and adds it to the API in one call. Its arguments are the constructor's, so the first table covers it.
+
+The trailing-slash rows differ between the two places. flask-restx trims at the constructor and not at the mount, because only the constructor's path goes through the property that strips the slash. The pack declares trimming for the constructor.
 
 ### The object the mount is called on
 
@@ -107,19 +114,20 @@ The tables below have no FastAPI column. A FastAPI app has no prefix of its own 
 | a name, a call, or an f-string the evaluator settles | whatever it evaluates to | stated, with the string it settles on |
 | anything the evaluator cannot settle | whatever it evaluates to | unreadable |
 
-**At the registration** (`app.register_blueprint(bp, ...)`), which the reader looks at only to decide whether to abstain:
+**At the registration** (`app.register_blueprint(bp, ...)`):
 
 | Written | flask-restx serves | What the reader records |
 | --- | --- | --- |
 | nothing | where the blueprint's own `url_prefix` put it | the blueprint's prefix |
-| `url_prefix="/over"` | `/over` + the rest, replacing the blueprint's | abstain |
-| `url_prefix=""` | the rest, replacing the blueprint's with nothing | abstain |
-| `url_prefix=None` | where the blueprint's own `url_prefix` put it | abstain |
+| `url_prefix="/over"` | `/over` + the rest, replacing the blueprint's | stated, in place of the blueprint's |
+| `url_prefix=""` | the rest, replacing the blueprint's with nothing | stated, in place of the blueprint's |
+| `url_prefix=None` | where the blueprint's own `url_prefix` put it | the blueprint's prefix |
+| anything the evaluator cannot settle | whatever it evaluates to | the blueprint's prefix, in doubt |
 | registered on another blueprint | the outer blueprint's prefix in front of everything | abstain |
 | registered twice | flask-restx refuses to start | abstain |
 | never registered | nothing at all | the blueprint's prefix |
 
-Any `url_prefix` written at the registration makes the route abstain, `None` included. The three spellings do different things: `"/over"` replaces the blueprint's prefix, `""` replaces it with nothing, and `None` falls back to the blueprint's own. So the keyword alone does not tell the reader where the routes land.
+Only `None` counts as writing nothing here. An empty string is a prefix of its own, which is why the pack declares `nullUnstated` for the registration and `unstated` everywhere else.
 
 When the run finds no registration, the route keeps the blueprint's own prefix instead of abstaining. The registration may be in a file outside the run, and using the prefix the blueprint was built with makes the same claim the constructor already makes.
 
@@ -188,7 +196,7 @@ responseStatusCalls: [
 ],
 ```
 
-`callee` is the module and name as the file imports them. A method is listed under the class its object is built from, so `flask_restx.Namespace.abort` matches `ns.abort(404)` when the rules say `ns` was built by `Namespace(...)`, in this file or another. Matching on both keeps a project class that is also called `HTTPException` from counting as FastAPI's. A `raise` of one of these becomes a transition that responds with that status. So does a bare call to one written as a statement on its own, which is how Flask's `abort(404)` ends a request. An entry with `raises: true` is a callable that raises by itself, and a call to it ends the request anywhere in an expression, as in `find(id) or abort(404)`. So this handler:
+`callee` is the module and name as the file imports them. For a method, `callee` is the method's name and `on` is the origin of the object it's called on, so `ns.abort(404)` matches when the rules say `ns` came from `Namespace(...)` or `api.namespace(...)`, in this file or another. Matching on the module keeps a project class that is also called `HTTPException` from counting as FastAPI's. A `raise` of one of these becomes a transition that responds with that status. So does a bare call to one written as a statement on its own, which is how Flask's `abort(404)` ends a request. An entry with `raises: true` is a callable that raises by itself, and a call to it ends the request anywhere in an expression, as in `find(id) or abort(404)`. So this handler:
 
 ```python
 @app.get("/items/{item_id}")
@@ -682,7 +690,7 @@ A pack declares each way its library attaches something around a route, in `wrap
 | `dependency` | a function handed to a call the `handedTo` callbacks chain takes, inside a `keyword` list on the app or router construction, on a mount call or on the route decorator, or in a parameter default | `Depends(require_caller)` |
 | `decoratedWrapper` | a function decorated with `attribute` on the app or router object | `@app.middleware("http")`, `@app.exception_handler(ValueError)`, `@app.before_request` |
 
-Each form declares which constructions register it and how far the registration reaches. A registrar says which construction it is with `made`, a `constructedFrom` origin such as `FastAPI` from `fastapi`. One with `covers: "everyRoute"` (the app) reaches every route the pack discovers. One with `covers: "ownRoutes"` (a router or namespace) reaches the routes decorated on that same object, told apart by where the object was constructed, and the route table says which object a route is decorated on.
+Each form declares which constructions register it and how far the registration reaches. A registrar says which calls return it with `made`, an origin such as `FastAPI` constructed from `fastapi`. One with `covers: "everyRoute"` (the app) reaches every route the pack discovers. One with `covers: "ownRoutes"` (a router or namespace) reaches the routes decorated on that same object, told apart by where the object was constructed, and the route table says which object a route is decorated on.
 
 The registrations are read through the module ops. A construction's `dependencies` list is read on each name the module binds at its top level to a registrar's construction. A decorated wrapper is found by `@suss/recognize`'s `decorated` discovery member, which reads every decorated function in the file and the construction its decorator is called on. A list's `Depends(f)` is read through the pack's callbacks chain, which takes the call only when its callee comes from the library, and gives the function it hands over by name. A parameter's default and annotation state no call facts, so `Depends(f)` there is read as written: a callee whose last name the chain lists, handing over a name at the position the chain says.
 
@@ -732,6 +740,8 @@ A raise of what an `except` caught raises a class the clause lists, or any class
 Wrappers run in the order the library runs them: middleware first, then dependencies from the app, the mounts and routers outermost first, and the route, then exception handlers over whatever raised. Two registrations of the same function are one wrapper.
 
 A pack that sets `validationFailureStatus` says the library refuses a request itself when a declared input doesn't validate. `requestValidation.ts` decides whether that can happen, from the route's own inputs and those of every dependency it runs, however deep. An input can be refused when it's part of a body, when it's required and isn't in the path, when its type takes less than any text, or when a keyword in the pack's `requestChecks` constrains it. The first such input settles it. When none can be refused and suss couldn't read what one of them accepts, or which inputs a dependency takes, the response has low confidence with that reason.
+
+A decorator can turn on a check the library runs before it calls the function, as `@api.expect(order, validate=True)` does in flask-restx. A pack lists those in `checkingDecorators`. The outermost one decides, because each replaces what the one under it said. The route gets the check when the decorator's own keyword is true and an argument was made by one of the pack's `checks`. It has none for an argument made by one of its `documents`. For anything else the response has low confidence, with the argument or the setting as the reason. The library raises to refuse the request, so the response has the class of the exception and an error handler can replace it.
 
 A decorator written on the route's function below the one that registers it wraps the function the library calls, so it runs inside everything registered on the way, and the route lists it there, outermost first:
 

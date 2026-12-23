@@ -373,9 +373,8 @@ describe("renderPythonProgram", () => {
         intent.servedPaths,
       ]),
     ).toEqual([
-      // The library derives this path from the namespace name, which the
-      // pack declines to derive.
-      ["Alpha0.get", "abstain", ["/ns0/alpha0"]],
+      // The library derives this path from the namespace name.
+      ["Alpha0.get", "claim", ["/ns0/alpha0"]],
       // Never mounted, so never served at all.
       ["Beta1.get", "abstain", []],
       // Both mounts land on one path, so the chains agree and the
@@ -464,7 +463,7 @@ describe("renderPythonProgram", () => {
     ]);
   });
 
-  it("renders every no-value spelling at both sites, and expects a claim wherever the library reads one", () => {
+  it("renders every no-value spelling at both sites, and expects a claim at each", () => {
     // The library asks whether the path is truthy and nothing else.
     const spec: PythonProgramSpec = {
       framework: "flask-restx",
@@ -523,11 +522,10 @@ describe("renderPythonProgram", () => {
       // constructor stated.
       ["Alpha0.get", "claim", ["/ns0/alpha0"]],
       // A falsy constructor path leaves the library deriving one from the name.
-      ["Beta1.get", "abstain", ["/ns1/beta1"]],
+      ["Beta1.get", "claim", ["/ns1/beta1"]],
       // The mount states a path of its own, and flask-restx replaces the
-      // namespace's with it rather than composing, so this abstains
-      // whether the path is a literal or a name.
-      ["Gamma2.get", "abstain", ["/mo2/gamma2"]],
+      // namespace's with it rather than composing.
+      ["Gamma2.get", "claim", ["/mo2/gamma2"]],
     ]);
   });
 

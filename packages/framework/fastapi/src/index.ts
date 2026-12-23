@@ -649,8 +649,12 @@ export const RESPONSE_CONSTRUCTORS: PyStatusCall[] = [
   // `TemplateResponse("page.html", context, 404)` works before Starlette
   // 1.0, and `TemplateResponse(request, "page.html", context, 404)` from
   // 0.29 on. A version that doesn't take the order raises.
-  ...["fastapi.templating", "starlette.templating"].map((module) => ({
-    callee: `${module}.Jinja2Templates.TemplateResponse`,
+  {
+    callee: "TemplateResponse",
+    on: constructedFrom({
+      from: ["fastapi.templating", "starlette.templating"],
+      named: ["Jinja2Templates"],
+    }),
     statusKeyword: "status_code",
     statusOrders: [
       { text: 0, status: 2 },
@@ -659,7 +663,7 @@ export const RESPONSE_CONSTRUCTORS: PyStatusCall[] = [
     statusOrderDoubt:
       "Starlette changed the order of `TemplateResponse`'s arguments in 0.29 and in 1.0, and suss doesn't know which version runs",
     defaultStatusCode: 200,
-  })),
+  },
 ];
 
 /** How a route's decorator says FastAPI sends its response model, under its alias unless the route says otherwise. */
