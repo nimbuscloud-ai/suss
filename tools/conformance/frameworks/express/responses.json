@@ -1,0 +1,25 @@
+{
+  "versions": { "express": "5.3.0" },
+  "routes": [
+    { "method": "GET", "path": "/about", "statuses": [200] },
+    { "method": "GET", "path": "/account", "statuses": [200, 401] },
+    { "method": "GET", "path": "/books", "statuses": [200, 403] },
+    { "method": "GET", "path": "/books/new", "statuses": [200, 403] },
+    { "method": "DELETE", "path": "/books/{}", "statuses": [204, 403] },
+    { "method": "GET", "path": "/books/{}", "statuses": [200, 403, 404] },
+    { "method": "GET", "path": "/catalogue", "statuses": [301] },
+    { "method": "GET", "path": "/contact", "statuses": [200] },
+    { "method": "*", "path": "/echo", "statuses": [200] },
+    { "method": "GET", "path": "/export", "statuses": [200, 500] },
+    { "method": "GET", "path": "/health", "statuses": [200] },
+    { "method": "POST", "path": "/holds", "statuses": [201] },
+    { "method": "GET", "path": "/loans/{}-{}", "statuses": [200] },
+    { "method": "GET", "path": "/members/{}", "statuses": [200] },
+    { "method": "GET", "path": "/report", "statuses": [500] },
+    { "method": "GET", "path": "/scans/{}", "statuses": [200] },
+    { "method": "GET", "path": "/shelves", "statuses": [200] },
+    { "method": "POST", "path": "/shelves", "statuses": [201, 400] },
+    { "method": "GET", "path": "/staff", "statuses": [200] },
+    { "method": "GET", "path": "/{}.txt", "statuses": [200] }
+  ]
+}

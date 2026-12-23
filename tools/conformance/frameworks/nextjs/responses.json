@@ -1,0 +1,20 @@
+{
+  "versions": { "next": "16.5.3" },
+  "routes": [
+    { "method": "GET", "path": "/api/cart", "statuses": [200] },
+    { "method": "*", "path": "/api/contact", "statuses": [307, 500] },
+    { "method": "GET", "path": "/api/forecast", "statuses": [500] },
+    { "method": "GET", "path": "/api/help", "statuses": [307] },
+    { "method": "GET", "path": "/api/latest", "statuses": [307] },
+    { "method": "GET", "path": "/api/manuals/{}", "statuses": [200] },
+    { "method": "GET", "path": "/api/moved", "statuses": [301] },
+    { "method": "GET", "path": "/api/orders", "statuses": [200, 401] },
+    { "method": "POST", "path": "/api/orders", "statuses": [201, 400, 401] },
+    { "method": "DELETE", "path": "/api/orders/{}", "statuses": [204, 401] },
+    { "method": "GET", "path": "/api/orders/{}", "statuses": [200, 401, 404] },
+    { "method": "*", "path": "/api/profile", "statuses": [200, 201] },
+    { "method": "*", "path": "/api/reviews/{}", "statuses": [200, 201, 405] },
+    { "method": "GET", "path": "/api/session", "statuses": [200, 404] },
+    { "method": "*", "path": "/api/status", "statuses": [200] }
+  ]
+}

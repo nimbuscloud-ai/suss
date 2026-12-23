@@ -14,10 +14,12 @@ export interface RouteRow {
   method: string;
   path: string;
   statuses: Status[];
-  bodyRequired: string[];
+  // A framework app leaves out the columns below, because a response from
+  // the running app doesn't show them.
+  bodyRequired?: string[];
   /** The fields the handler reads off each part of the request, by the part's name in the summary. */
-  requestRead: Record<string, string[]>;
-  responds: Record<string, string[]>;
+  requestRead?: Record<string, string[]>;
+  responds?: Record<string, string[]>;
 }
 
 /** What one field of a route's response can be. Only an app that lists these rows is compared by them. */
@@ -63,6 +65,10 @@ export interface FindingRow {
   boundary: string;
   severity: string;
   field?: string;
+  /** The client function, in a framework app, where several functions can call one route. */
+  unit?: string;
+  /** The statuses the finding is about, in a framework app. */
+  statuses?: Status[];
 }
 
 export interface AskRow {
@@ -87,6 +93,18 @@ type KeyOf = {
   [K in RowKind]: (row: Extract<ConformanceRow, { kind: K }>) => string;
 };
 
+function findingKey(row: FindingRow): string {
+  const client = row.from === "mismatch" ? "mismatch client" : "client";
+  return [
+    `finding ${row.finding} on ${row.boundary} from the ${client}`,
+    ...(row.unit === undefined ? [] : [`in ${row.unit}`]),
+    ...(row.field === undefined ? [] : [`reading ${row.field}`]),
+    ...(row.statuses === undefined
+      ? []
+      : [`about status ${row.statuses.join(", ")}`]),
+  ].join(" ");
+}
+
 /** What tells two rows of one kind apart. Every other column is compared. */
 const KEY_OF: KeyOf = {
   route: (row) => `route ${row.method} ${row.path}`,
@@ -94,8 +112,7 @@ const KEY_OF: KeyOf = {
   client: (row) => `client ${row.unit} ${row.method} ${row.path}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   env: (row) => `env ${row.name}`,
-  finding: (row) =>
-    `finding ${row.finding} on ${row.boundary} from the ${row.from === "mismatch" ? "mismatch client" : "client"}${row.field === undefined ? "" : ` reading ${row.field}`}`,
+  finding: findingKey,
   ask: (row) => `ask "${row.question}"`,
 };
 

@@ -23,20 +23,24 @@ export type RowMatch = Partial<ConformanceRow> & {
 
 type ListValue = Array<string | number> | Record<string, string[]>;
 
-export interface Adjustment {
-  language: Language;
+/** How the rows suss gives differ from the expected ones. */
+export interface RowChange {
   /** The expected rows the entry changes. */
   row?: RowMatch;
-  /** Values the language has in a list column beyond the expected ones. */
+  /** Values suss has in a list column beyond the expected ones. */
   adds?: Record<string, ListValue>;
-  /** Values the language lacks from a list column. */
+  /** Values suss lacks from a list column. */
   removes?: Record<string, ListValue>;
-  /** Columns the language gives other values for. */
+  /** Columns suss gives other values for. */
   instead?: Record<string, unknown>;
-  /** The language produces no row where the match finds one. */
+  /** suss doesn't produce the rows the match finds. */
   missing?: true;
-  /** A whole row the language produces that expect.json does not list. */
+  /** A whole row suss produces that is not expected. */
   extra?: ConformanceRow;
+}
+
+export interface Adjustment extends RowChange {
+  language: Language;
 }
 
 export interface KnownDifference extends Adjustment {
@@ -59,7 +63,7 @@ export interface AppFiles {
   bugs: KnownBug[];
 }
 
-function readJson<T>(file: string, fallback: T): T {
+export function readJson<T>(file: string, fallback: T): T {
   if (!fs.existsSync(file)) {
     return fallback;
   }
@@ -150,7 +154,7 @@ function removed(had: Values, change: Values): Values {
   return had.filter((value) => !change.includes(value));
 }
 
-function withChanges(row: ConformanceRow, entry: Adjustment): ConformanceRow {
+function withChanges(row: ConformanceRow, entry: RowChange): ConformanceRow {
   const columns = { ...(row as unknown as Record<string, unknown>) };
   for (const [column, change] of Object.entries(entry.adds ?? {})) {
     columns[column] = changedList(columns[column], change, added);
@@ -167,10 +171,10 @@ function withChanges(row: ConformanceRow, entry: Adjustment): ConformanceRow {
   return columns as unknown as ConformanceRow;
 }
 
-export interface Expected {
+export interface Expected<Entry extends RowChange> {
   rows: ConformanceRow[];
   /** Entries that change nothing, because their match doesn't find a row or every row it finds already reads that way. */
-  idle: Adjustment[];
+  idle: Entry[];
 }
 
 /**
@@ -179,12 +183,12 @@ export interface Expected {
  * away again, which is why an entry is never checked against the copy's
  * rows on its own.
  */
-export function expectedRows(
+export function expectedRows<Entry extends RowChange>(
   expect: readonly ConformanceRow[],
-  entries: readonly Adjustment[],
-): Expected {
+  entries: readonly Entry[],
+): Expected<Entry> {
   let rows = [...expect];
-  const idle: Adjustment[] = [];
+  const idle: Entry[] = [];
   for (const entry of entries) {
     const extra = entry.extra;
     if (extra !== undefined) {
@@ -210,7 +214,7 @@ export function expectedRows(
 
 function changedRows(
   rows: readonly ConformanceRow[],
-  entry: Adjustment,
+  entry: RowChange,
 ): ConformanceRow[] {
   const match = entry.row;
   if (match === undefined) {
@@ -228,7 +232,7 @@ function changedRows(
 
 /** The keys of the rows an entry changes. */
 export function keysTouched(
-  entry: Adjustment,
+  entry: RowChange,
   rows: readonly ConformanceRow[],
 ): Set<string> {
   const extra = entry.extra;
