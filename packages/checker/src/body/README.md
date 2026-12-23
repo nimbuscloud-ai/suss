@@ -12,7 +12,7 @@ The `coverage/`, `contract/`, and `consumer/` checkers call these checks once th
 - `bodyCompatibility.ts:analyzeConsumerFields` compares field presence. It returns `match`, `nomatch` or `unknown`, with the fields no variant has and the fields only some variants have listed apart.
 - `bodyPath.ts:bodyPathOf` says where in the response body a consumer's value comes from. Narrowing, the nullable read check, the falsy-field guard and semantic bridging all ask it.
 - `narrowUnion.ts:narrowShape` drops the union variants a branch's guards rule out, and `readsInConditions` says which body reads in the guards come right after a null check.
-- `bodyCompatibility.ts:findOptionalAccesses` flags fields the consumer reads that the provider declares optional, so the consumer should null-guard them.
+- `bodyCompatibility.ts:findOptionalAccesses` flags fields the consumer reads that the provider declares optional, so the consumer should null-guard them. It leaves out a field the consumer can do without, such as `body.note ?? ""`.
 - `bodyMatch.ts:bodyShapesMatch` checks whether one body type can be assigned to another. `contract/` uses it to match a declared body against the actual one.
 - `unsettledKeys.ts:lowWhereKeysUnsettled` marks a finding low when it cites a key of the provider's body that the extract lists under `unsettledKeys`. `checkResponseMisread`, the body comparison against a declared contract, and `findOptionalAccesses` findings call it with the keys they cite.
 

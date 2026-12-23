@@ -21,6 +21,7 @@ import { siteOf } from "../resolve/invocationEffects.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { isDescentStop } from "../walk/descent.js";
 import { peelValue } from "../walk/unwrap.js";
+import { withoutValue } from "./missingFields.js";
 
 import type { StatusMembers, TypeShape } from "@suss/behavioral-ir";
 import type {
@@ -31,6 +32,7 @@ import type {
   ResponsePropertyMapping,
   ResponseRead,
   ResponseReading,
+  WhenMissing,
 } from "@suss/extractor";
 import type { ParameterDeclaration } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
@@ -209,6 +211,8 @@ interface ValueRead {
   nullSafe: number[];
   /** Whether the last property is called as a method rather than read. */
   called: boolean;
+  /** What the code does without the value, or null when it needs it. */
+  whenMissing: WhenMissing | null;
 }
 
 /**
@@ -281,7 +285,8 @@ function readOff(root: Node): ValueRead {
     parent !== undefined &&
     Node.isCallExpression(parent) &&
     parent.getExpression() === top;
-  return { root, segments, nullSafe, called };
+  const whenMissing = called ? null : withoutValue(top);
+  return { root, segments, nullSafe, called, whenMissing };
 }
 
 /**
@@ -300,6 +305,7 @@ function fieldsOfRead(place: readonly string[], read: ValueRead): ResponseRead {
         .filter((step) => step < segments.length)
         .map((step) => place.length + step),
     ),
+    whenMissing: read.whenMissing,
   };
 }
 
@@ -338,16 +344,52 @@ function storeReads(
   resolution: ResolutionStore,
 ): FieldRead[] {
   const reads = valueReadsIn(func, declaredNamesIn(func));
+  const reading = responseReading(isResponse, bodyMethods, resolution);
+  const orWritten = new Set<string | number>();
   const placeOf = placesInResponse(
     reads.map((read) => read.root),
-    responseReading(isResponse, bodyMethods, resolution),
+    {
+      ...reading,
+      stopsOf: (values, endsAt) => {
+        const found = reading.stopsOf(values, endsAt);
+        for (const [id, stops] of found) {
+          if (stops.some((stop) => stop.written === true)) {
+            orWritten.add(id);
+          }
+        }
+
+        return found;
+      },
+    },
   );
   return reads.flatMap((read) => {
     const place = placeOf(read.root);
-    return place === null
-      ? []
-      : [{ read: fieldsOfRead(place, read), site: siteOf(read.root, func) }];
+    if (place === null) {
+      return [];
+    }
+    const id = reading.idOf(read.root);
+    const fields = fieldsOfRead(place, read);
+    const taken = orWritten.has(id)
+      ? readsWithDefault(fields, place, id)
+      : [fields];
+    const site = siteOf(read.root, func);
+    return taken.map((one) => ({ read: one, site }));
   });
+}
+
+/**
+ * The reads made through a name that has a value whether or not the body
+ * sends one, as `items` has after `const items = body.items ?? []`.
+ */
+function readsWithDefault(
+  read: ResponseRead,
+  place: readonly string[],
+  id: string | number,
+): ResponseRead[] {
+  const whenMissing: WhenMissing = { is: "another", of: id, among: 2 };
+  return read.path.length === place.length
+    ? [{ ...read, whenMissing: read.whenMissing ?? whenMissing }]
+    : [read, { path: place, whenMissing }];
 }
 
 /**
@@ -498,6 +540,7 @@ function readsPerBranch(
       bodyReads
         .filter(({ site }) => readsOn(site, branch, decides))
         .map(({ read }) => ({
+          ...read,
           path: [...prefix, ...read.path],
           nullSafeAt: new Set(
             [...(read.nullSafeAt ?? [])].map((step) => prefix.length + step),

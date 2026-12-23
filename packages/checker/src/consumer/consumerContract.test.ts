@@ -495,6 +495,36 @@ describe("checkConsumerContract", () => {
       expect(checkConsumerContract(p, c)).toEqual([]);
     });
 
+    it("needs one of the fields the client takes the first of, and none beside a literal", () => {
+      const p = providerWithUnion(record({ message: text }));
+      const optional: TypeShape = {
+        type: "union",
+        variants: [unknown, { type: "undefined" }],
+      };
+      const reading = (keys: string[], oneOf: boolean): BehavioralSummary => ({
+        ...branch([statusEq(200)], {}),
+        transitions: branch([statusEq(200)], {}).transitions.map((t) => ({
+          ...t,
+          expectedInput: record({
+            body: {
+              ...record(Object.fromEntries(keys.map((k) => [k, optional]))),
+              ...(oneOf ? { requiredAnyOf: [{ keys }] } : {}),
+            } as TypeShape,
+          }),
+        })),
+      });
+      const found = (keys: string[], oneOf: boolean) =>
+        checkConsumerContract(p, reading(keys, oneOf)).map(
+          (f) => f.description,
+        );
+
+      expect(found(["message", "error"], true)).toEqual([]);
+      expect(found(["error"], false)).toEqual([]);
+      expect(found(["error", "detail"], true)).toEqual([
+        expect.stringContaining('Consumer reads "error", "detail" on status'),
+      ]);
+    });
+
     it("names the read field when the declared body is a scalar instead of an object", () => {
       const p = providerWithUnion(text);
       const c = branch([statusEq(200)], { id: unknown });

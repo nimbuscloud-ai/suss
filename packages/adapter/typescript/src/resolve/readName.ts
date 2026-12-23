@@ -11,6 +11,7 @@ import { Node, SyntaxKind } from "ts-morph";
 import { patternHole, referenceName } from "@suss/behavioral-ir";
 
 import { onlyValueOf } from "../facts/assignments.js";
+import { isFallback } from "../walk/fallback.js";
 import { climbSyntax, peelParens } from "../walk/unwrap.js";
 
 import type { Reference } from "@suss/behavioral-ir";
@@ -188,15 +189,7 @@ function read(expr: Node, ctx: Context): string | null {
 
 /** Whether a resolved node is written as one branch of `||` or `??`. */
 function isFallbackBranch(node: Node): boolean {
-  const step = climbSyntax(node).getParent();
-  if (step === undefined || !Node.isBinaryExpression(step)) {
-    return false;
-  }
-  const operator = step.getOperatorToken().getKind();
-  return (
-    operator === SyntaxKind.BarBarToken ||
-    operator === SyntaxKind.QuestionQuestionToken
-  );
+  return isFallback(climbSyntax(node).getParent());
 }
 
 function fromTemplate(expr: Node, ctx: Context): string | null {
@@ -216,17 +209,13 @@ function fromTemplate(expr: Node, ctx: Context): string | null {
  * uses unless a caller says otherwise.
  */
 function fromBinary(expr: Node, ctx: Context): string | null {
-  if (!Node.isBinaryExpression(expr)) {
-    return null;
-  }
-  const operator = expr.getOperatorToken().getKind();
-  if (
-    operator === SyntaxKind.BarBarToken ||
-    operator === SyntaxKind.QuestionQuestionToken
-  ) {
+  if (isFallback(expr)) {
     return ctx.insideHole ? null : read(expr.getRight(), ctx);
   }
-  if (operator !== SyntaxKind.PlusToken) {
+  if (
+    !Node.isBinaryExpression(expr) ||
+    expr.getOperatorToken().getKind() !== SyntaxKind.PlusToken
+  ) {
     return null;
   }
   const parts = { ...ctx, insideHole: true };

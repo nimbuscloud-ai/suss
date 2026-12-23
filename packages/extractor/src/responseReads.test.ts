@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
+
 import {
   decidesResponse,
   placesInResponse,
@@ -268,6 +270,98 @@ describe("readShapeOf", () => {
           },
         },
       },
+    });
+  });
+
+  describe("a field the code can do without", () => {
+    const needed = { type: "unknown" };
+    const optional = optionalShape({ type: "unknown" });
+    const another = (path: string, of: string, among: number) => ({
+      path: [path],
+      whenMissing: { is: "another" as const, of, among },
+    });
+    const tested = (path: string) => ({
+      path: [path],
+      whenMissing: { is: "tested" as const },
+    });
+    const named = (path: string) => ({
+      path: [path],
+      whenMissing: { is: "named" as const },
+    });
+
+    it("lists the fields that one expression takes the first of", () => {
+      expect(
+        readShapeOf([another("a", "a ?? b", 2), another("b", "a ?? b", 2)]),
+      ).toEqual({
+        type: "record",
+        properties: { a: optional, b: optional },
+        requiredAnyOf: [{ keys: ["a", "b"] }],
+      });
+      // `a ?? b ?? "failed"` has a value whatever the body sends.
+      expect(
+        readShapeOf([another("a", "chain", 3), another("b", "chain", 3)]),
+      ).toEqual({
+        type: "record",
+        properties: { a: optional, b: optional },
+      });
+    });
+
+    it("needs the field when any other read of it does, unless one asks for it first", () => {
+      const reads = [another("a", "a ?? b", 2), another("b", "a ?? b", 2)];
+      expect(readShapeOf([...reads, { path: ["a"] }])).toEqual({
+        type: "record",
+        properties: { a: needed, b: optional },
+      });
+      // `body.a ? body.a : 0`
+      expect(readShapeOf([tested("a"), { path: ["a"] }])).toEqual({
+        type: "record",
+        properties: { a: optional },
+      });
+    });
+
+    it("leaves a name to the reads made through it", () => {
+      expect(readShapeOf([named("a")])).toEqual({
+        type: "record",
+        properties: { a: needed },
+      });
+      expect(readShapeOf([named("a"), another("a", "a ?? 0", 2)])).toEqual({
+        type: "record",
+        properties: { a: optional },
+      });
+    });
+
+    it("does without an object it asks for first, and needs its fields when it's there", () => {
+      // `body.a ? body.a.id : ""`
+      expect(readShapeOf([tested("a"), { path: ["a", "id"] }])).toEqual({
+        type: "record",
+        properties: {
+          a: optionalShape({
+            type: "record",
+            properties: { id: { type: "unknown" } },
+            nullSafe: true,
+          }),
+        },
+      });
+    });
+
+    it("does without an object it has a default for only when it needs none of its fields", () => {
+      // `(body.a ?? {}).id ?? ""`, then `(body.a ?? {}).id`.
+      const a = another("a", "a ?? {}", 2);
+      const id = another("id", "id ?? ''", 2).whenMissing;
+      expect(
+        readShapeOf([a, { path: ["a", "id"], whenMissing: id }]),
+      ).toMatchObject({
+        properties: {
+          a: optionalShape({
+            type: "record",
+            properties: { id: optionalShape({ type: "unknown" }) },
+          }),
+        },
+      });
+      expect(readShapeOf([a, { path: ["a", "id"] }])).toEqual({
+        type: "record",
+        properties: { a: { type: "record", properties: { id: needed } } },
+      });
     });
   });
 
