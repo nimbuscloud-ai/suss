@@ -7,7 +7,7 @@
  * written as a named constant comes out as its number.
  */
 
-import { takenOverUnread, writtenLiteralOf } from "@suss/values";
+import { settledLiteralOf, takenOverUnread } from "@suss/values";
 
 import { allChildren, children, field } from "../ast.js";
 import {
@@ -20,7 +20,6 @@ import { caseArmOf, patternTestText } from "./caseArms.js";
 
 import type { ComparisonOp, Predicate, ValueRef } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { Value } from "@suss/values";
 import type { PyNode } from "../parser.js";
 import type { CaseArm, PatternTest } from "./caseArms.js";
 
@@ -52,17 +51,12 @@ function operatorText(node: PyNode): string {
  */
 export type GuardInputs = ReadonlyMap<number, ValueRef>;
 
-/** The one literal a value is. The default in `found or "UNKNOWN"` doesn't count when suss couldn't read `found`. */
-function settledLiteral(value: Value): ReturnType<typeof writtenLiteralOf> {
-  return takenOverUnread(value) ? undefined : writtenLiteralOf(value);
-}
-
 function valueRefOf(
   node: PyNode,
   facts: Database | undefined,
   inputs: GuardInputs | undefined,
 ): ValueRef {
-  const literal = settledLiteral(evaluatedValue(node, facts));
+  const literal = settledLiteralOf(evaluatedValue(node, facts));
   if (literal !== undefined) {
     return { type: "literal", value: literal };
   }
@@ -228,7 +222,7 @@ function membershipOf(
     return null;
   }
   const values = items.items.map((item) =>
-    item.presence === "optional" ? undefined : settledLiteral(item.value),
+    item.presence === "optional" ? undefined : settledLiteralOf(item.value),
   );
   const settled = values.flatMap((value) =>
     value === undefined ? [] : [value],
@@ -259,7 +253,7 @@ function rangeBounds(
   }
   const [first, end, ...step] = children(
     call === null ? null : field(call, "arguments"),
-  ).map((argument) => settledLiteral(evaluatedValue(argument, facts)));
+  ).map((argument) => settledLiteralOf(evaluatedValue(argument, facts)));
   return typeof first === "number" &&
     typeof end === "number" &&
     step.length === 0
@@ -284,8 +278,8 @@ function classOfStatus(
   }
   const divided = field(left, "left");
   const by = field(left, "right");
-  const size = by === null ? null : settledLiteral(evaluatedValue(by, facts));
-  const quotient = settledLiteral(evaluatedValue(right, facts));
+  const size = by === null ? null : settledLiteralOf(evaluatedValue(by, facts));
+  const quotient = settledLiteralOf(evaluatedValue(right, facts));
   if (
     divided === null ||
     typeof size !== "number" ||
