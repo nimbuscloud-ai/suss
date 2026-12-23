@@ -46,6 +46,8 @@ export function httpRouteDiscovery(opts: {
    * summarized with the prefix built into its path. See `DiscoveryPattern`.
    */
   mount?: DiscoveryPattern["mount"];
+  /** The object these calls take beside the handler, when the framework has one. */
+  routeOptions?: DiscoveryPattern["routeOptions"];
 }): DiscoveryPattern[] {
   const kind = opts.kind ?? "handler";
   const calls: DiscoveryPattern[] = opts.importNames.map((importName) => ({
@@ -67,6 +69,9 @@ export function httpRouteDiscovery(opts: {
       path: { type: "fromArgument", position: 0 },
     },
     ...(opts.mount !== undefined ? { mount: opts.mount } : {}),
+    ...(opts.routeOptions !== undefined
+      ? { routeOptions: opts.routeOptions }
+      : {}),
     requiresImport: [opts.importModule],
   }));
 

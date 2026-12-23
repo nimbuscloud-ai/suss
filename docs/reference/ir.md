@@ -760,6 +760,8 @@ interface Gap {
   description: string;
   callee?: string;
   usedAsValue?: boolean;
+  mayRespond?: boolean;
+  at?: string;
 }
 ```
 
@@ -813,6 +815,8 @@ A block Ruby itself runs before the method returns, such as one passed to `each`
 `usedAsValue` is true when every place the unit makes the call uses what it returns: assigns it, compares or tests it, passes it on, or calls a method on it.
 
 Such a call hands a value back. It isn't where the unit sends a response, and the checker still judges a filter or a dependency that makes it as read. The Ruby and Python adapters set it.
+
+`mayRespond` is true when the call is a hook that can respond for the route, such as a Fastify `preHandler` suss couldn't follow, or a call in such a hook. `at` is the file and line of a call written outside the unit, as in `auth.ts:12`. On such a route the checker reports `deadConsumerBranch` for a redirect or an error status at low confidence, because the hook may send it.
 
 #### `consequence`
 

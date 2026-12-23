@@ -931,6 +931,10 @@ export const GapSchema = z.object({
    * unit sends a response.
    */
   usedAsValue: z.boolean().optional(),
+  /** True when the `unfollowedCall` is a hook, or a call in one, that may respond for the route. */
+  mayRespond: z.boolean().optional(),
+  /** The file's name and the line, `auth.ts:12`, for an `unfollowedCall` written outside the unit. */
+  at: z.string().optional(),
 });
 
 /**
