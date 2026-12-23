@@ -1,19 +1,31 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "path": "/api/v1/films" },
-      "missing": true,
-      "bug": "Namespace(\"films\") without a path is served at /films, after its name. suss doesn't use the name, so the resource has no path, which the pack's README states."
+      "row": { "kind": "route", "method": "GET", "path": "/api/v1/films" },
+      "removes": { "statuses": [200] },
+      "bug": "The method returns a list that the file defines, return FILMS. suss doesn't read that as a response, so the 200 is missing."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/api/v1/films" },
+      "removes": { "statuses": [400] },
+      "bug": "@api.expect(film, validate=True) has flask-restx send 400 for a body that doesn't match the model. suss doesn't read expect."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "POST /api/v1/films",
+        "severity": "warning",
+        "unit": "addFilm",
+        "statuses": [400]
+      },
+      "bug": "That 400 is missing, so the client's 400 branch is reported as dead."
     },
     {
       "row": { "kind": "route", "path": "/api/v1/films/all" },
       "missing": true,
       "bug": "@api.route(\"/\", \"/all\") serves the same resource at a second path, on the same namespace."
-    },
-    {
-      "row": { "kind": "route", "path": "/api/v1/films/{}" },
-      "missing": true,
-      "bug": "The other resource of the same namespace."
     },
     {
       "row": { "kind": "route", "path": "/api/v1/rooms/{}" },
@@ -39,16 +51,6 @@
       "row": { "kind": "route", "path": "/api/v1/snack-bar" },
       "missing": true,
       "bug": "The second resource of the same list."
-    },
-    {
-      "row": { "kind": "route", "path": "/kiosk/tickets" },
-      "missing": true,
-      "bug": "api.namespace(\"tickets\") makes a namespace and adds it to the Api. suss doesn't find the resources of such a namespace."
-    },
-    {
-      "row": { "kind": "route", "path": "/kiosk/tickets/{}" },
-      "missing": true,
-      "bug": "The other resource of the same namespace."
     }
   ]
 }
