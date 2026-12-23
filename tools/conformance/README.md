@@ -6,7 +6,7 @@ Each small app is written once per language, and every adapter has to describe i
 npm run test:conformance
 ```
 
-It runs the built `suss` binary, so build first. CI runs it in the behaviour job beside the acceptance journeys. Nothing here runs a language's toolchain, because no adapter does.
+It runs the built `suss` binary, so build first. CI runs it in the checks job beside the acceptance journeys. Nothing here runs a language's toolchain, because no adapter does.
 
 ## The orders app
 

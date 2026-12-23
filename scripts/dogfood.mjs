@@ -108,6 +108,24 @@ const packages = packageJsonPaths
 
 packages.sort((a, b) => a.packageJson.name.localeCompare(b.packageJson.name));
 
+function sourceBytes(pkg) {
+  const src = path.join(pkg.dir, "src");
+  if (!fs.existsSync(src)) {
+    return 0;
+  }
+  return fs
+    .readdirSync(src, { recursive: true })
+    .filter((file) => /(?<!\.test)\.tsx?$/.test(file))
+    .reduce((sum, file) => sum + fs.statSync(path.join(src, file)).size, 0);
+}
+
+// The largest package takes longer than any other several times over, so a
+// run that starts it late ends with one busy thread and the others idle.
+const largestFirst = packages
+  .map((pkg) => ({ pkg, bytes: sourceBytes(pkg) }))
+  .sort((a, b) => b.bytes - a.bytes)
+  .map(({ pkg }) => pkg);
+
 // ---------------------------------------------------------------------------
 // Run the adapter per-package
 // ---------------------------------------------------------------------------
@@ -243,10 +261,12 @@ console.log(
 );
 const lanes = Array.from({ length: concurrency }, createLane);
 const extractResults = await mapWithConcurrency(
-  packages,
+  largestFirst,
   concurrency,
   (pkg, laneIndex) => extractOne(pkg, lanes[laneIndex]),
 );
+// The report and the pairing below list packages by name.
+extractResults.sort((a, b) => a.name.localeCompare(b.name));
 for (const lane of lanes) {
   lane.close();
 }
