@@ -18,7 +18,6 @@ import { joinMountedPath } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
 import { nodeId } from "../facts/extract.js";
-import { functionNameOrAnon } from "./graphqlShared.js";
 import {
   registrationSubjectsOf,
   storeCanFindSubjects,
@@ -34,6 +33,7 @@ import {
 } from "./resolveValue.js";
 import { type CallsLeadingTo, orderOf, type StackPlace } from "./stackOrder.js";
 import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
+import { numberedOnLine, wrapperNameOf } from "./wrapperName.js";
 
 import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
 import type {
@@ -81,9 +81,6 @@ const NO_WRAPPERS: WrapperIndex = {
   unfollowedFor: () => [],
   unitsIn: () => [],
 };
-
-/** What `functionNameOrAnon` gives back for a function with no name. */
-const ANONYMOUS = "<anon>";
 
 type RegistrationMatch = Extract<
   DiscoveryPattern["match"],
@@ -761,7 +758,7 @@ interface SettledRegistration {
   subjectId: string;
   callId: string;
   target: FunctionRoot;
-  /** What the wrapper goes by when the function has no name of its own. */
+  /** What the wrapper goes by when it is an unnamed function written in the registration. */
   label: string;
   byArity: boolean;
   onThrow: boolean;
@@ -775,8 +772,12 @@ function candidateOf(
   pattern: DiscoveryPattern,
   sourceFile: SourceFile,
 ): WrapperCandidate {
-  const { target, label, onThrow, scope } = registration;
-  const named = functionNameOrAnon(target) !== ANONYMOUS;
+  const { target, label, onThrow, scope, place } = registration;
+  const { name, named, line } = wrapperNameOf(target, place.call, () => ({
+    name: numberedOnLine(label, target, place.call),
+    named: false,
+    line: target.getStartLineNumber(),
+  }));
   return {
     subjectId: registration.subjectId,
     callId: registration.callId,
@@ -786,12 +787,12 @@ function candidateOf(
     pattern,
     registeredIn: sourceFile.getFilePath(),
     named,
-    place: registration.place,
+    place,
     inStackOrder: registration.inStackOrder,
     reference: {
       file: target.getSourceFile().getFilePath(),
-      name: named ? functionNameOrAnon(target) : label,
-      ...(named ? {} : { line: target.getStartLineNumber() }),
+      name,
+      ...(line === undefined ? {} : { line }),
       ...(onThrow ? { onThrow: true } : {}),
       ...(scope === undefined ? {} : { scope }),
     },
@@ -799,10 +800,10 @@ function candidateOf(
 }
 
 /**
- * What a wrapper with no name of its own goes by: the factory that
- * returned it, `requireCaller` for `app.use(requireCaller(config))`,
- * since that is where a reader asking about a 401 wants to land. A
- * function written out at the registration goes by the method.
+ * What an unnamed function written in the registration goes by: the
+ * factory it is passed to, `asyncHandler` for
+ * `app.use(asyncHandler(async (req, res, next) => ...))`, and otherwise
+ * the method.
  */
 function labelFor(targetArg: Node, wraps: WrapperMethodRegistration): string {
   return factoryNameOf(targetArg) ?? wraps.method;

@@ -24,7 +24,6 @@ import { nodeId } from "../facts/extract.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
-import { functionNameOrAnon } from "./graphqlShared.js";
 import { loadsOfModules } from "./importScan.js";
 import {
   type BesideMounts,
@@ -44,6 +43,7 @@ import {
 } from "./resolveValue.js";
 import { findEnclosingFunction, namesAParameter } from "./shared.js";
 import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
+import { wrapperNameOf } from "./wrapperName.js";
 
 import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
 import type {
@@ -234,6 +234,7 @@ export function discoverRegistrationCalls(
         routeWrapperPattern === undefined
           ? null
           : routeChainOf(
+              node,
               args.slice(0, -1),
               routeWrapperPattern,
               methodName,
@@ -414,11 +415,12 @@ interface RouteChain {
  * accepts, is read in order. One a factory in a dependency returned
  * leaves nothing, the way `app.use(cors())` leaves nothing.
  *
- * A listed function with no name of its own goes by its factory or the
- * route's verb, followed by the route, so two on different routes in one
- * file stay two units. Composition looks a wrapper up by file and name.
+ * An unnamed function written in the call goes by the factory it is
+ * passed to or the route's verb, followed by the route, so two on
+ * different routes in one file stay two units.
  */
 function routeChainOf(
+  call: CallExpression,
   listed: readonly Node[],
   pattern: DiscoveryPattern,
   methodName: string,
@@ -441,14 +443,12 @@ function routeChainOf(
         }
         continue;
       }
-      const ownName = functionNameOrAnon(target);
-      const named = ownName !== "<anon>";
-      const label = `${factoryNameOf(element) ?? methodName}@${routeWhere(routeInfo)}`;
-      const seen = anonymousLabels.get(label) ?? 0;
-      if (!named) {
+      const { name, named, line } = wrapperNameOf(target, call, () => {
+        const label = `${factoryNameOf(element) ?? methodName}@${routeWhere(routeInfo)}`;
+        const seen = anonymousLabels.get(label) ?? 0;
         anonymousLabels.set(label, seen + 1);
-      }
-      const name = named ? ownName : numberedLabel(label, seen);
+        return { name: numberedLabel(label, seen), named: false };
+      });
       chain.units.push({
         func: target,
         kind: pattern.kind,
@@ -459,6 +459,7 @@ function routeChainOf(
       chain.references.push({
         file: target.getSourceFile().getFilePath(),
         name,
+        ...(line === undefined ? {} : { line }),
       });
     }
   }
