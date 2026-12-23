@@ -73,11 +73,11 @@ export function entryClosure(
   while (queue.length > 0) {
     const key = queue.pop();
     // The loop condition guarantees a key. The check only narrows the type.
-    /* v8 ignore start */
+    /* istanbul ignore start */
     if (key === undefined) {
       break;
     }
-    /* v8 ignore stop */
+    /* istanbul ignore stop */
 
     for (const imported of graph.get(key) ?? []) {
       if (!reached.has(imported)) {

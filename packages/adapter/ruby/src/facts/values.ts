@@ -1398,11 +1398,11 @@ function fallbackBranchesOf(
   }
   const left = field(node, "left");
   const right = field(node, "right");
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (left === null || right === null) {
     return null;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   return [left, right].filter((side) => !raises(side, enclosing));
 }
 

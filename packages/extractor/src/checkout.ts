@@ -45,11 +45,11 @@ function askGit(dir: string): Checkout | null {
       .trim()
       .split("\n");
     // Git prints both lines whenever it succeeds, and fails outside a work tree.
-    /* v8 ignore start */
+    /* istanbul ignore start */
     if (top === undefined || common === undefined) {
       return null;
     }
-    /* v8 ignore stop */
+    /* istanbul ignore stop */
     const commonDir = fs.realpathSync(path.resolve(dir, common));
     return {
       root: fs.realpathSync(top),

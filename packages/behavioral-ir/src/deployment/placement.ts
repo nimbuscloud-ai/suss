@@ -58,11 +58,11 @@ export function placeRuntimes(
   for (const runtime of summaries.filter(isRuntimeConfigProvider)) {
     const binding = runtime.identity.boundaryBinding;
     // The filter above guarantees one. Skip rather than crash.
-    /* v8 ignore start */
+    /* istanbul ignore start */
     if (binding === null) {
       continue;
     }
-    /* v8 ignore stop */
+    /* istanbul ignore stop */
     const scope = placeDeclared(runtime, graph);
     if (scope === null) {
       unplaced.push({ runtime, binding });

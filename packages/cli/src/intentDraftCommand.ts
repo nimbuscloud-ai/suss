@@ -631,14 +631,14 @@ function draftDocument(
   // for the blanks alone. No mapping reaches the catch today.
   try {
     loadIntentDoc({ ...doc, purpose: FILLED_IN, audience: FILLED_IN });
-    /* v8 ignore start */
+    /* istanbul ignore start */
   } catch (error) {
     return {
       boundary: group.key,
       reason: `the intent reader would reject the drafted document: ${oneLine(error)}`,
     };
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
 
   const dropped = transitions.length - outcomes.length;
   const note =
@@ -670,12 +670,12 @@ function draftDocument(
   };
 }
 
-/* v8 ignore start */
+/* istanbul ignore start */
 function oneLine(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.split("\n").join(" ");
 }
-/* v8 ignore stop */
+/* istanbul ignore stop */
 
 /** `from` is the summaries file. Each document's header mentions it. */
 export function intentDraftResult(

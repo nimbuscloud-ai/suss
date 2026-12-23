@@ -6,8 +6,8 @@ export default packageConfig({
   css: { include: [/mapPage\.css/] },
   // The storybook and prisma tests run the whole extract, contract, and
   // check pipeline once per case. A few seconds each on their own, over
-  // a minute with v8 coverage instrumentation on and every test file
-  // competing for cores, which is the slowest this ever gets.
+  // a minute with coverage on and every test file competing for cores,
+  // which is the slowest this ever gets.
   testTimeout: 180_000,
   // The prisma tests generate a client in beforeAll, which outruns the
   // 10s default hook timeout on a loaded machine.

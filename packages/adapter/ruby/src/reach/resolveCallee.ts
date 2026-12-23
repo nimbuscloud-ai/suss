@@ -1001,11 +1001,11 @@ function runningOn(
   const file = own?.type === "bodies" ? own.blocks[0]?.file : undefined;
   // The lookup found the method through this class's ancestry, which
   // starts from bodies of the class itself.
-  /* v8 ignore start */
+  /* istanbul ignore start */
   if (file === undefined) {
     return target;
   }
-  /* v8 ignore stop */
+  /* istanbul ignore stop */
   return {
     ...target,
     exportPath: [qualifiedName, target.name],
