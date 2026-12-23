@@ -119,6 +119,24 @@ describe("where an app goes", () => {
     expect(uses.calls).toEqual([{ call: "frontendCall", method: "frontend" }]);
   });
 
+  it("follows it through a method listed as returning its receiver, and no other", () => {
+    const chainedAfter = (method: string): Facts => [
+      ["returnsReceiver", "typed"],
+      ["readsProperty", "firstRead", "made", method],
+      ["call", "firstCall", "firstRead"],
+      ["binds", "main#app", "firstCall"],
+      ["readsProperty", "frontendRead", "main#app", "frontend"],
+      ["call", "frontendCall", "frontendRead"],
+    ];
+    const methodsAfter = (method: string): string[] =>
+      usesAfter(chainedAfter(method))
+        .calls.map((one) => one.method)
+        .sort();
+
+    expect(methodsAfter("typed")).toEqual(["frontend", "typed"]);
+    expect(methodsAfter("other")).toEqual(["other"]);
+  });
+
   it("lists a member read off it that has a method called or is passed on", () => {
     const uses = usesAfter([
       ...BUILT,

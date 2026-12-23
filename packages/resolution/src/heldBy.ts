@@ -1,8 +1,9 @@
 /**
  * Where a value goes once it is built, followed through the project's
  * own code: the names it is written to, the modules that import it, the
- * parameters of the project functions it is passed to, and the calls to
- * a project function that returns it. The rules say which call each
+ * parameters of the project functions it is passed to, the calls to a
+ * project function that returns it, and the calls to a method of its own
+ * listed in `returnsReceiver`. The rules say which call each
  * read of it goes to, so a caller can tell a call into a library from a
  * call into the project.
  *
@@ -100,6 +101,17 @@ export function heldByRules(namespaceImport: Term): Rule[] {
         lit("callsFunction", y, v("f")),
       ],
       "returned",
+    ),
+    rule(
+      "heldBy",
+      [x, y],
+      [
+        lit("heldBy", x, z),
+        lit("readsProperty", r, z, n),
+        lit("returnsReceiver", n),
+        lit("call", y, r),
+      ],
+      "returned by its own method",
     ),
   ];
 }

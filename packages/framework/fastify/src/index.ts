@@ -161,16 +161,11 @@ const HOOKS_BEFORE_HANDLER = [
   "preHandler",
 ];
 
-/**
- * A plugin registers routes of its own, `route` registers one from an
- * object, and `withTypeProvider` returns the app under another type, so
- * suss loses every route registered on what it returns.
- */
+/** A plugin registers routes of its own, and `route` registers one from an object. */
 const REGISTERS_UNREAD = [
   "register",
   "route",
   "addHttpMethod",
-  "withTypeProvider",
   "setErrorHandler",
   "setNotFoundHandler",
 ];
@@ -205,6 +200,10 @@ export function fastifyFramework(
     ],
 
     registersUnread: REGISTERS_UNREAD,
+
+    // Most of an app's methods return the app too. They're left out because
+    // suss matches on the name alone, and other libraries have a `get`.
+    words: { returnsReceiver: ["withTypeProvider"] },
 
     // A route a project helper registers is read from the helper's own
     // body, before extraction, and expanded at each call site.

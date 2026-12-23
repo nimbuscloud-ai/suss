@@ -27,6 +27,7 @@ describe("pooledWords", () => {
               makes: { module: "orm", name: "Session" },
             },
           ],
+          returnsReceiver: ["withSchema"],
           leavesArgumentsAlone: [{ module: "orm", name: "describe" }],
         },
       },
@@ -46,6 +47,7 @@ describe("pooledWords", () => {
           makes: { module: "orm", name: "Session" },
         },
       ],
+      returnsReceiver: ["withSchema"],
       leavesArgumentsAlone: [{ module: "orm", name: "describe" }],
     });
   });

@@ -501,6 +501,8 @@ export class ResolutionStore {
 
   /** The functions the run's packs say leave their arguments alone. */
   readonly callsLeavingArgumentsAlone: readonly CallLeavingArgumentsAlone[];
+  /** The methods the packs say return the object they are called on. */
+  private readonly returnReceiver: ReadonlySet<string>;
 
   constructor(
     wrappers: TransparentWrapper[] = [],
@@ -514,10 +516,11 @@ export class ResolutionStore {
   ) {
     this.table = createNodeTable(environmentObjects, runtime, generatedModules);
     this.callsLeavingArgumentsAlone = words.leavesArgumentsAlone ?? [];
+    this.returnReceiver = new Set(words.returnsReceiver);
     addPackWords(this.db, {
       ...words,
       unwrapsByName: [...LANGUAGE_WRAPPERS, ...wrappers],
-      returnsReceiver: LANGUAGE_RECEIVER_RETURNS,
+      returnsReceiver: [...LANGUAGE_RECEIVER_RETURNS, ...this.returnReceiver],
       suppliesParameter: parameterSuppliers,
     });
   }
@@ -2249,8 +2252,13 @@ export class ResolutionStore {
         this.derive();
         const written = writtenAnswersFor(this.db, "wantedSubjectWritten", key);
         return {
+          // A call that returns its receiver built nothing. What it was
+          // called on is an answer of its own.
           candidates: new Set(
-            this.nodesFor(written).filter((node) => Node.isExpression(node)),
+            this.nodesFor(written).filter(
+              (node) =>
+                Node.isExpression(node) && !this.returnsItsReceiver(node),
+            ),
           ),
           imported: this.db
             .lookup("wantedSubjectConstruction", 0, key)
@@ -2302,6 +2310,17 @@ export class ResolutionStore {
       candidate: single,
       candidates: 1,
     };
+  }
+
+  /** Whether a node calls a method a pack says returns the object it is called on, as `app.withTypeProvider()` does. */
+  returnsItsReceiver(node: Node): boolean {
+    const callee = Node.isCallExpression(node)
+      ? node.getExpression()
+      : undefined;
+    return (
+      Node.isPropertyAccessExpression(callee) &&
+      this.returnReceiver.has(callee.getName())
+    );
   }
 
   /**
