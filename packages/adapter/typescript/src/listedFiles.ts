@@ -1,4 +1,4 @@
-import type { Project } from "ts-morph";
+import type { Project, SourceFile } from "ts-morph";
 
 export interface ListedFiles {
   /** The tsconfig's folder, or the one suss was pointed at when there's no tsconfig. */
@@ -20,6 +20,25 @@ export function noteListedFiles(project: Project, listed: ListedFiles): void {
  */
 export function listedFilesOf(project: Project): ListedFiles {
   return listedByProject.get(project) ?? { files: [] };
+}
+
+/**
+ * The source files loaded so far, split by whether the run was asked to read
+ * them. The others joined through an import, such as a sibling package's. For
+ * a project the caller made, they are all among the others.
+ */
+export function loadedSourceOf(project: Project): {
+  listed: SourceFile[];
+  others: SourceFile[];
+} {
+  const asked = new Set(listedFilesOf(project).files);
+  const loaded = project
+    .getSourceFiles()
+    .filter((one) => !one.isDeclarationFile());
+  return {
+    listed: loaded.filter((one) => asked.has(one.getFilePath())),
+    others: loaded.filter((one) => !asked.has(one.getFilePath())),
+  };
 }
 
 /**

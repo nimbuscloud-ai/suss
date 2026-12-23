@@ -245,6 +245,7 @@ import { flagReads } from "./flagReads.js";
 import { deriveGraphqlContract } from "./graphqlContract.js";
 import { installedLibraryManifests } from "./installedLibraries.js";
 import { endLineOf, lineRangeOf, startLineOf } from "./lines.js";
+import { loadedSourceOf } from "./listedFiles.js";
 import {
   forgetUnreadableExportFiles,
   noteUnreadableExports,
@@ -2358,25 +2359,24 @@ function unfollowedStopsOf(
   return [...stops, ...wrappers.unfollowedFor(unit.registrationSubjectId)];
 }
 
-/** The first project file that loads a module starting with the prefix. */
+/**
+ * The first project file that loads a module starting with the prefix. One
+ * the run was asked to read comes before one of a sibling package.
+ */
 function fileImporting(
   project: Project,
   modulePrefix: string,
 ): string | undefined {
-  for (const sourceFile of project.getSourceFiles()) {
-    if (sourceFile.isInNodeModules() || sourceFile.isDeclarationFile()) {
-      continue;
-    }
-
-    if (
-      moduleLoadsOf(sourceFile).some((load) =>
-        load.specifier.startsWith(modulePrefix),
-      )
-    ) {
-      return sourceFile.getFilePath();
-    }
-  }
-  return undefined;
+  const { listed, others } = loadedSourceOf(project);
+  return [...listed, ...others]
+    .find(
+      (sourceFile) =>
+        !sourceFile.isInNodeModules() &&
+        moduleLoadsOf(sourceFile).some((load) =>
+          load.specifier.startsWith(modulePrefix),
+        ),
+    )
+    ?.getFilePath();
 }
 
 /**
