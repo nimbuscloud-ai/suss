@@ -106,7 +106,23 @@ import type { CheckOutcome } from "./checkOutcome.js";
 
 export type FailOn = "error" | "warning" | "info" | "none";
 
-export interface CheckOptions {
+/** Which `.sussignore` a run applies. */
+export interface SuppressionOptions {
+  /** A .sussignore file to use instead of the one found by searching. */
+  sussignore?: string;
+  /** Skip every .sussignore, including one the search would find. */
+  noSuppressions?: boolean;
+  /**
+   * The project the summaries were read from, for a caller that knows it.
+   * The search starts here, since the summaries may be in a temporary
+   * folder that is nowhere near the project's `.sussignore`.
+   */
+  projectRoot?: string;
+  /** The folder the command ran in, when this process runs in another one. */
+  cwd?: string;
+}
+
+export interface CheckOptions extends SuppressionOptions {
   providerFile: string;
   consumerFile: string;
   json?: boolean;
@@ -114,10 +130,6 @@ export interface CheckOptions {
   failOn?: FailOn;
   /** `high` leaves the low-confidence findings out of the report and the exit code. */
   confidence?: ConfidenceFilter;
-  /** A .sussignore file to use instead of the one found by searching. */
-  sussignore?: string;
-  /** Skip every .sussignore, including one the search would find. */
-  noSuppressions?: boolean;
   /** Print every finding and every list instead of the collapsed report. */
   all?: boolean;
   /**
@@ -131,15 +143,13 @@ export interface CheckOptions {
   allowEmpty?: boolean;
 }
 
-export interface CheckDirOptions {
+export interface CheckDirOptions extends SuppressionOptions {
   dir: string;
   json?: boolean;
   output?: string;
   failOn?: FailOn;
   /** `high` leaves the low-confidence findings out of the report and the exit code. */
   confidence?: ConfidenceFilter;
-  sussignore?: string;
-  noSuppressions?: boolean;
   all?: boolean;
   /** Let a run that compared nothing exit 0. See CheckOptions. */
   allowEmpty?: boolean;
@@ -295,16 +305,20 @@ function twoFileRunFindings(
 }
 
 function loadSuppressionsForOptions(
-  options: { sussignore?: string; noSuppressions?: boolean },
-  searchDir: string,
+  options: SuppressionOptions,
+  summariesDir: string,
 ): SuppressionRule[] {
   if (options.noSuppressions === true) {
     return [];
   }
-  return loadSuppressionsOrEmpty({
-    overridePath: options.sussignore,
-    searchDir,
-  });
+
+  const { sussignore: overridePath, projectRoot } = options;
+  const search =
+    projectRoot === undefined
+      ? { searchDir: summariesDir, nextStart: options.cwd ?? process.cwd() }
+      : { searchDir: projectRoot };
+  // An invalid rule is the user's to fix, so it can't read as a crash in suss.
+  return attempt(() => loadSuppressionsOrEmpty({ overridePath, ...search }));
 }
 
 /** Everything one pass over a directory of summaries produced. */
@@ -432,11 +446,13 @@ function unpairedContractFindings(
  * scoped with `--at` filters the full run's result and cannot disagree
  * with it.
  */
-export function checkDirectory(options: {
-  dir: string;
-  sussignore?: string;
-  noSuppressions?: boolean;
-}): CheckedDirectory {
+export function checkDirectory(
+  options: SuppressionOptions & {
+    dir: string;
+    /** Rules already loaded, which take the place of the search. */
+    suppressions?: SuppressionRule[];
+  },
+): CheckedDirectory {
   const resolved = path.resolve(options.dir);
   if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
     throw new UsageError(
@@ -471,7 +487,8 @@ export function checkDirectory(options: {
     );
   }
 
-  const suppressions = loadSuppressionsForOptions(options, resolved);
+  const suppressions =
+    options.suppressions ?? loadSuppressionsForOptions(options, resolved);
   return {
     summaries,
     sourceFile,
@@ -652,10 +669,12 @@ export function checkDir(options: CheckDirOptions): CheckResult & {
     options.since === undefined
       ? null
       : sinceAtConfidence(
-          compareWithEarlierRun(options.since, options, {
-            summaries: allSummaries,
-            findings: unfiltered.findings,
-          }),
+          compareWithEarlierRun(
+            options.since,
+            options,
+            { summaries: allSummaries, findings: unfiltered.findings },
+            suppressions,
+          ),
           options.confidence,
         );
   const result = {
@@ -786,15 +805,17 @@ interface ChangeReport {
 
 /**
  * Checks the earlier directory the same way as the later one, with the
- * same `.sussignore`, so a finding a rule accepts counts the same on both
- * sides.
+ * later one's rules, so a finding a rule accepts counts the same on both
+ * sides. The earlier directory may be a temporary one with no
+ * `.sussignore` near it.
  */
 function compareWithEarlierRun(
   dir: string,
   options: CheckDirOptions,
   later: CheckedRun,
+  suppressions: SuppressionRule[],
 ): Omit<SinceReport, "leftOut"> {
-  const earlier = earlierRun(dir, options);
+  const earlier = earlierRun(dir, options, suppressions);
   if (options.changedFiles === undefined) {
     return { dir: path.resolve(dir), ...changesSince(earlier, later) };
   }
@@ -820,11 +841,15 @@ function compareWithEarlierRun(
  * A base revision that had none of the folders the reads cover leaves
  * nothing in its folder, and then everything in the later run is new.
  */
-function earlierRun(dir: string, options: CheckDirOptions): CheckedRun {
+function earlierRun(
+  dir: string,
+  options: CheckDirOptions,
+  suppressions: SuppressionRule[],
+): CheckedRun {
   if (options.base !== undefined && !hasSummaryFiles(dir)) {
     return { summaries: [], findings: [] };
   }
-  const checked = checkDirectory({ ...options, dir });
+  const checked = checkDirectory({ dir, suppressions });
   return { summaries: checked.summaries, findings: checked.result.findings };
 }
 

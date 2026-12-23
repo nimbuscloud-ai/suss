@@ -52,9 +52,14 @@ export const DEFAULT_SUPPRESSIONS_FILENAMES = [
  * user who keeps `.sussignore` next to `package.json` expects it to
  * apply, so the search walks up. It stops at the first directory that
  * contains a `package.json` or a `.git`, so a file in a parent project
- * or in the home directory never applies to a run.
+ * or in the home directory never applies to a run. A folder outside any
+ * project, such as a CI temp folder, has no root above it, and the
+ * search goes on from `nextStart`.
  */
-export function suppressionsSearchDirs(startDir: string): string[] {
+export function suppressionsSearchDirs(
+  startDir: string,
+  nextStart?: string,
+): string[] {
   const dirs: string[] = [];
   let dir = path.resolve(startDir);
   for (;;) {
@@ -64,7 +69,9 @@ export function suppressionsSearchDirs(startDir: string): string[] {
     }
     const parent = path.dirname(dir);
     if (parent === dir) {
-      return dirs;
+      return nextStart === undefined
+        ? dirs
+        : [...dirs, ...suppressionsSearchDirs(nextStart)];
     }
     dir = parent;
   }
@@ -79,12 +86,15 @@ function isProjectRoot(dir: string): boolean {
 
 /**
  * Finds a .sussignore file, starting at `searchDir` and walking up to the
- * project root.
+ * project root, and on from `nextStart` when there is no root above it.
  *
  * @returns the absolute path of the first file found, or null.
  */
-export function findSuppressionsFile(searchDir: string): string | null {
-  for (const dir of suppressionsSearchDirs(searchDir)) {
+export function findSuppressionsFile(
+  searchDir: string,
+  nextStart?: string,
+): string | null {
+  for (const dir of suppressionsSearchDirs(searchDir, nextStart)) {
     for (const name of DEFAULT_SUPPRESSIONS_FILENAMES) {
       const candidate = path.resolve(dir, name);
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
@@ -198,6 +208,8 @@ function reportDocumentsNamedByFileName(
 export function loadSuppressionsOrEmpty(opts: {
   overridePath?: string | undefined;
   searchDir: string;
+  /** Where the search goes on when `searchDir` isn't inside a project. */
+  nextStart?: string;
 }): SuppressionRule[] {
   if (opts.overridePath !== undefined) {
     const resolved = path.resolve(opts.overridePath);
@@ -206,6 +218,6 @@ export function loadSuppressionsOrEmpty(opts: {
     }
     return loadSuppressions(resolved);
   }
-  const auto = findSuppressionsFile(opts.searchDir);
+  const auto = findSuppressionsFile(opts.searchDir, opts.nextStart);
   return auto === null ? [] : loadSuppressions(auto);
 }
