@@ -4,7 +4,7 @@ For design conventions, see [`design/docs-internal/style.md`](./design/docs-inte
 
 ## Getting set up
 
-You need Node.js 22 or newer.
+You need Node.js 22 or newer. CI runs the version in `.nvmrc`, which is 24, and the tests are faster on it than on 22.
 
 ```sh
 git clone https://github.com/nimbuscloud-ai/suss.git

@@ -133,10 +133,10 @@ supplies everything the exchange needs:
 - `permissions: id-token: write` on the job. Without it the runner
   cannot mint an OIDC token, and npm skips the exchange without saying
   so.
-- npm 11.5.1 or newer. No Node release bundles a version that new yet,
-  so the workflow has an `npm install --global npm@latest` step.
-- Node 22.14.0 or newer. `.nvmrc` says `22`, and `setup-node` resolves
-  that to the newest 22.x, so this is satisfied with no extra step.
+- npm 11.5.1 or newer. The first releases of Node 24 came with an older
+  npm, so the workflow has an `npm install --global npm@latest` step.
+- Node 22.14.0 or newer. `.nvmrc` says `24`, so this is satisfied with
+  no extra step.
 - `registry-url` on `setup-node`. It sets the audience the token is
   minted for.
 
