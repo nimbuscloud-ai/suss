@@ -111,6 +111,9 @@ export function normalizePath(path: string): string {
  * that follow anything but a parameter name are kept.
  */
 function withoutParameterConstraints(path: string): string {
+  if (!path.includes("(")) {
+    return path;
+  }
   let out = "";
   let i = 0;
   while (i < path.length) {

@@ -30,7 +30,7 @@ import {
 } from "@suss/behavioral-ir";
 
 import { raiseLeaves, whyRaiseMayLeave } from "./caughtOnTheWay.js";
-import { lowConfidence } from "./composeWrappers.js";
+import { coveringWrappers, lowConfidence } from "./composeWrappers.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import { type InputRead, inputReadsOf, mergeInputReads } from "./inputReads.js";
 import { unreachableOf } from "./settledConditions.js";
@@ -1193,7 +1193,9 @@ function buildMetadata(raw: RawCodeStructure): Record<string, unknown> | null {
   }
   const applied =
     raw.wrappers !== undefined && raw.wrappers.length > 0
-      ? { applied: raw.wrappers }
+      ? {
+          applied: coveringWrappers(raw.wrappers, raw.boundaryBinding ?? null),
+        }
       : {};
   if (raw.wrappers?.length || raw.rejections !== undefined) {
     metadata = withWrapperMetadata(metadata, {

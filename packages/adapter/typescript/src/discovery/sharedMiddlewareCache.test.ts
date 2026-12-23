@@ -100,7 +100,10 @@ function routeFile(name: string, middleware: string): string {
   `;
 }
 
-async function run(cached: boolean): Promise<{
+async function run(
+  cached: boolean,
+  pack: PatternPack = PACK,
+): Promise<{
   summaries: BehavioralSummary[];
   kind: CacheDiagnostic["kind"] | undefined;
 }> {
@@ -110,7 +113,7 @@ async function run(cached: boolean): Promise<{
     const summaries = await createTypeScriptAdapter({
       tsConfigFilePath: path.join(dir, "tsconfig.json"),
       projectRoot: dir,
-      frameworks: [PACK],
+      frameworks: [pack],
       cacheDir: cached ? path.join(dir, ".suss", "cache") : null,
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     }).extractAll();
@@ -136,10 +139,41 @@ function statusesByPath(
   );
 }
 
+const ROUTABLE = {
+  type: "registrationCall" as const,
+  importModule: "express",
+  importName: "express",
+};
+
+/** The same pack, reading `app.use(path, ...guards, router)` the way Express runs it. */
+const MOUNTING_PACK: PatternPack = {
+  ...PACK,
+  discovery: PACK.discovery.map((pattern) =>
+    pattern.kind === "handler"
+      ? {
+          ...pattern,
+          mount: { method: "use", prefixPosition: 0, targetPosition: 1 },
+        }
+      : {
+          ...pattern,
+          match: { ...ROUTABLE, registrationChain: [] },
+          wraps: {
+            method: "use",
+            targetPosition: 0,
+            continuationParam: 2,
+            variadic: true,
+            inStackOrder: true,
+          },
+        },
+  ),
+};
+
 /** What a run that reuses some files says, checked against a run that reads them all. */
-async function statusesAfterEdit(): Promise<Record<string, unknown[]>> {
-  const partial = await run(true);
-  const full = await run(false);
+async function statusesAfterEdit(
+  pack: PatternPack = PACK,
+): Promise<Record<string, unknown[]>> {
+  const partial = await run(true, pack);
+  const full = await run(false, pack);
   expect(partial.kind).toBe("partial");
   expect(partial.summaries).toEqual(full.summaries);
   return statusesByPath(partial.summaries);
@@ -163,6 +197,73 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("two route files on one router, mounted behind a list of guards", () => {
+  const list = (guard: string) => `
+    import { ${guard} } from "./guards";
+    export const guarded = [${guard}];
+  `;
+  const guard = (name: string, status: number) => `
+    export const ${name} = (req: any, res: any, next: any) => {
+      if (!req.user) { res.status(${status}).json({}); return; }
+      next();
+    };
+  `;
+  const routes = (name: string) => `
+    import express from "express";
+    import { router } from "./router";
+    router.get("/${name}", (req: any, res: any) => { res.status(200).json({}); });
+  `;
+
+  it.each([
+    ["the list names another guard", "list.ts", list("paying"), 402],
+    [
+      "the guard sends another status",
+      "guards.ts",
+      guard("signedIn", 403),
+      403,
+    ],
+    [
+      "the guard's file takes it from a third file",
+      "guards.ts",
+      `export { member as signedIn } from "./members";`,
+      404,
+    ],
+  ])("gives both the new status when %s", async (_edit, file, text, status) => {
+    write("members.ts", guard("member", 404));
+    write("guards.ts", guard("signedIn", 401) + guard("paying", 402));
+    write("list.ts", list("signedIn"));
+    write(
+      "router.ts",
+      `import express from "express";\nexport const router = express();\n`,
+    );
+    write("orders.ts", routes("orders"));
+    write("users.ts", routes("users"));
+    write(
+      "app.ts",
+      `
+        import express from "express";
+        import { guarded } from "./list";
+        import { router } from "./router";
+        const app = express();
+        app.use("/api", guarded, router);
+      `,
+    );
+    write("other.ts", "export const other = 1;\n");
+    const first = await run(true, MOUNTING_PACK);
+    expect(statusesByPath(first.summaries)).toEqual({
+      "/api/orders": [401, 200],
+      "/api/users": [401, 200],
+    });
+
+    write(file, text);
+
+    expect(await statusesAfterEdit(MOUNTING_PACK)).toEqual({
+      "/api/orders": [status, 200],
+      "/api/users": [status, 200],
+    });
+  });
 });
 
 describe.each([

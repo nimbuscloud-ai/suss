@@ -242,7 +242,16 @@ describe("assembleSummary: optional metadata plumbing", () => {
       sourceDocumentLabel: "server.ts",
       mount: { siblings: 2, prefix: "/v1" },
       wrappers: [
-        { file: "src/requireCaller.ts", name: "requireCaller", scope: "/v1/*" },
+        {
+          file: "src/requireCaller.ts",
+          name: "requireCaller",
+          scope: "/search/*",
+        },
+        {
+          file: "src/requireAdmin.ts",
+          name: "requireAdmin",
+          scope: "/admin/*",
+        },
       ],
       requestSpelling: {
         headers: { path: ["request", "headers"], saysWhichField: true },
@@ -273,9 +282,14 @@ describe("assembleSummary: optional metadata plumbing", () => {
     });
     expect(summary.metadata?.sourceDocument).toEqual({ label: "server.ts" });
     expect(summary.metadata?.mount).toEqual({ siblings: 2, prefix: "/v1" });
+    // The one registered under another path never runs for this route.
     expect(summary.metadata?.wrappers).toEqual({
       applied: [
-        { file: "src/requireCaller.ts", name: "requireCaller", scope: "/v1/*" },
+        {
+          file: "src/requireCaller.ts",
+          name: "requireCaller",
+          scope: "/search/*",
+        },
       ],
     });
     expect(summary.metadata?.requestSpelling).toEqual({
