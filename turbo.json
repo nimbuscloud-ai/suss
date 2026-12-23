@@ -48,14 +48,6 @@
       "outputs": [],
       "cache": false
     },
-    "lint": {
-      "outputs": [],
-      "inputs": ["$TURBO_DEFAULT$", "!coverage/**", "$TURBO_ROOT$/biome.json"]
-    },
-    "lint:fix": {
-      "outputs": [],
-      "inputs": ["$TURBO_DEFAULT$", "!coverage/**", "$TURBO_ROOT$/biome.json"]
-    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": [],
