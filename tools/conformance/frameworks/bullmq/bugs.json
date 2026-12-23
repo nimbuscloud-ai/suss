@@ -1,0 +1,42 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "producer": "queueFlow",
+        "channel": "receipts",
+        "job": "issue"
+      },
+      "missing": true,
+      "bug": "BullMQ FlowProducer.add enqueues both the parent job on digests and the nested child job on receipts. suss reads the top-level flow job and skips nested children."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "scans"
+      },
+      "missing": true,
+      "bug": "BullMQ runs a Worker passed a processor file path (scan-processor.mjs) in a sandboxed process. suss doesn't discover sandboxed workers whose processor is a file path."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "digests"
+      },
+      "removes": {
+        "receives": ["wing"]
+      },
+      "bug": "BullMQ delivers job.data with wing to the digests Worker callback. suss records the job parameter with role job without recording the payload fields read off job.data."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "receipts"
+      },
+      "removes": {
+        "receives": ["passId", "visitor"]
+      },
+      "bug": "BullMQ delivers job.data with passId and visitor to processReceipt on the receipts Worker. suss records the job parameter with role job without recording the payload fields read off job.data."
+    }
+  ]
+}

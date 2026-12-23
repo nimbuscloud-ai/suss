@@ -1,0 +1,48 @@
+{
+  "packages": { "bullmq": "5.81.6" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "producer": "queueBulkDigests",
+      "channel": "digests",
+      "job": "daily",
+      "payload": ["wing"]
+    },
+    {
+      "producer": "queueFlow",
+      "channel": "digests",
+      "job": "daily",
+      "payload": ["wing"]
+    },
+    {
+      "producer": "queueFlow",
+      "channel": "receipts",
+      "job": "issue",
+      "payload": ["passId", "visitor"]
+    },
+    {
+      "producer": "queueReceipt",
+      "channel": "receipts",
+      "job": "issue",
+      "payload": ["passId", "visitor"]
+    },
+    {
+      "producer": "queueScan",
+      "channel": "scans",
+      "job": "scan",
+      "payload": ["exhibitId"]
+    },
+    {
+      "producer": "queueWrongBucket",
+      "channel": "priority-receipts",
+      "job": "issue",
+      "payload": ["passId", "visitor"]
+    }
+  ],
+  "workers": [
+    { "channel": "digests", "receives": ["wing"] },
+    { "channel": "receipts", "receives": ["passId", "visitor"] },
+    { "channel": "scans", "receives": ["exhibitId"] }
+  ]
+}
