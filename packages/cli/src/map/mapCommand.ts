@@ -139,12 +139,12 @@ export async function runMap(args: string[]): Promise<number> {
   return 0;
 }
 
-/** The folder map writes to when no flag says where, refused when a link leads it out of the repository. */
+/** The folder map writes to when no flag says where, refused when a link leads it out of the repository or it can't be opened. */
 function ownFolder(root: string): MapFolder {
   const folder = mapFolderFor(root);
   if (folder === null) {
     throw new UsageError(
-      `map keeps its page and summaries in ${path.join(root, ".suss")}, and a link there leads out of the repository. Pass --cache-dir <path> to keep them somewhere else.`,
+      `map keeps its page and summaries in ${path.join(root, ".suss")}. That folder can't be opened, or a link there leads out of the repository. Pass --cache-dir <path> to keep them somewhere else.`,
     );
   }
   return folder;

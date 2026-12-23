@@ -1133,6 +1133,20 @@ describe("suss init, guided", () => {
     });
   });
 
+  it("writes the other files when a file is where a folder should be", async () => {
+    project(".", "api", ["hono"]);
+    write("CLAUDE.md", "# Notes\n");
+    write(".cursor/rules", "mine");
+
+    const text = await printedBy(() => initInteractive({ dir, write: true }));
+
+    expect(text).toContain(
+      `Left ${path.join(".cursor", "rules", "suss.mdc")} alone, because ${path.join(".cursor", "rules")} can't be opened as a folder (not a directory).`,
+    );
+    expect(text).toContain("Updated CLAUDE.md with the suss section.");
+    expect(text).toContain("Wrote suss.json");
+  });
+
   it("writes through a link that stays in the repository", async () => {
     project(".", "api", ["hono"]);
     write("docs/agents.md", "# Notes\n");

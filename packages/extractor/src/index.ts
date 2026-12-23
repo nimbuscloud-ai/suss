@@ -1779,7 +1779,7 @@ export {
   packagesFound,
 } from "./installedPackages.js";
 export { KeptParses } from "./keptParses.js";
-export { linkLeadingOut } from "./linkedFolders.js";
+export { obstacleOnTheWay } from "./linkedFolders.js";
 export { byOrigin, lastValueWins } from "./ops.js";
 export {
   describeMissingPath,

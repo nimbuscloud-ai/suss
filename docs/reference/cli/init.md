@@ -174,7 +174,7 @@ A folder that another project's read covers isn't listed.
 
 `suss.json` is what [`extract`](/reference/cli/extract) reads when it isn't given `-f`, and what [`inspect`](/reference/cli/inspect), [`check`](/reference/cli/check) and the MCP server read when they aren't given any arguments. Without the file, those commands pick the same packs `init` would have picked, and print their choice on stderr.
 
-`init` leaves a file alone when it, or a folder it is in, is a link that leads out of the repository, and says which one. It writes through a link that stays in the repository.
+`init` leaves a file alone when it, or a folder it is in, is a link that leads out of the repository, and says which one. It writes through a link that stays in the repository. It also leaves a file alone when it can't open the folder.
 
 When `suss.json` lists a pack by a path or a URL, `init` stops with the same error [`extract`](/reference/cli/extract#custom-packs) gives. `suss init --write --overwrite` replaces the file.
 

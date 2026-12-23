@@ -620,7 +620,34 @@ describe("check --base", () => {
       expect(fs.readFileSync(path.join(outside, file), "utf8")).toBe("mine");
     }
     expect(run.stderr).toContain(
-      `Left ${path.join("config", "suss.express.json")} out of the temporary folder, because config is a link there that leads out of it.`,
+      `Left ${path.join("config", "suss.express.json")} out of the temporary folder, because config there is a link that leads out of the repository.`,
+    );
+  });
+
+  it("reads a base that has a file where the pack config's folder is now", async () => {
+    writeFiles(project, { config: "mine" });
+    commit("base with a file");
+    fs.rmSync(path.join(project, "config"));
+    const config = JSON.parse(
+      fs.readFileSync(path.join(project, "suss.json"), "utf8"),
+    );
+    config.read[0].packs = config.read[0].packs.map((pack: string) =>
+      pack === "express" ? "express=config/suss.express.json" : pack,
+    );
+    writeFiles(project, {
+      "suss.json": JSON.stringify(config),
+      "config/suss.express.json": "{}\n",
+    });
+    edit(ADD_409);
+
+    const run = await quietly(["check", "--base", "HEAD", "--json"]);
+
+    expect(run.exit, run.stderr).toBe(0);
+    expect(
+      JSON.parse(run.stdout).findings.map((f: { kind: string }) => f.kind),
+    ).toEqual(["unhandledProviderCase"]);
+    expect(run.stderr).toContain(
+      "because config there can't be opened as a folder (not a directory).",
     );
   });
 

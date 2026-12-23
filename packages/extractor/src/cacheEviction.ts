@@ -9,7 +9,8 @@
  * removed with every older one, and so is a checkout whose worktree is
  * gone. The writing checkout always stays. An entry that lost a checkout
  * drops the stored files nobody left lists, and an entry with no checkout
- * left is removed. An entry with a linked folder is left as it is.
+ * left is removed. An entry with a linked folder is left as it is, and so
+ * is one suss can't look into.
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -21,7 +22,7 @@ import {
   storedFilesOf,
   storeFoldersOf,
 } from "./cacheShards.js";
-import { entriesIn, hasLinkIn, isLink } from "./linkedFolders.js";
+import { entriesIn, mayBeLink, mayHaveLinkIn } from "./linkedFolders.js";
 
 export const CHECKOUTS = "checkouts";
 export const MANIFEST = "manifest.json";
@@ -110,7 +111,7 @@ export async function keepWithinBudget(
   );
   const ownEntry = path.dirname(path.dirname(own));
   const touched = new Set([
-    ...(hasLinkedFolder(ownEntry) ? [] : [ownEntry]),
+    ...(mayHaveLinkedFolder(ownEntry) ? [] : [ownEntry]),
     ...dropped.flatMap((holder) =>
       holder.checkoutDir === null ? [] : [holder.entryDir],
     ),
@@ -136,17 +137,18 @@ export async function keepWithinBudget(
 }
 
 /**
- * Whether an entry, or a folder in it that suss writes to, is a link.
- * suss makes none, so what is behind one isn't the cache's to change.
+ * Whether an entry, or a folder in it that suss writes to, is a link, or
+ * could be one because the system won't let suss look. suss makes none, so
+ * what is behind one isn't the cache's to change.
  */
-export function hasLinkedFolder(entryDir: string): boolean {
+export function mayHaveLinkedFolder(entryDir: string): boolean {
   return (
-    isLink(entryDir) ||
+    mayBeLink(entryDir) ||
     [
       entryDir,
       path.join(entryDir, CHECKOUTS),
       ...storeFoldersOf(entryDir),
-    ].some(hasLinkIn)
+    ].some(mayHaveLinkIn)
   );
 }
 
@@ -154,7 +156,7 @@ function holdersIn(cacheDir: string): Holder[] {
   return namesIn(cacheDir)
     .filter(isEntryDir)
     .map((name) => path.join(cacheDir, name))
-    .filter((entryDir) => !hasLinkedFolder(entryDir))
+    .filter((entryDir) => !mayHaveLinkedFolder(entryDir))
     .flatMap((entryDir): Holder[] => {
       const checkouts = path.join(entryDir, CHECKOUTS);
       if (!existsSync(checkouts)) {

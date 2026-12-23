@@ -49,7 +49,9 @@ afterEach(() => {
   fs.rmSync(work, { recursive: true, force: true });
 });
 
-async function extract(): Promise<{ exit: number; said: string }> {
+async function extract(
+  ...more: string[]
+): Promise<{ exit: number; said: string }> {
   const said: string[] = [];
   const stderr = vi
     .spyOn(process.stderr, "write")
@@ -66,6 +68,7 @@ async function extract(): Promise<{ exit: number; said: string }> {
       "fastapi",
       "-o",
       path.join(work, "summaries.json"),
+      ...more,
     ]);
     return { exit, said: said.join("") };
   } finally {
@@ -78,6 +81,30 @@ function filesOutside(): string[] {
 }
 
 const THEIR_FILES = ["gone", path.join("gone", "root.txt"), "notes.txt"];
+
+describe("suss extract where its folder is a file", () => {
+  it("reads without a cache and says why when that is .suss", async () => {
+    const at = path.join(project, ".suss");
+    fs.writeFileSync(at, "mine");
+
+    const run = await extract();
+
+    expect(run.exit, run.said).toBe(0);
+    expect(run.said).toContain(
+      `extraction cache off: ${at} can't be opened as a folder (not a directory). Pass --cache-dir <path>`,
+    );
+    expect(fs.readFileSync(at, "utf8")).toBe("mine");
+  });
+
+  it("reads without a cache when that is on the way to --cache-dir", async () => {
+    const at = path.join(outside, "notes.txt");
+
+    const run = await extract("--cache-dir", path.join(at, "cache"));
+
+    expect(run.exit, run.said).toBe(0);
+    expect(filesOutside()).toEqual(THEIR_FILES);
+  });
+});
 
 describe("suss extract with a link in .suss", () => {
   it("reads without a cache when .suss leads out of the project", async () => {

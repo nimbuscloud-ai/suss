@@ -24,10 +24,10 @@ import {
   CHECKOUTS,
   cacheBudget,
   ENTRY_PREFIX,
-  hasLinkedFolder,
   isEntryDir,
   keepWithinBudget,
   MANIFEST,
+  mayHaveLinkedFolder,
   ROOT,
   STORED,
 } from "./cacheEviction.js";
@@ -584,7 +584,7 @@ interface Place {
   paths: StoredPaths;
   /** The checkout's root, or null for a run outside git. */
   root: string | null;
-  /** Whether a folder of the entry is a link. A run then goes without the cache. */
+  /** Whether a folder of the entry is or could be a link. A run then goes without the cache. */
   linked: boolean;
 }
 
@@ -600,7 +600,7 @@ function placeOf(cacheDir: string, input: CacheInput): Place {
     ),
     paths,
     root,
-    linked: hasLinkedFolder(entryDir),
+    linked: mayHaveLinkedFolder(entryDir),
   };
 }
 

@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
-import { linkLeadingOut } from "@suss/extractor";
+import { obstacleOnTheWay } from "@suss/extractor";
 
 import { isInlineConfig, packSpecFrom } from "./extract.js";
 import { acquireFolderLock, releaseFolderLock } from "./folderLock.js";
@@ -302,24 +302,23 @@ function useProjectFileFrom(
 }
 
 /**
- * Copies a file into the base's folder. The commit can have links, so a
- * file is left out, with a line that says so, when its folder there leads
- * out of the base. A link with the file's own name is replaced. Returns
- * whether it copied.
+ * Copies a file into the base's folder. The commit can have a link or a
+ * file where the working tree has a folder, so a file is left out, with a
+ * line that says so, when its folder there leads out of the base or isn't
+ * one. A link with the file's own name is replaced. Returns whether it copied.
  */
 function copyIntoTree(tree: string, from: string, to: string): boolean {
-  const folder = path.dirname(to);
-  const link = linkLeadingOut(
+  const obstacle = obstacleOnTheWay(
     tree,
-    path.relative(tree, folder).split(path.sep),
+    path.relative(tree, to).split(path.sep),
   );
-  if (link !== null) {
+  if (obstacle !== null && obstacle.at !== to) {
     process.stderr.write(
-      `Left ${path.relative(tree, to)} out of the temporary folder, because ${path.relative(tree, link)} is a link there that leads out of it.\n`,
+      `Left ${path.relative(tree, to)} out of the temporary folder, because ${path.relative(tree, obstacle.at)} there ${obstacle.why}.\n`,
     );
     return false;
   }
-  fs.mkdirSync(folder, { recursive: true });
+  fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.rmSync(to, { force: true });
   fs.copyFileSync(from, to);
   return true;

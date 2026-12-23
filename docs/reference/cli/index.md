@@ -123,7 +123,7 @@ Several projects can share one directory, because each gets a subfolder named fo
 
 With the cache moved, a command writes into the project only where you asked it to.
 
-If `.suss` or one of the folders above is a link that leads out of the repository, suss doesn't write there. It reads without a cache and says so on stderr, and `map` stops and asks for `--cache-dir`. A link that stays in the repository works like a folder.
+If `.suss` or one of the folders above is a link that leads out of the repository, suss doesn't write there. It reads without a cache and says so on stderr, and `map` stops and asks for `--cache-dir`. A link that stays in the repository works like a folder. The same happens when suss can't open `.suss`, for example because another user made it.
 
 ### Cache size
 

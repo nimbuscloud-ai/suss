@@ -14,16 +14,47 @@ import path from "node:path";
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
 
 import { checkoutOf } from "./checkout.js";
+import { isGone, isRefusal, systemWordsFor } from "./systemErrors.js";
 
-export function isLink(file: string): boolean {
+/** Whether `file` is a link, or could be one because the system won't let suss look. */
+export function mayBeLink(file: string): boolean {
+  return orWhenRefused(
+    () => isLink(file),
+    () => true,
+  );
+}
+
+/** Whether something straight in `dir` is a link, or could be one because the system won't let suss list `dir`. */
+export function mayHaveLinkIn(dir: string): boolean {
+  return orWhenRefused(
+    () =>
+      fs
+        .readdirSync(dir, { withFileTypes: true })
+        .some((entry) => entry.isSymbolicLink()),
+    (error) => !isGone(error),
+  );
+}
+
+function isLink(file: string): boolean {
   return (
     fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() === true
   );
 }
 
-/** Whether a file or folder straight in `dir` is a link. */
-export function hasLinkIn(dir: string): boolean {
-  return entriesIn(dir).some((entry) => entry.isSymbolicLink());
+/**
+ * What `look` finds, or what `refused` says when the system won't let suss
+ * look. A machine that ran out of something still ends the run, because it
+ * could give another answer a moment later.
+ */
+function orWhenRefused<T>(look: () => T, refused: (error: unknown) => T): T {
+  try {
+    return look();
+  } catch (error) {
+    if (isRefusal(error) || isGone(error)) {
+      return refused(error);
+    }
+    throw error;
+  }
 }
 
 /** What is in `dir`, or nothing when it can't be read. */
@@ -35,25 +66,48 @@ export function entriesIn(dir: string): fs.Dirent[] {
   }
 }
 
+/** A file or folder suss doesn't write to or through. */
+export interface Obstacle {
+  at: string;
+  /** The rest of a sentence that starts with the path. */
+  why: string;
+}
+
 /**
- * The first link on the way from `base` to the file or folder `inside` it
- * that leads out of the repository `base` is in, or out of `base` itself
- * outside git. Null when there is none. A link to something missing counts,
- * because writing through it would create that, and so does a link into
- * git's own folder.
+ * The first thing on the way from `base` to the file or folder `inside` it
+ * that keeps suss from writing there, or null. One is a link that leads out
+ * of the repository `base` is in, or out of `base` itself outside git. A
+ * link to something missing counts, because writing through it would create
+ * that, and so does a link into git's own folder. The other is a folder the
+ * system won't let suss look into, where any of that could be.
  */
-export function linkLeadingOut(
+export function obstacleOnTheWay(
   base: string,
   inside: readonly string[],
-): string | null {
-  let at = path.resolve(base);
+): Obstacle | null {
+  let folder = path.resolve(base);
   for (const part of inside) {
-    at = path.join(at, part);
-    if (isLink(at) && !leadsInto(at, repositoryAround(base))) {
-      return at;
+    const at = path.join(folder, part);
+    const obstacle = obstacleAt(at, base);
+    if (obstacle !== null) {
+      return obstacle;
     }
+    folder = at;
   }
   return null;
+}
+
+function obstacleAt(at: string, base: string): Obstacle | null {
+  return orWhenRefused<Obstacle | null>(
+    () =>
+      isLink(at) && !leadsInto(at, repositoryAround(base))
+        ? { at, why: "is a link that leads out of the repository" }
+        : null,
+    (error) => ({
+      at: path.dirname(at),
+      why: `can't be opened as a folder (${systemWordsFor(error)})`,
+    }),
+  );
 }
 
 function repositoryAround(base: string): string {
@@ -63,14 +117,15 @@ function repositoryAround(base: string): string {
 }
 
 function leadsInto(link: string, folder: string): boolean {
-  try {
-    const to = fs.realpathSync(link);
-    return (
-      isSameOrUnder(to, folder) && !isInGitFolder(path.relative(folder, to))
-    );
-  } catch {
-    return false;
-  }
+  return orWhenRefused(
+    () => {
+      const to = fs.realpathSync(link);
+      return (
+        isSameOrUnder(to, folder) && !isInGitFolder(path.relative(folder, to))
+      );
+    },
+    () => false,
+  );
 }
 
 /** Ignores case, since a link written `.GIT` leads to the same folder on macOS and Windows. */
