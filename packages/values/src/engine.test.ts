@@ -1554,7 +1554,7 @@ describe("Evaluator", () => {
       expect(
         literalOf(force(evaluator.evaluate(target, { site: "/orders" }))),
       ).toBe("/orders/items");
-      expect(asked).toEqual([undefined, "/users", "/orders"]);
+      expect([...new Set(asked)]).toEqual([undefined, "/users", "/orders"]);
     });
 
     it("leaves the plain answer as it was after a run under a site", () => {
@@ -1592,6 +1592,186 @@ describe("Evaluator", () => {
       };
       expect(siteFor(endpoint)).toBe(undefined);
       expect(siteFor(baseUrl)).toBe("made-here");
+    });
+
+    /** What the lowering finds for a read without a site and under the site `made`. */
+    interface Answer {
+      readonly plain?: TestNode;
+      readonly made?: TestNode;
+    }
+
+    /**
+     * Evaluates under the site `made`, after a run without a site as a
+     * caller does it. `asked` lists what the evaluator asked about there,
+     * and `plainly` what it asked about without a site.
+     */
+    function madeWith(answers: Readonly<Record<string, Answer>>): {
+      evaluated: (target: TestNode) => Value;
+      underSite: (target: TestNode) => Value;
+      asked: string[];
+      plainly: string[];
+    } {
+      const asked: string[] = [];
+      const plainly: string[] = [];
+      const evaluator = new Evaluator<TestNode>({
+        ...testLowering,
+        writtenTo: (n, site) => {
+          const read = testLowering.holeNameOf(n);
+          if (site === undefined) {
+            plainly.push(read);
+            return answers[read]?.plain ?? null;
+          }
+          asked.push(read);
+          return answers[read]?.made ?? null;
+        },
+      });
+      const underSite = (target: TestNode): Value =>
+        force(evaluator.evaluate(target, { site: "made" }));
+      const evaluated = (target: TestNode): Value => {
+        force(evaluator.evaluate(target));
+        return underSite(target);
+      };
+      return { evaluated, underSite, asked, plainly };
+    }
+
+    it("leaves a read with no plain answer unasked when the value doesn't depend on it", () => {
+      const target = template(name("base"), "/items/", name("id"));
+      module([
+        declare({ proxy: member(name("env"), "PROXY") }),
+        branch(name("proxy"), [declare({ agent: name("proxy") })], []),
+        expr(target),
+      ]);
+      const base = { plain: lit("/a"), made: lit("/a") };
+      const { evaluated, asked, plainly } = madeWith({ base });
+
+      expect(piecesOf(evaluated(target))).toEqual([
+        textPiece(["/a/items/"]),
+        holePiece("id"),
+      ]);
+      expect(asked).toEqual(["base", "id"]);
+      expect(plainly).toEqual([...new Set(plainly)]);
+    });
+
+    it("asks everything, and once, when nothing was read without the site before", () => {
+      const target = template(name("base"), "/items/", name("id"));
+      module([branch(name("proxy"), [], []), expr(target)]);
+      const { underSite, asked, plainly } = madeWith({
+        base: { made: lit("/a") },
+      });
+
+      expect(piecesOf(underSite(target))).toEqual([
+        textPiece(["/a/items/"]),
+        holePiece("id"),
+      ]);
+      expect(asked).toEqual(["proxy", "base", "id"]);
+      expect(plainly).toEqual([]);
+    });
+
+    it("runs again with every question asked when a hole in the value has an answer", () => {
+      const target = template(name("base"), "/items");
+      module([branch(name("proxy"), [], []), expr(target)]);
+      const { evaluated, asked } = madeWith({ base: { made: lit("/a") } });
+
+      expect(literalOf(evaluated(target))).toBe("/a/items");
+      expect(asked).toEqual(["base", "proxy", "base"]);
+    });
+
+    it("asks about a read with a plain answer, which the site may give another one", () => {
+      const target = template(name("base"), "/items/", name("id"));
+      module([expr(target)]);
+      const { evaluated } = madeWith({
+        base: { plain: lit("/default"), made: lit("/a") },
+      });
+
+      expect(piecesOf(evaluated(target))).toEqual([
+        textPiece(["/a/items/"]),
+        holePiece("id"),
+      ]);
+    });
+
+    it("keeps the question of a hole through a name, a parameter and a field taken out of it", () => {
+      const target = template(name("url"), "/items");
+      const caller = fn(
+        [destructured("url", 0, ["url"])],
+        [declare({ path: name("url") }), ret(template(name("path"), "/x"))],
+      );
+      const through = call(null, "send", [name("options")], { calls: caller });
+      module([declare({ url: name("options") }), expr(target), expr(through)]);
+      const { evaluated, asked } = madeWith({});
+
+      expect(piecesOf(evaluated(target))).toEqual([
+        holePiece("url"),
+        textPiece(["/items"]),
+      ]);
+      expect(piecesOf(evaluated(through))).toEqual([
+        holePiece("path"),
+        textPiece(["/x"]),
+      ]);
+      expect(asked).toEqual(["options", "options"]);
+    });
+
+    it.each<[string, TestNode[], Record<string, Answer>, string]>([
+      [
+        "decides which arm runs",
+        [
+          branch(
+            name("secure"),
+            [declare({ p: lit("/a") })],
+            [declare({ p: lit("/b") })],
+          ),
+        ],
+        { secure: { made: lit(true) } },
+        "/a",
+      ],
+      [
+        "gives a value to the read a default was taken over",
+        [declare({ p: op("||", name("base"), lit("/default")) })],
+        { base: { made: lit("/a") } },
+        "/a",
+      ],
+      [
+        "gives a value to a spread that may write over the field before it",
+        [
+          declare({
+            options: fieldsInOrder(["path", lit("/default")], {
+              spread: name("given"),
+            }),
+          }),
+          declare({ p: member(name("options"), "path") }),
+        ],
+        { given: { made: record({ path: lit("/a") }) } },
+        "/a",
+      ],
+    ])("finds the value when the site %s", (_, statements, answers, value) => {
+      const target = name("p");
+      module([...statements, expr(target)]);
+
+      expect(literalOf(madeWith(answers).evaluated(target))).toBe(value);
+    });
+
+    it("finds the value of the arm that runs when both arms read a field of the same name", () => {
+      const left = member(name("left"), "base");
+      const right = member(name("right"), "base");
+      const flag = name("flag");
+      const target = name("p");
+      module([
+        branch(flag, [declare({ p: left })], [declare({ p: right })]),
+        expr(target),
+      ]);
+      const made = new Map([
+        [flag, lit(false)],
+        [right, lit("/b")],
+      ]);
+      const evaluator = new Evaluator<TestNode>({
+        ...testLowering,
+        writtenTo: (n, site) =>
+          site === undefined ? null : (made.get(n) ?? null),
+      });
+
+      expect(literalOf(force(evaluator.evaluate(target)))).toBe(null);
+      expect(
+        literalOf(force(evaluator.evaluate(target, { site: "made" }))),
+      ).toBe("/b");
     });
 
     it("runs the statements before the target again for each site", () => {

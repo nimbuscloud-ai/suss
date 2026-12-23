@@ -226,6 +226,46 @@ says when an arm it took returned before the node, and when it used up
 its statement budget. Neither kind of run reads or writes the statement
 memo of that function.
 
+## Reading for one construction
+
+`evaluate` takes a `site`, the construction that made the instance a
+method runs on. The lowering gets it in `writtenTo`, which can then
+follow a field to what that construction passed. Asking with a site
+costs the rules a lot, and it costs as much when there's nothing to
+find. Most of what a method reads has nothing to find: a client's method
+works out a proxy from the environment, and no construction says
+anything about that.
+
+So the engine runs the method once with those questions left out. A
+caller reads the method without a site first, and the engine remembers
+which reads the lowering found nothing for then. Each of those becomes a
+hole that keeps its question, and every other read is asked with the
+site. Then the engine asks about the holes left in the value. If the
+lowering finds nothing for them under the site either, the engine
+returns the value. If it finds something for one, the engine runs again
+and asks everything.
+
+The engine doesn't ask without a site to find out what it may leave out.
+In a run that takes most files from a cache, nobody may have asked that
+question yet, and it would cost as much as the one it saves.
+
+```ts
+const proxy = process.env.PROXY;         // left out, and the URL doesn't use it
+if (proxy) { config.agent = proxy; }
+return get(`${this.base}/items/${id}`);  // the hole for this.base is asked about
+```
+
+A hole keeps its question through a name, a parameter and a template
+string. Where two branches left the same hole, it has the questions of
+both. Anything else made out of a hole has none: a choice between two
+values, a default taken over the hole, or what a row returned. The
+engine can't tell what those depend on, so it runs again. A row must
+follow the same rule. Given a hole, it returns a hole or a value that
+is right whatever the hole turns out to be.
+
+A run given `arms` asks everything, since the caller picked them for the
+forks a full run leaves open.
+
 ## Bounds
 
 - `INLINE_DEPTH_CAP` limits how deep calls inline. Past it, a call is a
@@ -246,4 +286,6 @@ memo of that function.
 `testLowering.ts` is a small language whose nodes are plain objects with
 their lowered shape written in. `module()` fills in the parent links.
 The engine tests are written against it, so a change to the engine can
-be checked without any adapter.
+be checked without any adapter. `leftUnasked.test.ts` makes up programs
+in it and compares a run that leaves questions out with one that asks
+them all.

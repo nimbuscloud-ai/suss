@@ -294,6 +294,106 @@ describe("a path a constructor argument states", () => {
     ).toEqual(["/v1{endpoint}"]);
   });
 
+  it.each([
+    [
+      "is written on the instance after it's built",
+      `
+      class Named {
+        base!: string;
+        list() { return fetch(\`\${this.base}/items\`); }
+      }
+      const users = new Named();
+      users.base = "/users";
+      const orders = new Named();
+      orders.base = "/orders";
+      `,
+    ],
+    [
+      "goes to a constructor the class inherits",
+      `
+      class Parent { constructor(protected base: string) {} }
+      class Child extends Parent {
+        list() { return fetch(\`\${this.base}/items\`); }
+      }
+      const users = new Child("/users");
+      const orders = new Child("/orders");
+      `,
+    ],
+    [
+      "goes through a string method before the call",
+      `
+      class Lowered {
+        constructor(private base: string) {}
+        list() {
+          const base = this.base.toLowerCase();
+          return fetch(\`\${base}/items\`);
+        }
+      }
+      const users = new Lowered("/Users");
+      const orders = new Lowered("/Orders");
+      `,
+    ],
+  ])("gives each construction's path when the base %s", (_, source) => {
+    expect(pathsUnder(source)).toEqual(["/orders/items", "/users/items"]);
+  });
+
+  it("gives each construction's path when it replaces a default and the caller fills the rest", () => {
+    expect(
+      pathsUnder(`
+      class Parent { constructor(protected base = "/none") {} }
+      class Child extends Parent {
+        list(id: string) { return fetch(\`\${this.base}/\${id}\`); }
+      }
+      const users = new Child("/users");
+      const orders = new Child("/orders");
+      `),
+    ).toEqual(["/orders/{id}", "/users/{id}"]);
+  });
+
+  /** What the evaluator asked about under a site while it read the file's requests, as it is written. */
+  function askedUnderSites(source: string): string[] {
+    const file = createTestProject().createSourceFile("/consumer.ts", source);
+    const asked = new Set<string>();
+    const store = new ResolutionStore();
+    const under = store.resolveEvaluatedValueUnder.bind(store);
+    store.resolveEvaluatedValueUnder = (node, site) => {
+      asked.add(node.getText());
+      return under(node, site);
+    };
+    requestUnitsOf(file, FETCH, store);
+    return [...asked].sort();
+  }
+
+  const NOTIFIER = (url: string): string => `
+    class Notifier {
+      constructor(private base: string) {}
+      send(settings: { url: string }) {
+        const options: { method: string; proxy?: string } = { method: "POST" };
+        const proxy = process.env.PROXY;
+        if (proxy) { options.proxy = proxy; }
+        return fetch(\`${url}/send\`, options);
+      }
+    }
+    const email = new Notifier("/email");
+    const chat = new Notifier("/chat");
+  `;
+
+  it("asks only about the hole in the URL when no construction fills it", () => {
+    expect(askedUnderSites(NOTIFIER("${settings.url}"))).toEqual([
+      "settings.url",
+    ]);
+  });
+
+  it("asks about everything the method reads when a construction fills it", () => {
+    const asked = askedUnderSites(NOTIFIER("${this.base}"));
+    expect(asked).toContain("this.base");
+    expect(asked).toContain("process.env.PROXY");
+    expect(pathsUnder(NOTIFIER("${this.base}"), "send")).toEqual([
+      "/chat/send",
+      "/email/send",
+    ]);
+  });
+
   it("asks nothing under a site for a path written out at the call", () => {
     const project = createTestProject();
     const file = project.createSourceFile(
