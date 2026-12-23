@@ -82,6 +82,7 @@ export {
   writesRunInOrder,
 } from "./nameReads.js";
 export {
+  byFileAndPlace,
   bySourceOrder,
   type KeySpan,
   nodeOfKey,
@@ -3266,15 +3267,15 @@ export const RESOLUTION_QUESTIONS = [
     [v("c"), v("n")],
     [lit("ancestryChain", v("c"), v("b")), lit("declaresName", v("b"), v("n"))],
   ),
-  // The method behind each callback the chain registers, by the event
-  // that runs it. A base registering one reaches every class below it,
-  // and the method may be declared anywhere along the same chain.
+  // The method behind each callback the chain registers, with what runs it
+  // and when. A base registering one reaches every class below it, and the
+  // method may be declared anywhere along the same chain.
   rule(
     "wantedCallbackMethod",
-    [v("c"), v("event"), v("n"), v("held")],
+    [v("c"), v("event"), v("n"), v("held"), v("b"), v("step"), v("turn")],
     [
       lit("ancestryChain", v("c"), v("b")),
-      lit("classCallback", v("b"), v("event"), v("n")),
+      lit("classCallback", v("b"), v("event"), v("n"), v("step"), v("turn")),
       lit("ancestryChain", v("c"), v("b2")),
       lit("holdsProperty", v("b2"), v("n"), v("held")),
     ],

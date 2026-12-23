@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { nodeOfKey, spanOfKey } from "./nodeKey.js";
+import {
+  byFileAndPlace,
+  bySourceOrder,
+  nodeOfKey,
+  spanOfKey,
+} from "./nodeKey.js";
 
 import type { SpannedNode } from "./nodeKey.js";
 
@@ -34,6 +39,24 @@ const leaf = new FakeNode(4, 8);
 const call = new FakeNode(0, 8, [new FakeNode(0, 3), leaf]);
 const root = new FakeNode(0, 20, [call, new FakeNode(10, 20)]);
 const roots = new Map([["a.rb", root]]);
+
+describe("the order of node keys", () => {
+  const inSourceOrder = ["a.rb:0-20", "b.rb:0-20", "a.rb:0-8", "a.rb:10-20"];
+
+  it("goes by place first, and by file for two nodes at one place", () => {
+    const keys = [...inSourceOrder, "a.rb#name"];
+    expect([...keys].reverse().sort(bySourceOrder)).toEqual(keys);
+  });
+
+  it("can go through one file after another", () => {
+    expect([...inSourceOrder].reverse().sort(byFileAndPlace)).toEqual([
+      "a.rb:0-20",
+      "a.rb:0-8",
+      "a.rb:10-20",
+      "b.rb:0-20",
+    ]);
+  });
+});
 
 describe("nodeOfKey", () => {
   it("finds the node whose span the key states", () => {

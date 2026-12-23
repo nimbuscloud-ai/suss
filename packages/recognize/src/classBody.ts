@@ -86,6 +86,10 @@ export type ClassDeclaration =
       readonly cls: ClassValueOps;
       readonly events: readonly string[];
       readonly methods: readonly string[];
+      /** When the library runs them, for a declaration that says. */
+      readonly step?: number;
+      /** Whether they run before the ones registered earlier for the same step. */
+      readonly inFront?: true;
     }
   | {
       readonly kind: "method";
@@ -244,7 +248,19 @@ function readCallback(
     named === null
       ? meaning.events
       : meaning.events.filter((event) => named.includes(event));
-  return [{ kind: "callback", cls, events, methods }];
+  const inFront =
+    meaning.inFrontWhen !== undefined &&
+    argumentOf(call, meaning.inFrontWhen)?.evaluated?.() === true;
+  return [
+    {
+      kind: "callback",
+      cls,
+      events,
+      methods,
+      ...(meaning.step === undefined ? {} : { step: meaning.step }),
+      ...(inFront ? { inFront } : {}),
+    },
+  ];
 }
 
 /**

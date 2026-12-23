@@ -441,8 +441,10 @@ declaresAssociation(c, n, t)  class c declares an association n, and t
                             refers to the class it targets (Ruby)
 fieldCall(c, n, callee, t)  c's field n is given a call of callee, and
                             t refers to the class n is about (Python)
-classCallback(c, event, n)  c's body registers its own method n to run
-                            on event (Ruby)
+classCallback(c, event, n, s, t)  c's body registers its own method n to
+                            run on event, at the event's step s, as the
+                            body's t-th method, with t negative for one
+                            put in front of the others (Ruby)
 classGivesBackOne(c, m)     c's body declares that calling m on c or a
                             class that inherits from or includes c gives
                             back one of that receiver class, as an

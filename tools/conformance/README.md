@@ -58,6 +58,10 @@ An app gets `body` rows only when its `expect.json` lists some. A field suss giv
 
 The body a client sends is not a column. Nothing in the summaries records it in a form `check` reads.
 
+## The order of an answer's rows
+
+`rowOrder.test.ts` extracts each copy twice, the second time with `rowsBackwards.mjs` loaded before the CLI. It hands an adapter the rows of every answer backwards, and both runs have to write the same bytes. When a copy fails, something in its summaries takes its order from the rules, which depends on what a run asked before. Sort it where the rows are read, with `byFileAndPlace` for node keys. A copy also fails when no answer was turned round, since `rowsBackwards.mjs` replaces methods of the engine by name.
+
 ## Three files per app
 
 - `expect.json` has the rows every copy produces.
