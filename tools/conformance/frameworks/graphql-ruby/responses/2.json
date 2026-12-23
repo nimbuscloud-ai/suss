@@ -1,0 +1,61 @@
+{
+  "packages": { "graphql": "2.6.17" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Exhibit",
+      "field": "curator",
+      "args": [],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Exhibit",
+      "field": "gallery",
+      "args": ["floor"],
+      "outcomes": ["error", "value"]
+    },
+    {
+      "type": "Exhibit",
+      "field": "passCount",
+      "args": [],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Mutation",
+      "field": "cancelPass",
+      "args": ["input"],
+      "outcomes": ["error", "value"]
+    },
+    {
+      "type": "Mutation",
+      "field": "reservePass",
+      "args": ["exhibitId", "visitor"],
+      "outcomes": ["error", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "deskHours",
+      "args": ["desk"],
+      "outcomes": ["error", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "exhibit",
+      "args": ["exhibitId"],
+      "outcomes": ["error", "null", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "exhibits",
+      "args": ["wing"],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Query",
+      "field": "legacy_note",
+      "args": ["exhibit_id"],
+      "outcomes": ["null", "value"]
+    },
+    { "type": "Subscription", "field": "exhibitUpdated", "args": ["wing"] }
+  ]
+}

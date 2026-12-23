@@ -1,0 +1,106 @@
+{
+  "requests": [
+    {
+      "field": "Query.exhibits",
+      "query": "query ($wing: String) { exhibits(wing: $wing) { id title } }",
+      "variables": { "wing": "west" }
+    },
+    {
+      "field": "Query.exhibit",
+      "query": "query ($id: ID!) { exhibit(exhibitId: $id) { id title } }",
+      "variables": { "id": "ex-1" }
+    },
+    {
+      "field": "Query.exhibit",
+      "query": "query ($id: ID!) { exhibit(exhibitId: $id) { id title } }",
+      "variables": { "id": "draft" }
+    },
+    {
+      "field": "Query.exhibit",
+      "query": "query ($id: ID!) { exhibit(exhibitId: $id) { id title } }",
+      "variables": { "id": "missing" }
+    },
+    {
+      "field": "Query.exhibit",
+      "query": "query ($id: ID!) { exhibit(exhibitId: $id) { id title } }",
+      "variables": { "id": "" }
+    },
+    {
+      "field": "Query.legacy_note",
+      "query": "query ($id: ID!) { legacy_note(exhibit_id: $id) }",
+      "variables": { "id": "ex-1" }
+    },
+    {
+      "field": "Query.legacy_note",
+      "query": "query ($id: ID!) { legacy_note(exhibit_id: $id) }",
+      "variables": { "id": "ex-2" }
+    },
+    {
+      "field": "Query.deskHours",
+      "query": "query ($desk: String!) { deskHours(desk: $desk) }",
+      "variables": { "desk": "main" }
+    },
+    {
+      "field": "Query.deskHours",
+      "query": "query ($desk: String!) { deskHours(desk: $desk) }",
+      "variables": { "desk": "closed" }
+    },
+    {
+      "field": "Mutation.reservePass",
+      "query": "mutation ($exhibitId: ID!, $visitor: String!) { reservePass(exhibitId: $exhibitId, visitor: $visitor) { pass { id } } }",
+      "variables": { "exhibitId": "ex-1", "visitor": "Rin" }
+    },
+    {
+      "field": "Mutation.reservePass",
+      "headers": { "x-staff-token": "curator-secret" },
+      "query": "mutation ($exhibitId: ID!, $visitor: String!) { reservePass(exhibitId: $exhibitId, visitor: $visitor) { pass { id } } }",
+      "variables": { "exhibitId": "ex-1", "visitor": "Sam" }
+    },
+    {
+      "field": "Mutation.reservePass",
+      "headers": { "x-staff-token": "curator-secret" },
+      "query": "mutation ($exhibitId: ID!, $visitor: String!) { reservePass(exhibitId: $exhibitId, visitor: $visitor) { pass { id } } }",
+      "variables": { "exhibitId": "ex-1", "visitor": "Rin" }
+    },
+    {
+      "field": "Mutation.cancelPass",
+      "query": "mutation ($input: CancelPassInput!) { cancelPass(input: $input) { cancelled } }",
+      "variables": { "input": { "passId": "missing" } }
+    },
+    {
+      "field": "Mutation.cancelPass",
+      "query": "mutation ($input: CancelPassInput!) { cancelPass(input: $input) { cancelled } }",
+      "variables": { "input": { "passId": "pass-1" } }
+    },
+    {
+      "field": "Exhibit.curator",
+      "at": ["exhibit", "curator"],
+      "query": "query ($id: ID!) { exhibit(exhibitId: $id) { id curator { id name } } }",
+      "variables": { "id": "ex-1" }
+    },
+    {
+      "field": "Exhibit.curator",
+      "at": ["exhibit", "curator"],
+      "query": "query ($id: ID!) { exhibit(exhibitId: $id) { id curator { id name } } }",
+      "variables": { "id": "ex-2" }
+    },
+    {
+      "field": "Exhibit.gallery",
+      "at": ["exhibit", "gallery"],
+      "query": "query ($id: ID!, $floor: Int) { exhibit(exhibitId: $id) { id gallery(floor: $floor) } }",
+      "variables": { "id": "ex-1", "floor": 2 }
+    },
+    {
+      "field": "Exhibit.gallery",
+      "at": ["exhibit", "gallery"],
+      "query": "query ($id: ID!, $floor: Int) { exhibit(exhibitId: $id) { id gallery(floor: $floor) } }",
+      "variables": { "id": "ex-closed", "floor": 2 }
+    },
+    {
+      "field": "Exhibit.passCount",
+      "at": ["exhibit", "passCount"],
+      "query": "query ($id: ID!) { exhibit(exhibitId: $id) { id passCount } }",
+      "variables": { "id": "ex-1" }
+    }
+  ]
+}

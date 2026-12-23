@@ -1,0 +1,74 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Mutation",
+        "field": "cancelPass"
+      },
+      "adds": {
+        "outcomes": ["null"]
+      },
+      "removes": {
+        "outcomes": ["error"]
+      },
+      "bug": "graphql-ruby treats a returned subclass of GraphQL::ExecutionError (PassRejectedError) as an error response in errors[]. suss only recognizes GraphQL::ExecutionError directly and fills the unknown return from the nullable field type, producing null and value without error."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "deskHours"
+      },
+      "removes": {
+        "args": ["desk"],
+        "outcomes": ["error"]
+      },
+      "bug": "graphql-ruby accepts inline argument declarations inside field blocks and turns a GraphQL::ExecutionError raised inside DeskSchedule.hours_for into errors[]. suss doesn't read arguments declared in inline field blocks and doesn't propagate helper raises onto the field."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Exhibit",
+        "field": "gallery"
+      },
+      "removes": {
+        "args": ["floor"]
+      },
+      "bug": "graphql-ruby declares arguments on inline object fields inside a field ... do block. suss reads argument calls on wired Mutation and Resolver classes, not inside inline field blocks on object types."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "exhibits"
+      },
+      "removes": {
+        "args": ["wing"]
+      },
+      "bug": "graphql-ruby registers argument :wing declared inside the field :exhibits do block on QueryType. suss doesn't read arguments declared in inline field blocks."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "legacy_note"
+      },
+      "removes": {
+        "args": ["exhibit_id"]
+      },
+      "bug": "graphql-ruby registers argument :exhibit_id (with camelize: false) declared inside the field :legacy_note do block on QueryType. suss doesn't read arguments declared in inline field blocks."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Subscription",
+        "field": "exhibitUpdated"
+      },
+      "removes": {
+        "args": ["wing"]
+      },
+      "bug": "graphql-ruby reads arguments from the class passed to subscription: Subscriptions::ExhibitUpdated. suss discovers Subscription.exhibitUpdated without reading the subscription class."
+    }
+  ]
+}
