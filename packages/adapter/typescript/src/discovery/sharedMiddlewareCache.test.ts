@@ -1,9 +1,9 @@
 /**
- * Routes in two files that share a middleware from a third, over the
- * extraction cache. The middleware is summarized for whichever route the
- * run reaches first, so an edit to any of the three files has to leave
- * both routes with what a run without the cache gives them. A run from
- * source declines to cache, so `../version.js` is mocked here.
+ * Routes in two files that share a middleware or a guard from a third,
+ * over the extraction cache. The shared one is summarized for whichever
+ * route the run reaches first, so an edit to any of the three files has
+ * to leave both routes with what a run without the cache gives them. A
+ * run from source declines to cache, so `../version.js` is mocked here.
  */
 
 import fs from "node:fs";
@@ -58,6 +58,60 @@ const PACK: PatternPack = {
       },
       wraps: { method: "use", targetPosition: 0, continuationParam: 2 },
       requiresImport: ["express"],
+    },
+    {
+      kind: "handler",
+      match: {
+        type: "decoratedRoute",
+        importModule: "@acme/web",
+        classDecorators: ["Controller"],
+        methodDecoratorRouteMap: { Get: "GET" },
+        wrappers: {
+          forms: [
+            {
+              what: "gate",
+              runs: "before",
+              decorator: "Gates",
+              applicationMethod: "gateAll",
+              token: "GATE",
+              method: {
+                name: "lets",
+                returnDecides: { refusal: { status: 403 }, valueGivenBy: [] },
+                responseFrom: "getResponse",
+                routeFrom: ["getHandler"],
+              },
+            },
+          ],
+          application: {
+            importModule: "@acme/web",
+            importName: "AppFactory",
+            factory: "create",
+            lookup: "get",
+          },
+          provider: {
+            importModule: "@acme/web",
+            tokenKey: "provide",
+            valueKeys: ["useClass"],
+          },
+          middleware: {
+            what: "middleware",
+            registers: "apply",
+            covers: "forRoutes",
+            leavesOut: "exclude",
+            pathKey: "path",
+            methodKey: "method",
+            versionKey: "version",
+            methods: {},
+            onApplication: {
+              method: "use",
+              passedOnBy: [],
+              types: { importedFrom: ["@acme/web"], named: ["App"] },
+              errorHandlerParameters: 4,
+            },
+          },
+        },
+      },
+      requiresImport: ["@acme/web"],
     },
   ],
   terminals: [
@@ -305,4 +359,70 @@ describe.each([
       });
     },
   );
+});
+
+describe.each([
+  ["a class their decorators list", "@Gates(Gate)", ""],
+  ["one the application has for every route", "", "app.gateAll(new Gate());"],
+])("two controllers behind %s", (_form, decorator, registered) => {
+  const controller = (name: string, listed: string): string => `
+    import { Controller, Gates, Get } from "@acme/web";
+    import { Gate } from "./gate";
+    @Controller("${name}")
+    export class Controller_${name} {
+      @Get() ${listed}
+      go(req: any, res: any) { res.status(200).json({}); }
+    }
+  `;
+  const policy = (returned: string): string =>
+    `export const allows = (context: any) => ${returned};\n`;
+  const base = (returned: string): string => `
+    import { allows } from "./policy";
+    export class BaseGate { lets(context: any) { return ${returned}; } }
+  `;
+  const gate = (members: string): string => `
+    import { BaseGate } from "./baseGate";
+    export class Gate extends BaseGate { ${members} }
+  `;
+  const BOTH = { "/orders": [403, 200], "/users": [403, 200] };
+  const NEITHER = { "/orders": [200], "/users": [200] };
+
+  beforeEach(async () => {
+    write("policy.ts", policy('context.role === "admin"'));
+    write("baseGate.ts", base("allows(context)"));
+    write("gate.ts", gate(""));
+    write("orders.ts", controller("orders", decorator));
+    write("users.ts", controller("users", decorator));
+    write(
+      "main.ts",
+      `import { AppFactory } from "@acme/web";
+       import { Gate } from "./gate";
+       async function start() { const app = await AppFactory.create({}); ${registered} }
+      `,
+    );
+    const first = await run(true);
+    expect(statusesByPath(first.summaries)).toEqual(BOTH);
+  });
+
+  it.each([
+    ["what it asks", "policy.ts", policy("true")],
+    ["the class it extends", "baseGate.ts", base("true")],
+    ["the class itself", "gate.ts", gate("lets() { return true; }")],
+  ])("follows an edit to %s", async (_edited, file, text) => {
+    write(file, text);
+
+    expect(await statusesAfterEdit()).toEqual(NEITHER);
+  });
+
+  it.each([
+    ["orders", "users"],
+    ["users", "orders"],
+  ])("keeps it on the other when %s changes", async (edited, other) => {
+    write(`${edited}.ts`, `${controller(edited, "")}\n`);
+
+    expect(await statusesAfterEdit()).toEqual({
+      ...(registered === "" ? { [`/${edited}`]: [200] } : BOTH),
+      [`/${other}`]: [403, 200],
+    });
+  });
 });

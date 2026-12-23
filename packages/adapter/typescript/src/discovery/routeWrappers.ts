@@ -5,9 +5,10 @@
  *
  * Each kind is listed for the whole application, on the controller, on
  * the method, or on a parameter for a pipe. The route gets a reference to
- * each. One the pack lists brings the statuses it sends. suss doesn't
- * read what any other does yet, so that one puts the route's statuses in
- * doubt and leaves a gap that says which one it is.
+ * each. One the pack lists brings the statuses it sends, and a guard of
+ * the project's gets a summary. suss doesn't read what any other does yet,
+ * so that one puts the route's statuses in doubt and leaves a gap that
+ * says which one it is.
  */
 
 import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
@@ -17,11 +18,13 @@ import { doubtedOutcomes } from "@suss/extractor";
 
 import { classNamed } from "../resolve/exceptionClasses.js";
 import { AppliedDecorators } from "./appliedDecorators.js";
+import { classChain } from "./classChain.js";
 import { ClassRules, type TypedClass } from "./classRules.js";
 import { segmentsListed } from "./globalPrefix.js";
 import {
   entriesOf,
   type ListedWrapper,
+  type RouteDecorators,
   type WrapperReading,
   wrapperListed,
 } from "./listedWrappers.js";
@@ -38,6 +41,7 @@ import type { RouteWrapperForm } from "@suss/extractor";
 import type { Decorator, ParameterDeclaration } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { BoundExpression } from "./boundExpression.js";
+import type { AppliedDecorator } from "./decoratorComposition.js";
 import type { MountPrefixIndex } from "./registrationCall.js";
 import type { DiscoveredUnit } from "./shared.js";
 
@@ -74,12 +78,40 @@ const GAP_REASON: Record<RouteWrapperForm["runs"], UnfollowedReason> = {
   onThrow: "unreadOnError",
 };
 
-/** What runs around a route, for the routes of one file. */
+/** What runs around the routes of one file. */
+export interface RouteWrappersIn {
+  around(route: ServedRoute): RouteWrapping;
+  /** The functions that run around the routes asked about, for the summaries their references point at. */
+  units(): DiscoveredUnit[];
+}
+
 export function routeWrappersIn(
   sourceFile: SourceFile,
   reading: WrapperReading,
   mountPrefixes: MountPrefixIndex | undefined,
-): (route: ServedRoute) => RouteWrapping {
+): RouteWrappersIn {
+  const units = new Map<FunctionRoot | null, DiscoveredUnit>();
+  const listedAround = wrappersListedIn(sourceFile, reading, mountPrefixes);
+  return {
+    around(route) {
+      const found = listedAround(route);
+      for (const { unit } of found) {
+        if (unit !== undefined) {
+          units.set(unit.func, unit);
+        }
+      }
+      return wrapping(found);
+    },
+    units: () => [...units.values()],
+  };
+}
+
+/** Everything that runs around a route, in the order it runs. */
+function wrappersListedIn(
+  sourceFile: SourceFile,
+  reading: WrapperReading,
+  mountPrefixes: MountPrefixIndex | undefined,
+): (route: ServedRoute) => ListedWrapper[] {
   const { forms } = reading.forms;
   const found = registeredAround(mountPrefixes, reading.forms, sourceFile);
   const onApplication = ({ routes }: RegisteredWrapper): boolean =>
@@ -108,21 +140,24 @@ export function routeWrappersIn(
       // The filter nearest the handler gets an error first.
       return form.runs === "onThrow" ? own.reverse() : own;
     });
-    return wrapping([...middleware, ...around]);
+    return [
+      ...middleware,
+      ...around.map((wrapper) => listed.asRunFor(route, wrapper)),
+    ];
   };
 }
 
 /** The references and the gaps for what runs around one route, each once. */
 function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
-  const byPlace = new Map<string, ListedWrapper>();
-  for (const one of found) {
-    const { file, name, library } = one.reference;
-    // One library pipe may be listed twice with another status each time.
-    const place = `${file}|${name}|${JSON.stringify(library ?? null)}`;
-    byPlace.set(place, byPlace.get(place) ?? one);
-  }
-  const distinct = [...byPlace.values()];
-  const unread = distinct.filter((one) => one.reference.library === undefined);
+  // One library pipe may be listed twice with another status each time.
+  const distinct = firstOfEach(found, ({ reference }) =>
+    JSON.stringify(reference),
+  );
+  // Two guards may share the method of the class they extend.
+  const unread = firstOfEach(
+    found.filter((one) => one.unread !== undefined),
+    ({ reference, callee }) => `${reference.file}|${callee}`,
+  );
   return {
     ...(distinct.length === 0
       ? {}
@@ -130,19 +165,31 @@ function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
     ...(unread.length === 0
       ? {}
       : {
-          routeUnfollowed: unread.map(({ callee, runs, what }) => ({
-            callee,
-            reason: GAP_REASON[runs],
-            wrapperKind: what,
+          routeUnfollowed: unread.map((one) => ({
+            callee: one.callee,
+            reason: GAP_REASON[one.runs],
+            wrapperKind: one.what,
+            ...one.unread,
           })),
         }),
   };
+}
+
+function firstOfEach<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) {
+    const key = keyOf(item);
+    byKey.set(key, byKey.get(key) ?? item);
+  }
+  return [...byKey.values()];
 }
 
 /** The wrappers decorators list, read once per class. */
 class WrapperDecorators {
   private readonly byFile = new Map<SourceFile, FileDecorators>();
   private readonly byClass = new Map<string, ListedWrapper[]>();
+  /** The decorators of a file that turn a wrapper off, by the package they come from. */
+  private readonly byModule = new Map<string, AppliedDecorators>();
   private classRules: ClassRules | undefined;
 
   constructor(private readonly reading: WrapperReading) {}
@@ -154,7 +201,7 @@ class WrapperDecorators {
     if (known !== undefined) {
       return known;
     }
-    const found = this.withBases(cls)
+    const found = classChain(cls, this.reading.resolution)
       .reverse()
       .flatMap((one) => this.on(one, form));
     this.byClass.set(key, found);
@@ -169,6 +216,48 @@ class WrapperDecorators {
       .listing.on(decorated)
       .filter(({ name }) => name === form.decorator)
       .flatMap(({ args }) => this.wrappersIn(args, form));
+  }
+
+  /** The wrapper, with a doubt on a route that has a decorator which can turn it off. */
+  asRunFor(route: ServedRoute, wrapper: ListedWrapper): ListedWrapper {
+    const { turnedOffBy, what, reference } = wrapper;
+    if (turnedOffBy === undefined) {
+      return wrapper;
+    }
+    const [found] = [
+      route.member,
+      ...classChain(route.controller, this.reading.resolution),
+    ].flatMap((decorated) => this.turningOff(decorated, turnedOffBy));
+    return found === undefined
+      ? wrapper
+      : {
+          ...wrapper,
+          reference: {
+            ...reference,
+            mayNotRun: `this route has @${found.name}, which can turn the ${what} off`,
+          },
+        };
+  }
+
+  private turningOff(
+    decorated: Node,
+    { module, names }: RouteDecorators,
+  ): AppliedDecorator[] {
+    if (!Node.isDecoratable(decorated)) {
+      return [];
+    }
+    const sourceFile = decorated.getSourceFile();
+    const key = [module, ...names, sourceFile.getFilePath()].join("|");
+    const applied =
+      this.byModule.get(key) ??
+      new AppliedDecorators(
+        sourceFile,
+        names,
+        [module],
+        this.reading.resolution,
+      );
+    this.byModule.set(key, applied);
+    return applied.on(decorated);
   }
 
   /**
@@ -261,25 +350,6 @@ class WrapperDecorators {
       Node.isNewExpression(writtenNodeOf(node, resolution) ?? undefined) ||
       (couldNameAValue(node) && classNamed(node) !== null)
     );
-  }
-
-  private withBases(cls: ClassDeclaration): ClassDeclaration[] {
-    const chain: ClassDeclaration[] = [];
-    let current: ClassDeclaration | null = cls;
-    while (current !== null && !chain.includes(current)) {
-      chain.push(current);
-      current = this.baseOf(current);
-    }
-    return chain;
-  }
-
-  private baseOf(cls: ClassDeclaration): ClassDeclaration | null {
-    const written = cls.getExtends()?.getExpression();
-    const base =
-      written === undefined
-        ? undefined
-        : (this.reading.resolution.resolveWrittenClass(written) ?? undefined);
-    return Node.isClassDeclaration(base) ? base : null;
   }
 
   private decoratorsIn(sourceFile: SourceFile): FileDecorators {

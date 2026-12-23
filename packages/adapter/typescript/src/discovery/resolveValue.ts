@@ -55,14 +55,18 @@ export function couldNameAValue(value: Node): boolean {
 }
 
 /**
- * The expression a property of an object literal is set to, when it has
- * one. A shorthand property is set to whatever its name refers to, so
- * the name node is the expression.
+ * The expression a property of an object literal or a field of a class
+ * is set to, when it has one. A shorthand property is set to whatever
+ * its name refers to, so the name node is the expression.
  */
 export function propertyValueOf(property: Node): Node | null {
-  if (Node.isPropertyAssignment(property)) {
+  if (
+    Node.isPropertyAssignment(property) ||
+    Node.isPropertyDeclaration(property)
+  ) {
     return property.getInitializer() ?? null;
   }
+
   if (Node.isShorthandPropertyAssignment(property)) {
     return property.getNameNode();
   }
@@ -120,9 +124,9 @@ export function functionValuesOf(
 }
 
 /**
- * The function a property of an object literal is set to. A method
- * written into the literal is that function; a property set to a name
- * or a call is followed the way `functionValueOf` follows any value.
+ * The function a property of an object literal or a field of a class is
+ * set to. A method written there is that function; a property set to a
+ * name or a call is followed the way `functionValueOf` follows any value.
  */
 export function propertyFunctionOf(
   property: Node,

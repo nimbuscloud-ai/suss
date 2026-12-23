@@ -339,9 +339,9 @@ export function discoverDecoratedRoutes(
     resolution === undefined
       ? null
       : wrapperReadingFor(match, libraryWrappers, resolution);
-  const wrappersOf =
+  const wrappers =
     wrapperReading === null
-      ? () => ({})
+      ? null
       : routeWrappersIn(sourceFile, wrapperReading, mountPrefixes);
 
   const results: DiscoveredUnit[] = [];
@@ -404,7 +404,7 @@ export function discoverDecoratedRoutes(
         ...(declared.length === 0 ? {} : { declaredStatuses: declared }),
       };
       const wrappersAt = (path: ServedPath | null) =>
-        wrappersOf({
+        wrappers?.around({
           controller: cls,
           member: handler.decorator.getParent(),
           func: handler.func,
@@ -463,5 +463,5 @@ export function discoverDecoratedRoutes(
       }
     }
   }
-  return results;
+  return [...results, ...(wrappers?.units() ?? [])];
 }
