@@ -15,6 +15,9 @@ const PEAK_HOOK = path.join(ROOT, "scripts", "peakMemory.cjs");
 // times longer has hung.
 const RUN_TIMEOUT_MS = 20 * 60 * 1000;
 
+// V8 prints this and aborts, and a long native trace comes after it.
+const OUT_OF_HEAP = /^FATAL ERROR: .*JavaScript heap out of memory/m;
+
 export function seconds(ms) {
   return `${(ms / 1000).toFixed(2)}s`;
 }
@@ -83,6 +86,8 @@ export async function runSuss({ build, args, cwd, outFile, nodeFlags }) {
   return {
     outFile,
     exit: res.status,
+    signal: res.signal,
+    outOfHeap: OUT_OF_HEAP.test(stderr),
     timedOut: res.timedOut,
     wallMs,
     peakBytes,
@@ -97,8 +102,14 @@ export function runFailure(run) {
   if (run.timedOut) {
     return `timed out after ${seconds(RUN_TIMEOUT_MS)}`;
   }
+  if (run.outOfHeap) {
+    return "ran out of memory at V8's heap limit, which --heap raises";
+  }
+
   if (run.exit !== 0) {
-    return `exit ${run.exit}: ${run.stderrTail}`;
+    const how =
+      run.exit === null ? `ended by ${run.signal}` : `exit ${run.exit}`;
+    return `${how}: ${run.stderrTail}`;
   }
   if (!fs.existsSync(run.outFile)) {
     return "wrote no output";

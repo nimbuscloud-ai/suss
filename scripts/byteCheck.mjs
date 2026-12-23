@@ -34,6 +34,7 @@ import {
   buildFromBin,
   fail,
   heapFlags,
+  heapLimit,
   resolveBuild,
 } from "./comparisonBuild.mjs";
 import {
@@ -95,6 +96,7 @@ const { values } = parseArgs({
     expect: { type: "string" },
     diff: { type: "string" },
     together: { type: "string" },
+    heap: { type: "string" },
     "no-wait": { type: "boolean" },
     out: {
       type: "string",
@@ -128,6 +130,8 @@ const USAGE = `byteCheck.mjs: extract the same inputs with two builds and compar
   --together <n>         how many inputs may run at once (default ${roomOn().limit} here, a third
                          of the cores). Fewer run when memory is short. The report is
                          the same with 1, whose times mean something
+  --heap <MB>            V8's heap limit for each extract, whatever NODE_OPTIONS says
+                         (default ${heapLimit()}, which every input fits in)
   --no-wait              with --together 1, start each app without waiting for the
                          machine to be idle. The times then mean less
   --out <dir>            where both builds write their summaries (default ${path.join(os.tmpdir(), "suss-byte-check")})
@@ -175,6 +179,7 @@ function roomFor(text) {
 }
 
 const room = roomFor(values.together);
+const heapMb = heapLimit(values.heap);
 
 // ---------------------------------------------------------------------------
 // Builds
@@ -632,11 +637,11 @@ for (const build of builds) {
 }
 fs.rmSync(path.join(values.out, "configs"), { recursive: true, force: true });
 
-const nodeFlags = await heapFlags();
+const nodeFlags = await heapFlags(heapMb);
 const together =
   room.limit === 1 ? "one at a time" : `up to ${room.limit} together`;
 process.stderr.write(
-  `Comparing ${inputs.length} inputs, ${together}, on ${os.cpus().length} cores, load ${percent(loadPerCore())} per core.\n\n`,
+  `Comparing ${inputs.length} inputs, ${together}, on ${os.cpus().length} cores, load ${percent(loadPerCore())} per core. Each extract has a heap limit of ${heapMb} MB.\n\n`,
 );
 process.stdout.write(
   row(

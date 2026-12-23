@@ -88,18 +88,19 @@ export function runCommand(command, args, { timeoutMs, ...options } = {}) {
             timedOut = true;
             child.kill("SIGKILL");
           }, timeoutMs);
-    const end = (status, error) => {
+    const end = (status, signal, error) => {
       clearTimeout(timer);
       running.delete(child);
       resolve({
         status,
+        signal,
         error,
         timedOut,
         stdout: Buffer.concat(output.stdout).toString("utf8"),
         stderr: Buffer.concat(output.stderr).toString("utf8"),
       });
     };
-    child.on("error", (error) => end(null, error));
-    child.on("close", (status) => end(status, undefined));
+    child.on("error", (error) => end(null, null, error));
+    child.on("close", (status, signal) => end(status, signal, undefined));
   });
 }

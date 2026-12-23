@@ -12,7 +12,7 @@ import {
 } from "./summaryRuns.mjs";
 
 /** Runs a made-up CLI that does `body`, with the output path in `out`. */
-async function runOf(t, body) {
+async function runOf(t, body, nodeFlags = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "summary-runs-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, "bin.js");
@@ -25,7 +25,7 @@ async function runOf(t, body) {
     args: ["extract"],
     cwd: dir,
     outFile: path.join(dir, "out", "app.json"),
-    nodeFlags: [],
+    nodeFlags,
   });
 }
 
@@ -54,6 +54,21 @@ test("a run that exits non-zero or writes nothing failed", async (t) => {
 
   assert.equal(runFailure(thrown), "exit 1: no tsconfig");
   assert.equal(runFailure(silent), "wrote no output");
+});
+
+test("a run that V8 or the system ended says which it was", async (t) => {
+  const full = await runOf(
+    t,
+    "const all = []; for (;;) all.push(new Array(10000).fill(Math.random()));",
+    ["--max-old-space-size=40"],
+  );
+  const killed = await runOf(t, `process.kill(process.pid, "SIGKILL")`);
+
+  assert.equal(
+    runFailure(full),
+    "ran out of memory at V8's heap limit, which --heap raises",
+  );
+  assert.equal(runFailure(killed), "ended by SIGKILL: ");
 });
 
 test("a run that skipped a file failed, and other notes are fine", async (t) => {

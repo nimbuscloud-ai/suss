@@ -113,25 +113,38 @@ function runOrFail(cwd, command, args, env = {}) {
 }
 
 /**
- * The same on every machine, and in the logs of earlier runs, so peaks
- * and times compare. The CLI picks its own from the machine's memory.
+ * For the scripts that time a build. The logs of earlier runs have this
+ * limit, so peaks and times compare, and the perf workflow's runner has
+ * 16 GB for everything, which leaves too little beside a larger heap.
  */
-const COMPARISON_HEAP_MB = 8192;
+const TIMED_HEAP_MB = 8192;
+
+/** For the scripts that compare summaries. The largest field app runs out of 8192. */
+const LARGEST_APP_HEAP_MB = 12_288;
+
+/** The heap limit in megabytes that `--heap` gives, or the one every field app fits in. */
+export function heapLimit(text = String(LARGEST_APP_HEAP_MB)) {
+  const megabytes = Number(text);
+  if (!Number.isInteger(megabytes) || megabytes <= 0) {
+    fail(
+      `--heap takes a number of megabytes, such as --heap 16384. It got ${text}.`,
+    );
+  }
+  return megabytes;
+}
 
 /**
  * Gives every build the same heap and young generation, so the CLI never
  * starts itself again and the measured process is the one doing the work.
+ * As flags they win over NODE_OPTIONS, which differs from shell to shell.
  */
-export async function heapFlags() {
+export async function heapFlags(megabytes = TIMED_HEAP_MB) {
   const heap = await import(
     pathToFileURL(path.join(ROOT, "packages", "cli", "dist", "heapSize.js"))
       .href
   );
-  const size = COMPARISON_HEAP_MB;
-  const young = heap.youngGenerationFlag(size);
-  // A size set in NODE_OPTIONS reaches every build and wins.
-  if (heap.heapSizeWasChosen(process.env.NODE_OPTIONS, [])) {
-    return [young];
-  }
-  return [`--max-old-space-size=${size}`, young];
+  return [
+    `--max-old-space-size=${megabytes}`,
+    heap.youngGenerationFlag(megabytes),
+  ];
 }

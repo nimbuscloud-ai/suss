@@ -22,6 +22,7 @@ import {
   fail,
   git,
   heapFlags,
+  heapLimit,
   resolveBuild,
 } from "./comparisonBuild.mjs";
 import { undoWhenStopped } from "./stoppable.mjs";
@@ -51,6 +52,7 @@ const { values } = parseArgs({
     at: { type: "string", default: "HEAD" },
     touching: { type: "string" },
     build: { type: "string", default: binFor(ROOT) },
+    heap: { type: "string" },
     out: { type: "string", default: os.tmpdir() },
     help: { type: "boolean", short: "h" },
   },
@@ -66,6 +68,8 @@ const USAGE = `partialCheck.mjs: compare runs that reuse the cache with full one
   --touching <path>      walk only the commits that change something under this path
   --build <bin.js | ref> the build to check: a CLI's bin.js, or a git ref built in a
                          worktree of its own (default this checkout's)
+  --heap <MB>            V8's heap limit for each extract, whatever NODE_OPTIONS says
+                         (default ${heapLimit()})
   --out <dir>            where to make ${FOLDER}/<app>, the folder for the copy,
                          the caches and the summaries of each commit that differs
                          (default ${os.tmpdir()})
@@ -265,9 +269,10 @@ if (commits.length < 2) {
 }
 
 const build = resolveBuild(values.build, "build");
-const nodeFlags = await heapFlags();
+const heapMb = heapLimit(values.heap);
+const nodeFlags = await heapFlags(heapMb);
 process.stderr.write(
-  `Checking ${build.sha}${build.dirty ? " (dirty)" : ""}, ${build.bin}, over ${commits.length} commits.\n\n`,
+  `Checking ${build.sha}${build.dirty ? " (dirty)" : ""}, ${build.bin}, over ${commits.length} commits. Each extract has a heap limit of ${heapMb} MB.\n\n`,
 );
 
 undoWhenStopped();
