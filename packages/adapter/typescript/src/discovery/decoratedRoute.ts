@@ -5,9 +5,9 @@
 
 import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
 
-import { force, literalOf } from "@suss/values";
+import { force, isUndefined, literalOf } from "@suss/values";
 
-import { evaluatedValue } from "../values/evaluator.js";
+import { boundValue } from "./boundExpression.js";
 import { declaredChannelOf } from "./declaredChannel.js";
 import {
   decoratedCallablesOf,
@@ -34,6 +34,7 @@ import type {
 } from "@suss/extractor";
 import type { Decorator, MethodDeclaration } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+import type { BoundExpression } from "./boundExpression.js";
 import type { MountPrefixIndex } from "./registrationCall.js";
 import type { DiscoveredUnit } from "./shared.js";
 
@@ -45,11 +46,12 @@ function resolveRoutePathArg(
   if (!Node.isDecorator(decorator)) {
     return "";
   }
-  return routePathOf(decorator.getArguments(), resolution);
+  const [first] = decorator.getArguments();
+  return routePathOf(first && { node: first, calls: [] }, resolution);
 }
 
 /**
- * The path a decorator's argument list states. No argument mounts at
+ * The path a decorator's first argument states. No argument mounts at
  * the root, and so does an options object with no `path`, such as
  * `@Controller({ host })`. `@Controller({ path, version })` states it
  * in the object. A constant passed by name resolves to its written
@@ -60,14 +62,13 @@ function resolveRoutePathArg(
  * claims no path, since at the root it would pair with the wrong client.
  */
 function routePathOf(
-  args: Node[],
+  first: BoundExpression | undefined,
   resolution: ResolutionStore | undefined,
 ): string | null {
-  const [first] = args;
   if (first === undefined) {
     return "";
   }
-  const value = evaluatedValue(first, resolution);
+  const value = boundValue(first, resolution);
   if (value.kind !== "record") {
     return literalOf(value);
   }
@@ -75,7 +76,7 @@ function routePathOf(
   if (path === undefined) {
     return value.open ? null : "";
   }
-  return literalOf(force(path.value));
+  return isUndefined(path.value) ? "" : literalOf(force(path.value));
 }
 
 const PREFIX_NOT_READ =
@@ -315,7 +316,8 @@ export function discoverDecoratedRoutes(
     if (marker === null) {
       continue;
     }
-    const pathPrefix = routePathOf(marker.args, resolution);
+    const pathPrefix =
+      marker.args === null ? null : routePathOf(marker.args[0], resolution);
 
     const className = cls.getName() ?? "<anon-class>";
     for (const handler of decoratedCallablesOf(cls, [
@@ -381,7 +383,7 @@ export function discoverDecoratedRoutes(
       const segments =
         versions === null
           ? [null]
-          : routeVersionSegments(versions, marker.args, handler.decorator);
+          : routeVersionSegments(versions, marker.args?.[0], handler.decorator);
       if (segments === null) {
         results.push({
           ...unit,

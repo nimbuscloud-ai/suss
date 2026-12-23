@@ -7,15 +7,21 @@ import { type Identifier, Node, type SourceFile } from "ts-morph";
 import { force, literalOf, type Value } from "@suss/values";
 
 import { evaluatedValue } from "../values/evaluator.js";
+import { boundValue, passedFor } from "./boundExpression.js";
 import {
   decoratedCallablesOf,
   importedDecoratorLocals,
 } from "./decoratedMembers.js";
 import { classDecoratorStandingFor } from "./decoratorComposition.js";
-import { couldResolveToFunction, isFunctionRoot } from "./shared.js";
+import {
+  couldResolveToFunction,
+  isFunctionRoot,
+  parameterBinding,
+} from "./shared.js";
 
 import type { DiscoveryPattern } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
+import type { BoundExpression } from "./boundExpression.js";
 import type { DecoratedCallable } from "./decoratedMembers.js";
 import type { DiscoveredUnit } from "./shared.js";
 
@@ -54,22 +60,25 @@ function resolverTypeName(args: {
  * for a shape this doesn't read, such as `forwardRef(() => Foo)`.
  */
 function resolverClassTypeName(
-  decoratorArg: Node | undefined,
+  decoratorArg: BoundExpression | undefined,
   match: DecoratedMethodMatch,
   resolution: ResolutionStore | undefined,
 ): string | null {
-  const written =
-    decoratorArg === undefined
-      ? null
-      : literalOf(evaluatedValue(decoratorArg, resolution));
+  if (decoratorArg === undefined) {
+    return null;
+  }
+  const written = literalOf(boundValue(decoratorArg, resolution));
   if (written !== null) {
     return written;
   }
 
-  const type = Node.isArrowFunction(decoratorArg)
-    ? decoratorArg.getBody()
-    : decoratorArg;
-  return Node.isIdentifier(type)
+  const { node, calls } = decoratorArg;
+  const type = passedFor(
+    { node: Node.isArrowFunction(node) ? node.getBody() : node, calls },
+    resolution,
+  )?.node;
+  // The name of a parameter nothing was passed for is no type.
+  return Node.isIdentifier(type) && parameterBinding(type) === null
     ? schemaTypeName(type, match, resolution)
     : null;
 }
@@ -180,7 +189,7 @@ export function discoverDecoratedMethods(
       continue;
     }
     const classTypeName = resolverClassTypeName(
-      marker.args[0],
+      marker.args?.[0],
       match,
       resolution,
     );

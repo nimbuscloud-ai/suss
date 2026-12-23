@@ -496,6 +496,15 @@ export function constantOf(value: Value): Constant | undefined {
   return forced.options[0];
 }
 
+/** Whether a value can only be undefined, as a parameter is when its caller leaves it out. */
+export function isUndefined(value: Value): boolean {
+  const forced = force(value);
+  return (
+    forced.kind === "constant" &&
+    forced.options.every((option) => option === undefined)
+  );
+}
+
 /** The one string, number, boolean or null a value is, or undefined for anything else. */
 export function writtenLiteralOf(
   value: Value,
