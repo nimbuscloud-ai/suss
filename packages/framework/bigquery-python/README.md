@@ -1,82 +1,55 @@
 # @suss/framework-bigquery-python
 
-This pack records which BigQuery tables a Python service reads and writes.
+Storage pack for [Google BigQuery](https://cloud.google.com/python/docs/reference/bigquery/latest) (`google-cloud-bigquery` and `apache-airflow-providers-google` `BigQueryHook`) in Python.
 
-## What this package is
-
-A pack for the Python adapter, declared with `@suss/recognize`. It records the same `storage-access` effects the SQLAlchemy pack does. So a table a job reads or writes is the same kind of boundary whether the store is Postgres or a warehouse.
-
-```ts
-import { bigqueryFramework } from "@suss/framework-bigquery-python";
-
-const pack = bigqueryFramework();
+```sh
+suss extract -f fastapi -f bigquery-python
 ```
 
-Two libraries reach the same warehouse, and the pack covers both. `google-cloud-bigquery` gives a project a `Client`:
+Pass `-f bigquery-python` alongside a Python discovery pack (such as `-f fastapi`, `-f flask-restx`, `-f celery`, `-f aws-lambda-python`, or `-f pytest`) to attach BigQuery dataset and table accesses to your routes, tasks, handlers, and tests.
 
 ```python
+from fastapi import FastAPI
 from google.cloud import bigquery
 
+app = FastAPI()
 client = bigquery.Client()
-rows = client.query("SELECT id, name FROM `analytics-prod.core.dim_account` WHERE tier = @tier").result()
+
+@app.get("/accounts")
+def list_accounts(tier: str):
+    sql = "SELECT id, name FROM `analytics-prod.core.dim_account` WHERE tier = @tier"
+    return list(client.query(sql))
 ```
 
-The Google provider for Airflow gives it a `BigQueryHook`, which wraps a client:
+## What suss reads
 
-```python
-from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
+| You write | suss records |
+|---|---|
+| `client.query(sql)` or `client.query_and_wait(sql)` (positional or `query=`, including clients from `hook.get_client()`, imported module clients, and clients passed to project helpers) | parses BigQuery SQL (f-strings, constants, and concatenations) into reads and writes on `gcp.bigquery:<dataset>/<table>` with columns and `WHERE` filter fields |
+| `hook.get_records(sql)`, `.get_first(sql)`, `.get_pandas_df(sql)`, `.run_query(sql)` on Airflow's `BigQueryHook` (positional or `sql=`) | parses BigQuery SQL into reads and writes on `gcp.bigquery:<dataset>/<table>` |
+| `hook.insert_job(configuration={"query": {"query": sql}})` | parses the nested `configuration.query.query` SQL string on `BigQueryHook` |
+| `client.get_table(table)`, `client.list_rows(table)` | a read on `gcp.bigquery:<dataset>/<table>` when `table` resolves to a string table ID |
+| `client.insert_rows(table, rows)`, `client.insert_rows_json(table, rows)`, `client.delete_table(table)`, `hook.delete_table(table_id)` | a write on `gcp.bigquery:<dataset>/<table>` from the first argument (`table=` or `table_id=`) |
+| `client.load_table_from_dataframe(df, dest)` (and `load_table_from_json`, `load_table_from_uri`, `load_table_from_file`) | a write on `gcp.bigquery:<dataset>/<table>` from the second argument (`destination=`) |
 
-hook = BigQueryHook()
-rows = hook.get_records("SELECT id FROM `analytics-prod.core.dim_account`")
-```
+Extracted accesses pair with `google_bigquery_table` schemas from `suss contract --from terraform` in `suss check` and answer `suss ask 'what reads gcp.bigquery:core/dim_account'`.
 
-Both come out as a read of `dim_account` in the `core` dataset, selected by `tier` where the statement has a `WHERE` on it.
+## Options
 
-## What each part contributes
+This pack doesn't take any options.
 
-| Written as                                          | What it becomes                   |
-| --------------------------------------------------- | --------------------------------- |
-| the dataset part of `project.dataset.table`           | the scope                         |
-| the table part                                        | the container                     |
-| the columns the statement spells out                  | the fields                        |
-| what its `WHERE` picks rows by                        | the selector                      |
-| whether the statement selects or changes rows         | whether the call reads or writes  |
+## What it can't read
 
-The statement goes through the adapter's value evaluator, so these three are read as the same table:
+- Passing a `Table` or `TableReference` object (such as `client.dataset("core").table("events")`) instead of a `"project.dataset.table"` string to `get_table`, `list_rows`, `insert_rows*`, `delete_table`, or `load_table_from_*` isn't resolved to a table name.
+- Non-SQL table methods record the read or write on the table without extracting column names from DataFrames or JSON row payloads.
+- SQL statements whose table name comes from an unresolved runtime parameter, external `.sql` files read at runtime, and DDL or transaction statements (`CREATE TABLE`, `BEGIN`, `COMMIT`) don't produce table accesses.
 
-```python
-TABLE = "analytics-prod.core.dim_account"
-client.query(f"SELECT id FROM `{TABLE}`")
-client.query("SELECT id FROM " + "`analytics-prod.core.dim_account`")
-client.query(query="SELECT id FROM `analytics-prod.core.dim_account`")
-```
+## More
 
-A parameter stays a parameter. `@tier` and the values under `job_config` are never read as literals, so the result is a selector and does not depend on the value one run happened to pass.
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
-## The calls it reads
+![coverage](../../../.github/badges/coverage-bigquery-python.svg)
 
-Statements on the client: `query`, `query_and_wait`.
-
-Statements on the hook: `get_records`, `get_first`, `get_pandas_df`, `run_query`, and `insert_job`, whose statement is inside the job configuration at `configuration={"query": {"query": sql}}`.
-
-Calls that reach a table without SQL: `get_table` and `list_rows` read. `insert_rows`, `insert_rows_json`, `delete_table` and the four `load_table_from_*` calls write.
-
-`hook.get_client()` returns the client library's own `Client`, so a statement run through that chain is read as well.
-
-## What it will not tell you
-
-When the evaluator cannot settle a statement's table, the pack records nothing instead of guessing. `client.query(f"SELECT id FROM `{table}`")`, where `table` is a function parameter, never produces an effect, and neither does a statement a caller passed in. A statement whose project and dataset cannot be settled, but whose table is written out, is still read, with the scope left at `default`.
-
-`BEGIN`, `COMMIT`, `CREATE TABLE` and other statements that do not touch any row produce nothing.
-
-A table passed as a `TableReference` or a `Table` object is not read. The pack reads the argument as a string and stops there.
-
-## Where it fits in suss
-
-The pack depends on `@suss/recognize`, where its statement and table calls are declared, on `@suss/adapter-python` for the `PythonPack` contract it fills in, and on `@suss/ir-core` for the declaration. `@suss/recognize` reads the statement with `@suss/sql`, and the storage pass in `@suss/checker` pairs what this pack records with whatever declares the table.
-
-```bash
-npx @suss/cli extract --lang python -f bigquery-python -o summaries/python.json
-```
-
-When the same run also reads a web service, combine this pack with a route pack using `withBigquery(fastapiFramework(...))`.
+Apache 2.0. See [LICENSE](../../../LICENSE).

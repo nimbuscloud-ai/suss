@@ -1,63 +1,57 @@
 # @suss/framework-gcs
 
-This pack records which Google Cloud Storage buckets and objects a TypeScript service reads and writes.
+Storage pack for [Google Cloud Storage](https://cloud.google.com/nodejs/docs/reference/storage/latest) (`@google-cloud/storage`) in TypeScript and JavaScript.
 
-## What this package is
-
-A pack declared with `@suss/recognize`. It records the same `storage-access` effects the S3 pack does, so a bucket a service reads from or writes to is the same kind of boundary whichever cloud it is in.
-
-```ts
-import { gcsFramework } from "@suss/framework-gcs";
-
-const pack = gcsFramework();
+```sh
+suss extract -f node -f gcs
 ```
 
-A caller reaches an object through a chain of calls, with no command object:
+Pass `-f gcs` alongside a route pack (such as `-f hono` or `-f express`) or `-f node` to attach bucket reads and writes to your handlers and functions.
 
 ```ts
-await storage.bucket("reports-prod").file(`reports/${id}.pdf`).download();
+import { Storage } from "@google-cloud/storage";
+
+const storage = new Storage();
+
+export async function archiveReport(id: string, pdf: Buffer) {
+  const bucket = storage.bucket("reports-prod");
+  await bucket.file(`reports/${id}.pdf`).save(pdf);
+  return bucket.file(`reports/${id}.pdf`).getSignedUrl({
+    version: "v4",
+    action: "read",
+    expires: Date.now() + 900_000,
+  });
+}
 ```
 
-The operation at the end tells whether the call reads or writes, and the chain before it gives the bucket and the object. The pack checks where the operation is declared, so it only counts the library's own operations and ignores a `download` on something the project wrote. When a step was stored in a variable first, the pack follows it back to where it was built. That covers a repository class that keeps one bucket and asks it for a file on each call.
+## What suss reads
 
-## What each part contributes
+| You write | suss records |
+|---|---|
+| `.download()`, `.createReadStream()`, `.getMetadata()`, `.exists()`, `.isPublic()` on `storage.bucket(name).file(path)` | a read on `gcs:<name>` with the addressed object path (`reports/{id}.pdf` for template strings) |
+| `storage.bucket(name).getFiles(...)` | a read on `gcs:<name>` at the bucket level |
+| `.save(...)`, `.createWriteStream(...)`, `.delete()`, `.copy(...)`, `.move(...)`, `.rename(...)`, `.setMetadata(...)`, `.makePublic()`, `.makePrivate()`, or `bucket.upload(...)` | a write on `gcs:<name>` (recording the `.file(path)` object path when called on a `File`) |
+| `.getSignedUrl({ action })` | a write when `action` is `"write"`, `"delete"`, or `"resumable"`, and a read when `action` is `"read"` or omitted |
+| `storage.bucket(...)` kept in a variable, constructor field (`` `${stage}-raw` ``), or project helper parameter | traces the bucket receiver back to its declaration (`{stage}-raw`, or `{bucketName}` grounded when callers in the run pass a literal bucket name) |
 
-| Written as | What it becomes |
-| --- | --- |
-| `.bucket(name)` | the container |
-| `.file(path)` | the selector, the object the call addressed |
-| the operation on the end | whether the call reads or writes |
+Extracted accesses pair with `google_storage_bucket` resources from `suss contract --from terraform` in `suss check`, and answer `suss ask 'what reads gcs:reports-prod'` and `suss ask 'what writes gcs:reports-prod'`.
 
-A path built from a template becomes a pattern, so `` .file(`${tenantId}/${runId}/pull.json`) `` records `{tenantId}/{runId}/pull.json`. An object has no fields the way a row does, so `fields` is always empty.
+## Options
 
-Operations that read: `download`, `createReadStream`, `getMetadata`, `exists`, `isPublic`, `getFiles`.
+This pack doesn't take any options.
 
-Operations that write: `save`, `upload`, `createWriteStream`, `delete`, `copy`, `move`, `rename`, `setMetadata`, `makePublic`, `makePrivate`.
+## What it can't read
 
-## A signed URL
+- `@google-cloud/storage` type declarations must be installed in `node_modules` so suss can verify that `bucket`, `file`, and terminal methods belong to the library rather than project code.
+- Bucket and file methods outside the list above (such as `deleteFiles`, `combine`, `createResumableUpload`, and `setStorageClass`) aren't matched, and `copy` or `move` records only the source `File` receiver's bucket rather than the destination argument.
+- When a bucket name comes from a parameter whose callers aren't in the extracted summaries, the access stays parameterized (`gcs:{loc.bucket}`) and doesn't pair with a concrete bucket name.
 
-`getSignedUrl` gives the caller a URL that reaches the object later, so the pack counts it as an access now. Whether it reads or writes depends on the action the caller signed for:
+## More
 
-```ts
-.getSignedUrl({ version: "v4", action: "write", expires })   // a write
-.getSignedUrl({ version: "v4", action: "read", expires })    // a read
-```
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
 
-A request with no action counts as a read, since that is how the library treats it.
+![coverage](../../../.github/badges/coverage-gcs.svg)
 
-## A bucket the call site does not know
-
-A storage layer usually takes the bucket and the path as arguments:
-
-```ts
-const object = {
-  getContent: (location: StorageObjectLocation) =>
-    storage.bucket(location.bucket).file(location.path).download(),
-};
-```
-
-Nothing there shows which bucket, so the container comes out null and the access is still recorded. The bucket depends on the callers, and pairing a wrapper's callers with the store it reaches is still open work.
-
-## Where it fits in suss
-
-The pack depends only on `@suss/recognize`, which compiles the declaration into the recognizer hooks the adapters call and asks the running adapter whether `@google-cloud/storage` declared a method and what a name was written as. The storage pass in `@suss/checker` pairs what this pack records with whatever declares the bucket.
+Apache 2.0. See [LICENSE](../../../LICENSE).
