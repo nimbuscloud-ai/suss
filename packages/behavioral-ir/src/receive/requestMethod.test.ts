@@ -193,6 +193,44 @@ describe("servingMethods", () => {
     const untested = handler([path("cached", [cached]), path("rest", [])]);
     expect(servingMethods(untested, ["POST"])).toBe(untested);
   });
+
+  it("decides once for every copy of a handler, and gives back the copy's own paths", () => {
+    const extracted = handler([
+      path("get", [is(method, "GET"), cached]),
+      path("post", [not(is(method, "GET"))]),
+    ]);
+    const { metadata } = extracted;
+    let reads = 0;
+    Object.defineProperty(extracted, "metadata", {
+      get: () => {
+        reads += 1;
+        return metadata;
+      },
+    });
+    const copy = (start: number): BehavioralSummary => ({
+      ...handler([]),
+      transitions: extracted.transitions.map((one) => ({
+        ...one,
+        location: { start, end: start },
+      })),
+    });
+
+    const [first, second, other] = [
+      servingMethods(copy(3), ["GET"], extracted),
+      servingMethods(copy(5), ["GET"], extracted),
+      servingMethods(copy(7), ["POST"], extracted),
+    ];
+    const left = (summary: BehavioralSummary) =>
+      summary.transitions.map((one) => [
+        one.id,
+        one.conditions,
+        one.location.start,
+      ]);
+    expect(left(first)).toEqual([["get", [cached], 3]]);
+    expect(left(second)).toEqual([["get", [cached], 5]]);
+    expect(left(other)).toEqual([["post", [], 7]]);
+    expect(reads).toBe(2);
+  });
 });
 
 describe("servingMethods for a handler that several routes share", () => {

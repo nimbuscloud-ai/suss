@@ -9,6 +9,8 @@
 import { servingMethods, summaryIdentifier } from "@suss/behavioral-ir";
 import { routeOf } from "@suss/ir-core";
 
+import { asExtracted } from "./spelledOut.js";
+
 import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
 import type { SummaryPair } from "./pairing/pairing.js";
 import type { UncheckedRoute } from "./unknown-route/unknownRoute.js";
@@ -22,7 +24,11 @@ export function servedTo(
   provider: BehavioralSummary,
   other: BoundaryBinding | null,
 ): BehavioralSummary {
-  return servingMethods(provider, methodsSent(provider, other));
+  return servingMethods(
+    provider,
+    methodsSent(provider, other),
+    asExtracted(provider),
+  );
 }
 
 /**
