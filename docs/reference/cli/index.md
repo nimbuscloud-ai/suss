@@ -116,6 +116,8 @@ Several projects can share one directory, because each gets a subfolder named fo
 
 With the cache moved, a command writes into the project only where you asked it to.
 
+If `.suss` or one of the folders above is a link that leads out of the repository, suss doesn't write there. It reads without a cache and says so on stderr, and `map` stops and asks for `--cache-dir`. A link that stays in the repository works like a folder.
+
 ### Cache size
 
 The extraction cache keeps 1 GB, or the number of megabytes `SUSS_CACHE_MAX_MB` says. When a write takes it past that, suss removes what the checkouts used longest ago stored, and a file two checkouts share stays as long as one of them does.

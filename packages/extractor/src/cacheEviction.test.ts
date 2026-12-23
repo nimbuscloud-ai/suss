@@ -169,6 +169,74 @@ describe("keepWithinBudget", () => {
 
     expect(exists(theirs)).toBe(true);
   });
+
+  describe("with a link in the cache", () => {
+    let outside: string;
+
+    beforeEach(() => {
+      outside = fs.mkdtempSync(path.join(os.tmpdir(), "suss-outside-"));
+    });
+
+    afterEach(() => {
+      fs.rmSync(outside, { recursive: true, force: true });
+    });
+
+    /** Fills the folder a link leads to with everything the cleanup would delete from an entry. */
+    function fillLikeTheCache(): string[] {
+      shard(outside, "d4", 100 * KB);
+      checkout(outside, "gone", ["d4"], 5, path.join(outside, "nope"));
+      const id = idOf("d4");
+      fs.mkdirSync(path.join(outside, "d4"));
+      fs.writeFileSync(path.join(outside, "d4", `${id}.json`), "x");
+      fs.writeFileSync(path.join(outside, `${id}.json`), "x");
+      fs.writeFileSync(path.join(outside, "root.txt"), "/not/there");
+      return filesIn(outside);
+    }
+
+    function filesIn(dir: string): string[] {
+      return (fs.readdirSync(dir, { recursive: true }) as string[]).sort();
+    }
+
+    it.each([
+      ["an entry", ""],
+      ["an entry's checkouts", "checkouts"],
+      ["one checkout", "checkouts/linked"],
+      ["an entry's shards", "shards"],
+      ["an entry's records", "records"],
+      ["one folder of shards", "shards/d4"],
+    ])("leaves the link and what is behind it when it is %s", async (_, at) => {
+      const files = fillLikeTheCache();
+      const mine = entry("a1");
+      shard(mine, "a1", 100 * KB);
+      const own = checkout(mine, "own", ["a1"], 0);
+      const theirs = entry("b2");
+      const link = path.join(theirs, at);
+      if (at !== "") {
+        checkout(theirs, "old", [], 10, path.join(cacheDir, "nope"));
+      }
+      fs.rmSync(link, { recursive: true, force: true });
+      fs.mkdirSync(path.dirname(link), { recursive: true });
+      fs.symlinkSync(outside, link);
+
+      await keepWithinBudget(cacheDir, own, 1);
+
+      expect(filesIn(outside)).toEqual(files);
+      expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(exists(own)).toBe(true);
+    });
+
+    it("leaves the writing checkout's own entry alone when that has the link", async () => {
+      const files = fillLikeTheCache();
+      const mine = entry("a1");
+      const own = checkout(mine, "own", ["a1"], 0);
+      fs.symlinkSync(outside, path.join(mine, "shards"));
+
+      await keepWithinBudget(cacheDir, own, 1);
+
+      expect(filesIn(outside)).toEqual(files);
+      expect(exists(own)).toBe(true);
+    });
+  });
 });
 
 describe("cacheBudget", () => {

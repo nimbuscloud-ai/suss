@@ -12,7 +12,9 @@ import path from "node:path";
 export function makeIgnoredDirectory(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
   const ignore = path.join(dir, ".gitignore");
-  if (!fs.existsSync(ignore)) {
+  // `existsSync` says no for a link to something missing, and a write
+  // would then create the file the link leads to.
+  if (fs.lstatSync(ignore, { throwIfNoEntry: false }) === undefined) {
     fs.writeFileSync(ignore, "*\n");
   }
 }

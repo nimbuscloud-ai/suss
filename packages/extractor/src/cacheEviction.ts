@@ -9,14 +9,19 @@
  * removed with every older one, and so is a checkout whose worktree is
  * gone. The writing checkout always stays. An entry that lost a checkout
  * drops the stored files nobody left lists, and an entry with no checkout
- * left is removed.
+ * left is removed. An entry with a linked folder is left as it is.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { removeStoredOutside, storedFilesOf } from "./cacheShards.js";
+import {
+  removeStoredOutside,
+  storedFilesOf,
+  storeFoldersOf,
+} from "./cacheShards.js";
+import { entriesIn, hasLinkIn, isLink } from "./linkedFolders.js";
 
 export const CHECKOUTS = "checkouts";
 export const MANIFEST = "manifest.json";
@@ -105,7 +110,7 @@ export async function keepWithinBudget(
   );
   const ownEntry = path.dirname(path.dirname(own));
   const touched = new Set([
-    ownEntry,
+    ...(hasLinkedFolder(ownEntry) ? [] : [ownEntry]),
     ...dropped.flatMap((holder) =>
       holder.checkoutDir === null ? [] : [holder.entryDir],
     ),
@@ -130,11 +135,27 @@ export async function keepWithinBudget(
   }
 }
 
+/**
+ * Whether an entry, or a folder in it that suss writes to, is a link.
+ * suss makes none, so what is behind one isn't the cache's to change.
+ */
+export function hasLinkedFolder(entryDir: string): boolean {
+  return (
+    isLink(entryDir) ||
+    [
+      entryDir,
+      path.join(entryDir, CHECKOUTS),
+      ...storeFoldersOf(entryDir),
+    ].some(hasLinkIn)
+  );
+}
+
 function holdersIn(cacheDir: string): Holder[] {
   return namesIn(cacheDir)
     .filter(isEntryDir)
-    .flatMap((name): Holder[] => {
-      const entryDir = path.join(cacheDir, name);
+    .map((name) => path.join(cacheDir, name))
+    .filter((entryDir) => !hasLinkedFolder(entryDir))
+    .flatMap((entryDir): Holder[] => {
       const checkouts = path.join(entryDir, CHECKOUTS);
       if (!existsSync(checkouts)) {
         return [{ entryDir, checkoutDir: null, usedAt: usedAt(entryDir) }];
@@ -212,7 +233,7 @@ class StoredSizes {
 
 function sizeOf(dir: string): number {
   let bytes = 0;
-  for (const entry of direntsIn(dir)) {
+  for (const entry of entriesIn(dir)) {
     const full = path.join(dir, entry.name);
     bytes += entry.isDirectory() ? sizeOf(full) : fileSize(full);
   }
@@ -224,13 +245,5 @@ function fileSize(file: string): number {
 }
 
 function namesIn(dir: string): string[] {
-  return direntsIn(dir).map((entry) => entry.name);
-}
-
-function direntsIn(dir: string) {
-  try {
-    return readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
+  return entriesIn(dir).map((entry) => entry.name);
 }
