@@ -53,6 +53,18 @@ describe("what a file does with a file it imports", () => {
       "it is pushed to a list",
       'const ids: string[] = [];\nids.push("1");\nfind(ids);',
     ],
+    [
+      "it is assigned into an object",
+      'const one: any = {};\nObject.assign(one, { id: "1" });\nexport const found = find(one);',
+    ],
+    [
+      "it is written under another name",
+      'const one: any = {};\nconst same = one;\nsame.id = "1";\nexport const found = find(one);',
+    ],
+    [
+      "it makes the router that calls the handler",
+      'const orders = make("1");\norders.get((res: any) => res.done(find));',
+    ],
     ["a call is made on what came back", 'const found = find;\nfound("1");'],
     [
       "it comes back from a promise",

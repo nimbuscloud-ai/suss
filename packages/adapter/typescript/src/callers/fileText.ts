@@ -133,11 +133,12 @@ export class FileText {
         : !used.imported.specifier.startsWith(".") &&
           this.leadsTo(used.imported.specifier).length === 0;
     if (name.madeFrom.length === 0) {
+      const passedTo = name.parameterOf?.place.calls;
       return (
-        name.isParameter &&
         name.typedBy.length === 0 &&
-        name.passedIn !== null &&
-        this.isOnPackageObject(name.passedIn)
+        passedTo !== undefined &&
+        passedTo !== null &&
+        this.isOnPackageObject(passedTo.call)
       );
     }
     // A generic of theirs filled with something of ours can return ours.
@@ -198,8 +199,9 @@ export class FileText {
       if (!name.isParameter) {
         include(declarationsOf(name));
       }
-      if (name.writtenBy.size > 0 && !this.isFromPackage(name)) {
-        include(name.writtenBy);
+      const writes = this.isFromPackage(name) ? [] : writesTo(name);
+      if (writes.length > 0) {
+        include(writes);
         // Where it is read decides which of its writes count.
         if (!name.isMember) {
           include(name.uses.map(({ statement }) => statement));
@@ -251,6 +253,18 @@ function declarationsOf(name: Name): Iterable<Statement> {
   return name.isMember
     ? [...name.declaredBy].filter(({ part }) => part === "member")
     : name.declaredBy;
+}
+
+/** The statements that write to a value, under this name or another one it has. */
+function writesTo(name: Name): Statement[] {
+  const names = new Set([name]);
+  // A set goes on to what is added to it on the way.
+  for (const { aliases } of names) {
+    for (const alias of aliases) {
+      names.add(alias);
+    }
+  }
+  return [...names].flatMap(({ writtenBy }) => [...writtenBy]);
 }
 
 function withNested(statements: readonly Statement[]): Statement[] {

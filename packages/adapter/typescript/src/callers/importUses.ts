@@ -188,7 +188,7 @@ class Follower {
       this.throughCall(at, intoItself);
     }
     if (statement.resultOf !== null) {
-      this.resultOf(statement.resultOf);
+      this.whoCalls(statement.resultOf);
     }
   }
 
@@ -206,16 +206,22 @@ class Follower {
     if (this.text.isOnPackageObject(call)) {
       return;
     }
-    // `run(load)` gives it to whatever function the caller passed as `run`.
-    this.handsOut ||=
-      !call.startsAtName || call.startsAt.some((one) => one.isParameter);
+    this.handsOut ||= !call.startsAtName;
+    for (const { parameterOf } of call.startsAt) {
+      // `run(load)` gives it to whatever function the caller passed as `run`.
+      if (parameterOf !== null) {
+        this.handsOut = true;
+        this.whoCalls(parameterOf);
+      }
+    }
     this.follow(call.writesInto);
     if (intoItself) {
       this.follow(call.inlineParameters);
     }
   }
 
-  private resultOf(written: WrittenFunction): void {
+  /** Whoever calls a function gets its result, and decides what its parameters are. */
+  private whoCalls(written: WrittenFunction): void {
     if (written.names.length > 0) {
       this.follow(written.names);
       return;

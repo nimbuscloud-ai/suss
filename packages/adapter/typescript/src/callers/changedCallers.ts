@@ -6,6 +6,8 @@
  * calls into it, so results about it are kept.
  */
 
+import { ts } from "ts-morph";
+
 import {
   importTargetsIn,
   programImportsOf,
@@ -73,6 +75,7 @@ export function changedCallersOf(
     ]),
   );
   const imported = new Set([
+    ...[...edited].filter((filePath) => isSeenByEveryFile(project, filePath)),
     ...[...plan.roots.values()].flatMap(({ imports }) => imports ?? []),
     ...[...edits].flatMap(([filePath, { now }]) =>
       [...now.keys()].filter((target) => target !== filePath),
@@ -103,6 +106,12 @@ export function changedCallersOf(
   return new Set([...own, ...withWhatTheyHandOut(others, handedOutBy)]);
 }
 
+/** Whether other files can use what a file declares without importing it, as they do with a `globals.d.ts`. */
+function isSeenByEveryFile(project: Project, filePath: string): boolean {
+  const file = project.getSourceFile(filePath)?.compilerNode;
+  return file !== undefined && !ts.isExternalModule(file);
+}
+
 /** The files that an edited file does something else with than it did. */
 function usedDifferently(
   { before, now }: { before: UsesByFile | null; now: UsesByFile },
@@ -114,8 +123,12 @@ function usedDifferently(
   return [...new Set([...before.keys(), ...now.keys()])].filter((target) => {
     const was = before.get(target) ?? NO_USES;
     const is = now.get(target) ?? NO_USES;
+    // With the same statements, `res.json(load())` starts to hand `load`'s
+    // result out when what calls the handler no longer comes from a package.
     return (
-      was.calls !== is.calls || (isImported && was.passesOn !== is.passesOn)
+      was.calls !== is.calls ||
+      (is.calls !== "" && was.handsOut !== is.handsOut) ||
+      (isImported && was.passesOn !== is.passesOn)
     );
   });
 }

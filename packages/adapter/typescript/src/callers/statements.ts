@@ -10,7 +10,7 @@
 
 import { ts } from "ts-morph";
 
-import { RECEIVER_WRITES } from "../facts/languageWords.js";
+import { OBJECT_ASSIGN, RECEIVER_WRITES } from "../facts/languageWords.js";
 import { isAssignmentOperator } from "../walk/nameWrites.js";
 import { peelCompilerValue } from "../walk/unwrap.js";
 
@@ -28,11 +28,13 @@ export interface Name {
   readonly typedBy: Use[];
   /** What its type is called, or else what the call that makes its value starts at: `express` for `express.Router()`. */
   readonly madeFrom: Name[];
+  /** Other names for its value or for a part of it, such as `same` after `const same = options`. */
+  readonly aliases: Name[];
   /** The functions and classes it is a name for. */
   readonly functions: WrittenFunction[];
   readonly classes: WrittenClass[];
-  /** The call a function written inline is passed to, for that function's parameters. */
-  passedIn: WrittenCall | null;
+  /** For a parameter, the function it belongs to. */
+  parameterOf: WrittenFunction | null;
 }
 
 export interface Statement {
@@ -348,7 +350,8 @@ class StatementReader {
       functions: [],
       classes: [],
       madeFrom: [],
-      passedIn: null,
+      aliases: [],
+      parameterOf: null,
     };
     this.names.push(name);
     return name;
@@ -687,6 +690,16 @@ class StatementReader {
     if (ts.isCallExpression(peeled) || ts.isNewExpression(peeled)) {
       this.madeFrom(peeled.expression, names, around.scope);
     }
+    const start = startOf(peeled);
+    if (start !== null) {
+      this.mentions.push({
+        text: start.text,
+        scope: around.scope,
+        found: (name) => {
+          name.aliases.push(...names.filter((one) => !one.isMember));
+        },
+      });
+    }
     this.visit(value, around);
   }
 
@@ -902,11 +915,9 @@ class StatementReader {
     if (start !== null) {
       lookUp(start, (name) => call.startsAt.push(name));
     }
-    if (
-      ts.isPropertyAccessExpression(peeled) &&
-      RECEIVER_WRITES.has(peeled.name.text)
-    ) {
-      this.everyNameIn(peeled.expression, scope, (name) => {
+    const target = writtenInto(peeled, given);
+    if (target !== undefined) {
+      this.everyNameIn(target, scope, (name) => {
         name.writtenBy.add(statement);
         call.writesInto.push(name);
       });
@@ -1005,7 +1016,7 @@ class StatementReader {
       const own = this.declarePattern(parameter.name, scope, signature);
       for (const name of own) {
         name.isParameter = true;
-        name.passedIn = around.calls?.call ?? null;
+        name.parameterOf = written;
       }
       const all = ts.isParameterPropertyDeclaration(parameter, node)
         ? [...own, ...this.declareMember(parameter.name, signature)]
@@ -1534,6 +1545,24 @@ function aroundCall(
   { calls }: Around,
 ): CallAround {
   return { call, within, outer: calls };
+}
+
+/** What a call of the language's own library writes into, such as `ids` in `ids.push("1")` and in `Object.assign(ids, more)`. */
+function writtenInto(
+  callee: ts.Node,
+  given: readonly ts.Node[],
+): ts.Node | undefined {
+  if (!ts.isPropertyAccessExpression(callee)) {
+    return undefined;
+  }
+  const { expression, name } = callee;
+  if (
+    ts.isIdentifier(expression) &&
+    `${expression.text}.${name.text}` === OBJECT_ASSIGN.name
+  ) {
+    return given[OBJECT_ASSIGN.argument];
+  }
+  return RECEIVER_WRITES.has(name.text) ? expression : undefined;
 }
 
 /** The name a chain of members and calls starts at, such as `app` in `app.route("/a").get`. */
