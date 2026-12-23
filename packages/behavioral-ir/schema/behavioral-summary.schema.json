@@ -2581,6 +2581,12 @@
             },
             "usedAsValue": {
               "type": "boolean"
+            },
+            "mayRespond": {
+              "type": "boolean"
+            },
+            "at": {
+              "type": "string"
             }
           },
           "required": ["type", "conditions", "consequence", "description"],

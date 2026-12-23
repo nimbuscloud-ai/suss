@@ -29,6 +29,7 @@ import type { Gap } from "./index.js";
  * `unsettledJob`: a call that enqueues a background job, where the run could not settle which job.
  * `handedBlock`: a call in a block a file hands to a method as it loads, where that method decides whether the block runs.
  * `unreadHook`: a hook the framework runs before the route's handler, of a kind the pack doesn't read.
+ * `unfollowedHook`: a hook one route sets for itself, whose function the run could not resolve.
  */
 export type UnfollowedReason =
   | "noBody"
@@ -45,7 +46,8 @@ export type UnfollowedReason =
   | "selfCallInMixin"
   | "unsettledJob"
   | "handedBlock"
-  | "unreadHook";
+  | "unreadHook"
+  | "unfollowedHook";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
@@ -84,6 +86,7 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   unsettledJob: true,
   handedBlock: true,
   unreadHook: true,
+  unfollowedHook: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -151,7 +154,15 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} is in a block the file hands to another method as it loads, and that method decides whether the block runs. What runs there is missing from this summary`,
   unreadHook: ({ callee, at }) =>
     `The call to ${callee}${at === undefined ? "" : ` at ${at}`} registers a hook that may respond before this route's handler does. suss doesn't read hooks like this one, and any response it sends is missing from this summary`,
+  unfollowedHook: ({ callee }) =>
+    `The call to ${callee} is a hook this route sets, and suss couldn't follow it to one function. Any response it sends is missing from this summary`,
 };
+
+/** The stops at a hook that can respond before the unit's own body does. */
+const MAY_RESPOND: ReadonlySet<UnfollowedReason> = new Set([
+  "unreadHook",
+  "unfollowedHook",
+]);
 
 export function unfollowedCallGap(stop: UnfollowedCall): Gap {
   return {
@@ -161,5 +172,7 @@ export function unfollowedCallGap(stop: UnfollowedCall): Gap {
     description: STOP_SENTENCE[stop.reason](stop),
     callee: stop.callee,
     ...(stop.usedAsValue === true ? { usedAsValue: true } : {}),
+    ...(MAY_RESPOND.has(stop.reason) ? { mayRespond: true } : {}),
+    ...(stop.at === undefined ? {} : { at: stop.at }),
   };
 }

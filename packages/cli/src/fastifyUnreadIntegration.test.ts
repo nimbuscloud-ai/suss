@@ -26,6 +26,13 @@ export async function loadUsers() {
   const response = await fetch("/users");
   return response.json();
 }
+export async function loadAccount() {
+  const response = await fetch("/account");
+  if (response.status === 401) {
+    return null;
+  }
+  return response.json();
+}
 `;
 
 const WHY =
@@ -88,6 +95,11 @@ async function checked(app: string): Promise<string> {
   return run(["check", "--dir", summaries]);
 }
 
+/** Why the report gives its finding low confidence, or null when it doesn't. */
+function doubtIn(report: string): string | null {
+  return /confidence: low, because (.*)/.exec(report)?.[1] ?? null;
+}
+
 describe("check on a Fastify app with calls the pack doesn't read", () => {
   it("lists the calls, and doesn't report the client's calls as missing routes", async () => {
     const report = await checked(`import Fastify from "fastify";
@@ -101,13 +113,46 @@ app.register(orders, { prefix: "/v1/orders" });
 
     expect(report).toContain(
       [
-        "Not read (3):",
+        "Not read (2):",
         `  src/app.ts:4: what app.addHook("preHandler") ${WHY}`,
-        `  src/app.ts:6: what app.route ${WHY}`,
         `  src/app.ts:7: what app.register ${WHY}`,
       ].join("\n"),
     );
     expect(report).not.toContain("restMethodOnUnknownPath");
+  });
+
+  it.each([
+    ["one the route doesn't have", "", null],
+    ["app.authenticate", "preHandler: app.authenticate, ", "app.authenticate"],
+    [
+      "one from a package",
+      'preHandler: requireUser("admin"), ',
+      'requireUser("admin")',
+      'import { requireUser } from "some-auth-package";\n',
+    ],
+  ])(
+    "doubts that a client's 401 branch is dead when a hook may send it: %s",
+    async (_hook, option, inReason, imports = "") => {
+      const report = await checked(`${imports}import Fastify from "fastify";
+const app = Fastify();
+app.route({ method: "GET", url: "/account", ${option}handler: async () => ({ ok: true }) });
+`);
+
+      expect(report).toContain("deadConsumerBranch");
+      expect(doubtIn(report)).toEqual(
+        inReason === null ? null : expect.stringContaining(inReason),
+      );
+    },
+  );
+
+  it("doubts that the branch is dead when app.addHook may send the 401", async () => {
+    const report = await checked(`import Fastify from "fastify";
+const app = Fastify();
+app.addHook("preHandler", async (request, reply) => reply.code(401).send({}));
+app.get("/account", async () => ({ ok: true }));
+`);
+
+    expect(doubtIn(report)).toContain("app.addHook");
   });
 
   it("lists them when the app has no other route", async () => {

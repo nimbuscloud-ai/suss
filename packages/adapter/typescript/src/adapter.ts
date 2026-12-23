@@ -1038,7 +1038,8 @@ function readingHandedError(
 /**
  * The pack's status writes as they read in this unit, shifted past a
  * value the framework puts first, as its terminals are. A unit read
- * with terminals of its own follows another convention, so it gets none.
+ * with terminals of its own follows another convention, so it gets none,
+ * unless it's a hook around a route, which is passed the same response.
  */
 function statusWritesFor(
   unit: DiscoveredUnit,
@@ -1046,7 +1047,7 @@ function statusWritesFor(
   roles: RolePositions,
 ): StatusWritePattern[] {
   const at = frameworkValueAt(unit);
-  if (unit.terminals !== undefined) {
+  if (followsAnotherConvention(unit)) {
     return [];
   }
   const declared = [
@@ -1059,13 +1060,17 @@ function statusWritesFor(
   );
 }
 
+function followsAnotherConvention(unit: DiscoveredUnit): boolean {
+  return unit.terminals !== undefined && unit.pattern?.wraps === undefined;
+}
+
 /** The pack's unread sends as they read in this unit, shifted and placed as its status writes are. */
 function unreadSendsFor(
   unit: DiscoveredUnit,
   pack: PatternPack,
   roles: RolePositions,
 ): UnreadSendPattern[] {
-  if (unit.terminals !== undefined) {
+  if (followsAnotherConvention(unit)) {
     return [];
   }
   const at = frameworkValueAt(unit);

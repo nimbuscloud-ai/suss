@@ -25,6 +25,8 @@ app.get("/orders/:id", async (request, reply) => {
 | You write | suss records |
 |---|---|
 | `app.get("/orders/:id", handler)` | `GET /orders/:id` (and `.post`, `.put`, `.delete`, `.patch`, `.head`, `.options`, `.all` on `Fastify()` or `fastify()`) |
+| `app.route({ method, url, handler })` | the same, with one route for each method when `method` is a list |
+| `preHandler`, `onRequest` and the other hooks in a route's options | what each hook sends, on the route it runs for |
 | `reply.code(201).send(body)`, `reply.status(201).send(body)` | a 201 response with `body` |
 | `reply.send(body)` or `return body` | a 200 response, or the status set earlier on that path |
 | `reply.code(201)`, `reply.status(201)`, `reply.statusCode = 201` | sets the status for the next send or return on that path |
@@ -33,6 +35,17 @@ app.get("/orders/:id", async (request, reply) => {
 | `return reply`, `await reply`, `reply.hijack()`, `reply.sent = true` | marks a path that hasn't sent a response as an unread response at low confidence |
 | `throw err` | an uncaught error on the route |
 | `request.headers.x`, `request.query.x`, `request.params.x`, `request.body.x` | which request fields the handler reads |
+
+## Route options and hooks
+
+```ts
+app.route({ method: ["GET", "HEAD"], url: "/orders", preHandler: requireUser, handler: listOrders });
+app.get("/orders/:id", { preHandler: [requireUser, checkId] }, getOrder);
+```
+
+A hook can be one function or a list, and each one gets a summary of its own. If `requireUser` sends a 401, all three routes above list it. A hook that runs after the response has gone out, such as `onResponse`, doesn't add to what the route sends.
+
+The options can be in a variable, spread from another object or imported. When suss can't read part of them, it still lists the route and says which part is missing.
 
 ## Route helpers
 
@@ -59,14 +72,15 @@ Most Fastify apps keep their routes in plugins, and suss doesn't read those yet.
 | You write | What suss says |
 |---|---|
 | `app.register(orders, { prefix: "/v1" })` | `suss check` lists the call under `Not read`, with its file and line. The routes in the plugin are missing. |
-| `app.route({ method, url, handler })` | The same. The route is missing. |
 | `app.addHook("preHandler", fn)`, and `onRequest`, `preParsing` or `preValidation` | The same. Each route on that app also gets a gap saying the hook may respond before the handler does. |
 
 - `suss check` lists `setErrorHandler` and `setNotFoundHandler` the same way. The responses they send are missing.
 - For a plugin, suss lists the `register` call that adds it. It doesn't list the calls inside the plugin.
-- suss doesn't read hooks in a route's options, and it doesn't list them.
 - `suss check` doesn't report a client's call to a route a Fastify app doesn't have, because that route may be in a plugin.
 - suss doesn't read a call chained on another route, such as the second one in `app.get("/a", a).get("/b", b)`. It does read a route called on `app.withTypeProvider()`.
+- When a route's options set a hook from a package, or one suss can't follow such as `app.authenticate`, the route gets a gap that says which hook it is. The responses that hook sends are missing.
+- A status that a `preSerialization` or `onSend` hook sets with `reply.code(...)` isn't recorded.
+- An error a hook passes to its callback, as in `done(new Error("no"))`, isn't recorded.
 - A bare `return;` or falling off the end of a handler doesn't record a response on that branch. suss only flags the handler with an unrecognized-exit warning when none of its branches sends or returns a response.
 - Fastify 5's two-argument `reply.redirect(url, 301)` puts the URL first, and suss reads that first argument in the status slot instead of recording `301`.
 - When a handler returns a value after calling `reply.hijack()`, suss still records a 200 response for that return even though Fastify ignores it at runtime.

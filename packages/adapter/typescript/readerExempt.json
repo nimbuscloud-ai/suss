@@ -25,6 +25,7 @@
   "src/discovery/registrationLoop.ts": "tryExpandLoop, loopVariableName, readRouteSpec",
   "src/discovery/registrationTemplate.ts": "declaredInModule",
   "src/discovery/resolverMap.ts": "writtenSdl",
+  "src/discovery/routeOptions.ts": "spreadsSomethingUnread asks whether an object spreads something that can't be followed, which propertiesOf leaves out without saying",
   "src/discovery/shared.ts": "couldStillNameAFunction, namesAParameter, parameterBinding, declarationsOfNamesIn",
   "src/parameterReads.ts": "pathAbove, parameterReads",
   "src/paths/lowering.ts": "ownExpressionsOf",
