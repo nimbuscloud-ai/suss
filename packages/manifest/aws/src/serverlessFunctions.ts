@@ -62,6 +62,8 @@ export interface ServerlessFunctionInfo {
    * handler isn't in a file, as with `InlineCode`.
    */
   codeUri: string | null;
+  /** Set when the code is written in the template, is an archive or in S3, or is somewhere only a deploy knows. */
+  codeElsewhere?: true;
   /** The `Runtime`, from the function or Globals, when the template states one. */
   runtime?: string;
   httpRoutes: ServerlessHttpRoute[];
@@ -82,6 +84,20 @@ function handlerFolder(resource: CloudFormationResource): string | null {
   // The caller joins this onto the template's folder, so that folder
   // itself is "." instead of the empty string.
   return code.kind === "folder" ? codeScopePath(code.codeUri) || "." : ".";
+}
+
+function isCodeElsewhere(
+  handler: string,
+  resource: CloudFormationResource,
+): boolean {
+  if (handler.includes("${")) {
+    return true;
+  }
+
+  const code = readFunctionCode(resource);
+  return code.kind === "folder"
+    ? /^[a-z0-9]+:\/\/|\$\{|\.(zip|jar)$/i.test(code.codeUri)
+    : code.kind !== "templateFolder";
 }
 
 function classifyEvents(events: Record<string, unknown>): {
@@ -174,6 +190,7 @@ export function readServerlessFunctions(
       modulePath: parsed.modulePath,
       exportName: parsed.exportName,
       codeUri: handlerFolder(resource),
+      ...(isCodeElsewhere(handlerRaw, resource) ? { codeElsewhere: true } : {}),
       ...(runtime !== undefined ? { runtime } : {}),
       httpRoutes,
       nonHttpEvents,

@@ -306,6 +306,51 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read what app.register adds to the app at src/app.ts:22, because the fastify pack couldn't read that call",
     },
   ],
+  handlerNotFound: [
+    {
+      part: {
+        kind: "handlerNotFound",
+        ...api,
+        files: ["services/api/src/orders.js"],
+        pack: "aws-lambda",
+        manifest: "services/api/template.yaml",
+        line: 12,
+        handler: "src/orders.handler",
+        reason: "noFunction",
+      },
+      line: "services/api/template.yaml:12: the function src/orders.handler, because suss didn't find it in services/api/src/orders.js. If the file has it, suss can't read the way it's made there, and that's worth reporting.",
+      clause:
+        "suss didn't read the function src/orders.handler at services/api/template.yaml:12, because suss didn't find it in services/api/src/orders.js",
+    },
+    {
+      part: {
+        kind: "handlerNotFound",
+        ...api,
+        files: ["services/api/scripts/nightly.js"],
+        pack: "aws-lambda",
+        manifest: "services/api/template.yaml",
+        line: 20,
+        handler: "scripts/nightly.run",
+        reason: "notRead",
+      },
+      line: "services/api/template.yaml:20: the function scripts/nightly.run, because this read left services/api/scripts/nightly.js out. Add the file to what the read includes, unless a build writes it.",
+      clause:
+        "suss didn't read the function scripts/nightly.run at services/api/template.yaml:20, because this read left services/api/scripts/nightly.js out",
+    },
+    {
+      part: {
+        kind: "handlerNotFound",
+        ...api,
+        pack: "aws-lambda",
+        manifest: "services/api/template.json",
+        handler: "dist/orders.handler",
+        reason: "noFile",
+      },
+      line: "services/api/template.json: the function dist/orders.handler, because there is no such file. If a build writes that file, suss can't tell which source it comes from.",
+      clause:
+        "suss didn't read the function dist/orders.handler at services/api/template.json, because there is no such file",
+    },
+  ],
   submoduleNotCheckedOut: [
     {
       part: {

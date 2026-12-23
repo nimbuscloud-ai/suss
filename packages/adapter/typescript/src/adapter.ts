@@ -59,6 +59,7 @@ import {
   extractionConfigStamp,
   type ForkArm,
   functionCallBindingOfDiscoveredUnit,
+  handlersNotFound,
   type InputMappingPattern,
   type InvocationRecognizer,
   type LanguageAdapter,
@@ -160,6 +161,7 @@ import {
   createSourceFileLookup,
   type SourceFileLookup,
 } from "./bootstrap/sourceFileLookup.js";
+import { SOURCE_SUFFIXES } from "./bootstrap/sourceFolders.js";
 import {
   compilerSettingsText,
   projectOptionsFor,
@@ -4397,7 +4399,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     closureOwnership,
     closureFacts,
     reusedOwners: merged.reusedOwners,
-    unread: unreadOfWalk(reading, projectHelpers, skipped, beside),
+    unread: unreadOfWalk(reading, projectHelpers, skipped, beside, enriched),
   };
 }
 
@@ -4411,10 +4413,11 @@ function anythingWasHandedIn(
 }
 
 function unreadOfWalk(
-  { frameworks, sourceFiles, tallies }: FileReading,
+  { frameworks, sourceFiles, projectFileSet, tallies, runRoot }: FileReading,
   projectHelpers: ProjectHelperIndex,
   skipped: SkippedFiles,
   beside: ServedBesideRun,
+  summaries: readonly BehavioralSummary[],
 ): RunUnread {
   const projectRoot = walkedRootOf(sourceFiles);
   return runUnreadOf({
@@ -4429,6 +4432,21 @@ function unreadOfWalk(
       }).map((helper) => ({ pack: pack.name, helper })),
     ),
     registrationsUnread: registrationsUnreadIn(beside),
+    handlersNotFound: handlersNotFound(
+      frameworks.map(({ name, discovery }) => ({ name, patterns: discovery })),
+      summaries,
+      {
+        files: [
+          ...new Set([
+            ...sourceFiles.map((file): string => file.getFilePath()),
+            ...(projectFileSet ?? []),
+          ]),
+        ],
+        skipped,
+        extensions: SOURCE_SUFFIXES,
+        root: runRoot,
+      },
+    ),
   });
 }
 

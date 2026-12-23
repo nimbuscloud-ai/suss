@@ -12,6 +12,7 @@ import path from "node:path";
 import { systemWordsFor } from "./systemErrors.js";
 
 import type { PackFailure, PackTally } from "./extractionReport.js";
+import type { HandlerNotFound } from "./handlersNotFound.js";
 
 /** A file the run went on without, or a folder with everything below it. */
 export interface SkippedFile {
@@ -47,6 +48,7 @@ export interface RunUnread {
   failures: Array<PackFailure & { pack: string }>;
   helpersUnmatched: Array<{ pack: string; helper: string }>;
   registrationsUnread: RegistrationUnread[];
+  handlersNotFound: HandlerNotFound[];
 }
 
 /** A call that registers something on an app in a way the pack doesn't read, such as Fastify's `app.register(orders)`. */
@@ -65,6 +67,7 @@ export const NOTHING_UNREAD: RunUnread = {
   failures: [],
   helpersUnmatched: [],
   registrationsUnread: [],
+  handlersNotFound: [],
 };
 
 /** The record of a file this error made the run skip. */
@@ -125,6 +128,7 @@ export function runUnreadOf(args: {
   filesWithUnreadableExports?: readonly string[];
   helpersUnmatched?: readonly { pack: string; helper: string }[];
   registrationsUnread?: readonly RegistrationUnread[];
+  handlersNotFound?: readonly HandlerNotFound[];
 }): RunUnread {
   return {
     filesSkipped: distinctInOrder(args.filesSkipped ?? [], ({ file }) => file),
@@ -152,6 +156,11 @@ export function runUnreadOf(args: {
       args.registrationsUnread ?? [],
       ({ file, line, pack, written }) =>
         JSON.stringify([file, lineInOrder(line), pack, written]),
+    ),
+    handlersNotFound: distinctInOrder(
+      args.handlersNotFound ?? [],
+      ({ manifest, line, written, pack }) =>
+        JSON.stringify([manifest, lineInOrder(line ?? 0), written, pack]),
     ),
   };
 }

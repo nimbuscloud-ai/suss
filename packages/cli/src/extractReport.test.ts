@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { formatExtractionReport, incompletenessPathFor } from "./extract.js";
-import { formatSkippedFiles } from "./skippedLines.js";
+import { formatHandlersNotFound, formatSkippedFiles } from "./skippedLines.js";
 
 import type { ExtractionReport, PackFunnel } from "@suss/adapter-typescript";
 
@@ -296,6 +296,37 @@ describe("formatExtractionReport", () => {
     expect(output).toContain("/src/barrel0.ts");
     expect(output).not.toContain("/src/barrel7.ts");
     expect(output).toContain("and 3 more");
+  });
+});
+
+describe("formatHandlersNotFound", () => {
+  const missing = (index: number) => ({
+    pack: "aws-lambda",
+    manifest: "/shop/template.yaml",
+    line: index,
+    written: `src/fn${index}.handler`,
+    reason: "noFunction" as const,
+    file: `/shop/src/fn${index}.js`,
+    sides: [],
+  });
+
+  it("prints nothing when every function was found", () => {
+    expect(formatHandlersNotFound([], "/shop")).toBe("");
+  });
+
+  it("gives the template's line for each function, and counts the ones after ten", () => {
+    const lines = formatHandlersNotFound(
+      Array.from({ length: 12 }, (_, index) => missing(index + 1)),
+      "/shop",
+    ).split("\n");
+
+    expect(lines).toHaveLength(12);
+    expect(lines[0]).toContain(
+      "Not read: template.yaml:1: the function src/fn1.handler, because suss didn't find it in src/fn1.js.",
+    );
+    expect(lines[10]).toBe(
+      "Not read: 2 more functions a deploy manifest declares.",
+    );
   });
 });
 

@@ -39,6 +39,7 @@ import {
   createTimer,
   extractionCacheDirFor,
   extractionConfigStamp,
+  handlersNotFound,
   KeptParses,
   moduleInitStructure,
   noopTimer,
@@ -1438,7 +1439,23 @@ async function runRuby(
   const walkedFiles = new Map(
     parsed.map(({ file }) => [displayPathOf(file), file]),
   );
-  const unread = runUnreadOf({ tallies, filesSkipped: skipped.list() });
+  const unread = runUnreadOf({
+    tallies,
+    filesSkipped: skipped.list(),
+    handlersNotFound: handlersNotFound(
+      options.packs.map(({ name, declaredDiscovery }) => ({
+        name,
+        patterns: declaredDiscovery ?? [],
+      })),
+      summaries,
+      {
+        files: options.files,
+        skipped,
+        extensions: [".rb"],
+        root: options.workspaceRoot,
+      },
+    ),
+  });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is not cached. A cache hit skips the stages that
     // explain an empty run, so a misconfigured project would keep getting

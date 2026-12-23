@@ -512,6 +512,21 @@ export type DecoratedUnitSpec = Omit<UnitSpec, "name">;
 export interface ManifestMatch {
   type: "manifest";
   entries: (filePath: string) => ManifestEntry[];
+  /** Every function the manifests over these files say the platform calls in this language, so a run can report the ones it has no summary for. */
+  functions?: (files: readonly string[]) => ManifestFunction[];
+}
+
+/** One function a manifest says the platform calls, whether or not the code has it. */
+export interface ManifestFunction {
+  /** The manifest, absolute, and the line that declares the function. */
+  manifest: string;
+  line?: number;
+  /** As the manifest writes it, `src/orders.handler`. */
+  written: string;
+  /** Each file it could be in, absolute and with no extension. */
+  modules: readonly string[];
+  /** The units its entry builds. */
+  units: UnitSpec[];
 }
 
 export interface ManifestEntry {

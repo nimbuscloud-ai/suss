@@ -316,6 +316,7 @@ export type {
   LibraryStatusConstants,
   LibraryVersions,
   ManifestEntry,
+  ManifestFunction,
   ManifestMatch,
   MarkedMatch,
   MemberPick,
@@ -1812,6 +1813,7 @@ export {
   pooledWords,
   stampClaimMetadata,
 } from "./framework.js";
+export { type HandlerNotFound, handlersNotFound } from "./handlersNotFound.js";
 export { makeIgnoredDirectory } from "./ignoredDirectory.js";
 export {
   type PackageLookups,
