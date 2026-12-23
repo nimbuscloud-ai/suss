@@ -1,18 +1,20 @@
 name: Warm cache
 
-# ci.yml saves each job's turbo cache under the pull request's own ref,
-# and uploads the same .turbo directory as a run artifact so it survives
-# past the pull request. GitHub only lets a run restore a cache entry
-# saved on its own ref or on main, so the pull request's entry stays
-# invisible to every other pull request until something saves it again
-# under main. This is that something: it runs right after a merge,
-# finds the merged commit's artifact, and saves it under main without
-# installing or building anything. The next pull request that does not
-# touch a package then restores a warm cache instead of a cold one.
+# The checks job in ci.yml caches the state of its typecheck, so that an
+# unchanged package isn't checked again. GitHub only lets a run restore a
+# cache entry saved on its own ref or on main, so an entry a pull request
+# saved stays invisible to every other one. This saves it again under main
+# right after a merge, from the artifact the pull request's run uploaded,
+# without installing or checking anything.
 #
-# When the branch was up to date, the merged commit has the tree CI
-# tested, so hashing HEAD here gives the hash the pull request's run
-# uploaded its artifact under.
+# Turbo's results need none of this, because Blacksmith's cache for turbo
+# is shared by every branch.
+#
+# When the branch was up to date, the merged commit has the sources CI
+# tested, so hashing HEAD here gives the hash the artifact is named after.
+# When something else merged in between there is no such artifact, and the
+# newest one is saved under its own hash. The checks job restores by prefix
+# when the exact key misses, so the next pull request starts from that.
 on:
   push:
     branches: [main]
@@ -27,27 +29,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ./.github/actions/turbo-hash
-        id: hash
+      - uses: ./.github/actions/typecheck-hash
+        id: sources
 
-      - name: Warm checks
-        uses: ./.github/actions/warm-turbo-cache
-        with:
-          job: checks
-          hash: ${{ steps.hash.outputs.hash }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          tsbuild: "true"
+      - name: Look up the artifact
+        id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HASH: ${{ steps.sources.outputs.hash }}
+        run: |
+          FOUND=$(gh api "repos/$GH_REPO/actions/artifacts?name=tsbuild-$HASH" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | select(. != null) | "\(.name) \(.workflow_run.id)"')
+          if [ -z "$FOUND" ]; then
+            echo "No artifact named tsbuild-$HASH, so something merged after this pull request's last run."
+            # The endpoint matches a name exactly, so the newest graph
+            # comes from listing recent artifacts.
+            FOUND=$(gh api "repos/$GH_REPO/actions/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.expired == false and (.name | startswith("tsbuild-")))] | sort_by(.created_at) | last | select(. != null) | "\(.name) \(.workflow_run.id)"')
+          fi
+          if [ -z "$FOUND" ]; then
+            echo "No typecheck graph among the recent artifacts, so nothing is saved."
+            exit 0
+          fi
+          NAME=${FOUND%% *}
+          echo "Saving $NAME."
+          {
+            echo "name=$NAME"
+            echo "hash=${NAME#tsbuild-}"
+            echo "run-id=${FOUND##* }"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Warm test
-        uses: ./.github/actions/warm-turbo-cache
+      - uses: actions/download-artifact@v4
+        if: steps.find.outputs.name != ''
         with:
-          job: test
-          hash: ${{ steps.hash.outputs.hash }}
+          name: ${{ steps.find.outputs.name }}
+          run-id: ${{ steps.find.outputs.run-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Warm behaviour
-        uses: ./.github/actions/warm-turbo-cache
+      - uses: actions/cache/save@v4
+        if: steps.find.outputs.name != ''
         with:
-          job: behaviour
-          hash: ${{ steps.hash.outputs.hash }}
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: "**/.tsbuild"
+          key: tsbuild-${{ runner.os }}-${{ steps.find.outputs.hash }}

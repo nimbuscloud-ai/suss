@@ -1,7 +1,7 @@
 name: Prepare
 description: >
-  Check out the tree the author committed, install, restore the turbo
-  cache, and work out whether the diff is docs only. Every CI job starts
+  Check out the tree the author committed, install, look for the shared
+  turbo cache, and work out whether the diff is docs only. Every CI job starts
   this way, so it lives here rather than three times over.
 
 outputs:
@@ -11,12 +11,6 @@ outputs:
   base_tree:
     description: The tree of the commit the branch left its base at. Empty when the base isn't found.
     value: ${{ steps.diff.outputs.base_tree }}
-  inputs:
-    description: The hash of the sources turbo reads, for other caches that move with them.
-    value: ${{ steps.turbo.outputs.inputs }}
-  key:
-    description: The turbo cache key this run restored, for the turbo-cache-save step at the end of the job.
-    value: ${{ steps.turbo.outputs.key }}
 
 runs:
   using: composite
@@ -77,10 +71,17 @@ runs:
       shell: bash
       run: npm ci
 
-    # Turbo persists task outputs under .turbo/. Caching it between runs
-    # lets the turbo tasks hit "FULL TURBO" for packages whose hashed
-    # inputs did not change.
-    - uses: ./.github/actions/turbo-cache
-      id: turbo
-      with:
-        name: ${{ github.job }}
+    # Blacksmith gives turbo a cache that every branch of this repository
+    # shares. A job passes without it, but builds and tests every package
+    # again, so the run says when it's missing or can't be reached.
+    - name: Look for the shared turbo cache
+      if: steps.diff.outputs.docs_only != 'true'
+      shell: bash
+      run: |
+        STATE=$(npx turbo build --dry --no-color 2>&1 | grep -m1 -oE "Remote caching .*" || true)
+        echo "Turbo says: ${STATE:-nothing about its cache}"
+        if [[ "$STATE" != "Remote caching enabled"* ]]; then
+          MESSAGE="The ${{ github.job }} job runs without turbo's shared cache, so it builds and tests every package again. Turbo says: ${STATE:-nothing about its cache}"
+          echo "::warning title=No shared turbo cache::$MESSAGE"
+          echo "$MESSAGE" >> "$GITHUB_STEP_SUMMARY"
+        fi
