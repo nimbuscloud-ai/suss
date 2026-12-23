@@ -50,7 +50,8 @@ export interface MountHop {
  * served under, or why it has no path. `through` is the key of the
  * library call a project wrapper the decorator calls returns, which the
  * route's wrappers are read off. `router` is the key of the call that
- * built the router the decorator is made on, unset for the app itself.
+ * built the app or the router the decorator is made on, unset when it
+ * comes to no one value.
  */
 export type DeclaredRoute = (
   | { kind: "served"; method: string; prefixes: readonly string[] }
@@ -283,7 +284,7 @@ function foldedRoute(
   sentences: Sentences,
 ): DeclaredRoute {
   const made = outcomes[0]?.made?.site?.();
-  const router = routerOf(outcomes[0]);
+  const router = outcomes[0]?.on?.site?.();
   const through = {
     ...(made === undefined ? {} : { through: made }),
     ...(router === undefined ? {} : { router }),
@@ -303,21 +304,6 @@ function foldedRoute(
   return { kind: "served", method, prefixes, ...through };
 }
 
-/**
- * The key of the call that built what a route's decorator is made on:
- * the value the last mount down to it mounts, or for an entry no walk
- * reached, the one its receiver comes to. Unset for a route on the root.
- */
-function routerOf(outcome: Walked | undefined): string | undefined {
-  const mounts = outcome?.mounts;
-  if (mounts === undefined) {
-    return outcome !== undefined && "on" in outcome
-      ? outcome.on?.site?.()
-      : undefined;
-  }
-  return mounts[mounts.length - 1]?.value.site?.();
-}
-
 /** Where along the mounts to a route the router an outcome's reason is about is. */
 type Place = "own" | "onto" | "above";
 
@@ -327,11 +313,8 @@ type Place = "own" | "onto" | "above";
  * router other than its own only when it is the one it is mounted onto.
  */
 function placeOf(outcome: Unread): Place {
-  const mounts = outcome.mounts;
-  const own =
-    mounts === undefined ? outcome.on : mounts[mounts.length - 1]?.value;
-  const router = outcome.router;
-  if (router === undefined || sameCall(router, own)) {
+  const { mounts, router } = outcome;
+  if (router === undefined || sameCall(router, outcome.on)) {
     return "own";
   }
   if (
@@ -372,8 +355,6 @@ const REASONS: Readonly<
   prefixUnread: (_outcome, place, { words }) => PREFIX_UNREAD[place](words),
   prefixUnstated: (_outcome, place, { words }) =>
     ownWhenSaid(place, words.prefixUnstated, words),
-  prefixReplaced: (_outcome, place, { words }) =>
-    ownWhenSaid(place, words.prefixReplaced, words),
   cycle: chainOnly,
   pathUnread: chainOnly,
   rootPrefixUnread: rootReason("rootPrefixUnread"),
@@ -381,7 +362,7 @@ const REASONS: Readonly<
   carrierUnfollowed: rootReason("carrierUnfollowed"),
   carrierShared: rootReason("carrierShared"),
   carrierPrefixUnread: rootReason("carrierPrefixUnread"),
-  carrierRepathed: rootReason("carrierRepathed"),
+  carrierRegistrationUnread: rootReason("carrierRegistrationUnread"),
   carrierNested: rootReason("carrierNested"),
   carrierRegisteredTwice: rootReason("carrierRegisteredTwice"),
 };
@@ -412,15 +393,15 @@ function ownWhenSaid(
 function rootReason(
   reason: Exclude<keyof RootUnreadWords, "mountedOn">,
 ): (outcome: Unread, place: Place, sentences: Sentences) => Said {
-  return (outcome, _place, { words }) => {
+  return (_outcome, place, { words }) => {
     const root = words.root;
     if (root === undefined) {
       return chain(words);
     }
     return own(
-      (outcome.mounts ?? []).length > 0
-        ? root.mountedOn.replace("{reason}", root[reason])
-        : root[reason],
+      place === "own"
+        ? root[reason]
+        : root.mountedOn.replace("{reason}", root[reason]),
     );
   };
 }

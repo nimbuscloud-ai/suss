@@ -113,8 +113,8 @@ export interface RootRule {
    * path that does not read leaves every route under the root unread.
    */
   readonly path?: readonly EntryPick[];
-  /** What a path written as no value means at the root, as `ScopesRole.noValue` says. Unset reads it as `unreadable`. */
-  readonly noValue?: "unstated" | "unreadable";
+  /** What a path written as no value means at the root. Unset reads it as `unreadable`. */
+  readonly noValue?: NoValue;
   /** The value a root is built within, whose path goes in front of the root's own. */
   readonly carrier?: CarrierRule;
   /**
@@ -138,17 +138,25 @@ export interface ServedBy {
 }
 
 /**
+ * What a path means when it is written as a value a library may read as
+ * none. `unstated` reads `""`, `0`, `false` and the language's literal
+ * for no value as no path. `nullUnstated` reads only that literal so, as
+ * Flask reads `url_prefix=None`, and `""` as an empty path. `unreadable`
+ * evaluates it like any other value, so only a string gives a path.
+ */
+export type NoValue = "unstated" | "nullUnstated" | "unreadable";
+
+/**
  * The value a root is built within, such as the Flask blueprint that
  * flask-restx's `Api(bp)` is built from, whose path goes in front of the
  * root's. The root is handed it where it is built, or later through a
- * method called on it, as `api.init_app(bp)` does. A carrier is read for
- * its path alone, so one registered somewhere its own path no longer
- * says leaves every route under the root unread: a registration that
- * states a path, one made on another carrier, or a second registration.
+ * method called on it, as `api.init_app(bp)` does. A carrier registered
+ * on another carrier, or registered twice, leaves every route under the
+ * root unread.
  */
 export interface CarrierRule {
-  /** Where the root's construction, and a hand-off, states the carrier. */
-  readonly at: EntryPick;
+  /** Where the root's construction, and a hand-off, states the carrier, tried in order. */
+  readonly at: readonly EntryPick[];
   /** The method called on a root that hands it a carrier after it is built. */
   readonly handedBy?: string;
   /** The modules a carrier's construction is imported from. A carrier built by anything else is one the table cannot follow. */
@@ -159,13 +167,14 @@ export interface CarrierRule {
    * modules, such as the app itself, puts no path in front.
    */
   readonly paths: Readonly<Record<string, readonly EntryPick[]>>;
-  /** What a path written as no value means, as `ScopesRole.noValue` says. Unset reads it as `unreadable`. */
-  readonly noValue?: "unstated" | "unreadable";
-  /** The method that registers a carrier, where it states the carrier, and where it states a path of its own. */
+  /** What a path written as no value means. Unset reads it as `unreadable`. */
+  readonly noValue?: NoValue;
+  /** The method that registers a carrier, where it states the carrier, and where it states a path that takes the place of the carrier's own. */
   readonly registeredBy?: {
     readonly method: string;
-    readonly at: EntryPick;
+    readonly at: readonly EntryPick[];
     readonly path: readonly EntryPick[];
+    readonly noValue?: NoValue;
   };
 }
 
@@ -369,18 +378,19 @@ export interface ScopesRole {
   /** Whether the path segment also starts the shallow path, as `namespace` does and `scope` does not. */
   readonly shallowPath?: boolean;
   /**
-   * What a path written as a value the library reads as none means: `""`,
-   * `0`, `false`, or the language's literal for no value. `unstated`
-   * reads it as no path, and `unreadable` evaluates it like any other
-   * value, so only a string gives a path. Setting this reads the path the
-   * way a library reads a router's prefix. Either way, a path that does
-   * not read leaves every route under the scope unread.
+   * What a path written as no value means. Setting this reads the path
+   * the way a library reads a router's prefix, and one that does not read
+   * leaves every route under the scope unread.
    */
-  readonly noValue?: "unstated" | "unreadable";
-  /** Whether the library trims trailing slashes off the path, as flask-restx trims a namespace's. Unset keeps them. */
+  readonly noValue?: NoValue;
+  /** Whether the library trims trailing slashes off the scope's own path, as flask-restx trims a namespace's. Unset keeps them. */
   readonly trailingSlash?: "kept" | "trimmed";
-  /** Whether the library makes up a path of its own where none is stated, so a route under a scope that states none is unread. */
-  readonly prefixRequired?: boolean;
+  /**
+   * The path of a scope that states none: a slash and this value, as
+   * flask-restx serves `Namespace("orders")` under `/orders`. Unset gives
+   * such a scope no path of its own.
+   */
+  readonly defaultPath?: { readonly slashThen: readonly EntryPick[] };
   /**
    * The positional arguments, from this one on, that run around every
    * route under the scope, as gin's `Group("/v1", auth)` and chi's
@@ -439,13 +449,12 @@ export interface MountRole {
   readonly at: readonly EntryPick[];
   /**
    * How a path the mount states goes with the mounted value's own: in
-   * front of it, as FastAPI's `include_router(prefix=)` does, or in
-   * its place, as flask-restx's `add_namespace(path=)` does, which the
-   * table does not follow, so routes under it are unread.
+   * front of it, as FastAPI's `include_router(prefix=)` does, or in its
+   * place, as flask-restx's `add_namespace(path=)` does.
    */
   readonly prefix?: "inFront" | "replaces";
-  /** What a path written as no value means at the mount, as `ScopesRole.noValue` says. Unset reads it as `unreadable`. */
-  readonly noValue?: "unstated" | "unreadable";
+  /** What a path written as no value means at the mount. Unset reads it as `unreadable`. */
+  readonly noValue?: NoValue;
 }
 
 /** Which table a root or a mount refers to. */
@@ -548,10 +557,8 @@ export type ReceiverUnread =
   | "rivalledMount"
   /** A mount above it states a path that does not read. */
   | "mountUnread"
-  /** A scope above it states no path, where its library makes one up. */
+  /** A scope above it states no path, and the value its library makes one from does not read. */
   | "prefixUnstated"
-  /** A mount above it states a path that replaces the scope's own. */
-  | "prefixReplaced"
   /** A mount above it leads back into a value the walk is already inside. */
   | "cycle"
   /** The path the root states does not read. */
@@ -564,8 +571,8 @@ export type ReceiverUnread =
   | "carrierShared"
   /** The path the root's carrier states does not read. */
   | "carrierPrefixUnread"
-  /** The root's carrier is registered with a path of the registration's own. */
-  | "carrierRepathed"
+  /** The path the registration of the root's carrier states does not read. */
+  | "carrierRegistrationUnread"
   /** The root's carrier is registered on another carrier, which the table does not follow. */
   | "carrierNested"
   /** The root's carrier is registered more than once. */
@@ -589,6 +596,8 @@ export type RouteOutcome =
       readonly owner?: ValueOps;
       /** For an entry found through a receiver, the mounts from the root down to the value it is made on, outermost first. */
       readonly mounts?: readonly MountHop[];
+      /** For a decorated entry found through a receiver, the call that built the value it is made on. */
+      readonly on?: CallOps;
       /** For a decorated entry, the path in front of its own, so a reader that reads the entry's path its own way can serve it. */
       readonly prefix?: string;
       /** For a decorator written as a call to a project wrapper, the library call the wrapper returns. */

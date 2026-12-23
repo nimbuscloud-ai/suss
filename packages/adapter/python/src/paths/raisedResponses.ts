@@ -15,6 +15,7 @@
  */
 
 import { absentReading, writtenReading } from "@suss/extractor";
+import { factCallOps } from "@suss/recognize/ops";
 import { settledConstantOf } from "@suss/values";
 
 import { children, field, rangeOf, stringLiteralValue } from "../ast.js";
@@ -32,10 +33,11 @@ import {
   classRaisedBy,
   withStatusAttribute,
 } from "../exceptionClasses.js";
+import { factSourceOf } from "../factSource.js";
 import {
-  constructionBehind,
   evaluatedValue,
   moduleOf,
+  resolutionKeyOf,
   writtenNodeOf,
 } from "../values/evaluator.js";
 import { peelValue } from "../values/lowering.js";
@@ -686,8 +688,7 @@ function calleeOf(expression: PyNode, call: PyNode | null): PyNode {
 
 /**
  * The pattern this callee matches, read through what the file imported
- * the name from, or through what built the object a method is called on,
- * as `ns.abort` is `flask_restx.Namespace.abort`.
+ * the name from, or through what built the object a method is called on.
  */
 function declaredCallFor(
   callee: PyNode,
@@ -707,23 +708,21 @@ function declaredMethodFor(
   callee: PyNode,
   options: RaisedResponseOptions,
 ): PyStatusCall | undefined {
-  const object = callee.type === "attribute" ? field(callee, "object") : null;
-  const method = field(callee, "attribute")?.text;
-  if (object === null || method === undefined) {
-    return undefined;
-  }
-  const named = options.calls.filter((call) =>
-    call.callee.endsWith(`.${method}`),
+  const method =
+    callee.type === "attribute" ? field(callee, "attribute")?.text : undefined;
+  const named = options.calls.filter(
+    (call) => call.on !== undefined && call.callee === method,
   );
-  // What built the object is a question for the rules, so only a method
-  // some pack lists asks it.
-  const built =
-    named.length === 0 ? null : constructionBehind(object, options.facts);
-  if (built?.type !== "oneCall") {
+  const { facts } = options;
+  const call = callee.parent;
+  if (named.length === 0 || facts === undefined || call?.type !== "call") {
     return undefined;
   }
-  const { module, name } = built.construction.origin;
-  return named.find((call) => call.callee === `${module}.${name}.${method}`);
+  const key = resolutionKeyOf(call, facts);
+  const ops = key === null ? null : factCallOps(key, factSourceOf(facts));
+  return named.find(
+    ({ on }) => on !== undefined && ops?.receiverIsFrom(on) === true,
+  );
 }
 
 /** The throw a statement ends with, and the class it raises where the run can place it. */
