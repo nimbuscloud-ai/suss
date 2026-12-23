@@ -268,6 +268,24 @@ describe("a route below a prefix suss can't read", () => {
     });
   });
 
+  it.each([
+    ["one parameter", `"/<int:order_id>"`, "/{order_id}"],
+    ["nothing", `""`, "/"],
+  ])("has no path when the rest is %s", async (_what, own, rest) => {
+    const [said] = await pathsOf(`
+api = Api(app)
+ns = Namespace("orders", path=load())
+api.add_namespace(ns)
+
+@ns.route(${own})
+class One(Resource):
+    def get(self, **kwargs):
+        return []
+`);
+    expect(said).toContain("declares a prefix that is not a string literal");
+    expect(said).toContain(`The part suss read is \`${rest}\``);
+  });
+
   it("has a certain path where the namespace is added with a path that reads", async () => {
     expect(
       await pathsOf(`

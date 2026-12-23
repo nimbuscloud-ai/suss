@@ -8,6 +8,8 @@ function edgesOf(
   return new Map(Object.entries(pairs));
 }
 
+const GUESS = { why: "a guess", missingPrefix: false };
+
 describe("a path joined onto its mount's prefix", () => {
   it.each([
     ["/v1", "/orders", "/v1/orders"],
@@ -168,18 +170,35 @@ describe("what mount composition says per edge shape", () => {
 
   it("a doubt about a mount reaches every router under it", () => {
     const edges = edgesOf({
-      router: [{ parentId: "app", prefix: "", doubt: "a guess" }],
+      router: [{ parentId: "app", prefix: "", doubt: GUESS }],
       leaf: [{ parentId: "router", prefix: "/a" }],
     });
     expect(mountedPathsOf(edges, "leaf")).toEqual({
       paths: ["/a"],
       unread: false,
-      doubts: new Map([["/a", "a guess"]]),
+      doubts: new Map([["/a", GUESS]]),
     });
   });
 
+  it("a path is missing a prefix only when every mount that gives it is", () => {
+    const guessed = { parentId: "app", prefix: "", doubt: GUESS };
+    const missing = {
+      parentId: "app",
+      prefix: "",
+      doubt: { why: "a prefix that wasn't read", missingPrefix: true },
+    };
+    for (const mounts of [
+      [guessed, missing],
+      [missing, guessed],
+    ]) {
+      expect(
+        mountedPathsOf(edgesOf({ router: mounts }), "router").doubts,
+      ).toEqual(new Map([["", GUESS]]));
+    }
+  });
+
   it("a path another mount gives for sure isn't in doubt, whichever comes first", () => {
-    const guessed = { parentId: "app", prefix: "", doubt: "a guess" };
+    const guessed = { parentId: "app", prefix: "", doubt: GUESS };
     const sure = { parentId: "app", prefix: "" };
     for (const mounts of [
       [guessed, sure],

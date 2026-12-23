@@ -86,11 +86,13 @@ app.route("/api", ordersApp);       // Hono:    { method: "route", ... }
 
 The adapter composes the prefix into the path of every route on the mounted value. It follows the value through an import to whichever file declares it, and a mount nested deeper composes too.
 
-A router mounted at two paths gives each of its routes twice, once for each path. When a mount's prefix doesn't read, the routes under it have no path, and the summary says why.
+A router mounted at two paths gives each of its routes twice, once for each path. When a mount's prefix doesn't read, the routes under it keep the path they're written with, at low confidence, and the summary says why.
 
 Some mount methods also register middleware, as Express's `app.use(cors(), router)` does. When the pack's `wraps` has the same method and takes a function where the path goes, suss reads middleware there as a mount with no path. If it can't find the types of the package the value comes from, it still does so, and the routes get low confidence.
 
-`servesOnlyMounted` lists the exports that serve requests only once they are mounted, such as Express's `Router`. When suss can't follow which router a mount is for, the routes on a listed router with no other mount get low confidence. They keep the path they're written with, since the mount may add a prefix or none. A Hono app serves requests without a mount, so the Hono pack doesn't set this.
+`servesOnlyMounted` lists the exports that serve requests only once they are mounted, such as Express's `Router`. When suss can't follow which router a mount is for, the routes on a listed router with no other mount get low confidence. They keep the path they're written with, since the mount may add a prefix or none. A path with no text besides its parameters, such as `/:id`, is left out.
+
+A Hono app serves requests without a mount, so the Hono pack doesn't set this.
 
 Set `slashBefore` to what the framework does with a path written without a slash. For a router mounted at `/files`:
 
