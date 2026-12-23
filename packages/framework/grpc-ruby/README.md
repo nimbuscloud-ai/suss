@@ -1,17 +1,30 @@
 # @suss/framework-grpc-ruby
 
-The Ruby pack for gRPC services and clients written with the
-[grpc gem](https://grpc.io/docs/languages/ruby/). It is registered
-under `-f grpc-ruby` and has no patterns yet, so it reads nothing. It
-declares no dependency, so `suss init` suggests it to no project.
+Framework pack placeholder for [gRPC Ruby](https://grpc.io/docs/languages/ruby/) (`grpc` gem) services and clients.
 
-A service class's methods bind to `rpc` boundaries named
-`package.Service/Method`, and a call on a stub binds to the method it
-calls, whether Ruby spells it `say_hello` or the `.proto` spells it
-`SayHello`. [Boundary semantics](https://suss.sh/theory/boundary-semantics)
-describes the `rpc` boundary.
+```sh
+suss extract -f grpc-ruby --allow-empty
+```
 
-## Where it fits in suss
+## What suss reads
 
-The pack is plain data that the Ruby adapter reads, and it ships inside
-`@suss/packs`.
+This pack is registered under `-f grpc-ruby` and has `rpc` provider and consumer sides declared, but it doesn't define any patterns yet. Extracting with `-f grpc-ruby` doesn't write any summaries, and `suss init` doesn't suggest it.
+
+## Options
+
+This pack doesn't take any options.
+
+## What it can't read
+
+- Ruby gRPC service implementations and client stub calls aren't extracted yet.
+
+## More
+
+- [Boundary semantics](../../../docs/theory/boundary-semantics.md)
+- [How framework packs work](../../../docs/packs/what-a-pack-is.md)
+- [Documentation](https://suss.sh/)
+- [Source and issues](https://github.com/nimbuscloud-ai/suss)
+
+![coverage](../../../.github/badges/coverage-grpc-ruby.svg)
+
+Apache 2.0. See [LICENSE](../../../LICENSE).
