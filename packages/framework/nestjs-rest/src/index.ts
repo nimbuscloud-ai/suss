@@ -14,6 +14,7 @@ import {
 } from "@suss/framework-fastify";
 
 import { HTTP_STATUS_CONSTANTS, NEST_EXCEPTIONS } from "./httpStatus.js";
+import { NEST_GUARDS } from "./libraryGuards.js";
 import { NEST_PIPES } from "./libraryPipes.js";
 import {
   NEST_APPLICATION,
@@ -207,7 +208,12 @@ export function nestjsRestFramework(
       },
     ],
 
-    libraryWrappers: NEST_PIPES,
+    libraryWrappers: [...NEST_PIPES, ...NEST_GUARDS],
+
+    // A factory makes a guard's class with `return mixin(RoleGuardMixin)`.
+    transparentWrappers: [
+      { module: "@nestjs/common", name: "mixin", argument: 0 },
+    ],
 
     // Nest runs on Express unless the app installs its Fastify platform.
     platforms: [

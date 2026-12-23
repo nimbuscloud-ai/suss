@@ -1,6 +1,8 @@
 // What Nest runs around a route besides its handler. The README says
 // which of these suss reads and which leave a gap on the route.
 
+import { NEST_RAISES } from "./httpStatus.js";
+
 import type { ClassCheck, RouteWrapperForms } from "@suss/extractor";
 
 export const NEST_APPLICATION = {
@@ -55,6 +57,19 @@ export const NEST_ROUTE_WRAPPERS: RouteWrapperForms = {
       decorator: "UseGuards",
       applicationMethod: "useGlobalGuards",
       token: "APP_GUARD",
+      method: {
+        name: "canActivate",
+        returnDecides: {
+          refusal: {
+            status: 403,
+            raises: NEST_RAISES,
+            statusFields: ["status"],
+          },
+          valueGivenBy: [{ module: "rxjs", name: "of" }],
+        },
+        responseFrom: "getResponse",
+        routeFrom: ["getHandler", "getClass"],
+      },
     },
     {
       what: "interceptor",

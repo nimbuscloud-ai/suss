@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import { readWrapperMetadata } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { nestjsRestFramework } from "./index.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 
 const COMMON = `
   export declare enum RequestMethod { GET = 0, POST = 1, ALL = 5 }
@@ -65,7 +68,7 @@ const IMPORTS = `
     Body, Controller, Get, Head, NotFoundException, Param, ParseIntPipe, Post, Req,
     RequestMethod, UseFilters, UseGuards, UseInterceptors, UsePipes, Version,
   } from "@nestjs/common";
-  import { AuthGuard } from "@nestjs/passport";
+  import { SessionGuard } from "nest-sessions";
   import {
     Admin, AnyFilter, HttpFilter, Id, IdPipe, RolesGuard, SignedIn, SlowInterceptor, TokenGuard, TrimPipe, User,
   } from "./around";
@@ -113,23 +116,39 @@ async function summariesOf(controller: string, app: App = {}) {
 const KINDS =
   /^The (guard|interceptor|pipe|exception filter|middleware) (.+?) runs /;
 
-/** What the gaps on each route say runs around it, in order. */
-async function gapsOf(controller: string, app: App = {}) {
+/** What the gaps on a route say runs around it, in order. */
+function gapsOn(route: BehavioralSummary): string[] {
+  return route.gaps.flatMap(({ description }) => {
+    const said = KINDS.exec(description);
+    return said === null ? [] : [`${said[1]} ${said[2]}`];
+  });
+}
+
+/** What runs around each route, in order: a guard by the method suss reads, and any other by its gap. */
+async function aroundEach(controller: string, app: App = {}) {
   const routes = await summariesOf(controller, app);
   return Object.fromEntries(
-    routes.map((route) => [
-      route.identity.name.replace("CatsController.", ""),
-      route.gaps.flatMap(({ description }) => {
-        const said = KINDS.exec(description);
-        return said === null ? [] : [`${said[1]} ${said[2]}`];
-      }),
-    ]),
+    routes.map((route) => {
+      const gaps = gapsOn(route);
+      const applied = readWrapperMetadata(route)?.applied ?? [];
+      return [
+        route.identity.name.replace("CatsController.", ""),
+        applied
+          .filter(({ library }) => library === undefined)
+          .map(({ name }) => {
+            const [read, guard] = /^(\w+)\.canActivate$/.exec(name) ?? [];
+            return read === undefined
+              ? (gaps.find((gap) => gap.endsWith(` ${name}`)) ?? name)
+              : `guard ${guard}`;
+          }),
+      ];
+    }),
   );
 }
 
 /** The same for a class with one route, whose members these are. */
-async function gapsAround(members: string, app: App = {}): Promise<string[]> {
-  const byRoute = await gapsOf(
+async function around(members: string, app: App = {}): Promise<string[]> {
+  const byRoute = await aroundEach(
     `@Controller("cats") export class CatsController { ${members} }`,
     app,
   );
@@ -161,12 +180,12 @@ describe("what runs around a NestJS route, listed by a decorator", () => {
     [
       "one written in place",
       "@Get() @UseGuards({ canActivate: () => false }) go() {}",
-      [expect.stringMatching(/^guard written on line \d+$/)],
+      [expect.stringMatching(/^guard on line \d+$/)],
     ],
     [
       "a library's",
-      '@Get() @UseGuards(AuthGuard("jwt")) go() {}',
-      ["guard AuthGuard"],
+      '@Get() @UseGuards(SessionGuard("web")) go() {}',
+      ["guard SessionGuard"],
     ],
     [
       "one a project decorator lists",
@@ -200,35 +219,35 @@ describe("what runs around a NestJS route, listed by a decorator", () => {
     ],
     ["nothing for a route without any", "@Get() go() {}", []],
   ])("lists %s", async (_, members, expected) => {
-    expect(await gapsAround(members)).toEqual(expected);
+    expect(await around(members)).toEqual(expected);
   });
 
   it("lists the class's before the method's, and those of the class it extends before both", async () => {
-    const found = await gapsOf(`
+    const found = await aroundEach(`
       @Controller("cats")
       @UseGuards(RolesGuard)
       export class CatsController extends SignedIn {
         @Get() list() {}
-        @Get(":id") @UseGuards(AuthGuard("jwt")) one() {}
+        @Get(":id") @UseGuards(SessionGuard("web")) one() {}
       }`);
     expect(found).toEqual({
       list: ["guard TokenGuard", "guard RolesGuard"],
-      one: ["guard TokenGuard", "guard RolesGuard", "guard AuthGuard"],
+      one: ["guard TokenGuard", "guard RolesGuard", "guard SessionGuard"],
     });
   });
 
   it("lists them on a route whose path it can't read", async () => {
     const [route] = await summariesOf(
-      "@Controller(process.env.PREFIX) export class CatsController { @Get() @UseGuards(RolesGuard) go() {} }",
+      '@Controller(process.env.PREFIX) export class CatsController { @Get() @UseGuards(SessionGuard("web")) go() {} }',
     );
     expect(route?.gaps.map((gap) => gap.description).join("\n")).toContain(
-      "The guard RolesGuard runs before this route's handler and may respond first",
+      "The guard SessionGuard runs before this route's handler and may respond first",
     );
   });
 
   it("reads them when the library isn't installed", async () => {
     expect(
-      await gapsAround(
+      await around(
         "@Get() @UseGuards(RolesGuard) go(@Param('id', TrimPipe) id: string) {}",
         {
           installed: false,
@@ -296,7 +315,7 @@ describe("the pipes of a NestJS route", () => {
       [],
     ],
   ])("lists %s", async (_, members, expected) => {
-    expect(await gapsAround(members)).toEqual(expected);
+    expect(await around(members)).toEqual(expected);
   });
 });
 
@@ -314,7 +333,7 @@ describe("what a NestJS application puts around every route", () => {
       "app.module.ts": `
         import { Module } from "@nestjs/common";
         import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
-        import { ThrottlerGuard } from "@nestjs/throttler";
+        import { SessionGuard } from "nest-sessions";
         import { AnyFilter, SlowInterceptor, TokenGuard } from "./around";
         import { CatsController } from "./cats.controller";
         @Module({ controllers: [CatsController], providers: [${providers}] })
@@ -362,8 +381,8 @@ describe("what a NestJS application puts around every route", () => {
     ],
     [
       "APP_GUARD with a library's class",
-      inModule("{ provide: APP_GUARD, useClass: ThrottlerGuard }"),
-      ["guard ThrottlerGuard", "guard RolesGuard"],
+      inModule("{ provide: APP_GUARD, useClass: SessionGuard }"),
+      ["guard SessionGuard", "guard RolesGuard"],
     ],
     [
       "APP_GUARD with a factory",
@@ -387,12 +406,12 @@ describe("what a NestJS application puts around every route", () => {
       ["guard RolesGuard"],
     ],
   ])("lists %s", async (_, app, expected) => {
-    expect(await gapsAround(GO, app)).toEqual(expected);
+    expect(await around(GO, app)).toEqual(expected);
   });
 
   it("leaves out what a test registers", async () => {
     expect(
-      await gapsAround(GO, {
+      await around(GO, {
         files: {
           "cats.test.ts": `import { NestFactory } from "@nestjs/core"; import { TokenGuard } from "./around";
             const app = await NestFactory.create({}); app.useGlobalGuards(new TokenGuard());`,
@@ -409,7 +428,7 @@ describe("what a NestJS application puts around every route", () => {
       async function start() { const app = await NestFactory.create(${module}); app.useGlobalGuards(new ${guard}()); }
       start();`;
     expect(
-      await gapsAround("@Get() go() {}", {
+      await around("@Get() go() {}", {
         files: {
           "web.ts": bootstrap("Web", "TokenGuard"),
           "admin.ts": bootstrap("Back", "RolesGuard"),
@@ -547,7 +566,7 @@ describe("the middleware in front of a NestJS route", () => {
       { ...everyRoute([]), "DogsController.dogs": [] },
     ],
   ])("covers %s", async (_, chain, expected) => {
-    expect(await gapsOf(ROUTES, module(chain))).toEqual(expected);
+    expect(await aroundEach(ROUTES, module(chain))).toEqual(expected);
   });
 
   it.each([
@@ -560,7 +579,7 @@ describe("the middleware in front of a NestJS route", () => {
       "BODY",
       'app.enableVersioning({ type: 0, defaultVersion: "1" });',
     );
-    const byRoute = await gapsOf(
+    const byRoute = await aroundEach(
       `@Controller("cats") export class CatsController {
         @Get("a") first() {}
         @Get("b") @Version("2") second() {}
@@ -574,7 +593,7 @@ describe("the middleware in front of a NestJS route", () => {
     const app = module(
       'consumer.apply(Maintenance).forRoutes({ path: "cats/b", method: RequestMethod.GET, version: "2" });',
     );
-    const byRoute = await gapsOf(
+    const byRoute = await aroundEach(
       `@Controller("cats") export class CatsController { @Get("b") @Version("2") go() {} }`,
       {
         files: {
@@ -633,7 +652,7 @@ describe("the middleware a NestJS application takes itself", () => {
     [
       "a function written in the call",
       "app.use((req: any, res: any, next: () => void) => next());",
-      [expect.stringMatching(/^middleware written on line \d+$/)],
+      [expect.stringMatching(/^middleware on line \d+$/)],
     ],
     [
       "one a function of the project makes",
@@ -696,7 +715,7 @@ describe("the middleware a NestJS application takes itself", () => {
       [],
     ],
   ])("lists %s", async (_, body, expected) => {
-    expect(await gapsAround("@Get() go() {}", started(body))).toEqual([
+    expect(await around("@Get() go() {}", started(body))).toEqual([
       ...expected,
       "middleware Maintenance",
     ]);
@@ -740,7 +759,7 @@ describe("the middleware a NestJS application takes itself", () => {
       "export function configure<T extends INestApplication>(app: T): T { app.use(requireLogin); return app; }",
     ],
   ])("follows %s", async (_, body, setup) => {
-    expect(await gapsAround("@Get() go() {}", calling(body, setup))).toEqual([
+    expect(await around("@Get() go() {}", calling(body, setup))).toEqual([
       LOGIN,
       "middleware Maintenance",
     ]);
@@ -752,7 +771,7 @@ describe("the middleware a NestJS application takes itself", () => {
       "export function configure(app: INestApplication | undefined) { app?.use(requireLogin); }",
     );
     expect(
-      await gapsAround("@Get() go() {}", { ...app, installed: false }),
+      await around("@Get() go() {}", { ...app, installed: false }),
     ).toEqual([LOGIN, "middleware Maintenance"]);
   });
 });
@@ -763,14 +782,17 @@ describe("the references a NestJS route has to what runs around it", () => {
       @Controller("cats")
       export class CatsController {
         @Get()
-        @UseGuards(RolesGuard, AuthGuard("jwt"))
+        @UseGuards(RolesGuard, SessionGuard("web"))
         @UseFilters(HttpFilter)
         go() { throw new NotFoundException(); }
       }`);
     expect(route?.metadata?.wrappers).toMatchObject({
       applied: [
-        { file: expect.stringContaining("around.ts"), name: "RolesGuard" },
-        { file: "@nestjs/passport", name: "guard AuthGuard" },
+        {
+          file: expect.stringContaining("around.ts"),
+          name: "RolesGuard.canActivate",
+        },
+        { file: "nest-sessions", name: "guard SessionGuard" },
         {
           file: expect.stringContaining("around.ts"),
           name: "HttpFilter",

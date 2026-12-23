@@ -36,7 +36,8 @@ export class OrdersController {
 | `throw new HttpException(body, 422)` | the status it is given |
 | `@Res()` or `@Next()` | response sends on Express `res` or Fastify `reply` (`{ passthrough: true }` keeps Nest's return response) |
 | `ParseIntPipe`, `ValidationPipe` or another pipe from `@nestjs/common` | the status it sends for a value it turns away. See [below](#the-pipes-in-nestjscommon). |
-| a guard, interceptor, exception filter or middleware, or a pipe of your own | a gap on every route it runs on that says which one it is. See [below](#guards-filters-middleware-and-pipes-of-your-own). |
+| a guard of your own, `AuthGuard("jwt")` or `ThrottlerGuard` | the statuses it sends, on every route it runs on. See [below](#guards). |
+| an interceptor, exception filter or middleware, or a pipe of your own | a gap on every route it runs on that says which one it is. See [below](#filters-interceptors-middleware-and-pipes-of-your-own). |
 | `@ApiResponse({ status })`, `@ApiNotFoundResponse()` | statuses declared in `@nestjs/swagger`, accepted during OpenAPI contract checks |
 | `@Body()`, `@Param()`, `@Query()`, `@Headers()`, `@Req()`, `@Session()`, `@UploadedFile()` | which parts of the request the handler reads |
 
@@ -58,7 +59,7 @@ This route sends a 422 when `id` isn't an integer, and suss records that beside 
 | `exceptionFactory` in the options | a response whose status is unread |
 | `DefaultValuePipe` | nothing, since it never turns a value away |
 
-The pipe can be on the parameter, the method, the class or the whole application, in the ways the next section lists for a guard. suss reads these pipes for NestJS 8 to 12. On any other version they leave a gap.
+The pipe can be on the parameter, the method, the class or the whole application, in the ways listed [below](#which-routes-they-run-on). suss reads these pipes for NestJS 8 to 12. On any other version they leave a gap.
 
 `ValidationPipe` doesn't check a parameter typed `CreateCat | null` when `strictNullChecks` is on, because TypeScript then writes `Object` as its type. suss leaves out the 400 there. An optional `cat?: CreateCat` is checked either way.
 
@@ -68,17 +69,52 @@ When suss can't tell what a pipe does, its status is low confidence and the reas
 - a class has only decorators from a package suss doesn't know
 - a parameter's type is `CreateCat | null` and the tsconfig doesn't say whether `strictNullChecks` is on
 
-## Guards, filters, middleware and pipes of your own
+## Guards
+
+```ts
+@Injectable()
+export class RolesGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const { user } = context.switchToHttp().getRequest();
+    if (!user) throw new UnauthorizedException();
+    return user.role === "admin";
+  }
+}
+```
+
+A route behind this guard can send a 401 or a 403 before its handler runs, and suss records both on the route.
+
+| In `canActivate` | suss records |
+|---|---|
+| `return false`, or a value that can be false, or a promise or an observable of one | a 403 |
+| `throw new UnauthorizedException()`, also in a service it calls | that status |
+| `return true` on every path | nothing |
+| a returned value suss can't read | a 403 at low confidence |
+| `context.getHandler()` or `context.getClass()` | its statuses at low confidence. A guard uses these to let a route through because of a decorator such as `@Public()`, and suss doesn't read that yet. |
+| `getResponse()`, or `super.canActivate(context)` of a package's class | what it returns and throws, and a gap, since it can send something else too |
+
+suss also knows two guards that NestJS publishes in packages of their own:
+
+| You write | suss records |
+|---|---|
+| `AuthGuard("jwt")` from `@nestjs/passport` 7 to 12 | a 401, and a gap, since a passport strategy can redirect the request or throw an error of its own |
+| `ThrottlerGuard` from `@nestjs/throttler` 2 to 6 | a 429, at low confidence on a route with `@SkipThrottle()` |
+
+Any other guard from a package leaves a gap. So does a class of yours that extends one and doesn't write `canActivate`, such as `class JwtAuthGuard extends AuthGuard("jwt")`.
+
+## Filters, interceptors, middleware and pipes of your own
 
 suss doesn't read what these send yet. It works out which of them run on a route, and leaves a gap on the route for each one:
 
 ```
-The guard RolesGuard runs before this route's handler and may respond first.
+The pipe TrimPipe runs before this route's handler and may respond first.
 ```
 
-A client that handles a status the handler never sends then gets a low-confidence finding that says which guard may send it.
+A client that handles a status the handler never sends then gets a low-confidence finding that says which pipe may send it.
 
-| Where you list it | Which routes get the gap |
+## Which routes they run on
+
+| Where you list it | Which routes it runs on |
 |---|---|
 | `@UseGuards(RolesGuard)` on a method, a class, or a class it extends | that method, or every route of the class |
 | `@Admin()`, a decorator of your own that calls `UseGuards` | the same |
@@ -90,7 +126,7 @@ A client that handles a status the handler never sends then gets a low-confidenc
 
 A pipe counts only on a method with a parameter it runs on, such as `@Body()`.
 
-When `forRoutes` or `app.use` has a path suss can't read, every route gets the gap.
+When `forRoutes` or `app.use` has a path suss can't read, the middleware counts for every route.
 
 suss reads `app.use(...)` where the code calls `NestFactory.create`, and in a function or a class that declares the type of `app`, such as `configure(app: INestApplication)`.
 
@@ -121,6 +157,8 @@ suss can't see what a decorator from a package does with its arguments. It takes
 - Middleware on an Express app you pass to Nest yourself, as in `new ExpressAdapter(server)`, leaves no gap either.
 - A guard that a package's own decorator applies leaves no gap either, since suss has no source for the decorator.
 - A class of your own that extends one of NestJS's pipes leaves a gap, like any other pipe of yours.
+- A route behind a guard that turns every request away still lists what its handler sends.
+- When a guard throws an error that isn't an `HttpException`, suss records the throw without the 500 NestJS sends for it. It does the same for a handler.
 - `PickType(CreateCat, ["name"])` and `OmitType` count as having a rule when any field of `CreateCat` has one, even if that field isn't in the new class.
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.
 - Route methods declared on a base class without `@Controller` aren't discovered on the base class and are missing from the `@Controller` subclass too.
