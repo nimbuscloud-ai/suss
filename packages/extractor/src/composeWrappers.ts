@@ -16,11 +16,13 @@ import {
   exchangesHttpResponses,
   readHttpMetadata,
   readWrapperMetadata,
+  unfollowedCallGap,
   withAppliedWrappers,
   withinScope,
   withWrapperMetadata,
   wrapperFor,
   wrapperIndex,
+  wrapperOutcomesFor,
 } from "@suss/behavioral-ir";
 
 import {
@@ -108,7 +110,7 @@ function composeOne(
         };
 
   const wrappers = covering.flatMap((reference): ResolvedWrapper[] => {
-    const found = wrapperFor(chain, reference);
+    const found = wrapperOutcomesFor(chain, reference);
     return found === undefined ? [] : [{ reference, summary: found }];
   });
   const settling: Settling = {
@@ -136,14 +138,32 @@ function composeOne(
       ? narrowed
       : { ...narrowed, transitions };
   }
-  const gaps = withContractStatusGaps(summary, own, [
+  const compared = withContractStatusGaps(summary, own, [
     ...everyHandlerOutcome(wrappers),
     ...handled,
   ]);
+  const unlisted = unlistedLibraryGaps(covering);
+  const gaps = unlisted.length === 0 ? compared : [...compared, ...unlisted];
   if (transitions === summary.transitions && gaps === summary.gaps) {
     return narrowed;
   }
   return { ...narrowed, transitions, gaps };
+}
+
+/** A gap for each library wrapper that may send something its pack doesn't list. */
+function unlistedLibraryGaps(applied: readonly WrapperReference[]): Gap[] {
+  const gaps = applied.flatMap(({ name, library }) =>
+    library?.mayAlso === undefined
+      ? []
+      : [
+          unfollowedCallGap({
+            callee: name,
+            reason: "unlistedInPack",
+            because: library.mayAlso,
+          }),
+        ],
+  );
+  return [...new Map(gaps.map((gap) => [gapKey(gap), gap])).values()];
 }
 
 /**
@@ -934,7 +954,7 @@ function attributed(
   const marked: Transition = {
     ...transition,
     metadata: withWrapperMetadata(transition.metadata, {
-      from: reference,
+      from: producerOf(transition, reference),
       ...(catchUncertain || mayBeCaught(transition)
         ? { catchUncertain: true }
         : {}),
@@ -946,6 +966,21 @@ function attributed(
   return reference.mayNotRun === undefined
     ? marked
     : withDoubt(marked, lowConfidence(reference.mayNotRun));
+}
+
+/**
+ * The wrapper as an outcome of it records it. A library's list is left
+ * out, since the outcome is one of the list's. A refusal the library may
+ * not send counts as one from a wrapper that may not run, so an error
+ * handler's response to it is in doubt too.
+ */
+function producerOf(
+  { confidence }: Transition,
+  { library, ...reference }: WrapperReference,
+): WrapperReference {
+  return library !== undefined && confidence?.level === "low"
+    ? { ...reference, mayNotRun: confidence.reason }
+    : reference;
 }
 
 /** The transition at low confidence for this reason, unless it is low for another already. */

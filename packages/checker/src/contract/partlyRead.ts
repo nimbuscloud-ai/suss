@@ -17,6 +17,7 @@ import {
   readsBesideTheRequest,
   readWrapperMetadata,
   wrapperFor,
+  wrapperOutcomesFor,
 } from "@suss/behavioral-ir";
 
 import { markedLow } from "../confidence.js";
@@ -169,7 +170,7 @@ export function statusesSentUnread(
   const unreadWrapper = (readWrapperMetadata(handler)?.applied ?? []).find(
     (reference) =>
       runsOnARoutePath(handler, reference, wrappers) &&
-      wrapperUnread(wrapperFor(wrappers, reference)),
+      wrapperUnread(wrapperOutcomesFor(wrappers, reference)),
   );
   if (unreadWrapper !== undefined) {
     return {

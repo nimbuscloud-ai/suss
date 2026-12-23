@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import { parseSummary } from "./index.js";
 import { withWrapperMetadata } from "./metadata.js";
 import {
   wrapperChain,
   wrapperFor,
   wrapperIndex,
+  wrapperOutcomesFor,
   wrappersAround,
 } from "./wrapperChain.js";
 
-import type { BehavioralSummary } from "./index.js";
+import type { BehavioralSummary, WrapperReference } from "./index.js";
 
 function unit(name: string, file: string, line: number): BehavioralSummary {
   return {
@@ -60,6 +62,68 @@ describe("wrapperIndex", () => {
   it("finds nothing for a file the run has no summaries from", () => {
     expect(
       wrapperFor(index, { file: "src/other.ts", name: "use" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("wrapperOutcomesFor", () => {
+  const guard = unit("requireCaller", "src/guard.ts", 3);
+  const index = wrapperIndex([guard]);
+  const basicAuth: WrapperReference = {
+    file: "hono/basic-auth",
+    name: "basicAuth",
+    library: {
+      refuses: [{ when: "the request has no valid credentials", status: 401 }],
+    },
+  };
+
+  it("gives a project's wrapper its summary", () => {
+    expect(
+      wrapperOutcomesFor(index, {
+        file: "src/guard.ts",
+        name: "requireCaller",
+      }),
+    ).toBe(guard);
+  });
+
+  it("writes a library's outcomes out as a summary, which the run has none of", () => {
+    const summary = wrapperOutcomesFor(index, basicAuth);
+
+    expect(parseSummary(summary)).toMatchObject({
+      kind: "middleware",
+      identity: { name: "basicAuth" },
+      transitions: [
+        {
+          conditions: [
+            {
+              type: "opaque",
+              sourceText: "the request has no valid credentials",
+            },
+          ],
+          output: {
+            type: "response",
+            statusCode: { type: "literal", value: 401 },
+          },
+        },
+      ],
+      gaps: [],
+    });
+    expect(wrapperFor(index, basicAuth)).toBeUndefined();
+  });
+
+  it("marks it as read in part when the library may send something else", () => {
+    const library = { refuses: [], mayAlso: "a strategy may respond" };
+
+    expect(
+      wrapperOutcomesFor(index, { ...basicAuth, library })?.gaps,
+    ).toMatchObject([
+      { type: "unreadOutcome", description: "a strategy may respond" },
+    ]);
+  });
+
+  it("gives nothing for a library's wrapper no pack lists", () => {
+    expect(
+      wrapperOutcomesFor(index, { file: "helmet", name: "default" }),
     ).toBeUndefined();
   });
 });

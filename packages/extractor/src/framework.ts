@@ -26,6 +26,7 @@ import type {
   StatusBounds,
 } from "@suss/behavioral-ir";
 import type { LibraryEnvVars } from "./libraryEnvReads.js";
+import type { LibraryWrapper } from "./libraryWrappers.js";
 import type {
   CallScope,
   Global,
@@ -2628,6 +2629,12 @@ export interface PatternPack {
    * argument. See `TransparentWrapper`.
    */
   transparentWrappers?: TransparentWrapper[];
+  /**
+   * Guards, pipes and middleware from a library that turn requests away,
+   * such as Hono's `basicAuth`, with the statuses they send. See
+   * `LibraryWrapper`.
+   */
+  libraryWrappers?: readonly LibraryWrapper[];
   /**
    * Where the framework hands a handler's rejected promise to the error
    * handlers only from some version on. A throw in an async route leaves

@@ -28,6 +28,7 @@ import type { Gap } from "./index.js";
  * `selfCallInMixin`: a call on `self` in a mixin that does not define the method, so the class that mixes it in decides what runs.
  * `unsettledJob`: a call that enqueues a background job, where the run could not settle which job.
  * `handedBlock`: a call in a block a file hands to a method as it loads, where that method decides whether the block runs.
+ * `unlistedInPack`: a library's own guard or middleware that may send something its pack doesn't list.
  */
 export type UnfollowedReason =
   | "noBody"
@@ -49,7 +50,8 @@ export type UnfollowedReason =
   /** The same, for something that runs before the handler and again on what it sends. */
   | "unreadAroundRoute"
   /** The same, for something that runs only after an error. */
-  | "unreadOnError";
+  | "unreadOnError"
+  | "unlistedInPack";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
@@ -62,6 +64,8 @@ export interface UnfollowedCall {
   readonly usedAsValue?: boolean;
   /** What the framework calls something it runs around a route, such as "guard". */
   readonly wrapperKind?: string;
+  /** Why something the pack doesn't list may happen, as part of a sentence. */
+  readonly because?: string;
 }
 
 /**
@@ -90,6 +94,7 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   unreadBeforeRoute: true,
   unreadAroundRoute: true,
   unreadOnError: true,
+  unlistedInPack: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -161,6 +166,8 @@ const STOP_SENTENCE: Record<
     `The ${wrapperKind ?? "wrapper"} ${callee} runs around this route's handler, and may respond first or change what the handler sends. suss didn't read it, so what it does is missing from this summary`,
   unreadOnError: ({ callee, wrapperKind }) =>
     `The ${wrapperKind ?? "error handler"} ${callee} runs when this route throws, and may change what the route sends. suss didn't read it, so what it sends is missing from this summary`,
+  unlistedInPack: ({ callee, because }) =>
+    `The library's ${callee} runs before this route's handler, and ${because ?? "it may respond in ways its pack doesn't list"}. Any other response it sends is missing from this summary`,
 };
 
 export function unfollowedCallGap(stop: UnfollowedCall): Gap {

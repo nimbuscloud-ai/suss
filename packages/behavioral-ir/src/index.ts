@@ -383,6 +383,7 @@ export {
   wrapperChain,
   wrapperFor,
   wrapperIndex,
+  wrapperOutcomesFor,
   wrappersAround,
 } from "./wrapperChain.js";
 
@@ -421,6 +422,7 @@ export type {
   RaisedClass,
   UnreadSubclasses,
 } from "./caughtBy.js";
+export type { LibraryOutcomes, LibraryRefusalRead } from "./libraryWrapper.js";
 
 // ---------------------------------------------------------------------------
 // Derived types

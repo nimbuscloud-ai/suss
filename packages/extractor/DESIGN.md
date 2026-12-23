@@ -48,6 +48,8 @@ Every transition a wrapper contributed records which wrapper under `wrappers.fro
 
 For everything else, a reader follows the chain in `wrappers.applied`. The effects along a whole request come from the wrapper summaries the chain points at. Those are what `inspect` prints under `Reaches:` and what `inspect --diff` compares. The CLI records a `wraps` call fact for each link, so the same reach walk that follows a call out of a route also follows the framework's call into a filter. Counting effects there counts each filter once, however many routes it covers.
 
+A guard or middleware that comes with a library has no summary, since its code isn't in the run. Its pack lists what it sends, in `libraryWrappers`. The adapter reads the arguments the code passes, and `libraryOutcomes` decides from those and the project's version which of the listed refusals apply. The result goes on the reference, under `library`. Composition then lists those refusals as it lists the responses of a wrapper it has a summary for, so scopes and error handlers apply to them too. The checker reads the same list. When the pack says the list is all the wrapper sends, a finding about another status on the route isn't doubted on the wrapper's account.
+
 Composition does not read the following:
 
 - **Anything after the continuation returns.** A middleware that inspects the response on the way back out is read up to the `next()` call and no further.

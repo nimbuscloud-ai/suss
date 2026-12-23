@@ -8,6 +8,7 @@
  * these functions.
  */
 
+import { librarySummaryOf } from "./libraryWrapper.js";
 import { readWrapperMetadata } from "./metadata.js";
 
 import type { BehavioralSummary, WrapperReference } from "./index.js";
@@ -58,6 +59,19 @@ export function wrapperFor(
     onLine[0] ??
     sharing[0]
   );
+}
+
+/**
+ * What this reference's wrapper does: its summary, or for a library's own
+ * wrapper the one its pack's list comes to. A reader that joins wrappers
+ * to the run's other units takes `wrapperFor` instead, since the second
+ * kind isn't one of them.
+ */
+export function wrapperOutcomesFor(
+  index: WrapperIndex,
+  reference: WrapperReference,
+): BehavioralSummary | undefined {
+  return wrapperFor(index, reference) ?? librarySummaryOf(reference);
 }
 
 /** The chain recorded on a unit, in the order it runs. */

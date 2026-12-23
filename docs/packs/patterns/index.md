@@ -92,6 +92,7 @@ The rest of the pack's fields:
 | [`discoveryInputs`](/packs/patterns/calls-and-hooks#discoveryinputs) | files outside the source that the pack reads |
 | [`projectHelpers`](/packs/patterns/calls-and-hooks#projecthelpers) | functions the project wrote around the library |
 | [`graphqlClients` and the client bindings](/packs/patterns/calls-and-hooks#graphql-clients) | which service a GraphQL operation goes to |
+| [`libraryWrappers`](/packs/patterns/discovery#librarywrappers) | the statuses a library's own guards, pipes and middleware send |
 | [`transparentWrappers`](/packs/patterns/calls-and-hooks#transparentwrappers) | a library wrapper that returns the function it was given |
 | [`asyncRejections`](/packs/patterns/calls-and-hooks#asyncrejections) | which framework versions pass an async handler's rejection to the error handlers |
 | [`parameterSuppliers`](/packs/patterns/calls-and-hooks#parametersuppliers) | a parameter decorator whose call is the injected value |
@@ -139,6 +140,7 @@ interface PatternPack {
   };
   projectHelpers?: ProjectHelpers;
   transparentWrappers?: TransparentWrapper[];
+  libraryWrappers?: LibraryWrapper[];
   asyncRejections?: AsyncRejections;
   parameterSuppliers?: Array<{ module: string; name: string }>;
   environmentObjects?: string[];
