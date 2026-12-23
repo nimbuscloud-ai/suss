@@ -156,6 +156,35 @@ function readRequirementsFile(
   return merge(parts);
 }
 
+/** `fastapi` in `fastapi[standard]==0.110.0 --hash=sha256:0f1e`. */
+const NAME_AT_START =
+  /^([a-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=!~;@]|\s-|$)/i;
+
+/** `fastapi` in `git+https://example.com/fork.git@main#egg=fastapi[standard]`. */
+const EGG_NAME = /[#&]egg=([a-z0-9][\w.-]*)/i;
+
+/**
+ * What one line asks for, or null for a comment. The parser refuses some
+ * lines pip takes, such as one with `--hash` or `===` in it. Those lines
+ * have the library's name too, which is all a pack suggestion needs.
+ * Throws for a line without one.
+ */
+function parseRequirement(line: string): Requirement | null {
+  const text = line
+    .trim()
+    .replace(/^--requirement[=\s]+/, "-r ")
+    .replace(/^--constraint[=\s]+/, "-c ");
+  try {
+    return parsePipRequirementsLine(text);
+  } catch (error) {
+    const name = (NAME_AT_START.exec(text) ?? EGG_NAME.exec(text))?.[1];
+    if (name === undefined) {
+      throw error;
+    }
+    return { type: "ProjectName", name };
+  }
+}
+
 function readRequirementLine(
   root: string,
   file: string,
@@ -168,8 +197,8 @@ function readRequirementLine(
     return empty();
   }
 
-  // An editable install points at a directory, and the line has no library name.
-  if (text.startsWith("-e ") || text.startsWith("--editable ")) {
+  // An editable install points at a directory, and the line has a library name only after `#egg=`.
+  if (/^(?:-e|--editable)[ =]/.test(text) && !EGG_NAME.test(text)) {
     return {
       named: [],
       unread: [
@@ -183,7 +212,7 @@ function readRequirementLine(
 
   let requirement: Requirement | null;
   try {
-    requirement = parsePipRequirementsLine(text);
+    requirement = parseRequirement(text);
   } catch {
     // A pip setting such as `--index-url` declares no library, so skipping it loses nothing.
     if (text.startsWith("-")) {
@@ -536,7 +565,7 @@ export function readInstallRequires(source: string): Reading<string[]> {
 
 function nameOfRequirement(requirement: string): string | null {
   try {
-    const parsed = parsePipRequirementsLine(requirement.trim());
+    const parsed = parseRequirement(requirement);
     if (parsed === null || !("name" in parsed)) {
       return null;
     }
