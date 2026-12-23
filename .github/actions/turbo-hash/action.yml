@@ -1,10 +1,10 @@
 name: Turbo hash
 description: >
-  Hash the git tree turbo reads: the workspace packages, the root
-  manifests, the Node version, the tsconfig files and the shared vitest
-  config. Two commits with the same hash share every turbo cache entry,
-  so this is the one place that computes it, for the turbo-cache action
-  and the warm-cache workflow to share.
+  Hash the git tree turbo reads: the workspace packages, the fixtures,
+  intent documents and forms their tests read, the root manifests, the
+  Node version and the shared configs. Two commits with the same hash
+  share every turbo cache entry, so this is the one place that computes
+  it, for the turbo-cache action and the warm-cache workflow to share.
 
 outputs:
   hash:
@@ -19,9 +19,11 @@ runs:
       shell: bash
       run: |
         HASH=$(git rev-parse \
-          HEAD:packages HEAD:tools \
+          HEAD:packages HEAD:plugins HEAD:tools \
+          HEAD:fixtures HEAD:intent HEAD:design/proposals/intent-layer-examples \
+          HEAD:.github/ISSUE_TEMPLATE HEAD:.github/DISCUSSION_TEMPLATE \
           HEAD:package.json HEAD:package-lock.json HEAD:turbo.json \
-          HEAD:.nvmrc \
+          HEAD:.nvmrc HEAD:biome.json \
           HEAD:tsconfig.base.json HEAD:tsconfig.typecheck.json \
           HEAD:vitest.shared.ts \
           | sha256sum | cut -c1-16)

@@ -118,7 +118,7 @@ const NOT_READ = [
 ];
 
 /** Every file of a commit a dogfood run could read, with its content's hash. Two commits with the same ones have the same counts. */
-function filesRead(cwd, commit) {
+export function filesRead(cwd, commit) {
   return git(cwd, ["ls-tree", "-r", commit])
     .split("\n")
     .filter((line) => {

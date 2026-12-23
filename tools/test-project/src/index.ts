@@ -18,6 +18,7 @@
 // one per test.
 
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   ModuleKind,
@@ -48,14 +49,14 @@ let strict: Project | undefined;
 /**
  * An empty in-memory Project reading fixture source the way suss reads a
  * codebase that ships no tsconfig. Everything an earlier caller wrote is
- * gone, including files written straight to the file system, so a caller
+ * gone, both the files and any compiler option it set, so a caller
  * sees what a fresh project would give it. A caller that keeps its
  * project past the next call gets a ts-morph error off the removed source
  * file rather than a wrong answer.
  */
 export function createTestProject(): Project {
   lenient = lenient ?? newProject({});
-  return empty(lenient);
+  return empty(lenient, {});
 }
 
 /**
@@ -65,7 +66,7 @@ export function createTestProject(): Project {
  */
 export function createStrictTestProject(): Project {
   strict = strict ?? newProject({ strict: true });
-  return empty(strict);
+  return empty(strict, { strict: true });
 }
 
 function newProject(overrides: CompilerOptions): Project {
@@ -78,9 +79,15 @@ function newProject(overrides: CompilerOptions): Project {
 }
 
 /** Take a project back to how it looked before anybody wrote to it. */
-function empty(project: Project): Project {
+function empty(project: Project, overrides: CompilerOptions): Project {
   for (const sourceFile of project.getSourceFiles()) {
     project.removeSourceFile(sourceFile);
+  }
+  const options = { ...testCompilerOptions, ...overrides };
+  // Setting options makes the project parse the default libraries again.
+  if (!isDeepStrictEqual(project.getCompilerOptions(), options)) {
+    project.compilerOptions.reset();
+    project.compilerOptions.set(options);
   }
   const host = project.getFileSystem();
   // The default libraries live outside the enumerable file system, so

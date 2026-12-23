@@ -2,9 +2,9 @@
  * One project read from two folders writes the same summaries. `check
  * --base` reads the base under the temp folder and the checkout where it
  * is, so any part of a summary that follows the absolute path shows up as
- * a change nobody made. One folder is inside this package, which sorts
- * before TypeScript's default library at /node_modules/typescript/lib,
- * and the other is under the temp folder, which sorts after it.
+ * a change nobody made. The first folder sorts before TypeScript's default
+ * library at /node_modules/typescript/lib, and the second is under the temp
+ * folder, which sorts after it.
  */
 
 import { execFileSync } from "node:child_process";
@@ -58,7 +58,7 @@ afterEach(() => {
 function projectFolder(parent: string, name: string): string {
   fs.mkdirSync(parent, { recursive: true });
   const folder = fs.realpathSync(
-    fs.mkdtempSync(path.join(parent, "anywhere-")),
+    fs.mkdtempSync(path.join(parent, "suss-anywhere-")),
   );
   made.push(folder);
   const project = path.join(folder, name);
@@ -67,9 +67,16 @@ function projectFolder(parent: string, name: string): string {
   return project;
 }
 
-/** Every `.suss` folder is gitignored. */
-function inThisPackage(name: string): string {
-  return projectFolder(path.resolve(__dirname, "..", ".suss"), name);
+/**
+ * In this package's `.suss`, which git ignores. A checkout under the temp
+ * folder sorts after the library too, so then it's in the home folder.
+ */
+function beforeTheLibrary(name: string): string {
+  const inThisPackage = path.resolve(__dirname, "..", ".suss");
+  return projectFolder(
+    inThisPackage < DEFAULT_LIBRARY ? inThisPackage : os.homedir(),
+    name,
+  );
 }
 
 function inTheTempFolder(name: string): string {
@@ -104,7 +111,7 @@ async function summariesOf(root: string, flags: string[]): Promise<string> {
 
 describe("a project read from two folders", () => {
   it("writes the same TypeScript summaries when the project augments a global interface", async () => {
-    const before = inThisPackage("window-app");
+    const before = beforeTheLibrary("window-app");
     const after = inTheTempFolder("window-app");
     expect(before < DEFAULT_LIBRARY && DEFAULT_LIBRARY < after).toBe(true);
     writeFiles(before, WINDOW_APP);
@@ -126,7 +133,7 @@ describe("a project read from two folders", () => {
   });
 
   it("writes the same Python summaries", async () => {
-    const before = inThisPackage("dispatch-app");
+    const before = beforeTheLibrary("dispatch-app");
     const after = inTheTempFolder("dispatch-app");
     copyFixture("dispatch-edges-python", before);
     copyFixture("dispatch-edges-python", after);
@@ -140,7 +147,7 @@ describe("a project read from two folders", () => {
   });
 
   it("writes the same Ruby summaries", async () => {
-    const before = inThisPackage("dispatch-app");
+    const before = beforeTheLibrary("dispatch-app");
     const after = inTheTempFolder("dispatch-app");
     copyFixture("dispatch-edges-ruby", before);
     copyFixture("dispatch-edges-ruby", after);

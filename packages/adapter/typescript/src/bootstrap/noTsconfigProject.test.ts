@@ -4,7 +4,11 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { testCompilerOptions } from "@suss/test-project";
+import {
+  createStrictTestProject,
+  createTestProject,
+  testCompilerOptions,
+} from "@suss/test-project";
 
 import { createProjectWithoutTsconfig } from "./noTsconfigProject.js";
 import { findNearestTsconfig, findSourceFiles } from "./sourceFolders.js";
@@ -173,6 +177,18 @@ describe("the options tests read fixture source with", () => {
       }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("are the same for the next test after one set its own", () => {
+    for (const create of [createTestProject, createStrictTestProject]) {
+      const before = create().getCompilerOptions();
+      create().compilerOptions.set({
+        baseUrl: "/",
+        paths: { "*": ["types/*"] },
+        strict: !before.strict,
+      });
+      expect(create().getCompilerOptions()).toEqual(before);
     }
   });
 });

@@ -10,8 +10,8 @@ name: Warm cache
 # installing or building anything. The next pull request that does not
 # touch a package then restores a warm cache instead of a cold one.
 #
-# The merge commit has the same tree as the merge ref CI already tested,
-# so hashing HEAD here reproduces the hash the pull request's run
+# When the branch was up to date, the merged commit has the tree CI
+# tested, so hashing HEAD here gives the hash the pull request's run
 # uploaded its artifact under.
 on:
   push:
