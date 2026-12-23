@@ -346,6 +346,32 @@ describe("an axum router written as a chain of calls", () => {
     ]);
   });
 
+  it("reads a nested router as if a test that nests or serves it weren't there", () => {
+    const TESTS = "/tests/admin.rs";
+    const admin = call({ name: "Router", file: USERS });
+    const adminEnd = link(
+      admin,
+      "route",
+      [path("/stats"), methods(USERS, ["get", "stats"])],
+      USERS,
+    );
+    const root = call({ name: "Router" });
+    link(root, "nest", [path("/admin"), built(adminEnd, "admin")]);
+    call({ name: "into_make_service", on: adminEnd, file: TESTS });
+    const testRoot = call({ name: "Router", file: TESTS });
+    link(testRoot, "nest", [path("/test"), built(adminEnd, "admin")], TESTS);
+
+    expect(
+      said(
+        composeAppRoutes(
+          AXUM_ROUTES,
+          [MAIN, USERS, TESTS].map((file) => module(file, AXUM_NAMES)),
+          (one) => one.file?.() === TESTS,
+        ),
+      ),
+    ).toEqual(["GET /admin/stats stats"]);
+  });
+
   it("claims no path for a route whose own path does not read, or for routers that only mount each other", () => {
     const root = call({ name: "Router" });
     link(root, "route", [name("PATH"), methods(MAIN, ["get", "dynamic"])]);
@@ -503,15 +529,20 @@ const CHI_ROUTES: RouteTableDeclaration = {
 const MAIN_GO = "/app/main.go";
 const API_GO = "/app/api/router.go";
 
+const TEST_GO = "/app/api/router_test.go";
+
 function chi(): RouteSet {
   return composeAppRoutes(
     CHI_ROUTES,
-    [MAIN_GO, API_GO].map((file) => module(file, { NewRouter: "NewRouter" })),
+    [MAIN_GO, API_GO, TEST_GO].map((file) =>
+      module(file, { NewRouter: "NewRouter" }),
+    ),
+    (one) => one.file?.() === TEST_GO,
   );
 }
 
 describe("a chi router mounted onto another", () => {
-  it("serves a mounted router's routes under the mount alone, and at the top level too when the program serves it", () => {
+  it("serves a mounted router's routes under the mount alone, and at the top level too when the program serves it outside a test", () => {
     const apiRouter = call({ name: "NewRouter", file: API_GO });
     call({
       name: "Get",
@@ -532,15 +563,16 @@ describe("a chi router mounted onto another", () => {
       args: [path("/api"), built(apiRouter, "api.Router()")],
       file: MAIN_GO,
     });
-    const listen = (router: CallOps) =>
+    const listen = (router: CallOps, file = MAIN_GO) =>
       call({
         name: "ListenAndServe",
         args: [path(":4533"), built(router, "r")],
-        file: MAIN_GO,
+        file,
         from: { module: "net/http", name: "ListenAndServe" },
       });
 
     listen(r);
+    listen(apiRouter, TEST_GO);
     expect(said(chi())).toEqual(["GET /ping ping", "GET /api/songs songs"]);
     listen(apiRouter);
     expect(said(chi())).toEqual([

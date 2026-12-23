@@ -258,12 +258,14 @@ function compose(
 function composedSet(
   files: readonly FileSpec[],
   table: RouteTableDeclaration = TABLE,
+  inTestCode: (call: CallOps) => boolean = () => false,
 ): RouteSet {
   return composeRoutes(table, {
     files: files.map(file),
     ownerOf: () => ({ table: "app" }),
     include: () => null,
     naming: { singular: (word) => word, plural: (word) => word },
+    inTestCode,
   });
 }
 
@@ -926,6 +928,69 @@ describe("a route a table whose entries are made on a value claims no path for",
     ]).gaps.map((gap) => (gap.kind === "unread" ? (gap.at ?? null) : gap));
 
     expect(gaps).toEqual(["/auth", "", "/plugins", null]);
+  });
+});
+
+describe("a router mounted in test code", () => {
+  const TESTS = "/tests/test_items.py";
+  const inTests = { file: TESTS };
+
+  /** Production's `items`, on its app when `mounted`, and what the test makes beside it. */
+  function withTest(
+    mounted: boolean,
+    test: (items: CallOps) => Omit<FileSpec, "path">,
+  ): RouteSet {
+    const root = app();
+    const items = router(path("/items"));
+    return composedSet(
+      [
+        {
+          path: MAIN,
+          calls: [
+            root,
+            items,
+            ...(mounted ? [include(root, ref(items), path("/v1"))] : []),
+          ],
+          decorated: [under(fn("item"), get(items, "/{id}"))],
+        },
+        { path: TESTS, ...test(items) },
+      ],
+      TABLE,
+      (one) => one.file?.() === TESTS,
+    );
+  }
+
+  it("is read as if the test weren't there when production makes it, with no gap for the mount", () => {
+    const test = (items: CallOps) => {
+      const root = app(inTests);
+      return {
+        calls: [root, include(root, ref(items), path("/api"), inTests)],
+      };
+    };
+
+    expect(said(withTest(true, test).outcomes)).toEqual([
+      "GET /v1/items/{id} item",
+    ]);
+    expect(said(withTest(false, test).outcomes)).toEqual(["unreached item"]);
+    expect(withTest(false, test).gaps).toEqual([]);
+  });
+
+  it("is served where the test mounts it when the test makes it, in a loop with one of production's", () => {
+    const { outcomes } = withTest(false, (items) => {
+      const root = app(inTests);
+      const failing = router(path("/failing"), inTests);
+      const both = value({ source: "[]", list: [ref(items), ref(failing)] });
+      const each = value({ source: "r", element: both });
+      return {
+        calls: [root, failing, include(root, each, path("/api"), inTests)],
+        decorated: [under(fn("fail"), get(failing, "/x", inTests))],
+      };
+    });
+
+    expect(said(outcomes)).toEqual([
+      "GET /api/failing/x fail",
+      "unreached item",
+    ]);
   });
 });
 

@@ -13,7 +13,9 @@
  * the route's own router is said before one about a router above it.
  */
 
+import { isTestFileIn } from "@suss/behavioral-ir/files";
 import { composeAppRoutes } from "@suss/recognize";
+import { filesOnlyTestsRun } from "@suss/resolution";
 
 import { rangeOf } from "./ast.js";
 import { pythonModuleOps } from "./declaredDiscovery.js";
@@ -112,9 +114,19 @@ export function buildRouteTables(
   const displayPaths = new Map(
     files.map((file) => [file.file, file.displayPath]),
   );
+  const onlyTests =
+    patterns.length === 0
+      ? new Set<string>()
+      : filesOnlyTestsRun(
+          facts,
+          files.map(({ file }) => file),
+          (file) => isTestFileIn(facts, file),
+        );
+  const inTestCode = (call: CallOps): boolean =>
+    onlyTests.has(call.file?.() ?? "");
   const byPattern = new Map<PythonDiscoveryPattern, PatternRoutes>();
   for (const pattern of patterns) {
-    const set = composeAppRoutes(pattern.routes.table, sources);
+    const set = composeAppRoutes(pattern.routes.table, sources, inTestCode);
     byPattern.set(pattern, { ...indexOutcomes(set.outcomes), gaps: set.gaps });
   }
   const sentencesOf = (pattern: PythonDiscoveryPattern): Sentences => ({

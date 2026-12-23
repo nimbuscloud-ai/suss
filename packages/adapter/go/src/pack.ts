@@ -229,10 +229,16 @@ export function goRouteSets(
     module: goModuleOps(file.parsed, db),
     displayPath: file.displayPath,
   }));
+  const tests = new Set(
+    files
+      .filter(({ parsed }) => parsed.testCode !== null)
+      .map(({ parsed }) => parsed.path),
+  );
+  const inTestCode = (call: CallOps): boolean => tests.has(call.file?.() ?? "");
   return patterns.map(({ pack, pattern }) => ({
     pack,
     pattern,
-    set: composeAppRoutes(pattern.table, sources),
+    set: composeAppRoutes(pattern.table, sources, inTestCode),
   }));
 }
 

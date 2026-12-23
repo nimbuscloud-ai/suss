@@ -25,3 +25,30 @@ export function importedFilesByFile(
   }
   return byFile;
 }
+
+/**
+ * The files of a run that only tests run: each one `isTest` accepts,
+ * unless a file it doesn't accept imports it, directly or through other
+ * files. A test folder's helper that production imports is production's.
+ */
+export function filesOnlyTestsRun(
+  db: Database,
+  files: readonly string[],
+  isTest: (file: string) => boolean,
+): ReadonlySet<string> {
+  const onlyTests = new Set(files.filter(isTest));
+  if (onlyTests.size === 0) {
+    return onlyTests;
+  }
+  const imported = importedFilesByFile(db, (file) => file);
+  // Grows while it is read, by each test file production turns out to run.
+  const production = files.filter((file) => !onlyTests.has(file));
+  for (const file of production) {
+    for (const one of imported.get(file) ?? []) {
+      if (onlyTests.delete(one)) {
+        production.push(one);
+      }
+    }
+  }
+  return onlyTests;
+}

@@ -524,6 +524,21 @@ def build_test_app():
 
 Discovery asks the same question through `routeOnDroppedApp` before it builds the route's unit, and the route is reported again as soon as the function returns the app, runs it, or hands it anywhere.
 
+### A mount only tests run
+
+A test often mounts one of the project's routers on an app of its own:
+
+```python
+def test_lists_orders():
+    app = FastAPI()
+    app.include_router(orders, prefix="/api")
+    assert TestClient(app).get("/api/orders").status_code == 200
+```
+
+That says where the test serves the router, and nothing about production. So suss leaves out what a test's calls say about a router, a namespace, an `Api` or a blueprint that production code makes, whether the test mounts it, registers it, or passes its own app to a production function that adds the routes. The route comes out as it would with the tests deleted. A router that a test makes keeps the path the test gives it.
+
+`isTestFileIn` says which files are tests. One of them counts as production's when a production file imports it, directly or through other files. `filesOnlyTestsRun` in `@suss/resolution` works that out from the `importsFile` facts.
+
 ## What a file reads from the environment
 
 `os.environ` is part of the standard library, so the adapter recognizes reads of it without a pack. Each read becomes the same `config-read` interaction that the TypeScript adapter emits for `process.env.X`, on the `runtime-config` binding, and is spelled `os.environ["X"]` whichever way the source wrote it. The runtime-config checker pairs those reads against what a template declares for the function the file runs in.
