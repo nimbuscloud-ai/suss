@@ -17,12 +17,14 @@ import {
   verbs,
 } from "@suss/recognize";
 
+import { HTTPX_CODES } from "./codes.js";
+
 import type { PythonPack } from "@suss/adapter-python";
 import type { PackDeclaration } from "@suss/ir-core";
 import type { OneArgument, RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "3";
+const PACK_VERSION = "4";
 
 const URL_FIRST: OneArgument = { at: 0, keyword: "url" };
 
@@ -66,6 +68,19 @@ export const HTTPX = httpRequests({
   .response({
     statusCode: ["status_code"],
     success: ["is_success"],
+    statusRanges: {
+      is_informational: [100, 199],
+      is_redirect: [300, 399],
+      is_client_error: [400, 499],
+      is_server_error: [500, 599],
+      is_error: [400, 599],
+    },
+    // Since httpx 0.20 it raises on a redirect too, unlike the one in requests.
+    raisesOnFailure: {
+      method: "raise_for_status",
+      passes: [200, 299],
+      raises: "httpx.HTTPStatusError",
+    },
     body: ["json", "text", "content"],
     failureDelivery: "response",
     redirectDelivery: "response",
@@ -80,6 +95,11 @@ export function httpxClient(): PythonPack {
     protocol: "http",
     discovery: [],
     requestRecognizers: requestRecognizersOf([HTTPX]),
+    statusCodeConstants: HTTPX_CODES,
+    libraryExceptions: {
+      "httpx.HTTPError": {},
+      "httpx.HTTPStatusError": { extends: "httpx.HTTPError" },
+    },
     // Both classes document `__enter__` as returning the client, so
     // `with httpx.Client() as c` puts the constructed client in c.
     contextManagers: [

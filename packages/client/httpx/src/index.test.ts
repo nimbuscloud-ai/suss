@@ -9,6 +9,7 @@ import {
 
 import { HTTPX, httpxClient } from "./index.js";
 
+import type { Predicate } from "@suss/behavioral-ir";
 import type { RawCodeStructure } from "@suss/extractor";
 
 const FILE = "app/orders.py";
@@ -38,6 +39,70 @@ function boundary(units: RawCodeStructure[]): {
   }
   return { method: semantics.method, path: semantics.path };
 }
+
+describe("what a caller does with the response", () => {
+  /** Each path's ending and the tests on it, the ones it failed with a `not`. */
+  async function paths(...body: string[]): Promise<unknown[]> {
+    const [unit] = await unitsIn(
+      [
+        "import httpx",
+        "",
+        "def fetch():",
+        '    r = httpx.get("/orders")',
+        ...body.map((line) => `    ${line}`),
+        "    return r.json()",
+      ].join("\n"),
+    );
+    return (unit?.branches ?? []).map(({ terminal, conditions }) => [
+      terminal.exceptionType ?? terminal.kind,
+      ...conditions.map(
+        ({ structured, polarity }) =>
+          `${polarity === "negative" ? "not " : ""}${boundsOf(structured)}`,
+      ),
+    ]);
+  }
+
+  function boundsOf(test: Predicate | null): string {
+    if (test?.type === "compound") {
+      return test.operands.map(boundsOf).join(" & ");
+    }
+    return test?.type === "comparison" && test.right.type === "literal"
+      ? `${test.op} ${test.right.value}`
+      : "unread";
+  }
+
+  it.each([
+    ["is_error", "gte 400"],
+    ["is_client_error", "gte 400 & lte 499"],
+    ["is_server_error", "gte 500"],
+    ["is_redirect", "gte 300 & lte 399"],
+    ["is_informational", "lte 199"],
+  ])("reads r.%s as a test of the status", async (member, bounds) => {
+    expect(await paths(`if r.${member}:`, "    return None")).toEqual([
+      ["return", bounds],
+      ["return", `not ${bounds}`],
+    ]);
+  });
+
+  it.each(["httpx.codes.NOT_FOUND", "httpx.codes.not_found"])(
+    "reads %s as 404",
+    async (written) => {
+      expect(
+        await paths(`if r.status_code == ${written}:`, "    return None"),
+      ).toEqual([
+        ["return", "eq 404"],
+        ["return", "not eq 404"],
+      ]);
+    },
+  );
+
+  it("raises at raise_for_status() for anything but a 2xx", async () => {
+    expect(await paths("r.raise_for_status()")).toEqual([
+      ["HTTPStatusError", "not gte 200 & lte 299"],
+      ["return", "gte 200 & lte 299"],
+    ]);
+  });
+});
 
 describe("a function that calls httpx", () => {
   it("is a client of the route the call names", async () => {

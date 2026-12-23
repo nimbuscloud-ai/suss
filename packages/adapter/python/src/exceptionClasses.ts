@@ -155,7 +155,7 @@ export function bindExceptions(
   const patterns = packs.flatMap((pack) => pack.discovery);
   const listed = Object.assign(
     {},
-    ...patterns.map((pattern) => pattern.libraryExceptions ?? {}),
+    ...[...packs, ...patterns].map((one) => one.libraryExceptions ?? {}),
   ) as NonNullable<PythonDiscoveryPattern["libraryExceptions"]>;
   const ancestorsOf = (name: string): string[] => {
     const above = listed[name]?.extends;
@@ -182,6 +182,14 @@ function exceptionsOf(db: Database | undefined): RunExceptions {
 /** The calls that end a request with a status, as every pack of the run lists them. */
 export function statusCallsOf(db: Database | undefined): StatusCallsOfRun {
   return exceptionsOf(db).calls;
+}
+
+/** The class a pack says a library method raises, by its path in `libraryExceptions`. */
+export function libraryClassRaised(
+  name: string,
+  db: Database | undefined,
+): RaisedClass {
+  return classRaisedBy({ callee: name }, null, db);
 }
 
 /** The class a status call raises. One no pack lists is an exception whose parents the run did not read. */

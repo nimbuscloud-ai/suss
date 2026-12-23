@@ -16,7 +16,7 @@ import {
   withSettledCondition,
 } from "@suss/extractor";
 
-import { children, NodeSet } from "../ast.js";
+import { children, NodeMap, NodeSet } from "../ast.js";
 import { catchersIn, handlersIn, rethrownTry } from "../caughtBy.js";
 import { guardInputs } from "../provenance.js";
 import { lowerPythonBody } from "./lowering.js";
@@ -24,7 +24,7 @@ import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
 import { settledConditionOf } from "./settledConditions.js";
 import { type StatusWrite, statusSetLastOn } from "./statusWrites.js";
 
-import type { RaisedClass } from "@suss/behavioral-ir";
+import type { Predicate, RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
   BranchOnPath,
@@ -120,8 +120,12 @@ export interface EnumerateBodyOptions {
   fallthrough?: TerminalBranch;
   /** The project's facts, so a condition over a named constant reads the value that constant was written as. */
   facts?: Database | undefined;
+  /** What a condition reads at a node, where the caller knows more than the node says. */
+  known?: GuardInputs;
   /** The tests whose arms stay separate branches after they rejoin. */
   keepsArms?: KeepsArms<PyNode>;
+  /** Whether what a `return` gives back is a test to list both ways through. It also has to keep its arms. */
+  splitsOnReturned?: ((value: PyNode) => boolean) | undefined;
   /** Calls to read the paths to, each as a branch that ends in `ending`, the way a hand-off to a helper is read. */
   pathsToCalls?: readonly { call: PyNode; ending: TerminalBranch }[];
   /** The statuses the body sets on response objects before it returns. */
@@ -154,8 +158,11 @@ function conditionInputs(
     ),
   );
   return operands.length === 0
-    ? undefined
-    : guardInputs(operands, { facts: options.facts, unit });
+    ? options.known
+    : new Map([
+        ...(options.known ?? []),
+        ...guardInputs(operands, { facts: options.facts, unit }),
+      ]);
 }
 
 /** The class a branch raises and the handlers it is written under. */
@@ -220,6 +227,13 @@ export function enumerateBodyBranches(
       .map((response) => response.statement),
     ...continuations,
   ]);
+  const returnsWhen = new NodeMap<Predicate>();
+  for (const { statement, unless } of options.raised) {
+    if (unless !== undefined) {
+      returnsWhen.set(statement, unless);
+    }
+  }
+  const { keepsArms } = options;
   const calls = options.pathsToCalls ?? [];
   const writes = options.statusWrites ?? [];
   const handlers =
@@ -239,8 +253,15 @@ export function enumerateBodyBranches(
     calls: calls.map(({ call }) => call),
     marks: writes.map((write) => write.node),
     lower: (terminals) =>
-      lowerPythonBody(options.body, terminals, leavesByCall, catchers),
-    keepsArms: options.keepsArms,
+      lowerPythonBody(options.body, terminals, leavesByCall, catchers, {
+        mayReturn: returnsWhen,
+        onTest: keepsArms,
+        onReturned: options.splitsOnReturned,
+      }),
+    keepsArms:
+      keepsArms === undefined
+        ? undefined
+        : (condition) => returnsWhen.has(condition) || keepsArms(condition),
   });
   const writesAt = new Map<number, StatusWrite[]>();
   writes.forEach((write, index) => {
@@ -263,7 +284,8 @@ export function enumerateBodyBranches(
       structured:
         expression === null
           ? null
-          : predicateOf(expression, options.facts, inputs),
+          : (returnsWhen.get(expression) ??
+            predicateOf(expression, options.facts, inputs)),
       polarity: condition.polarity,
       source: condition.source,
     };

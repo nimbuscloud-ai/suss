@@ -280,6 +280,21 @@ A URL that says nothing about where the request goes still makes a request, so i
 
 A pack also declares which members of the response object contain the status, the success flag and the body. Those member names go on the summary. The adapter walks the caller's body the same way it walks a route's, so when the caller tests one of those members, the test becomes a path whose condition refers to that member. `suss check` reads the status in that condition and reports a caller that handles a status the other side never sends. For that to work, a condition records a member as the name it starts from plus the members read off it. Without that, nothing could find the status in the condition.
 
+`paths/predicates.ts` turns these ways of writing a test into the comparisons they mean, so the reader of a status needs one form:
+
+| Written | Read as |
+| --- | --- |
+| `r.status_code == HTTPStatus.NOT_FOUND`, `requests.codes.not_found` | a comparison with 404. The standard library's numbers are in `stdlib/httpStatus.ts`, and a pack lists its library's under `statusCodeConstants` |
+| `r.status_code in (404, 410)`, or a list, a set or a name for one | an equality with each value, joined with `or`. A collection with a value suss can't tell stays opaque |
+| `r.status_code in range(200, 300)`, `200 <= r.status_code < 300`, `r.status_code // 100 == 2` | the two bounds, joined with `and` |
+| `status = r.status_code` and then `status == 404`, `(status := r.status_code) == 404` | a comparison on `r.status_code`. A local that more than one statement sets keeps its own name. So does a copy of anything but the response's status, such as `before = task.status`, because the program may have changed `task` by the time it tests `before` |
+| `requests.get(url).status_code == 404` | a comparison on the member of that call, with the call's text, so two calls with different arguments are two tests |
+| `r.is_error` | the bounds the pack gives under `statusRanges` |
+
+A test inside one statement makes two paths as well when it is on the status: `return r.json() if r.ok else None`, and `return r.ok`, which gives back true on one path and false on the other.
+
+`r.raise_for_status()` is a raise that only happens sometimes. The pack says which statuses it returns for and which class it raises, and the lowering writes the call as an `if` with that raise in it. The path engine then treats it as any other raise, so an `except` that catches the class gets the paths where the status failed.
+
 ## What a body does with the database
 
 The SQLAlchemy and SQLModel packs declare their chains with `@suss/recognize`: one for each of the library's query types, and one for the functions a statement is built with. A chain on a query type starts at a value the adapter's fact source types as one of them:

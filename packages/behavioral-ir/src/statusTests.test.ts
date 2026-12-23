@@ -6,6 +6,8 @@ import {
   refEndsInMember,
   replacePredicateRefs,
   statusMembersOf,
+  statusRangesTested,
+  statusWithin,
   testsStatus,
 } from "./statusTests.js";
 
@@ -24,6 +26,99 @@ const pythonStatus: ValueRef = {
 };
 
 const literal = (value: number): ValueRef => ({ type: "literal", value });
+
+describe("statusWithin", () => {
+  const bound = (op: "gte" | "lte", value: number): Predicate => ({
+    type: "comparison",
+    left: pythonStatus,
+    op,
+    right: literal(value),
+  });
+
+  it("compares with both ends of the range", () => {
+    expect(statusWithin(pythonStatus, [200, 299])).toEqual({
+      type: "compound",
+      op: "and",
+      operands: [bound("gte", 200), bound("lte", 299)],
+    });
+  });
+
+  it("leaves out an end that every status is inside", () => {
+    expect(statusWithin(pythonStatus, [100, 399])).toEqual(bound("lte", 399));
+    expect(statusWithin(pythonStatus, [400, 599])).toEqual(bound("gte", 400));
+  });
+});
+
+describe("statusRangesTested", () => {
+  const ranges = { is_error: [400, 599], isError: [400, 599] } as const;
+  const truthy = (subject: ValueRef, negated = false): Predicate => ({
+    type: "truthinessCheck",
+    subject,
+    negated,
+  });
+  const failed = (left: ValueRef): Predicate => ({
+    type: "comparison",
+    left,
+    op: "gte",
+    right: literal(400),
+  });
+  const isError: ValueRef = {
+    type: "dependency",
+    name: "resp",
+    accessChain: ["is_error"],
+  };
+
+  it("reads a range member as a test of the status, under any nesting", () => {
+    const other = truthy({ type: "unresolved", sourceText: "x" });
+    const p: Predicate = {
+      type: "compound",
+      op: "or",
+      operands: [{ type: "negation", operand: truthy(isError) }, other],
+    };
+
+    expect(statusRangesTested(p, ranges, "status_code")).toEqual({
+      type: "compound",
+      op: "or",
+      operands: [{ type: "negation", operand: failed(pythonStatus) }, other],
+    });
+  });
+
+  it("keeps the negation of a check that has one", () => {
+    expect(
+      statusRangesTested(truthy(isError, true), ranges, "status_code"),
+    ).toEqual({ type: "negation", operand: failed(pythonStatus) });
+  });
+
+  it("reads the member off an input and off a call's result", () => {
+    const input = (member: string): ValueRef => ({
+      type: "input",
+      inputRef: "resp",
+      path: [member],
+    });
+    const derived: ValueRef = {
+      ...fetchStatus,
+      derivation: { type: "propertyAccess", property: "isError" },
+    } as ValueRef;
+
+    expect(
+      statusRangesTested(truthy(input("is_error")), ranges, "status_code"),
+    ).toEqual(failed(input("status_code")));
+    expect(statusRangesTested(truthy(derived), ranges, "status")).toEqual(
+      failed(fetchStatus),
+    );
+  });
+
+  it("leaves every other test as it is", () => {
+    for (const p of [
+      failed(isError),
+      truthy({ type: "dependency", name: "resp", accessChain: ["toString"] }),
+      truthy({ type: "dependency", name: "resp", accessChain: [] }),
+      truthy({ type: "unresolved", sourceText: "is_error" }),
+    ]) {
+      expect(statusRangesTested(p, ranges, "status_code")).toEqual(p);
+    }
+  });
+});
 
 describe("testsStatus", () => {
   it("reads a comparison on a status member through a negation", () => {
