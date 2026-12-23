@@ -13,7 +13,9 @@ import path from "node:path";
 
 import { ts } from "ts-morph";
 
-/** The folders the system didn't let suss list, with its error for each. */
+import { isGone } from "@suss/extractor";
+
+/** The folders the system didn't let suss list, with its error for each. The run decides which errors it can go on after. */
 export type RefusedFolders = ReadonlyMap<string, unknown>;
 
 interface Names {
@@ -72,7 +74,7 @@ export function readDirectoryNoting(
         return namesOf(listed);
       } catch (error) {
         const folder = path.resolve(listed);
-        if (isRefusal(error) && !leavesOutAllOf(folder)) {
+        if (!isGone(error) && !leavesOutAllOf(folder)) {
           refused.set(folder, error);
         }
         return { files: [], directories: [] };
@@ -113,10 +115,4 @@ function targetOf(link: string): fs.Stats | null {
   } catch {
     return null;
   }
-}
-
-/** Whether the system kept suss from something that is there. */
-export function isRefusal(error: unknown): boolean {
-  const { errno, code } = Object(error) as Partial<NodeJS.ErrnoException>;
-  return errno !== undefined && code !== "ENOENT";
 }
