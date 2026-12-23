@@ -53,7 +53,7 @@ const VERSION = "3";
 /** The handlers the template points at in each file, found by the path the `Handler` spells, and all the functions it deploys in the language. */
 function handlers(
   entries: ManifestMatch["entries"],
-  functions: ManifestMatch["functions"],
+  functions: NonNullable<ManifestMatch["functions"]>,
 ): DeclaredDiscoveryPattern {
   return { kind: "handler", match: { type: "manifest", entries, functions } };
 }
