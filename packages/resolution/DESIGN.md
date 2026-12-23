@@ -1509,8 +1509,10 @@ heldBy(x, y)                     the value built at x is held at y: x
                                  or a read of it off that module, the
                                  parameter a project function takes it
                                  as, a call to a project function that
-                                 returns it, or a call to a method of
-                                 its own listed in returnsReceiver
+                                 returns it, a call to a method of its
+                                 own listed in returnsReceiver, or a
+                                 read of it off an object it is written
+                                 into, wherever that object goes
 wantedHeldCall(x, c, n)          the method n is called on it at c
 wantedHeldArgument(x, c)         it is passed to the call c
 wantedHeldInto(x, c)             c is one of those, and goes to a project
