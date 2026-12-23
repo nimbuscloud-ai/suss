@@ -19,7 +19,6 @@ import {
   NAMED_STORE_NAME,
   RECEIVER_STORE_NAME,
   SELF_AS_CLASS_NAME,
-  SELF_AS_INSTANCE_NAME,
   type SelfForm,
   SPREAD_ENTRY,
   startsAtName,
@@ -49,14 +48,14 @@ import {
   stringLiteralValue,
   stripDecorators,
 } from "../ast.js";
+import { receiverFormOf, writtenReceiver } from "../receivers.js";
 import { bindModule } from "../scope.js";
 import {
   ATTRIBUTE_GETTER,
-  CLASS_METHOD_DECORATOR,
   CONVERTING_BUILTINS,
+  INIT_METHOD,
   MAPPING_BUILTIN,
   POSITION_COUNTER,
-  STATIC_METHOD_DECORATOR,
 } from "./languageWords.js";
 
 import type { Database } from "@suss/datalog";
@@ -514,7 +513,9 @@ export type CallArgument =
  *
  * `*args` and `**kwargs` fill parameters the call does not identify, so
  * neither counts as an argument here. A positional argument after `*args`
- * has no position that can be counted, so it is left out too.
+ * has no position that can be counted, so it is left out too. So is the
+ * `self` that `BaseOrders.close(self, reason)` writes. `reason` is then
+ * at position 0, where `super().close(reason)` has it.
  */
 export function callArguments(
   call: PyNode,
@@ -525,8 +526,12 @@ export function callArguments(
     return [];
   }
   const written: CallArgument[] = [];
+  const receiver = writtenReceiver(call);
   let position: number | null = 0;
   for (const argument of children(args)) {
+    if (argument.id === receiver?.id) {
+      continue;
+    }
     if (argument.type === "keyword_argument") {
       const name = field(argument, "name");
       const value = field(argument, "value");
@@ -1434,35 +1439,14 @@ function yieldedValue(node: PyNode): PyNode | null {
  */
 function emitReceiver(
   emitter: Emitter,
-  fn: PyNode,
+  funcKey: string,
+  form: SelfForm,
   paramKey: string,
   classKey: string,
 ): void {
-  const form = receiverFormOf(fn);
-  if (form === SELF_AS_CLASS_NAME) {
-    add(emitter, "binds", paramKey, classKey);
-  } else {
-    add(emitter, "instanceOf", paramKey, classKey);
-  }
-  if (form !== null) {
-    add(emitter, "selfReceiver", nodeId(emitter.filePath, fn), paramKey, form);
-  }
-}
-
-/** What a method's first parameter is given, or null for a staticmethod, which takes no receiver. */
-export function receiverFormOf(fn: PyNode): SelfForm | null {
-  const decorators =
-    fn.parent?.type === "decorated_definition"
-      ? stripDecorators(fn.parent).decorators.map((decorator) =>
-          decorator.text.slice(1).trim(),
-        )
-      : [];
-  if (decorators.includes(STATIC_METHOD_DECORATOR)) {
-    return null;
-  }
-  return decorators.includes(CLASS_METHOD_DECORATOR)
-    ? SELF_AS_CLASS_NAME
-    : SELF_AS_INSTANCE_NAME;
+  const relation = form === SELF_AS_CLASS_NAME ? "binds" : "instanceOf";
+  add(emitter, relation, paramKey, classKey);
+  add(emitter, "selfReceiver", funcKey, paramKey, form);
 }
 
 /** The class a method belongs to, and what that method calls its receiver. */
@@ -1490,7 +1474,8 @@ function emitFunctionFacts(
   const params = field(fn, "parameters");
   // A method's first parameter is the receiver, which the caller does not
   // write, so counting it would put the first written argument in it.
-  let position = classKey === undefined ? 0 : -1;
+  const form = classKey === undefined ? null : receiverFormOf(fn);
+  let position = form === null ? 0 : -1;
   let byPosition = true;
   let receiver: MethodReceiver | null = null;
   for (const param of params === null ? [] : children(params)) {
@@ -1508,9 +1493,9 @@ function emitFunctionFacts(
       if (byPosition && position >= 0) {
         add(emitter, "paramOf", funcKey, String(position), paramKey);
       }
-      if (classKey !== undefined && position === -1) {
+      if (classKey !== undefined && form !== null && position === -1) {
         receiver = { classKey, name: paramName.text };
-        emitReceiver(emitter, fn, paramKey, classKey);
+        emitReceiver(emitter, funcKey, form, paramKey, classKey);
       }
       add(emitter, "paramNamed", funcKey, paramName.text, paramKey);
       // A default is evaluated once, where the def is written.
@@ -2100,9 +2085,6 @@ function writtenBaseName(base: PyNode): string | null {
     ? base.text
     : null;
 }
-
-/** The method Python runs on a new instance. */
-const INIT_METHOD = "__init__";
 
 /**
  * How a class-body assignment is recorded. `TABLE = "orders"` is one

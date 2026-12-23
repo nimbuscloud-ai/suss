@@ -16,8 +16,8 @@ import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
 
 import { field, rangeOf } from "./ast.js";
 import { callArguments, parameterShapes } from "./facts/values.js";
+import { takesReceiver } from "./receivers.js";
 import { calledDefinition, writtenNodeOf } from "./values/evaluator.js";
-import { isMethod } from "./values/lowering.js";
 
 import type { Database } from "@suss/datalog";
 import type { HandOffCall, RawBranch } from "@suss/extractor";
@@ -65,7 +65,7 @@ function helperBranchesAt(
 
   // Parameter name to the caller's variable for what it was handed.
   const passed = new Map<string, string>();
-  const parameters = parameterShapes(helper, isMethod(helper) ? 1 : 0);
+  const parameters = parameterShapes(helper, takesReceiver(helper) ? 1 : 0);
   for (const argument of handed) {
     const parameter = parameters.find((one) =>
       argument.kind === "positional"
