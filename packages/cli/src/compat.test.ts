@@ -47,9 +47,17 @@ const CASES = [
   { dir: "untyped-external", what: "an uninstalled, undescribed dependency" },
 ];
 
-async function extractCase(dir: string): Promise<BehavioralSummary[]> {
+const extractions = new Map<string, Promise<BehavioralSummary[]>>();
+
+/** Extracts a case once. The tests below only read what comes back. */
+function extractCase(dir: string): Promise<BehavioralSummary[]> {
+  const started = extractions.get(dir);
+  if (started !== undefined) {
+    return started;
+  }
+
   const tsconfig = path.join(FIXTURES, dir, "tsconfig.json");
-  return await extract({
+  const extraction = extract({
     // The no-tsconfig case reads its directory instead, which is what a
     // JavaScript project looks like.
     ...(fs.existsSync(tsconfig)
@@ -60,6 +68,8 @@ async function extractCase(dir: string): Promise<BehavioralSummary[]> {
     // hide a case that stopped working.
     noCache: true,
   });
+  extractions.set(dir, extraction);
+  return extraction;
 }
 
 function restBoundaries(summaries: BehavioralSummary[]): BehavioralSummary[] {
