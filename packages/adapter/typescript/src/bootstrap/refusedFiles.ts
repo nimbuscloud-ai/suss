@@ -16,8 +16,8 @@ import { Project } from "ts-morph";
 
 import { isRefusal } from "@suss/extractor";
 
-import { readTsconfigFileList } from "./lazyProjectInit.js";
 import { projectOptionsFor } from "./tsconfigFile.js";
+import { readTsconfigFileList } from "./tsconfigRead.js";
 
 import type { SkippedFile } from "@suss/extractor";
 import type { ProjectOptions } from "ts-morph";
