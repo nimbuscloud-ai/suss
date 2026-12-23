@@ -12,6 +12,8 @@ import path from "node:path";
 import { describeDiscovery } from "@suss/recognize";
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
+import { CONFIG_WRAPPERS } from "./configWrappers.js";
+
 import type {
   BindingExtraction,
   DeclaredDiscoveryPattern,
@@ -27,7 +29,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "6";
+const VERSION = "7";
 
 const ROUTE_METHODS = [
   "GET",
@@ -320,13 +322,7 @@ const METADATA_FILES = [
   "favicon",
 ];
 
-/**
- * What else a Next.js app serves a request at: its pages and metadata
- * files, what is under `public`, the rewrites and redirects its config
- * returns, and the middleware its matcher runs for. The config keys
- * that move every route are not read, so an app that sets one is not
- * checked for calls to missing routes.
- */
+/** What a Next.js app serves besides its API routes. suss doesn't read a config key that moves every route, so an app that sets one isn't checked for calls to missing routes. */
 const SERVED_BESIDE: ServedBesideDeclaration = {
   pages: [
     { filePattern: `**/app/**/page.${SOURCE_EXTENSIONS}`, path: APP_ROUTES },
@@ -345,6 +341,7 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
       { key: "redirects", by: "redirect" },
     ],
     unread: ["basePath", "i18n", "pageExtensions", "exportPathMap"],
+    wrappers: CONFIG_WRAPPERS,
   },
   middleware: { files: MIDDLEWARE_FILES, ...MIDDLEWARE_MATCHER },
   patternSyntax: "pathToRegexp",
@@ -432,6 +429,7 @@ export function nextjsFramework(): PatternPack {
     protocol: "http",
     languages: ["typescript", "javascript"],
     servedBeside: SERVED_BESIDE,
+    transparentWrappers: [...CONFIG_WRAPPERS],
     discoveryInputs: configFilesFor,
 
     discovery: [
