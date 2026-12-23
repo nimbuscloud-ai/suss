@@ -1305,6 +1305,79 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
       )
       .sort();
 
+  const PLAIN_ROUTE = "(req: any, res: any) => { res.status(200).json({}); }";
+  const NOT_FOLLOWED =
+    /a mount suss couldn't follow, at app\.ts:\d+, may put a prefix in front/;
+
+  it("keeps the path of a route on a router spread from a list built as the app starts", async () => {
+    const routes = await routesOf(`
+      import { readdirSync } from "node:fs";
+      import express, { type Router } from "express";
+      function createApi(version: string): Router {
+        const api = express.Router();
+        api.get(\`/api/\${version}/spec\`, ${PLAIN_ROUTE});
+        return api;
+      }
+      const app = express();
+      const routers = readdirSync(".").map((version) => createApi(version));
+      app.use(...routers);
+      app.listen(3000);
+    `);
+    expect(routeAt(routes, "/api/{version}/spec")?.confidence).toMatchObject({
+      level: "low",
+      reason: expect.stringMatching(NOT_FOLLOWED),
+    });
+  });
+
+  it("keeps the path of a route when a loop mounts routers from a list it can't read", async () => {
+    const routes = await routesOf(`
+      import express, { type Router } from "express";
+      declare const configs: { path: string; router: Router }[];
+      const app = express();
+      const other: Router = express.Router();
+      for (const config of configs) { other.use(config.path, config.router); }
+      export const plain = express.Router();
+      plain.get("/plain", ${PLAIN_ROUTE});
+      app.listen(3000);
+    `);
+    expect(routeAt(routes, "/plain")?.confidence).toMatchObject({
+      level: "low",
+      reason: expect.stringMatching(NOT_FOLLOWED),
+    });
+  });
+
+  it("leaves a test app's middleware off a route production mounts elsewhere", async () => {
+    const routes = await routesOf(
+      `
+      import express from "express";
+      import { orders } from "./orders";
+      const app = express();
+      app.use("/v1", orders);
+      app.listen(3000);
+    `,
+      undefined,
+      {
+        "orders.ts": `
+          import express from "express";
+          export const orders = express.Router();
+          orders.get("/list", ${PLAIN_ROUTE});
+        `,
+        "orders.test.ts": `
+          import express from "express";
+          import { orders } from "./orders";
+          const app = express();
+          app.use((req: any, res: any, next: any) => {
+            if (!req.query.user) { return res.status(401).end(); }
+            next();
+          });
+          app.use("/test", orders);
+        `,
+      },
+    );
+    expect(routeAt(routes, "/test/list")).toBeUndefined();
+    expect(outcomes(routeAt(routes, "/v1/list"))).toEqual(["response 200"]);
+  });
+
   it("reaches an app's error handler from a route on a router mounted before it", async () => {
     const routes = await routesOf(`
       import express from "express";
@@ -1534,6 +1607,41 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     ]);
   });
 
+  it.each([
+    ["the default import", `import express from "express";`],
+    ["a namespace import", `import * as express from "express";`],
+  ])(
+    "lists an error handler once on an app typed through %s",
+    async (_, line) => {
+      const routes = await routesOf(
+        `${line}
+      import routes from "./public";
+      function handleError(err: any, _req: any, res: any, _next: any) {
+        res.status(500).json({ error: err.message });
+      }
+      export default function api(server: express.Express) {
+        server.use("/api/public", routes, handleError);
+      }`,
+        undefined,
+        {
+          "public.ts": `${line}
+          const router = express.Router();
+          router.get("/a", (_req: any, res: any) => { res.json({ ok: true }); });
+          export default router;`,
+        },
+      );
+      const wrappers = routes.flatMap(
+        (one) =>
+          (
+            one.metadata?.wrappers as
+              | { applied?: { name: string }[] }
+              | undefined
+          )?.applied ?? [],
+      );
+      expect(wrappers.map((one) => one.name)).toEqual(["handleError"]);
+    },
+  );
+
   it("marks what a handler only some mounts of a router reach sends as low confidence", async () => {
     const routes = await routesOf(`
       import express from "express";
@@ -1547,17 +1655,19 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
     `);
     // Express's own handler sends 410 on the mount the app's handler
     // doesn't run for, and the throw stays since that handler may not catch it.
-    const route = routeAt(routes, "/items/:id");
-    expect(outcomes(route)).toEqual([
-      "response 200",
-      "response 410",
-      "response 410 low",
-      "throw",
-    ]);
-    expect(
-      route?.transitions.find((t) => t.confidence?.level === "low")?.confidence
-        ?.reason,
-    ).toContain("mounted in more than one place");
+    for (const path of ["/v1/items/:id", "/v2/items/:id"]) {
+      const route = routeAt(routes, path);
+      expect(outcomes(route)).toEqual([
+        "response 200",
+        "response 410",
+        "response 410 low",
+        "throw",
+      ]);
+      expect(
+        route?.transitions.find((t) => t.confidence?.level === "low")
+          ?.confidence?.reason,
+      ).toContain("mounted in more than one place");
+    }
   });
 
   it("keeps an async route's throw from the handler on Express 4", async () => {

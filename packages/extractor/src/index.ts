@@ -782,6 +782,8 @@ export interface RawCodeStructure {
    * `unreadOutcome` gap, so no checker counts it against the unit.
    */
   unreadBinding?: string;
+  /** Why the path the binding states may be wrong, which lowers the summary's confidence. */
+  uncertainPath?: string;
   /**
    * Why the adapter could not read this unit's body, when reading it threw.
    * The summary keeps the unit's identity and binding, and the reason comes
@@ -1236,6 +1238,9 @@ function buildHttpMetadataValue(raw: RawCodeStructure): HttpMetadata | null {
   if (raw.urlPartUnread === true) {
     http.urlPartUnread = true;
   }
+  if (raw.uncertainPath !== undefined) {
+    http.pathUncertain = true;
+  }
   if (raw.handsResponseToCaller === true) {
     http.handsResponseToCaller = true;
   }
@@ -1338,6 +1343,16 @@ export function detectGaps(
     });
   }
 
+  const alsoUnsure = doubtBehindThePath(raw);
+  if (alsoUnsure !== null) {
+    gaps.push({
+      type: "unreadOutcome",
+      conditions: [],
+      consequence: "unknown",
+      description: `This unit wasn't read in full: ${alsoUnsure}`,
+    });
+  }
+
   if (raw.declaredContract && answersWithHttpResponses(raw)) {
     gaps.push(...contractStatusGaps(raw.declaredContract, transitions));
   }
@@ -1408,11 +1423,32 @@ function describeUnreadBody(raw: RawCodeStructure): string | null {
 }
 
 /**
+ * The reason a unit would have low confidence for if its path were not
+ * in doubt too, when no other gap records it. A summary has room for one
+ * reason, and the one about the path wins.
+ */
+function doubtBehindThePath(raw: RawCodeStructure): string | null {
+  const recorded = (raw.unmatchedReturns ?? 0) > 0 || bodyWentUnread(raw);
+  if (raw.uncertainPath === undefined || recorded) {
+    return null;
+  }
+  return bodyConfidence(raw).reason ?? null;
+}
+
+/**
  * How much of the unit suss read, and when that is less than all of it,
  * why. A finding about the unit repeats the reason, so it is written
  * for a reader checking the code.
  */
 export function assessConfidence(raw: RawCodeStructure): ConfidenceInfo {
+  // A wrong path pairs the unit with calls it never gets, which is worse
+  // than anything its body leaves out.
+  return raw.uncertainPath === undefined
+    ? bodyConfidence(raw)
+    : lowConfidence(raw.uncertainPath);
+}
+
+function bodyConfidence(raw: RawCodeStructure): ConfidenceInfo {
   // The condition ratio further down cannot catch either of these cases. A
   // function whose returns all went unread has no conditions either, and zero
   // opaque out of zero would come out as high confidence.

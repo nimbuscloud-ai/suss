@@ -731,7 +731,7 @@ describe("wrapper registrations, end to end", () => {
     ]);
   });
 
-  it("leaves a scope as written when two mounts of the same router disagree", async () => {
+  it("applies a scope under each path of a router mounted twice", async () => {
     const project = createTestProject();
     project.createSourceFile(
       "/app.ts",
@@ -753,8 +753,11 @@ describe("wrapper registrations, end to end", () => {
     });
     const summaries = await adapter.extractAll();
 
-    expect(wrappersOf(summaries, "/v1/orders")).toEqual([
-      { file: "/app.ts", name: "use", line: 4, scope: "/v1/*" },
+    expect(wrappersOf(summaries, "/api/v1/orders")).toEqual([
+      { file: "/app.ts", name: "use", line: 4, scope: "/api/v1/*" },
+    ]);
+    expect(wrappersOf(summaries, "/other/v1/orders")).toEqual([
+      { file: "/app.ts", name: "use", line: 4, scope: "/other/v1/*" },
     ]);
   });
 

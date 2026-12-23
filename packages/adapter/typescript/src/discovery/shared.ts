@@ -179,6 +179,8 @@ export interface DiscoveredUnit {
     method: string | null;
     path: string | null;
   };
+  /** Set when the route's router is mounted at several paths and this unit is one of them. */
+  mount?: { siblings: number; prefix: string };
   /**
    * The file a file convention found this unit in. Its path and export
    * name decide the route, even when the function it exports was written
@@ -246,6 +248,8 @@ export interface DiscoveredUnit {
    * summary as an `unreadOutcome` gap.
    */
   unreadBinding?: string;
+  /** Why the path in `routeInfo` may be wrong, which gives the unit low confidence. */
+  uncertainPath?: string;
   /**
    * A call the handler met and could not follow, which reaches the
    * summary as an `unfollowedCall` gap beside the ones the closure

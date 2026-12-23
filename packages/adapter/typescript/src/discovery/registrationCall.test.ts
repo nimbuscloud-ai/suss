@@ -6,7 +6,7 @@ import { createTestProject } from "@suss/test-project";
 import { nodeId } from "../facts/extract.js";
 import { ResolutionStore } from "../facts/store.js";
 import {
-  discoverMountEdges,
+  discoverMountCalls,
   discoverRegistrationCalls,
   type MountPrefixIndex,
   registrationSubjectIdsOf,
@@ -638,7 +638,10 @@ describe("discoverRegistrationCalls, mount prefix composition", () => {
     }
 
     const mountPrefixes: MountPrefixIndex = {
-      effectivePrefixFor: (node) => (node === routerInit ? "/api/orders" : ""),
+      mountsOf: (node) => ({
+        paths: [node === routerInit ? "/api/orders" : ""],
+        unread: false,
+      }),
     };
 
     const units = discoverRegistrationCalls(
@@ -661,7 +664,9 @@ describe("discoverRegistrationCalls, mount prefix composition", () => {
       const r = Router();
       r.get("/_health", (req, res) => { res.json({}); });
     `);
-    const mountPrefixes: MountPrefixIndex = { effectivePrefixFor: () => "" };
+    const mountPrefixes: MountPrefixIndex = {
+      mountsOf: () => ({ paths: [""], unread: false }),
+    };
 
     const units = discoverRegistrationCalls(
       sf,
@@ -712,7 +717,7 @@ function expressSubjectIds(sf: ReturnType<typeof sourceFile>) {
   return registrationSubjectIdsOf(sf, [expressAppMatch, expressRouterMatch]);
 }
 
-describe("discoverMountEdges", () => {
+describe("discoverMountCalls", () => {
   it("finds a same-file mount and resolves both ends to their creation sites", () => {
     const sf = sourceFile(`
       import express, { Router } from "express";
@@ -722,7 +727,7 @@ describe("discoverMountEdges", () => {
     `);
     const store = new ResolutionStore();
 
-    const edges = discoverMountEdges(
+    const edges = discoverMountCalls(
       sf,
       expressAppMatch,
       useMount,
@@ -745,7 +750,7 @@ describe("discoverMountEdges", () => {
     `);
     const store = new ResolutionStore();
 
-    const edges = discoverMountEdges(
+    const edges = discoverMountCalls(
       sf,
       expressAppMatch,
       useMount,
@@ -781,7 +786,7 @@ describe("discoverMountEdges", () => {
     `);
     const store = new ResolutionStore();
 
-    const edges = discoverMountEdges(
+    const edges = discoverMountCalls(
       sf,
       expressAppMatch,
       useMount,
@@ -820,7 +825,7 @@ describe("discoverMountEdges", () => {
     `);
     const store = new ResolutionStore();
 
-    const edges = discoverMountEdges(
+    const edges = discoverMountCalls(
       sf,
       expressAppMatch,
       useMount,
@@ -842,7 +847,7 @@ describe("discoverMountEdges", () => {
     const store = new ResolutionStore();
 
     expect(
-      discoverMountEdges(
+      discoverMountCalls(
         sf,
         expressAppMatch,
         useMount,
@@ -864,7 +869,7 @@ describe("discoverMountEdges", () => {
     `);
     const store = new ResolutionStore();
 
-    const edges = discoverMountEdges(
+    const edges = discoverMountCalls(
       sf,
       expressAppMatch,
       useMount,
@@ -875,7 +880,7 @@ describe("discoverMountEdges", () => {
     expect(edges[0]?.prefix).toBe("/api/orders");
   });
 
-  it("records nothing when the prefix isn't a string literal", () => {
+  it("records a mount with no prefix read when the prefix isn't one string", () => {
     const sf = sourceFile(`
       import express, { Router } from "express";
       const app = express();
@@ -886,15 +891,14 @@ describe("discoverMountEdges", () => {
     `);
     const store = new ResolutionStore();
 
-    expect(
-      discoverMountEdges(
-        sf,
-        expressAppMatch,
-        useMount,
-        expressSubjectIds(sf),
-        store,
-      ),
-    ).toEqual([]);
+    const edges = discoverMountCalls(
+      sf,
+      expressAppMatch,
+      useMount,
+      expressSubjectIds(sf),
+      store,
+    );
+    expect(edges.map((edge) => edge.prefix)).toEqual([null]);
   });
 
   it("reads a mount prefix from a constant declared elsewhere in the module", () => {
@@ -907,7 +911,7 @@ describe("discoverMountEdges", () => {
     `);
     const store = new ResolutionStore();
 
-    const edges = discoverMountEdges(
+    const edges = discoverMountCalls(
       sf,
       expressAppMatch,
       useMount,
@@ -930,7 +934,7 @@ describe("discoverMountEdges", () => {
     `);
 
     expect(
-      discoverMountEdges(sf, expressAppMatch, useMount, expressSubjectIds(sf)),
+      discoverMountCalls(sf, expressAppMatch, useMount, expressSubjectIds(sf)),
     ).toEqual([]);
   });
 
@@ -941,7 +945,7 @@ describe("discoverMountEdges", () => {
     `);
 
     expect(
-      discoverMountEdges(sf, expressAppMatch, useMount, expressSubjectIds(sf)),
+      discoverMountCalls(sf, expressAppMatch, useMount, expressSubjectIds(sf)),
     ).toEqual([]);
   });
 });
@@ -1224,7 +1228,7 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       ...registrationSubjectIdsOf(file("app.ts"), [honoMatch], resolution),
       ...registrationSubjectIdsOf(file("users.ts"), [honoMatch], resolution),
     ]);
-    const edges = discoverMountEdges(
+    const edges = discoverMountCalls(
       file("users.ts"),
       honoMatch,
       { method: "route", prefixPosition: 0, targetPosition: 1 },

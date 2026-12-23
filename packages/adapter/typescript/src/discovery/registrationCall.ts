@@ -26,21 +26,35 @@ import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
 import { loadsOfModules } from "./importScan.js";
 import {
+  type ChangePlace,
+  changesInItsFile,
+  type ListChange,
+  placeOf,
+} from "./listChanges.js";
+import {
   type BesideMounts,
+  besideInChangedList,
   type MountBeside,
+  type MountReading,
+  middlewareInPlace,
   noteMountedBeside,
   noteUnprefixedMount,
 } from "./mountBeside.js";
+import {
+  type ArgumentReader,
+  listedValuesOf,
+  mountReadersOf,
+} from "./mountLoop.js";
 import { importedReferenceSpellings } from "./resolveImport.js";
 import {
   functionValueOf,
   heldFunctionsOf,
   objectLiteralOf,
   stringPropertyOf,
-  stringReadOf,
   stringValueOf,
   writtenNodeOf,
 } from "./resolveValue.js";
+import { callsBehind, type RouterCalls } from "./routerCalls.js";
 import { findEnclosingFunction, namesAParameter } from "./shared.js";
 import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
 import { wrapperNameOf } from "./wrapperName.js";
@@ -65,18 +79,26 @@ import type { DiscoveredUnit } from "./shared.js";
  */
 export interface MountPrefixIndex {
   /**
-   * The prefix routes on `routerNode` (a registration subject's own
-   * creation site, e.g. a `Router()` call) were mounted under. Empty
-   * when nothing mounts it, or when a mount call along the way
-   * couldn't be resolved to a literal prefix and a concrete router.
+   * Where the router made at `routerNode` is mounted, the one path `""`
+   * when nothing mounts it. `calls` say which router it is, when a
+   * project function makes several there.
    */
-  effectivePrefixFor(routerNode: Node): string;
+  mountsOf(routerNode: Node, calls?: RouterCalls | null): RouterMounts;
   /**
-   * The same resolution by a router's node id, for callers replaying a
-   * recorded consumption without the node in hand (the per-file cache
-   * re-checks a stored prefix against a rebuilt index this way).
+   * What `mountsOf` gives a router by its `routerKey`, as one string, so
+   * the per-file cache can check what it stored against a rebuilt index.
    */
   prefixForId?(childId: string): string;
+  /**
+   * The package.json files read to settle the mounts in a file. Only that
+   * file depends on them, since the cache compares every router's mounts
+   * again on any run that isn't served whole.
+   */
+  manifestsReadFor?(file: string): ReadonlySet<string>;
+  /** The paths `mountsOf` gives, by a router's node id and without recording that they were read. */
+  pathsForId?(childId: string): readonly string[];
+  /** The literals of each list whose every router a loop mounted, by node id. */
+  listedMounts?: ReadonlySet<string>;
   /**
    * The prefix the calls keyed by `globalPrefixKey` agree an application
    * puts in front of its routes. A key with no entry has none.
@@ -98,20 +120,30 @@ export interface MountPrefixIndex {
 export interface MountCall {
   parentRouterId: string;
   childRouterId: string;
-  /** Null when the call writes no path, or one that does not read as a string. */
+  /** The calls the router it mounts on came through, and those of the router it mounts. */
+  parentCalls: RouterCalls | null;
+  childCalls: RouterCalls | null;
+  /** The file that makes the router it mounts. */
+  childFile: SourceFile;
+  /** Empty when the call writes no path, and null when it writes one that does not read as a string. */
   prefix: string | null;
+  /** Why the empty prefix may be wrong, when what is in the path's place was only taken for middleware. */
+  doubt?: string;
+  /** What may change the list this mount is read from, so it may be gone or different by the time the call runs. */
+  changedAt?: ChangePlace;
   call: CallExpression;
   /** Where the router is among the call's arguments. */
   position: number;
 }
 
-/** One mount call this file states, before it's folded into the index. */
-export interface MountEdgeCandidate {
-  /** Identity of the registration subject the mount call was made on. */
-  parentRouterId: string;
-  /** Identity of the router the mount registers `prefix` for. */
-  childRouterId: string;
-  prefix: string;
+/** Where one router is mounted. */
+export interface RouterMounts {
+  /** Each full prefix that reads. */
+  paths: readonly string[];
+  /** Whether it is also mounted under itself, or in more places than are listed. */
+  unread: boolean;
+  /** Why a prefix in `paths` may be wrong, for each one that may be. */
+  doubts?: ReadonlyMap<string, string>;
 }
 
 export function discoverRegistrationCalls(
@@ -217,18 +249,25 @@ export function discoverRegistrationCalls(
     // The pack's `bindingExtraction` says whether the call gives a method
     // and a path. A pack that declares neither, such as a message bus's
     // `bus.on(event, handler)`, gets a function-call binding.
-    const routeInfo = withMountPrefix(
-      bindingExtraction !== undefined
-        ? extractRouteInfoFromBinding(
+    const routeWritten =
+      bindingExtraction === undefined
+        ? null
+        : extractRouteInfoFromBinding(
             node,
             methodName,
             bindingExtraction,
             resolution,
-          )
-        : null,
-      subjectNode,
-      mountPrefixes,
-    );
+          );
+    const placements =
+      routeWritten === null
+        ? []
+        : routePlacements(
+            routeWritten,
+            subjectNode,
+            callee.getExpression(),
+            mountPrefixes,
+            resolution,
+          );
     if (handler !== null) {
       const chain =
         routeWrapperPattern === undefined
@@ -238,26 +277,29 @@ export function discoverRegistrationCalls(
               args.slice(0, -1),
               routeWrapperPattern,
               methodName,
-              routeInfo,
+              firstPlaced(placements) ?? routeWritten,
               resolution,
               anonymousLabels,
             );
-      results.push({
-        func: handler,
-        kind,
-        // The verb is there to label the unit for the reader; nothing calls it.
-        name: methodName,
-        nameKind: "label",
-        registrationSubjectId,
-        registeredBy: { call: node, as: "lastArgument" },
-        ...(routeInfo !== null ? { routeInfo } : {}),
-        ...(chain === null || chain.references.length === 0
-          ? {}
-          : { routeWrappers: chain.references }),
-        ...(chain === null || chain.unfollowed.length === 0
-          ? {}
-          : { routeUnfollowed: chain.unfollowed }),
-      });
+      const served = placements.length === 0 ? [{}] : placements;
+      results.push(
+        ...served.map((placement) => ({
+          func: handler,
+          kind,
+          // The verb is there to label the unit for the reader; nothing calls it.
+          name: methodName,
+          nameKind: "label" as const,
+          registrationSubjectId,
+          registeredBy: { call: node, as: "lastArgument" as const },
+          ...placement,
+          ...(chain === null || chain.references.length === 0
+            ? {}
+            : { routeWrappers: chain.references }),
+          ...(chain === null || chain.unfollowed.length === 0
+            ? {}
+            : { routeUnfollowed: chain.unfollowed }),
+        })),
+      );
       if (chain !== null) {
         results.push(...chain.units);
       }
@@ -266,24 +308,34 @@ export function discoverRegistrationCalls(
     // The caller of this function supplies the handler, so the route is
     // reported with nothing behind it. Any other unread argument may
     // still be followed by a rule, so it is not reported as unreadable.
-    if (
-      routeInfo !== null &&
-      lastArg !== undefined &&
-      namesAParameter(lastArg)
-    ) {
-      results.push({
-        func: null,
-        announcedAt: node,
-        kind,
-        name: methodName,
-        nameKind: "label",
-        registrationSubjectId,
-        routeInfo,
-      });
+    if (lastArg !== undefined && namesAParameter(lastArg)) {
+      results.push(
+        ...placements.map((placement) => ({
+          func: null,
+          announcedAt: node,
+          kind,
+          name: methodName,
+          nameKind: "label" as const,
+          registrationSubjectId,
+          ...placement,
+        })),
+      );
     }
   });
 
   return results;
+}
+
+/** The first placement with a path, which an unnamed wrapper on the route is labelled with. */
+function firstPlaced(
+  placements: readonly RoutePlacement[],
+): { method: string; path: string } | null {
+  for (const { routeInfo } of placements) {
+    if (routeInfo?.method != null && routeInfo.path !== null) {
+      return { method: routeInfo.method, path: routeInfo.path };
+    }
+  }
+  return null;
 }
 
 /**
@@ -391,12 +443,6 @@ function declinedRegistration(
   ];
 }
 
-/**
- * `routeInfo` composed with whatever prefix `subjectNode`'s router was
- * mounted under, or `routeInfo` unchanged when there is nothing to
- * compose: no index was built for this run, the router was never
- * mounted, or a mount call along the way couldn't be resolved.
- */
 /** What reading the functions listed before a route's handler turns up. */
 interface RouteChain {
   /** Each listed function, as a unit of its own to summarize. */
@@ -478,18 +524,48 @@ function numberedLabel(label: string, seen: number): string {
   return seen === 0 ? label : `${label}#${seen + 1}`;
 }
 
-function withMountPrefix(
-  routeInfo: { method: string; path: string } | null,
-  subjectNode: Node,
+/** The fields of a unit that say which route it is. */
+export type RoutePlacement = Pick<
+  DiscoveredUnit,
+  "routeInfo" | "mount" | "unreadBinding" | "uncertainPath"
+>;
+
+/**
+ * Where a route written on a router is served: once for each path its
+ * router is mounted at, and once with no path when the mounts go in a
+ * circle or there are too many to list.
+ */
+export function routePlacements(
+  written: { method: string; path: string },
+  routerNode: Node | undefined,
+  receiver: Node | undefined,
   mountPrefixes: MountPrefixIndex | undefined,
-): { method: string; path: string } | null {
-  if (routeInfo === null || mountPrefixes === undefined) {
-    return routeInfo;
+  resolution: ResolutionStore | undefined,
+): RoutePlacement[] {
+  if (routerNode === undefined || mountPrefixes === undefined) {
+    return [{ routeInfo: written }];
   }
-  const prefix = mountPrefixes.effectivePrefixFor(subjectNode);
-  return prefix === ""
-    ? routeInfo
-    : { ...routeInfo, path: joinMountedPath(prefix, routeInfo.path) };
+  const { paths, unread, doubts } = mountPrefixes.mountsOf(
+    routerNode,
+    callsBehind(receiver ?? routerNode, routerNode, resolution),
+  );
+  const placed: RoutePlacement[] = paths.map((prefix) => {
+    const uncertainPath = doubts?.get(prefix);
+    return {
+      routeInfo: { ...written, path: joinMountedPath(prefix, written.path) },
+      ...(paths.length > 1
+        ? { mount: { siblings: paths.length, prefix } }
+        : {}),
+      ...(uncertainPath !== undefined ? { uncertainPath } : {}),
+    };
+  });
+  if (unread) {
+    placed.push({
+      routeInfo: { method: written.method, path: null },
+      unreadBinding: `${written.method} ${written.path} is on a router mounted under itself, or in more places than suss lists, so this route has no path and doesn't pair with anything`,
+    });
+  }
+  return placed;
 }
 
 /**
@@ -884,60 +960,16 @@ function unboundConstructionsOf(
 }
 
 /**
- * Every mount call in `sourceFile` matching `mount`'s shape on a
- * variable this pattern's `match` already treats as the routable. The
- * prefix has to be a string literal and the target has to resolve to
- * a node in `knownSubjectIds`, the creation site of some registration
- * subject this run already tracks; either failing drops the call
- * rather than guessing, per the same convention
- * `extractRouteInfoFromBinding` follows for a route's own path.
+ * Every mount in `sourceFile` matching `mount` on a variable this
+ * pattern's `match` already treats as the routable: one per router and
+ * path, and one per entry of the list for a call in a loop. A target
+ * counts only when it resolves to a node in `knownSubjectIds`, the
+ * creation site of a router this run tracks.
  *
- * `knownSubjectIds` comes from the caller because a mount's target is
- * not necessarily one of THIS pattern's own subjects: `app.use(prefix,
- * router)` mounts a `Router()`-built value on an `express()`-built one,
- * two different import names the same pack's registrationCall patterns
- * track separately. What it must not include is another pack's
- * subjects: an Express `.use` mounting a Hono app is not a mount at
- * all, since Express never runs a Hono instance as middleware, so the
- * registry the caller passes is scoped to one pack, unioned across
- * every file that pack applies to.
- */
-export function discoverMountEdges(
-  sourceFile: SourceFile,
-  match: Extract<DiscoveryPattern["match"], { type: "registrationCall" }>,
-  mount: NonNullable<DiscoveryPattern["mount"]>,
-  knownSubjectIds: ReadonlySet<string>,
-  resolution?: ResolutionStore,
-  packMethods: ReadonlySet<string> = new Set(),
-  beside?: BesideMounts,
-): MountEdgeCandidate[] {
-  return prefixedEdgesOf(
-    discoverMountCalls(
-      sourceFile,
-      match,
-      mount,
-      knownSubjectIds,
-      resolution,
-      packMethods,
-      beside,
-    ),
-  );
-}
-
-/** The mount calls whose path reads, as edges of the prefix table. */
-export function prefixedEdgesOf(
-  calls: readonly MountCall[],
-): MountEdgeCandidate[] {
-  return calls.flatMap(({ parentRouterId, childRouterId, prefix }) =>
-    prefix === null ? [] : [{ parentRouterId, childRouterId, prefix }],
-  );
-}
-
-/**
- * Every mount call `discoverMountEdges` reads, and also the ones whose
- * path is missing or does not read. Those place no route under a
- * prefix, but the parent's middleware and error handlers still run
- * around the router's routes.
+ * The caller passes `knownSubjectIds` because `app.use(prefix, router)`
+ * mounts a `Router()` on an `express()`, which two patterns of one pack
+ * track. It must not include another pack's subjects, since an Express
+ * `.use` never runs a Hono app.
  */
 export function discoverMountCalls(
   sourceFile: SourceFile,
@@ -947,7 +979,10 @@ export function discoverMountCalls(
   resolution?: ResolutionStore,
   packMethods: ReadonlySet<string> = new Set(),
   beside?: BesideMounts,
+  takesMiddleware = false,
+  packageOf: MountReading["packageOf"] = () => null,
 ): MountCall[] {
+  const reading: MountReading = { resolution, packageOf };
   const ownMethods = new Set([
     ...packMethods,
     ...registrationMethodsOf(match),
@@ -991,28 +1026,22 @@ export function discoverMountCalls(
       return;
     }
 
-    const args = node.getArguments();
-    const prefixArg = args[mount.prefixPosition] as Node | undefined;
-    const read =
-      prefixArg === undefined ? null : stringReadOf(prefixArg, resolution);
-    const prefix = read?.text ?? null;
-    // A default taken over an unread prefix still places the routes, as a
-    // client's default places its call, but the base may be anything.
-    if (beside !== undefined && (prefix === null || read?.defaulted === true)) {
-      noteUnprefixedMount(node, prefixArg, args, beside, resolution, () =>
-        mountsRouterAfter(args, mount, knownSubjectIds, resolution),
-      );
-    }
-
-    // With no path read, a router may be in the path's own place.
-    const targets = mountTargetsAmong(
-      args,
-      prefix === null ? mount.prefixPosition : mount.targetPosition,
-      knownSubjectIds,
+    const { readers, asWritten, listedIn, changedAt } = mountReadersOf(
+      node,
       resolution,
     );
+    const placedFor = (reader: ArgumentReader): PlacedMount =>
+      placedMountOf(
+        node,
+        reader,
+        mount,
+        takesMiddleware ? match.importModule : null,
+        knownSubjectIds,
+        reading,
+      );
+    const placed = readers.map(placedFor);
     if (
-      targets.length > 0 &&
+      placed.some((one) => one.targets.length > 0) &&
       appStaysInItsFunction(
         callee.getExpression(),
         subjectNode,
@@ -1022,29 +1051,255 @@ export function discoverMountCalls(
     ) {
       return;
     }
-    if (beside !== undefined && prefix !== null) {
-      noteMountedBeside(
-        node,
-        args,
-        mount.targetPosition,
-        targets.map((target) => target.node),
-        prefix,
-        beside,
-        resolution,
-      );
+
+    if (beside !== undefined) {
+      for (const one of placed) {
+        noteBeside(node, one, mount, beside, reading);
+        if (one.routersChangedAt !== undefined) {
+          beside.found(besideInChangedList(node, one.routersChangedAt));
+        }
+      }
+      if (changedAt !== undefined) {
+        // An entry suss didn't see can be a router only when the list has
+        // routers in it, and not when it has the paths of one router.
+        const added = placedFor(asWritten);
+        if (
+          added.targets.length === 0 &&
+          placed.some((one) => one.targets.length > 0)
+        ) {
+          beside.found(besideInChangedList(node, changedAt));
+        } else {
+          noteBeside(node, added, mount, beside, reading);
+        }
+      }
     }
-    for (const target of targets) {
-      edges.push({
-        parentRouterId: nodeId(subjectNode),
-        childRouterId: nodeId(target.node),
-        prefix,
-        call: node,
-        position: target.position,
-      });
+
+    if (
+      changedAt === undefined &&
+      placed.every(
+        (one) => one.targets.length > 0 && !one.prefixes.includes(null),
+      )
+    ) {
+      beside?.listed(listedIn);
+    }
+    for (const one of placed) {
+      const { prefixes, targets, doubt } = one;
+      if (targets.length === 0) {
+        continue;
+      }
+
+      const change = changedAt ?? one.pathsChangedAt ?? one.routersChangedAt;
+      const receiver = callee.getExpression();
+      const parentCalls = callsBehind(receiver, subjectNode, resolution);
+      const mounted = targets.map((target) => ({
+        ...target,
+        childCalls: callsBehind(
+          one.args[target.index] ?? target.node,
+          target.node,
+          resolution,
+        ),
+      }));
+      for (const prefix of prefixes) {
+        edges.push(
+          ...mounted.map((target) => ({
+            parentRouterId: nodeId(subjectNode),
+            childRouterId: nodeId(target.node),
+            parentCalls,
+            childCalls: target.childCalls,
+            childFile: target.node.getSourceFile(),
+            prefix,
+            ...(doubt !== undefined ? { doubt } : {}),
+            ...(change !== undefined ? { changedAt: placeOf(change) } : {}),
+            call: node,
+            position: target.position,
+          })),
+        );
+      }
     }
   });
 
   return edges;
+}
+
+/** What one run of a mount call mounts, and where. */
+interface PlacedMount {
+  /** Each argument as it is on this run. */
+  args: readonly Node[];
+  /** The paths the call writes, or null when it writes none that reads. */
+  written: readonly string[] | null;
+  /** Whether a written path is only the default over a value that didn't read. */
+  defaulted: boolean;
+  /** Whether the call has a router or middleware where the path would be. */
+  pathless: boolean;
+  /** Why `pathless` may be wrong, when suss only took the value there for middleware. */
+  doubt?: string;
+  /** Where the routers go: `""` for a call with no path, and null for a path that didn't read. */
+  prefixes: readonly (string | null)[];
+  targets: readonly MountTarget[];
+  /** What may change the list the paths are read from. */
+  pathsChangedAt?: ListChange;
+  /** What may change a list of routers spread into the call. */
+  routersChangedAt?: ListChange;
+}
+
+/** One argument of a mount call on one run, or one value of a list spread there. */
+interface PlacedArgument {
+  written: Node;
+  value: Node;
+  /** Where the argument it comes from is in the call. */
+  position: number;
+  /** What may change the list it was spread from. */
+  changedAt?: ListChange;
+}
+
+interface MountTarget {
+  node: Node;
+  /** Where it is once every spread list is written out. */
+  index: number;
+  position: number;
+}
+
+function argumentsPlaced(
+  call: CallExpression,
+  reader: ArgumentReader,
+  resolution: ResolutionStore | undefined,
+): PlacedArgument[] {
+  return call.getArguments().flatMap((argument, position) => {
+    const spread = Node.isSpreadElement(argument)
+      ? listedValuesOf(reader.value(argument.getExpression()), resolution)
+      : null;
+    if (spread === null) {
+      return [{ written: argument, value: reader.value(argument), position }];
+    }
+
+    const { values, changedAt } = spread;
+    return values.map((one) => ({
+      written: one,
+      value: one,
+      position,
+      ...(changedAt === null ? {} : { changedAt }),
+    }));
+  });
+}
+
+/** `middlewareFrom` is the pack's own module, or null when the pack doesn't register middleware with the call. */
+function placedMountOf(
+  call: CallExpression,
+  reader: ArgumentReader,
+  mount: NonNullable<DiscoveryPattern["mount"]>,
+  middlewareFrom: string | null,
+  knownSubjectIds: ReadonlySet<string>,
+  reading: MountReading,
+): PlacedMount {
+  const { resolution } = reading;
+  const args = argumentsPlaced(call, reader, resolution);
+  const prefixArg = args[mount.prefixPosition];
+  const {
+    texts: written,
+    defaulted,
+    changedAt,
+  }: WrittenPaths = prefixArg === undefined
+    ? { texts: null, defaulted: false }
+    : pathsWrittenIn(prefixArg.written, reader, resolution);
+  const pathsChangedAt =
+    written === null ? undefined : (changedAt ?? prefixArg?.changedAt);
+
+  // With no path read, a router may be in the path's own place.
+  const targets = mountTargetsAmong(
+    args,
+    written === null ? mount.prefixPosition : mount.targetPosition,
+    knownSubjectIds,
+    resolution,
+  );
+  const routerInPlace = targets.some(
+    (target) => target.index === mount.prefixPosition,
+  );
+  const middleware =
+    prefixArg === undefined ||
+    written !== null ||
+    routerInPlace ||
+    changesInItsFile(prefixArg.changedAt)
+      ? null
+      : middlewareInPlace(prefixArg.value, middlewareFrom, reading);
+  const routersChangedAt = targets.flatMap(
+    (target) => args[target.index]?.changedAt ?? [],
+  )[0];
+  const pathless =
+    prefixArg === undefined || routerInPlace || middleware !== null;
+  return {
+    args: args.map((one) => one.value),
+    written,
+    defaulted,
+    pathless,
+    ...middleware,
+    prefixes: written ?? [pathless ? "" : null],
+    targets,
+    ...(pathsChangedAt === undefined ? {} : { pathsChangedAt }),
+    ...(routersChangedAt === undefined ? {} : { routersChangedAt }),
+  };
+}
+
+interface WrittenPaths {
+  texts: readonly string[] | null;
+  defaulted: boolean;
+  /** What may change the list the paths are in. */
+  changedAt?: ListChange;
+}
+
+/** The path an argument writes, or each path of a list of them, as `app.use(["/a", "/b"], router)` takes. */
+function pathsWrittenIn(
+  argument: Node,
+  reader: ArgumentReader,
+  resolution: ResolutionStore | undefined,
+): WrittenPaths {
+  const { text, defaulted } = reader.text(argument);
+  if (text !== null) {
+    return { texts: [text], defaulted };
+  }
+  const listed = listedValuesOf(reader.value(argument), resolution);
+  const values = listed?.values ?? [];
+  const texts = values.flatMap((one) => stringValueOf(one, resolution) ?? []);
+  const changedAt = listed?.changedAt ?? undefined;
+  return {
+    texts: texts.length > 0 && texts.length === values.length ? texts : null,
+    defaulted: false,
+    ...(changedAt === undefined ? {} : { changedAt }),
+  };
+}
+
+function noteBeside(
+  call: CallExpression,
+  placed: PlacedMount,
+  mount: NonNullable<DiscoveryPattern["mount"]>,
+  beside: BesideMounts,
+  reading: MountReading,
+): void {
+  const { args, written, targets } = placed;
+  const underAGuess = placed.doubt !== undefined;
+  // A default taken over an unread prefix still places the routes, as a
+  // client's default places its call, but the base may be anything.
+  if (written === null || placed.defaulted) {
+    const inPlace = args[mount.prefixPosition] ?? null;
+    noteUnprefixedMount(
+      call,
+      placed.pathless && !underAGuess ? null : inPlace,
+      args,
+      { router: targets.length > 0, underAGuess },
+      beside,
+      reading,
+    );
+  }
+  for (const prefix of written ?? []) {
+    noteMountedBeside(
+      call,
+      args,
+      mount.targetPosition,
+      targets.map((target) => target.node),
+      prefix,
+      beside,
+      reading,
+    );
+  }
 }
 
 /**
@@ -1117,45 +1372,20 @@ export function registrationMethodsOf(
  * nothing else ever asks about that node's prefix.
  */
 function mountTargetsAmong(
-  args: readonly Node[],
+  args: readonly PlacedArgument[],
   targetPosition: number,
   knownSubjectIds: ReadonlySet<string>,
   resolution: ResolutionStore | undefined,
-): { node: Node; position: number }[] {
-  const targets: { node: Node; position: number }[] = [];
-  for (let position = targetPosition; position < args.length; position++) {
-    const arg = args[position];
-    if (arg === undefined) {
-      continue;
-    }
-    const resolved = writtenNodeOf(arg, resolution);
-    if (resolved !== null && knownSubjectIds.has(nodeId(resolved))) {
-      targets.push({ node: resolved, position });
-    }
-  }
-  return targets;
+): MountTarget[] {
+  return args.flatMap(({ value, position }, index) => {
+    const resolved =
+      index < targetPosition ? null : writtenNodeOf(value, resolution);
+    return resolved !== null && knownSubjectIds.has(nodeId(resolved))
+      ? [{ node: resolved, index, position }]
+      : [];
+  });
 }
 
-/**
- * Whether a router this run tracks comes after a mount's prefix, with no
- * router in the prefix's own place, so that whatever is written there is
- * the path the router goes under.
- */
-function mountsRouterAfter(
-  args: readonly Node[],
-  mount: NonNullable<DiscoveryPattern["mount"]>,
-  knownSubjectIds: ReadonlySet<string>,
-  resolution: ResolutionStore | undefined,
-): boolean {
-  const inPlace = args.slice(mount.prefixPosition, mount.prefixPosition + 1);
-  return (
-    mountTargetsAmong(args, mount.targetPosition, knownSubjectIds, resolution)
-      .length > 0 &&
-    mountTargetsAmong(inPlace, 0, knownSubjectIds, resolution).length === 0
-  );
-}
-
-/** The string a property of an object literal holds, or null. */
 /**
  * Read a (method, path) pair from a registration-style call site
  * using the pack's own `bindingExtraction` config. Only fires when

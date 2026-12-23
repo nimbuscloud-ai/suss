@@ -16,8 +16,6 @@ import path from "node:path";
 
 import { type CallExpression, Node, type SourceFile } from "ts-morph";
 
-import { joinMountedPath } from "@suss/resolution";
-
 import { nodeId } from "../facts/extract.js";
 import { ResolutionStore } from "../facts/store.js";
 import { declarationsBehind } from "../resolve/unfollowedCall.js";
@@ -25,6 +23,7 @@ import { callsResolvingTo } from "./importedCalls.js";
 import {
   type MountPrefixIndex,
   registrationSubjectsOf,
+  routePlacements,
   subjectNodeFor,
 } from "./registrationCall.js";
 import {
@@ -57,11 +56,6 @@ export function discoverRegistrationTemplates(
   for (const node of helperCallsOf(sourceFile, match, resolution)) {
     const args = node.getArguments();
     const subject = subjectOfCall(sourceFile, args, match, resolution);
-    const prefix =
-      subject === undefined
-        ? ""
-        : (mountPrefixes?.effectivePrefixFor(subject) ?? "");
-
     for (const reg of match.registrations) {
       const path = substitutePath(reg.pathTemplate, args, resolution);
       if (path === null) {
@@ -74,18 +68,26 @@ export function discoverRegistrationTemplates(
       if (handler === null) {
         continue;
       }
-      results.push({
-        func: handler.func,
-        kind,
-        name: handler.name,
-        ...(subject === undefined
-          ? {}
-          : { registrationSubjectId: nodeId(subject) }),
-        routeInfo: {
-          method: reg.method.toUpperCase(),
-          path: prefix === "" ? path : joinMountedPath(prefix, path),
-        },
-      });
+      const written = { method: reg.method.toUpperCase(), path };
+      results.push(
+        ...routePlacements(
+          written,
+          subject,
+          match.subject === undefined
+            ? undefined
+            : args[match.subject.argument],
+          mountPrefixes,
+          resolution,
+        ).map((placement) => ({
+          func: handler.func,
+          kind,
+          name: handler.name,
+          ...(subject === undefined
+            ? {}
+            : { registrationSubjectId: nodeId(subject) }),
+          ...placement,
+        })),
+      );
     }
   }
 

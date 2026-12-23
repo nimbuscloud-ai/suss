@@ -77,6 +77,9 @@ const EXPRESS_HEAD = `
   app.use("/api", orders);
 `;
 
+/** Where the `orders` route is served when the second app's mount is kept. */
+const BOTH_PATHS = ["/api/ping", "/t/ping"];
+
 /** A function building a second app and mounting `orders` on it at "/t", then `body`. */
 function withTestApp(
   body: string,
@@ -120,7 +123,7 @@ describe("a mount on an app that never leaves the function that built it", () =>
   ])("drops the mount when the function %s", async (_, body) => {
     const paths = await pathsFor(expressLike, withTestApp(body));
     expect(paths).toContain("/api/ping");
-    expect(paths).not.toContain("/ping");
+    expect(paths).not.toContain("/t/ping");
   });
 
   it.each([
@@ -167,14 +170,18 @@ describe("a mount on an app that never leaves the function that built it", () =>
       "keeps the app in a static class field",
       "return class { static app = testApp; };",
     ],
-    [
-      "returns the result of a method called on the app",
-      'return testApp.use("/v", orders);',
-    ],
     ["returns the app under a cast", "return testApp as unknown;"],
     ["returns the app with a non-null assertion", "return testApp!;"],
   ])("keeps the mount when the function %s", async (_, body) => {
-    expect(await pathsFor(expressLike, withTestApp(body))).toEqual(["/ping"]);
+    expect(await pathsFor(expressLike, withTestApp(body))).toEqual(BOTH_PATHS);
+  });
+
+  it("keeps both mounts when the function returns the result of a method called on the app", async () => {
+    const source = withTestApp('return testApp.use("/v", orders);');
+    expect(await pathsFor(expressLike, source)).toEqual([
+      ...BOTH_PATHS,
+      "/v/ping",
+    ]);
   });
 
   it("keeps the mount when an async function awaits the app before handing it on", async () => {
@@ -182,7 +189,7 @@ describe("a mount on an app that never leaves the function that built it", () =>
       "serve(await testApp);",
       "async function buildTestApp()",
     );
-    expect(await pathsFor(expressLike, source)).toEqual(["/ping"]);
+    expect(await pathsFor(expressLike, source)).toEqual(BOTH_PATHS);
   });
 
   it.each([
@@ -205,7 +212,7 @@ describe("a mount on an app that never leaves the function that built it", () =>
         frameworks: [expressLike],
         cacheDir: null,
       });
-      expect(pathsOf(await adapter.extractAll())).toEqual(["/ping"]);
+      expect(pathsOf(await adapter.extractAll())).toEqual(BOTH_PATHS);
     },
   );
 
@@ -254,7 +261,7 @@ describe("a mount on an app that never leaves the function that built it", () =>
 
   it("keeps the mount when a generator yields the app", async () => {
     const source = withTestApp("yield testApp;", "function* buildTestApp()");
-    expect(await pathsFor(expressLike, source)).toEqual(["/ping"]);
+    expect(await pathsFor(expressLike, source)).toEqual(BOTH_PATHS);
   });
 
   it("keeps the mount when a method stores the app on its receiver", async () => {
@@ -268,7 +275,7 @@ describe("a mount on an app that never leaves the function that built it", () =>
         }
       }
     `;
-    expect(await pathsFor(expressLike, source)).toEqual(["/ping"]);
+    expect(await pathsFor(expressLike, source)).toEqual(BOTH_PATHS);
   });
 
   it("never drops a mount on a module-level app", async () => {
@@ -276,7 +283,7 @@ describe("a mount on an app that never leaves the function that built it", () =>
       const unused = express();
       unused.use("/t", orders);
     `;
-    expect(await pathsFor(expressLike, source)).toEqual(["/ping"]);
+    expect(await pathsFor(expressLike, source)).toEqual(BOTH_PATHS);
   });
 
   it("never drops a mount on a module-level app the file exports as its default", async () => {
@@ -285,7 +292,7 @@ describe("a mount on an app that never leaves the function that built it", () =>
       exported.use("/t", orders);
       export default exported;
     `;
-    expect(await pathsFor(expressLike, source)).toEqual(["/ping"]);
+    expect(await pathsFor(expressLike, source)).toEqual(BOTH_PATHS);
   });
 
   it("keeps the mount when the app is written again", async () => {
@@ -293,6 +300,6 @@ describe("a mount on an app that never leaves the function that built it", () =>
       "const testApp = express();",
       "let testApp = express();\n    if (ready) { testApp = express(); }",
     );
-    expect(await pathsFor(expressLike, source)).toEqual(["/ping"]);
+    expect(await pathsFor(expressLike, source)).toEqual(BOTH_PATHS);
   });
 });

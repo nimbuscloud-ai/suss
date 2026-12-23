@@ -17,7 +17,7 @@ interface DiscoveryPattern {
   match: DiscoveryMatch;
   bindingExtraction?: BindingExtraction;
   binding?: DeclaredBinding;
-  mount?: { method: string; prefixPosition: number; targetPosition: number };
+  mount?: { method: string; prefixPosition: number; targetPosition: number; servesOnlyMounted?: string[] };
   wraps?: WrapperRegistration;
   requiresImport?: string[];
 }
@@ -66,7 +66,7 @@ Express, Fastify and Hono all build this through `httpRouteDiscovery`, which emi
 #### `mount`
 
 ```typescript
-mount?: { method: string; prefixPosition: number; targetPosition: number }
+mount?: { method: string; prefixPosition: number; targetPosition: number; servesOnlyMounted?: string[] }
 ```
 
 On a `registrationCall` pattern, `mount` says how the routable it discovers can itself be mounted under a prefix.
@@ -76,6 +76,7 @@ On a `registrationCall` pattern, `mount` says how the routable it discovers can 
 | `method` | The method that mounts a sub-router at a prefix, `"use"` or `"route"`. | required |
 | `prefixPosition` | Which argument is the prefix. | required |
 | `targetPosition` | Which argument is the mounted router or app. | required |
+| `servesOnlyMounted` | The exports whose value serves requests only once it is mounted, `["Router"]`. | unset |
 
 ```ts
 app.use("/api", ordersRouter);      // Express: { method: "use", ... }
@@ -84,7 +85,11 @@ app.route("/api", ordersApp);       // Hono:    { method: "route", ... }
 
 The adapter composes the prefix into the path of every route on the mounted value. It follows the value through an import to whichever file declares it, and a mount nested deeper composes too.
 
-A mount whose prefix isn't a string literal, or whose target can't be followed to a concrete value, doesn't add anything. The routes under it keep the path they were written with.
+A router mounted at two paths gives each of its routes twice, once for each path. When a mount's prefix doesn't read, the routes under it have no path, and the summary says why.
+
+Some mount methods also register middleware, as Express's `app.use(cors(), router)` does. When the pack's `wraps` has the same method and takes a function where the path goes, suss reads middleware there as a mount with no path. If it can't find the types of the package the value comes from, it still does so, and the routes get low confidence.
+
+`servesOnlyMounted` lists the exports that serve requests only once they are mounted, such as Express's `Router`. When suss can't follow which router a mount is for, the routes on a listed router with no other mount get low confidence. They keep the path they're written with, since the mount may add a prefix or none. A Hono app serves requests without a mount, so the Hono pack doesn't set this.
 
 #### `wraps`
 
