@@ -6,7 +6,11 @@
  * the body a POST gets back would report fields the client never sees.
  */
 
-import { servingMethods, summaryIdentifier } from "@suss/behavioral-ir";
+import {
+  readHttpMetadata,
+  servingMethods,
+  summaryIdentifier,
+} from "@suss/behavioral-ir";
 import { routeOf } from "@suss/ir-core";
 
 import { asExtracted } from "./spelledOut.js";
@@ -71,22 +75,21 @@ export function onlyToOthersReason(provider: BehavioralSummary): string {
 
 /**
  * The methods the handler may read off the request. A route for one
- * method settles it. For a HEAD client both are kept, since a framework
- * may route it as a GET while the handler still reads `HEAD`.
+ * method settles it, unless the client sends another one the route says
+ * it also serves. Both are kept then, since suss doesn't know which of
+ * the two the framework leaves on the request.
  */
 function methodsSent(
   provider: BehavioralSummary,
   other: BoundaryBinding | null,
 ): string[] {
   const served = oneMethodOf(provider.identity.boundaryBinding);
-  if (served !== null) {
-    return [served];
-  }
   const sent = oneMethodOf(other);
-  if (sent === null) {
-    return [];
+  if (served === null) {
+    return sent === null ? [] : [sent];
   }
-  return sent === "HEAD" ? ["HEAD", "GET"] : [sent];
+  const { alsoServes = [] } = readHttpMetadata(provider) ?? {};
+  return sent !== null && alsoServes.includes(sent) ? [sent, served] : [served];
 }
 
 function oneMethodOf(binding: BoundaryBinding | null): string | null {
