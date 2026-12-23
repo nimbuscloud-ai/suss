@@ -99,10 +99,32 @@ const tsconfigProblem = {
   message: z.string(),
 };
 
+/**
+ * JavaScript in a project's folder that its tsconfig doesn't include, so
+ * the read never looked for boundaries in it. Build output, tests and
+ * tooling aren't counted.
+ */
+const javascriptLeftOut = {
+  tsconfig: z.string(),
+  /** How many files in the folder the tsconfig includes. */
+  included: z.number(),
+  count: z.number(),
+  /** One of the files left out. */
+  example: z.string(),
+  /**
+   * Set when package.json points to `example`: "bin" when only its `bin`
+   * does, and "app" when its `main`, its `exports` or a script that
+   * starts the app does.
+   */
+  entry: z.enum(["app", "bin"]).optional(),
+};
+
 const PackConfigNeedSchema = z.object(packNeedsConfig);
 const PackPathMissingSchema = z.object(packPathMissing);
 const TsconfigProblemSchema = z.object(tsconfigProblem);
+const JavaScriptLeftOutSchema = z.object(javascriptLeftOut);
 
+export type JavaScriptLeftOut = z.infer<typeof JavaScriptLeftOutSchema>;
 export type PackConfigNeed = z.infer<typeof PackConfigNeedSchema>;
 export type PackPathMissing = z.infer<typeof PackPathMissingSchema>;
 export type TsconfigProblem = z.infer<typeof TsconfigProblemSchema>;
@@ -114,6 +136,7 @@ const RECORDED_PARTS = [
   part("packNeedsConfig", packNeedsConfig),
   part("packPathMissing", packPathMissing),
   part("tsconfigPartlyRead", tsconfigProblem),
+  part("javascriptLeftOut", javascriptLeftOut),
   /** Files whose exports TypeScript could not follow, listed in `files`. */
   part("exportsUnread", {}),
   /** A pack's hook that threw on the file in `files`. */

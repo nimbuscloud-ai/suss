@@ -10,6 +10,7 @@ Read the message first. A command that comes up empty prints the stage where it 
 | What the run prints | What to do |
 |---|---|
 | `That tsconfig doesn't match any source files.` | [Pass the tsconfig that covers your source.](#wrong-tsconfig) |
+| `... leaves out 340 JavaScript files` | [Turn on `allowJs`, or pass a tsconfig that does.](#javascript-left-out) |
 | `... but that package is not installed here.` | [Install the project's dependencies.](#missing-dependency) |
 | `The project's files don't import anything <pack> looks for.` | [Run `init` to see which packs match.](#wrong-pack) |
 | `no-config` under Pack health | [Write the option the pack needs to a JSON file.](#missing-pack-option) |
@@ -48,6 +49,35 @@ npx @suss/cli extract -p tsconfig.app.json -f express -o summaries/code.json
 ```
 
 suss follows a solution-style root without being told to. That's a root with `"files": []` and a `references` array, and suss reads every file the referenced configs list. This message comes from a root that has neither files nor references.
+
+## JavaScript left out
+
+TypeScript leaves JavaScript out unless the tsconfig sets `allowJs`, and suss reads the files the tsconfig includes. In an app that is mostly JavaScript, that can be a small part of the code:
+
+```
+Pack health (1):
+  left-out  typescript  tsconfig.json includes 12 files here and leaves out 340 JavaScript files, such as server.js, which package.json points to. To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.
+```
+
+To leave your own tsconfig alone, add one for suss next to it:
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "allowJs": true },
+  "include": ["**/*"]
+}
+```
+
+```bash
+npx @suss/cli extract -p tsconfig.suss.json -f express -o summaries/code.json
+```
+
+A bare `suss check` uses it when the read in `suss.json` has `"project": "tsconfig.suss.json"`.
+
+suss prints this when package.json points to a file that was left out, when more than 20 files were, or when the tsconfig doesn't include any file. It doesn't print it when the only file left out is a launcher listed under `bin`. Otherwise the count is only in [the note beside the summaries](/reference/cli/extract#incomplete-reads) and in `check --json`. Tests, tooling, bundles and compiled code don't count.
+
+A project without a tsconfig doesn't need any of this. suss reads its JavaScript.
 
 ## Missing dependency
 

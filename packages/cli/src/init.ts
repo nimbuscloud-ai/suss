@@ -16,6 +16,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { findNearestTsconfig, TSCONFIG_NAMES } from "@suss/adapter-typescript";
+import {
+  describeJavaScriptLeftOut,
+  isLeftOutWorthSaying,
+} from "@suss/behavioral-ir";
 import { describesOperations, describesTypes } from "@suss/contract-graphql";
 import { openApiDocumentTitle } from "@suss/contract-openapi";
 import { isConfigurationFile } from "@suss/contract-wrangler";
@@ -38,6 +42,7 @@ import {
 } from "./generatedClients.js";
 import { readSubmodules } from "./gitSubmodules.js";
 import { withoutIncludedPacks } from "./includedPacks.js";
+import { javascriptLeftOutOfRead } from "./javascriptLeftOut.js";
 import {
   detectLanguages,
   isSkippedDirectory,
@@ -56,6 +61,7 @@ import {
 import { bold, cyan, dim, green, yellow } from "./style.js";
 import { dependenciesThroughLocalPackages } from "./workspaces.js";
 
+import type { JavaScriptLeftOut } from "@suss/behavioral-ir";
 import type {
   Ecosystem,
   PackConfiguration,
@@ -123,6 +129,8 @@ export interface InitReport {
   coveredContracts?: CoveredContract[];
   /** Languages whose extract would have no file to read here, so no command reads them. Only `withReadableCode` fills it. */
   emptyExtracts?: EmptyExtract[];
+  /** JavaScript here that the tsconfig an extract would use doesn't include, with paths relative to the root. Only `withReadableCode` fills it. */
+  javascriptLeftOut?: JavaScriptLeftOut;
   /** Set for a workspace package with no entry point of its own, which the packages that import it read. Only `withSharedLibraries` fills it. */
   sharedLibrary?: SharedLibrary;
 }
@@ -879,6 +887,7 @@ async function readForInit(
  * read moved out of the suggestions, with why. A folder without a
  * tsconfig of its own is read through the nearest one above it, and when
  * that one leaves the folder out, the extract reads nothing and fails.
+ * The report also gains the JavaScript the tsconfig leaves out.
  */
 export function withReadableCode(report: InitReport): InitReport {
   const code = report.suggestions.filter(
@@ -888,29 +897,36 @@ export function withReadableCode(report: InitReport): InitReport {
   const unreadable = languages.filter(
     (language) => !extractReadsAnything(report.root, language),
   );
+  // A pack only a sibling package led to says nothing about this folder.
+  const declared = new Set(
+    code
+      .filter(
+        (suggestion) =>
+          countsForProject(suggestion) &&
+          suggestion.throughLocalPackage !== true,
+      )
+      .map(languageOf),
+  );
+  const leftOut = declared.has("typescript")
+    ? javascriptLeftOutOfRead(report.root)
+    : null;
+  const read: InitReport =
+    leftOut === null ? report : { ...report, javascriptLeftOut: leftOut };
   if (unreadable.length === 0) {
-    return report;
+    return read;
   }
 
   return {
-    ...report,
+    ...read,
     suggestions: report.suggestions.filter(
       (suggestion) =>
         suggestion.kind === "contract" ||
         !unreadable.includes(languageOf(suggestion)),
     ),
-    // A pack only a sibling package led to says nothing about this folder.
     emptyExtracts: [
       ...(report.emptyExtracts ?? []),
       ...unreadable
-        .filter((language) =>
-          code.some(
-            (suggestion) =>
-              languageOf(suggestion) === language &&
-              countsForProject(suggestion) &&
-              suggestion.throughLocalPackage !== true,
-          ),
-        )
+        .filter((language) => declared.has(language))
         .map((language) => ({
           language,
           packs: code
@@ -1439,6 +1455,7 @@ export function notReadLines(report: InitReport): string[] {
     ...unreadLines(report),
     ...sharedLibraryLines(report),
     ...emptyExtractLines(report),
+    ...javascriptLeftOutLines(report),
     ...emptyContractLines(report),
     ...coveredContractLines(report),
     ...unnamedLanguageLines(report),
@@ -1765,6 +1782,21 @@ function emptyExtractLines(report: InitReport): string[] {
     ),
   );
   return lines;
+}
+
+function javascriptLeftOutLines(report: InitReport): string[] {
+  const leftOut = report.javascriptLeftOut;
+  if (leftOut === undefined || !isLeftOutWorthSaying(leftOut)) {
+    return [];
+  }
+
+  const { problem, fix } = describeJavaScriptLeftOut(leftOut);
+  return [
+    "",
+    `  ${yellow("!")} ${bold("JavaScript left out")}`,
+    `    ${dim(problem)}`,
+    `    ${dim(fix)}`,
+  ];
 }
 
 /** Languages with source in the project that no suggested pack reads. */

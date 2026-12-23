@@ -345,6 +345,7 @@ export {
 export {
   distinctUnreadParts,
   distinctUnreadSides,
+  type JavaScriptLeftOut,
   type PackConfigNeed,
   type PackPathMissing,
   type TsconfigProblem,
@@ -360,8 +361,11 @@ export {
   unreadPartsOfNote,
 } from "./unread/unreadRecord.js";
 export {
+  describeJavaScriptLeftOut,
   describeMissingPath,
   describeTsconfigProblem,
+  isLeftOutWorthSaying,
+  isUnreadShown,
   UNREAD_FINDING_WORDS,
   UNREAD_FORMATS,
   UNREAD_WORDS,

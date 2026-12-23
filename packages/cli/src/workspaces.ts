@@ -88,7 +88,7 @@ function findDeclaration(root: string): Declaration | null {
   return null;
 }
 
-function readJson(file: string): Record<string, unknown> | null {
+export function readJson(file: string): Record<string, unknown> | null {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {

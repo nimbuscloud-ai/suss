@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  describeJavaScriptLeftOut,
+  isUnreadShown,
   UNREAD_FINDING_WORDS,
   UNREAD_WORDS,
   unreadClause,
@@ -114,6 +116,36 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
       line: "/repo/tsconfig.json: some of its options, because TypeScript says: Unknown compiler option 'erasableSyntaxOnly'. Fix the tsconfig so TypeScript reads it without an error. An option newer than the TypeScript suss reads with is suss's limitation, and worth reporting.",
       clause:
         "suss didn't read some of the options in /repo/tsconfig.json, because TypeScript says: Unknown compiler option 'erasableSyntaxOnly'",
+    },
+  ],
+  javascriptLeftOut: [
+    {
+      part: {
+        kind: "javascriptLeftOut",
+        ...api,
+        tsconfig: "services/api/tsconfig.json",
+        included: 12,
+        count: 1324,
+        example: "services/api/server.js",
+        entry: "app",
+      },
+      line: "services/api: 1,324 JavaScript files, such as services/api/server.js, which package.json points to, because services/api/tsconfig.json doesn't include them. To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.",
+      clause:
+        "suss didn't read 1,324 JavaScript files in services/api, such as services/api/server.js, which package.json points to, because services/api/tsconfig.json doesn't include them",
+    },
+    {
+      part: {
+        kind: "javascriptLeftOut",
+        directory: ".",
+        sides: [],
+        tsconfig: "tsconfig.json",
+        included: 12,
+        count: 1,
+        example: "setup.js",
+      },
+      line: "the project root: 1 JavaScript file, setup.js, because tsconfig.json doesn't include it. To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.",
+      clause:
+        "suss didn't read 1 JavaScript file in the project root, setup.js, because tsconfig.json doesn't include it",
     },
   ],
   exportsUnread: [
@@ -523,6 +555,51 @@ describe("the words for a part", () => {
     expect(Object.keys(UNREAD_WORDS).sort()).toEqual(
       Object.keys(WORDED).sort(),
     );
+  });
+});
+
+describe("the JavaScript a tsconfig leaves out", () => {
+  const leftOut = {
+    tsconfig: "tsconfig.json",
+    included: 5,
+    count: 1,
+    example: "a.js",
+  };
+
+  it.each([
+    [{ count: 20 }, false],
+    [{ count: 21 }, true],
+    [{ entry: "app" as const }, true],
+    [{ entry: "bin" as const }, false],
+    [{ count: 2, entry: "bin" as const }, true],
+    [{ entry: "bin" as const, included: 0 }, true],
+    [{ included: 0 }, true],
+  ])("with %o, a list for people has it: %s", (facts, shown) => {
+    expect(
+      isUnreadShown({
+        kind: "javascriptLeftOut",
+        ...api,
+        ...leftOut,
+        ...facts,
+      }),
+    ).toBe(shown);
+  });
+
+  it("says how many files the tsconfig includes, or that it doesn't include any", () => {
+    expect(describeJavaScriptLeftOut(leftOut).problem).toBe(
+      "tsconfig.json includes 5 files here and leaves out 1 JavaScript file, a.js.",
+    );
+    expect(
+      describeJavaScriptLeftOut({ ...leftOut, included: 0, count: 2 }).problem,
+    ).toBe(
+      "tsconfig.json doesn't include any file here, and leaves out 2 JavaScript files, such as a.js.",
+    );
+  });
+
+  it("shows every other kind of part", () => {
+    expect(
+      isUnreadShown({ kind: "libraryWithoutPack", ...api, library: "grape" }),
+    ).toBe(true);
   });
 });
 

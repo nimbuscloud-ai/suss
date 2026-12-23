@@ -350,6 +350,94 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "javascriptLeftOut"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "tsconfig": {
+                "type": "string"
+              },
+              "included": {
+                "type": "number"
+              },
+              "count": {
+                "type": "number"
+              },
+              "example": {
+                "type": "string"
+              },
+              "entry": {
+                "type": "string",
+                "enum": ["app", "bin"]
+              }
+            },
+            "required": [
+              "kind",
+              "directory",
+              "sides",
+              "tsconfig",
+              "included",
+              "count",
+              "example"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "exportsUnread"
               },
               "workspace": {

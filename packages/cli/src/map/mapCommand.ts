@@ -19,6 +19,7 @@ import { checkDirectory } from "../check.js";
 import { atConfidence, parseConfidenceFlag } from "../confidenceFilter.js";
 import { languageOfFile } from "../language.js";
 import { loadedSummaries } from "../loadedSummaries.js";
+import { nothingMatchedMessage } from "../nothingMatched.js";
 import { readEntryIndex, readProjectFile } from "../projectFile.js";
 import {
   clearEarlierReads,
@@ -82,7 +83,11 @@ export async function runMap(args: string[]): Promise<number> {
       : path.resolve(values.dir);
   if (summariesDir === null) {
     process.stderr.write(
-      `suss didn't find anything in ${root} that matches a pack. There is nothing to map. Run \`suss init\` to see what suss looked for, or pass --dir with summaries you wrote.\n`,
+      `${nothingMatchedMessage(
+        root,
+        "There is nothing to map.",
+        "Run `suss init` to see what suss looked for, or pass --dir with summaries you wrote.",
+      )}\n`,
     );
     return 1;
   }

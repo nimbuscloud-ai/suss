@@ -47,6 +47,8 @@ export interface LazyProjectInit {
 export interface TsconfigRead {
   fileNames: string[];
   options: ts.CompilerOptions;
+  /** Where it and the tsconfigs it references write compiled code. */
+  outputDirectories: string[];
   /** Errors TypeScript reported reading it and the tsconfigs it references. */
   problems: TsconfigProblem[];
 }
@@ -92,16 +94,13 @@ export function readTsconfigFileList(tsConfigFilePath: string): string[] {
   return parseTsconfig(tsConfigFilePath).fileNames;
 }
 
-/** The include set and the options, from one walk of the directories. */
+/**
+ * The include set and the options, from one walk of the directories. It
+ * doesn't read any source, so a run the cache serves can still say what
+ * TypeScript could not read and what the tsconfig leaves out.
+ */
 export function readTsconfig(tsConfigFilePath: string): TsconfigRead {
   return parseTsconfig(tsConfigFilePath);
-}
-
-/** It doesn't read any source, so a run the cache serves still says what TypeScript could not read. */
-export function tsconfigProblemsOf(
-  tsConfigFilePath: string,
-): TsconfigProblem[] {
-  return parseTsconfig(tsConfigFilePath).problems;
 }
 
 /**
@@ -459,11 +458,18 @@ function parseTsconfig(
   seen.add(tsConfigFilePath);
   const { parsed, problems } = readTsconfigFile(tsConfigFilePath);
   if (parsed === null) {
-    return { fileNames: [], options: {}, problems };
+    return { fileNames: [], options: {}, outputDirectories: [], problems };
   }
 
+  const { outDir } = parsed.options;
+  const outputDirectories = outDir === undefined ? [] : [outDir];
   if (parsed.fileNames.length > 0) {
-    return { fileNames: parsed.fileNames, options: parsed.options, problems };
+    return {
+      fileNames: parsed.fileNames,
+      options: parsed.options,
+      outputDirectories,
+      problems,
+    };
   }
   const referenced = (parsed.projectReferences ?? [])
     .map((reference) => ts.resolveProjectReferencePath(reference))
@@ -475,6 +481,10 @@ function parseTsconfig(
   return {
     fileNames,
     options: admittingReferencedJavaScript(parsed.options, referenced),
+    outputDirectories: [
+      ...outputDirectories,
+      ...referenced.flatMap((reference) => reference.outputDirectories),
+    ],
     problems: [
       ...problems,
       ...referenced.flatMap((reference) => reference.problems),

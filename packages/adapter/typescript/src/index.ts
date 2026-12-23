@@ -6,8 +6,9 @@ export {
 } from "./adapter.js";
 export { extractRawBranches } from "./assembly.js";
 export {
+  readTsconfig,
   readTsconfigFileList,
-  tsconfigProblemsOf,
+  type TsconfigRead,
 } from "./bootstrap/lazyProjectInit.js";
 export {
   createProjectWithoutTsconfig,

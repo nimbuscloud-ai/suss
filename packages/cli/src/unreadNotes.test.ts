@@ -45,6 +45,7 @@ function returned(overrides: Partial<ReadReturned>): ReadReturned {
     packsNeedingConfig: [],
     packPathsMissing: [],
     tsconfigProblems: [],
+    javascriptLeftOut: null,
     unread: NOTHING_UNREAD,
     unreadManifests: [],
     missingSubmodules: [],
