@@ -142,6 +142,8 @@ A pull request whose base is that commit restores those summaries and skips the 
 
 Both caches are keyed on the installed version of `@suss/cli` and on `extract` and `working-directory`. A new release or a change to the packs starts them from empty. Set `cache: false` to read everything on every run.
 
+The job's log shows what a run reused. `Cache restored from key: suss-summaries-` means that the base came from the second cache. If `extract` contains `-f`, each read also prints how long it took, and its last line says what the first cache gave.
+
 ## A pull request from a fork
 
 A fork's pull request gets a read-only token, so the comment step fails there. You can still read the diff in the job log and in the artifact. If you'd rather not see that failure, turn the comment off for forks:
