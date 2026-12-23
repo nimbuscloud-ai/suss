@@ -12,6 +12,8 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { parseSummaries } from "@suss/behavioral-ir";
+
 const BIN = path.resolve(__dirname, "../dist/bin.js");
 
 let tmpDir: string;
@@ -366,14 +368,13 @@ function caughtProject(appError: string, fallback = "none"): void {
 }
 
 function statusesOf(run: Run): unknown[] {
-  const summaries: Array<{
-    kind: string;
-    transitions: Array<{ output: { statusCode?: { value?: unknown } } }>;
-  }> = JSON.parse(run.written);
-  return summaries
+  return parseSummaries(JSON.parse(run.written))
     .filter((summary) => summary.kind === "handler")
-    .flatMap((summary) =>
-      summary.transitions.map((one) => one.output.statusCode?.value),
+    .flatMap((summary) => summary.transitions)
+    .flatMap(({ output }) =>
+      output.type === "response" && output.statusCode?.type === "literal"
+        ? [output.statusCode.value]
+        : [],
     );
 }
 
@@ -476,6 +477,71 @@ describe("a cached run over a controller under the project's own decorator", () 
 
       expect(partial.cacheLine).toContain("cache: partial");
       expect(pathsIn(fresh)).toContain(path);
+      expect(partial.written).toBe(fresh.written);
+    },
+  );
+});
+
+describe("a cached run over two controllers whose pipe checks one class", () => {
+  const made = (path: string): string[] => [
+    'import { Body, Controller, Post } from "@nestjs/common";',
+    'import { CHECK } from "./checks";',
+    'import { CreateItem } from "./createItem";',
+    "",
+    `@Controller("${path}")`,
+    "export class MadeController {",
+    "  @Post()",
+    "  make(@Body(CHECK) item: CreateItem) {",
+    "    return item.name;",
+    "  }",
+    "}",
+  ];
+  const checks = (options: string): string[] => [
+    'import { ValidationPipe } from "@nestjs/common";',
+    `export const CHECK = new ValidationPipe({ ${options} });`,
+  ];
+  const item = (rule: string): string[] => [
+    'import { IsString } from "class-validator";',
+    'import { Base } from "./base";',
+    `export class CreateItem extends Base { ${rule} name = ""; }`,
+  ];
+  const base = (rule: string): string[] => [
+    'import { IsString } from "class-validator";',
+    `export class Base { ${rule} id = ""; }`,
+  ];
+
+  it.each<[string, string, string[], number]>([
+    [
+      "a field of the class gets a rule",
+      "src/createItem.ts",
+      item("@IsString()"),
+      422,
+    ],
+    ["its base class gets one", "src/base.ts", base("@IsString()"), 422],
+    [
+      "the pipe's options change",
+      "src/checks.ts",
+      checks("forbidUnknownValues: true"),
+      400,
+    ],
+  ])(
+    "writes what a run without the cache writes after %s",
+    (_title, file, lines, status) => {
+      caughtProject("export class AppError extends Error {}");
+      write("src/checks.ts", checks("errorHttpStatusCode: 422"));
+      write("src/createItem.ts", item(""));
+      write("src/base.ts", base(""));
+      write("src/first.controller.ts", made("first"));
+      write("src/second.controller.ts", made("second"));
+      const cold = extract("cold", [], "nestjs-rest");
+      expect(statusesOf(cold)).not.toContain(status);
+
+      write(file, lines);
+      const partial = extract("partial", [], "nestjs-rest");
+      const fresh = extract("fresh", ["--no-cache"], "nestjs-rest");
+
+      expect(partial.cacheLine).toContain("cache: partial");
+      expect(statusesOf(fresh).filter((one) => one === status)).toHaveLength(2);
       expect(partial.written).toBe(fresh.written);
     },
   );
