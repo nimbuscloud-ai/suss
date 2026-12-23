@@ -1023,6 +1023,54 @@ describe("packageExports through a re-exported sibling package", () => {
       provider?.identity.id,
     );
   });
+
+  it("reads on into the sibling's other files, the same through its built files as through its source", async () => {
+    const workspace = writeReExportingWorkspace();
+    root = workspace;
+    const write = (file: string, text: string): void =>
+      fs.writeFileSync(path.join(workspace, file), text);
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        ...JSON.parse(workspaceTsconfig),
+        include: ["packages/outer/src"],
+      }),
+    );
+    write(
+      "packages/inner/src/core.ts",
+      'import { storeFor } from "./stores.js";\nexport function double(x: number) {\n  return storeFor(x).double(x);\n}\n',
+    );
+    write(
+      "packages/inner/src/stores.ts",
+      "export interface Store {\n  double(x: number): number;\n}\nconst stores: Store[] = [];\nexport function storeFor(x: number): Store {\n  return stores[x] as Store;\n}\n",
+    );
+
+    const throughBuiltFiles = await summariesOf(workspace);
+    write(
+      "packages/inner/package.json",
+      JSON.stringify({ name: "@ex/inner", types: "src/index.ts" }),
+    );
+    clearPackageExportsCache();
+    const throughSource = await summariesOf(workspace);
+
+    expect(throughBuiltFiles).toEqual(throughSource);
+    const [double, storeFor] = ["double", "storeFor"].map((name) =>
+      throughBuiltFiles.find((s) => s.identity.name === name),
+    );
+    const calls = double?.transitions.flatMap((t) =>
+      t.effects.map((e) =>
+        e.type === "invocation" ? [e.callee, e.summary] : [],
+      ),
+    );
+    expect(storeFor).toBeDefined();
+    expect(calls).toEqual([
+      ["storeFor", storeFor?.identity.id],
+      ["storeFor(x).double", undefined],
+    ]);
+    expect(double?.gaps.map((gap) => gap.callee)).toEqual([
+      "storeFor(x).double",
+    ]);
+  });
 });
 
 // ---------------------------------------------------------------------------
