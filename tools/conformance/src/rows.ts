@@ -42,6 +42,13 @@ export interface ClientRow {
   when: "always" | "branch";
 }
 
+/** A route of a framework app that suss reads at least one client call to. */
+export interface CallRow {
+  kind: "call";
+  method: string;
+  path: string;
+}
+
 export interface StoreRow {
   kind: "store";
   system: string;
@@ -82,6 +89,7 @@ export type ConformanceRow =
   | RouteRow
   | BodyRow
   | ClientRow
+  | CallRow
   | StoreRow
   | EnvRow
   | FindingRow
@@ -110,6 +118,7 @@ const KEY_OF: KeyOf = {
   route: (row) => `route ${row.method} ${row.path}`,
   body: (row) => `body ${row.method} ${row.path} ${row.field}`,
   client: (row) => `client ${row.unit} ${row.method} ${row.path}`,
+  call: (row) => `call ${row.method} ${row.path}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,

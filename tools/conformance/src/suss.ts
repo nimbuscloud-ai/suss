@@ -85,15 +85,15 @@ export interface CheckJson {
   run: Array<{ kind: string; description?: string }>;
 }
 
-/**
- * `check --dir` over the summaries extract wrote. It exits 1 when a
- * finding reaches the error threshold, which the mismatch client is
- * there to cause, so only a run that wrote no JSON counts as a failure.
- */
+// 1 is a finding at the error threshold, which the mismatch client is
+// there to cause. 3 is a run with nothing to pair, and `run` says so.
+const CHECK_WROTE_JSON = [0, 1, 3];
+
+/** `check --dir` over the summaries extract wrote. */
 export function checkSummaries(dir: string): CheckJson {
   const args = ["check", "--dir", dir, "--json"];
   const run = runSuss(args, dir);
-  if (run.status !== 0 && run.status !== 1) {
+  if (run.status === null || !CHECK_WROTE_JSON.includes(run.status)) {
     throw failed(`checking ${dir}`, args, run);
   }
   return JSON.parse(run.stdout) as CheckJson;

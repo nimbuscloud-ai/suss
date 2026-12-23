@@ -10,6 +10,7 @@
  */
 
 import {
+  BOUNDARY_ROLE,
   boundaryInputReads,
   readHttpMetadata,
   readRequestSpellingMetadata,
@@ -464,18 +465,39 @@ export function summaryRows(
   return [...rows, ...stores, ...envs];
 }
 
-/** The routes suss read, with the columns a framework's own responses give. Two handlers on one route share a row. */
+/** A page's summary says what it renders. The framework sends that with 200. */
+function rendersPage(summary: BehavioralSummary): boolean {
+  return summary.transitions.some((one) => one.output.type === "render");
+}
+
+/**
+ * The routes suss read, with the columns a framework's own responses
+ * give. The units on one route, such as a page and its loader, share a row.
+ */
 export function servedRows(
   summaries: readonly BehavioralSummary[],
 ): RouteRow[] {
   const rows = summaries.flatMap((summary): RouteRow[] => {
     const route = restRouteOf(summary.identity.boundaryBinding);
-    if (route === null || summary.kind !== "handler") {
+    if (
+      route === null ||
+      summary.kind === "middleware" ||
+      BOUNDARY_ROLE[summary.kind] !== "provider"
+    ) {
       return [];
     }
 
     const { kind, method, path, statuses } = routeRow(summary, route);
-    return [{ kind, method, path, statuses }];
+    return [
+      {
+        kind,
+        method,
+        path,
+        statuses: rendersPage(summary)
+          ? sortedSet([...statuses, 200])
+          : statuses,
+      },
+    ];
   });
   return merged(
     rows,

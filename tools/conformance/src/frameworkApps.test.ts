@@ -5,11 +5,12 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  calledRows,
   copySource,
+  expectedRun,
   frameworkProblems,
   pathFits,
   readFrameworkApp,
-  routesNotCalled,
   routesOutOfStep,
 } from "./frameworkApps.js";
 import { removeRunDirectory, runDirectory } from "./suss.js";
@@ -167,12 +168,42 @@ describe("an app with two versions", () => {
   });
 });
 
+describe("expectedRun", () => {
+  it("has nothing to say about an app with a route to pair", () => {
+    expect(expectedRun(app([NO_404]))).toEqual([]);
+  });
+
+  it.each(["route", "call"] as const)(
+    "expects an unpaired run when every %s is missing",
+    (kind) => {
+      const missing: FrameworkBug = {
+        row: { kind },
+        missing: true,
+        bug: "The file isn't read.",
+      };
+
+      expect(expectedRun(app([missing]))).toEqual(["nothingPaired"]);
+    },
+  );
+
+  it("expects the same when suss has the only route at another path", () => {
+    const withoutPrefix: FrameworkBug = {
+      row: { kind: "route", path: "/widgets/{}" },
+      instead: { path: "/{}" },
+      bug: "The prefix isn't read.",
+    };
+
+    expect(expectedRun(app([withoutPrefix]))).toEqual(["nothingPaired"]);
+  });
+});
+
 describe("pathFits", () => {
   it.each([
     ["/widgets", "/widgets", true],
     ["/widgets", "/widgets?size=2", true],
     ["/widgets", "/widgets/7", false],
     ["/widgets/{}", "/widgets/7", true],
+    ["/widgets", "/widgets/", true],
     ["/widgets/{}", "/widgets/", false],
     ["/files/{}", "/files/a/b", true],
     ["/{}.txt", "/hours.txt", true],
@@ -182,13 +213,15 @@ describe("pathFits", () => {
   });
 });
 
-describe("routesNotCalled", () => {
-  it("lists the routes no client call goes to", () => {
-    const post = [{ method: "POST", path: "/widgets/{}" }];
-    const get = [{ method: "GET", path: "/widgets/{}" }];
+describe("calledRows", () => {
+  it("has a row for a route the client calls, and reports one it doesn't", () => {
+    const post = calledRows(app(), [{ method: "POST", path: "/widgets/{}" }]);
+    const get = calledRows(app(), [{ method: "GET", path: "/widgets/{}" }]);
 
-    expect(routesNotCalled(app(), post)).toEqual(["GET /widgets/{}"]);
-    expect(routesNotCalled(app(), get)).toEqual([]);
+    expect(frameworkProblems(app(), "call", get)).toEqual([]);
+    expect(frameworkProblems(app(), "call", post)).toEqual([
+      'missing  call GET /widgets/{}: { "method": "GET", "path": "/widgets/{}" }',
+    ]);
   });
 });
 
