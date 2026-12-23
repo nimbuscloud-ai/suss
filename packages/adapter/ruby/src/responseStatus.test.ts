@@ -787,6 +787,49 @@ describe("responseBranches, an endless method", () => {
     ).toEqual(statuses);
   });
 
+  it.each([
+    ["def create = check!", ["204 when ready?", "implicit when !ready?"]],
+    ["def create = (check!)", ["204 when ready?", "implicit when !ready?"]],
+    [
+      "def create = admin? ? head(:ok) : check!",
+      [
+        "204 when !admin?, ready?",
+        "200 when admin?",
+        "implicit when !admin?, !ready?",
+      ],
+    ],
+  ])(
+    "splits %s where the helper responds on some paths",
+    async (source, outcomes) => {
+      const tree = await parseRuby(
+        `class A\n  ${source}\n  def check! = (head(:no_content) if ready?)\nend`,
+      );
+      const body = field(tree.rootNode.namedChildren[0] as RbNode, "body");
+      const methods = instanceMethodsByName(body as RbNode);
+      const pattern = controllerActionsPattern(RAILS_LIKE);
+      const helper = helperResponse(
+        methods.get("check!") as RbNode,
+        pattern,
+        undefined,
+      );
+      const branches = responseBranches(
+        methods.get("create") as RbNode,
+        pattern,
+        [],
+        undefined,
+        { respondingHelper: (name) => (name === "check!" ? helper : null) },
+      );
+      const written = conditions(branches ?? []);
+      expect(
+        readings(branches ?? []).map((reading, index) => {
+          const status =
+            reading.kind === "written" ? reading.value : "implicit";
+          return `${status} when ${written[index]?.join(", ")}`;
+        }),
+      ).toEqual(outcomes);
+    },
+  );
+
   it("raises what its expression raises", async () => {
     const tree = await parseRuby("def create = raise(Denied)");
     const method = tree.rootNode.namedChildren[0] as RbNode;
