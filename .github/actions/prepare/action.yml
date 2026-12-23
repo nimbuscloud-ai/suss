@@ -6,8 +6,11 @@ description: >
 
 outputs:
   docs_only:
-    description: Whether every changed path is documentation, markdown, a badge, or an issue template.
+    description: Whether every changed path is documentation or a badge, which no build and no test reads.
     value: ${{ steps.diff.outputs.docs_only }}
+  base_tree:
+    description: The tree of the commit the branch left its base at. Empty when the base isn't found.
+    value: ${{ steps.diff.outputs.base_tree }}
   inputs:
     description: The hash of the sources turbo reads, for other caches that move with them.
     value: ${{ steps.turbo.outputs.inputs }}
@@ -29,7 +32,11 @@ runs:
         # gate asks whether a tree still produces the numbers committed
         # beside it, and the dogfood check compares the branch with its
         # merge base, so both run on the tree the author committed.
-        ref: ${{ github.event.pull_request.head.ref || github.ref }}
+        #
+        # The commit is given by its hash. A fork's branch name doesn't
+        # exist here or means another branch, and a push during the run
+        # moves a branch to a commit the guard never looked up.
+        ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
     - name: Detect a docs-only diff
       id: diff
@@ -44,12 +51,18 @@ runs:
           echo "docs_only=false" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        CHANGED=$(git diff --name-only "$BASE"...HEAD)
+        LEFT_AT=$(git merge-base "$BASE" HEAD)
+        echo "base_tree=$(git rev-parse "$LEFT_AT^{tree}")" >> "$GITHUB_OUTPUT"
+        CHANGED=$(git diff --name-only "$LEFT_AT" HEAD)
         if [ -z "$CHANGED" ]; then
           echo "docs_only=false" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        if echo "$CHANGED" | grep -qvE '^(docs/|.*\.md$|\.github/badges/|\.github/ISSUE_TEMPLATE/)'; then
+        # Other markdown is code: the CLI ships agentInstructions.md, and
+        # tests read the skills, the grammar notes and the fixtures.
+        DOCS='^(docs/|design/.*\.md$|examples/.*\.md$|\.github/badges/|\.github/[^/]*\.md$|[^/]*\.md$|(.*/)?(README|DESIGN)\.md$)'
+        READ='^(AGENTS\.md$|fixtures/|scripts/__fixtures__/|.*/grammar/)'
+        if grep -qvE "$DOCS" <<< "$CHANGED" || grep -qE "$READ" <<< "$CHANGED"; then
           echo "docs_only=false" >> "$GITHUB_OUTPUT"
         else
           echo "docs_only=true" >> "$GITHUB_OUTPUT"
