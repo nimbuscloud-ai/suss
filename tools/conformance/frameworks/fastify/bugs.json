@@ -1,39 +1,31 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "path": "/timetable" },
-      "missing": true,
-      "bug": "app.route({ method, url, handler }) adds a route. suss doesn't read app.route."
+      "row": { "kind": "route", "method": "POST", "path": "/sailings" },
+      "removes": { "statuses": [401] },
+      "bug": "The route's preHandler is app.requireCaptain, which another plugin adds with app.decorate and which sends 401. suss doesn't follow it."
     },
     {
-      "row": { "kind": "route", "path": "/notice" },
-      "missing": true,
-      "bug": "app.route with a list of methods adds a route for each of them, PUT and PATCH here."
+      "row": { "kind": "route", "method": "POST", "path": "/sailings" },
+      "removes": { "statuses": [400] },
+      "bug": "Fastify sends 400 for a body that doesn't fit the route's schema. suss leaves that status out."
     },
     {
-      "row": { "kind": "route", "path": "/sailings" },
-      "missing": true,
-      "bug": "app.register(sailings, { prefix: \"/sailings\" }) adds the routes of a plugin in another file. suss doesn't find any of them."
-    },
-    {
-      "row": { "kind": "route", "path": "/sailings/{}" },
-      "missing": true,
-      "bug": "The other two routes of the same plugin."
-    },
-    {
-      "row": { "kind": "route", "path": "/crew" },
-      "missing": true,
-      "bug": "app.register(crew, { prefix: \"/crew\" }) adds a plugin that is a declared function. suss doesn't find its routes either."
+      "row": { "kind": "route", "method": "DELETE", "path": "/sailings/{}" },
+      "removes": { "statuses": [409] },
+      "bug": "app.httpErrors.conflict() from @fastify/sensible makes an error that sends 409. suss records a throw without a status."
     },
     {
       "row": { "kind": "route", "path": "/crew/{}" },
-      "missing": true,
-      "bug": "The other route of the same plugin."
+      "removes": { "statuses": [404] },
+      "bug": "reply.notFound() from @fastify/sensible sends 404. suss doesn't read it."
     },
     {
       "row": { "kind": "route", "path": "/pier" },
-      "missing": true,
-      "bug": "app.register(oldPier) adds a plugin without a prefix. suss doesn't find its route."
+      "versions": ["5"],
+      "removes": { "statuses": [301] },
+      "adds": { "statuses": ["unread"] },
+      "bug": "reply.redirect(\"/timetable\", 301) sends 301. suss reads the status off the first argument, where Fastify 4 has it."
     },
     {
       "row": { "kind": "route", "path": "/tides" },
@@ -78,6 +70,55 @@
         "statuses": [500]
       },
       "bug": "The 500 from the error handler is missing, so the client's 500 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "POST /sailings",
+        "severity": "warning",
+        "unit": "addSailing",
+        "statuses": [400, 401]
+      },
+      "bug": "The 401 from the preHandler and the 400 for the body are missing, so the client's branch for them is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "DELETE /sailings/{}",
+        "severity": "warning",
+        "unit": "cancelSailing",
+        "statuses": [409]
+      },
+      "bug": "The 409 from app.httpErrors.conflict() is missing, so the client's 409 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /crew/{}",
+        "severity": "warning",
+        "unit": "crewRole",
+        "statuses": [404]
+      },
+      "bug": "The 404 from reply.notFound() is missing, so the client's 404 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /pier",
+        "severity": "info",
+        "unit": "pier",
+        "statuses": ["unread"]
+      },
+      "versions": ["5"],
+      "bug": "The status of the redirect isn't read, so check reports the route at low confidence."
     }
   ]
 }
