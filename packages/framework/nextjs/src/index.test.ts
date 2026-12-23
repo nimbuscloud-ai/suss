@@ -83,13 +83,15 @@ async function extract(
 }
 
 describe("nextjsFramework: pack shape", () => {
-  it("finds route files by where they sit, and server actions by their directive", () => {
+  it("finds routes and what runs in front of them by where their files are, and server actions by their directive", () => {
     const pack = nextjsFramework();
     expect(pack.name).toBe("nextjs");
-    expect(pack.discovery.map((d) => d.match.type)).toEqual([
-      "fileConvention",
-      "fileConvention",
-      "marked",
+    expect(pack.discovery.map((d) => [d.kind, d.match.type])).toEqual([
+      ["handler", "fileConvention"],
+      ["handler", "fileConvention"],
+      ["middleware", "fileConvention"],
+      ["middleware", "fileConvention"],
+      ["action", "marked"],
     ]);
     expect(
       pack.declarations?.declarations.map((declared) => declared.name),

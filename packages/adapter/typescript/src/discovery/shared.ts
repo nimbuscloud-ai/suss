@@ -191,6 +191,12 @@ export interface DiscoveredUnit {
    */
   routeFile?: SourceFile;
   /**
+   * Set on a function that runs in front of many routes: what it reads
+   * the request's path from, as properties of its first parameter. An
+   * outcome that depends on one may not happen on every route.
+   */
+  requestPath?: readonly string[];
+  /**
    * The status the framework sends for a response this unit's body
    * states none for, when the route declares one: `@HttpCode(204)`, or
    * the 201 NestJS sends for `@Post`. It replaces the default on the

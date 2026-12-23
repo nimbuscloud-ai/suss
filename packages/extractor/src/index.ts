@@ -287,6 +287,7 @@ export type {
   FailureDelivery,
   FailureOption,
   FieldMeaning,
+  FileMiddleware,
   FileSelection,
   ForkArm,
   GeneratedFileSpec,
@@ -295,6 +296,7 @@ export type {
   HandedInParameter,
   InputMappingPattern,
   InvocationRecognizer,
+  LibraryVersions,
   ManifestEntry,
   ManifestMatch,
   MarkedMatch,
@@ -611,6 +613,8 @@ export interface RawBranch {
   raisedAtCalls?: true;
   /** On a throw, set when the `catch` that catches it passes it to a function the caller passed in, `next(err)`, and throws nothing. */
   handedOn?: true;
+  /** In a function that runs in front of many routes, the test of the request's path this branch depends on, as written. */
+  testsRequestPath?: string;
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1113,10 +1117,12 @@ export function assembleSummary(
     }
 
     const handedOn = raw.rejections !== undefined && branch.handedOn === true;
-    if (leaves === "maybe" || handedOn) {
+    const { testsRequestPath } = branch;
+    if (leaves === "maybe" || handedOn || testsRequestPath !== undefined) {
       transition.metadata = withWrapperMetadata(undefined, {
         ...(leaves === "maybe" ? { catchUncertain: true } : {}),
         ...(handedOn ? { handedOn: true } : {}),
+        ...(testsRequestPath === undefined ? {} : { testsRequestPath }),
       });
     }
     const why =

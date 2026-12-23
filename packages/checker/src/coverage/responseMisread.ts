@@ -21,6 +21,12 @@ import { lowWhereKeysUnsettled } from "../body/unsettledKeys.js";
 import { markedLow } from "../confidence.js";
 import { unwrapBodyField } from "../contract/declaredContract.js";
 import {
+  LOWEST_SENT_IN_FRONT,
+  NO_WRAPPER_SUMMARIES,
+  outcomeDoubtReason,
+  sendsUnreadInFront,
+} from "../contract/partlyRead.js";
+import {
   bodyFieldsConsumerTests,
   failureOnlyBodyFields,
 } from "./contentDiscrimination.js";
@@ -42,6 +48,7 @@ import type {
   Finding,
   Transition,
   TypeShape,
+  WrapperIndex,
 } from "@suss/behavioral-ir";
 
 function describeMisread(
@@ -192,19 +199,50 @@ function misreadFinding(
     path: (paths[0] ?? []).slice(0, -1),
     keys: paths.flatMap((path) => path.slice(-1)),
   }));
-  const marked =
+  const variantsDoubt =
     outcome === "absent"
-      ? finding
-      : markedLow(
-          finding,
-          `only some variants of the ${span.label} body union have "${field}", and suss couldn't tell whether this path narrows to them`,
-        );
+      ? null
+      : `only some variants of the ${span.label} body union have "${field}", and suss couldn't tell whether this path narrows to them`;
+  const marked = [variantsDoubt, neverSentReason(provider, arrivals)]
+    .filter((reason) => reason !== null)
+    .reduce((low, reason) => markedLow(low, reason), finding);
   return lowWhereKeysUnsettled(marked, provider, cited);
+}
+
+/** Why the provider may never send any of these responses as written, or null when it surely sends one. */
+function neverSentReason(
+  provider: BehavioralSummary,
+  arrivals: readonly Arrival[],
+): string | null {
+  const sent = new Set(arrivals.map(({ response }) => response.transitionId));
+  const reasons = provider.transitions
+    .filter(({ id }) => sent.has(id))
+    .map(outcomeDoubtReason);
+  return reasons.includes(null) ? null : (reasons[0] ?? null);
+}
+
+/** What suss says about a field none of the responses it read includes, where one it couldn't read may. */
+function maybeSentInFront(
+  { ct, paths }: Misread,
+  inFront: string,
+  provider: BehavioralSummary,
+  consumer: BehavioralSummary,
+): Finding {
+  const quoted = paths.map((path) => `"${path.join(".")}"`).join(" or ");
+  return {
+    kind: "lowConfidence",
+    boundary: makeBoundary(provider, consumer),
+    provider: makeSide(provider),
+    consumer: makeSide(consumer, ct.id),
+    description: `${pathNoun(ct)} reads ${quoted}, which isn't in any response suss read. ${inFront} runs before the route and may send it, and suss couldn't read everything it sends.`,
+    severity: "info",
+  };
 }
 
 export function checkResponseMisread(
   provider: BehavioralSummary,
   consumer: BehavioralSummary,
+  wrappers: WrapperIndex = NO_WRAPPER_SUMMARIES,
 ): Finding[] {
   const responses = providerResponses(provider);
   if (responses.length === 0) {
@@ -212,6 +250,7 @@ export function checkResponseMisread(
   }
 
   const findings: Finding[] = [];
+  const inFront = sendsUnreadInFront(provider, wrappers);
   const reading = responseReadingFor(consumer);
   const tested = bodyFieldsConsumerTests(consumer);
   const failureOnly = new Set(
@@ -276,7 +315,14 @@ export function checkResponseMisread(
           claimed.set(claim, [...already, span]);
           const carrier = carrierOf(responses, span, paths);
           const misread = { ct, span, arrivals, paths, outcome, carrier };
-          findings.push(misreadFinding(misread, provider, consumer));
+          findings.push(
+            inFront !== null &&
+              outcome === "absent" &&
+              carrier === null &&
+              span.max >= LOWEST_SENT_IN_FRONT
+              ? maybeSentInFront(misread, inFront, provider, consumer)
+              : misreadFinding(misread, provider, consumer),
+          );
           break;
         }
       }

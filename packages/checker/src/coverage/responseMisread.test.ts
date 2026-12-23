@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { withWrapperMetadata, wrapperIndex } from "@suss/behavioral-ir";
+
 import {
   bodyFieldTruthy,
   consumer,
@@ -10,6 +12,7 @@ import {
   statusEq,
   successFlag,
   transition,
+  unreadOutcomeGap,
 } from "../__fixtures__/pairs.js";
 import { checkResponseMisread } from "./responseMisread.js";
 
@@ -19,6 +22,8 @@ import type {
   Transition,
   TypeShape,
   ValueRef,
+  WrapperIndex,
+  WrapperReference,
 } from "@suss/behavioral-ir";
 
 const record = (properties: Record<string, TypeShape>): TypeShape => ({
@@ -896,5 +901,75 @@ describe("a read the consumer has something to use in place of", () => {
       checkResponseMisread(p, plain).map((f) => f.provider.transitionId),
     ).toEqual(["t-401", "t-404"]);
     expect(checkResponseMisread(p, nullSafe)).toEqual([]);
+  });
+});
+
+describe("a wrapper in front of the route", () => {
+  const applied = { file: "proxy.ts", name: "proxy" };
+  const route = (reference: WrapperReference): BehavioralSummary => ({
+    ...provider("api", [
+      transition("t-404", { output: response(404, record({ error: text })) }),
+    ]),
+    metadata: withWrapperMetadata(undefined, { applied: [reference] }),
+  });
+  const wrapper = (gaps: BehavioralSummary["gaps"]): WrapperIndex => {
+    const summary = provider("proxy", []);
+    return wrapperIndex([
+      {
+        ...summary,
+        location: { ...summary.location, file: "proxy.ts" },
+        gaps,
+      },
+    ]);
+  };
+  const readsMessage = failureReading(record({ message: unknown }));
+  const readsNothingSent = {
+    kind: "lowConfidence",
+    severity: "info",
+    description:
+      'This consumer branch reads "message", which isn\'t in any response suss read. proxy (proxy.ts) runs before the route and may send it, and suss couldn\'t read everything it sends.',
+  };
+
+  it("gives no error for a field a wrapper suss couldn't read may send", () => {
+    expect(
+      checkResponseMisread(route({ ...applied, unresolved: true }), readsMessage),
+    ).toEqual([expect.objectContaining(readsNothingSent)]);
+    expect(
+      checkResponseMisread(
+        route(applied),
+        readsMessage,
+        wrapper([unreadOutcomeGap("One return went unread")]),
+      ),
+    ).toEqual([expect.objectContaining(readsNothingSent)]);
+  });
+
+  it("gives the error when suss read all of the wrapper, or it comes from a library", () => {
+    for (const wrappers of [wrapper([]), wrapperIndex([])]) {
+      expect(
+        checkResponseMisread(route(applied), readsMessage, wrappers).map(
+          (f) => f.kind,
+        ),
+      ).toEqual(["misreadProviderResponse"]);
+    }
+  });
+
+  it("marks a misread low when the response it's about may never be sent", () => {
+    const reason = "proxy tests the request's path first";
+    const maybe: Transition = {
+      ...transition("proxy:401", {
+        output: response(401, record({ message: text })),
+      }),
+      confidence: { source: "inferred_static", level: "low", reason },
+    };
+    const own = transition("t-404", {
+      output: response(404, record({ error: text })),
+    });
+    const [finding] = checkResponseMisread(
+      provider("api", [maybe, own]),
+      failureReading(record({ error: unknown })),
+    );
+
+    expect(finding.provider.transitionId).toBe("proxy:401");
+    expect(finding.confidence).toEqual({ level: "low", reasons: [reason] });
   });
 });

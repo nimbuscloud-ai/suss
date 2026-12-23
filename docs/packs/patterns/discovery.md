@@ -198,6 +198,13 @@ Packs don't write these by hand. `routeHelperIndex` reads the helper's body befo
   filePattern: string;
   exportNames: string[];
   unit?: { terminals?: TerminalPattern[]; inputMapping?: InputMappingPattern };
+  runsInFrontOf?: {
+    files: string[];
+    directories: string[];
+    matcher: { export: string; property: string };
+    requestPath: string[];
+    versions: { library: string; versions: string };
+  };
 }
 ```
 
@@ -208,12 +215,39 @@ Packs don't write these by hand. `routeHelperIndex` reads the helper's body befo
 | `filePattern` | A glob the file's path has to match. | required |
 | `exportNames` | The exports that are units. | required |
 | `unit` | The terminals and input mapping each unit is read with, when the pack's own don't fit. A closure that a project factory wraps around the export is read with them too. | unset, which uses the pack's own |
+| `runsInFrontOf` | Says that the exported function runs in front of the routes beside its file. See [below](#runsinfrontof). | unset |
 
 ```ts
 { type: "fileConvention", filePattern: "**/pages/api/**/*", exportNames: ["default"] }
 ```
 
-Next.js uses it twice: `**/app/**/route.{ts,tsx,js,jsx,mts,mjs}` exporting `GET`, `POST` and the rest, and `**/pages/api/**/*` exporting `default`. An app-router handler returns a `Response`, and a pages handler writes to the response object it gets as its second parameter. The app-router pattern gives its units their own terminals through `unit`, and suss doesn't take the route context an app-router handler gets second for a response.
+Next.js uses it for its two kinds of route: `**/app/**/route.{ts,tsx,js,jsx,mts,mjs}` exporting `GET`, `POST` and the rest, and `**/pages/api/**/*` exporting `default`. An app-router handler returns a `Response`, and a pages handler writes to the response object it gets as its second parameter. The app-router pattern gives its units their own terminals through `unit`, and suss doesn't take the route context an app-router handler gets second for a response.
+
+##### `runsInFrontOf`
+
+Some frameworks run one function in front of every route, from a file of its own that nothing imports. In Next.js it's `proxy.ts`:
+
+```ts
+export const config = { matcher: "/api/orders/:path*" };
+
+export function proxy(request: NextRequest) {
+  if (!request.headers.get("authorization")) {
+    return Response.json({ message: "sign in first" }, { status: 401 });
+  }
+}
+```
+
+With `runsInFrontOf`, suss adds that 401 to every route the matcher covers. Give the units a `delegate` terminal for each way the function hands a request on, so suss doesn't take those for responses.
+
+| Field | What it does |
+|---|---|
+| `files` | The file names, in the order the framework looks for them. |
+| `directories` | The folders the routes are in, such as `app` and `pages`. The file counts only beside one of them. |
+| `matcher` | The export and the property where the file writes the paths it runs for, as path-to-regexp patterns. A file without one runs for every route. |
+| `requestPath` | What the function reads the request's path from, as properties of its first parameter. A response sent after a test of one of them has low confidence on every route. |
+| `versions` | The versions of the framework that run such a file. suss doesn't compare them with the version a project uses. |
+
+A route the matcher covers only in part gets the responses at low confidence. When suss can't follow the export to a function, each route gets a gap.
 
 #### `decoratedRoute`
 

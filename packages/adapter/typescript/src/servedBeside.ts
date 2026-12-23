@@ -475,7 +475,7 @@ function filesTheProgramLeavesOut(
 }
 
 /** The first directory above a file named as the convention's root, which its route path is measured from. */
-function routingDirectoryOf(file: string, root: string): string | null {
+export function routingDirectoryOf(file: string, root: string): string | null {
   const parts = file.split("/");
   const rootParts = root.split("/").filter((part) => part.length > 0);
   for (let start = 0; start + rootParts.length < parts.length; start += 1) {
@@ -635,29 +635,58 @@ function middlewareEntries(
   if (module === null) {
     return [unreadEntry(file, "the middleware file")];
   }
-  const matcher =
-    module.export([declared.export])?.object?.()?.property(declared.property) ??
-    null;
-  if (matcher === null) {
+  const written = matcherWrittenIn(module, declared);
+  if (written === "none") {
     return [{ by: "middleware", path: "/{path*}", file, line: 1 }];
+  }
+  if (written === "unread") {
+    return [unreadEntry(file, "the matcher")];
+  }
+  return written.map(({ source }) =>
+    source === null
+      ? unreadEntry(file, "a matcher that is not one string")
+      : patternEntry("middleware", source, file, syntax),
+  );
+}
+
+/** One of the paths a middleware file says it runs for. */
+export interface WrittenPath {
+  /** The pattern, or null when the source doesn't write one string there. */
+  source: string | null;
+  /** Whether it also tests the request's headers, cookies, query or host. */
+  asksMore: boolean;
+}
+
+/** What a middleware file's matcher says, or that the file states none or states one suss can't read. */
+export function matcherWrittenIn(
+  module: ModuleOps,
+  at: { export: string; property: string },
+): readonly WrittenPath[] | "none" | "unread" {
+  const matcher =
+    module.export([at.export])?.object?.()?.property(at.property) ?? null;
+  if (matcher === null) {
+    return "none";
   }
   const single = matcher.evaluated?.() ?? null;
   if (typeof single === "string") {
-    return [patternEntry("middleware", single, file, syntax)];
+    return [{ source: single, asksMore: false }];
   }
   const items = listItems(matcher);
-  if (items === null || items.length === 0) {
-    return [unreadEntry(file, "the matcher")];
-  }
-  return items.map((item) => {
-    const source =
-      item.evaluated?.() ??
-      item.object?.()?.property("source")?.evaluated?.() ??
-      null;
-    return typeof source === "string"
-      ? patternEntry("middleware", source, file, syntax)
-      : unreadEntry(file, "a matcher that is not one string");
-  });
+  return items === null || items.length === 0
+    ? "unread"
+    : items.map(writtenPathOf);
+}
+
+function writtenPathOf(item: ValueOps): WrittenPath {
+  const written = item.object?.() ?? null;
+  const source =
+    item.evaluated?.() ?? written?.property("source")?.evaluated?.() ?? null;
+  return {
+    source: typeof source === "string" ? source : null,
+    asksMore: ["has", "missing"].some(
+      (key) => (written?.property(key) ?? null) !== null,
+    ),
+  };
 }
 
 function mountEntries(mounts: readonly MountBeside[]): ServedBesideEntry[] {

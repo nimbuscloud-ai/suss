@@ -74,6 +74,8 @@ export type DiscoveryMatch =
        * handler writes to the response object it is handed.
        */
       unit?: Pick<UnitSpec, "terminals" | "inputMapping">;
+      /** Set when the file's function runs in front of routes and serves none itself. */
+      runsInFrontOf?: FileMiddleware;
     }
   | {
       /**
@@ -578,6 +580,44 @@ export interface MarkedMatch {
    * returns a value where a route handler sends a response.
    */
   unit?: Pick<UnitSpec, "terminals" | "inputMapping">;
+}
+
+/**
+ * A function in a file of its own that the framework runs in front of
+ * the routes in a directory beside that file, as Next.js runs
+ * `middleware.ts` in front of everything under `app` and `pages`. No code
+ * registers it. The adapter puts it on each file route its matcher
+ * covers, and a response it sends becomes one of the route's own.
+ */
+export interface FileMiddleware {
+  /** The names `filePattern` matches, in the order the framework looks for them. */
+  files: readonly string[];
+  /** The directories the routes are in. The file counts only beside one of them. */
+  directories: readonly string[];
+  /**
+   * Where the file states the paths it runs for, as path-to-regexp
+   * patterns: the export, and its property. A file that states none runs
+   * in front of every route.
+   */
+  matcher: { export: string; property: string };
+  /**
+   * What the function reads the request's path from, as properties of its
+   * first parameter: `nextUrl.pathname` and `url` for Next.js. A test of
+   * one decides whether an outcome happens on a given route.
+   */
+  requestPath: readonly string[];
+  /** The versions of the framework that run the function and send what it returns. */
+  versions: LibraryVersions;
+}
+
+/**
+ * The versions of a library that a rule was checked against. suss
+ * doesn't compare them with the version a project uses.
+ */
+export interface LibraryVersions {
+  library: string;
+  /** As a version range, `>=4.0.0 <6.0.0`. */
+  versions: string;
 }
 
 /**
@@ -1702,6 +1742,11 @@ export interface TerminalPattern {
    * `sendsWrittenStatus`, so leave those out beside it.
    */
   statusFrom?: StatusFrom;
+  /**
+   * The versions of the library where the terminal is right, when others
+   * send another status for the same call or don't have the call.
+   */
+  versions?: LibraryVersions;
 }
 
 // =============================================================================

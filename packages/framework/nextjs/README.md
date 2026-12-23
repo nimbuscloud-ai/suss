@@ -31,13 +31,45 @@ export async function GET(
 | `app/api/orders/[id]/route.ts` exporting `GET` | `GET /api/orders/{id}` (and `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, leaving `(group)` folders out of the URL) |
 | `export { listOrders as GET } from "./handlers"` | the route from the file path and export name, reading `listOrders` in its own file |
 | `pages/api/orders/[id].ts` exporting `default` | `/api/orders/{id}` matching any HTTP method |
-| `NextResponse.json(body, { status })`, `Response.json(...)`, `new Response(...)` | a response with `status` (or 200) and `body` |
+| `NextResponse.json(body, { status })`, `Response.json(...)`, `new Response(...)`, `new NextResponse(...)` | a response with `status` (or 200) and `body` |
 | `NextResponse.redirect(url)` | a 307 redirect |
 | `notFound()`, `redirect(url)`, `permanentRedirect(url)` from `next/navigation` | a 404, 307 or 308 that ends the path there, in a route handler or in a function it calls |
 | `forbidden()`, `unauthorized()` from `next/navigation` | a 403 or 401 at low confidence, because Next.js sends it only with `experimental.authInterrupts` on, and a 500 otherwise |
 | `res.status(404).json(body)`, `res.send(body)`, `res.end()` | Pages API responses, using an earlier `res.status(...)` or `res.writeHead(...)` (or 200) |
 | `"use server"` at the top of a file or inside a function | a server action summary recording what the function calls, returns, and throws |
+| `proxy.ts` or `middleware.ts` beside `app` or `pages` | what it sends itself, such as a 401, on every route its `matcher` covers |
 | `app/**/page.tsx`, `public/**`, `middleware.ts` / `proxy.ts`, `next.config.*` `rewrites` and `redirects` | non-API paths the app serves, preventing false missing-route findings on callers |
+
+## Proxy and middleware
+
+```ts
+// proxy.ts
+export const config = { matcher: "/api/orders/:path*" };
+
+export function proxy(request: NextRequest) {
+  if (!request.headers.get("authorization")) {
+    return Response.json({ message: "sign in first" }, { status: 401 });
+  }
+}
+```
+
+`GET /api/orders/{id}` gets this 401 beside its own responses, and `GET /api/health` doesn't. The 401 has low confidence, with the reason, in two cases:
+
+- The matcher covers some of the route's paths, tests a header or a cookie with `has` or `missing`, or isn't written out in the file.
+- The function tests `request.nextUrl.pathname` or `request.url` before it sends the 401. suss doesn't work out which routes pass that test.
+
+## Next.js versions
+
+These rules changed between versions. suss reads every project by the newest one, whatever version it uses.
+
+| Rule | Right for |
+|---|---|
+| `proxy.ts` runs in front of the routes | 16 |
+| `middleware.ts` may send a response itself | 13.1 to 16 |
+| `notFound()` sends 404 in a route handler | 13.2 to 16 |
+| `redirect()` sends 307 in a route handler | 13.4.3 to 16 |
+| `permanentRedirect()` sends 308 in a route handler | 13.5.4 to 16 |
+| `forbidden()` and `unauthorized()` | 15.1 to 16 |
 
 ## Route wrappers
 
@@ -61,6 +93,8 @@ This pack doesn't take any options.
 
 - `NextResponse.redirect(url, 301)` (passing a status code or init object as the second argument) is always recorded as a `307` redirect.
 - When `notFound()` or another of these calls is inside an expression, such as `order ?? notFound()`, suss records its status and leaves the condition off the path that goes on.
+- When a library builds the function in `proxy.ts`, such as `export default authMiddleware()`, each route it covers has a gap. `check` then reports a client's read of an unknown error field as a note instead of an error, because the library may send that field.
+- When a function in `proxy.ts` calls a helper that returns a response or null, suss doesn't read the helper's responses, and the function has a gap.
 - When a route file re-exports handlers built inside an external library (such as `export { GET, POST } from "@/auth"` from NextAuth), suss skips the route because its handler body isn't in your project.
 - When a `"use server"` action is built through a library builder (such as `client.schema(s).action(...)`), suss can't follow the export to the function it runs.
 - When a project helper wraps a `"use server"` action, suss reads the inner function without merging redirects or responses from the wrapper around it.

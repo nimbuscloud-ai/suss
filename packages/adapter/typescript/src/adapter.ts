@@ -242,6 +242,11 @@ import {
 import { DIRS_HOOK } from "./facts/generatedModules.js";
 import { loadedFileOf, moduleLoadsOf } from "./facts/moduleLoads.js";
 import { ResolutionStore } from "./facts/store.js";
+import {
+  createFileMiddlewareReader,
+  type FileMiddlewareReader,
+  type InFrontOfRoute,
+} from "./fileMiddleware.js";
 import { flagReads } from "./flagReads.js";
 import { deriveGraphqlContract } from "./graphqlContract.js";
 import { installedLibraryManifests } from "./installedLibraries.js";
@@ -273,6 +278,7 @@ import {
   filesImportingAny,
   type RejectionReader,
 } from "./rejectionReach.js";
+import { withRequestPathTests } from "./requestPathTests.js";
 import {
   closureUnitRecords,
   type RecordedScan,
@@ -348,6 +354,7 @@ import type {
   Predicate,
   UnfollowedCall,
   ValueRef,
+  WrapperReference,
 } from "@suss/behavioral-ir";
 import type { TsconfigRead } from "./bootstrap/tsconfigRead.js";
 import type { FunctionRoot } from "./conditions.js";
@@ -1314,7 +1321,16 @@ function readCodeStructure(
     continuationsOf(unit, pack),
     unreadSendsFor(unit, pack, parameters.roles),
   );
-  let branches = extracted.branches;
+  let branches =
+    unit.requestPath === undefined || resolution === undefined
+      ? extracted.branches
+      : withRequestPathTests(extracted.branches, {
+          func,
+          terminals: extracted.terminals,
+          requestPath: unit.requestPath,
+          resolution,
+          resolveCallee,
+        });
   const unmatchedReturns = countUnmatchedReturns(
     func,
     extracted.terminals,
@@ -1839,6 +1855,7 @@ function extractFromSourceFile(
   projectHelpers?: ProjectHelperIndex,
   rejectionReader?: RejectionReader,
   callsFound?: CallsFound,
+  fileMiddleware?: FileMiddlewareReader,
 ): BehavioralSummary[] {
   const summaries: BehavioralSummary[] = [];
   const recognizers = bodyRecognizersOf(frameworks, tallies, projectHelpers);
@@ -1957,14 +1974,19 @@ function extractFromSourceFile(
       if (unit.declaredStatuses !== undefined) {
         raw.declaredStatuses = unit.declaredStatuses;
       }
-      stampWrappers(raw, unit, wrappers);
+      const matchedPattern =
+        unit.pattern ?? pack.discovery.find((d) => d.kind === unit.kind);
+      const inFront = fileMiddlewareOn(
+        unit,
+        matchedPattern?.bindingExtraction,
+        pack,
+        fileMiddleware,
+      );
+      stampWrappers(raw, unit, wrappers, inFront?.references);
       const rejections = rejectionReader?.reachOf(unit, pack);
       if (rejections !== undefined) {
         raw.rejections = rejections;
       }
-
-      const matchedPattern =
-        unit.pattern ?? pack.discovery.find((d) => d.kind === unit.kind);
 
       if (unit.resolverInfo !== undefined) {
         raw.boundaryBinding = bindingOfDiscoveredUnit(unit, pack);
@@ -2126,9 +2148,11 @@ function extractFromSourceFile(
       settleUncaughtThrows(raw);
       const summary = assembleSummary(raw, options);
       if (options?.gapHandling !== "silent") {
-        for (const stop of unfollowedStopsOf(unit, wrappers)) {
-          summary.gaps.push(unfollowedCallGap(stop));
-        }
+        const stops = [
+          ...(inFront?.unfollowed === undefined ? [] : [inFront.unfollowed]),
+          ...unfollowedStopsOf(unit, wrappers),
+        ];
+        summary.gaps.push(...stops.map(unfollowedCallGap));
       }
       if (
         unit.metadata !== undefined &&
@@ -2212,6 +2236,7 @@ function stampWrappers(
   raw: RawCodeStructure,
   unit: DiscoveredUnit,
   wrappers: WrapperIndex | undefined,
+  inFront: readonly WrapperReference[] = [],
 ): void {
   const answer =
     wrappers === undefined ? null : wrapperAnswerFor(unit, wrappers);
@@ -2219,9 +2244,11 @@ function stampWrappers(
     recordWrapperAnswer(answer);
   }
 
-  // The app's own wrappers come first and run outermost; the ones the
-  // route lists run inside them, in the order they are written.
+  // What the framework runs before it reaches the app comes first. The
+  // app's own wrappers run inside that, and the ones the route lists run
+  // innermost, in the order they are written.
   const applied = [
+    ...inFront,
     ...(wrappers?.wrappersFor(unit) ?? []),
     ...(unit.routeWrappers ?? []),
   ];
@@ -2236,6 +2263,24 @@ function stampWrappers(
       recordFileDependency(wrapper.file);
     }
   }
+}
+
+/** What a file of its own puts in front of a route found by where its file is. */
+function fileMiddlewareOn(
+  unit: DiscoveredUnit,
+  binding: BindingExtraction | undefined,
+  pack: PatternPack,
+  reader: FileMiddlewareReader | undefined,
+): InFrontOfRoute | null {
+  if (binding?.path.type !== "fromFilename" || unit.routeFile === undefined) {
+    return null;
+  }
+  const { root } = binding.path;
+  const file = unit.routeFile.getFilePath();
+  const served = routePathFromFile(file, binding.path);
+  return served === null
+    ? null
+    : (reader?.inFrontOf({ file, root, path: served }, pack) ?? null);
 }
 
 /** For each framework that sends a status off a thrown value's fields, those fields, by the pack's name. */
@@ -3917,6 +3962,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     sourceFiles,
     resolution,
   );
+  const fileMiddleware = createFileMiddlewareReader(project, resolution);
 
   // A helper the project wrote in front of a library is read once
   // here, so the pack's own matchers run at the call site instead.
@@ -4068,6 +4114,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             projectHelpers,
             rejectionReader,
             callsFound,
+            fileMiddleware,
           );
         });
         for (const summary of walked) {

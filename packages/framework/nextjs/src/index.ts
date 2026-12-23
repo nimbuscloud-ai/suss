@@ -15,6 +15,8 @@ import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 import type {
   BindingExtraction,
   DeclaredDiscoveryPattern,
+  DiscoveryPattern,
+  LibraryVersions,
   PatternPack,
   ServedBesideDeclaration,
   TerminalPattern,
@@ -25,7 +27,7 @@ import type { PackDeclaration } from "@suss/ir-core";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "5";
+const VERSION = "6";
 
 const ROUTE_METHODS = [
   "GET",
@@ -112,6 +114,21 @@ const APP_TERMINALS: TerminalPattern[] = [
     },
   },
   {
+    // new NextResponse(body, { status }), the same constructor with
+    // Next.js's cookie methods on what it builds.
+    kind: "response",
+    match: {
+      type: "functionCall",
+      functionName: "NextResponse",
+      requiresImport: NEXT_SERVER,
+    },
+    extraction: {
+      body: { from: "argument", position: 0 },
+      statusCode: { from: "argumentProperty", position: 1, name: "status" },
+      defaultStatusCode: 200,
+    },
+  },
+  {
     // NextResponse.redirect(url) sends a 307 by default. Another status
     // goes in an init object, which this pack does not read yet.
     kind: "response",
@@ -125,12 +142,22 @@ const APP_TERMINALS: TerminalPattern[] = [
   { kind: "throw", match: { type: "throwExpression" }, extraction: {} },
 ];
 
+/** From the version that brought a behavior to the last one it was checked on. */
+function since(version: string): LibraryVersions {
+  return { library: "next", versions: `>=${version} <17.0.0` };
+}
+
+interface NavigationStatus {
+  status?: number;
+  otherStatusDoubt?: string;
+  versions?: LibraryVersions;
+}
+
 /** What a call to one of the functions in `next/navigation` that throw does to the path it's on. */
 function navigationThrow(
   functionName: string,
-  sends: { status?: number; otherStatusDoubt?: string } = {},
+  { status, otherStatusDoubt, versions }: NavigationStatus = {},
 ): TerminalPattern {
-  const { status, otherStatusDoubt } = sends;
   return {
     kind: "throw",
     match: {
@@ -141,6 +168,7 @@ function navigationThrow(
       ...(otherStatusDoubt === undefined ? {} : { otherStatusDoubt }),
     },
     extraction: status === undefined ? {} : { defaultStatusCode: status },
+    ...(versions === undefined ? {} : { versions }),
   };
 }
 
@@ -150,22 +178,27 @@ const AUTH_INTERRUPTS_DOUBT =
 
 /**
  * The functions of `next/navigation` that throw, with the status Next.js
- * sends for each when nothing catches it. The statuses are right for
- * `redirect` from version 13.4.3, `notFound` from 13.2,
- * `permanentRedirect` from 13.5.4, and the other two from 15.1. Any
- * function of the app can call them, so every unit is read with them.
+ * sends for each when nothing catches it. A route handler's `redirect`
+ * sent 302 before 13.4.3, and `permanentRedirect` sent 307 before
+ * 13.5.4. Any function of the app can call them, so every unit is read
+ * with them.
  */
 const NAVIGATION_THROWS: TerminalPattern[] = [
-  navigationThrow("redirect", { status: 307 }),
-  navigationThrow("permanentRedirect", { status: 308 }),
-  navigationThrow("notFound", { status: 404 }),
+  navigationThrow("redirect", { status: 307, versions: since("13.4.3") }),
+  navigationThrow("permanentRedirect", {
+    status: 308,
+    versions: since("13.5.4"),
+  }),
+  navigationThrow("notFound", { status: 404, versions: since("13.2.0") }),
   navigationThrow("forbidden", {
     status: 403,
     otherStatusDoubt: AUTH_INTERRUPTS_DOUBT,
+    versions: since("15.1.0"),
   }),
   navigationThrow("unauthorized", {
     status: 401,
     otherStatusDoubt: AUTH_INTERRUPTS_DOUBT,
+    versions: since("15.1.0"),
   }),
 ].map((pattern) => ({ ...pattern, inEveryUnit: true }));
 
@@ -206,15 +239,73 @@ const CONFIG_FILES = [
 ];
 
 /**
- * Where Next.js looks for the function it runs in front of every route,
- * at the app's root or under `src`. Version 16 calls it `proxy`.
+ * What Next.js calls the file, and the function in it, that it runs in
+ * front of every route. Version 16 renamed `middleware` to `proxy` and
+ * still runs either. Middleware may send a response of its own from
+ * 13.1, and before that it could only redirect or rewrite.
  */
-const MIDDLEWARE_FILES = ["middleware", "proxy"].flatMap((name) =>
-  ["", "src/"].flatMap((under) =>
-    ["ts", "js", "mts", "mjs"].map(
-      (extension) => `${under}${name}.${extension}`,
-    ),
+const MIDDLEWARE_VERSIONS = {
+  proxy: since("16.0.0"),
+  middleware: since("13.1.0"),
+};
+
+const MIDDLEWARE_NAMES = Object.keys(MIDDLEWARE_VERSIONS);
+
+/** The extensions Next.js looks for unless the config sets `pageExtensions`. */
+const PAGE_EXTENSIONS = ["tsx", "ts", "jsx", "js"];
+
+function middlewareFiles(name: string): string[] {
+  return PAGE_EXTENSIONS.map((extension) => `${name}.${extension}`);
+}
+
+/** Where the file is: beside `app` and `pages`, which are at the project's root or under `src`. */
+const MIDDLEWARE_FILES = MIDDLEWARE_NAMES.flatMap(middlewareFiles).flatMap(
+  (file) => [file, `src/${file}`],
+);
+
+const MIDDLEWARE_MATCHER = { export: "config", property: "matcher" };
+
+/**
+ * What the function in front of the routes does with a request. It sends
+ * a response, or hands the request on: with `next()` to the route, with
+ * `rewrite()` to another path, and by returning nothing. A redirect is
+ * one it returns, since Next.js doesn't read what the functions of
+ * `next/navigation` throw there.
+ */
+const MIDDLEWARE_TERMINALS: TerminalPattern[] = [
+  ...["NextResponse.next", "NextResponse.rewrite"].map(
+    (functionName): TerminalPattern => ({
+      kind: "delegate",
+      match: {
+        type: "functionCall",
+        functionName,
+        requiresImport: NEXT_SERVER,
+      },
+      extraction: {},
+    }),
   ),
+  ...NAVIGATION_FAILURES,
+  ...APP_TERMINALS,
+  { kind: "delegate", match: { type: "functionFallthrough" }, extraction: {} },
+];
+
+const MIDDLEWARE: DiscoveryPattern[] = Object.entries(MIDDLEWARE_VERSIONS).map(
+  ([name, versions]) => ({
+    kind: "middleware",
+    match: {
+      type: "fileConvention",
+      filePattern: `**/${name}.{${PAGE_EXTENSIONS.join(",")}}`,
+      exportNames: [name, "default"],
+      unit: { terminals: MIDDLEWARE_TERMINALS },
+      runsInFrontOf: {
+        files: middlewareFiles(name),
+        directories: [APP_ROUTES.root, PAGES_ROUTES.root],
+        matcher: MIDDLEWARE_MATCHER,
+        requestPath: ["nextUrl.pathname", "nextUrl.href", "url"],
+        versions,
+      },
+    },
+  }),
 );
 
 /** Files under `app` that Next.js serves at their own path with an extension after it, such as `/sitemap.xml`. */
@@ -255,11 +346,7 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
     ],
     unread: ["basePath", "i18n", "pageExtensions", "exportPathMap"],
   },
-  middleware: {
-    files: MIDDLEWARE_FILES,
-    export: "config",
-    property: "matcher",
-  },
+  middleware: { files: MIDDLEWARE_FILES, ...MIDDLEWARE_MATCHER },
   patternSyntax: "pathToRegexp",
 };
 
@@ -369,6 +456,7 @@ export function nextjsFramework(): PatternPack {
           path: PAGES_ROUTES,
         },
       },
+      ...MIDDLEWARE,
       SERVER_ACTIONS,
     ],
 

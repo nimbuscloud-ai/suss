@@ -44,6 +44,8 @@ Any throw a handler on the route surely catches, with a `statusWhenUncaught` or 
 
 Every transition a wrapper contributed records which wrapper under `wrappers.from`, so a reader asking why a route returns 401 lands in the middleware.
 
+A wrapper in front of many routes may send something on only some of them. A reference with `mayNotRun` is for a wrapper that may not run for this route, and all its outcomes there are low confidence with that reason. An outcome with `wrappers.testsRequestPath` comes after a test of the request's path in the wrapper's own body, such as `pathname.startsWith("/admin")`. Composition doesn't decide the test for each route, so that outcome is low confidence on every route, and the reason quotes the test. A reference with `unresolved` is for a wrapper in the project that the run couldn't follow to a function.
+
 For everything else, a reader follows the chain in `wrappers.applied`. The effects along a whole request come from the wrapper summaries the chain points at. Those are what `inspect` prints under `Reaches:` and what `inspect --diff` compares. The CLI records a `wraps` call fact for each link, so the same reach walk that follows a call out of a route also follows the framework's call into a filter. Counting effects there counts each filter once, however many routes it covers.
 
 Composition does not read the following:
