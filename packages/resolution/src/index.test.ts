@@ -2824,6 +2824,20 @@ describe("where a name comes from", () => {
     ).toEqual(["express:Router"]);
   });
 
+  it("reads a name set to a member of the module, as `const { Router } = express` sets it", () => {
+    expect(
+      originsOf(
+        [
+          ["imports", "required", "express", "default"],
+          ["binds", "express", "required"],
+          ["readsProperty", "taken", "express", "Router"],
+          ["binds", "Router", "taken"],
+        ],
+        "Router",
+      ),
+    ).toEqual(["express:Router"]);
+  });
+
   it("says nothing about a member read off a named import", () => {
     expect(
       originsOf(
