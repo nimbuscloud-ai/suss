@@ -34,6 +34,8 @@ export interface TsconfigFileRead {
   throughWorkspaceLink: boolean;
   problems: TsconfigProblem[];
   refusedFolders: RefusedFolders;
+  /** This file and every one its `extends` leads to, a missing one included. */
+  configFiles: string[];
 }
 
 /** TypeScript's "File '{0}' not found.", which an `extends` that resolves to nothing reports. */
@@ -51,6 +53,7 @@ export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
       throughWorkspaceLink: false,
       problems: problemsOf([error], tsConfigFilePath),
       refusedFolders: new Map(),
+      configFiles: [tsConfigFilePath],
     };
   }
 
@@ -66,21 +69,38 @@ export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
     missingFiles(plain).size > 0
       ? linkedRead(tsConfigFilePath, readDirectory)
       : null;
-  if (linked === null || !resolvesMore(linked, plain)) {
-    return {
-      parsed: plain,
-      throughWorkspaceLink: false,
-      problems: problemsOf(plain.errors, tsConfigFilePath),
-      refusedFolders,
-    };
-  }
-
+  const throughWorkspaceLink = linked !== null && resolvesMore(linked, plain);
+  const parsed = throughWorkspaceLink ? linked : plain;
+  const problems = problemsOf(parsed.errors, tsConfigFilePath);
   return {
-    parsed: linked,
-    throughWorkspaceLink: true,
-    problems: problemsOf(linked.errors, tsConfigFilePath),
+    parsed,
+    throughWorkspaceLink,
+    problems,
     refusedFolders,
+    configFiles: [
+      tsConfigFilePath,
+      ...extendedFilesOf(parsed),
+      ...missingWithoutEnding(problems),
+    ],
   };
+}
+
+/** Every config the parse went through, as TypeScript lists them on the source file. */
+function extendedFilesOf(parsed: ts.ParsedCommandLine): readonly string[] {
+  const source = parsed.options.configFile as ts.TsConfigSourceFile | undefined;
+  return source?.extendedSourceFiles ?? [];
+}
+
+/**
+ * TypeScript lists a missing config when the path is written with `.json`,
+ * and only reports an error when it's written without.
+ */
+function missingWithoutEnding(problems: readonly TsconfigProblem[]): string[] {
+  return problems.flatMap(({ file, extends: written }) =>
+    written !== undefined && /^\.\.?\//.test(written)
+      ? [`${path.resolve(path.dirname(file), written)}.json`]
+      : [],
+  );
 }
 
 /**

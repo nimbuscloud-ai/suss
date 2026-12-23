@@ -13,7 +13,11 @@ export {
   functionOf,
   readCallFacts,
 } from "@suss/checker";
-export { liveRecordFor, makeIgnoredDirectory } from "@suss/extractor";
+export {
+  earliestFileTime,
+  liveRecordFor,
+  makeIgnoredDirectory,
+} from "@suss/extractor";
 
 export {
   type AskOptions,

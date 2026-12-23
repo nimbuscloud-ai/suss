@@ -17,9 +17,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
 import {
   clearEarlierReads,
   declaredReads,
+  earliestFileTime,
   KeptAdapters,
   loadedSummaries,
   notReadLines,
@@ -27,6 +29,8 @@ import {
   readSummariesFromDir,
   unreadRecordIn,
 } from "@suss/cli";
+
+import { SingleFiles } from "./singleFiles.js";
 
 import type { LoadedSummaries } from "@suss/cli";
 
@@ -71,6 +75,8 @@ export interface BuildReport {
   configured: boolean;
   /** One line for each part of the project the build didn't read, such as a pack that reads nothing until an option is set. */
   unread: string[];
+  /** Config files the build read that watching the root doesn't report, such as a `tsconfig.base.json` above it. */
+  configFilesOutside: string[];
 }
 
 /**
@@ -88,6 +94,7 @@ export class Project {
 
   private report: BuildReport;
   private watcher: fs.FSWatcher | null = null;
+  private readonly outside = new SingleFiles(() => this.rebuildSoon());
   private pending: NodeJS.Timeout | null = null;
   private watchWanted = true;
   private readonly settleMs: number;
@@ -130,6 +137,7 @@ export class Project {
       empty: [],
       configured: false,
       unread: [],
+      configFilesOutside: [],
     };
     this.watchWanted = options.watch !== false;
     this.settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
@@ -263,17 +271,21 @@ export class Project {
    * about the code suss could read.
    */
   async build(): Promise<BuildReport> {
+    const startedAt = earliestFileTime();
     const remote = await this.elsewhere?.(this.summaryDir);
     if (remote !== undefined && remote !== null) {
       // Copied `.incomplete.json` notes take precedence over wire text,
       // falling back to `remote.unread` when an older owner sent `packHealth`
       // without writing those notes.
       const unread = unreadLinesIn(this.summaryDir);
-      return this.finished({
-        ...remote,
-        summaryDir: this.summaryDir,
-        unread: unread.length > 0 ? unread : remote.unread,
-      });
+      return this.finished(
+        {
+          ...remote,
+          summaryDir: this.summaryDir,
+          unread: unread.length > 0 ? unread : remote.unread,
+        },
+        startedAt,
+      );
     }
 
     const reads = await declaredReads(this.root);
@@ -282,24 +294,34 @@ export class Project {
     const read = await readProjectInto(this.root, this.summaryDir, reads, {
       kept: this.kept,
     });
-    return this.finished({
-      summaryDir: this.summaryDir,
-      ran: read.ran,
-      failed: read.failed,
-      empty: read.empty,
-      configured: reads.declared,
-      unread: unreadLinesIn(this.summaryDir),
-    });
+    return this.finished(
+      {
+        summaryDir: this.summaryDir,
+        ran: read.ran,
+        failed: read.failed,
+        empty: read.empty,
+        configured: reads.declared,
+        unread: unreadLinesIn(this.summaryDir),
+        configFilesOutside: this.kept
+          .configFiles()
+          .filter((file) => !reportedByWatch(file, this.root)),
+      },
+      startedAt,
+    );
   }
 
   /**
    * Dropped after the writes rather than before, so a question asked
    * during a build cannot leave a half-written directory cached.
+   * `startedAt` is from before the build read anything.
    */
-  private finished(report: BuildReport): BuildReport {
+  private finished(report: BuildReport, startedAt: number): BuildReport {
     this.loaded = null;
     this.everBuilt = true;
     this.report = report;
+    if (this.watchWanted) {
+      this.outside.watch(report.configFilesOutside, startedAt);
+    }
     return report;
   }
 
@@ -318,6 +340,9 @@ export class Project {
     }
     this.watcher?.close();
     this.watcher = null;
+    // A build that is still running would otherwise start watching again.
+    this.watchWanted = false;
+    this.outside.watch([], 0);
     this.kept.release();
     if (this.ownsSummaryDir) {
       fs.rmSync(this.summaryDir, { recursive: true, force: true });
@@ -377,14 +402,17 @@ export class Project {
     try {
       report = await this.build();
     } catch (error) {
-      report = this.finished({
-        summaryDir: this.summaryDir,
-        ran: [],
-        failed: [messageOf(error)],
-        empty: [],
-        configured: this.report.configured,
-        unread: [],
-      });
+      report = this.finished(
+        {
+          ...this.report,
+          summaryDir: this.summaryDir,
+          ran: [],
+          failed: [messageOf(error)],
+          empty: [],
+          unread: [],
+        },
+        earliestFileTime(),
+      );
     }
     this.afterBuild();
     return report;
@@ -475,6 +503,12 @@ export function worthRebuilding(filename: string): boolean {
     return false;
   }
   return WATCHED_EXTENSIONS.has(path.extname(filename));
+}
+
+function reportedByWatch(file: string, root: string): boolean {
+  return (
+    isSameOrUnder(file, root) && worthRebuilding(path.relative(root, file))
+  );
 }
 
 // ".suss" is where a build writes its own extraction cache, so a

@@ -74,6 +74,10 @@ own directory and watches the tree. When a source file changes, it waits
 until writes have stopped for 400ms, then re-runs the extract and
 contract commands listed in `suss.json`.
 
+When a tsconfig extends one above the project or in `node_modules`, the
+server looks at that file once a second. It doesn't notice an edit to a
+source file outside the project folder until the next build.
+
 The server keeps each command's adapter between builds. A TypeScript
 build after an edit parses only the files whose text changed and keeps
 the compiler's program, and a Python or Ruby build keeps every

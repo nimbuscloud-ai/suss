@@ -20,6 +20,8 @@ export interface TsconfigRead {
   problems: TsconfigProblem[];
   /** Folders their include sets go through, whose files the list doesn't have. */
   refusedFolders: RefusedFolders;
+  /** The tsconfig, the ones it references, and every config those extend, a missing one included. */
+  configFiles: string[];
 }
 
 /** Reads no source, so a cache hit never pays for the bootstrap. */
@@ -46,7 +48,7 @@ function parseTsconfig(
   seen: Set<string> = new Set(),
 ): TsconfigRead {
   seen.add(tsConfigFilePath);
-  const { parsed, problems, refusedFolders } =
+  const { parsed, problems, refusedFolders, configFiles } =
     readTsconfigFile(tsConfigFilePath);
   if (parsed === null) {
     return {
@@ -55,6 +57,7 @@ function parseTsconfig(
       outputDirectories: [],
       problems,
       refusedFolders,
+      configFiles,
     };
   }
 
@@ -67,6 +70,7 @@ function parseTsconfig(
       outputDirectories,
       problems,
       refusedFolders,
+      configFiles,
     };
   }
   const referenced = (parsed.projectReferences ?? [])
@@ -91,6 +95,10 @@ function parseTsconfig(
       ...refusedFolders,
       ...referenced.flatMap((reference) => [...reference.refusedFolders]),
     ]),
+    configFiles: [
+      ...configFiles,
+      ...referenced.flatMap((reference) => reference.configFiles),
+    ],
   };
 }
 
