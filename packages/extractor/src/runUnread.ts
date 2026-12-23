@@ -7,7 +7,8 @@
  */
 
 import path from "node:path";
-import { getSystemErrorMap } from "node:util";
+
+import { systemWordsFor } from "./systemErrors.js";
 
 import type { PackFailure, PackTally } from "./extractionReport.js";
 
@@ -68,13 +69,6 @@ function whyNotOpened(file: string, error: unknown): string | null {
   return path.resolve(asked) === path.resolve(file)
     ? systemWordsFor(error)
     : null;
-}
-
-function systemWordsFor(error: unknown): string | null {
-  const { errno } = Object(error) as Partial<NodeJS.ErrnoException>;
-  return errno === undefined
-    ? null
-    : (getSystemErrorMap().get(errno)?.[1] ?? null);
 }
 
 /** What a run couldn't read, with the folders its walk had to leave out. */

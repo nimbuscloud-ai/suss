@@ -10,9 +10,11 @@
  */
 
 import fs from "node:fs";
+import path from "node:path";
 
 import { gitIgnores } from "./checkout.js";
 import { skippedFile, skippedFolder } from "./runUnread.js";
+import { isGone, machineRanOut } from "./systemErrors.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { SkippedFile } from "./runUnread.js";
@@ -20,7 +22,7 @@ import type { SkippedFile } from "./runUnread.js";
 export class SkippedFiles {
   private readonly byFile: Map<string, SkippedFile>;
 
-  /** With `goOn` false, every error ends the run. `leftOut` lists the files an earlier start of the run already gave up on. */
+  /** With `goOn` false, every error ends the run. One about the machine, such as too many open files, always does. `leftOut` lists the files an earlier start of the run already gave up on. */
   constructor(
     private readonly goOn: boolean,
     private readonly leftOut: readonly SkippedFile[] = [],
@@ -39,7 +41,7 @@ export class SkippedFiles {
   /** Records that suss threw `error` on this file, or throws it again when the run can't go on. */
   add(file: string, error: unknown): void {
     const skipped = skippedFile(file, error);
-    if (!this.goOn) {
+    if (!this.canGoOnAfter(error)) {
       throw skipped.cause === "notOpened" ? new FileNotOpened(skipped) : error;
     }
 
@@ -52,25 +54,52 @@ export class SkippedFiles {
    * program's, and none of the project's code is in it.
    */
   addFolder(folder: string, error: unknown): void {
-    if (gitIgnores(folder)) {
+    if (!machineRanOut(error) && gitIgnores(folder)) {
       return;
     }
 
     const skipped = skippedFolder(folder, error);
-    if (!this.goOn) {
+    if (!this.canGoOnAfter(error)) {
       throw new FileNotOpened(skipped);
     }
     this.byFile.set(folder, skipped);
   }
 
-  /** What a walk finds in `folder`, which is nothing when the system doesn't let suss list it. */
+  private canGoOnAfter(error: unknown): boolean {
+    return this.goOn && !machineRanOut(error);
+  }
+
+  /** What a walk finds in `folder`, which is nothing when the system doesn't let suss list it, or when it's gone since the walk found it. */
   entriesIn(folder: string): fs.Dirent[] {
     try {
       return fs.readdirSync(folder, { withFileTypes: true });
     } catch (error) {
-      this.addFolder(folder, error);
+      if (!isGone(error)) {
+        this.addFolder(folder, error);
+      }
       return [];
     }
+  }
+
+  /** Every file under `root` with this ending, sorted. `leftOut` lists what the folders it doesn't look in are called. Throws when `root` isn't a folder. */
+  filesUnder(
+    root: string,
+    ending: string,
+    leftOut: ReadonlySet<string>,
+  ): string[] {
+    if (!fs.statSync(root).isDirectory()) {
+      throw new Error(`${root} isn't a folder.`);
+    }
+
+    const walk = (folder: string): string[] =>
+      this.entriesIn(folder).flatMap((entry) => {
+        const at = path.join(folder, entry.name);
+        if (entry.isDirectory()) {
+          return leftOut.has(entry.name) ? [] : walk(at);
+        }
+        return entry.isFile() && entry.name.endsWith(ending) ? [at] : [];
+      });
+    return walk(root).sort();
   }
 
   /** What one file's `work` returns, or `instead` when it throws or the file threw before. */
