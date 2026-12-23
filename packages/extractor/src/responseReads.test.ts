@@ -237,6 +237,24 @@ describe("readShapeOf", () => {
     expect(readShapeOf([{ path: [] }])).toBeNull();
   });
 
+  it.each(["constructor", "__proto__"])(
+    "keeps a field called %s, which every object inherits",
+    (name) => {
+      const unknown = { type: "unknown" };
+      const id = { type: "record", properties: { id: unknown } };
+      const field = (value: unknown) => ({
+        type: "record",
+        properties: Object.fromEntries([[name, value]]),
+      });
+      expect(JSON.stringify(readShapeOf([{ path: [name] }]))).toBe(
+        JSON.stringify(field(unknown)),
+      );
+      expect(JSON.stringify(readShapeOf([{ path: [name, "id"] }]))).toBe(
+        JSON.stringify(field(id)),
+      );
+    },
+  );
+
   it("marks a record null-safe only when every read off it is", () => {
     // `body.parent?.name` and `body.parent?.id`, then `body.owner?.name`
     // beside a plain `body.owner.id`.

@@ -20,6 +20,7 @@ import {
   replacePredicateRefs,
   shapeWhereSent,
 } from "@suss/behavioral-ir";
+import { ownValue, setOwnValue } from "@suss/ir-core";
 
 import {
   conditionKey,
@@ -173,8 +174,12 @@ function mergedWhereSent(a: TypeShape, b: TypeShape): TypeShape {
   }
   const properties: Record<string, TypeShape> = { ...a.properties };
   for (const [name, shape] of Object.entries(b.properties)) {
-    const known = properties[name];
-    properties[name] = known === undefined ? shape : mergedShape(known, shape);
+    const known = ownValue(properties, name);
+    setOwnValue(
+      properties,
+      name,
+      known === undefined ? shape : mergedShape(known, shape),
+    );
   }
   const requiredAnyOf = [a, b]
     .flatMap((shape) => shape.requiredAnyOf ?? [])

@@ -18,6 +18,7 @@ import {
   optionalShape,
   testsStatus,
 } from "@suss/behavioral-ir";
+import { setOwnValue } from "@suss/ir-core";
 
 import {
   type ChoiceWithDefault,
@@ -296,16 +297,20 @@ function shapeOf(
   const properties: Record<string, TypeShape> = {};
   for (const leaf of leaves.keys()) {
     if (!nested.has(leaf)) {
-      properties[leaf] = optional.has(leaf)
-        ? optionalShape({ type: "unknown" })
-        : { type: "unknown" };
+      const read: TypeShape = { type: "unknown" };
+      setOwnValue(
+        properties,
+        leaf,
+        optional.has(leaf) ? optionalShape(read) : read,
+      );
     }
   }
   for (const [name, tails] of nested) {
-    properties[name] = objectShape(
-      leaves.get(name) ?? [],
-      tails,
-      choicesInside(withDefault, name),
+    const inside = choicesInside(withDefault, name);
+    setOwnValue(
+      properties,
+      name,
+      objectShape(leaves.get(name) ?? [], tails, inside),
     );
   }
   if (Object.keys(properties).length === 0) {
