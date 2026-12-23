@@ -10,7 +10,7 @@
  * The migration plan for #542 lists the origins not built yet.
  */
 
-import { Node, SyntaxKind } from "ts-morph";
+import { Node } from "ts-morph";
 
 import { byOrigin, lastValueWins } from "@suss/extractor";
 
