@@ -726,6 +726,86 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "registrationUnread"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "pack": {
+                "type": "string"
+              },
+              "written": {
+                "type": "string"
+              },
+              "line": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "directory",
+              "sides",
+              "pack",
+              "written",
+              "line"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "submoduleNotCheckedOut"
               },
               "workspace": {
