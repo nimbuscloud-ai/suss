@@ -137,6 +137,20 @@ describe("LiveSocket", () => {
     ).toBe("*\n");
   });
 
+  it("starts without a record when .suss is a file", async () => {
+    const root = projectWithOneRoute("/orders");
+    fs.writeFileSync(path.join(root, ".suss"), "mine");
+    const said = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    const { live } = await open(root, socketPath());
+
+    const lines = said.mock.calls.map(([text]) => String(text)).join("");
+    said.mockRestore();
+    expect(live.owner).toBe(true);
+    expect(lines).toContain("because .suss can't be opened");
+    expect(fs.readFileSync(path.join(root, ".suss"), "utf8")).toBe("mine");
+  });
+
   it("leaves its record out when a link leads the folder out of the project", async () => {
     const root = projectWithOneRoute("/orders");
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), "suss-outside-"));

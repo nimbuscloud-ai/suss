@@ -369,18 +369,22 @@ function currentFile(projectDir) {
 }
 
 /**
- * Whether `.suss` or `.suss/session` is a link that leads out of the
- * repository, which git can check out like any file. The record's files
- * are replaced and deleted, so the hooks don't keep one there.
+ * Whether the hooks have no folder of their own for the record. git can
+ * check out `.suss` or `.suss/session` as a link that leads out of the
+ * repository, and the record's files are replaced and deleted. When the
+ * system won't let the hooks look, there could be such a link.
  *
  * @param {string} projectDir
  */
-export function recordLeadsOut(projectDir) {
+export function recordOutOfReach(projectDir) {
   const own = path.join(projectDir, ".suss");
-  return [own, path.join(own, "session")].some(
-    (folder) =>
-      fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink() ===
-        true && !leadsInto(folder, repositoryAround(projectDir)),
+  return [own, path.join(own, "session")].some((folder) =>
+    unlessRefused(
+      () =>
+        fs.lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink() ===
+          true && !leadsInto(folder, repositoryAround(projectDir)),
+      true,
+    ),
   );
 }
 
@@ -391,12 +395,31 @@ export function recordLeadsOut(projectDir) {
  * @param {string} folder
  */
 function leadsInto(link, folder) {
-  try {
+  return unlessRefused(() => {
     const relative = path.relative(folder, fs.realpathSync(link));
     const inGit = relative.toLowerCase().split(path.sep).includes(".git");
     return !inGit && !relative.startsWith("..") && !path.isAbsolute(relative);
-  } catch {
-    return false;
+  }, false);
+}
+
+const MACHINE_RAN_OUT = new Set(["EMFILE", "ENFILE", "ENOMEM", "EAGAIN"]);
+
+/**
+ * What `look` finds, or `otherwise` when the system won't say. An error
+ * about the machine ends the hook, since it says nothing about the folder.
+ *
+ * @param {() => boolean} look
+ * @param {boolean} otherwise
+ */
+function unlessRefused(look, otherwise) {
+  try {
+    return look();
+  } catch (error) {
+    const { code } = /** @type {NodeJS.ErrnoException} */ (error);
+    if (code === undefined || MACHINE_RAN_OUT.has(code)) {
+      throw error;
+    }
+    return otherwise;
   }
 }
 
@@ -428,7 +451,7 @@ function repositoryAround(projectDir) {
  * @returns {Session | null}
  */
 export function currentSession(projectDir, named) {
-  if (recordLeadsOut(projectDir)) {
+  if (recordOutOfReach(projectDir)) {
     return null;
   }
   if (named !== undefined && named !== "" && !named.includes("${")) {

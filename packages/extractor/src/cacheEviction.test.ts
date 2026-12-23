@@ -170,6 +170,23 @@ describe("keepWithinBudget", () => {
     expect(exists(theirs)).toBe(true);
   });
 
+  it.skipIf(process.getuid?.() === 0).each(["checkouts", "shards"])(
+    "leaves an old entry alone when it can't look into its %s folder",
+    async (name) => {
+      const own = checkout(entry("a1"), "own", [], 0);
+      const theirs = entry("b2");
+      const old = checkout(theirs, "old", [], 10, path.join(cacheDir, "nope"));
+      const shut = path.join(theirs, name);
+      fs.mkdirSync(shut, { recursive: true });
+      fs.chmodSync(shut, 0o000);
+
+      await keepWithinBudget(cacheDir, own, 1);
+
+      fs.chmodSync(shut, 0o755);
+      expect(exists(old)).toBe(true);
+    },
+  );
+
   describe("with a link in the cache", () => {
     let outside: string;
 

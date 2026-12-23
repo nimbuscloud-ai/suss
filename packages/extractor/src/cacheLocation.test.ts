@@ -181,6 +181,19 @@ describe("a link at .suss or in it", () => {
     ]);
   });
 
+  it("leaves suss without a place to write when .suss is a file, and gives that as the reason", () => {
+    const { main } = gitRepository();
+    const at = path.join(main, ".suss");
+    fs.writeFileSync(at, "mine");
+
+    expect(extractionCacheDirFor(main)).toBeNull();
+    expect(mapFolderFor(main)).toBeNull();
+    expect(liveRecordFor(main)).toBeNull();
+    expect(said).toEqual([
+      `[suss] extraction cache off: ${at} can't be opened as a folder (not a directory). Pass --cache-dir <path> to keep the cache somewhere else.\n`,
+    ]);
+  });
+
   it("counts a link to something missing as leading out", () => {
     const { parent, main } = gitRepository();
     link(path.join(main, ".suss"), path.join(parent, "not-there"));

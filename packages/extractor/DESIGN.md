@@ -457,6 +457,8 @@ A checkout's folder time says when it was last used: a write renames its manifes
 
 suss doesn't make links in the cache, so what is behind one isn't the cache's to change. The cleanup leaves an entry with a linked folder as it is, and a run whose own entry has one goes without the cache. On the way to the cache, at `.suss` or `.suss/cache`, a link is followed as long as it stays in the repository. `linkedFolders.ts` has both checks.
 
+A folder the system won't let suss look into counts as a link in both, because there could be one in it. The run goes on without the cache, and the cleanup leaves the entry as it is. An error about the machine, such as too many open files, still ends the run, since it doesn't say anything about the folder.
+
 Counting each checkout on its own lets many worktrees of one repository share an entry, each keeping the shards it reads, and lets a pair of builds alternate without either losing its entry, as long as both fit.
 
 ## Loading a tree-sitter grammar

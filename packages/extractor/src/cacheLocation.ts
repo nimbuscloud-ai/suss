@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { checkoutOf } from "./checkout.js";
-import { linkLeadingOut } from "./linkedFolders.js";
+import { obstacleOnTheWay } from "./linkedFolders.js";
 
 export const CACHE_DIR_ENV = "SUSS_CACHE_DIR";
 
@@ -59,7 +59,8 @@ function hashKey(text: string): string {
  * worktree of a repository shares one: under the main checkout, at the
  * project's place in it, or under the chosen root by the repository and
  * that place. A directory outside git keeps a cache of its own. Null, after
- * saying why, when a link on the way there leads out of the repository.
+ * saying why, when a link on the way there leads out of the repository or
+ * one of the folders can't be opened.
  */
 export function extractionCacheDirFor(projectDir: string): string | null {
   const shared = placeInRepository(projectDir);
@@ -85,21 +86,21 @@ export function extractionCacheDirFor(projectDir: string): string | null {
 /** The cache under `project`, given as its place under `base`, whose own folders can be links too. */
 function cacheUnder(base: string, project: readonly string[]): string | null {
   const inside = [...project, OWN_FOLDER, "cache"];
-  const link = linkLeadingOut(base, inside);
-  if (link === null) {
+  const obstacle = obstacleOnTheWay(base, inside);
+  if (obstacle === null) {
     return path.join(base, ...inside);
   }
 
-  if (!linksSaid.has(link)) {
-    linksSaid.add(link);
+  if (!obstaclesSaid.has(obstacle.at)) {
+    obstaclesSaid.add(obstacle.at);
     process.stderr.write(
-      `[suss] extraction cache off: ${link} is a link that leads out of the repository. Pass --cache-dir <path> to keep the cache somewhere else.\n`,
+      `[suss] extraction cache off: ${obstacle.at} ${obstacle.why}. Pass --cache-dir <path> to keep the cache somewhere else.\n`,
     );
   }
   return null;
 }
 
-const linksSaid = new Set<string>();
+const obstaclesSaid = new Set<string>();
 
 /** Where `projectDir` is in its repository, the same for every worktree, or null outside git. */
 function placeInRepository(
@@ -123,14 +124,15 @@ export interface MapFolder {
 
 /**
  * `.suss` in the project, or a folder of its own under the chosen root.
- * Null when a link there leads out of the repository.
+ * Null when a link there leads out of the repository or `.suss` can't be
+ * opened.
  */
 export function mapFolderFor(projectDir: string): MapFolder | null {
   const root = chosenCacheRoot();
   if (root !== null) {
     return mapFolderAt(path.join(root, "map", projectKey(projectDir)));
   }
-  return linkLeadingOut(projectDir, [OWN_FOLDER, "summaries"]) === null
+  return obstacleOnTheWay(projectDir, [OWN_FOLDER, "summaries"]) === null
     ? mapFolderAt(path.join(projectDir, OWN_FOLDER))
     : null;
 }
@@ -141,14 +143,15 @@ function mapFolderAt(dir: string): MapFolder {
 
 /**
  * The file where the server for `projectDir` says how to reach it. Null
- * when a link on the way there leads out of the repository.
+ * when a link on the way there leads out of the repository or `.suss`
+ * can't be opened.
  */
 export function liveRecordFor(projectDir: string): string | null {
   const root = chosenCacheRoot();
   if (root !== null) {
     return path.join(root, "live", `${projectKey(projectDir)}.json`);
   }
-  return linkLeadingOut(projectDir, [OWN_FOLDER, "live"]) === null
+  return obstacleOnTheWay(projectDir, [OWN_FOLDER, "live"]) === null
     ? path.join(projectDir, OWN_FOLDER, "live", "server.json")
     : null;
 }

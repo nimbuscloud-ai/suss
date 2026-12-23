@@ -147,7 +147,7 @@ export class LiveSocket {
     const record = liveRecordFor(this.project.root);
     if (record === null) {
       process.stderr.write(
-        "[suss] The plugin's hooks run the CLI instead of asking this server, because .suss or .suss/live is a link that leads out of the repository. Pass --cache-dir <path> to keep the server's record somewhere else.\n",
+        "[suss] The plugin's hooks run the CLI instead of asking this server, because .suss can't be opened, or because it or .suss/live is a link that leads out of the repository. Pass --cache-dir <path> to keep the server's record somewhere else.\n",
       );
       return;
     }

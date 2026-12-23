@@ -27,7 +27,7 @@ import {
   renderIntentReminder,
   renderStopReport,
 } from "./report.mjs";
-import { recordLeadsOut, Session } from "./session.mjs";
+import { recordOutOfReach, Session } from "./session.mjs";
 import { findSuss, runSuss, whyItFailed } from "./suss.mjs";
 
 /** @typedef {import("./types.js").HookContext} HookContext */
@@ -63,16 +63,16 @@ export async function handleEvent(event, input, context) {
     );
   }
 
-  if (recordLeadsOut(context.projectDir)) {
-    return event === "session-start" ? RECORD_LEADS_OUT : null;
+  if (recordOutOfReach(context.projectDir)) {
+    return event === "session-start" ? RECORD_OUT_OF_REACH : null;
   }
   return handler(input, context);
 }
 
 /** Said once, at the start, because no record can say that it was said. */
-const RECORD_LEADS_OUT = {
+const RECORD_OUT_OF_REACH = {
   systemMessage:
-    "suss doesn't check this session. It keeps its record in .suss/session, and a link there leads out of the repository. Replace the link with a folder and start a new session.",
+    "suss doesn't check this session. It keeps its record in .suss/session. That folder can't be opened, or a link there leads out of the repository. Put a folder you can write to at .suss and start a new session.",
 };
 
 /**

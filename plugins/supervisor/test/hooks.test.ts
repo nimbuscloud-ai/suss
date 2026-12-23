@@ -10,11 +10,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 
 import { runHook } from "../demo/play.mjs";
 import { STOP_HOOK_MS } from "../scripts/events.mjs";
+import { recordOutOfReach } from "../scripts/session.mjs";
 import { fakeSussCalls, installFakeSuss, scriptFakeSuss } from "./fakeSuss.js";
 
 import type {
@@ -448,6 +449,52 @@ describe("with a stand-in suss the project installs", () => {
       fs.rmSync(outside, { recursive: true });
     },
   );
+
+  it("says once that it can't keep a record when .suss is a file", () => {
+    installFakeSuss(project, {});
+    fs.writeFileSync(path.join(project, ".suss"), "mine");
+
+    const start = runHook(event("session-start"), project, {});
+    const others = [
+      event("prompt", { prompt: "add a route" }),
+      event("stop"),
+    ].map((one) => runHook(one, project, {}));
+
+    expect(String(start.output?.systemMessage)).toContain(
+      "That folder can't be opened",
+    );
+    expect(others.map((one) => [one.stdout, one.stderr])).toEqual(
+      others.map(() => ["", ""]),
+    );
+    expect(fs.readFileSync(path.join(project, ".suss"), "utf8")).toBe("mine");
+  });
+
+  describe("when the system gives an error for .suss", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    function systemSays(code: string): void {
+      vi.spyOn(fs, "lstatSync").mockImplementation(() => {
+        throw Object.assign(new Error(code), { code });
+      });
+    }
+
+    it.each(["EACCES", "ENOTDIR", "ELOOP"])(
+      "keeps no record after %s",
+      (code) => {
+        systemSays(code);
+
+        expect(recordOutOfReach(project)).toBe(true);
+      },
+    );
+
+    it.each(["EMFILE", "ENOMEM"])("ends the hook after %s", (code) => {
+      systemSays(code);
+
+      expect(() => recordOutOfReach(project)).toThrow(code);
+    });
+  });
 
   it("keeps no record behind a link into git's own folder", () => {
     installFakeSuss(project, {});

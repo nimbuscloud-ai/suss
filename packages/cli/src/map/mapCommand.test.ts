@@ -349,6 +349,18 @@ describe("suss map", () => {
     },
   );
 
+  it("asks for another folder when .suss is a file", async () => {
+    const at = path.join(work, ".suss");
+    write(at, "mine");
+
+    const run = await quietly(["map", work]);
+
+    expect(run.exit).toBe(1);
+    expect(run.stderr).toContain("That folder can't be opened");
+    expect(run.stderr).toContain("Pass --cache-dir <path>");
+    expect(fs.readFileSync(at, "utf8")).toBe("mine");
+  });
+
   it("replaces a link that has the page's name", async () => {
     const project = path.join(work, "shop");
     const outside = path.join(work, "notes.txt");
