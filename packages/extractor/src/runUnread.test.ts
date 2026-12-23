@@ -172,7 +172,15 @@ describe("runUnreadOf", () => {
     ).toEqual(["one", "two"]);
   });
 
-  it("lists the files and helpers it is given once each, in order", () => {
+  it("lists the files, helpers and deployed functions it is given once each, in order", () => {
+    const missing = (written: string, line?: number) => ({
+      pack: "aws-lambda",
+      manifest: "/app/template.yaml",
+      ...(line === undefined ? {} : { line }),
+      written,
+      reason: "noFile" as const,
+      sides: [],
+    });
     const unread = runUnreadOf({
       tallies: new Map(),
       filesSkipped: [
@@ -184,7 +192,18 @@ describe("runUnreadOf", () => {
         { pack: "express", helper: "registerCrud" },
         { pack: "express", helper: "registerAdmin" },
       ],
+      handlersNotFound: [
+        missing("b.handler", 12),
+        missing("a.handler", 3),
+        missing("a.handler", 3),
+        missing("c.handler"),
+      ],
     });
+    expect(unread.handlersNotFound).toEqual([
+      missing("c.handler"),
+      missing("a.handler", 3),
+      missing("b.handler", 12),
+    ]);
     expect(unread.filesSkipped).toEqual([
       { file: "/app/a.ts", cause: "threw", message: "bang" },
       { file: "/app/z.ts", cause: "threw", message: "boom" },

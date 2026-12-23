@@ -1,6 +1,10 @@
 {
   "awsLambda": "pack name, used as this pack's metadata namespace",
   "lambda": "language: Python and Ruby spell their anonymous-function keyword the same way. AWS deployment target, AWS Lambda",
+  "nodejs": "AWS Lambda: the start of each Node.js runtime identifier, such as nodejs20.x",
+  "python": "AWS Lambda: the start of each Python runtime identifier, such as python3.12",
+  "ruby": "AWS Lambda: the start of each Ruby runtime identifier, such as ruby3.3",
+  "functions": "Serverless Framework: the section of a serverless.yml that declares the functions",
   "aws_lambda_powertools": "Powertools for AWS Lambda (Python): the package whose imports mark that it reads POWERTOOLS_ variables",
   "ANY": "SAM: catch-all HTTP method on an Api or HttpApi event",
   "Query": "GraphQL spec: operation root type",

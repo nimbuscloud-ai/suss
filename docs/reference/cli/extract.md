@@ -109,6 +109,7 @@ Every part says where the code is: `workspace` as the summaries spell it, `direc
 | `packThrew` | What a pack would have read in a file where one of its hooks threw. | |
 | `helperUnmatched` | What a helper the pack found registers, when the pack didn't match any call to it. | |
 | `registrationUnread` | What one call adds to an app, when the pack doesn't read that kind of call, such as Fastify's `app.register`. `written` is the call, and `line` is where it is. | |
+| `handlerNotFound` | A function a SAM template or a `serverless.yml` deploys that suss didn't find in the code, with the `manifest`, its `line` and the `handler` as written there. `reason` is `noFunction` when suss read the file and didn't find the function, `notRead` when the run left the file out, and `noFile` when the file isn't there. The run prints these on stderr too. | |
 | `submoduleNotCheckedOut` | A submodule that isn't checked out, which any language can hit. | |
 | `manifestReadInPart` | Part of a Python manifest, such as a `pyproject.toml` that isn't valid TOML. | |
 | `formatNotRead` | Files in a format suss doesn't read, `.vue` and `.svelte`. | |

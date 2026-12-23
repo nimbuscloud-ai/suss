@@ -1,10 +1,37 @@
-/** What a read prints about the files, folders and functions it went on without. */
+/** What a read prints about the files, folders and functions it went on without, and the deployed functions it didn't find. */
 
+import { unreadLine } from "@suss/behavioral-ir";
 import { pathInProject } from "@suss/behavioral-ir/files";
 
 import { feedbackFor } from "./feedback/feedbackFor.js";
+import { handlerNotFoundPart } from "./unreadNotes.js";
 
-import type { SkippedFile, UnreadFunction } from "@suss/extractor";
+import type {
+  HandlerNotFound,
+  SkippedFile,
+  UnreadFunction,
+} from "@suss/extractor";
+
+/** How many functions are listed before the rest are only counted. The note has them all. */
+const HANDLERS_SHOWN = 10;
+
+/** One line for each function a deploy manifest declares that suss found no code for. */
+export function formatHandlersNotFound(
+  handlers: readonly HandlerNotFound[],
+  projectRoot: string,
+): string {
+  const roots = { read: projectRoot, run: projectRoot };
+  const lines = handlers
+    .slice(0, HANDLERS_SHOWN)
+    .map((one) => `Not read: ${unreadLine(handlerNotFoundPart(one, roots))}\n`);
+  const rest = handlers.length - lines.length;
+  return [
+    ...lines,
+    rest <= 0
+      ? ""
+      : `Not read: ${rest} more ${rest === 1 ? "function" : "functions"} a deploy manifest declares.\n`,
+  ].join("");
+}
 
 /**
  * One line for the folders suss couldn't list, one for the files it

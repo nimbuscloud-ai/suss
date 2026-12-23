@@ -35,6 +35,14 @@ export const handler = async (event: APIGatewayProxyEventV2) => {
 | `wrapHandler(fn)` from `@sentry/aws-serverless`, or `@aws-lambda-powertools/` / `aws_lambda_powertools` imports | unwraps Sentry `wrapHandler(fn)` (alongside project wrapper factories) and marks `POWERTOOLS_*` environment variables as read |
 | `lambda.send(new InvokeCommand({ FunctionName, Payload }))`, `InvokeAsyncCommand` | a direct Lambda invocation, stripping ARNs to function names and pairing `process.env.*` references in `suss check` when the template sets the variable on the calling function |
 
+A handler can be exported either way, `export const handler` or `exports.handler` and `module.exports = { handler }`. When the template points to a function suss doesn't find, the run prints the template's line:
+
+```text
+Not read: template.yaml:14: the function src/orders.handler, because suss didn't find it in src/orders.js. If the file has it, suss can't read the way it's made there, and that's worth reporting.
+```
+
+It doesn't print one for a function whose code is inline, in an archive or in S3, or for one without a `Runtime` whose file isn't there.
+
 ## Options
 
 This pack doesn't take any options. If an older config file still sets `subjectFactories`, suss prints a warning telling you to delete it and keeps going. Any other key in a config file stops the run with an unknown-option error.

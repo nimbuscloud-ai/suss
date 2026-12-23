@@ -37,6 +37,7 @@ import {
   effectToIR,
   extractionCacheDirFor,
   extractionConfigStamp,
+  handlersNotFound,
   KeptParses,
   libraryEnvReadMarkers,
   moduleInitStructure,
@@ -1177,7 +1178,23 @@ async function runPython(
   const walkedFiles = new Map(
     bound.map(({ file, displayPath }) => [displayPath, file]),
   );
-  const unread = runUnreadOf({ tallies, filesSkipped: skipped.list() });
+  const unread = runUnreadOf({
+    tallies,
+    filesSkipped: skipped.list(),
+    handlersNotFound: handlersNotFound(
+      options.packs.map(({ name, declaredDiscovery }) => ({
+        name,
+        patterns: declaredDiscovery ?? [],
+      })),
+      summaries,
+      {
+        files: options.files,
+        skipped,
+        extensions: [".py"],
+        root: options.workspaceRoot,
+      },
+    ),
+  });
   await timer.timeAsync("cache.write", async () => {
     // An empty result is never cached. Serving one would skip the
     // stages that fill the funnel, so a misconfigured project would

@@ -13,11 +13,19 @@
  * delivers to it.
  */
 
-import { type HandlerEntry, handlersForFile } from "./templateIndex.js";
+import {
+  type HandlerEntry,
+  handlersForFile,
+  handlersOver,
+} from "./templateIndex.js";
 import { NON_HTTP_TERMINALS } from "./terminals.js";
 
 import type { DeployableUnit, MessageBusSemantics } from "@suss/behavioral-ir";
-import type { ManifestEntry, UnitSpec } from "@suss/extractor";
+import type {
+  ManifestEntry,
+  ManifestFunction,
+  UnitSpec,
+} from "@suss/extractor";
 
 /** Metadata namespace stamped on every unit this pack discovers. */
 export const METADATA_NAMESPACE = "awsLambda";
@@ -46,10 +54,27 @@ export function handlerEntries(
   }));
 }
 
-/** The handlers in a TypeScript or JavaScript file. A template that points at an export the file lacks, after a rename, finds nothing there. */
+/** Every function the templates over these files deploy on a runtime, whether or not the code has it. */
+export function functionsDeployed(
+  runtime: string,
+  units: (entry: HandlerEntry) => UnitSpec[],
+): (files: readonly string[]) => ManifestFunction[] {
+  return (files) =>
+    handlersOver(files, runtime).map((entry) => ({
+      manifest: entry.manifest,
+      ...(entry.line === undefined ? {} : { line: entry.line }),
+      written: entry.handler,
+      modules: entry.modules,
+      units: units(entry),
+    }));
+}
+
+/** The handlers in a TypeScript or JavaScript file. */
 export function typescriptHandlerEntries(filePath: string): ManifestEntry[] {
   return handlerEntries(filePath, typescriptUnits, exportedAs);
 }
+
+export const nodeFunctions = functionsDeployed("nodejs", typescriptUnits);
 
 /**
  * A route and a GraphQL field are independent boundaries, and one

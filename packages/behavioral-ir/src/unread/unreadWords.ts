@@ -181,6 +181,29 @@ const WHY_SKIPPED: Readonly<
   }),
 };
 
+/** Why suss has no code for a function in a manifest, given the file it should be in. */
+const WHY_NO_HANDLER: Readonly<
+  Record<
+    UnreadPartOf<"handlerNotFound">["reason"],
+    (file: string) => Pick<UnreadWords, "why" | "remedy">
+  >
+> = {
+  noFunction: (file) => ({
+    why: `suss didn't find it in ${file}`,
+    remedy:
+      "If the file has it, suss can't read the way it's made there, and that's worth reporting.",
+  }),
+  notRead: (file) => ({
+    why: `this read left ${file} out`,
+    remedy: "Add the file to what the read includes, unless a build writes it.",
+  }),
+  noFile: () => ({
+    why: "there is no such file",
+    remedy:
+      "If a build writes that file, suss can't tell which source it comes from.",
+  }),
+};
+
 type Worder<K extends UnreadKind> = (part: UnreadPartOf<K>) => UnreadWords;
 
 export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
@@ -275,6 +298,13 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
       why: `the ${part.pack} pack couldn't read that call`,
     };
   },
+  handlerNotFound: (part) => ({
+    ...atLine(
+      { file: part.manifest, line: part.line },
+      `the function ${part.handler}`,
+    ),
+    ...WHY_NO_HANDLER[part.reason](filesOf(part)),
+  }),
   submoduleNotCheckedOut: (part) => ({
     where: part.directory,
     what: "a submodule",
@@ -482,7 +512,7 @@ function inFolder(
 }
 
 function atLine(
-  part: { file: string; line: number },
+  part: { file: string; line?: number | undefined },
   what: string,
 ): Pick<UnreadWords, "where" | "what" | "object"> {
   const where = placeOf(part.file, part.line);

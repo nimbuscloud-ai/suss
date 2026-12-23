@@ -353,6 +353,7 @@ const RUN_FINDING_OF_PART: Readonly<Record<UnreadKind, FindingPart | null>> = {
   packThrew: null,
   helperUnmatched: null,
   registrationUnread: null,
+  handlerNotFound: null,
   submoduleNotCheckedOut: null,
   projectNotRead: null,
   projectNoPackRead: null,

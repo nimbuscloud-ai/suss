@@ -891,6 +891,94 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "handlerNotFound"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "pack": {
+                "type": "string"
+              },
+              "manifest": {
+                "type": "string"
+              },
+              "line": {
+                "type": "number"
+              },
+              "handler": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": ["noFunction", "notRead", "noFile"]
+              }
+            },
+            "required": [
+              "kind",
+              "directory",
+              "sides",
+              "pack",
+              "manifest",
+              "handler",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "submoduleNotCheckedOut"
               },
               "workspace": {

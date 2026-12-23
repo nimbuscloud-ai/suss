@@ -157,18 +157,22 @@ export function loadCloudFormationDocument(
 }
 
 /**
- * The line each key under `Resources` is written on. JSON is valid YAML,
+ * The line each key under `Resources` is written on, or under another
+ * section, such as the `functions` of a serverless.yml. JSON is valid YAML,
  * so one reader covers both formats. A text that does not parse gives
  * an empty map, and its summaries keep line 1.
  */
-export function readResourceLines(raw: string): Map<string, number> {
+export function readResourceLines(
+  raw: string,
+  section = "Resources",
+): Map<string, number> {
   const lines = new Map<string, number>();
   const lineCounter = new LineCounter();
   const document = YAML.parseDocument(raw, {
     customTags: CLOUDFORMATION_YAML_TAGS,
     lineCounter,
   });
-  const resources = document.get("Resources", true);
+  const resources = document.get(section, true);
   if (!isMap(resources)) {
     return lines;
   }

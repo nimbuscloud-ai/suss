@@ -75,7 +75,7 @@ import {
   retiredOptionsUsed,
   retiredOptionWarning,
 } from "./retiredOptions.js";
-import { formatSkippedFiles } from "./skippedLines.js";
+import { formatHandlersNotFound, formatSkippedFiles } from "./skippedLines.js";
 import {
   assertStubsReadable,
   loadStubs,
@@ -1687,7 +1687,12 @@ export async function extract(
   const finished = profiled === null ? await runExtraction() : profiled.result;
   const run: LanguageRun = {
     ...finished,
-    unread: withFoldersSkipped(finished.unread, foldersSkipped.list()),
+    unread: withFoldersSkipped(
+      (options.files ?? []).length === 0
+        ? finished.unread
+        : inNamedFiles(finished.unread),
+      foldersSkipped.list(),
+    ),
   };
   const {
     summaries,
@@ -1789,10 +1794,11 @@ export async function extract(
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
   );
-  const { filesSkipped, functionsUnread } = run.unread;
+  const { filesSkipped, functionsUnread, handlersNotFound } = run.unread;
   process.stderr.write(
     formatSkippedFiles(filesSkipped, run.root, functionsUnread),
   );
+  process.stderr.write(formatHandlersNotFound(handlersNotFound, run.root));
 
   if (options.failOnPackError === true && packsNeedingConfig.length > 0) {
     process.stderr.write(
@@ -1861,6 +1867,16 @@ export async function extract(
   }
 
   return summaries;
+}
+
+/** What a run given its files by name couldn't read. A function in another file isn't one it was asked about. */
+function inNamedFiles(unread: RunUnread): RunUnread {
+  return {
+    ...unread,
+    handlersNotFound: unread.handlersNotFound.filter(
+      ({ reason }) => reason === "noFunction",
+    ),
+  };
 }
 
 /** Enough unreadable files for the user to see the pattern. */
