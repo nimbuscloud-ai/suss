@@ -29,6 +29,7 @@ export {
   handedIn,
   imported,
   inherits,
+  namesCalled,
   opsIn,
   readIn,
   readOff,

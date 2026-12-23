@@ -992,10 +992,11 @@ describe("prefix composition for a class-decorator route", () => {
     };
     const units = await unitsOf(
       [
+        "import os",
         "from flask_restx import Api, Namespace",
         "",
         'api = Api(title="Example")',
-        'ns = Namespace("orders")',
+        'ns = Namespace("orders", path=os.environ["ORDERS_PATH"])',
         "",
         "",
         "class Order:",
@@ -1020,7 +1021,7 @@ describe("prefix composition for a class-decorator route", () => {
     ]);
   });
 
-  it("abstains when the mount overrides the path the namespace states", async () => {
+  it("puts the path the mount states in place of the namespace's own", async () => {
     const units = await unitsOf(
       mounted([
         '@ns.route("/<int:behavior_id>")',
@@ -1033,19 +1034,19 @@ describe("prefix composition for a class-decorator route", () => {
       ]),
       [namespaceLike],
     );
-    expect(pathOf(units, "BehaviorDetail.get")).toBeNull();
-    expect(unreadTextOf(units[0])).toContain(
-      "is mounted under a prefix that replaces the one it was constructed with",
+    expect(pathOf(units, "BehaviorDetail.get")).toBe(
+      "/elsewhere/{behavior_id}",
     );
   });
 
-  it("abstains when the namespace states no path of its own", async () => {
+  it("abstains when the namespace states no path and its name does not read", async () => {
     const units = await unitsOf(
       [
+        "import os",
         "from flask_restx import Api, Namespace",
         "",
         'api = Api(title="Example")',
-        'ns = Namespace("behaviors")',
+        'ns = Namespace(os.environ["NAME"])',
         "",
         "",
         '@ns.route("/<int:behavior_id>")',
@@ -1060,9 +1061,7 @@ describe("prefix composition for a class-decorator route", () => {
       [namespaceLike],
     );
     expect(pathOf(units, "BehaviorDetail.get")).toBeNull();
-    expect(unreadTextOf(units[0])).toContain(
-      "doesn't state a prefix where it is constructed",
-    );
+    expect(unreadTextOf(units[0])).toContain("states no path, and its name");
   });
 
   it.each([
@@ -1072,7 +1071,7 @@ describe("prefix composition for a class-decorator route", () => {
     ["path=0", "path=0"],
     ["no path keyword", ""],
   ])(
-    "abstains for a namespace whose path is written as %s, which its library reads as no path",
+    "serves a namespace whose path is written as %s under its name, since its library reads that as no path",
     async (_name, keyword) => {
       const units = await unitsOf(
         [
@@ -1093,10 +1092,7 @@ describe("prefix composition for a class-decorator route", () => {
         ].join("\n"),
         [namespaceLike],
       );
-      expect(pathOf(units, "EmptyDetail.get")).toBeNull();
-      expect(unreadTextOf(units[0])).toContain(
-        "doesn't state a prefix where it is constructed",
-      );
+      expect(pathOf(units, "EmptyDetail.get")).toBe("/empty/{item_id}");
     },
   );
 
@@ -2114,19 +2110,36 @@ describe("prefix composition through the object a mount is called on", () => {
     );
   });
 
-  it("abstains when the registration states a prefix of its own", async () => {
-    // The library reads `url_prefix=None` here as no override and
-    // `url_prefix=""` as one, so a written keyword says nothing on its
-    // own about where the routes land.
+  it.each([
+    ['"/elsewhere"', "/elsewhere/orders/{order_id}"],
+    ['""', "/orders/{order_id}"],
+    ["None", "/api/v1/orders/{order_id}"],
+  ])(
+    "reads a registration's url_prefix=%s the way Flask does",
+    async (prefix, expected) => {
+      expect(
+        await pathFor([
+          'bp = Blueprint("api", __name__, url_prefix="/api/v1")',
+          "app = Flask(__name__)",
+          "api = Api(bp)",
+          `app.register_blueprint(bp, url_prefix=${prefix})`,
+        ]),
+      ).toBe(expected);
+    },
+  );
+
+  it("abstains when the registration's prefix is not a string literal", async () => {
     expect(
       await reasonFor([
+        "import os",
+        "",
         'bp = Blueprint("api", __name__, url_prefix="/api/v1")',
         "app = Flask(__name__)",
         "api = Api(bp)",
-        'app.register_blueprint(bp, url_prefix="/elsewhere")',
+        'app.register_blueprint(bp, url_prefix=os.environ["PREFIX"])',
       ]),
     ).toContain(
-      "is mounted on an object that is built from one registered under a prefix stated where it is registered",
+      "is mounted on an object that is built from one registered under a prefix that is not a string literal",
     );
   });
 

@@ -33,6 +33,7 @@ import type {
   ModuleOps,
   MountHop,
   MountRole,
+  NoValue,
   PairArg,
   ReceiverUnread,
   ReplayRole,
@@ -63,6 +64,7 @@ export type {
   IncludeRole,
   MountHop,
   MountRole,
+  NoValue,
   ReceiverUnread,
   ReplayRole,
   RootRule,
@@ -288,6 +290,8 @@ interface Entry {
   readonly on?: CallOps | null;
   /** For a decorator written as a call to a project wrapper, the library call the wrapper returns. */
   readonly made?: CallOps;
+  /** For a mounted router, the path its mount states in place of the router's own. */
+  readonly inPlace?: string;
 }
 
 interface Walk {
@@ -911,7 +915,7 @@ type CarrierUnread = Extract<
   | "carrierUnfollowed"
   | "carrierShared"
   | "carrierPrefixUnread"
-  | "carrierRepathed"
+  | "carrierRegistrationUnread"
   | "carrierNested"
   | "carrierRegisteredTwice"
 >;
@@ -926,10 +930,9 @@ const NO_CARRIER: Carried = { kind: "path", path: "" };
 
 /**
  * What the value a root is built within, or is handed later, puts in
- * front of the root's path: the path its construction states, nothing
- * for a construction from the carrier's modules that states none, or
- * why it gives the root no path. A registration is read only for whether
- * it moves the carrier somewhere its own path no longer says.
+ * front of the root's path: the path its registration states, or else
+ * the one its construction does, nothing for a construction from the
+ * carrier's modules that states none, or why it gives the root no path.
  */
 function carriedPath(root: CallOps, rule: CarrierRule, walk: Walk): Carried {
   const handed =
@@ -937,7 +940,7 @@ function carriedPath(root: CallOps, rule: CarrierRule, walk: Walk): Carried {
       ? []
       : (receiversOf(walk).handed.get(root.site?.() ?? "") ?? []);
   const candidates = [root, ...handed].flatMap(
-    (call) => pickedFrom(call, [rule.at]) ?? [],
+    (call) => pickedFrom(call, rule.at) ?? [],
   );
   if (candidates.length > 1) {
     return { kind: "unread", reason: "carrierSeveral" };
@@ -961,9 +964,15 @@ function carriedPath(root: CallOps, rule: CarrierRule, walk: Walk): Carried {
   if (!Object.hasOwn(rule.paths, name)) {
     return NO_CARRIER;
   }
-  const registered = registrationUnread(built, rule, walk);
-  if (registered !== null) {
-    return { kind: "unread", reason: registered };
+  const registered = registrationOf(built, rule, walk);
+  if (registered.kind === "unplaced") {
+    return { kind: "unread", reason: registered.reason };
+  }
+  if (registered.kind === "unreadable") {
+    return { kind: "unread", reason: "carrierRegistrationUnread" };
+  }
+  if (registered.kind === "stated") {
+    return { kind: "path", path: registered.value };
   }
   const value = pickedFrom(built, rule.paths[name] ?? []);
   const path = prefixRead(value, rule.noValue ?? "unreadable", EMPTY_SCOPE);
@@ -977,37 +986,37 @@ function carriedPath(root: CallOps, rule: CarrierRule, walk: Walk): Carried {
   return { kind: "path", path: path.kind === "stated" ? path.value : "" };
 }
 
-/**
- * Why the registrations of a carrier leave it somewhere its own path no
- * longer says, or null when they do not: a second registration, one that
- * states a path of its own, whatever it states, or one made on another
- * carrier with a path.
- */
-function registrationUnread(
+/** The path a carrier's registration states in place of the carrier's own, or why the carrier is somewhere neither path says. */
+type Registration =
+  | PrefixRead
+  | {
+      readonly kind: "unplaced";
+      readonly reason: Extract<
+        CarrierUnread,
+        "carrierNested" | "carrierRegisteredTwice"
+      >;
+    };
+
+function registrationOf(
   carrier: CallOps,
   rule: CarrierRule,
   walk: Walk,
-): CarrierUnread | null {
-  const registration = rule.registeredBy;
-  if (registration === undefined) {
-    return null;
-  }
+): Registration {
   const made = receiversOf(walk).registered.get(carrier.site?.() ?? "") ?? [];
-  if (made.length > 1) {
-    return "carrierRegisteredTwice";
+  const [only, ...others] = made;
+  if (rule.registeredBy === undefined || only === undefined) {
+    return { kind: "unstated" };
   }
-  const [only] = made;
-  if (only === undefined) {
-    return null;
-  }
-  if (pickedFrom(only, registration.path) !== undefined) {
-    return "carrierRepathed";
+  if (others.length > 0) {
+    return { kind: "unplaced", reason: "carrierRegisteredTwice" };
   }
   const onto = only.receiver();
   const ontoName = onto === null ? null : carrierName(onto, rule, walk);
-  return ontoName !== null && Object.hasOwn(rule.paths, ontoName)
-    ? "carrierNested"
-    : null;
+  if (ontoName !== null && Object.hasOwn(rule.paths, ontoName)) {
+    return { kind: "unplaced", reason: "carrierNested" };
+  }
+  const { path, noValue = "unreadable" } = rule.registeredBy;
+  return prefixRead(pickedFrom(only, path), noValue, EMPTY_SCOPE);
 }
 
 /**
@@ -1866,7 +1875,7 @@ function indexCarrierCalls(
     }
 
     if (method !== null && method === rule.registeredBy?.method) {
-      const carrier = pickedFrom(call, [rule.registeredBy.at])?.asCall?.({
+      const carrier = pickedFrom(call, rule.registeredBy.at)?.asCall?.({
         follow: "namesAndFields",
       });
       keep(into.registered, carrier, call);
@@ -2785,13 +2794,14 @@ function readServesDecorated(
     ...wrappersOf(scope),
   };
   const place = placeOf(scope, own, walk);
+  const on = entry.on ?? null;
   if ("unread" in place) {
     const prefix = scope.unread === null ? { prefix: scopePath(scope) } : {};
     for (const one of served) {
       walk.outcomes.push({
         ...unreadEntry(place.unread, one, entry.source, {
           mounts: scope.mounts,
-          on: entry.on ?? null,
+          on,
         }),
         method: one.method,
         ...prefix,
@@ -2809,6 +2819,7 @@ function readServesDecorated(
       entry: entry.source,
       ...(one.owner === undefined ? {} : { owner: one.owner }),
       mounts: scope.mounts,
+      ...(on === null ? {} : { on }),
       prefix: scopePath(scope),
       ...made,
     });
@@ -3469,11 +3480,7 @@ function readScopes(
       : entry.args.positional.slice(role.wrappers.from),
   );
   if (role.noValue !== undefined) {
-    walkChildren(
-      children,
-      prefixedScope(role, role.noValue, entry, wrapped, walk),
-      walk,
-    );
+    walkChildren(children, prefixedScope(role, entry, wrapped, walk), walk);
     return;
   }
   if (
@@ -3546,43 +3553,49 @@ function withWrappers(scope: Scope, wrappers: readonly ValueOps[]): Scope {
 
 /**
  * The scope under a library's router, read the way the library reads its
- * prefix. One that does not read, or none where the library makes one
- * up, leaves every route under it unread, ahead of what the mounts above
- * it say, since the router's own prefix is what it is built with.
+ * prefix, or under the path its mount states in place of that prefix. One
+ * that does not read leaves every route under it unread, ahead of what the
+ * mounts above it say, since the router is built with its own prefix.
  */
 function prefixedScope(
   role: ScopesRole,
-  noValue: "unstated" | "unreadable",
   entry: Entry,
   scope: Scope,
   walk: Walk,
 ): Scope {
-  const value = firstPicked(entry.args, role.path ?? []);
-  const prefix = prefixRead(value, noValue, scope);
+  if (entry.inPlace !== undefined) {
+    return scopeUnder(scope, entry.inPlace, walk);
+  }
   const router = entry.source.form === "call" ? entry.source.call : null;
-  const base = prefixBase(value, prefix, scope, walk);
+  const about = router === null ? {} : { router };
+  const prefix = ownPrefix(role, entry.args, scope);
+  const base = prefixBase(
+    firstPicked(entry.args, role.path ?? []),
+    prefix,
+    scope,
+    walk,
+  );
   if (base !== null) {
     return withBase(
       scope,
       { ...base, rest: trailingSlashOf(role, base.rest) },
-      { reason: "prefixUnread", ...(router === null ? {} : { router }) },
+      { reason: "prefixUnread", ...about },
       walk,
     );
   }
-  const unread = unreadPrefix(role, prefix, router);
-  if (unread !== null) {
-    return { ...scope, unread };
+  if (prefix.kind === "unreadable") {
+    return { ...scope, unread: { reason: prefix.reason, ...about } };
   }
-  if (prefix.kind !== "stated") {
-    return scope;
-  }
+  return prefix.kind === "stated"
+    ? scopeUnder(scope, trailingSlashOf(role, prefix.value), walk)
+    : scope;
+}
+
+/** The scope with one more piece of path after its own. */
+function scopeUnder(scope: Scope, path: string, walk: Walk): Scope {
   return {
     ...scope,
-    pathPrefix: joinTablePath(
-      walk,
-      scope.pathPrefix,
-      trailingSlashOf(role, prefix.value),
-    ),
+    pathPrefix: joinTablePath(walk, scope.pathPrefix, path),
   };
 }
 
@@ -3591,20 +3604,31 @@ function trailingSlashOf(role: ScopesRole, path: string): string {
   return role.trailingSlash === "trimmed" ? path.replace(/\/+$/, "") : path;
 }
 
-/** Why a library's router claims no path for what is under it from its own prefix alone, or null when the prefix gives it one. */
-function unreadPrefix(
-  role: ScopesRole,
-  prefix: PrefixRead,
-  router: CallOps | null,
-): ScopeUnread | null {
-  const about = router === null ? {} : { router };
-  if (prefix.kind === "unreadable") {
-    return { reason: "prefixUnread", ...about };
+/** A router's own prefix, with the reason it gives no path when it does not read. */
+type OwnPrefix =
+  | Exclude<PrefixRead, { kind: "unreadable" }>
+  | {
+      readonly kind: "unreadable";
+      readonly reason: "prefixUnread" | "prefixUnstated";
+    };
+
+/** The prefix a router is built with: the one it states, or the one its library makes when it states none. */
+function ownPrefix(role: ScopesRole, args: EntryArgs, scope: Scope): OwnPrefix {
+  const stated = prefixRead(
+    firstPicked(args, role.path ?? []),
+    role.noValue ?? "unreadable",
+    scope,
+  );
+  if (stated.kind === "unreadable") {
+    return { kind: "unreadable", reason: "prefixUnread" };
   }
-  if (prefix.kind === "unstated" && role.prefixRequired === true) {
-    return { reason: "prefixUnstated", ...about };
+  if (stated.kind === "stated" || role.defaultPath === undefined) {
+    return stated;
   }
-  return null;
+  const word = wordOf(firstPicked(args, role.defaultPath.slashThen), scope);
+  return word === null
+    ? { kind: "unreadable", reason: "prefixUnstated" }
+    : { kind: "stated", value: `/${word}` };
 }
 
 /** What a library prefix says where it is written: a path, none at all, or something that does not read as a string. */
@@ -3613,12 +3637,19 @@ type PrefixRead =
   | { readonly kind: "unstated" }
   | { readonly kind: "unreadable" };
 
+/** Whether a library reads a value written for a prefix as none. */
+const READS_AS_NONE: Readonly<Record<NoValue, (value: ValueOps) => boolean>> = {
+  unstated: writesNoValue,
+  nullUnstated: (value) => value.nothing?.() === true,
+  unreadable: () => false,
+};
+
 function prefixRead(
   value: ValueOps | undefined,
-  noValue: "unstated" | "unreadable",
+  noValue: NoValue,
   scope: Scope,
 ): PrefixRead {
-  if (value === undefined || (noValue === "unstated" && writesNoValue(value))) {
+  if (value === undefined || READS_AS_NONE[noValue](value)) {
     return { kind: "unstated" };
   }
   const word = wordOf(value, scope);
@@ -4052,9 +4083,12 @@ function readValueMount(
   if (all.length > 0 && calls.length === 0) {
     return;
   }
+  const inPlace =
+    prefix === "replaces" && read.kind === "stated" ? read.value : undefined;
   const walked = calls.map((value) =>
     walkMountedValue(
       value,
+      inPlace,
       mountedScope(at, prefix, entry, value, scope, walk),
       walk,
     ),
@@ -4103,9 +4137,10 @@ function mountedPath(
 }
 
 /**
- * The scope a mounted value is walked in: under the path the mount
- * states, or with no path claimed when that path does not read, when it
- * replaces the value's own, or when a loop may mount the value instead.
+ * The scope a mounted value is walked in: under the path the mount states
+ * in front of it, or with no path claimed when that path does not read or
+ * when a loop may mount the value instead. A path that replaces the
+ * value's own is read where that one would be.
  */
 function mountedScope(
   at: MountAt,
@@ -4132,15 +4167,9 @@ function mountedScope(
   if (at.read.kind === "unreadable") {
     return withUnread(through, unread);
   }
-  if (at.read.kind === "stated" && prefix === "replaces") {
-    return withUnread(through, { reason: "prefixReplaced", router: value });
-  }
   const placed =
-    at.read.kind === "stated"
-      ? {
-          ...through,
-          pathPrefix: joinTablePath(walk, through.pathPrefix, at.read.value),
-        }
+    at.read.kind === "stated" && prefix === "inFront"
+      ? scopeUnder(through, at.read.value, walk)
       : through;
   return rivalled(placed, mount, value, walk);
 }
@@ -4163,7 +4192,12 @@ function rivalled(
  * the root it is, named the way that call's own file names it. False
  * when no role reads it and it is no root.
  */
-function walkMountedValue(value: CallOps, scope: Scope, walk: Walk): boolean {
+function walkMountedValue(
+  value: CallOps,
+  inPlace: string | undefined,
+  scope: Scope,
+  walk: Walk,
+): boolean {
   const name = builtName(value, walk);
   if (name === null) {
     return false;
@@ -4175,6 +4209,7 @@ function walkMountedValue(value: CallOps, scope: Scope, walk: Walk): boolean {
         source: { form: "call", call: value },
         name,
         args: callArgs(value, walk.keywords, {}),
+        ...(inPlace === undefined ? {} : { inPlace }),
       },
       scope,
       walk,
@@ -4407,9 +4442,6 @@ function mountUnreadOf(
   if (at.kind === "unreadable") {
     return { reason: "mountUnread", router: value };
   }
-  if (at.kind === "stated" && role.prefix === "replaces") {
-    return { reason: "prefixReplaced", router: value };
-  }
   const loops = rivalsOf(mount.call, value, walk);
   return loops.length === 0
     ? null
@@ -4426,12 +4458,11 @@ function scopeUnreadOf(value: CallOps, walk: Walk): ScopeUnread | null {
   if (role?.role !== "scopes" || role.noValue === undefined) {
     return null;
   }
-  const prefix = prefixRead(
-    firstPicked(callArgs(value, walk.keywords, {}), role.path ?? []),
-    role.noValue,
-    EMPTY_SCOPE,
-  );
-  return unreadPrefix(role, prefix, value);
+  const args = callArgs(value, walk.keywords, {});
+  const prefix = ownPrefix(role, args, EMPTY_SCOPE);
+  return prefix.kind === "unreadable"
+    ? { reason: prefix.reason, router: value }
+    : null;
 }
 
 /** Whether some entry's children are the entries made on a value, which only such a table finds. */

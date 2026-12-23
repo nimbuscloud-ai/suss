@@ -237,6 +237,30 @@ export function modulesOf(origin: ReceiverOrigin): readonly string[] {
   return byOrigin(MODULES, origin);
 }
 
+const CALLED: ByOrigin<readonly string[]> = {
+  declaredBy: () => [],
+  constructed: (origin) => origin.named ?? [],
+  anyOf: (origin) => origin.of.flatMap((one) => namesCalled(one)),
+  allOf: (origin) => origin.of.flatMap((one) => namesCalled(one)),
+  returnedBy: (origin) => [origin.method],
+  typed: () => [],
+  inherits: () => [],
+  handedBy: () => [],
+  imported: () => [],
+  global: () => [],
+  spelled: () => [],
+  readOff: () => [],
+};
+
+/**
+ * The names a call may go by when what it returns is from the origin, as
+ * `Namespace` for `Namespace("orders")` and `namespace` for
+ * `api.namespace("orders")`. Empty for an origin that states none.
+ */
+export function namesCalled(origin: ReceiverOrigin): readonly string[] {
+  return byOrigin(CALLED, origin);
+}
+
 /** The ops in a recognizer context, or null when the adapter has none. */
 export function opsIn(ctx: unknown): CallOps | null {
   const carrier = ctx as OpsCarrier | null | undefined;

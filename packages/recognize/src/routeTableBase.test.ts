@@ -618,7 +618,7 @@ const CARRIED: RouteTableDeclaration = {
     path: [{ at: 1 }],
     noValue: "unstated",
     carrier: {
-      at: { at: 0 },
+      at: [{ at: 0 }],
       from: ["flask"],
       paths: { Blueprint: [{ at: 1 }] },
       noValue: "unstated",
