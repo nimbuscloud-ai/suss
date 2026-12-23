@@ -74,6 +74,16 @@ test("recording a tree that has counts already leaves them alone", () => {
   assert.deepEqual(countsOf(tree), { exports: 1 });
 });
 
+test("the counts of a partial run are never recorded", () => {
+  const { cwd, commit, measure } = makeCheckout();
+  const tree = commit({ "packages/a/src/index.ts": "export const a = 1;\n" });
+  assert.throws(
+    () => measure(tree, { requested: [], packages: {}, shared: {} }),
+    /partial dogfood run/,
+  );
+  assert.deepEqual(recordedTrees(cwd), new Set());
+});
+
 test("a commit that changes only files dogfood doesn't read gets its parent's counts", () => {
   const { cwd, commit, measure, countsOf } = makeCheckout();
   const measured = commit({

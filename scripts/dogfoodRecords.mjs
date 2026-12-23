@@ -12,7 +12,9 @@
  */
 
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 
+import { isPartial } from "./dogfoodBaseline.mjs";
 import { ROOT } from "./workspacePackages.mjs";
 
 export const COUNTS_IN_RECORD = "counts.json";
@@ -69,8 +71,18 @@ function pushRecord(cwd, commit, tree) {
   }
 }
 
-/** Records the counts in `file`, which a dogfood run wrote, for `tree`. */
+/**
+ * Records the counts in `file`, which a dogfood run wrote, for `tree`.
+ * Every later branch from that tree is compared with them, so the counts
+ * of a run that read only some packages are refused.
+ */
 export function recordCounts(tree, file, cwd = ROOT) {
+  if (isPartial(JSON.parse(fs.readFileSync(file, "utf8")))) {
+    throw new Error(
+      `${file} has the counts of a partial dogfood run. Run \`npm run dogfood\` without \`--package\` to record counts.`,
+    );
+  }
+
   const blob = git(cwd, ["hash-object", "-w", file]);
   const holder = git(
     cwd,

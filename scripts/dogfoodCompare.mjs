@@ -12,6 +12,7 @@
  */
 
 import { formatDelta } from "./baselineCompare.mjs";
+import { isPartial } from "./dogfoodBaseline.mjs";
 
 /** Which way each count is allowed to move. Floor unless listed here. */
 export const CEILINGS = new Set(["unfollowedCalls", "findingErrors"]);
@@ -153,6 +154,26 @@ function countedFields(before, after) {
   ];
 }
 
+/** The base's counts of the given packages, without the totals over all. */
+function countsOf(dirs, base) {
+  return {
+    totals: {},
+    packages: Object.fromEntries(
+      Object.entries(base.packages).filter(([dir]) => dirs.includes(dir)),
+    ),
+  };
+}
+
+/** Every label a declaration can use for a count the base has. */
+function labelsOf({ totals, packages }) {
+  return new Set([
+    ...Object.keys(totals),
+    ...Object.values(packages).flatMap((one) =>
+      Object.keys(one).map((field) => `${one.name} ${field}`),
+    ),
+  ]);
+}
+
 /**
  * Compare `head` with `base`, both as dogfoodBaseline.mjs assembles
  * them, accepting the moves in `declared`. Returns the lines to print for
@@ -160,6 +181,35 @@ function countedFields(before, after) {
  * labels that named no count at the base.
  */
 export function compareCounts({ base, head, declared }) {
+  if (isPartial(head)) {
+    return compareRequested({ base, head, declared });
+  }
+  return {
+    ...compareAll({ base, head, declared }),
+    notCompared: [],
+    lost: [],
+  };
+}
+
+/**
+ * Compare only what a partial run was asked for. `lost` lists packages
+ * without counts, which a complete run shows as a fall in the totals.
+ */
+function compareRequested({ base, head, declared }) {
+  const requested = countsOf(head.requested, base);
+  const known = labelsOf(base);
+  const result = compareAll({ base: requested, head, declared });
+  return {
+    ...result,
+    notCompared: result.unmatched.filter((label) => known.has(label)),
+    unmatched: result.unmatched.filter((label) => !known.has(label)),
+    lost: Object.keys(requested.packages).filter(
+      (dir) => head.packages[dir] === undefined,
+    ),
+  };
+}
+
+function compareAll({ base, head, declared }) {
   const results = { totals: [], packages: [] };
   const packageLines = [];
   const packageLoss = new Map();

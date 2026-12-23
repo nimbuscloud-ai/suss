@@ -142,6 +142,21 @@ A refactor moves the internal line too, which is why it is its own line and not 
 
 `unfollowedCalls` is the one count that runs the other way. It counts each distinct pair of function and callee the closure couldn't resolve. A function with several caller summaries counts each unfollowed call once. `check:dogfood` fails when it rises, not when it drops. Better resolution brings it down. New code that reaches something through indirection pushes it up, and a `Dogfood:` line declares that. The classifier that decides which unfollowed calls are counted and which are background noise is documented in `packages/adapter/typescript/src/resolve/README.md`.
 
+### Running it for the packages you changed
+
+A complete run takes minutes on every core. While you work on one package, run dogfood for that package alone, and repeat the option for each further one:
+
+```sh
+node scripts/dogfood.mjs --package @suss/checker --package packages/adapter/ruby
+npm run check:dogfood
+```
+
+A package is given by its name or its directory. The counts of the packages it reads are the same as in a complete run, because it still looks for calls into every `@suss/*` package. It doesn't pair the summaries or run the checker over them, since the other side of most pairs is in a package it didn't read, and it leaves out the third invariant for the same reason. `check:self` needs a complete run.
+
+The counts file lists the packages the run was asked for. `check:dogfood` then compares only those, leaves out the totals, and says so. It fails when a package it was asked for has counts at the base and none in this run. The counts of a partial run are never recorded under `refs/dogfood`.
+
+A change to an adapter or a pack can move the counts of packages it doesn't touch. CI makes the complete run on every pull request that changes code, and compares everything.
+
 ### What this blocks, and what to do about it
 
 A count going down fails the build. We want that, and it means the ordinary changes below fail until you act on them:

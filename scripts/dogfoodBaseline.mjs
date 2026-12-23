@@ -27,12 +27,17 @@ import { ROOT } from "./workspacePackages.mjs";
 /**
  * Put the package counts and the shared counts together. `packages` maps
  * a package directory to its counts, and `shared` has `pairs` and
- * `findingErrors`.
+ * `findingErrors`. A partial run also has `requested`, the directories it
+ * was asked to read, and gets no totals.
  */
-export function assembleBaseline({ packages, shared }) {
+export function assembleBaseline({ packages, shared, requested }) {
   const ordered = Object.entries(packages).sort(([, a], [, b]) =>
     a.name.localeCompare(b.name),
   );
+  if (requested !== undefined) {
+    return { totals: {}, packages: Object.fromEntries(ordered), requested };
+  }
+
   const counts = ordered.map(([, one]) => one);
   const countIn = (one, field) =>
     typeof one[field] === "number" ? one[field] : 0;
@@ -56,12 +61,17 @@ export function assembleBaseline({ packages, shared }) {
   };
 }
 
-/** Write the counts a run measured under `root`. */
-export function writeCounts({ root = ROOT, packages, shared }) {
+/** Write the counts a run measured under `root`, with what a partial run was asked for. */
+export function writeCounts({ root = ROOT, packages, shared, requested }) {
   fs.writeFileSync(
     path.join(root, COUNTS_REL_PATH),
-    `${JSON.stringify({ packages, shared }, null, 2)}\n`,
+    `${JSON.stringify({ requested, packages, shared }, null, 2)}\n`,
   );
+}
+
+/** Whether counts, as stored or as assembled, are from a run that read only some packages. */
+export function isPartial(counts) {
+  return counts.requested !== undefined;
 }
 
 /**

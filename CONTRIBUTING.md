@@ -26,6 +26,8 @@ npm run check:dogfood   # compare its counts with where your branch left main
 
 `npm run dogfood` is the widest check here. It runs discovery, extraction, resolution and the checker over every package in this repo, and it fails when a package declares an export that doesn't produce a summary. It writes the counts of what it saw to `scripts/dogfood-counts.json`, which git ignores. Each package gets three counts: `exports` for the summaries that describe its declared public surface, `internal` for the ones behind that surface, and `consumers` for its calls into other packages. It also counts `unfollowedCalls`, the calls suss could not follow.
 
+To check only the packages you changed, run `node scripts/dogfood.mjs --package @suss/checker`, with the option once for each package. `check:dogfood` then compares only those, and CI compares the rest.
+
 `npm run check:dogfood` compares those counts with the counts of the commit your branch left `main` at, and fails when one comes out lower, or when `unfollowedCalls` comes out higher. CI runs the same check. Nothing about the counts is committed, so two branches never conflict over them, and a count that goes up needs nothing from you.
 
 If your change deletes exports, moves them between packages, inlines a private helper, or narrows a recognizer that was firing too often, the check fails and prints one line for each count that moved, such as `Dogfood: @suss/cli internal -12`. Add those lines to a commit message on your branch, where a reviewer reads them. A count that falls further than its line says still fails. `design/docs-internal/dogfooding.md` has the full table of what fails and what to do about it.

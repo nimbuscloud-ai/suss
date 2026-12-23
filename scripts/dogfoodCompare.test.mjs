@@ -160,6 +160,73 @@ test("a count new since the base is printed and not judged", () => {
   );
 });
 
+/** What a run that was asked for some packages counted. */
+function partialCounts(packages, requested = Object.keys(packages)) {
+  return assembleBaseline({ packages, shared: {}, requested });
+}
+
+test("a package a partial run was asked for and didn't count is lost, unless the base had none", () => {
+  const head = partialCounts({ "packages/alpha": ALPHA }, [
+    "packages/alpha",
+    "packages/beta",
+    "packages/gamma",
+  ]);
+  assert.deepEqual(compare(head).lost, ["packages/beta"]);
+  assert.deepEqual(
+    compare(partialCounts({ "packages/alpha": ALPHA })).lost,
+    [],
+  );
+});
+
+test("a partial run is compared on the packages it read, without totals", () => {
+  const result = compare(partialCounts({ "packages/alpha": ALPHA }));
+  assert.deepEqual(result.regressions, []);
+  assert.deepEqual(result.totalLines, []);
+  assert.ok(result.packageLines.length > 0);
+  assert.ok(result.packageLines.every((line) => line.includes("@suss/alpha")));
+});
+
+test("a partial run fails on a drop in a package it read", () => {
+  const head = partialCounts({
+    "packages/alpha": { ...ALPHA, internal: 88, unfollowedCalls: 6 },
+  });
+  assert.deepEqual(declarationsOf(compare(head)), [
+    "Dogfood: @suss/alpha internal -12",
+    "Dogfood: @suss/alpha unfollowedCalls +1",
+  ]);
+  assert.deepEqual(
+    compare(head, [
+      "Dogfood: @suss/alpha internal -12\nDogfood: @suss/alpha unfollowedCalls +1",
+    ]).regressions,
+    [],
+  );
+});
+
+test("a package new since the base is reported in a partial run too", () => {
+  const result = compare(
+    partialCounts({ "packages/gamma": { ...BETA, name: "@suss/gamma" } }),
+  );
+  assert.deepEqual(result.packageLines, [
+    "  packages/gamma: new since the base, nothing to compare",
+  ]);
+});
+
+test("a declaration a partial run didn't measure is set apart from a misspelled one", () => {
+  const messages = [
+    "Dogfood: @suss/alpha internal -3\nDogfood: @suss/beta internal -3\nDogfood: pairs -2\nDogfood: @suss/betta internal -3",
+  ];
+  const partly = compare(
+    partialCounts({ "packages/alpha": { ...ALPHA, internal: 97 } }),
+    messages,
+  );
+  assert.deepEqual(partly.notCompared, ["@suss/beta internal", "pairs"]);
+  assert.deepEqual(partly.unmatched, ["@suss/betta internal"]);
+
+  const complete = compare(counts(ALPHA), messages);
+  assert.deepEqual(complete.notCompared, []);
+  assert.deepEqual(complete.unmatched, ["@suss/betta internal"]);
+});
+
 test("a declaration that names no count at the base is reported", () => {
   const result = compare(counts(ALPHA), [
     "Dogfood: @suss/alpah internal -3\nDogfood: @suss/alpha internal -3",
