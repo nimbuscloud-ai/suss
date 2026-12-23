@@ -285,6 +285,11 @@ export function noteKeyRead(db: Database, key: string): void {
   observersByDb.get(db)?.readKey(key);
 }
 
+/** Tell whoever observes `db` that work read the facts stated for `key` without asking a question about it. */
+export function noteFactsRead(db: Database, key: string): void {
+  observersByDb.get(db)?.touchKey(key);
+}
+
 /** Tell whoever observes `db` about a lookup in an index built over every file. */
 export function noteLookup(db: Database, id: string, found: string): void {
   observersByDb.get(db)?.looked(id, found);

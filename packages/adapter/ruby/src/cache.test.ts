@@ -26,6 +26,10 @@ vi.mock("./version.js", async (importOriginal) => {
 });
 
 import { graphqlRubyTestPack } from "./__fixtures__/graphqlRubyPattern.js";
+import {
+  httpClientTestPack,
+  requestCalls,
+} from "./__fixtures__/httpClientRequests.js";
 import { railsTestPack } from "./__fixtures__/railsControllerPattern.js";
 import { rspecTestPack } from "./__fixtures__/rspecPattern.js";
 import { extractRubyProject, findRubyFiles } from "./project.js";
@@ -621,6 +625,69 @@ describe("extractRubyProject's on-disk cache", () => {
 
       expect(unrelated.cached).toBe(unrelated.cold);
       expect(cold).not.toBe(unrelated.cold);
+      expect(cached).toBe(cold);
+    });
+
+    it("reads a guard again for each method that has it, after another file defines a constant named ENV", async () => {
+      const { files, packs } = shopProject();
+      const page = (name: string) =>
+        `  def self.${name}\n    raise "SIZE" unless PAGE_SIZE\n    resize(ENV["SIZE"])\n  end\n`;
+      const settings = (constant: string) =>
+        `class Pages\n  ${constant} = { "SIZE" => "10" }\nend\n`;
+      write("app/lib/settings.rb", settings("DEFAULTS"));
+      write(
+        "app/lib/pages.rb",
+        `class Pages\n  PAGE_SIZE = ENV["SIZE"]\n\n${page("first_page")}\n${page("next_page")}end\n`,
+      );
+      write(
+        "app/controllers/items_controller.rb",
+        "class ItemsController < ApplicationController\n  def index\n    Pages.first_page\n    Pages.next_page\n    Item.all\n  end\nend\n",
+      );
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files(), packs, diagnostics);
+      write("app/lib/settings.rb", settings("ENV"));
+
+      const { cached, cold } = await bothRuns(files(), packs, diagnostics);
+
+      const requiredIn = (summaries: string) =>
+        ["first_page", "next_page"].map((name) =>
+          JSON.stringify(
+            JSON.parse(summaries).filter((one: BehavioralSummary) =>
+              one.identity.name.endsWith(name),
+            ),
+          ).includes('"name":"SIZE","defaulted":false}'),
+        );
+      expect(requiredIn(before.cold)).toEqual([true, true]);
+      expect(requiredIn(cold)).toEqual([false, false]);
+      expect(diagnostics[1]?.kind).toBe("partial");
+      expect(cached).toBe(cold);
+    });
+
+    it("stops reading Net::HTTP as the library's in every method that uses it, after another file defines Net", async () => {
+      const { files, packs } = shopProject();
+      const withClient = [
+        ...packs,
+        httpClientTestPack(requestCalls({ constant: "Net::HTTP" })),
+      ];
+      const call = (name: string) =>
+        `    def self.${name}\n      CLIENT.get("/${name}")\n    end\n`;
+      write(
+        "app/lib/pages.rb",
+        `module Shop\n  class Pages\n    CLIENT = Net::HTTP\n\n${call("first")}\n${call("second")}  end\nend\n`,
+      );
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files(), withClient, diagnostics);
+      write("app/lib/net.rb", "module Shop\n  module Net\n  end\nend\n");
+
+      const { cached, cold } = await bothRuns(files(), withClient, diagnostics);
+
+      const requested = (summaries: string) =>
+        ["/first", "/second"].filter((path) =>
+          summaries.includes(`"path":"${path}"`),
+        );
+      expect(requested(before.cold)).toEqual(["/first", "/second"]);
+      expect(requested(cold)).toEqual([]);
+      expect(diagnostics[1]?.kind).toBe("partial");
       expect(cached).toBe(cold);
     });
 

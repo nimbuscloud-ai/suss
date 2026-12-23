@@ -112,6 +112,7 @@ export {
   askResolution,
   askResolutionUnder,
   isObserved,
+  noteFactsRead,
   noteFileMissing,
   noteKeyRead,
   noteLookup,
