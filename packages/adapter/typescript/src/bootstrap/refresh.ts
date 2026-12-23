@@ -15,7 +15,11 @@
 
 import fs from "node:fs";
 
-import { existingAmong, stampMayMissAWrite } from "@suss/extractor";
+import {
+  earliestFileTime,
+  existingAmong,
+  stampMayMissAWrite,
+} from "@suss/extractor";
 
 import { forgetProgramMemos } from "../programMemo.js";
 import { forgetAllImports, forgetImportsOf } from "./lazyProjectInit.js";
@@ -59,7 +63,7 @@ export function emptyLoadedState(): LoadedState {
     fileList: null,
     configStamp: null,
     settings: null,
-    madeAt: Date.now(),
+    madeAt: earliestFileTime(),
     loadedAt: 0,
     manifests: new Map(),
     packages: null,
@@ -88,7 +92,7 @@ export function noteRunTsconfig(
     state.fileList = now;
     state.configStamp = stampOf(tsConfigFilePath);
     state.settings = settings;
-    state.loadedAt = Date.now();
+    state.loadedAt = earliestFileTime();
   }
   return null;
 }
