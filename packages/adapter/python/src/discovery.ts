@@ -28,14 +28,15 @@ import { joinedTablePath } from "@suss/recognize";
 import { constantOf, literalOf, pathOf, takenOverUnread } from "@suss/values";
 
 import {
-  aliasValueOf,
   annotationToShape,
+  callInAnnotation,
   collectedDefinitions,
   collectedUnsettled,
   createAnnotationContext,
   reachesModel,
   readAs,
   readForValidation,
+  requestContextApart,
   shapeFromExpression,
 } from "./annotations.js";
 import {
@@ -71,7 +72,14 @@ import {
 import { returnedBodyShape } from "./paths/returnedShape.js";
 import { type StatusWrite, statusWritesIn } from "./paths/statusWrites.js";
 import { askFileSources, slotProvenance } from "./provenance.js";
+import { ownerClassOf } from "./reach/resolveCallee.js";
+import {
+  routeVerdict,
+  strictest,
+  unreadDependency,
+} from "./requestValidation.js";
 import { isSentThroughModel } from "./returnedModel.js";
+import { scopeAt } from "./scope.js";
 import { stdlibEffects } from "./stdlib/dispatch.js";
 import { bodyStorage, declaredCallIds, type StorageLookup } from "./storage.js";
 import {
@@ -119,6 +127,7 @@ import type {
   PyStatusCall,
   PythonDiscoveryPattern,
   PythonPack,
+  RequestChecks,
 } from "./pack.js";
 import type { PyNode } from "./parser.js";
 import type {
@@ -127,6 +136,11 @@ import type {
   TerminalBranch,
 } from "./paths/bodyBranches.js";
 import type { EffectAt } from "./paths/effects.js";
+import type {
+  DeclaredInput,
+  FilledParameters,
+  Verdict,
+} from "./requestValidation.js";
 import type { RouteModel } from "./returnedModel.js";
 import type { DeclaredRoute, DeclaredRouteIndex } from "./routeTables.js";
 import type { ModuleBinding, Scope } from "./scope.js";
@@ -393,11 +407,16 @@ function readPathArgument(
 interface PathTemplateReading {
   path: string;
   paramNames: ReadonlySet<string>;
+  /** The converter of each parameter written with one, `int` in `{id:int}`. */
+  converters: ReadonlyMap<string, string>;
 }
 
 type PathTemplateReader = (path: string) => PathTemplateReading;
 
-const NO_PATH_PARAMS: ReadonlySet<string> = new Set();
+const NO_PATH_PARAMS: Omit<PathTemplateReading, "path"> = {
+  paramNames: new Set(),
+  converters: new Map(),
+};
 
 /**
  * `template` captures the parameter's name in the group `name`, and its
@@ -410,18 +429,23 @@ function templateReader(
 ): PathTemplateReader {
   return (path) => {
     const names: string[] = [];
+    const converters = new Map<string, string>();
     const canonical = path.replace(template, (...match: unknown[]) => {
       const { name = "", converter = "" } = match.at(-1) as Record<
         string,
         string | undefined
       >;
       names.push(name);
+      if (converter !== "") {
+        converters.set(name, converter);
+      }
+
       const range = Object.hasOwn(ranges, converter)
         ? ranges[converter]
         : undefined;
       return range === undefined ? patternHole(name) : rangedHole(name, range);
     });
-    return { path: canonical, paramNames: new Set(names) };
+    return { path: canonical, paramNames: new Set(names), converters };
   };
 }
 
@@ -460,7 +484,7 @@ function readPathTemplate(
 ): Reading<PathTemplateReading> {
   const syntax = pattern.pathParamSyntax;
   if (syntax === undefined) {
-    return writtenReading({ path, paramNames: NO_PATH_PARAMS }, range);
+    return writtenReading({ path, ...NO_PATH_PARAMS }, range);
   }
 
   const reader = PATH_TEMPLATE_READERS[syntax];
@@ -1314,9 +1338,6 @@ function functionRouteUnits(
     module,
     options,
   );
-  const dependencyParameters = options.wrappers?.dependencyParameters(
-    wrappers,
-  ) ?? { names: new Set<string>(), declaresSource: false };
   const declaredStatuses = declaredStatusesOf(
     pattern,
     pack,
@@ -1338,7 +1359,7 @@ function functionRouteUnits(
         pack,
         name: functionName,
         exportPath: [functionName],
-        dependencyParameters,
+        wrapperIndex: options.wrappers,
         declaredStatuses,
         method: entry.method,
         routePath: entry.routePath,
@@ -1353,7 +1374,7 @@ function functionRouteUnits(
         enclosingScope: module.moduleScope,
         module,
         filePath: options.filePath,
-        skipReceiverParam: false,
+        skipReceiverParam: ownerClassOf(functionNode) !== null,
         responseShape: readResponseModel(
           pattern,
           classification,
@@ -1497,11 +1518,8 @@ interface BuildRouteUnitOptions {
   pattern: PythonDiscoveryPattern;
   /** What the route's own decorator and parameters register around it, or nothing when the pack declares no wrapper forms. */
   wrappers?: WrapperReference[];
-  /** The parameters the route's dependencies declare, which the library reads off the request too. */
-  dependencyParameters?: {
-    names: ReadonlySet<string>;
-    declaresSource: boolean;
-  };
+  /** Finds the function each dependency runs, whose parameters the library reads off the request too. */
+  wrapperIndex?: PythonWrapperIndex | undefined;
   /** Statuses the route's own code lists as possible responses. */
   declaredStatuses?: number[];
   /** The library's own callables that end the request with a status. Empty when its pack declares none. */
@@ -1632,22 +1650,26 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
       options.importedDefinition ?? null,
       options.facts,
     );
-  const parameters = readParameters(
+  const parameterReading: ParameterReading = {
+    scope: enclosingScope,
+    ctx,
+    pathParamNames: template?.paramNames ?? null,
+    pathConverters: template?.converters ?? NO_PATH_PARAMS.converters,
+    requestBodyFromAnnotatedClass,
+    injectedCallees,
+    injectedTypes: new Set(pattern.injectedParameterTypes ?? []),
+    module,
+    sources: pattern.parameterSources ?? {},
+    aliasKeyword: pattern.parameterAliasKeyword,
+    defaults: parameterDefaults(definitionNode, options.facts),
+  };
+  const readings = readParameters(
     definitionNode,
-    {
-      scope: enclosingScope,
-      ctx,
-      pathParamNames: template?.paramNames ?? null,
-      requestBodyFromAnnotatedClass,
-      injectedCallees,
-      injectedTypes: new Set(pattern.injectedParameterTypes ?? []),
-      module,
-      sources: pattern.parameterSources ?? {},
-      aliasKeyword: pattern.parameterAliasKeyword,
-      defaults: parameterDefaults(definitionNode, options.facts),
-    },
+    parameterReading,
     skipReceiverParam,
   );
+  const parameters = readings.map((one) => one.parameter);
+  const refusal = requestVerdict(options, readings, parameterReading);
 
   const responseContext =
     options.responseReading === undefined
@@ -1723,18 +1745,7 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
   // first, where a guard at the top of the body would be.
   if (branches.length > 0) {
     branches.unshift(
-      ...validationFailureBranches(
-        pattern,
-        readsTheRequest(
-          parameters,
-          template,
-          options.dependencyParameters ?? {
-            names: new Set(),
-            declaresSource: false,
-          },
-        ),
-        rangeOf(definitionNode),
-      ),
+      ...validationFailureBranches(pattern, refusal, rangeOf(definitionNode)),
     );
   }
 
@@ -1796,39 +1807,96 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
   };
 }
 
-/**
- * Whether the route reads anything the library validates first: one of
- * its own parameters, or one a dependency declares as a source or as a
- * parameter of the route's path. A path parameter nothing declares is not.
- */
-function readsTheRequest(
-  parameters: readonly RawParameter[],
-  template: PathTemplateReading | null,
-  dependencies: { names: ReadonlySet<string>; declaresSource: boolean },
-): boolean {
-  if (
-    dependencies.declaresSource ||
-    parameters.some((parameter) => parameter.role !== null)
-  ) {
-    return true;
+const NO_REQUEST_CHECKS: RequestChecks = {
+  constraintKeywords: [],
+  defaultKeywords: [],
+  narrowTypes: [],
+  pathConverters: {},
+  dependencyKeyword: "",
+  checkedDependencies: [],
+  uncheckedDependencyModules: [],
+};
+
+/** Whether the library may refuse a request to this route itself, from the inputs the route and its dependencies declare. */
+function requestVerdict(
+  options: BuildRouteUnitOptions,
+  parameters: readonly ReadParameter[],
+  reading: ParameterReading,
+): Verdict {
+  const { wrapperIndex, pattern, facts } = options;
+  if (pattern.validationFailureStatus === undefined) {
+    return { kind: "accepts" };
   }
-  return [...(template?.paramNames ?? [])].some((name) =>
-    dependencies.names.has(name),
+  const route = filledParameters(parameters, reading);
+  const verdict = routeVerdict(
+    // Without the index nothing says which function a dependency runs.
+    wrapperIndex === undefined ? { ...route, dependencies: [] } : route,
+    wrapperIndex?.dependenciesAmong(options.wrappers ?? []) ?? [],
+    pattern.requestChecks ?? NO_REQUEST_CHECKS,
+    {
+      facts,
+      functionBehind: (written) =>
+        wrapperIndex?.functionBehind(written) ?? null,
+      parametersOf: (definition) => {
+        const inside = readingInside(definition, reading);
+        return filledParameters(
+          readParameters(definition, inside, true),
+          inside,
+        );
+      },
+    },
   );
+  // A class-based view is built from the request too, and its attributes may be inputs.
+  const view = ownerClassOf(options.definitionNode);
+  const viewName = view === null ? undefined : field(view, "name")?.text;
+  return viewName === undefined
+    ? verdict
+    : strictest([verdict, unreadDependency(viewName)]);
+}
+
+/** The route's reading of its parameters, for a function in any file. The types it reads stay out of the route's summary. */
+function readingInside(
+  definition: PyNode,
+  reading: ParameterReading,
+): ParameterReading {
+  const module = moduleOf(definition);
+  const { ctx } = reading;
+  return {
+    ...reading,
+    module,
+    scope: scopeAt(definition, module),
+    ctx: {
+      ...requestContextApart(ctx),
+      scopeMaps: [module.scopeFor, ...ctx.scopeMaps],
+    },
+    defaults: new Map(),
+  };
+}
+
+function filledParameters(
+  parameters: readonly ReadParameter[],
+  { scope, ctx }: ParameterReading,
+): FilledParameters {
+  return {
+    inputs: parameters.flatMap(({ input }) => input ?? []),
+    dependencies: parameters.flatMap(({ injectedBy, typeNode }) =>
+      injectedBy === null ? [] : [{ call: injectedBy, typeNode, scope, ctx }],
+    ),
+  };
 }
 
 /**
  * The response the library sends on its own when a request input the
  * route reads fails validation. The body never runs on that path, so the
- * branch has no effects. None when the route reads nothing off the request.
+ * branch has no effects. None when every input takes whatever is sent.
  */
 function validationFailureBranches(
   pattern: PythonDiscoveryPattern,
-  readsRequest: boolean,
+  verdict: Verdict,
   range: SourceRange,
 ): RawBranch[] {
   const status = pattern.validationFailureStatus;
-  if (status === undefined || !readsRequest) {
+  if (status === undefined || verdict.kind === "accepts") {
     return [];
   }
   return [
@@ -1845,6 +1913,7 @@ function validationFailureBranches(
       terminal: {
         kind: "response",
         statusCode: { type: "literal", value: status },
+        ...(verdict.kind === "unread" ? { statusDoubt: verdict.why } : {}),
         body: null,
         exceptionType: null,
         message: null,
@@ -1997,6 +2066,8 @@ interface ParameterReading {
   scope: Scope;
   ctx: ReturnType<typeof createAnnotationContext>;
   pathParamNames: ReadonlySet<string> | null;
+  /** The converter the path gives each parameter that has one, by name. */
+  pathConverters: ReadonlyMap<string, string>;
   requestBodyFromAnnotatedClass: boolean;
   injectedCallees: ReadonlySet<string>;
   injectedTypes: ReadonlySet<string>;
@@ -2007,17 +2078,25 @@ interface ParameterReading {
   defaults: ReadonlyMap<string, ValueRef>;
 }
 
+/** A parameter, with what decides whether the library may refuse it: the input it's filled from, or the call that says which dependency supplies it. */
+interface ReadParameter {
+  parameter: RawParameter;
+  input: DeclaredInput | null;
+  injectedBy: PyNode | null;
+  typeNode: PyNode | null;
+}
+
 function readParameters(
   definitionNode: PyNode,
   reading: ParameterReading,
   skipReceiverParam: boolean,
-): RawParameter[] {
+): ReadParameter[] {
   const parametersNode = field(definitionNode, "parameters");
   if (parametersNode === null) {
     return [];
   }
 
-  const out: RawParameter[] = [];
+  const out: ReadParameter[] = [];
   let position = 0;
   for (const param of children(parametersNode)) {
     if (skipReceiverParam && position === 0 && isReceiverParam(param)) {
@@ -2044,14 +2123,14 @@ function readParameter(
   param: PyNode,
   reading: ParameterReading,
   position: number,
-): RawParameter | null {
+): ReadParameter | null {
   const info = parameterNameAndType(param);
   if (info === null) {
     return null;
   }
   const { name, typeNode } = info;
-  const injected =
-    isInjectedParameter(param, reading) || isInjectedType(typeNode, reading);
+  const injectedBy = declaringCall(param, reading.injectedCallees, reading);
+  const injected = injectedBy !== null || isInjectedType(typeNode, reading);
   // Nothing in the request is validated into what the library supplies.
   const ctx = injected ? reading.ctx : readAs(reading.ctx, REQUEST);
   const shape =
@@ -2060,7 +2139,12 @@ function readParameter(
   const fallback = reading.defaults.get(name);
   const withDefault = fallback === undefined ? {} : { default: fallback };
   if (injected) {
-    return { name, position, role: null, typeText, ...withDefault };
+    return {
+      parameter: { name, position, role: null, typeText, ...withDefault },
+      input: null,
+      injectedBy,
+      typeNode,
+    };
   }
   const declared = declaringCall(
     param,
@@ -2080,12 +2164,29 @@ function readParameter(
   const which =
     role === null ? null : fieldOf(name, shape, declared, source, reading);
   return {
-    name,
-    position,
-    role,
-    ...(which === null ? {} : { field: which }),
-    typeText,
-    ...withDefault,
+    parameter: {
+      name,
+      position,
+      role,
+      ...(which === null ? {} : { field: which }),
+      typeText,
+      ...withDefault,
+    },
+    input: {
+      name,
+      role,
+      isBody: role === REQUEST_BODY_ROLE,
+      isPathParam: role === PATH_PARAM_ROLE,
+      converter: reading.pathConverters.get(name),
+      typeNode,
+      shape,
+      value: field(param, "value"),
+      source: declared,
+      scope: reading.scope,
+      ctx,
+    },
+    injectedBy: null,
+    typeNode,
   };
 }
 
@@ -2151,7 +2252,7 @@ function roleOf(
   requestBodyFromAnnotatedClass: boolean,
 ): string | null {
   if (pathParamNames?.has(name) === true) {
-    return "pathParams";
+    return PATH_PARAM_ROLE;
   }
   if (requestBodyFromAnnotatedClass && isModel(shape)) {
     return REQUEST_BODY_ROLE;
@@ -2166,8 +2267,7 @@ function roleOf(
 /** The role of the parameter a route is handed the request body in. */
 const REQUEST_BODY_ROLE = "requestBody";
 
-/** How far into an annotation the search for an injector call goes. `Annotated[T, Depends(f)]` needs three, and the rest is headroom. */
-const MAX_ANNOTATION_DEPTH = 6;
+const PATH_PARAM_ROLE = "pathParams";
 
 /** The callee's own name, for `Depends(...)` and for `fastapi.Depends(...)` alike. */
 function calleeName(call: PyNode): string | null {
@@ -2182,22 +2282,6 @@ function calleeName(call: PyNode): string | null {
     return field(callee, "attribute")?.text ?? null;
   }
   return null;
-}
-
-/**
- * Whether the library supplies this parameter itself. The value is written
- * either as the default (`user: User = Depends(get_user)`) or inside an
- * `Annotated[...]` annotation, which is the spelling FastAPI's own docs
- * moved to, and both mean the client sends nothing. The annotation may
- * also be a name for one of those, `db: SessionDep` with
- * `SessionDep = Annotated[Session, Depends(get_db)]` assigned in this
- * file or another, and that is read the same way.
- */
-function isInjectedParameter(
-  param: PyNode,
-  reading: ParameterReading,
-): boolean {
-  return declaringCall(param, reading.injectedCallees, reading) !== null;
 }
 
 /**
@@ -2229,9 +2313,8 @@ function annotatedAs(
 }
 
 /**
- * The call of one of `callees` a parameter is declared with, as its
- * default or inside its annotation, the way `isInjectedParameter` reads
- * `Depends`. Null when it is declared with none of them.
+ * The call of one of `callees` a parameter is declared with, as its default or
+ * in its annotation, or null. The annotation may be a name for an `Annotated`.
  */
 function declaringCall(
   param: PyNode,
@@ -2248,41 +2331,7 @@ function declaringCall(
   };
 
   const byDefault = field(param, "value");
-  if (byDefault !== null && isOne(byDefault)) {
-    return byDefault;
-  }
-
-  // `Annotated[User, Depends(get_user)]` wraps the call in a generic type
-  // and a type parameter, so the search has to go down rather than read
-  // the annotation's own children.
-  const followed = new Set<number>();
-  const inside = (
-    node: PyNode | null,
-    nodeScope: Scope,
-    depth: number,
-  ): PyNode | null => {
-    if (node === null || depth > MAX_ANNOTATION_DEPTH) {
-      return null;
-    }
-    if (isOne(node)) {
-      return node;
-    }
-    if (node.type === "identifier" && !followed.has(node.id)) {
-      followed.add(node.id);
-      const alias = aliasValueOf(node.text, nodeScope, reading.ctx);
-      const found = alias === null ? null : inside(alias.node, alias.scope, 0);
-      if (found !== null) {
-        return found;
-      }
-    }
-    for (const child of children(node)) {
-      const found = inside(child, nodeScope, depth + 1);
-      if (found !== null) {
-        return found;
-      }
-    }
-    return null;
-  };
-
-  return inside(field(param, "type"), reading.scope, 0);
+  return byDefault !== null && isOne(byDefault)
+    ? byDefault
+    : callInAnnotation(field(param, "type"), isOne, reading);
 }

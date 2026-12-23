@@ -27,12 +27,6 @@
       "bug": "get_order returns a dict on one branch and a JSONResponse on the other, and the route has no status_code, so FastAPI sends the dict with its default 200. The pack claims no status for that branch."
     },
     {
-      "language": "python",
-      "row": { "kind": "route", "method": "GET", "path": "/orders/{}" },
-      "adds": { "statuses": [422] },
-      "bug": "The pack says GET /orders/{order_id} returns 422 when its input fails validation. Its only input is a str path parameter, which FastAPI accepts for any path segment, so the route never returns 422."
-    },
-    {
       "language": "ruby",
       "row": { "kind": "route", "method": "POST" },
       "removes": { "requestRead": { "params": ["quantity"] } },

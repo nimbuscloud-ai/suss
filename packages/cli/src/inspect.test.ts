@@ -868,7 +868,7 @@ describe("inspect, two guards in front of a route, in each language", () => {
     ]);
   });
 
-  it("prints FastAPI dependency tests apart from the route's, with the validation response first", async () => {
+  it("prints FastAPI dependency tests apart from the route's, whose string id can't fail validation", async () => {
     expect(
       await printedOutcomes("wrapper-guards-python", {
         lang: "python",
@@ -882,9 +882,7 @@ describe("inspect, two guards in front of a route, in each language", () => {
       "      if  !(can_edit(request))",
       "        -> 403",
       "    from the handler",
-      "      if  request input fails validation",
-      "        -> 422",
-      "      elif  note",
+      "      if  note",
       "        -> 200",
       "      else",
       "        -> 404",

@@ -674,7 +674,7 @@ export function reachedFunctionOf(
 }
 
 /** The class a function is a method of, or null for a function written anywhere else. */
-function ownerClassOf(node: PyNode): PyNode | null {
+export function ownerClassOf(node: PyNode): PyNode | null {
   for (let up = node.parent; up !== null; up = up.parent) {
     if (isFunction(up)) {
       return null;

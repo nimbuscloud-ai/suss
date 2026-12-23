@@ -697,6 +697,8 @@ A raise of what an `except` caught raises a class the clause lists, or any class
 
 Wrappers run in the order the library runs them: middleware first, then dependencies from the app, the mounts and routers outermost first, and the route, then exception handlers over whatever raised. Two registrations of the same function are one wrapper.
 
+A pack that sets `validationFailureStatus` says the library refuses a request itself when a declared input doesn't validate. `requestValidation.ts` decides whether that can happen, from the route's own inputs and those of every dependency it runs, however deep. An input can be refused when it's part of a body, when it's required and isn't in the path, when its type takes less than any text, or when a keyword in the pack's `requestChecks` constrains it. The first such input settles it. When none can be refused and suss couldn't read what one of them accepts, or which inputs a dependency takes, the response has low confidence with that reason.
+
 A decorator written on the route's function below the one that registers it wraps the function the library calls, so it runs inside everything registered on the way, and the route lists it there, outermost first:
 
 ```python
