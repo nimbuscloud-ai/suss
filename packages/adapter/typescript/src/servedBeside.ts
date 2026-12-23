@@ -113,7 +113,7 @@ function stampFrom(
     const configFile = firstExisting(run, declared.config?.files ?? []);
     const inProgram = run.sourceFiles.map((one) => one.getFilePath());
     const leftOut = filesTheProgramLeavesOut(pack, declared, inProgram, reads);
-    stampServedBeside(summaries, pack.name, [
+    const entries = [
       ...pageEntries(declared, [...inProgram, ...leftOut]),
       ...unreadRouteFiles(pack, summaries, run.sourceFiles, read),
       ...routeFilesLeftOut(pack, leftOut),
@@ -126,7 +126,8 @@ function stampFrom(
         : middlewareEntries(declared.middleware, run, read, syntax)),
       ...mountEntries(run.mounts.get(pack.name) ?? []),
       ...heldEntries(pack, declared, run),
-    ]);
+    ];
+    stampServedBeside(summaries, pack.name, entries, declared.otherMethods);
   }
 }
 
@@ -661,14 +662,18 @@ function middlewareEntries(
 }
 
 function mountEntries(mounts: readonly MountBeside[]): ServedBesideEntry[] {
-  return mounts.map((mount) => ({
-    by: mount.by,
-    ...(mount.prefix === null ? {} : { path: everyPathUnder(mount.prefix) }),
-    ...(mount.by === "static" ? { methods: ["GET", "HEAD"] } : {}),
-    file: mount.file,
-    line: mount.line,
-    written: mount.written,
-  }));
+  return mounts.map((mount) => {
+    const methods =
+      mount.methods ?? (mount.by === "static" ? ["GET", "HEAD"] : null);
+    return {
+      by: mount.by,
+      ...(mount.prefix === null ? {} : { path: everyPathUnder(mount.prefix) }),
+      ...(methods === null ? {} : { methods: [...methods] }),
+      file: mount.file,
+      line: mount.line,
+      written: mount.written,
+    };
+  });
 }
 
 /** Every path under a prefix, as a route path the checker reads the way it reads a route's. */

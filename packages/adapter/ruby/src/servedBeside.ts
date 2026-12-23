@@ -39,8 +39,9 @@ export function stampRubyServedBeside(
     const routesFile = patterns[0]?.routesFile;
     const root = routesFile === undefined ? "." : path.dirname(routesFile);
     const served = routesServed(summaries, pack.name);
-    stampServedBeside(summaries, pack.name, [
-      ...staticDirectoryEntries(root, pack.servedBeside.staticDirectories),
+    const { staticDirectories, otherMethods } = pack.servedBeside;
+    const entries = [
+      ...staticDirectoryEntries(root, staticDirectories),
       ...patterns.flatMap((pattern) => [
         ...runPackHook(
           tallyOf(pack.name),
@@ -63,7 +64,8 @@ export function stampRubyServedBeside(
           [unreadRouting(pattern.routesFile)],
         ),
       ]),
-    ]);
+    ];
+    stampServedBeside(summaries, pack.name, entries, otherMethods);
   }
 }
 

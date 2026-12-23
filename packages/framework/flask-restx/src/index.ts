@@ -251,7 +251,10 @@ export function flaskRestxWrappers(
   ];
 }
 
-const PAGE_METHODS = ["GET", "HEAD"];
+/** The methods Flask responds to for its own pages, which it adds as GET routes. */
+const PAGE_METHODS = ["GET", "HEAD", "OPTIONS"];
+
+const FLASK_VERSIONS = { library: "flask", versions: ">=1.1.0 <4.0.0" };
 
 /** The decorators Flask adds a view serving one method with, and that method. */
 const FLASK_SHORTCUTS: Record<string, string> = {
@@ -486,6 +489,12 @@ export function flaskRestxServedBeside(
 ): PyServedBeside {
   return {
     runners: FLASK_RUNNERS,
+    // Werkzeug adds HEAD to a rule for GET, and Flask adds OPTIONS to every
+    // rule. A project can turn OPTIONS off, which the pack doesn't read.
+    otherMethods: {
+      headOnGet: FLASK_VERSIONS,
+      optionsOnRoutes: FLASK_VERSIONS,
+    },
     servers: [
       {
         made: constructedFrom({ from: ["flask"], named: ["Flask"] }),

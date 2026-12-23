@@ -2235,6 +2235,25 @@ export interface ServedBesideDeclaration {
    * library call may serve any path.
    */
   runners?: readonly ReceiverOrigin[];
+  /** The methods that get a response at a route's path though the route doesn't list them. */
+  otherMethods?: OtherMethods;
+}
+
+/**
+ * The methods that get a response at the path of a route that declares
+ * another one. Each is set to the versions of the library where it's true.
+ */
+export interface OtherMethods {
+  /** A route for GET also serves HEAD, through the same handler. */
+  headOnGet?: LibraryVersions;
+  /** The framework itself responds to OPTIONS at the path of any route. */
+  optionsOnRoutes?: LibraryVersions;
+}
+
+export interface LibraryVersions {
+  library: string;
+  /** As a version range, `>=4.0.0 <6.0.0`. */
+  versions: string;
 }
 
 export interface ServedPages {
@@ -2265,7 +2284,9 @@ export interface ServingCall {
   module: string;
   /** The names the module exports the function under, `default` for its default export. */
   names: readonly string[];
-  by: "static" | "proxy";
+  by: "static" | "proxy" | "middleware";
+  /** The methods it responds to itself. Left out, that is GET and HEAD for `static`, and any for the others. */
+  methods?: readonly string[];
 }
 
 export interface PatternPack {
