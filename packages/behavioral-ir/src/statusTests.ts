@@ -199,12 +199,15 @@ export function statusWithin(
   status: ValueRef,
   [min, max]: StatusBounds,
 ): Predicate {
-  const bound = (op: "gte" | "lte", value: number): Predicate => ({
+  const bound = (op: "eq" | "gte" | "lte", value: number): Predicate => ({
     type: "comparison",
     left: status,
     op,
     right: { type: "literal", value },
   });
+  if (min === max) {
+    return bound("eq", min);
+  }
   const bounds = [
     ...(min > ANY_STATUS[0] ? [bound("gte", min)] : []),
     ...(max < ANY_STATUS[1] ? [bound("lte", max)] : []),

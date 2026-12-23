@@ -5,8 +5,8 @@
  *
  * A `when` arm runs when one of its patterns `===` the case's subject.
  * For a literal that is `==`. A class, a range or a name matches some
- * other way, which the condition vocabulary cannot say, so it stays
- * opaque and quotes the source as `Integer === value`. With no subject,
+ * other way. Its text is `Integer === value`, and the predicate reader
+ * compares the ones it can and leaves the rest opaque. With no subject,
  * each pattern is a condition of its own. An `in` arm matches a pattern
  * under its guard, and a bare name with no guard matches anything.
  */
