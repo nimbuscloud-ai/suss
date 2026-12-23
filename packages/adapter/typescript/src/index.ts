@@ -27,9 +27,9 @@ export { buildProjectHelperIndex } from "./discovery/helperIndex.js";
 export {
   type ImportScanOptions,
   importBindsName,
-  importDeclarationsOf,
   importedNamesOf,
   importedRootsOf,
+  loadsOfModules,
   namedImportsOf,
   specifierImportedAs,
 } from "./discovery/importScan.js";

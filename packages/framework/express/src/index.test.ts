@@ -37,7 +37,7 @@ describe("expressFramework: pack shape", () => {
     const pack = expressFramework();
     expect(pack.name).toBe("express");
     expect(pack.languages).toEqual(["typescript", "javascript"]);
-    // A registration-call pattern per routable (Router, express, Express,
+    // A registration-call pattern per routable (Router, default, Express,
     // Application), the registration-loop pattern every HTTP pack gets,
     // and one wrapper pattern per routable per wrapper shape.
     expect(pack.discovery).toHaveLength(13);
@@ -111,6 +111,101 @@ describe("expressFramework: a path built by joining strings", () => {
       }
     `);
     expect(pathsOf(summaries)).toEqual(["{prefix}/:id", "{prefix}/:id/avatar"]);
+  });
+});
+
+describe("expressFramework: however a file loads Express", () => {
+  const routesIn = async (files: Record<string, string>): Promise<string[]> => {
+    const project = createTestProject();
+    for (const [name, text] of Object.entries(files)) {
+      project.createSourceFile(name, text);
+    }
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [expressFramework()],
+    }).extractAll();
+    return summaries
+      .flatMap((one) => {
+        const semantics = one.identity.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? [`${semantics.method} ${semantics.path}`]
+          : [];
+      })
+      .sort();
+  };
+
+  const handler = "(req, res) => { res.status(201).json({}); }";
+
+  it.each([
+    ['import lib from "express";', "lib()"],
+    ['import { default as lib } from "express";', "lib()"],
+    ['import * as lib from "express";', "lib()"],
+    ['import lib from "express";', "lib.Router()"],
+    ['import lib from "express"; const { Router } = lib;', "Router()"],
+    ['const express = require("express");', "express()"],
+    ['const lib = require("express");', "lib()"],
+    ['let lib; lib = require("express");', "lib()"],
+    ['const { Router: Make } = require("express");', "Make()"],
+    ['const lib = require("express"); const { Router } = lib;', "Router()"],
+    ['const lib = require("express"); const Make = lib.Router;', "Make()"],
+    ["", 'require("express")()'],
+    ["", 'require("express").Router()'],
+    ["", 'require("express").default()'],
+    [
+      'const express_1 = __importDefault(require("express"));',
+      "(0, express_1.default)()",
+    ],
+    ['const lib = __importStar(require("express"));', "lib.Router()"],
+  ])("reads a route after %s with an app from %s", async (load, made) => {
+    expect(
+      await routesIn({
+        "/forms/app.js": `${load}\nconst app = ${made};\napp.get("/a", ${handler});`,
+      }),
+    ).toEqual(["GET /a"]);
+  });
+
+  it("reads a route in a TypeScript file that uses import = require", async () => {
+    expect(
+      await routesIn({
+        "/equals/app.ts": `import lib = require("express");\nconst app = lib();\napp.get("/a", ${handler});`,
+      }),
+    ).toEqual(["GET /a"]);
+  });
+
+  it("puts a router's routes under the path that mounts it, required in place or through a variable", async () => {
+    const router = (path: string): string =>
+      `const router = require("express").Router();\nrouter.get("${path}", ${handler});\nmodule.exports = router;`;
+    expect(
+      await routesIn({
+        "/mounts/direct.js": router("/one"),
+        "/mounts/named.js": router("/two"),
+        "/mounts/app.js": `
+          const express = require("express");
+          const named = require("./named");
+          const app = express();
+          app.use("/direct", require("./direct"));
+          app.use("/named", named);
+        `,
+      }),
+    ).toEqual(["GET /direct/one", "GET /named/two"]);
+  });
+
+  it.each([
+    [
+      "a project file called express",
+      {
+        "/own/express.js": "module.exports = () => ({ get() {} });",
+        "/own/app.js": `const express = require("./express");\nconst app = express();\napp.get("/a", ${handler});`,
+      },
+    ],
+    [
+      "a project function called require",
+      {
+        "/fn/app.js": `function require(name) { return () => ({ get() {} }); }\nconst express = require("express");\nconst app = express();\napp.get("/a", ${handler});`,
+      },
+    ],
+  ])("reads no route from %s", async (_name, files) => {
+    expect(await routesIn(files as Record<string, string>)).toEqual([]);
   });
 });
 
@@ -245,7 +340,7 @@ describe("expressFramework: registration options", () => {
     expect(loop?.match).toMatchObject({
       receiver: {
         importModule: "express",
-        importNames: ["Router", "express", "Express", "Application"],
+        importNames: ["Router", "default", "Express", "Application"],
       },
     });
   });

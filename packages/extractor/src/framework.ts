@@ -51,7 +51,8 @@ export type DiscoveryMatch =
   | {
       type: "registrationCall";
       importModule: string; // e.g. "@ts-rest/express"
-      importName: string; // e.g. "initServer"
+      /** The export that makes the routable: `initServer`, or `default` for the module's default export under any local name. */
+      importName: string;
       registrationChain: string[]; // e.g. [".router"]
     }
   | RegisteredFunctionMatch

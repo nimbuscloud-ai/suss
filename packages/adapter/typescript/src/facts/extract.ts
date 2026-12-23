@@ -41,7 +41,6 @@ import {
   type WrittenEntry,
 } from "@suss/resolution";
 
-import { resolutionCacheFor } from "../bootstrap/lazyProjectInit.js";
 import {
   declarationCarryingTheBody,
   FUNCTION_ROOT_KINDS,
@@ -78,7 +77,8 @@ import {
 } from "./assignments.js";
 import {
   commonJsExportsOf,
-  requiredSpecifierOf,
+  type RuntimeLoad,
+  runtimeLoadOf,
   WHOLE_EXPORT_NAME,
 } from "./commonJs.js";
 import { directivesOf, jsxTagOf } from "./directives.js";
@@ -92,6 +92,11 @@ import {
   MAPPING_METHOD,
 } from "./languageWords.js";
 import { isSubpathOf } from "./moduleGraph.js";
+import {
+  compilerResolvedPathOf,
+  importEqualsSpecifierOf,
+  moduleLoadsOf,
+} from "./moduleLoads.js";
 import { specifierTargets } from "./specifierTargets.js";
 
 import type { Database } from "@suss/datalog";
@@ -244,22 +249,6 @@ function moduleKeyOf(
   return compilerResolvedPathOf(declaration, specifier) ?? specifier;
 }
 
-function compilerResolvedPathOf(
-  declaration: Node,
-  specifier: string,
-): string | null {
-  const project = declaration.getProject();
-  const options = project.getCompilerOptions();
-  const result = ts.resolveModuleName(
-    specifier,
-    declaration.getSourceFile().getFilePath(),
-    options,
-    project.getModuleResolutionHost(),
-    resolutionCacheFor(project, options),
-  );
-  return result.resolvedModule?.resolvedFileName ?? null;
-}
-
 /**
  * One import, recorded under every key a question can ask by. The
  * resolved file path is what `moduleExport` joins on. A pack asks by
@@ -368,24 +357,15 @@ function packageAbove(specifier: string): string[] {
 }
 
 /**
- * The keys `import("./run.js")` loads its module under, or null when
- * the expression is something else or the specifier is computed.
+ * What `import run = require("./run.js")` or an expression that loads a
+ * module loads, or null for any other node.
  */
-function dynamicImportKeysOf(expression: Expression): string[] | null {
-  const call = peelValue(expression);
-  if (
-    !Node.isCallExpression(call) ||
-    call.getExpression().getKind() !== SyntaxKind.ImportKeyword
-  ) {
-    return null;
+function loadOf(node: Node): RuntimeLoad | null {
+  if (!Node.isImportEqualsDeclaration(node)) {
+    return runtimeLoadOf(node);
   }
-  const [argument] = call.getArguments();
-  if (argument === undefined || !Node.isStringLiteral(argument)) {
-    return null;
-  }
-  const specifier = argument.getLiteralText();
-  const moduleKey = compilerResolvedPathOf(call, specifier) ?? specifier;
-  return [...new Set(moduleKeysOf(moduleKey, specifier))];
+  const specifier = importEqualsSpecifierOf(node);
+  return specifier === null ? null : { specifier, gives: "exports" };
 }
 
 /**
@@ -394,11 +374,14 @@ function dynamicImportKeysOf(expression: Expression): string[] | null {
  * something else or loads a package.
  */
 export function requiredProjectFile(node: Node): string | null {
-  const specifier = Node.isImportEqualsDeclaration(node)
-    ? importSpecifierOf(node)
-    : requiredSpecifierOf(node);
-  const resolved =
-    specifier === null ? null : compilerResolvedPathOf(node, specifier);
+  const load = loadOf(node);
+  return load?.gives === "exports"
+    ? projectFileBehind(node, load.specifier)
+    : null;
+}
+
+function projectFileBehind(from: Node, specifier: string): string | null {
+  const resolved = compilerResolvedPathOf(from, specifier);
   return resolved === null || resolved.includes("/node_modules/")
     ? null
     : resolved;
@@ -411,48 +394,71 @@ export function loadsProjectFile(node: Node): boolean {
 }
 
 /**
- * Says what module `id` is, when `loads` requires a project file. It is
- * said of each reference to a name for the module too, since the rule for
- * a member read off a namespace takes the import from what the member is
- * read off.
+ * Says what module `id` is, when `loads` requires one. It is said of each
+ * reference to a name for the module too, since the rule for a member
+ * read off a namespace takes the import from what the member is read off.
  */
 function emitRequiredModule(db: Database, id: string, loads: Node): void {
-  const file = requiredProjectFile(loads);
-  if (file !== null) {
-    fact(db, "imports", id, file, NAMESPACE_IMPORT_NAME);
-    fact(db, "imports", id, file, WHOLE_EXPORT_NAME);
+  if (loadOf(loads)?.gives !== "exports") {
+    return;
+  }
+  for (const [module, name] of runtimeImportsOf(loads) ?? []) {
+    fact(db, "imports", id, module, name);
   }
 }
 
 /**
- * The names a module is imported under by an expression that loads it as
- * the program runs, or null for any other expression. `await import(x)`
- * and `require(x)` both give the namespace, the way `import * as ns` does.
- * A `require` also gives whatever `module.exports` was set to.
+ * The names a module is imported under by what loads it as the program
+ * runs, or null for any other node. `await import(x)` and `require(x)`
+ * both give the namespace, the way `import * as ns` does. A `require` also
+ * gives whatever `module.exports` was set to, which for a package is what
+ * `import x from "p"` gives.
  */
 function runtimeImportsOf(
-  expression: Expression,
+  loads: Node,
 ): ReadonlyArray<readonly [module: string, name: string]> | null {
-  const loaded = dynamicImportKeysOf(expression);
-  if (loaded !== null) {
-    return loaded.map((key) => [key, NAMESPACE_IMPORT_NAME]);
-  }
-  const specifier = requiredSpecifierOf(expression);
-  if (specifier === null) {
+  const load = loadOf(loads);
+  if (load === null) {
     return null;
   }
-  const file = requiredProjectFile(expression);
+  const { specifier } = load;
+  const file =
+    load.gives === "exports" ? projectFileBehind(loads, specifier) : null;
   if (file !== null) {
     return [
       [file, NAMESPACE_IMPORT_NAME],
       [file, WHOLE_EXPORT_NAME],
     ];
   }
-  const key = compilerResolvedPathOf(expression, specifier) ?? specifier;
-  return [...new Set(moduleKeysOf(key, specifier))].map((one) => [
-    one,
-    NAMESPACE_IMPORT_NAME,
-  ]);
+  const key = compilerResolvedPathOf(loads, specifier) ?? specifier;
+  const names =
+    load.gives === "exports"
+      ? [NAMESPACE_IMPORT_NAME, DEFAULT_IMPORT_NAME]
+      : [NAMESPACE_IMPORT_NAME];
+  return [...new Set(moduleKeysOf(key, specifier))].flatMap((module) =>
+    names.map((name) => [module, name] as const),
+  );
+}
+
+/**
+ * What `require("p").load` imports, the way `import { load } from "p"`
+ * does, or null for any other node. A project file gives null, since a
+ * member of one may be a property of whatever it exports.
+ */
+function packageMemberOf(
+  value: Expression,
+): ReadonlyArray<readonly [module: string, name: string]> | null {
+  const read = peelValue(value);
+  if (
+    !Node.isPropertyAccessExpression(read) ||
+    requiredProjectFile(read.getExpression()) !== null
+  ) {
+    return null;
+  }
+  const modules = runtimeImportsOf(read.getExpression())?.map(([one]) => one);
+  return modules === undefined
+    ? null
+    : [...new Set(modules)].map((one) => [one, read.getName()] as const);
 }
 
 function emitRuntimeImportFacts(
@@ -504,11 +510,7 @@ export function importSpecifierOf(declaration: Node): string | null {
     return declaration.getImportDeclaration().getModuleSpecifierValue();
   }
   if (Node.isImportEqualsDeclaration(declaration)) {
-    const reference = declaration.getModuleReference();
-    const specifier = Node.isExternalModuleReference(reference)
-      ? reference.getExpression()
-      : undefined;
-    return Node.isStringLiteral(specifier) ? specifier.getLiteralValue() : null;
+    return importEqualsSpecifierOf(declaration);
   }
   const owner = Node.isNamespaceImport(declaration)
     ? declaration.getParent()
@@ -1437,7 +1439,9 @@ function emitBindingValues(
     // `const mod = await import("x")` is `import * as mod from "x"`
     // written at run time, so it is recorded as one.
     const imported =
-      initializer === undefined ? null : runtimeImportsOf(initializer);
+      initializer === undefined
+        ? null
+        : (runtimeImportsOf(initializer) ?? packageMemberOf(initializer));
     for (const [module, name] of imported ?? []) {
       fact(db, "imports", declarationId, module, name);
     }
@@ -3072,7 +3076,11 @@ function descendantIsReturned(fn: Node): boolean {
  * follows all of these instead.
  */
 export function importedModuleKeys(sourceFile: SourceFile): string[] {
-  const keys: string[] = [];
+  const keys = moduleLoadsOf(sourceFile)
+    .filter((load) => !Node.isImportDeclaration(load.at))
+    .map(
+      ({ at, specifier }) => compilerResolvedPathOf(at, specifier) ?? specifier,
+    );
   for (const declaration of [
     ...statementsOfKind(sourceFile, SyntaxKind.ImportDeclaration),
     ...statementsOfKind(sourceFile, SyntaxKind.ExportDeclaration),
@@ -3383,6 +3391,16 @@ function emitExportedDeclaration(
   declaration: Node,
   emitExport: ExportEmitter,
 ): void {
+  const required = Node.isImportEqualsDeclaration(declaration)
+    ? runtimeImportsOf(declaration)
+    : null;
+  if (required !== null) {
+    for (const [module, name] of required) {
+      fact(db, "reExports", filePath, alias, module, name);
+    }
+    return;
+  }
+
   const specifier = importSpecifierOf(declaration);
   if (specifier !== null) {
     const importDecl = declaration.getFirstAncestorByKind(

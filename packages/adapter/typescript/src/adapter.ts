@@ -128,9 +128,11 @@ import {
   readTsconfig,
   rememberResolvedImports,
 } from "./bootstrap/lazyProjectInit.js";
+import { scopeFilesAsModules } from "./bootstrap/moduleScope.js";
 import { computePackApplicability } from "./bootstrap/preFilter.js";
 import {
   emptyLoadedState,
+  forgetEarlierRuns,
   noteRunFileList,
   refreshLoadedProject,
 } from "./bootstrap/refresh.js";
@@ -204,6 +206,7 @@ import {
   reassignedNamesUnstated,
 } from "./facts/extract.js";
 import { DIRS_HOOK } from "./facts/generatedModules.js";
+import { loadedFileOf, moduleLoadsOf } from "./facts/moduleLoads.js";
 import { ResolutionStore } from "./facts/store.js";
 import { flagReads } from "./flagReads.js";
 import { deriveGraphqlContract } from "./graphqlContract.js";
@@ -2258,7 +2261,7 @@ function unfollowedStopsOf(
   return [...stops, ...wrappers.unfollowedFor(unit.registrationSubjectId)];
 }
 
-/** The first project file with an import whose module starts with the prefix. */
+/** The first project file that loads a module starting with the prefix. */
 function fileImporting(
   project: Project,
   modulePrefix: string,
@@ -2268,13 +2271,12 @@ function fileImporting(
       continue;
     }
 
-    for (const imp of statementsOfKind(
-      sourceFile,
-      SyntaxKind.ImportDeclaration,
-    )) {
-      if (imp.getModuleSpecifierValue().startsWith(modulePrefix)) {
-        return sourceFile.getFilePath();
-      }
+    if (
+      moduleLoadsOf(sourceFile).some((load) =>
+        load.specifier.startsWith(modulePrefix),
+      )
+    ) {
+      return sourceFile.getFilePath();
     }
   }
   return undefined;
@@ -2341,11 +2343,8 @@ function internalImportsOf(project: Project, file: string): string[] {
       targets.add(target.getFilePath());
     }
   };
-  for (const imp of statementsOfKind(
-    sourceFile,
-    SyntaxKind.ImportDeclaration,
-  )) {
-    record(imp.getModuleSpecifierSourceFile());
+  for (const load of moduleLoadsOf(sourceFile)) {
+    record(loadedFileOf(load));
   }
 
   for (const exp of statementsOfKind(
@@ -3116,7 +3115,8 @@ export function createTypeScriptAdapter(
       : undefined);
   // Which files are test code is measured from the same directory, so a
   // unit the facts treat as a test's is one pairing leaves out too.
-  const measuredFromRoot = (made: Project): Project => {
+  const prepared = (made: Project): Project => {
+    scopeFilesAsModules(made);
     if (runRoot !== undefined) {
       readTestFilesFrom(made, runRoot);
     }
@@ -3133,12 +3133,16 @@ export function createTypeScriptAdapter(
         : { skipAddingFilesFromTsConfig: true },
     );
     pinAutomaticTypes(made);
-    return measuredFromRoot(made);
+    return prepared(made);
+  };
+  const suppliedProject = (supplied: Project): Project => {
+    forgetEarlierRuns(supplied);
+    return prepared(supplied);
   };
   let project =
     config.project === undefined
       ? newProject()
-      : measuredFromRoot(config.project);
+      : suppliedProject(config.project);
   // An adapter that made its project from a tsconfig picks the files it
   // walks on every run, so a later run on a kept project walks the same
   // files a fresh process would.

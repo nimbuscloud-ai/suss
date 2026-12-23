@@ -11,9 +11,10 @@
  * name. An import whose module is not in the run gives nothing.
  */
 
-import { Node, SyntaxKind } from "ts-morph";
+import { Node } from "ts-morph";
 
 import { nodeId } from "../facts/extract.js";
+import { loadedFileOf, loadsBehind } from "../facts/moduleLoads.js";
 
 import type { Declaration } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
@@ -65,9 +66,8 @@ function importedDeclaration(
   store: ResolutionStore,
   seen: Set<Node>,
 ): Declaration | null {
-  const module = binding
-    .getFirstAncestorByKind(SyntaxKind.ImportDeclaration)
-    ?.getModuleSpecifierSourceFile();
+  const [loaded] = loadsBehind(binding);
+  const module = loaded === undefined ? undefined : loadedFileOf(loaded.load);
   if (module === undefined) {
     return null;
   }

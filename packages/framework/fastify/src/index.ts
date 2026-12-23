@@ -157,12 +157,12 @@ export function fastifyFramework(
     protocol: "http",
     languages: ["typescript", "javascript"],
 
-    // Projects import the app factory as the default `Fastify` or the
-    // named `fastify`, and both register routes the same way.
+    // The app factory is the package's default export and also its
+    // `fastify` export, and both register routes the same way.
     discovery: [
       ...httpRouteDiscovery({
         importModule: "fastify",
-        importNames: ["Fastify", "fastify"],
+        importNames: ["fastify", "default"],
         methods: METHODS,
       }),
     ],
@@ -171,7 +171,7 @@ export function fastifyFramework(
     // body, before extraction, and expanded at each call site.
     projectHelpers: routeHelperIndex({
       importModule: "fastify",
-      importNames: ["Fastify", "fastify"],
+      importNames: ["fastify", "default"],
       methods: METHODS,
     }),
 

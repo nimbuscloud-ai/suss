@@ -60,6 +60,8 @@ What was worked out from a changed file goes with it. The load walk forgets the 
 
 A file that joins or leaves the tsconfig's include set can change where an unchanged file's imports resolve, and a tsconfig edit changes the compiler options. In either case the adapter starts over with a new `Project`, and the run costs what a run with a warm disk cache costs.
 
+A caller can also supply its own `Project` and give the same one to several adapters. Each new adapter works out again where most of its imports lead. After removing or replacing a file, make a new `Project`: a file that imports the old one can otherwise still lead to it, or stop the run with an error.
+
 A run served whole from the cache loads nothing, so `loadProgram` loads the walked files and builds the program ahead of time. The server calls it after a build while nobody is waiting.
 
 ## Status

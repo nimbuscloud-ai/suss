@@ -47,7 +47,8 @@ A Python or Ruby handler that AWS Lambda runs doesn't get a route binding, since
 | | Supported |
 |---|---|
 | ESM | Yes |
-| CommonJS | Yes |
+| Loading a package with `require` | Yes, the same as an `import`. In a `.ts` file TypeScript gives `require` no types, so the Drizzle and Google Cloud Storage packs miss the calls they find by type. |
+| JavaScript files | Yes. A tsconfig has to set `allowJs` and include them. |
 | `moduleResolution: "node"`, `"node16"`, `"nodenext"` | Yes |
 | `moduleResolution: "bundler"` | Yes |
 | `paths` aliases (`~/*`, `@app/*`) | Yes |

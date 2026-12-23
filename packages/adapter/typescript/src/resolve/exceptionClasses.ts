@@ -12,14 +12,12 @@
  * same package, or of the same scope for a scoped one, such as `@nestjs`.
  */
 
-import {
-  type ClassDeclaration,
-  Node,
-  type SourceFile,
-  SyntaxKind,
-} from "ts-morph";
+import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
+
+import { NAMESPACE_IMPORT_NAME } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
+import { isModuleItself, loadsBehind } from "../facts/moduleLoads.js";
 import { thrownValueOf } from "./thrownValue.js";
 import { declarationsBehind } from "./unfollowedCall.js";
 
@@ -251,41 +249,40 @@ function packageOfSpecifier(module: string): string | null {
 
 /** A class imported from a package the run could not find: `import { NotFoundException } from "@nestjs/common"`. */
 function fromImport(declaration: Node): NamedClass | null {
-  if (!Node.isImportSpecifier(declaration)) {
-    return null;
-  }
-  const library = packageOfSpecifier(
-    declaration.getImportDeclaration().getModuleSpecifierValue(),
+  const [taken] = loadsBehind(declaration).filter(
+    ({ name }) => !isModuleItself(name.canonical),
   );
+  return taken === undefined
+    ? null
+    : libraryClass(taken.load.specifier, taken.name.canonical);
+}
+
+function libraryClass(module: string, name: string): NamedClass | null {
+  const library = packageOfSpecifier(module);
   return library === null
     ? null
     : {
-        name: `${library}.${declaration.getName()}`,
+        name: `${library}.${name}`,
         subclassesFrom: libraryOfPackage(library),
         declaration: null,
       };
 }
 
-/** `common.NotFoundException`, after `import * as common from "@nestjs/common"`. */
+/** `common.NotFoundException`, after `import * as common from "@nestjs/common"` or a `require` of it. */
 function fromNamespace(written: Node): NamedClass | null {
   if (!Node.isPropertyAccessExpression(written)) {
     return null;
   }
   const namespace = written.getExpression().getSymbol()?.getDeclarations()[0];
-  const from = Node.isNamespaceImport(namespace)
-    ? namespace.getFirstAncestorByKind(SyntaxKind.ImportDeclaration)
-    : undefined;
-  const library =
-    from === undefined
-      ? null
-      : packageOfSpecifier(from.getModuleSpecifierValue());
-  return library === null
+  const whole =
+    namespace === undefined
+      ? undefined
+      : loadsBehind(namespace).find(
+          ({ name }) => name.canonical === NAMESPACE_IMPORT_NAME,
+        );
+  return whole === undefined
     ? null
-    : {
-        name: `${library}.${written.getName()}`,
-        subclassesFrom: libraryOfPackage(library),
-        declaration: null,
-      };
+    : libraryClass(whole.load.specifier, written.getName());
 }
 
 /** `Error`, `TypeError` and the rest, when the project declares nothing of that name. */

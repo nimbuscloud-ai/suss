@@ -15,15 +15,20 @@
 
 import { Node } from "ts-morph";
 
-import { GLOBAL_MODULE } from "@suss/resolution";
+import {
+  DEFAULT_IMPORT_NAME,
+  GLOBAL_MODULE,
+  NAMESPACE_IMPORT_NAME,
+} from "@suss/resolution";
 
-import { matchingImportDeclarations } from "../discovery/importScan.js";
+import { loadsOfModule } from "../discovery/importScan.js";
 import { declaredByPackage } from "../facts/generatedModules.js";
+import { loadedFileOf, type ModuleLoad } from "../facts/moduleLoads.js";
 import { compareText } from "../shapes/typeText.js";
 import { peelSyntax } from "../walk/unwrap.js";
 
 import type { Inherits, Typed } from "@suss/extractor";
-import type { ImportDeclaration, Symbol as TsSymbol, Type } from "ts-morph";
+import type { Symbol as TsSymbol, Type } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
 /** One named type a receiver is, and the files that declare it. */
@@ -76,8 +81,8 @@ export function typedAsExported(
   return origin.importedFrom.some(
     (module) =>
       types.some((type) => declaredBy(type, [module], resolution)) ||
-      matchingImportDeclarations(file, module, resolution, true).some(
-        (declaration) => types.some((type) => exportsType(declaration, type)),
+      loadsOfModule(file, module, resolution, true).some((load) =>
+        types.some((type) => exportsType(load, type)),
       ),
   );
 }
@@ -152,14 +157,11 @@ export function typedAsInheriting(
   );
 }
 
-/** Whether the module an import declaration reaches exports this type under its name. */
-function exportsType(
-  declaration: ImportDeclaration,
-  type: ReceiverType,
-): boolean {
-  const target = declaration.getModuleSpecifierSourceFile();
+/** Whether the module a file loads exports this type under its name. */
+function exportsType(load: ModuleLoad, type: ReceiverType): boolean {
+  const target = loadedFileOf(load);
   if (target === undefined) {
-    return type.declaredIn.length === 0 && importsName(declaration, type.name);
+    return type.declaredIn.length === 0 && loadsName(load, type.name);
   }
   return (target.getExportedDeclarations().get(type.name) ?? []).some(
     (exported) =>
@@ -167,12 +169,13 @@ function exportsType(
   );
 }
 
-/** Whether an import declaration brings in `name`: by name, as its default, or with the whole module. */
-function importsName(declaration: ImportDeclaration, name: string): boolean {
-  return (
-    declaration.getNamespaceImport() !== undefined ||
-    declaration.getDefaultImport()?.getText() === name ||
-    declaration.getNamedImports().some((one) => one.getName() === name)
+/** Whether a load brings in `name`: by name, as the default, or with the whole module. */
+function loadsName(load: ModuleLoad, name: string): boolean {
+  return load.names.some(
+    ({ local, canonical }) =>
+      canonical === NAMESPACE_IMPORT_NAME ||
+      canonical === name ||
+      (canonical === DEFAULT_IMPORT_NAME && local === name),
   );
 }
 
