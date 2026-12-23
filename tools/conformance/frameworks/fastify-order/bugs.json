@@ -151,71 +151,6 @@
         "kind": "finding",
         "from": "client",
         "finding": "deadConsumerBranch",
-        "boundary": "GET /err-after/item",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getErrAfter",
-        "statuses": [503]
-      },
-      "bug": "Fastify sends 503 from the setErrorHandler registered after /err-after/item. Because suss omits setErrorHandler statuses, check flags the client's 503 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /err-before/item",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getErrBefore",
-        "statuses": [502]
-      },
-      "bug": "Fastify sends 502 from the setErrorHandler registered before /err-before/item. Because suss omits setErrorHandler statuses, check flags the client's 502 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /err-nested/child/item",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getErrNestedChild",
-        "statuses": [503]
-      },
-      "bug": "Fastify sends 503 from the child plugin's setErrorHandler. Because suss omits setErrorHandler statuses, check flags the client's 503 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /err-nested/parent-item",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getErrNestedParent",
-        "statuses": [502]
-      },
-      "bug": "Fastify sends 502 from the parent plugin's setErrorHandler. Because suss omits setErrorHandler statuses, check flags the client's 502 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /err-override/item",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getErrOverride",
-        "statuses": [503]
-      },
-      "bug": "Fastify sends 503 from the overriding setErrorHandler. Because suss omits setErrorHandler statuses, check flags the client's 503 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
         "boundary": "GET /if-status",
         "severity": "warning",
         "confidence": "low",
@@ -275,19 +210,6 @@
         "statuses": [201]
       },
       "bug": "Fastify sends 201 from GET /subclass-field. Because suss reports 400 instead of 201, check flags the client's 201 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /try-catch",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getTryCatch",
-        "statuses": [500]
-      },
-      "bug": "Fastify sends 500 from GET /try-catch when loadItem throws. Because suss drops the 500 status from try/catch, check flags the client's 500 branch as dead."
     },
     {
       "extra": {

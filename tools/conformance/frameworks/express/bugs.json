@@ -58,19 +58,6 @@
       "extra": {
         "kind": "finding",
         "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /export",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "exportRows",
-        "statuses": [500]
-      },
-      "bug": "The 500 that next(err) sends is missing, so the client's 500 branch is reported as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
         "finding": "unhandledProviderCase",
         "boundary": "GET /books/{}",
         "severity": "warning",

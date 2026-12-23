@@ -44,19 +44,6 @@
       "row": { "kind": "route", "path": "/tides" },
       "removes": { "statuses": [500] },
       "bug": "The handler raises an error nobody catches, and the server sends 500 for it. suss records a throw without a status."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /tides",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "tides",
-        "statuses": [500]
-      },
-      "bug": "The server's 500 is missing, so the client's 500 branch is reported as dead."
     }
   ]
 }

@@ -118,19 +118,6 @@
         "kind": "finding",
         "from": "client",
         "finding": "deadConsumerBranch",
-        "boundary": "* /api/throw-pages",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getThrowPages",
-        "statuses": [500]
-      },
-      "bug": "Next.js sends 500 from /api/throw-pages when fail=1 throws. Because suss omits the 500 status for thrown errors, check flags the client's 500 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
         "boundary": "GET /api/default-status",
         "severity": "warning",
         "confidence": "low",
@@ -203,32 +190,6 @@
         "statuses": [201]
       },
       "bug": "Next.js sends 201 from GET /api/subclass-field. Because suss reports 400 instead of 201, check flags the client's 201 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /api/throw-app",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getThrowApp",
-        "statuses": [500]
-      },
-      "bug": "Next.js sends 500 from GET /api/throw-app when fail=1 throws. Because suss omits the 500 status for thrown errors, check flags the client's 500 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /api/try-catch",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getTryCatch",
-        "statuses": [500]
-      },
-      "bug": "Next.js sends 500 from GET /api/try-catch when loadItem throws. Because suss drops the 500 status from try/catch, check flags the client's 500 branch as dead."
     },
     {
       "extra": {

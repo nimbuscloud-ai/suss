@@ -62,6 +62,23 @@ describe("checkConsumerSatisfaction", () => {
     expect(findings[0].consumer.transitionId).toBe("ct-410");
   });
 
+  it("says nothing about a branch on a 5xx, which any server can send", () => {
+    const p = provider("getUser", [
+      transition("t-200", { output: response(200), isDefault: true }),
+    ]);
+    const c = consumer(
+      "UserPage",
+      [499, 500, 503].map((status) =>
+        transition(`ct-${status}`, {
+          conditions: [statusEq(status)],
+          output: { type: "return", value: null },
+        }),
+      ),
+    );
+    const dead = checkConsumerSatisfaction(p, c);
+    expect(dead.map((one) => one.consumer.transitionId)).toEqual(["ct-499"]);
+  });
+
   it("treats a status inside a declared range as produced", () => {
     const p = provider("getPet", [
       transition("t-2xx", {

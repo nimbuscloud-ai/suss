@@ -94,8 +94,8 @@ describe("checkPair", () => {
       ],
     );
     const c = consumer("UserPage", [
-      transition("ct-500", {
-        conditions: [statusEq(500)],
+      transition("ct-404", {
+        conditions: [statusEq(404)],
         output: { type: "return", value: null },
       }),
       transition("ct-default", {

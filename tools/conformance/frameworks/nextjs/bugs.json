@@ -14,19 +14,6 @@
       "row": { "kind": "route", "path": "/api/contact" },
       "removes": { "statuses": [307] },
       "bug": "res.redirect(307, url) in pages/api isn't read as a response."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /api/forecast",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "loadForecast",
-        "statuses": [500]
-      },
-      "bug": "The 500 for a thrown error is missing, so the client's 500 branch is reported as dead."
     }
   ]
 }
