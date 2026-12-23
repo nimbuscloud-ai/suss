@@ -15,6 +15,7 @@ import { resolutionCacheFor } from "../bootstrap/lazyProjectInit.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { moduleFileOf, moduleSpecifierOf } from "../walk/moduleSpecifier.js";
+import { nodeLoadsItsOwn } from "../walk/nodeOwnModules.js";
 import {
   forEachDescendantWhere,
   statementsOfKind,
@@ -243,14 +244,16 @@ export function compilerResolvedPathOf(
 ): string | null {
   const project = from.getProject();
   const options = project.getCompilerOptions();
-  const result = ts.resolveModuleName(
+  const resolved = ts.resolveModuleName(
     specifier,
     from.getSourceFile().getFilePath(),
     options,
     project.getModuleResolutionHost(),
     resolutionCacheFor(project, options),
-  );
-  return result.resolvedModule?.resolvedFileName ?? null;
+  ).resolvedModule?.resolvedFileName;
+  return resolved === undefined || nodeLoadsItsOwn(specifier, resolved)
+    ? null
+    : resolved;
 }
 
 function importedNamesIn(statement: Node): readonly LoadedName[] {

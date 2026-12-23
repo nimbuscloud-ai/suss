@@ -4,13 +4,14 @@
  * call comes out of each.
  */
 
-import { Project } from "ts-morph";
+import { Project, ts } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { createTestProject, testCompilerOptions } from "@suss/test-project";
 
 import { scopeFilesAsModules } from "../bootstrap/moduleScope.js";
 import {
+  compilerResolvedPathOf,
   loadedFileOf,
   moduleLoadsOf,
   specifiersInText,
@@ -133,6 +134,55 @@ describe("loadedFileOf", () => {
       `const mine = require("./express"); const theirs = require("express");`,
     );
     expect(moduleLoadsOf(app).map(loadedFileOf)).toEqual([express, undefined]);
+  });
+});
+
+describe("compilerResolvedPathOf", () => {
+  /** Where each specifier leads in a project with a package installed under that name. */
+  function pathsOf(
+    specifiers: readonly string[],
+    options: ts.CompilerOptions = {},
+  ): (string | null)[] {
+    const project = new Project({
+      useInMemoryFileSystem: true,
+      compilerOptions: {
+        ...testCompilerOptions,
+        moduleResolution: ts.ModuleResolutionKind.Bundler,
+        ...options,
+      },
+    });
+    for (const specifier of specifiers) {
+      const folder = `/node_modules/${specifier.replace(/\/$/, "")}`;
+      project
+        .getFileSystem()
+        .writeFileSync(`${folder}/index.d.ts`, "export const x: 1;");
+    }
+    project.getFileSystem().writeFileSync("/src/events.ts", "export {};");
+    const app = project.createSourceFile("/src/app.ts", "");
+    return specifiers.map((one) => compilerResolvedPathOf(app, one));
+  }
+
+  it("gives no installed package for one of Node's own modules", () => {
+    expect(pathsOf(["events", "buffer", "path/posix"])).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("gives the package for a name that Node only has with its prefix, or that ends in a slash", () => {
+    expect(pathsOf(["sqlite", "test", "sea", "punycode/"])).toEqual([
+      "/node_modules/sqlite/index.d.ts",
+      "/node_modules/test/index.d.ts",
+      "/node_modules/sea/index.d.ts",
+      "/node_modules/punycode/index.d.ts",
+    ]);
+  });
+
+  it("gives a project file that the tsconfig puts under such a name", () => {
+    expect(
+      pathsOf(["events"], { paths: { events: ["/src/events.ts"] } }),
+    ).toEqual(["/src/events.ts"]);
   });
 });
 
