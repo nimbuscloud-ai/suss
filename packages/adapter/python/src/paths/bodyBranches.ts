@@ -192,12 +192,15 @@ function withStatusSet(
     sent.on.length === 0
       ? null
       : statusSetLastOn(sent.passed[at] ?? [], writesAt, sent.on);
-  return reading === null
-    ? branch
-    : {
-        ...branch,
-        statusCodeReading: { ...branch.statusCodeReading, reading },
-      };
+  if (reading === null) {
+    return branch;
+  }
+  const { statusDoubt: _ofTheOldStatus, ...terminal } = branch.terminal;
+  return {
+    ...branch,
+    terminal,
+    statusCodeReading: { ...branch.statusCodeReading, reading },
+  };
 }
 
 /** One branch per path to each terminal, and one per path off the end when the caller says what that does. */

@@ -37,7 +37,7 @@ import type { CallbackMethod } from "@suss/recognize";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "10";
+const VERSION = "11";
 
 /**
  * The CLI checks a `-f fastapi=config.json` file against this schema. A
@@ -642,8 +642,9 @@ export const RESPONSE_CONSTRUCTORS: PyStatusCall[] = [
   ...["sse_starlette", "sse_starlette.sse"].map((module) =>
     responseConstructor(`${module}.EventSourceResponse`, PLAIN),
   ),
-  // `TemplateResponse("page.html", context, 404)`, and since Starlette
-  // 0.29 `TemplateResponse(request, "page.html", context, 404)`.
+  // `TemplateResponse("page.html", context, 404)` works before Starlette
+  // 1.0, and `TemplateResponse(request, "page.html", context, 404)` from
+  // 0.29 on. A version that doesn't take the order raises.
   ...["fastapi.templating", "starlette.templating"].map((module) => ({
     callee: `${module}.Jinja2Templates.TemplateResponse`,
     statusKeyword: "status_code",
@@ -651,6 +652,8 @@ export const RESPONSE_CONSTRUCTORS: PyStatusCall[] = [
       { text: 0, status: 2 },
       { text: 1, status: 3 },
     ],
+    statusOrderDoubt:
+      "Starlette changed the order of `TemplateResponse`'s arguments in 0.29 and in 1.0, and suss doesn't know which version runs",
     defaultStatusCode: 200,
   })),
 ];

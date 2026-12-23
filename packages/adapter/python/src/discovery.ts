@@ -697,7 +697,7 @@ function statusFromReturnedValue(
 
 /** What a returned value says about the status: a number, nothing, or unreadable. */
 type ReturnedStatus =
-  | { kind: "status"; value: number }
+  | { kind: "status"; value: number; doubt?: string }
   | { kind: "none" }
   | { kind: "unreadable" };
 
@@ -741,7 +741,7 @@ function alternativesOf(value: PyNode): PyNode[] {
   );
 }
 
-/** One answer for several values, which is unreadable unless they all say the same. */
+/** One answer for several values, which is unreadable unless they all say the same. A doubt about any of them is kept. */
 function agreedStatus(statuses: readonly ReturnedStatus[]): ReturnedStatus {
   const [first] = statuses;
   if (first === undefined) {
@@ -753,7 +753,13 @@ function agreedStatus(statuses: readonly ReturnedStatus[]): ReturnedStatus {
       (one.kind !== "status" ||
         (first.kind === "status" && one.value === first.value)),
   );
-  return agree ? first : { kind: "unreadable" };
+  if (!agree) {
+    return { kind: "unreadable" };
+  }
+  return (
+    statuses.find((one) => one.kind === "status" && one.doubt !== undefined) ??
+    first
+  );
 }
 
 /** What every terminal in one body reads the same way. */
@@ -774,11 +780,10 @@ export interface TerminalContext {
  * reads the tuple, in which case a bare return is the library default.
  */
 function returnStatusReading(
-  statement: PyNode,
+  read: ReturnedStatus,
+  range: SourceRange,
   ctx: TerminalContext,
 ): Reading<number> {
-  const read = statusOfReturnIn(statement, ctx.pattern, ctx);
-  const range = rangeOf(statement);
   if (read.kind === "status") {
     return writtenReading(read.value, range);
   }
@@ -797,12 +802,20 @@ export function returnBranch(
   statement: PyNode,
   ctx: TerminalContext,
 ): TerminalBranch {
-  return responseBranchAt(
-    rangeOf(statement),
-    returnStatusReading(statement, ctx),
+  const read = statusOfReturnIn(statement, ctx.pattern, ctx);
+  const range = rangeOf(statement);
+  const branch = responseBranchAt(
+    range,
+    returnStatusReading(read, range, ctx),
     returnBodyReading(statement, ctx),
     ctx,
   );
+  return read.kind === "status" && read.doubt !== undefined
+    ? {
+        ...branch,
+        terminal: { ...branch.terminal, statusDoubt: read.doubt },
+      }
+    : branch;
 }
 
 /**
@@ -1070,8 +1083,13 @@ function statusOfReturnedValue(
     constants: pattern.statusCodeConstants ?? {},
   });
   if (constructed !== null) {
-    return constructed.type === "literal"
-      ? { kind: "status", value: constructed.value }
+    const { statusCode, doubt } = constructed;
+    return statusCode.type === "literal"
+      ? {
+          kind: "status",
+          value: statusCode.value,
+          ...(doubt === undefined ? {} : { doubt }),
+        }
       : { kind: "unreadable" };
   }
   return pattern.statusFromReturnedTuple === true
