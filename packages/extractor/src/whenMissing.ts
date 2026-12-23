@@ -38,6 +38,54 @@ export interface FallbackReading<N> {
   throwsWhenMissing(read: N): boolean;
 }
 
+/** What finding the names in a default also takes. */
+export interface DefaultNamesReading<N> extends FallbackReading<N> {
+  childrenOf(node: N): readonly N[];
+  isName(node: N): boolean;
+  /** The value a field read is read off, `body` for `body["a"]`, or null for any other node. */
+  readOff(node: N): N | null;
+}
+
+/**
+ * The names written in a default, for an adapter whose reads are key
+ * reads and never names. The default in `body.get("items") or body` is
+ * the whole body, which the choice takes when there are no items. The
+ * `body` of a read that is one of the choice's own values is left out.
+ */
+export function namesInDefaults<N>(
+  within: N,
+  reading: DefaultNamesReading<N>,
+): N[] {
+  const names: N[] = [];
+  const seen = new Set<string | number>();
+  const visit = (node: N, inDefault: boolean): void => {
+    const id = reading.idOf(node);
+    if (seen.has(id)) {
+      return;
+    }
+    seen.add(id);
+    if (inDefault && reading.isName(node)) {
+      names.push(node);
+      return;
+    }
+
+    const base = reading.readOff(node);
+    if (base !== null && whenMissingAt(node, reading)?.is === "another") {
+      seen.add(reading.idOf(base));
+    }
+    // Before the children, since a node is only visited once.
+    const otherwise = reading.fallbackAt(node)?.otherwise;
+    if (otherwise !== undefined) {
+      visit(otherwise, true);
+    }
+    for (const child of reading.childrenOf(node)) {
+      visit(child, inDefault);
+    }
+  };
+  visit(within, false);
+  return names;
+}
+
 /** Null for a read that needs the value. */
 export function whenMissingAt<N>(
   read: N,

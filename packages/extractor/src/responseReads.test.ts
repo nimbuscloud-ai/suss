@@ -303,6 +303,7 @@ describe("readShapeOf", () => {
       ).toEqual({
         type: "record",
         properties: { a: optional, b: optional },
+        readsWithDefault: [{ paths: [["a"], ["b"]] }],
       });
     });
 
@@ -327,6 +328,7 @@ describe("readShapeOf", () => {
       expect(readShapeOf([named("a"), another("a", "a ?? 0", 2)])).toEqual({
         type: "record",
         properties: { a: optional },
+        readsWithDefault: [{ paths: [["a"]] }],
       });
     });
 
@@ -361,6 +363,7 @@ describe("readShapeOf", () => {
       expect(readShapeOf([a, { path: ["a", "id"] }])).toEqual({
         type: "record",
         properties: { a: { type: "record", properties: { id: needed } } },
+        readsWithDefault: [{ paths: [["a"]] }],
       });
     });
   });

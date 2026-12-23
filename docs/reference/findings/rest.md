@@ -60,7 +60,7 @@ The finding stays a warning, marked [low confidence](/reference/findings/#confid
 
 ### `misreadProviderResponse`
 
-**Severity:** error.
+**Severity:** error, or a warning when the consumer has a default for the field.
 
 The path runs on a response the provider sends, reads a field that response's body doesn't include, and doesn't test anything that tells that response apart from one that does include it. Whatever the path does with the value runs on undefined.
 
@@ -78,12 +78,29 @@ The path runs on a response the provider sends, reads a field that response's bo
 
 **A bug when:** a rename or a copy-paste left the consumer reading a field this endpoint never sends. Fix the read, or fix the provider.
 
+#### A default that's always used
+
+A client with a default keeps working after the provider renames the field, and shows the default every time:
+
+```ts
+const { items = [] } = await res.json();   // the route sends { results }
+```
+
+```
+[WARNING] misreadProviderResponse
+  The consumer's fall-through path reads "items" with a default to fall back on, but no response the provider sends includes it, so the default is always used.
+```
+
+suss reports it when the path runs on a 2xx, it read the body of every response the route sends, and none of them includes the field. For `body.items ?? body.results ?? []`, none may include either field.
+
+A failure path stays quiet. One error reader with `body.message ?? "failed"` usually serves many routes, and some of them don't send a message.
+
 #### Exceptions
 
 It's narrow on purpose.
 
 - A field any of the consumer's guards test is never reported. `if (res.error)` is how the consumer tells the failure body apart. `error` coming back undefined on the 200 is what it was testing for.
-- A field the consumer has something else to use for is never reported alone. That covers `body.message ?? "failed"`, and a read inside a condition's test, such as `body.items ? body.items.length : 0`. For `body.message ?? body.error` there's a finding when the body has neither, and it says `reads "message" or "error"`.
+- A field the consumer has something else to use for is never an error alone. That covers `body.message ?? "failed"`, and a read inside a condition's test, such as `body.items ? body.items.length : 0`. For `body.message ?? body.error` there's a finding when the body has neither, and it says `reads "message" or "error"`.
 - A field that no response includes, read off a failure, isn't an error when a function of the project runs in front of the route and suss couldn't read all it sends, as with a Next.js `proxy.ts` built by a library. That function may send the field, and suss leaves a [`lowConfidence`](/reference/findings/meta-and-runs#lowconfidence) note.
 - A body with spreads or an opaque shape isn't checked, and a status the provider returns across several transitions fires only when every one of them lacks the field.
 - A field no variant of a union body (such as an OpenAPI `oneOf`) has is reported at high confidence. A field only some variants have is covered when the branch's guards leave only variants that have it, such as after `body.kind === "link"`. Otherwise it's reported at low confidence, since the branch may read it before the guard.

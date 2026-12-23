@@ -315,6 +315,8 @@ When a field is read twice, one read that needs it is enough to make it needed, 
 
 A default may also replace an object, as in `(body.error ?? {}).message`. The code can do without the object only when it can also do without the fields it reads off it, so this one still needs `error`, and `(body.error ?? {}).message ?? "failed"` doesn't.
 
+A default that isn't a field also goes in `readsWithDefault`, with the fields before it. An optional `items` alone doesn't say whether the code has a default for it or tests it first, and the checker warns only about a default that no response ever replaces. The list is on the deepest record that has all of the fields, so `body.data?.items ?? body.items ?? []` is on the body. A choice that may take the body or the response itself, such as `body.items ?? body` or `body.items ?? normalize(body)`, is left out, because the code still gets a value from the provider. In Python and Ruby `body` is a name and not a read, so their adapters collect the names in a default with `namesInDefaults`.
+
 Two forms are still stored as needed. In Python and Ruby a read is a key read and never a name, so `message = body.get("message")` followed by `message or "failed"` counts as needing the message. An `if` arm of `body["a"] if "a" in body else None` does too, because `"a" in body` isn't a read.
 
 ## Extraction cache

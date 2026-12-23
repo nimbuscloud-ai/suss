@@ -410,6 +410,14 @@ The client reads `body.name` and `body.email`. A provider `200` without `email` 
 
 A field the client can do without is a `union` with `undefined`. `body.message ?? "failed"` gives an optional `message`. `body.message ?? body.error` gives two optional fields, with the pair under [`requiredAnyOf`](#typeshape), since the client needs one of them.
 
+`readsWithDefault` lists the fields the client has a default for, one entry per default. `body.data?.items ?? body.items ?? []` gives this on the body's record:
+
+```json
+{ "readsWithDefault": [{ "paths": [["data", "items"], ["items"]] }] }
+```
+
+When no response includes any of those fields, the client always uses its default, and the checker warns about it. The list leaves out `body.items ?? body`, where the client falls back on the response itself.
+
 #### `provenance`
 
 `provenance` says where the value in each column an effect writes, or picks rows by, came from: a path off one of the unit's inputs, a literal, or the place suss stopped following it.
@@ -877,7 +885,8 @@ Shallow references survive a mechanical rename and are cheap to compute. They al
 type TypeShape =
   | { type: "record"; properties: Record<string, TypeShape>;
       spreads?: Array<{ sourceText: string }>;
-      requiredAnyOf?: Array<{ keys: string[] }> }
+      requiredAnyOf?: Array<{ keys: string[] }>;
+      readsWithDefault?: Array<{ paths: string[][] }> }
   | { type: "dictionary"; values: TypeShape }
   | { type: "array"; items: TypeShape }
   | { type: "literal"; value: string | number | boolean; raw?: string }

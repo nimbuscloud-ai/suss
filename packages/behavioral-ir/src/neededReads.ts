@@ -5,7 +5,8 @@
  *
  * needs one of two fields, and `body.message ?? "failed"` needs none.
  * The adapters write a field the code can do without as optional, and
- * list the ones it takes one of under `requiredAnyOf`.
+ * list the ones it takes one of under `requiredAnyOf`. The ones it has a
+ * default for are under `readsWithDefault`.
  */
 
 import type { TypeShape } from "@suss/ir-core";
@@ -67,4 +68,25 @@ export function neededKeys(reads: ReadRecord): string[][] {
     copesWithout(shape) ? [] : [[key]],
   );
   return [...alone, ...(reads.requiredAnyOf ?? []).map(({ keys }) => keys)];
+}
+
+/**
+ * The fields the consumer has a default for, anywhere in what it reads.
+ * Each entry is the fields one expression takes the first of, as paths
+ * from the top.
+ */
+export function fieldsWithDefault(reads: TypeShape): string[][][] {
+  const shape = shapeWhereSent(reads);
+  if (shape.type !== "record") {
+    return [];
+  }
+  const inside = Object.entries(shape.properties).flatMap(([key, child]) =>
+    fieldsWithDefault(child).map((paths) =>
+      paths.map((path) => [key, ...path]),
+    ),
+  );
+  return [
+    ...(shape.readsWithDefault ?? []).map(({ paths }) => paths),
+    ...inside,
+  ];
 }

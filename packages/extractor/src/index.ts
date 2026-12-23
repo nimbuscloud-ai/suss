@@ -239,8 +239,10 @@ export {
   writtenValueRef,
 } from "./valueSources.js";
 export {
+  type DefaultNamesReading,
   type Fallback,
   type FallbackReading,
+  namesInDefaults,
   whenMissingAt,
 } from "./whenMissing.js";
 

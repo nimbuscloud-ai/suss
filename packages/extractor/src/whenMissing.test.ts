@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { whenMissingAt } from "./whenMissing.js";
+import { namesInDefaults, whenMissingAt } from "./whenMissing.js";
 
 import type { FallbackReading } from "./whenMissing.js";
 
 /** One expression of a made-up language, with the expressions written in it. */
 interface Expr {
   id: string;
-  is: "read" | "or" | "parens" | "ifElse" | "call" | "default";
+  is: "read" | "field" | "or" | "parens" | "ifElse" | "call" | "default";
   parts: Expr[];
   around: Expr | null;
 }
@@ -118,5 +118,36 @@ describe("whenMissingAt", () => {
       of: "get(c, d)",
       among: 2,
     });
+  });
+});
+
+describe("namesInDefaults", () => {
+  const field = (id: string, base: Expr): Expr => expr(id, "field", base);
+  const namesIn = (within: Expr): string[] =>
+    namesInDefaults(within, {
+      ...reading(),
+      // As an adapter leaves out the block a read takes its default from.
+      childrenOf: ({ is, parts }) => (is === "default" ? [] : parts),
+      isName: ({ is }) => is === "read",
+      readOff: ({ is, parts }) => (is === "field" ? (parts[0] ?? null) : null),
+    }).map(({ id }) => id);
+
+  it("finds a name that is the default, and not what the fields are read off", () => {
+    expect(
+      namesIn(
+        call("show", or("chain", field("body.a", read("one")), read("two"))),
+      ),
+    ).toEqual(["two"]);
+    expect(
+      namesIn(
+        or("chain", field("body.a", read("one")), field("body.b", read("two"))),
+      ),
+    ).toEqual([]);
+  });
+
+  it("finds a name in a default that isn't among the read's children", () => {
+    expect(
+      namesIn(expr("get(a)", "default", call("block", read("body")))),
+    ).toEqual(["body"]);
   });
 });

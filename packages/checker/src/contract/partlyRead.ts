@@ -20,7 +20,12 @@ import {
 } from "@suss/behavioral-ir";
 
 import { markedLow } from "../confidence.js";
-import { hasOpaqueStatus } from "../coverage/responseMatch.js";
+import {
+  extractResponseStatus,
+  extractResponseStatusRange,
+  hasOpaqueStatus,
+  isSuccessStatus,
+} from "../coverage/responseMatch.js";
 
 import type {
   BehavioralSummary,
@@ -234,6 +239,45 @@ export function sendsUnreadInFront(
     },
   );
   return unread === undefined ? null : `${unread.name} (${unread.file})`;
+}
+
+/**
+ * Whether suss has the body of every response a handler sends, so that a
+ * field none of them includes is one the handler never sends. It doesn't
+ * when part of the handler went unread, when a throw leaves the body to
+ * the framework, or when something in front sends a response suss
+ * couldn't read. A shape suss couldn't settle is for the reader of the
+ * shape to notice.
+ */
+export function everyBodyRead(
+  handler: BehavioralSummary,
+  wrappers: WrapperIndex,
+): boolean {
+  return (
+    !handler.gaps.some((gap) => gap.type === "unreadOutcome") &&
+    !handler.transitions.some(
+      (t) => reachesTheFramework(t) || successWithoutBody(t),
+    ) &&
+    sendsUnreadInFront(handler, wrappers) === null
+  );
+}
+
+const STATUSES_WITHOUT_BODY: ReadonlySet<number> = new Set([204, 205]);
+
+/** Whether a response that may be a success has no body on record, for a status that usually comes with one. */
+function successWithoutBody(transition: Transition): boolean {
+  if (
+    transition.output.type !== "response" ||
+    transition.output.body !== null
+  ) {
+    return false;
+  }
+  const status = extractResponseStatus(transition);
+  if (status !== null) {
+    return isSuccessStatus(status) && !STATUSES_WITHOUT_BODY.has(status);
+  }
+  const range = extractResponseStatusRange(transition);
+  return range === null || (range.min < 300 && range.max >= 200);
 }
 
 /**

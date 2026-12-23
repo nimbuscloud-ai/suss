@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   copesWithout,
+  fieldsWithDefault,
   neededKeys,
   needsNothingOf,
   optionalShape,
@@ -58,6 +59,26 @@ describe("needsNothingOf", () => {
   it("is false for an object none of whose fields are read", () => {
     expect(needsNothingOf(record({}))).toBe(false);
     expect(needsNothingOf(record({ title: optional }))).toBe(true);
+  });
+});
+
+describe("fieldsWithDefault", () => {
+  it("lists each choice as paths from the top, inside an optional object too", () => {
+    const page = record(
+      { total: optional },
+      { readsWithDefault: [{ paths: [["total"]] }] },
+    );
+    const choice = [["items"], ["page", "items"]];
+
+    expect(
+      fieldsWithDefault(
+        record(
+          { id: needed, page: optionalShape(page) },
+          { readsWithDefault: [{ paths: choice }] },
+        ),
+      ),
+    ).toEqual([choice, [["page", "total"]]]);
+    expect(fieldsWithDefault(needed)).toEqual([]);
   });
 });
 

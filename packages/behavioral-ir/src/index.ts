@@ -288,6 +288,7 @@ export {
 } from "./metadata.js";
 export {
   copesWithout,
+  fieldsWithDefault,
   isOptionalShape,
   neededKeys,
   needsNothingOf,

@@ -15,6 +15,7 @@
 
 import {
   decidesResponse,
+  namesInDefaults,
   placesInResponse,
   readShapeOf,
   readsOn,
@@ -36,8 +37,8 @@ import { peelValue } from "./values/lowering.js";
 import type { StatusMembers } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type {
+  DefaultNamesReading,
   Fallback,
-  FallbackReading,
   RawBranch,
   ReadHop,
   ResponseReading,
@@ -67,7 +68,6 @@ export function withResponseReads(
   }
   const reading = responseReading(reads);
   const placeOf = placesInResponse(found, reading);
-  const siteOf = effectSitesIn(body, found, reads.facts);
   const placed = found.flatMap((node) => {
     const path = placeOf(node);
     return path !== null &&
@@ -78,8 +78,19 @@ export function withResponseReads(
   });
   const fallbacks = fallbackReading(
     new NodeSet(placed.map(({ node }) => node)),
+    reads.facts,
   );
-  const fieldReads = placed.map(({ node, path }) => ({
+  const inDefaults = namesInDefaults(body, fallbacks).flatMap((node) => {
+    const path = placeOf(node);
+    return path === null ? [] : [{ node, path }];
+  });
+  const taken = [...placed, ...inDefaults];
+  const siteOf = effectSitesIn(
+    body,
+    taken.map(({ node }) => node),
+    reads.facts,
+  );
+  const fieldReads = taken.map(({ node, path }) => ({
     path,
     whenMissing: whenMissingAt(node, fallbacks),
     site: siteOf(node),
@@ -98,8 +109,18 @@ export function withResponseReads(
  * read does when the key is missing. `fieldReads` says which calls read a
  * field, since `client.get(url, body["id"])` gives no default.
  */
-function fallbackReading(fieldReads: NodeSet): FallbackReading<PyNode> {
+function fallbackReading(
+  fieldReads: NodeSet,
+  facts: Database,
+): DefaultNamesReading<PyNode> {
   return {
+    childrenOf: (node) => children(node).filter((child) => !isFunction(child)),
+    // In `body.get("id")` the parser calls `get` an identifier too.
+    isName: (node) =>
+      node.type === "identifier" &&
+      (node.parent === null || field(node.parent, "attribute")?.id !== node.id),
+    readOff: (node) =>
+      fieldReads.has(node) ? (keyRead(node, facts)?.from ?? null) : null,
     idOf: (node) => node.id,
     around: ({ parent }) => {
       const around = parent?.type === "argument_list" ? parent.parent : parent;
