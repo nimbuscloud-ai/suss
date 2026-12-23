@@ -5945,6 +5945,44 @@ describe("wrapper expansion", () => {
     ).toBe("getJson");
   });
 
+  it("gives a summary to each caller when two files call the wrapper at the same position", async () => {
+    const project = makeProject();
+    project.createSourceFile(
+      "api.ts",
+      `
+      import axios from "axios";
+      const api = axios.create({ baseURL: "/api" });
+
+      export async function getJson<T>(path: string): Promise<T> {
+        const { data } = await api.get(path);
+        return data;
+      }
+    `,
+    );
+    for (const name of ["users", "orders"]) {
+      project.createSourceFile(
+        `${name}.ts`,
+        `
+        import { getJson } from "./api";
+
+        export const list = () => getJson<unknown>("/${name}");
+      `,
+      );
+    }
+
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [axiosLikePack],
+    }).extractAll();
+
+    expect(
+      summaries
+        .filter((s) => s.identity.name === "list")
+        .map(restPathOf)
+        .sort(),
+    ).toEqual(["/orders", "/users"]);
+  });
+
   it("names a wrapper's caller written under a quoted key by the key, without its quotes", async () => {
     const project = makeProject();
     project.createSourceFile(

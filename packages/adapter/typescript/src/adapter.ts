@@ -2873,11 +2873,11 @@ function synthesizeCallerSummaries(
   );
 
   for (const { caller, call, reading } of callers) {
-    const dedupKey = `${caller.getStart()}:${call.getStart()}`;
-    if (seen.has(dedupKey)) {
+    const key = nodeId(call);
+    if (seen.has(key)) {
       continue;
     }
-    seen.add(dedupKey);
+    seen.add(key);
     out.push(
       buildCallerSummary(wrapper, caller, call, reading, readBody, options),
     );
