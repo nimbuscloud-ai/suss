@@ -527,7 +527,7 @@ function numberedLabel(label: string, seen: number): string {
 /** The fields of a unit that say which route it is. */
 export type RoutePlacement = Pick<
   DiscoveredUnit,
-  "routeInfo" | "mount" | "unreadBinding" | "uncertainPath"
+  "routeInfo" | "mount" | "onRouter" | "unreadBinding" | "uncertainPath"
 >;
 
 /**
@@ -545,14 +545,13 @@ export function routePlacements(
   if (routerNode === undefined || mountPrefixes === undefined) {
     return [{ routeInfo: written }];
   }
-  const { paths, unread, doubts } = mountPrefixes.mountsOf(
-    routerNode,
-    callsBehind(receiver ?? routerNode, routerNode, resolution),
-  );
+  const calls = callsBehind(receiver ?? routerNode, routerNode, resolution);
+  const { paths, unread, doubts } = mountPrefixes.mountsOf(routerNode, calls);
   const placed: RoutePlacement[] = paths.map((prefix) => {
     const uncertainPath = doubts?.get(prefix);
     return {
       routeInfo: { ...written, path: joinMountedPath(prefix, written.path) },
+      onRouter: { calls, prefix },
       ...(paths.length > 1
         ? { mount: { siblings: paths.length, prefix } }
         : {}),

@@ -3730,7 +3730,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   // middleware and error handlers registered on the same app get
   // summarized too, and the route points at them.
   const wrappers = timer.time("wrapperIndex", () =>
-    buildWrapperIndex(packsByFile, resolution, mountPrefixes),
+    buildWrapperIndex(packsByFile, resolution, mountPrefixes, root),
   );
   const rejectionReader = createRejectionReader(
     project.getFileSystem(),

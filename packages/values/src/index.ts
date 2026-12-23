@@ -131,6 +131,7 @@ export {
   scalarOf,
   sequence,
   settledConstantOf,
+  settledLiteralOf,
   string,
   takenOverUnread,
   text,
