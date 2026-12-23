@@ -1,0 +1,29 @@
+{
+  "requests": [
+    { "route": "GET /", "url": "/" },
+    { "route": "GET /recipes/{}", "url": "/recipes/leek-soup" },
+    { "route": "GET /recipes/{}", "url": "/recipes/gravel" },
+    { "route": "GET /login", "url": "/login" },
+    { "route": "POST /login", "url": "/login", "form": { "email": "" } },
+    {
+      "route": "POST /login",
+      "url": "/login",
+      "form": { "email": "ada@example.com" }
+    },
+    { "route": "GET /account", "url": "/account" },
+    {
+      "route": "GET /account",
+      "url": "/account",
+      "headers": { "cookie": "session=ada" }
+    },
+    { "route": "GET /api/recipes", "url": "/api/recipes" },
+    {
+      "route": "POST /api/recipes",
+      "url": "/api/recipes",
+      "body": { "title": "Bread" }
+    },
+    { "route": "POST /api/recipes", "url": "/api/recipes", "body": {} },
+    { "route": "GET /api/recipes/{}", "url": "/api/recipes/leek-soup" },
+    { "route": "GET /api/recipes/{}", "url": "/api/recipes/gravel" }
+  ]
+}

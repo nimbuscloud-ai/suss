@@ -1,0 +1,16 @@
+{
+  "packages": { "react-router": "7.18.8" },
+  "routes": [
+    { "method": "GET", "path": "/", "statuses": [200] },
+    { "method": "GET", "path": "/about", "statuses": [200] },
+    { "method": "GET", "path": "/maps", "statuses": [200] },
+    { "method": "GET", "path": "/rangers", "statuses": [200] },
+    { "method": "GET", "path": "/rangers/reports/{}", "statuses": [200] },
+    { "method": "GET", "path": "/rangers/rota", "statuses": [200] },
+    { "method": "GET", "path": "/sign-up", "statuses": [200] },
+    { "method": "POST", "path": "/sign-up", "statuses": [302, 400] },
+    { "method": "GET", "path": "/trails", "statuses": [200] },
+    { "method": "GET", "path": "/trails/{}", "statuses": [200, 302, 404] },
+    { "method": "GET", "path": "/{}", "statuses": [200] }
+  ]
+}

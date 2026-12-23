@@ -1,0 +1,18 @@
+{
+  "requests": [
+    { "route": "GET /", "url": "/" },
+    { "route": "GET /about", "url": "/about" },
+    { "route": "GET /maps", "url": "/maps" },
+    { "route": "GET /sign-up", "url": "/sign-up" },
+    { "route": "POST /sign-up", "url": "/sign-up", "form": { "name": "" } },
+    { "route": "POST /sign-up", "url": "/sign-up", "form": { "name": "Ada" } },
+    { "route": "GET /trails", "url": "/trails" },
+    { "route": "GET /trails/{}", "url": "/trails/ridge" },
+    { "route": "GET /trails/{}", "url": "/trails/old-ridge" },
+    { "route": "GET /trails/{}", "url": "/trails/moon" },
+    { "route": "GET /{}", "url": "/picnic" },
+    { "route": "GET /rangers", "url": "/rangers" },
+    { "route": "GET /rangers/rota", "url": "/rangers/rota" },
+    { "route": "GET /rangers/reports/{}", "url": "/rangers/reports/12" }
+  ]
+}

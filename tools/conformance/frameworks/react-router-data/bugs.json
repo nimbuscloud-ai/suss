@@ -1,0 +1,39 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/about" },
+      "instead": { "path": "//about" },
+      "bug": "A child of the route \"/\" is served at /about. suss joins the two paths to //about, so check doesn't pair a client with it."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/trails" },
+      "instead": { "path": "//trails" },
+      "bug": "The same join, for the index of a nested route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/sign-up" },
+      "instead": { "path": "//sign-up" },
+      "bug": "The same join, for the page with the sign-up form."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/{}" },
+      "instead": { "path": "//*" },
+      "bug": "The same join, for the route \"*\". It also keeps React Router's spelling of the wildcard."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/trails/{}" },
+      "instead": { "path": "//trails/{}", "statuses": [200] },
+      "bug": "The same join. The route's loader sends the 302 and the 404, and suss doesn't connect a loader with the route that lists it."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/sign-up" },
+      "missing": true,
+      "bug": "action: joinWalk serves the POST. suss doesn't connect an action with the route that lists it."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/maps" },
+      "missing": true,
+      "bug": "Component: Maps is the other way to give a route its page. suss only reads element."
+    }
+  ]
+}

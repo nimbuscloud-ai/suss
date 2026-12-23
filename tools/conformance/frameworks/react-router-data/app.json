@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["react-router", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "serve.tsx"],
+  "packages": ["react-router"],
+  "versions": ["7"]
+}
