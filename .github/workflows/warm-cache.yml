@@ -38,15 +38,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           HASH: ${{ steps.sources.outputs.hash }}
+        # Main only takes a graph that a run of this repository's own code
+        # uploaded, which is what the two repository ids say.
         run: |
           FOUND=$(gh api "repos/$GH_REPO/actions/artifacts?name=tsbuild-$HASH" \
-            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | last | select(. != null) | "\(.name) \(.workflow_run.id)"')
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | select(. != null) | "\(.name) \(.workflow_run.id)"')
           if [ -z "$FOUND" ]; then
             echo "No artifact named tsbuild-$HASH, so something merged after this pull request's last run."
             # The endpoint matches a name exactly, so the newest graph
             # comes from listing recent artifacts.
             FOUND=$(gh api "repos/$GH_REPO/actions/artifacts?per_page=100" \
-              --jq '[.artifacts[] | select(.expired == false and (.name | startswith("tsbuild-")))] | sort_by(.created_at) | last | select(. != null) | "\(.name) \(.workflow_run.id)"')
+              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id and (.name | startswith("tsbuild-")))] | sort_by(.created_at) | last | select(. != null) | "\(.name) \(.workflow_run.id)"')
           fi
           if [ -z "$FOUND" ]; then
             echo "No typecheck graph among the recent artifacts, so nothing is saved."
