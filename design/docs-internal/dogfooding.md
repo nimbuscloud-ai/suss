@@ -115,7 +115,7 @@ CI checks two things, and they fail for different reasons.
 
 1. Every function a package declares as a callable export has a provider summary. The declared set comes from each manifest's `exports` map, read through the TypeScript compiler, so it is a second opinion that nothing in suss produced. The export count reads the same set from the same place, so the count and the invariant always agree on what a package exposes.
 2. Every summary a pack recognised has the package and export path we build a pairing key from. The transitive closure is the exception, since a helper it reached is not on a boundary.
-3. No more than three consumers go unpaired while their provider is in the same run.
+3. No more consumers go unpaired while their provider is in the same run than `KNOWN_UNPAIRED_CONSUMERS` allows, which is 13.
 
 These stay true however the source changes. Move an export between packages and both sides still balance. Delete one and there is nothing left to require. Strip a package back to types and it requires nothing at all.
 
