@@ -101,6 +101,7 @@ import {
   type TerminalPattern,
   type UnreadSendPattern,
   type UnwalkedFileRecord,
+  type WrapperFunctionShape,
   withFoldersSkipped,
 } from "@suss/extractor";
 import { joinedPath } from "@suss/recognize";
@@ -997,13 +998,47 @@ const FUNCTION_FALLTHROUGH_TERMINAL: TerminalPattern = {
   extraction: {},
 };
 
+/** How the framework runs this unit around a route, or undefined when it isn't a wrapper. */
+function wrapsOf(unit: DiscoveredUnit): WrapperFunctionShape | undefined {
+  return unit.wraps ?? unit.pattern?.wraps;
+}
+
 /**
  * Where the framework puts a value of its own in this unit's
  * parameters: the thrown value for an error handler, the validation
  * outcome for a hook. Undefined for every other unit.
  */
 function frameworkValueAt(unit: DiscoveredUnit): number | undefined {
-  return unit.pattern?.wraps?.throwParam ?? unit.pattern?.wraps?.resultParam;
+  const wraps = wrapsOf(unit);
+  return wraps?.throwParam ?? wraps?.resultParam;
+}
+
+/**
+ * The terminals of a wrapper whose returned value lets the request go on
+ * or turns it away. What the pack says a handler's return sends is about
+ * another value.
+ */
+function decidingByReturn(
+  terminals: TerminalPattern[],
+  unit: DiscoveredUnit,
+): TerminalPattern[] {
+  const decides = wrapsOf(unit)?.returnDecides;
+  if (decides === undefined) {
+    return terminals;
+  }
+  const { refusalDoubt: doubt } = unit;
+  return [
+    {
+      kind: "response",
+      match: {
+        type: "returnedDecision",
+        ...decides,
+        ...(doubt === undefined ? {} : { doubt }),
+      },
+      extraction: {},
+    },
+    ...terminals.filter(({ kind }) => kind === "throw"),
+  ];
 }
 
 /**
@@ -1084,7 +1119,7 @@ function statusWritesFor(
 }
 
 function followsAnotherConvention(unit: DiscoveredUnit): boolean {
-  return unit.terminals !== undefined && unit.pattern?.wraps === undefined;
+  return unit.terminals !== undefined && wrapsOf(unit) === undefined;
 }
 
 /** The pack's unread sends as they read in this unit, shifted and placed as its status writes are. */
@@ -1139,7 +1174,7 @@ function continuationTerminal(unit: DiscoveredUnit): TerminalPattern[] {
       },
     ];
   }
-  const at = unit.pattern?.wraps?.continuationParam;
+  const at = wrapsOf(unit)?.continuationParam;
   if (at === undefined) {
     return [];
   }
@@ -1158,10 +1193,7 @@ function continuationTerminal(unit: DiscoveredUnit): TerminalPattern[] {
  * for a handler.
  */
 function continuationsOf(unit: DiscoveredUnit, pack: PatternPack): number[] {
-  const at =
-    unit.pattern?.wraps === undefined
-      ? pack.asyncRejections?.continuationParam
-      : unit.pattern.wraps.continuationParam;
+  const at = (wrapsOf(unit) ?? pack.asyncRejections)?.continuationParam;
   return at === undefined ? [] : [at];
 }
 
@@ -1188,20 +1220,23 @@ function terminalsFor(
   // A pack whose units follow more than one convention overrides the
   // pack-level terminals per unit. The ones every unit is read with go
   // first, so the call they match is theirs.
-  const own = withRouteDefaultStatus(
-    terminalsWithResponseTaken(
-      readingHandedError(
-        terminalsAtRoles(
-          unit.terminals ??
-            pastFrameworkValue(
-              [...pack.terminals, ...(platformRead(pack)?.terminals ?? [])],
-              frameworkValueAt(unit),
-            ),
-          parameters.roles,
-        ),
-        unit.pattern?.wraps?.throwParam,
-      ).filter((pattern) => pattern.inEveryUnit !== true),
-      parameters.responseTakenBy,
+  const own = decidingByReturn(
+    withRouteDefaultStatus(
+      terminalsWithResponseTaken(
+        readingHandedError(
+          terminalsAtRoles(
+            unit.terminals ??
+              pastFrameworkValue(
+                [...pack.terminals, ...(platformRead(pack)?.terminals ?? [])],
+                frameworkValueAt(unit),
+              ),
+            parameters.roles,
+          ),
+          wrapsOf(unit)?.throwParam,
+        ).filter((pattern) => pattern.inEveryUnit !== true),
+        parameters.responseTakenBy,
+      ),
+      unit,
     ),
     unit,
   );

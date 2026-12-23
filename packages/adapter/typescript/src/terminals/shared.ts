@@ -42,8 +42,14 @@ export interface FoundTerminal {
    * applies on a path that set none.
    */
   sendsWrittenStatus?: "first" | "last";
-  /** On a call that throws, the class of what it throws. A `throw` statement's class is read off the statement. */
+  /**
+   * The class of what a call that throws throws, or of the exception
+   * behind a response the framework throws for itself. An error handler
+   * may catch either. A `throw` statement's class is read off the statement.
+   */
   raised?: RaisedClass;
+  /** Set when `whenAlso` failed, so this isn't what the function does when none of its tests matched. */
+  notDefault?: true;
 }
 
 /**

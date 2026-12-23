@@ -32,6 +32,7 @@ import type {
   RawBranch,
   RequestClaim,
   TerminalPattern,
+  WrapperFunctionShape,
 } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
 import type { UnfollowedCall } from "../resolve/unfollowedCall.js";
@@ -243,6 +244,10 @@ export interface DiscoveredUnit {
   registeredBy?: { call: CallExpression; as: "lastArgument" | "property" };
   /** For a wrapper, the argument of its registration call the function was passed in. */
   registeredArgument?: Node;
+  /** How the framework runs a wrapper that a route lists, in place of the pattern's `wraps`. */
+  wraps?: WrapperFunctionShape;
+  /** Why a wrapper that turns a request away may send something else than the framework's refusal. */
+  refusalDoubt?: string;
   /** The thing that gets deployed and runs this unit, when known. */
   deployableUnit?: DeployableUnit;
   /** The parameters the platform fills, which the claim states `handedIn` on. */
