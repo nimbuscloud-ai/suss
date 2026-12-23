@@ -8,6 +8,10 @@ import { Project, worthRebuilding } from "./project.js";
 
 import type { LoadedSummaries } from "@suss/cli";
 
+/** Only a tag the project defines gets fragments from other files, since a library's sends the text as written. */
+const SPREADS_PARTS =
+  "const ORDER = graphql(`query Order { order { ...Parts } }`);";
+
 function projectWithOneRoute(root: string, routePath: string): void {
   fs.mkdirSync(path.join(root, "src"), { recursive: true });
   fs.writeFileSync(
@@ -393,6 +397,111 @@ describe("Project", () => {
     60_000,
   );
 
+  it("starts a rebuild when a file of another package is edited, also after a build the cache served", async () => {
+    const repo = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-beside-")),
+    );
+    const root = path.join(repo, "shop");
+    const shared = path.join(repo, "shared/src/route.ts");
+    const sharedRoute = (route: string): void =>
+      fs.writeFileSync(shared, `export const route = "${route}";\n`);
+    projectWithOneRoute(root, "/unused");
+    fs.mkdirSync(path.dirname(shared), { recursive: true });
+    sharedRoute("/orders");
+    fs.writeFileSync(
+      path.join(root, "src/app.ts"),
+      [
+        'import express from "express";',
+        'import { route } from "../../shared/src/route.js";',
+        "const app = express();",
+        "app.get(route, (req, res) => {",
+        "  res.status(200).json({ ok: true });",
+        "});",
+      ].join("\n"),
+    );
+    // A build reports what it read, whether it ran or the cache served it.
+    const once = new Project({ root, watch: false });
+    await once.start();
+    once.close();
+
+    const project = new Project({ root, watch: true, settleMs: 50 });
+    const routes = () => routesIn(project.summaries());
+    const first = await project.start();
+    expect(first.filesOutside).toContain(shared);
+    // The writes above can still reach a watch and start another build.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await project.settled();
+    const settled = project.lastBuild();
+
+    fs.writeFileSync(path.join(repo, "shared/src/unrelated.ts"), "");
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(project.lastBuild()).toBe(settled);
+
+    sharedRoute("/couriers");
+    await waitFor(() => routes().includes("/couriers"));
+    expect(routes()).toContain("/couriers");
+
+    project.close();
+    fs.rmSync(repo, { recursive: true, force: true });
+  }, 60_000);
+
+  it.each([
+    ["closes the folder watches it has", {}, 1],
+    [
+      "leaves its folder watches open when the process ends right after",
+      { exiting: true },
+      0,
+    ],
+  ])(
+    "%s",
+    async (_what, options, closed) => {
+      const repo = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-exiting-")),
+      );
+      const root = path.join(repo, "shop");
+      const shared = path.join(repo, "shared/status.ts");
+      fs.mkdirSync(root);
+      fs.mkdirSync(path.dirname(shared));
+      fs.writeFileSync(shared, "");
+      const onClose = vi.fn();
+      const opened: fs.FSWatcher[] = [];
+      const watchFolder = fs.watch;
+      const watching = vi.spyOn(fs, "watch").mockImplementation(((
+        folder: string,
+        options: fs.WatchOptionsWithStringEncoding,
+        onEvent: fs.WatchListener<string>,
+      ) => {
+        const watcher = watchFolder(folder, options, onEvent);
+        if (folder === path.dirname(shared)) {
+          opened.push(watcher.on("close", onClose));
+        }
+        return watcher;
+      }) as typeof fs.watch);
+      const project = new Project({ root, watch: true, settleMs: 50 });
+      project.buildElsewhere(async (summaryDir) => ({
+        summaryDir,
+        ran: [],
+        failed: [],
+        empty: [],
+        configured: true,
+        unread: [],
+        configFilesOutside: [],
+        filesOutside: [shared],
+      }));
+      await project.start();
+      expect(opened).toHaveLength(1);
+
+      project.close(options);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(onClose).toHaveBeenCalledTimes(closed);
+
+      opened[0]?.close();
+      watching.mockRestore();
+      fs.rmSync(repo, { recursive: true, force: true });
+    },
+    60_000,
+  );
+
   it.each([
     ["edited", "{}"],
     ["added", null],
@@ -425,6 +534,7 @@ describe("Project", () => {
           configured: true,
           unread: [],
           configFilesOutside: [base],
+          filesOutside: [],
         };
       });
 
@@ -435,6 +545,93 @@ describe("Project", () => {
 
       project.close();
       fs.rmSync(repo, { recursive: true, force: true });
+    },
+    60_000,
+  );
+
+  it.each([
+    [
+      "a query is edited",
+      'import ORDER from "./order.graphql";',
+      { "order.graphql": "query Order { order { id } }" },
+      { "order.graphql": "query Order { order { id total } }" },
+    ],
+    [
+      "a fragment is edited",
+      SPREADS_PARTS,
+      { "parts.graphql": "fragment Parts on Order { id }" },
+      { "parts.graphql": "fragment Parts on Order { id total }" },
+    ],
+    [
+      "a fragment is added",
+      SPREADS_PARTS,
+      {},
+      { "parts.gql": "fragment Parts on Order { id total }" },
+    ],
+  ])(
+    "reads the hook again when %s in a file the compiler doesn't have",
+    async (_what, query, before, after) => {
+      const root = fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-graphql-")),
+      );
+      const write = (files: object): void => {
+        for (const [name, text] of Object.entries(files)) {
+          fs.writeFileSync(path.join(root, "src", name), text);
+        }
+      };
+      projectWithOneRoute(root, "/unused");
+      fs.writeFileSync(
+        path.join(root, "suss.json"),
+        JSON.stringify({
+          version: 1,
+          read: [
+            {
+              kind: "extract",
+              language: "typescript",
+              project: "tsconfig.json",
+              packs: ["apollo-client"],
+            },
+          ],
+        }),
+      );
+      write({
+        "types.d.ts": [
+          'declare module "@apollo/client" {',
+          "  export function useQuery(query: any): { data: any };",
+          "}",
+          'declare module "*.graphql" {',
+          "  const text: any;",
+          "  export default text;",
+          "}",
+        ].join("\n"),
+        "gql.ts": "export const graphql = (text: string): any => ({ text });\n",
+        "useOrder.ts": [
+          'import { useQuery } from "@apollo/client";',
+          'import { graphql } from "./gql.js";',
+          query,
+          "export function useOrder() {",
+          "  return useQuery(ORDER).data;",
+          "}",
+        ].join("\n"),
+        ...before,
+      });
+      const project = new Project({ root, watch: true, settleMs: 50 });
+      const said = () => JSON.stringify(project.summaries().summaries);
+      await project.start();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await project.settled();
+      expect(said()).not.toContain("total");
+
+      write(after);
+      await waitFor(() => said().includes("total"));
+      const fresh = new Project({ root, watch: false });
+      await fresh.start();
+      expect(said()).toBe(JSON.stringify(fresh.summaries().summaries));
+      expect(said()).toContain("total");
+
+      fresh.close();
+      project.close();
+      fs.rmSync(root, { recursive: true, force: true });
     },
     60_000,
   );
@@ -560,6 +757,7 @@ describe("worthRebuilding", () => {
     expect(worthRebuilding(path.join("src", "app.ts"))).toBe(true);
     expect(worthRebuilding(path.join("api", "openapi.yaml"))).toBe(true);
     expect(worthRebuilding(path.join("app", "handler.py"))).toBe(true);
+    expect(worthRebuilding(path.join("src", "order.graphql"))).toBe(true);
   });
 
   it("leaves the directories that never stop changing", () => {

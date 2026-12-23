@@ -30,6 +30,7 @@ import {
   unreadRecordIn,
 } from "@suss/cli";
 
+import { ListedFiles } from "./listedFiles.js";
 import { SingleFiles } from "./singleFiles.js";
 
 import type { LoadedSummaries } from "@suss/cli";
@@ -77,6 +78,8 @@ export interface BuildReport {
   unread: string[];
   /** Config files the build read that watching the root doesn't report, such as a `tsconfig.base.json` above it. */
   configFilesOutside: string[];
+  /** The same for the other files the build read or looked for, such as those of the next package in a monorepo. */
+  filesOutside: string[];
 }
 
 /**
@@ -94,7 +97,8 @@ export class Project {
 
   private report: BuildReport;
   private watcher: fs.FSWatcher | null = null;
-  private readonly outside = new SingleFiles(() => this.rebuildSoon());
+  private readonly configs = new SingleFiles(() => this.rebuildSoon());
+  private readonly files = new ListedFiles((changed) => this.sawWrite(changed));
   private pending: NodeJS.Timeout | null = null;
   private watchWanted = true;
   private readonly settleMs: number;
@@ -138,6 +142,7 @@ export class Project {
       configured: false,
       unread: [],
       configFilesOutside: [],
+      filesOutside: [],
     };
     this.watchWanted = options.watch !== false;
     this.settleMs = options.settleMs ?? DEFAULT_SETTLE_MS;
@@ -243,6 +248,11 @@ export class Project {
     return this.kept.size;
   }
 
+  /** Folders outside the root that the last build read from and the machine wouldn't watch. */
+  foldersNotWatched(): readonly string[] {
+    return this.files.refused();
+  }
+
   /** Waits for any build in flight, so a question reads a settled directory. */
   async settled(): Promise<void> {
     await this.chain;
@@ -302,9 +312,12 @@ export class Project {
         empty: read.empty,
         configured: reads.declared,
         unread: unreadLinesIn(this.summaryDir),
-        configFilesOutside: this.kept
-          .configFiles()
+        configFilesOutside: this.kept.configFiles
+          .all()
           .filter((file) => !reportedByWatch(file, this.root)),
+        filesOutside: this.kept.filesRead
+          .all()
+          .filter((file) => needsWatch(file, this.root)),
       },
       startedAt,
     );
@@ -320,7 +333,8 @@ export class Project {
     this.everBuilt = true;
     this.report = report;
     if (this.watchWanted) {
-      this.outside.watch(report.configFilesOutside, startedAt);
+      this.configs.watch(report.configFilesOutside, startedAt);
+      this.files.watch(report.filesOutside, startedAt);
     }
     return report;
   }
@@ -331,8 +345,12 @@ export class Project {
    * The summaries go with it when this made the directory they are in,
    * since a server that ran for a week and stopped should not leave one
    * behind.
+   *
+   * `exiting` is for a caller that ends the process right after. Closing
+   * hundreds of folder watches takes seconds on macOS, and the system drops
+   * them with the process.
    */
-  close(): void {
+  close({ exiting = false }: { exiting?: boolean } = {}): void {
     this.cancelPending();
     if (this.idle !== null) {
       clearTimeout(this.idle);
@@ -342,7 +360,10 @@ export class Project {
     this.watcher = null;
     // A build that is still running would otherwise start watching again.
     this.watchWanted = false;
-    this.outside.watch([], 0);
+    if (!exiting) {
+      this.configs.watch([], 0);
+      this.files.watch([], 0);
+    }
     this.kept.release();
     if (this.ownsSummaryDir) {
       fs.rmSync(this.summaryDir, { recursive: true, force: true });
@@ -444,8 +465,7 @@ export class Project {
         { recursive: true },
         (_event, filename) => {
           if (filename !== null && worthRebuilding(filename)) {
-            this.kept.noteChanged([path.join(this.root, filename)]);
-            this.rebuildSoon();
+            this.sawWrite(path.join(this.root, filename));
           }
         },
       );
@@ -454,6 +474,11 @@ export class Project {
       // produced. Stale summaries beat a server that refuses to start.
       this.watcher = null;
     }
+  }
+
+  private sawWrite(file: string): void {
+    this.kept.noteChanged([file]);
+    this.rebuildSoon();
   }
 
   private rebuildSoon(): void {
@@ -498,17 +523,30 @@ function realPath(candidate: string): string {
  * pass it the paths directly.
  */
 export function worthRebuilding(filename: string): boolean {
-  const parts = filename.split(path.sep);
-  if (parts.some((part) => IGNORED_DIRECTORIES.has(part))) {
-    return false;
-  }
-  return WATCHED_EXTENSIONS.has(path.extname(filename));
+  return !isIgnored(filename) && WATCHED_EXTENSIONS.has(path.extname(filename));
+}
+
+function isIgnored(filename: string): boolean {
+  return filename.split(path.sep).some((part) => IGNORED_DIRECTORIES.has(part));
 }
 
 function reportedByWatch(file: string, root: string): boolean {
   return (
     isSameOrUnder(file, root) && worthRebuilding(path.relative(root, file))
   );
+}
+
+/**
+ * Whether a file that a build read needs a watch of its own. An installed
+ * one doesn't get one, since the next build compares the packages. In the
+ * root, the ignored directories stay ignored whatever a build reads there.
+ */
+function needsWatch(file: string, root: string): boolean {
+  if (isSameOrUnder(file, root)) {
+    const inRoot = path.relative(root, file);
+    return !isIgnored(inRoot) && !worthRebuilding(inRoot);
+  }
+  return !file.split(path.sep).includes("node_modules");
 }
 
 // ".suss" is where a build writes its own extraction cache, so a
@@ -537,6 +575,8 @@ const WATCHED_EXTENSIONS = new Set([
   ".yaml",
   ".yml",
   ".toml",
+  ".graphql",
+  ".gql",
 ]);
 
 function messageOf(error: unknown): string {

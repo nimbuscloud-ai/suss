@@ -426,12 +426,38 @@ describe("the tools, on a project bigger than one answer", () => {
         unread: [],
       }),
       building: () => false,
+      foldersNotWatched: () => [],
     } as unknown as Project;
 
     const text = textOf(statusTool(project));
     expect(text).toContain("ran: extract tsconfig.json");
     expect(text).toContain("failed: contract openapi.yaml: unreadable");
     expect(text).not.toContain("Not read");
+  });
+
+  it("says which folders the machine won't watch, and leaves out the list of files", () => {
+    const project = {
+      root: "/repo/shop",
+      lastBuild: () => ({
+        configured: true,
+        summaryDir: "/repo/shop/.suss",
+        ran: ["extract tsconfig.json"],
+        failed: [],
+        unread: [],
+        filesOutside: ["/repo/ui/src/button.ts", "/repo/api/src/orders.ts"],
+      }),
+      building: () => false,
+      foldersNotWatched: () => ["/repo/ui/src", "/repo/api/src"],
+    } as unknown as Project;
+
+    const result = statusTool(project);
+    expect(textOf(result)).toContain(
+      "2 of the folders outside the project that the last build read from, such as /repo/ui/src.",
+    );
+    expect(result.structuredContent).toMatchObject({
+      foldersNotWatched: ["/repo/ui/src", "/repo/api/src"],
+    });
+    expect(result.structuredContent).not.toHaveProperty("filesOutside");
   });
 
   it("lists what the build didn't read, from the notes the reads wrote", async () => {
@@ -483,6 +509,7 @@ describe("the tools, on a project bigger than one answer", () => {
       }),
       building: () => true,
       hasBuilt: () => false,
+      foldersNotWatched: () => [],
     } as unknown as Project;
 
     const result = statusTool(project);
@@ -504,6 +531,7 @@ describe("the tools, on a project bigger than one answer", () => {
       }),
       building: () => true,
       hasBuilt: () => true,
+      foldersNotWatched: () => [],
     } as unknown as Project;
 
     const result = statusTool(project);

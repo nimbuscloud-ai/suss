@@ -118,6 +118,7 @@ import type {
   DeclaredModule,
   ExtractionReport,
   ExtractorOptions,
+  OnFilesRead,
   PackTally,
   PartialPlan,
   RawCodeStructure,
@@ -180,6 +181,8 @@ export interface ExtractPythonOptions {
   onExtractionReport?: (report: ExtractionReport) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
+  /** Called with every file whose change can make the next run read something again, for a server to watch. Not called with the cache off. */
+  onFilesRead?: OnFilesRead;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
   cacheDir?: string | null;
   /** The modules the project lists in `suss.json`, with absolute paths. */
@@ -437,7 +440,10 @@ export async function extractPythonProject(
             ? extractionCacheDirFor(options.projectRoot)
             : null)),
   );
-  const layer = createCacheLayer<PythonFileRecord>(cacheDir);
+  const layer = createCacheLayer<PythonFileRecord>(
+    cacheDir,
+    options.onFilesRead,
+  );
   const packsDigest = `${adapterStamp.packsDigest(
     options.packs.map((pack) =>
       pack.version !== undefined

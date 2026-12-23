@@ -10,6 +10,25 @@
  * in that entry's place.
  */
 
+/** Paths a server has to look at between reads, by the read they belong to. */
+export class PathsByRead {
+  private readonly byRead = new Map<string, readonly string[]>();
+
+  /** Notes these in place of the ones this read noted last time. */
+  note(read: string, paths: readonly string[]): void {
+    this.byRead.set(read, paths);
+  }
+
+  /**
+   * What every read noted. A read that failed leaves what the one before
+   * it noted, since an edit to one of those files may be what makes the
+   * next read work.
+   */
+  all(): string[] {
+    return [...new Set([...this.byRead.values()].flat())];
+  }
+}
+
 interface Slot {
   key: string;
   value: unknown;
@@ -20,7 +39,10 @@ export class KeptAdapters {
   private readonly slots = new Map<string, Slot>();
   private changed = new Set<string>();
   private changedThisRead: string[] = [];
-  private readonly configFilesOf = new Map<string, readonly string[]>();
+  /** The files each tsconfig got its settings from. `release()` leaves both lists. */
+  readonly configFiles = new PathsByRead();
+  /** The files each command of `suss.json` read, or looked for. */
+  readonly filesRead = new PathsByRead();
 
   /**
    * The value kept in `slot` when it was made with the same `key`, or a
@@ -75,20 +97,6 @@ export class KeptAdapters {
   /** The files noted before the current read started. */
   changedPaths(): readonly string[] {
     return this.changedThisRead;
-  }
-
-  /** The files a read of `tsconfig` got its settings from, in place of what its last read noted. */
-  noteConfigFiles(tsconfig: string, files: readonly string[]): void {
-    this.configFilesOf.set(tsconfig, files);
-  }
-
-  /**
-   * Every config file the reads so far went through. A read that failed
-   * leaves what the one before it noted, since an edit to one of those
-   * files may be what makes the next read work. `release()` leaves them too.
-   */
-  configFiles(): string[] {
-    return [...new Set([...this.configFilesOf.values()].flat())];
   }
 
   /** Drops every adapter, so the memory they use can be reclaimed. */

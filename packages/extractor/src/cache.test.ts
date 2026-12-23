@@ -1104,6 +1104,31 @@ describe("per-file plan", () => {
       ]);
     });
 
+    it("reports where the import looked, when an entry is written and when it is used", async () => {
+      const { cacheDir, input, dir, summaryA } = await writeTwoFileEntry();
+      const at = (name: string) => path.join(dir, name);
+      await fs.writeFile(at("shared.ts"), "export const s = 1;");
+      // A file as new as the run might still change without a new time.
+      await new Promise((r) => setTimeout(r, 20));
+      const reported: string[][] = [];
+      const cache = createCacheLayer(cacheDir, (paths) => {
+        reported.push([...paths]);
+      });
+
+      await cache.write(input, [summaryA], NOTHING_UNREAD, {
+        ...attributionFor(
+          dir,
+          [{ summary: summaryA, owners: ["a.ts"] }],
+          [{ file: "a.ts", deps: ["shared.ts"] }, { file: "b.ts" }],
+        ),
+        missingImports: new Map([[at("b.ts"), [at("c.ts")]]]),
+      });
+      expect((await cache.lookup(input)).kind).toBe("hit");
+
+      const expected = ["a.ts", "b.ts", "shared.ts", "c.ts"].map(at);
+      expect(reported).toEqual([expected, expected]);
+    });
+
     it("notices a file at one of those paths that the run doesn't walk", async () => {
       const { cache, input, at } = await writeMissingEntry();
       expect((await cache.lookup(input)).kind).toBe("hit");

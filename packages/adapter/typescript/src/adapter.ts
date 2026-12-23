@@ -64,6 +64,7 @@ import {
   type LanguageAdapter,
   libraryEnvReadMarkers,
   mergeReadShapes,
+  type OnFilesRead,
   type PackRecognizer,
   type ParameterAddress,
   type PartialPlan,
@@ -3035,6 +3036,8 @@ export interface TypeScriptAdapterConfig {
   skipFailedFiles?: boolean;
   onTiming?: (report: TimingReport) => void;
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
+  /** Called with every file whose change can make the next run read something again, for a server to watch. Not called with the cache off. */
+  onFilesRead?: OnFilesRead;
   /** Not called on a cache hit, where no stage ran. */
   onExtractionReport?: (report: ExtractionReport) => void;
   /** Called with what the run could not read, on a run the cache serves too. */
@@ -3254,7 +3257,7 @@ export function createTypeScriptAdapter(
   const cache: CacheLayer<TsCacheMeta, ScanRecord> = createCacheLayer<
     TsCacheMeta,
     ScanRecord
-  >(cacheDir);
+  >(cacheDir, config.onFilesRead);
   // The paths in the key as the cache writes them, which the stamps of
   // files a pack reads off disk have to match.
   const keyPaths =

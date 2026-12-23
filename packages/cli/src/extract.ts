@@ -112,6 +112,7 @@ import type {
   CacheDiagnostic,
   EmptyStage,
   ExtractionReport,
+  OnFilesRead,
   PackConfigNeed,
   PackPathMissing,
   PatternPack,
@@ -1064,6 +1065,8 @@ export interface ExtractOptions {
    * from nothing.
    */
   kept?: KeptAdapters;
+  /** Gets every file whose change can make the next run read something again, unless the cache is off. */
+  onFilesRead?: OnFilesRead;
 }
 
 /**
@@ -1210,6 +1213,13 @@ function skipsFailedFiles({ gaps }: ExtractOptions): boolean {
   return gaps !== "strict";
 }
 
+/** Absent when nobody asked, so the cache doesn't make the list. */
+function listenerOf({
+  onFilesRead,
+}: ExtractOptions): Pick<ExtractOptions, "onFilesRead"> {
+  return onFilesRead === undefined ? {} : { onFilesRead };
+}
+
 interface LanguageRunOptions {
   options: ExtractOptions;
   /** The directory the command was pointed at. */
@@ -1275,6 +1285,7 @@ async function runTypeScript(
       skipFailedFiles: skipsFailedFiles(options),
       ...(extractorOptions !== undefined ? { extractorOptions } : {}),
       ...(options.noCache === true ? { cacheDir: null } : {}),
+      ...listenerOf(options),
       onTiming: (report) => {
         reports.timing = report;
       },
@@ -1358,7 +1369,7 @@ function tsconfigLimits(
   }
 
   const read = readTsconfig(source.path);
-  kept?.noteConfigFiles(source.path, read.configFiles);
+  kept?.configFiles.note(source.path, read.configFiles);
   return {
     tsconfigProblems: read.problems,
     javascriptLeftOut: filesNamed
@@ -1421,6 +1432,7 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
         ? { gapHandling: runOptions.options.gaps }
         : {}),
       ...(runOptions.options.noCache === true ? { cacheDir: null } : {}),
+      ...listenerOf(runOptions.options),
       onTiming: (report) => {
         timingReport = report;
       },
@@ -1508,6 +1520,7 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
       ? { gapHandling: runOptions.options.gaps }
       : {}),
     ...(runOptions.options.noCache === true ? { cacheDir: null } : {}),
+    ...listenerOf(runOptions.options),
     onTiming: (report) => {
       timingReport = report;
     },
