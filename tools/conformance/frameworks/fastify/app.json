@@ -1,0 +1,9 @@
+{
+  "lang": "typescript",
+  "packs": ["fastify", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/app.ts"],
+  "env": { "FASTIFY_AUTOLOAD_TYPESCRIPT": "1" },
+  "packages": ["fastify"],
+  "versions": ["4", "5"]
+}

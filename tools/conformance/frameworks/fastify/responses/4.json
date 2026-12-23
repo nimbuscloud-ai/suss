@@ -1,0 +1,20 @@
+{
+  "packages": { "fastify": "4.29.1" },
+  "routes": [
+    { "method": "GET", "path": "/charts/{}", "statuses": [200] },
+    { "method": "GET", "path": "/crew", "statuses": [200, 403] },
+    { "method": "GET", "path": "/crew/{}", "statuses": [200, 403, 404] },
+    { "method": "GET", "path": "/fares", "statuses": [200, 400] },
+    { "method": "GET", "path": "/forecast", "statuses": [500] },
+    { "method": "GET", "path": "/health", "statuses": [200] },
+    { "method": "PATCH", "path": "/notice", "statuses": [200] },
+    { "method": "PUT", "path": "/notice", "statuses": [200] },
+    { "method": "GET", "path": "/pier", "statuses": [301] },
+    { "method": "GET", "path": "/sailings", "statuses": [200] },
+    { "method": "POST", "path": "/sailings", "statuses": [201, 400, 401] },
+    { "method": "DELETE", "path": "/sailings/{}", "statuses": [204, 409] },
+    { "method": "GET", "path": "/sailings/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/tides", "statuses": [200] },
+    { "method": "GET", "path": "/timetable", "statuses": [200] }
+  ]
+}

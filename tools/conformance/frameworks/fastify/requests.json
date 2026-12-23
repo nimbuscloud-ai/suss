@@ -1,0 +1,53 @@
+{
+  "requests": [
+    { "route": "GET /health", "url": "/health" },
+    { "route": "GET /timetable", "url": "/timetable" },
+    { "route": "PUT /notice", "url": "/notice", "body": { "text": "Fog" } },
+    { "route": "PATCH /notice", "url": "/notice", "body": { "text": "Fog" } },
+    { "route": "GET /fares", "url": "/fares?zone=2" },
+    { "route": "GET /fares", "url": "/fares?zone=far" },
+    { "route": "GET /forecast", "url": "/forecast" },
+    { "route": "GET /charts/{}", "url": "/charts/north/bay.txt" },
+    { "route": "GET /pier", "url": "/pier" },
+    { "route": "GET /tides", "url": "/tides" },
+    { "route": "GET /sailings", "url": "/sailings" },
+    { "route": "GET /sailings/{}", "url": "/sailings/s1" },
+    { "route": "GET /sailings/{}", "url": "/sailings/s9" },
+    {
+      "route": "POST /sailings",
+      "url": "/sailings",
+      "body": { "leaves": "09:00" }
+    },
+    {
+      "route": "POST /sailings",
+      "url": "/sailings",
+      "headers": { "authorization": "ada" },
+      "body": { "leaves": "09:00" }
+    },
+    {
+      "route": "POST /sailings",
+      "url": "/sailings",
+      "headers": { "authorization": "ada" },
+      "body": {}
+    },
+    { "route": "DELETE /sailings/{}", "url": "/sailings/s1" },
+    { "route": "DELETE /sailings/{}", "url": "/sailings/s2" },
+    { "route": "GET /crew", "url": "/crew" },
+    {
+      "route": "GET /crew",
+      "url": "/crew",
+      "headers": { "x-deck": "bridge" }
+    },
+    { "route": "GET /crew/{}", "url": "/crew/ada" },
+    {
+      "route": "GET /crew/{}",
+      "url": "/crew/ada",
+      "headers": { "x-deck": "bridge" }
+    },
+    {
+      "route": "GET /crew/{}",
+      "url": "/crew/bob",
+      "headers": { "x-deck": "bridge" }
+    }
+  ]
+}
