@@ -69,6 +69,59 @@ describe("axiosPack — pack shape", () => {
   });
 });
 
+describe("a client another file takes from the one that builds it", () => {
+  const CREATED = 'axios.create({ baseURL: "/v1" })';
+  const REQUIRED = 'const axios = require("axios");';
+
+  it.each([
+    [
+      "by name",
+      `import axios from "axios"; export const api = ${CREATED};`,
+      'import { api } from "./api.js"; export async function load() { return api.get("/orders"); }',
+    ],
+    [
+      "off the object it is on in a default export",
+      `import axios from "axios"; const api = ${CREATED}; export default { api };`,
+      'import clients from "./api.js"; export async function load() { return clients.api.get("/orders"); }',
+    ],
+    [
+      "as module.exports",
+      `${REQUIRED} module.exports = ${CREATED};`,
+      'const api = require("./api"); async function load() { return api.get("/orders"); } module.exports = { load };',
+    ],
+    [
+      "out of the object it is on in module.exports",
+      `${REQUIRED} const api = ${CREATED}; module.exports = { api };`,
+      'const { api } = require("./api"); async function load() { return api.get("/orders"); } module.exports = { load };',
+    ],
+    [
+      "off that object in a variable",
+      `${REQUIRED} module.exports = { api: ${CREATED} };`,
+      'const clients = require("./api"); async function load() { return clients.api.get("/orders"); } module.exports = { load };',
+    ],
+    [
+      "off that object where it is required",
+      `${REQUIRED} module.exports = { api: ${CREATED} };`,
+      'async function load() { return require("./api").api.get("/orders"); } module.exports = { load };',
+    ],
+  ])("is read when it is taken %s", async (_way, api, orders) => {
+    const project = createTestProject();
+    project.createSourceFile("api.js", api);
+    project.createSourceFile("orders.js", orders);
+
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [axiosPack()],
+    }).extractAll();
+
+    expect(
+      summaries.map((one) => one.identity.boundaryBinding?.semantics),
+    ).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/v1/orders" }),
+    );
+  });
+});
+
 describe("axiosPack — integration", () => {
   it.each([
     'import http from "axios";',
