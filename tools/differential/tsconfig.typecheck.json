@@ -21,6 +21,9 @@
       "path": "../../packages/checker/tsconfig.typecheck.json"
     },
     {
+      "path": "../../packages/client/web/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../packages/extractor/tsconfig.typecheck.json"
     },
     {
@@ -31,6 +34,9 @@
     },
     {
       "path": "../../packages/framework/aws-sqs/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/framework/cloudflare-workers/tsconfig.typecheck.json"
     },
     {
       "path": "../../packages/framework/express/tsconfig.typecheck.json"
