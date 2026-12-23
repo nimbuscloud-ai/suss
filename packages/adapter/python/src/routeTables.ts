@@ -77,6 +77,18 @@ export interface DeclaredRouteIndex {
     pattern: PythonDiscoveryPattern,
     routerKey: string,
   ): MountHop[] | null;
+  /**
+   * Whether the routes on a router are served from the root that a
+   * registration on another object reaches: that object when it is a root
+   * itself, and otherwise each root it is mounted on. `some` when only
+   * part of the ways to the routes go through one of those, and `unread`
+   * when the table can't say and the run has more than one root.
+   */
+  servedFromRootOf(
+    pattern: PythonDiscoveryPattern,
+    routerKey: string,
+    registeredOn: { key: string; isRoot: boolean },
+  ): "yes" | "some" | "no" | "unread";
   /** What the table could not follow, such as a mount of a router a library builds, with the path it is mounted at when that read. */
   unfollowed(pattern: PythonDiscoveryPattern): readonly RouteGap[];
   /** Every route the table read off a decorator, once for each way a walk reached it. */
@@ -107,6 +119,8 @@ interface PatternRoutes {
     string,
     ReadonlyMap<string, readonly TableHop[]>
   >;
+  /** By router key, the root each way to one of its routes starts at, null for a way whose root did not read. */
+  readonly roots: ReadonlyMap<string, ReadonlySet<string | null>>;
   readonly folded: Map<string, DeclaredRoute[]>;
   readonly gaps: readonly RouteGap[];
 }
@@ -171,6 +185,11 @@ export function buildRouteTables(
       return only === undefined || more.length > 0 ? null : hopsOf(only, facts);
     },
 
+    servedFromRootOf(pattern, routerKey, registeredOn) {
+      const roots = byPattern.get(pattern)?.roots ?? new Map();
+      return servedFrom(roots, routerKey, registeredOn);
+    },
+
     unfollowed(pattern) {
       return byPattern.get(pattern)?.gaps ?? [];
     },
@@ -202,6 +221,7 @@ function indexOutcomes(
 ): Omit<PatternRoutes, "gaps"> {
   const byDecorator = new Map<string, Walked[]>();
   const chains = new Map<string, Map<string, readonly TableHop[]>>();
+  const roots = new Map<string, Set<string | null>>();
   for (const outcome of outcomes) {
     if (!("handler" in outcome) || outcome.entry.form !== "call") {
       continue;
@@ -210,6 +230,11 @@ function indexOutcomes(
     const onDecorator = byDecorator.get(key) ?? [];
     onDecorator.push(outcome);
     byDecorator.set(key, onDecorator);
+
+    const router = outcome.on?.site?.();
+    if (router !== undefined) {
+      roots.set(router, (roots.get(router) ?? new Set()).add(rootOf(outcome)));
+    }
 
     const mounts = outcome.mounts ?? [];
     const own = mounts[mounts.length - 1]?.value.site?.();
@@ -223,7 +248,48 @@ function indexOutcomes(
     );
     chains.set(own, ways);
   }
-  return { byDecorator, chains, folded: new Map() };
+  return { byDecorator, chains, roots, folded: new Map() };
+}
+
+/**
+ * The root a way to a route starts at: what its outermost mount is called
+ * on, or with no mounts what its own router is made on, as an API is for
+ * `api.namespace(...)`, and that router itself when it is made on
+ * nothing. Null for a route no walk from a root reached.
+ */
+function rootOf({ mounts, on }: Walked): string | null {
+  if (mounts === undefined) {
+    return null;
+  }
+  const outermost = mounts[0];
+  if (outermost !== undefined) {
+    return outermost.call.receiver()?.site?.() ?? null;
+  }
+  return on?.receiver()?.site?.() ?? on?.site?.() ?? null;
+}
+
+/** What `servedFromRootOf` says, from the roots of each router. */
+function servedFrom(
+  roots: ReadonlyMap<string, ReadonlySet<string | null>>,
+  routerKey: string,
+  registeredOn: { key: string; isRoot: boolean },
+): "yes" | "some" | "no" | "unread" {
+  const ofRoute = [...(roots.get(routerKey) ?? [null])];
+  const reached = new Set(
+    registeredOn.isRoot
+      ? [registeredOn.key]
+      : (roots.get(registeredOn.key) ?? [null]),
+  );
+  if (ofRoute.includes(null) || reached.has(null)) {
+    const all = [...roots.values()].flatMap((each) => [...each]);
+    const known = new Set([...all, ...reached].filter((one) => one !== null));
+    return known.size > 1 ? "unread" : "yes";
+  }
+  const shared = ofRoute.filter((root) => reached.has(root)).length;
+  if (shared === 0) {
+    return "no";
+  }
+  return shared === ofRoute.length ? "yes" : "some";
 }
 
 /**

@@ -96,6 +96,7 @@ import { originOf } from "./values/origin.js";
 import type {
   DispatchTable,
   Effect,
+  RaisedClass,
   TypeShape,
   UnsettledKeys,
   ValueRef,
@@ -1746,7 +1747,7 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
   // first, where a guard at the top of the body would be.
   if (branches.length > 0) {
     branches.unshift(
-      ...validationFailureBranches(pattern, refusal, rangeOf(definitionNode)),
+      ...validationFailureBranches(options, refusal, rangeOf(definitionNode)),
       ...failedCheckBranches(options, rangeOf(definitionNode)),
     );
   }
@@ -1899,24 +1900,39 @@ function filledParameters(
  * sent.
  */
 function validationFailureBranches(
-  pattern: PythonDiscoveryPattern,
+  { pattern, facts }: BuildRouteUnitOptions,
   verdict: Verdict,
   range: SourceRange,
 ): RawBranch[] {
-  const status = pattern.validationFailureStatus;
+  const { validationFailureStatus: status, validationFailureRaises: raises } =
+    pattern;
   if (status === undefined || verdict.kind === "accepts") {
     return [];
   }
   return [
-    refusedBefore(
-      {
-        status,
-        exceptionType: null,
-        doubt: verdict.kind === "unread" ? verdict.why : undefined,
-      },
-      range,
-    ),
+    {
+      ...refusedBefore(
+        {
+          status,
+          exceptionType: null,
+          doubt: verdict.kind === "unread" ? verdict.why : undefined,
+        },
+        range,
+      ),
+      ...(raises === undefined
+        ? {}
+        : { raised: raisedToRefuse(raises, status, facts) }),
+    },
   ];
+}
+
+/** The class a library raises to refuse a request, for an error handler registered for it to match. */
+function raisedToRefuse(
+  raises: string,
+  status: number,
+  facts: Database | undefined,
+): RaisedClass {
+  return withStatusAttribute(libraryClassRaised(raises, facts), status, facts);
 }
 
 /** The exception the library raises when a check a decorator turned on fails, which an error handler may catch. */
@@ -1944,11 +1960,7 @@ function failedCheckBranches(
         },
         range,
       ),
-      raised: withStatusAttribute(
-        libraryClassRaised(raises, facts),
-        status,
-        facts,
-      ),
+      raised: raisedToRefuse(raises, status, facts),
     },
   ];
 }

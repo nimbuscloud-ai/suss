@@ -64,6 +64,7 @@ describe("fastapiFramework", () => {
         parameterAliasKeyword: "alias",
         defaultStatusCode: 200,
         validationFailureStatus: 422,
+        validationFailureRaises: "fastapi.exceptions.RequestValidationError",
         requestChecks: expect.objectContaining({
           defaultKeywords: ["default", "default_factory"],
           dependencyKeyword: "dependency",
@@ -99,6 +100,14 @@ describe("fastapiFramework", () => {
             extends: "starlette.exceptions.HTTPException",
             alsoAt: ["fastapi.exceptions.HTTPException"],
           },
+          "fastapi.exceptions.RequestValidationError": {},
+        },
+        handledByLibrary: {
+          classes: [
+            "starlette.exceptions.HTTPException",
+            "fastapi.exceptions.RequestValidationError",
+          ],
+          turn: "nearestClass",
         },
         responseConstructors: RESPONSE_CONSTRUCTORS,
         statusWrites: {

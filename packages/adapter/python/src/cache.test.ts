@@ -1051,3 +1051,72 @@ describe("a cached run over a route whose except lists a name from another file"
     expect(replayed.summaries).toEqual(fresh.summaries);
   });
 });
+
+describe("a cached run over a route whose app has an error handler in another file", () => {
+  const handledPack: PythonPack = {
+    name: "fastapi-test",
+    protocol: "http",
+    discovery: [
+      {
+        type: "decoratedFunctionRoute",
+        importModule: ["fastapi"],
+        routes: fastapiTestRoutes(),
+        pathParamSyntax: "braces",
+        defaultStatusCode: 200,
+        responseStatusCalls: [
+          { callee: "fastapi.HTTPException", statusArgument: 0 },
+        ],
+        responseConstructors: [
+          {
+            callee: "fastapi.responses.JSONResponse",
+            statusKeyword: "status_code",
+          },
+        ],
+        wrappers: fastapiTestWrappers(),
+      } as PythonPack["discovery"][number],
+    ],
+  };
+  const main = (listed: string): string =>
+    `from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from app.orders import router
+
+app = FastAPI()
+app.include_router(router)
+
+
+@app.exception_handler(${listed})
+async def on_error(request, error):
+    return JSONResponse({}, status_code=418)
+`;
+  const run = (cacheDir?: null) =>
+    extractPythonProject({
+      files: findPythonFiles(tmpDir),
+      roots: [tmpDir],
+      packs: [handledPack],
+      projectRoot: tmpDir,
+      ...(cacheDir === null ? { cacheDir } : {}),
+    });
+  const handled = (summaries: readonly BehavioralSummary[]): string =>
+    JSON.stringify(
+      summaries.find((one) => one.identity.name === "orders")?.transitions,
+    );
+
+  it("gives what a run without the cache gives after the handler lists another class", async () => {
+    write("app/__init__.py", "");
+    write("app/main.py", main("KeyError"));
+    write(
+      "app/orders.py",
+      'from fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n@router.get("/orders")\ndef orders():\n    raise ValueError("x")\n',
+    );
+    const before = await run(null);
+    await run();
+    write("app/main.py", main("ValueError"));
+    const replayed = await run();
+    const fresh = await run(null);
+
+    expect(handled(before.summaries)).not.toContain("418");
+    expect(handled(fresh.summaries)).toContain("418");
+    expect(replayed.summaries).toEqual(fresh.summaries);
+  });
+});

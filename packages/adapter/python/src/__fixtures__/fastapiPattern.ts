@@ -121,10 +121,14 @@ export function fastapiTestWrappers(
       type: "decoratedWrapper",
       attribute: "exception_handler",
       registrars: [
-        { made: app, covers: "everyRoute", picksNearestClass: true },
+        { made: app, covers: "rootRoutes", picksNearestClass: true },
       ],
       throwParam: 1,
       catchesArgument: 0,
+      statusHandlers: {
+        errorsOf: "starlette.exceptions.HTTPException",
+        forClasses: { 500: ["Exception"] },
+      },
       registeringCalls: {
         add_exception_handler: {
           function: [{ at: 1 }, { keyword: "handler" }],

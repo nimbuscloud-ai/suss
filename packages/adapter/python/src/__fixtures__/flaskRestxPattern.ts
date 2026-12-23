@@ -5,15 +5,21 @@
  * so both are written out again here.
  */
 
-import { constructedFrom } from "@suss/recognize";
+import { anyOf, constructedFrom, returnedBy } from "@suss/recognize";
 
 import type { RouteTableDeclaration, ScopesRole } from "@suss/extractor";
 import type {
   DeclaredRoutes,
   DecoratedClassRoute,
+  PyStatusHandlers,
   PyWrapperForm,
   RouterUnreadWords,
 } from "../pack.js";
+
+const STATUS_HANDLERS: PyStatusHandlers = {
+  errorsOf: "werkzeug.exceptions.HTTPException",
+  forClasses: { 500: [] },
+};
 
 const NAMESPACE: ScopesRole = {
   role: "scopes",
@@ -118,11 +124,16 @@ export function flaskRestxTestRoutes(
   };
 }
 
+/** Why the Flask app's own error handler may not run for a resource. */
+export const APP_HANDLER_DOUBT =
+  "flask-restx hands an error to the Flask app only with PROPAGATE_EXCEPTIONS, TESTING or DEBUG on";
+
 /** What Flask and flask-restx run around a resource, as the pack declares it. */
 export function flaskRestxTestWrappers(
   modules: readonly string[] = ["flask_restx"],
 ): PyWrapperForm[] {
   const app = constructedFrom({ from: ["flask"], named: ["Flask"] });
+  const api = constructedFrom({ from: modules, named: ["Api"] });
   return [
     {
       type: "decoratedWrapper",
@@ -134,18 +145,25 @@ export function flaskRestxTestWrappers(
       type: "decoratedWrapper",
       attribute: "errorhandler",
       registrars: [
-        { made: app, covers: "everyRoute", picksNearestClass: true },
         {
-          made: constructedFrom({ from: modules, named: ["Api"] }),
+          made: app,
           covers: "everyRoute",
+          picksNearestClass: true,
+          mayNotRun: APP_HANDLER_DOUBT,
         },
+        { made: api, covers: "rootRoutes" },
         {
-          made: constructedFrom({ from: modules, named: ["Namespace"] }),
-          covers: "ownRoutes",
+          made: anyOf(
+            constructedFrom({ from: modules, named: ["Namespace"] }),
+            returnedBy("namespace", api),
+          ),
+          covers: "mountedRootRoutes",
+          needsClass: true,
         },
       ],
       throwParam: 0,
       catchesArgument: 0,
+      statusHandlers: STATUS_HANDLERS,
       registeringCalls: {
         register_error_handler: {
           function: [{ at: 1 }, { keyword: "f" }],
@@ -161,10 +179,12 @@ export function flaskRestxTestWrappers(
           made: constructedFrom({ from: ["flask"], named: ["Blueprint"] }),
           covers: "everyRoute",
           picksNearestClass: true,
+          mayNotRun: APP_HANDLER_DOUBT,
         },
       ],
       throwParam: 0,
       catchesArgument: 0,
+      statusHandlers: STATUS_HANDLERS,
     },
   ];
 }

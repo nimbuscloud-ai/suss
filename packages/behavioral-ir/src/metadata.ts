@@ -270,6 +270,15 @@ const WrapperReferenceSchema = z.object({
   /** For an error handler, the exception classes it is registered for. */
   ...CaughtClassesSchema.shape,
   /**
+   * For an error handler registered for a status, the status, and the
+   * field of the error the framework compares it with. The handler gets
+   * the errors of the classes in `catches` that have it, and is tried
+   * before the handlers registered for a class.
+   */
+  catchesStatus: z
+    .object({ status: z.number().int(), field: z.string() })
+    .optional(),
+  /**
    * For an error handler, true when the framework hands an exception to
    * the handler registered for the class nearest it in its ancestry, as
    * Starlette and Flask do. Otherwise the route's handlers are tried in

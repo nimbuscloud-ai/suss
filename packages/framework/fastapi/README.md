@@ -31,12 +31,13 @@ app.include_router(router, prefix="/v1")
 | `Header()`, `Query()`, `Path()`, `Body()`, `Form()`, `Cookie()` | typed request input on that section |
 | input or dependency parameter that can fail validation | `422` validation response branch |
 | `Depends(fn)` and `Security(fn)` | dependency wrapper linked to covered routes |
-| `@app.middleware("http")` and `@app.exception_handler(...)` | middleware or error-handler wrapper summary |
+| `@app.middleware("http")` | middleware wrapper summary |
+| `@app.exception_handler(...)` for a class or a status, and `add_exception_handler` | error-handler wrapper summary, and its response on the routes that raise such an error |
 | `raise HTTPException(status_code=...)` | error response branch with that status |
 | `JSONResponse(..., status_code=...)` or `TemplateResponse(...)` | response status from the returned object |
 | `mount(..., StaticFiles(...))` or `openapi_url` / `docs_url` | paths served beside the route table |
 
-Header underscores become hyphens (`x_tenant_id` becomes `x-tenant-id`). Positional status arguments on `TemplateResponse` get low confidence because Starlette changed parameter order across `0.29` and `1.0`, while `status_code=` keeps full confidence. An `include_router` call that only tests run doesn't mount a router created in production code.
+Header underscores become hyphens (`x_tenant_id` becomes `x-tenant-id`). Positional status arguments on `TemplateResponse` get low confidence because Starlette changed parameter order across `0.29` and `1.0`, while `status_code=` keeps full confidence. An `HTTPException` goes to the app's handler for its status, or else to the one for its class, and a request that doesn't validate goes to the one for `RequestValidationError`. FastAPI responds itself when there isn't one, even beside a handler for `Exception`. An `include_router` call that only tests run doesn't mount a router created in production code.
 
 ## Re-exporting FastAPI
 
@@ -58,7 +59,7 @@ This pack doesn't take any config file options. Setting the retired `wrapperModu
 
 - Unmounted routers, shared router variables, unfollowed loops, or prefixes from runtime inputs such as `os.environ` (routes keep their function name with an empty path and a recorded reason).
 - Mounted sub-apps passed to `app.mount(...)` (treated as serving everything under that prefix without extracting routes inside them).
-- Routes, middleware, or exception handlers passed as constructor keywords (`FastAPI(routes=...)`), or custom middleware classes outside Starlette's built-in set.
+- Routes or middleware passed as constructor keywords (`FastAPI(routes=...)`), or custom middleware classes outside Starlette's built-in set.
 
 ## More
 

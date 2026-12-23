@@ -63,6 +63,10 @@ describe("flaskRestxFramework", () => {
             status: 404,
           },
         }),
+        handledByLibrary: {
+          classes: ["werkzeug.exceptions.HTTPException"],
+          turn: "beforeDefault",
+        },
         responseConstructors: RESPONSE_CONSTRUCTORS,
         statusWrites: { attributes: ["status_code", "status"] },
         wrappers: flaskRestxWrappers(["flask_restx"]),
