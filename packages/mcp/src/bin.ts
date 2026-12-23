@@ -68,7 +68,7 @@ function stopWhenTheHostLeaves(
         () => undefined,
       )
       .finally(() => {
-        project.close();
+        project.close({ exiting: true });
         process.exit(0);
       });
   };

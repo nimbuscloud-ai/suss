@@ -1825,6 +1825,7 @@ export type {
   CacheInput,
   CacheLayer,
   CacheLookup,
+  OnFilesRead,
   PartialPlan,
   RootRecord,
   UnitRecord,

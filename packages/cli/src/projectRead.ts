@@ -884,10 +884,13 @@ async function runEntry(
   kept: KeptAdapters | undefined,
   quiet: boolean,
 ): Promise<BehavioralSummary[]> {
+  const command = commandFor(entry);
   if (entry.kind === "contract") {
+    const spec = path.resolve(root, entry.file);
+    kept?.filesRead.note(command, [spec]);
     return await contract({
       from: entry.from as ContractSource,
-      spec: path.resolve(root, entry.file),
+      spec,
       output: out,
       quiet,
       projectRoot: root,
@@ -900,7 +903,12 @@ async function runEntry(
     quiet,
     lang: entry.language as Language,
     allowEmpty: true,
-    ...(kept !== undefined ? { kept } : {}),
+    ...(kept !== undefined
+      ? {
+          kept,
+          onFilesRead: (files) => kept.filesRead.note(command, files),
+        }
+      : {}),
     ...(entry.project !== undefined
       ? { tsconfig: path.resolve(root, entry.project) }
       : {}),

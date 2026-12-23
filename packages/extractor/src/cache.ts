@@ -317,6 +317,9 @@ export interface CacheLayer<Meta = unknown, UnitData = unknown> {
   ): Promise<void>;
 }
 
+/** Gets every path the run's entry is compared with, when a lookup hits and when an entry is written. */
+export type OnFilesRead = (paths: readonly string[]) => void;
+
 export interface CacheInput {
   /** Absolute paths of every file the run walks. */
   files: ReadonlyArray<string>;
@@ -346,10 +349,11 @@ export function ownersWhereWritten(
 /**
  * A cache layer rooted at `cacheDir`. With `null`, every lookup misses and
  * `write` does nothing, for a one-shot extract where the cache would only
- * add time.
+ * add time. Then `onFilesRead` isn't called either.
  */
 export function createCacheLayer<Meta = unknown, UnitData = unknown>(
   cacheDir: string | null,
+  onFilesRead?: OnFilesRead,
 ): CacheLayer<Meta, UnitData> {
   if (cacheDir === null) {
     return {
@@ -427,6 +431,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     // never writes, so the hit has to mark its checkout as used.
     await markUsed(place);
     manifests.forget();
+    onFilesRead?.(pathsCompared(manifest));
     return {
       kind: "hit",
       summaries,
@@ -556,6 +561,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         ...storedPackages(attribution?.packages, run),
         unread,
       };
+      onFilesRead?.(pathsCompared(manifest));
       writeFileAtomically(
         path.join(checkoutDir, MANIFEST),
         [...documentPieces(manifest)].map(paths.storedPiece),
@@ -1058,11 +1064,26 @@ async function changedSince<UnitData>(
  * that an import leads to and the run doesn't walk.
  */
 function nowAtMissingImports<UnitData>(manifest: Manifest<UnitData>): string[] {
+  return existingAmong(missingImportPaths(manifest));
+}
+
+function missingImportPaths<UnitData>(manifest: Manifest<UnitData>): string[] {
   const depPaths = manifest.depPaths ?? [];
   const missing = new Set(
     (manifest.missingImports ?? []).flatMap(([, ...tried]) => tried),
   );
-  return existingAmong([...missing].flatMap((id) => depPaths[id] ?? []));
+  return [...missing].flatMap((id) => depPaths[id] ?? []);
+}
+
+/** Where a change can make the next run read something again. A folder ends with a slash. */
+function pathsCompared<UnitData>(manifest: Manifest<UnitData>): string[] {
+  const read = [...manifest.files, ...(manifest.outside ?? [])];
+  return [
+    ...new Set([
+      ...read.map((stamp) => stamp.path),
+      ...missingImportPaths(manifest),
+    ]),
+  ];
 }
 
 /**

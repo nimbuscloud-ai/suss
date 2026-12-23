@@ -505,6 +505,7 @@ function normalizeBuildReport(
     configured: raw.configured === true,
     unread: unreadFromWire(raw),
     configFilesOutside: stringList(raw.configFilesOutside),
+    filesOutside: stringList(raw.filesOutside),
   };
 }
 

@@ -379,12 +379,15 @@ const REBUILDING_LINE =
 export function statusTool(project: Project): ToolResult {
   const report = project.lastBuild();
   const building = project.building();
+  // In a monorepo the list is thousands of paths.
+  const { filesOutside: _paths, ...shown } = report;
   return {
     content: [{ type: "text", text: statusText(project, report, building) }],
-    structuredContent: { ...report, building } as unknown as Record<
-      string,
-      unknown
-    >,
+    structuredContent: {
+      ...shown,
+      foldersNotWatched: project.foldersNotWatched(),
+      building,
+    } as unknown as Record<string, unknown>,
   };
 }
 
@@ -402,13 +405,24 @@ function statusText(
   if (building && !project.hasBuilt()) {
     return BUILDING_LINE;
   }
-  const lines = reportLines(project.root, report);
+  const lines = [
+    ...reportLines(project.root, report),
+    ...notWatchedLine(project.foldersNotWatched()),
+  ];
   return building ? [REBUILDING_LINE, ...lines].join("\n") : lines.join("\n");
 }
 
 /** No pack matched anything in the project, so the build ran no read. */
 function nothingMatched(report: BuildReport): boolean {
   return report.ran.length + report.failed.length === 0;
+}
+
+function notWatchedLine(folders: readonly string[]): string[] {
+  return folders.length === 0
+    ? []
+    : [
+        `This machine wouldn't watch ${folders.length} of the folders outside the project that the last build read from, such as ${folders[0]}. The server only sees an edit there at its next build.`,
+      ];
 }
 
 function reportLines(root: string, report: BuildReport): string[] {

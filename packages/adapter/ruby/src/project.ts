@@ -180,6 +180,7 @@ import type {
   ExtractionReport,
   ExtractorOptions,
   ModuleOps,
+  OnFilesRead,
   PackTally,
   PartialPlan,
   RawCodeStructure,
@@ -226,6 +227,8 @@ export interface ExtractRubyOptions {
   onExtractionReport?: (report: ExtractionReport) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
+  /** Called with every file whose change can make the next run read something again, for a server to watch. Not called with the cache off. */
+  onFilesRead?: OnFilesRead;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
   cacheDir?: string | null;
   /** How to handle gaps. Composing a controller's filters into its actions can add one. */
@@ -712,7 +715,7 @@ export async function extractRubyProject(
             ? extractionCacheDirFor(options.projectRoot)
             : null)),
   );
-  const layer = createCacheLayer<RubyFileRecord>(cacheDir);
+  const layer = createCacheLayer<RubyFileRecord>(cacheDir, options.onFilesRead);
   const lock = projectGemfileLock(summaryRootOf(options));
   const packsDigest = `${adapterStamp.packsDigest(
     options.packs.map((pack) =>
