@@ -342,11 +342,18 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
 
   return {
     name: "rails",
-    version: "8",
+    version: "9",
     protocol: "http",
     discovery: [pattern],
-    // Rails serves the files under `public` ahead of its routes.
-    servedBeside: { staticDirectories: [path.join(railsRoot, "public")] },
+    servedBeside: {
+      // Rails serves the files under `public` ahead of its routes.
+      staticDirectories: [path.join(railsRoot, "public")],
+      // Rails looks a HEAD request up among the GET routes. It has no
+      // response of its own for OPTIONS, so that is a 404.
+      otherMethods: {
+        headOnGet: { library: "actionpack", versions: ">=5.0.0 <9.0.0" },
+      },
+    },
     bodyBlocks: BODY_BLOCKS,
     inflections,
     // An action reads the request through these, and is handed nothing.

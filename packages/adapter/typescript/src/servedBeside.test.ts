@@ -461,6 +461,12 @@ const expressLike: PatternPack = {
         names: ["createProxyMiddleware"],
         by: "proxy",
       },
+      {
+        module: "preflight",
+        names: ["default"],
+        by: "middleware",
+        methods: ["OPTIONS"],
+      },
     ],
     inert: ["listen"],
   },
@@ -515,6 +521,32 @@ describe("what a router framework's mounts serve beside its routes", () => {
       ["proxy", "/proxy/{path*}", null],
       ["mount", "/reports/{path*}", null],
       ["mount", null, null],
+    ]);
+  });
+
+  it("lists a library's middleware for the methods the pack says it responds to", async () => {
+    const entries = await statedFor(
+      {
+        "src/server.ts": `
+          import express, { Router } from "express";
+          import preflight from "preflight";
+
+          const app = express();
+          const orders = Router();
+          orders.get("/:id", (req, res) => res.json({}));
+          app.use(preflight());
+          app.use("/api", preflight({ origin: "*" }), orders);
+          app.listen(3000);
+        `,
+      },
+      expressLike,
+    );
+
+    expect(
+      entries?.map((entry) => [entry.by, entry.path, entry.methods]),
+    ).toEqual([
+      ["middleware", "/{path*}", ["OPTIONS"]],
+      ["middleware", "/api/{path*}", ["OPTIONS"]],
     ]);
   });
 

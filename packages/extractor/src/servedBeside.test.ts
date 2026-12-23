@@ -6,13 +6,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   functionCallBinding,
+  readHttpMetadata,
   readServedBesideMetadata,
   restBinding,
+  withHttpMetadata,
 } from "@suss/behavioral-ir";
 
 import { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 
-import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  BoundaryBinding,
+  HttpMetadata,
+} from "@suss/behavioral-ir";
+import type { OtherMethods } from "./framework.js";
 
 function unit(
   kind: BehavioralSummary["kind"],
@@ -29,15 +36,10 @@ function unit(
   };
 }
 
-const route = (recognition: string) =>
+const route = (recognition: string, method = "GET") =>
   unit(
     "handler",
-    restBinding({
-      transport: "http",
-      recognition,
-      method: "GET",
-      path: "/orders",
-    }),
+    restBinding({ transport: "http", recognition, method, path: "/orders" }),
   );
 
 describe("a pack's statement of what serves requests beside its routes", () => {
@@ -70,6 +72,64 @@ describe("a pack's statement of what serves requests beside its routes", () => {
     expect(readServedBesideMetadata(other)).toBeUndefined();
     expect(readServedBesideMetadata(call)).toBeUndefined();
     expect(readServedBesideMetadata(helper)).toBeUndefined();
+  });
+});
+
+describe("the methods that get a response at a route's path beside its own", () => {
+  const every = { library: "shop-framework", versions: ">=1.0.0" };
+  const methodsFor = (
+    method: string,
+    otherMethods: OtherMethods,
+  ): HttpMetadata | undefined => {
+    const one = route("shop-framework", method);
+    stampServedBeside([one], "shop-framework", [], otherMethods);
+    return readHttpMetadata(one);
+  };
+
+  it("adds HEAD to a GET route alone, and OPTIONS to each route without it", () => {
+    const both = { headOnGet: every, optionsOnRoutes: every };
+
+    expect(methodsFor("GET", both)).toEqual({
+      alsoServes: ["HEAD"],
+      answeredFor: ["OPTIONS"],
+    });
+    expect(methodsFor("POST", both)).toEqual({ answeredFor: ["OPTIONS"] });
+    expect(methodsFor("OPTIONS", both)).toBeUndefined();
+    expect(methodsFor("*", both)).toBeUndefined();
+    expect(methodsFor("GET", { headOnGet: every })).toEqual({
+      alsoServes: ["HEAD"],
+    });
+    expect(methodsFor("GET", {})).toBeUndefined();
+  });
+
+  it("keeps what the route's http metadata already says", () => {
+    const one = route("shop-framework");
+    one.metadata = withHttpMetadata(undefined, { pathUncertain: true });
+    stampServedBeside([one], "shop-framework", [], { headOnGet: every });
+
+    expect(readHttpMetadata(one)).toEqual({
+      pathUncertain: true,
+      alsoServes: ["HEAD"],
+    });
+  });
+
+  it("adds them to a route the pack found without reading it, and to nothing else beside the routes", () => {
+    const one = route("shop-framework");
+    const at = { file: "app.ts", line: 3 };
+    stampServedBeside(
+      [one],
+      "shop-framework",
+      [
+        { by: "unread", path: "/feed", methods: ["GET", "POST"], ...at },
+        { by: "unread", path: "/any", ...at },
+        { by: "static", path: "/logo.png", methods: ["GET"], ...at },
+      ],
+      { headOnGet: every, optionsOnRoutes: every },
+    );
+
+    expect(
+      readServedBesideMetadata(one)?.entries.map((entry) => entry.methods),
+    ).toEqual([["GET", "POST", "HEAD", "OPTIONS"], undefined, ["GET"]]);
   });
 });
 

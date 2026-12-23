@@ -142,8 +142,44 @@ describe("a handler that tests the request's method", () => {
     expect(said(onlyPost, client("POST", "id"))).toEqual([]);
   });
 
-  it("gives a HEAD client nothing it didn't report for a GET one or a refusal", () => {
+  it("gives a HEAD client the responses for HEAD when the route is for every method", () => {
+    const testsHead = handler([
+      SENDS.get,
+      transition("ready", {
+        conditions: [negated(methodIs("GET")), methodIs("HEAD")],
+        output: response(503),
+      }),
+    ]);
+    expect(said(testsHead, client("HEAD"))).toEqual([UNHANDLED(503)]);
     expect(said(everyMethod, client("HEAD"))).toEqual([UNHANDLED(405)]);
+  });
+
+  it("keeps the responses for GET and for HEAD only where a GET route says it also serves HEAD", () => {
+    const refusals = [
+      transition("busy", {
+        conditions: [methodIs("GET")],
+        output: response(429),
+      }),
+      transition("ready", {
+        conditions: [methodIs("HEAD")],
+        output: response(503),
+      }),
+    ];
+    const fastapiRoute = handler(refusals, "GET");
+    const expressRoute = {
+      ...fastapiRoute,
+      metadata: withHttpMetadata(undefined, {
+        requestMethod: [["request", "method"]],
+        alsoServes: ["HEAD"],
+      }),
+    };
+
+    expect(said(fastapiRoute, client("HEAD"))).toEqual([UNHANDLED(429)]);
+    expect(said(expressRoute, client("HEAD"))).toEqual([
+      UNHANDLED(429),
+      UNHANDLED(503),
+    ]);
+    expect(said(expressRoute, client("GET"))).toEqual([UNHANDLED(429)]);
   });
 
   it("is compared whole with a client whose method suss couldn't read", () => {

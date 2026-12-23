@@ -122,6 +122,23 @@ export async function missingRouteReport(
   };
 }
 
+/** Three methods a GET route doesn't list. Most frameworks respond to the first two at its path anyway. */
+export const OTHER_METHODS = ["HEAD", "OPTIONS", "DELETE"];
+
+/** TypeScript that calls `url` once with each method, from `sendHEAD`, `sendOPTIONS` and so on. */
+export function callsWith(url: string, methods: readonly string[]): string {
+  return methods
+    .map(
+      (method) => `
+export async function send${method}(id: string) {
+  const res = await fetch(\`${url}\`, { method: "${method}" });
+  return res.ok;
+}
+`,
+    )
+    .join("");
+}
+
 export function typescript(...packs: string[]) {
   return (out: string) => [
     "extract",

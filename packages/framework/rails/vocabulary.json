@@ -73,6 +73,7 @@
   "IndexError": "language: Ruby's exception that ActionController::UnpermittedParameters inherits from",
   "KeyError": "language: Ruby's exception that ActionController::ParameterMissing inherits from",
   "public": "language: Ruby's visibility keyword. Rails: the directory whose files it serves ahead of the routes",
+  "actionpack": "Rails: the gem its router is in, which the version range for HEAD requests is for",
   "Bundler": "Bundler: the gem loader, whose `require` in config/application.rb loads every gem the Gemfile lists",
   "require": "language: Ruby's method that loads a file. Bundler: the method that loads the Gemfile's gems, each of which can add routes or middleware through its railtie",
   "use": "Rails: the config.middleware method that adds a middleware to the stack",

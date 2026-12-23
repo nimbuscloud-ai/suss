@@ -306,6 +306,22 @@ describe("what FastAPI serves beside its routes", () => {
     ]);
   });
 
+  it("lists HEAD beside GET for a route added as Starlette's, and not for one added as FastAPI's", async () => {
+    const beside = await besideOf([
+      ...ORDERS_APP,
+      "",
+      'app.add_route("/ready", order, methods=["GET"])',
+      'app.add_route("/upload", order, methods=["POST"])',
+      'app.add_api_route("/health", order, methods=["GET"])',
+    ]);
+
+    expect(beside.filter((entry) => entry.startsWith("unread"))).toEqual([
+      "unread GET,HEAD /ready",
+      "unread POST /upload",
+      "unread GET /health",
+    ]);
+  });
+
   it("moves or leaves out a docs page its keyword moves or turns off, and lists one it cannot read as any path", async () => {
     const beside = await besideOf([
       ...ORDERS_APP.map((line) =>

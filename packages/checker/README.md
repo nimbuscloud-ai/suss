@@ -33,7 +33,7 @@ A Lambda with an event for each route has a summary for each of them, and its co
 
 Two things still look at every path. A declared contract covers the whole handler, and a status the handler sends for another method is one it produces, so the client's branch for it isn't reported as dead.
 
-A HEAD client counts as a GET client too, because Next.js and Express send HEAD to the code written for GET. When no response is left for the client's method, `checkAll` lists the call under `unchecked.routes`.
+A HEAD client is compared with the paths for HEAD, because Express's `app.all` and a Next.js API route both leave `HEAD` in `req.method`. A GET route whose `alsoServes` lists HEAD is the exception, and there the paths for GET count too. When no response is left for the client's method, `checkAll` lists the call under `unchecked.routes`.
 
 ## Flow reachability
 

@@ -13,9 +13,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  callsWith,
   edit,
   fixtureCopier,
   missingRoutes,
+  OTHER_METHODS,
   railsAndWorker,
   typescript,
 } from "./__fixtures__/missingRoute.js";
@@ -246,6 +248,98 @@ export async function listWrapped() {
   return shopGet("/api/wrapped");
 }
 `;
+
+describe("a client that sends a method the route doesn't list", () => {
+  it("reports none but DELETE in a Next.js app, which responds to HEAD and OPTIONS at a GET route", async () => {
+    const app = copyOf("missing-route-nextjs", "next-methods");
+    fs.appendFileSync(
+      path.join(app, "lib", "panel.ts"),
+      callsWith("/api/orders/\${id}/totals", OTHER_METHODS),
+    );
+
+    expect((await nextjsFindings(app)).map(calledFrom)).toEqual([
+      "loadSummary",
+      "sendDELETE",
+    ]);
+  }, 120_000);
+
+  it("reports none but DELETE in an Express app, which responds to HEAD and OPTIONS at a GET route", async () => {
+    const app = copyOf("missing-route-express", "express-methods");
+    fs.appendFileSync(
+      path.join(app, "src", "panel.ts"),
+      callsWith("/api/orders/\${id}/totals", OTHER_METHODS),
+    );
+
+    expect((await expressFindings(app)).map(calledFrom)).toEqual([
+      "loadSummary",
+      "sendDELETE",
+    ]);
+  }, 120_000);
+
+  it("reports an OPTIONS call to a path without a route in an Express app, until cors() responds to it", async () => {
+    const app = copyOf("missing-route-express", "express-cors");
+    fs.appendFileSync(
+      path.join(app, "src", "panel.ts"),
+      callsWith("/api/orders/\${id}/summary", ["OPTIONS"]),
+    );
+    expect((await expressFindings(app)).map(calledFrom)).toEqual([
+      "loadSummary",
+      "sendOPTIONS",
+    ]);
+
+    edit(
+      serverOf(app),
+      "app.use(express.json());",
+      "app.use(cors());\napp.use(express.json());",
+    );
+    edit(
+      serverOf(app),
+      'import express from "express";',
+      'import cors from "cors";\nimport express from "express";',
+    );
+    expect((await expressFindings(app)).map(calledFrom)).toEqual([
+      "loadSummary",
+    ]);
+  }, 120_000);
+
+  it("reports DELETE and OPTIONS in a Rails app, which serves only HEAD with a GET route, until middleware is added", async () => {
+    const app = copyOf("missing-route-rails", "rails-methods");
+    fs.appendFileSync(
+      path.join(app, "web", "src", "storefront.ts"),
+      callsWith(
+        "\${process.env.SHOP_API_URL}/orders/\${id}/totals",
+        OTHER_METHODS,
+      ),
+    );
+    expect((await railsFindings(app)).map(calledFrom)).toEqual([
+      "loadSummary",
+      "sendOPTIONS",
+      "sendDELETE",
+    ]);
+
+    fs.mkdirSync(path.join(app, "config", "initializers"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(app, "config", "initializers", "cors.rb"),
+      CORS_INITIALIZER,
+    );
+    expect(await railsFindings(app)).toEqual([]);
+  }, 120_000);
+});
+
+const CORS_INITIALIZER = `Rails.application.config.middleware.insert_before 0, Rack::Cors do
+  allow do
+    origins "*"
+    resource "*", headers: :any, methods: [:get, :post, :options]
+  end
+end
+`;
+
+/** The function whose call the finding is about. */
+function calledFrom(finding: Finding): string {
+  return finding.consumer.summary.split("::")[1] ?? "";
+}
 
 describe("an Express app whose client calls a renamed route", () => {
   it("reports the call once, and not the one its static mount serves", async () => {
