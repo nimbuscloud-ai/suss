@@ -2113,9 +2113,19 @@ const INIT_METHOD = "__init__";
  * once `plainClass` and `extendsOnly` show the class is plain.
  */
 function classBodyValueRelation(assignment: PyNode): string {
-  return field(assignment, "type") === null
+  return field(assignment, "type") === null || isNeverAField(assignment)
     ? "holdsProperty"
     : "declaresDefault";
+}
+
+/** Whether an annotated assignment is shared all the same: a `ClassVar`, or a name such as `__tablename__`. */
+function isNeverAField(assignment: PyNode): boolean {
+  const annotation = field(assignment, "type");
+  const name = field(assignment, "left")?.text ?? "";
+  return (
+    (annotation !== null && typeNameOf(annotation) === "ClassVar") ||
+    (name.startsWith("__") && name.endsWith("__"))
+  );
 }
 
 /** The base Python gives a class written without one. */

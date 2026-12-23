@@ -151,11 +151,11 @@ describe("Python: a FastAPI route over SQLModel", () => {
   it("leaves the add and the commit off the paths that raise before them", async () => {
     const summaries = await python();
 
-    expect(storageOn(summaries, "update_item", 404)).toEqual(["read Item@30"]);
-    expect(storageOn(summaries, "update_item", 403)).toEqual(["read Item@30"]);
+    expect(storageOn(summaries, "update_item", 404)).toEqual(["read item@30"]);
+    expect(storageOn(summaries, "update_item", 403)).toEqual(["read item@30"]);
     expect(storageOn(summaries, "update_item", 200)).toEqual([
-      "read Item@30",
-      "write Item@36",
+      "read item@30",
+      "write item@36",
       "write ?@37",
     ]);
   });
@@ -164,7 +164,7 @@ describe("Python: a FastAPI route over SQLModel", () => {
     const summaries = await python();
 
     expect(storageOn(summaries, "create_items", 400)).toEqual([
-      "write Item@46",
+      "write item@46",
     ]);
   });
 
@@ -173,8 +173,8 @@ describe("Python: a FastAPI route over SQLModel", () => {
 
     expect(storageOn(summaries, "delete_item", 400)).toEqual([]);
     expect(storageOn(summaries, "delete_item", 404)).toEqual([
-      "read Item@57",
-      "write Audit@63",
+      "read item@57",
+      "write audit@63",
       "write ?@64",
     ]);
   });

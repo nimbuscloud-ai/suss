@@ -17,12 +17,14 @@ import { ADAPTER_SIDES } from "@suss/ir-core";
 
 import { contract } from "./contract.js";
 import {
+  builtinDeclarations,
   extract,
   incompletenessPathFor,
   packSidesByName,
   packSpecFrom,
   splitSpec,
 } from "./extract.js";
+import { withoutIncludedPacks } from "./includedPacks.js";
 import { readerFoundNothing, valuesFor } from "./init.js";
 import { findInitTargets } from "./initTargets.js";
 import {
@@ -182,17 +184,24 @@ async function withTheirFolders(
   const candidates = setupReads(targets).filter(
     (entry): entry is ExtractEntry => entry.kind === "extract",
   );
+  const declarations = await builtinDeclarations();
   const taken = new Set<ExtractEntry>();
   const placed = reads.map((entry) => {
     if (entry.kind !== "extract" || !unplaced.has(entry)) {
       return entry;
     }
 
+    // A file written before init left an included pack out lists both.
+    const packs = withoutIncludedPacks(
+      entry.packs,
+      (spec) => splitSpec(spec).name,
+      declarations,
+    );
     const match = candidates.find(
       (candidate) =>
         !taken.has(candidate) &&
         candidate.language === entry.language &&
-        samePacks(candidate.packs, entry.packs),
+        samePacks(candidate.packs, packs),
     );
     if (match === undefined) {
       return entry;

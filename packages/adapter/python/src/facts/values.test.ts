@@ -758,6 +758,8 @@ describe("python value facts", () => {
     const source = [
       "class Job:",
       '    table = "orders"',
+      '    queue: ClassVar[str] = "jobs"',
+      '    __tablename__: str = "job"',
       '    region: str = "eu"',
       "    size: int",
       "",
@@ -770,7 +772,11 @@ describe("python value facts", () => {
         row[1],
         textAt(source, row[2] ?? ""),
       ]);
-    expect(named("holdsProperty")).toEqual([[cls?.[0], "table", '"orders"']]);
+    expect(named("holdsProperty")).toEqual([
+      [cls?.[0], "table", '"orders"'],
+      [cls?.[0], "queue", '"jobs"'],
+      [cls?.[0], "__tablename__", '"job"'],
+    ]);
     expect(named("declaresDefault")).toEqual([[cls?.[0], "region", '"eu"']]);
   });
 

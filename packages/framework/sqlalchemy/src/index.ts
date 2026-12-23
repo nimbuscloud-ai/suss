@@ -280,8 +280,8 @@ const COMBINED_BY = ["and_", "or_", "not_"];
 
 const CHAIN_START: CallStep = { to: "chainStart" };
 
-/** A mapped class is stored in the table its `__tablename__` says, and otherwise the chain names it by the class. */
-const TABLE_NAMING: readonly ClassNaming[] = [
+/** A mapped class is stored in the table its `__tablename__` says. A class without one goes by its own name. */
+export const TABLE_NAMING: readonly ClassNaming[] = [
   { attribute: "__tablename__" },
   "className",
 ];
@@ -294,8 +294,11 @@ interface ChainReading {
 }
 
 /** The container a chain stores to: the class the model pick finds, by its table. */
-function tableOf(model: ClassPick): ClassContainer {
-  return { ...model, named: TABLE_NAMING };
+function tableOf(
+  model: ClassPick,
+  named: readonly ClassNaming[],
+): ClassContainer {
+  return { ...model, named };
 }
 
 /**
@@ -363,6 +366,7 @@ export function queryCalls(
   types: QueryTypes,
   libraries: readonly string[],
   storageSystem: string,
+  naming: readonly ClassNaming[] = TABLE_NAMING,
 ): Match[] {
   const session = typed({ from: [types.module], named: types.types });
   const recordsNothing = types.recordsNothing ?? [];
@@ -389,7 +393,7 @@ export function queryCalls(
   )
     .methods(Object.fromEntries(types.writes.map((name) => [name, writes])))
     .otherwise(reads)
-    .container(tableOf(model))
+    .container(tableOf(model, naming))
     .example("db.query(User).filter(User.id == 1).first()");
   if (recordsNothing.length === 0) {
     return [accesses];
@@ -419,6 +423,7 @@ export function statementCalls(
   modules: readonly string[],
   libraries: readonly string[],
   storageSystem: string,
+  naming: readonly ClassNaming[] = TABLE_NAMING,
 ): Match {
   const statement = imported({
     from: modules,
@@ -442,7 +447,7 @@ export function statementCalls(
       { select: reads, insert: writes, update: writes, delete: writes },
       { of: [CHAIN_START] },
     )
-    .container(tableOf(model))
+    .container(tableOf(model, naming))
     .example("select(User.id).where(User.id == 1)");
 }
 
@@ -461,7 +466,9 @@ export function queryChains(
   const libraries = topPackages(types.map((one) => one.module));
   return pack(
     name,
-    types.flatMap((one) => queryCalls(one, libraries, options.storageSystem)),
+    types.flatMap((one) =>
+      queryCalls(one, libraries, options.storageSystem, models.tables),
+    ),
     {
       languages: ["python"],
       recognizedAs: "python-storage",
@@ -476,20 +483,30 @@ export function queryChains(
 export interface ModelsSaid {
   readonly words: PackWords;
   readonly classBodies: ClassBodyDeclaration[];
+  /** How a model's table gets its name, when it differs from `TABLE_NAMING`. */
+  readonly tables?: readonly ClassNaming[];
 }
 
 /** The build of this pack and of SQLModel's, which the extraction cache keys on. */
-export const PACK_VERSION = "1";
+export const PACK_VERSION = "2";
 
 /** The statements built with a function imported from one of the modules, recognized as the chains on a query are. */
 export function statementChains(
   name: string,
   modules: readonly string[],
   options: SqlalchemyPackOptions,
+  tables?: readonly ClassNaming[],
 ): PatternPack {
   return pack(
     name,
-    [statementCalls(modules, topPackages(modules), options.storageSystem)],
+    [
+      statementCalls(
+        modules,
+        topPackages(modules),
+        options.storageSystem,
+        tables,
+      ),
+    ],
     {
       languages: ["python"],
       recognizedAs: "python-storage",

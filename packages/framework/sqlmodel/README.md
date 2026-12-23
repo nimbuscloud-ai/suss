@@ -47,11 +47,20 @@ project imports from `sqlalchemy` for anything SQLModel does not
 re-export. Its words add `SQLModel` as a model's base, `exec` as a call
 handed the class, and SQLModel's own `select`.
 
+A project often lists both libraries, because Alembic and many SQLModel
+apps depend on `sqlalchemy` directly. This pack declares
+`includes: ["sqlalchemy"]`, so `suss init` suggests this pack alone, and a
+run given both leaves the sqlalchemy pack out. Each call is recorded once.
+
 ## What comes out
 
 One `interaction` effect per chain, with `class: "storage-access"`. The
 method at the end of the chain decides whether it is a read or a write,
-and the model it was called on becomes the table.
+and the model it was called on becomes the table. A model's table is its
+`__tablename__`, and SQLModel gives a model without one its class name in
+lower case, so `HeroTeamLink` is read as `heroteamlink`. A class that
+inherits SQLAlchemy's base instead goes by its own name, as it does with the
+sqlalchemy pack.
 
 A `Session` is read the same way wherever the body gets it: a parameter
 annotated `session: Session`, a local built by `Session(engine)` or opened

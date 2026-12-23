@@ -201,10 +201,10 @@ describe("Python: a classmethod written on the base class", () => {
         ?.identity.id,
     ).toBe("app/services.py::CreateInvoice.run");
     expect(tablesWrittenFrom(summaries, "app/main.py::create")).toContain(
-      "Invoice",
+      "invoice",
     );
     expect(tablesWrittenFrom(summaries, "app/main.py::void")).toContain(
-      "Invoice",
+      "invoice",
     );
   });
 
@@ -213,12 +213,12 @@ describe("Python: a classmethod written on the base class", () => {
 
     expect(
       tablesWrittenFrom(summaries, "app/main.py::create_logged"),
-    ).toContain("Invoice");
+    ).toContain("invoice");
     expect(tablesWrittenFrom(summaries, "app/main.py::create_built")).toContain(
-      "Invoice",
+      "invoice",
     );
     expect(tablesWrittenFrom(summaries, "app/main.py::create_later")).toContain(
-      "AuditEntry",
+      "auditentry",
     );
   });
 

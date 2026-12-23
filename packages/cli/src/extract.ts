@@ -62,6 +62,7 @@ import {
   formatMissingSubmodules,
   readSubmodules,
 } from "./gitSubmodules.js";
+import { packThatIncludes } from "./includedPacks.js";
 import { writeSummaries } from "./jsonStream.js";
 import {
   LANGUAGE_LABEL,
@@ -640,6 +641,8 @@ interface LoadedFactory {
   missingPaths: PackPathMissing[];
   /** The sides of boundaries the pack reads, from the module the run uses. */
   sides: readonly PackSide[];
+  /** The `-f` names of the packs whose patterns this one has too. */
+  includes: readonly string[];
 }
 
 /**
@@ -804,6 +807,7 @@ async function loadPackFactory(
         projectRoot,
       ),
       sides: sidesOfModule(mod),
+      includes: mod.declares?.includes ?? [],
     };
   };
 
@@ -855,25 +859,43 @@ function unmetConfigOf(
 }
 
 /**
- * Splits the packs a run asked for into those it can read with and those
- * that need an option the run did not give. A pack in the second list is
- * reported by the pack health block instead of stopping the run, along
- * with any path a config file gives where nothing exists.
+ * The packs a run asked for that it reads with. One that needs an option
+ * the run did not give is reported by the pack health block instead of
+ * stopping the run, along with any path a config file gives where nothing
+ * exists. One that another pack includes is left out, with a line saying so.
  */
-async function leaveOutUnconfigured(
+async function packsToReadWith(
   specs: readonly string[],
   language: Language,
   projectRoot: string,
 ): Promise<{ configured: string[] } & PacksOfRun> {
+  const asked: Array<{ spec: string; loaded: LoadedFactory }> = [];
+  for (const spec of specs) {
+    const loaded = await loadPackFactory(spec, projectRoot);
+    assertPackLanguage(loaded.name, language);
+    asked.push({ spec, loaded });
+  }
+
+  // A pack still waiting for its config reads nothing, so it can't stand
+  // in for the one it includes.
+  const reading = asked
+    .map((one) => one.loaded)
+    .filter((loaded) => loaded.unmetConfig === null);
   const configured: string[] = [];
   const needs: PackConfigNeed[] = [];
   const missingPaths: PackPathMissing[] = [];
   const sides = new Map<string, readonly PackSide[]>();
-  for (const spec of specs) {
-    const loaded = await loadPackFactory(spec, projectRoot);
-    assertPackLanguage(loaded.name, language);
-    missingPaths.push(...loaded.missingPaths);
+  for (const { spec, loaded } of asked) {
     sides.set(loaded.name, loaded.sides);
+    const outer = packThatIncludes(loaded.name, reading);
+    if (outer !== undefined) {
+      process.stderr.write(
+        `Left out the ${loaded.name} pack, because the ${outer.name} pack reads everything it reads.\n`,
+      );
+      continue;
+    }
+
+    missingPaths.push(...loaded.missingPaths);
     if (loaded.unmetConfig === null) {
       configured.push(spec);
       continue;
@@ -1223,7 +1245,7 @@ async function runTypeScript(
   const runRoot = workspaceRootFor(source.root);
   const stubOverlay = stubOverlayOf(loadStubs(runRoot));
   const testFiles = testFilesFor(options);
-  const { configured, ...packConfig } = await leaveOutUnconfigured(
+  const { configured, ...packConfig } = await packsToReadWith(
     options.frameworks,
     "typescript",
     runRoot,
@@ -1319,7 +1341,7 @@ async function runTypeScript(
 async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
   const stubOverlay = pythonStubOverlay(runOptions);
   const testFiles = testFilesFor(runOptions.options);
-  const { configured, ...packConfig } = await leaveOutUnconfigured(
+  const { configured, ...packConfig } = await packsToReadWith(
     runOptions.options.frameworks,
     "python",
     runOptions.root,
@@ -1409,7 +1431,7 @@ export function formatUnreadManifests(
 async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
   const stubOverlay = pythonStubOverlay(runOptions);
   const testFiles = testFilesFor(runOptions.options);
-  const { configured, ...packConfig } = await leaveOutUnconfigured(
+  const { configured, ...packConfig } = await packsToReadWith(
     runOptions.options.frameworks,
     "ruby",
     runOptions.root,

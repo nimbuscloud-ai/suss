@@ -19,6 +19,7 @@ import type {
   MessageBusSemantics,
 } from "@suss/behavioral-ir";
 import type {
+  ClassNaming,
   ClientResponse,
   RedirectDelivery,
   RequestPartRead,
@@ -319,8 +320,7 @@ export interface ClassContainer extends ClassPick {
   readonly named?: readonly ClassNaming[];
 }
 
-/** A class's own name, or the string its body assigns to an attribute: `__tablename__ = "recipes"`. */
-export type ClassNaming = "className" | { readonly attribute: string };
+export type { ClassNaming };
 
 /**
  * The member the steps reach, as a container. Prisma lowercases a model's

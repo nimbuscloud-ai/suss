@@ -95,6 +95,12 @@ export interface PackDeclaration {
    */
   shippedWith?: PackLanguage;
   /**
+   * Packs, by `-f` name, whose patterns this one has too, as `sqlmodel`
+   * has the ones of `sqlalchemy`. A run given both leaves the listed one
+   * out, since a call read by both would be recorded twice.
+   */
+  includes?: readonly string[];
+  /**
    * Text in a source file that shows the project calls a library the
    * language ships. No manifest can say that a project uses fetch, so
    * `suss init` looks for a call before it sets up a project on the

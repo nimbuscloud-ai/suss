@@ -6,7 +6,12 @@ import { sqlStatements } from "./sqlStatements.js";
 import { storageCalls } from "./storage.js";
 
 import type { Effect } from "@suss/behavioral-ir";
-import type { Comparison, PassedTo, StatedSlot } from "@suss/extractor";
+import type {
+  ClassNaming,
+  Comparison,
+  PassedTo,
+  StatedSlot,
+} from "@suss/extractor";
 import type { CallStep, ClassPick, ToReceiver } from "./chain.js";
 import type { CallOps, ValueOps } from "./ops.js";
 import type { Match } from "./pack.js";
@@ -642,20 +647,22 @@ describe("the name a class container gives the class it found", () => {
     ...classNamed(name),
     classAttribute: (attribute) => (attribute === "table" ? table : null),
   });
-  const queries = storageCalls(
-    { system: "vault", client: SESSION, clientAt: FIRST },
-    { outermost: true },
-  )
-    .otherwise({ kind: "read" })
-    .container({
-      class: { of: [{ to: "chainStart" }], at: 0 },
-      notFrom: [],
-      named: [{ attribute: "table" }, "className"],
-    });
-  const containerFor = (model: ValueOps) =>
+  const queriesNaming = (named: readonly ClassNaming[]) =>
+    storageCalls(
+      { system: "vault", client: SESSION, clientAt: FIRST },
+      { outermost: true },
+    )
+      .otherwise({ kind: "read" })
+      .container({
+        class: { of: [{ to: "chainStart" }], at: 0 },
+        notFrom: [],
+        named,
+      });
+  const queries = queriesNaming([{ attribute: "table" }, "className"]);
+  const containerFor = (model: ValueOps, chain = queries) =>
     containers(
       run(
-        [queries],
+        [chain],
         lastOf(chainOf({ method: "query", onSession: true, args: [model] })),
       ).effects,
     );
@@ -665,14 +672,38 @@ describe("the name a class container gives the class it found", () => {
     expect(containerFor(tabled("Notes", null))).toEqual(["Notes"]);
   });
 
-  it("tells the adapter the attributes it names a class by", () => {
+  it("is the class's name in lower case when it inherits a base whose library names a table that way", () => {
+    const base = { from: ["vault"], named: ["Model"] };
+    const lowered = queriesNaming([
+      { attribute: "table" },
+      { lowerCaseNameOf: [base] },
+      "className",
+    ]);
+    const inheriting = (name: string, table: string | null): ValueOps => ({
+      ...tabled(name, table),
+      classInherits: (bases) => bases.includes(base),
+    });
+
+    expect(containerFor(inheriting("HeroTeamLink", null), lowered)).toEqual([
+      "heroteamlink",
+    ]);
+    expect(containerFor(inheriting("Hero", "Heroes"), lowered)).toEqual([
+      "Heroes",
+    ]);
+    expect(containerFor(tabled("Team", null), lowered)).toEqual(["Team"]);
+  });
+
+  it("tells the adapter how it names a class", () => {
     const [hook] =
       pack("vault", [queries], {
         languages: ["python"],
         recognizedAs: "@suss/vault-test",
       }).invocationRecognizers ?? [];
 
-    expect(hook?.containerAttributes).toEqual(["table"]);
+    expect(hook?.containerNaming).toEqual([
+      { attribute: "table" },
+      "className",
+    ]);
   });
 });
 
