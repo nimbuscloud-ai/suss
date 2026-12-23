@@ -6,8 +6,6 @@
   "src/bootstrap/programImports.ts": "importsIn reads the path an import statement is written with, which can only be a string",
   "src/discovery/clientCall.ts": "discoverClientCalls, clientReceiverCheckFor",
   "src/discovery/decoratedMembers.ts": "callableOf",
-  "src/discovery/decoratedMethod.ts": "resolveResolverClassTypeName",
-  "src/discovery/decoratorComposition.ts": "statesAValue",
   "src/discovery/graphqlClientConstruction.ts": "constructionRegistryStatus, constructionRef",
   "src/discovery/graphqlShared.ts": "writtenStringText, isDocumentTag, documentTagOrigin, declarationFileOf, loadCarrying, singleLine, importedVariableInitializers, resolveGqlTemplateText, resolveTypedDocumentHeader, evaluateObjectLiteralAsJson, and documentNodeCastTypeArgs, which reads the type written on a cast rather than peeling the cast off",
   "src/discovery/graphqlWrapper.ts": "parameterBehind",

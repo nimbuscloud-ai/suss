@@ -25,6 +25,7 @@ export class OrdersController {
 | You write | suss records |
 |---|---|
 | `@Controller("orders")` with `@Get(":id")` | `GET /orders/:id` (and `@Post`, `@Put`, `@Delete`, `@Patch`, `@Options`, `@Head`, plus `@All` matching any method) |
+| `@Api("orders")`, a decorator of your own that calls ``Controller(`api/${path}`)`` | the path and version it gives `Controller`, here `/api/orders` |
 | `app.setGlobalPrefix("api", { exclude })` | `/api` in front of every route except paths in `exclude` |
 | `app.enableVersioning(...)` with `@Version("2")` or `@Controller({ version })` | `/v2/...` in the route path under URI versioning, or a shared path under header and media-type versioning |
 | `return value` or reaching the end of a method | a 201 response on `@Post` and 200 on other methods |
@@ -49,8 +50,11 @@ statements:
     composes: { module: "@nestjs/common", name: Controller }
 ```
 
+suss can't see what a decorator from a package does with its arguments. It takes the path from the class, so a prefix the package adds is missing.
+
 ## What it can't read
 
+- A route decorator of your own, such as `GetJson(path)` that calls `Get(path)`, isn't matched, and its route is missing.
 - `@Param("id")` and `@Query("search")` record that the handler reads path or query parameters, not the individual field names.
 - When code throws `new HttpException(body, status)`, suss records the throw without reading `status` (built-in subclasses like `BadRequestException` record their status code).
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.

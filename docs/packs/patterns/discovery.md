@@ -262,7 +262,11 @@ class UsersController {
 }
 ```
 
-The pair above gives `/users/:id`, and a constant passed by name resolves to the string it was written with. NestJS REST declares it with `{ Get: "GET", Post: "POST", ... }`. NestJS microservices declares it for `@EventPattern` and `@MessagePattern`.
+The pair above gives `/users/:id`, and a constant passed by name resolves to the string it was written with.
+
+A project's own decorator matches when it calls a listed one, and the path is the one it passes. With `Api = (path) => Controller("api/" + path)`, a class under `@Api("users")` is at `/api/users`. When a wrapper gives a path that doesn't come to one string, the route goes out without a path and doesn't pair.
+
+NestJS REST declares it with `{ Get: "GET", Post: "POST", ... }`. NestJS microservices declares it for `@EventPattern` and `@MessagePattern`.
 
 Three optional fields cover how the framework sets a status and a path that the handler doesn't write itself:
 

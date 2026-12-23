@@ -68,7 +68,16 @@ Getting several names back is normal. A wrapper that combines two
 library decorators applies both of them, so a caller looks for the one
 it cares about instead of expecting a single answer.
 
-The result is memoized against the declaration. One wrapper is applied
+What the framework's decorator is given is a separate question, because a
+wrapper can change it. `(path) => Controller(`api/${path}`)` applied as
+`@Api("cats")` gives `Controller` the path `api/cats`. So discovery finds
+the framework call inside the wrapper and reads its arguments with the
+wrapper's parameters bound to what the class passed. When the wrapper
+makes one of several calls, as `path ? Controller(path) : Controller()`
+does, the evaluator says which one the class's arguments pick. If they
+don't settle it, the route has no path.
+
+The result of `importedNamesOf` is memoized against the declaration. One wrapper is applied
 across hundreds of files, and the question is about the wrapper itself,
 whichever use of it prompted the question.
 

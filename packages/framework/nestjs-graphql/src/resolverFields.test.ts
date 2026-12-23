@@ -1,3 +1,4 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: every string with `${...}` here is TypeScript source for the project under test.
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
@@ -211,6 +212,80 @@ describe("the type a resolver's fields are on", () => {
 
     expect(fieldsIn(summaries)).toEqual(["Recipe.cook RecipesResolver.cook"]);
   });
+
+  it.each<[string, string, string, string]>([
+    [
+      "passes the type on",
+      "(type: TypeFunction) => applyDecorators(Resolver(type))",
+      "@Own(() => Recipe)",
+      "Recipe",
+    ],
+    [
+      "passes its second argument on",
+      "(tag: string, type: TypeFunction) => applyDecorators(SetMetadata(tag, 1), Resolver(type))",
+      '@Own("tag", () => Recipe)',
+      "Recipe",
+    ],
+    [
+      "makes the type function itself",
+      "(model: unknown) => applyDecorators(Resolver(() => model))",
+      "@Own(Recipe)",
+      "Recipe",
+    ],
+    [
+      "works the name out",
+      "(name: string) => applyDecorators(Resolver(`${name}Type`))",
+      '@Own("Recipe")',
+      "RecipeType",
+    ],
+    [
+      "picks a call by whether there is a type",
+      "(type?: TypeFunction) => applyDecorators(type ? Resolver(type) : Resolver())",
+      "@Own(() => Recipe)",
+      "Recipe",
+    ],
+    [
+      "has a default type",
+      "(type: TypeFunction = () => Recipe) => applyDecorators(Resolver(type))",
+      "@Own()",
+      "Recipe",
+    ],
+    [
+      "is given no type",
+      "(type?: TypeFunction) => applyDecorators(Resolver(type))",
+      "@Own()",
+      "?",
+    ],
+    [
+      "takes the type in an object",
+      "({ type }: { type: TypeFunction }) => applyDecorators(Resolver(type))",
+      "@Own({ type: () => Recipe })",
+      "?",
+    ],
+  ])(
+    "reads a project's own resolver decorator that %s",
+    async (_title, own, applied, type) => {
+      const summaries = await summariesOf({
+        recipe: `${IMPORTS}\n@ObjectType() export class Recipe {}`,
+        own: `
+        import { applyDecorators, SetMetadata } from "@nestjs/common";
+        import { Resolver } from "@nestjs/graphql";
+        import { Recipe } from "./recipe";
+        type TypeFunction = () => unknown;
+        export const Own = ${own};`,
+        app: `
+        ${IMPORTS}
+        import { Own } from "./own";
+        import { Recipe } from "./recipe";
+        ${applied}
+        export class RecipesResolver { @ResolveField() cook() { return null; } }`,
+      });
+
+      expect(fieldsIn(summaries)).toEqual([
+        `${type}.cook RecipesResolver.cook`,
+      ]);
+    },
+  );
 
   it("leaves a decorator of the project's own with the same name alone", async () => {
     const summaries = await summariesOf({

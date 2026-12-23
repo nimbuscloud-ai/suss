@@ -328,6 +328,7 @@ function caughtProject(appError: string, fallback = "none"): void {
     }),
   ]);
   write("node_modules/@nestjs/common/index.d.ts", [
+    "export declare const applyDecorators: (...args: unknown[]) => ClassDecorator;",
     "export declare const Controller: (...args: unknown[]) => ClassDecorator;",
     "export declare const Get: (...args: unknown[]) => MethodDecorator;",
     "export declare class HttpException extends Error {}",
@@ -412,6 +413,72 @@ describe("a cached run over a NestJS route whose catch tests a class", () => {
     expect(statusesOf(fresh)).not.toContain(404);
     expect(partial.written).toBe(fresh.written);
   });
+});
+
+describe("a cached run over a controller under the project's own decorator", () => {
+  const wrapper = (path: string): string[] => [
+    'import { applyDecorators, Controller } from "@nestjs/common";',
+    'import { PREFIX } from "./prefix";',
+    "",
+    "export function Api(path: string) {",
+    `  return applyDecorators(Controller(${path}));`,
+    "}",
+  ];
+
+  function pathsIn(run: Run): unknown[] {
+    const summaries: Array<{
+      kind: string;
+      identity: { boundaryBinding: { semantics: { path?: string } } | null };
+    }> = JSON.parse(run.written);
+    return summaries
+      .filter((summary) => summary.kind === "handler")
+      .map((summary) => summary.identity.boundaryBinding?.semantics.path);
+  }
+
+  it.each<[string, string, string[], string]>([
+    [
+      "the decorator changes",
+      "src/api.ts",
+      wrapper('PREFIX + "/v2/" + path'),
+      "/api/v2/cats/:id",
+    ],
+    [
+      "a constant the decorator reads changes",
+      "src/prefix.ts",
+      ['export const PREFIX = "internal";'],
+      "/internal/cats/:id",
+    ],
+  ])(
+    "writes what a run without the cache writes after %s",
+    (_title, file, lines, path) => {
+      caughtProject("export class AppError extends Error {}");
+      write("src/prefix.ts", ['export const PREFIX = "api";']);
+      write("src/api.ts", wrapper('PREFIX + "/" + path'));
+      write("src/cats.controller.ts", [
+        'import { Get } from "@nestjs/common";',
+        'import { Api } from "./api";',
+        "",
+        '@Api("cats")',
+        "export class CatsController {",
+        '  @Get(":id")',
+        "  find(id: string) {",
+        "    return id;",
+        "  }",
+        "}",
+      ]);
+      expect(pathsIn(extract("cold", [], "nestjs-rest"))).toContain(
+        "/api/cats/:id",
+      );
+
+      write(file, lines);
+      const partial = extract("partial", [], "nestjs-rest");
+      const fresh = extract("fresh", ["--no-cache"], "nestjs-rest");
+
+      expect(partial.cacheLine).toContain("cache: partial");
+      expect(pathsIn(fresh)).toContain(path);
+      expect(partial.written).toBe(fresh.written);
+    },
+  );
 });
 
 function names(run: Run): string[] {

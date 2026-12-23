@@ -14,10 +14,17 @@
 
 import { Node, type SourceFile } from "ts-morph";
 
-import { constantOf, literalOf } from "@suss/values";
+import {
+  constantOf,
+  force,
+  isUndefined,
+  literalOf,
+  type Value,
+} from "@suss/values";
 
 import { recordMountPrefix } from "../depTracking.js";
 import { evaluatedValue } from "../values/evaluator.js";
+import { boundValue, passedFor } from "./boundExpression.js";
 import { importedDecoratorLocals } from "./decoratedMembers.js";
 import { applicationsMadeIn } from "./globalPrefix.js";
 import {
@@ -26,11 +33,11 @@ import {
   numberValueOf,
   objectLiteralOf,
   propertyOf,
-  stringValueOf,
 } from "./resolveValue.js";
 
 import type { RouteVersioning, VersionPlacement } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
+import type { BoundExpression } from "./boundExpression.js";
 import type { MountPrefixIndex } from "./registrationCall.js";
 
 /** The versions a route or an application states. Null in the list means every version. */
@@ -196,7 +203,12 @@ function versioningSetBy(
     defaultVersion:
       defaultVersion === null
         ? UNSTATED
-        : statedVersionOf(defaultVersion, versioning, modules, resolution),
+        : statedVersionOf(
+            { node: defaultVersion, calls: [] },
+            versioning,
+            modules,
+            resolution,
+          ),
   };
 }
 
@@ -237,23 +249,27 @@ function pathPrefixOf(
  * not settle to a string is unread as a whole.
  */
 export function statedVersionOf(
-  value: Node,
+  { node, calls }: BoundExpression,
   versioning: RouteVersioning,
   modules: string[],
   resolution: ResolutionStore | undefined,
 ): StatedVersion {
-  const entries = arrayElementsOf(value, resolution) ?? [value];
+  const entries = arrayElementsOf(node, resolution) ?? [node];
   const versions: Array<string | null> = [];
-  for (const entry of entries) {
+  for (const written of entries) {
+    const entry = passedFor({ node: written, calls }, resolution);
+    if (entry === null) {
+      return UNREAD_VERSION;
+    }
     if (
-      libraryExportPathsOf(entry, modules, resolution).includes(
+      libraryExportPathsOf(entry.node, modules, resolution).includes(
         versioning.neutral,
       )
     ) {
       versions.push(null);
       continue;
     }
-    const version = stringValueOf(entry, resolution);
+    const version = literalOf(boundValue(entry, resolution));
     if (version === null) {
       return UNREAD_VERSION;
     }
@@ -267,27 +283,46 @@ export function statedVersionOf(
  * plain string states none.
  */
 export function classVersionOf(
-  args: readonly Node[],
+  first: BoundExpression | undefined,
   versioning: RouteVersioning,
   modules: string[],
   resolution: ResolutionStore | undefined,
 ): StatedVersion {
-  const [first] = args;
   if (first === undefined) {
     return UNSTATED;
   }
-  const object = objectLiteralOf(first, resolution);
-  if (object === null) {
-    const value = evaluatedValue(first, resolution);
-    const mayState =
-      value.kind === "record" &&
-      (value.open || value.fields.has(versioning.option));
-    return mayState ? UNREAD_VERSION : UNSTATED;
+  const object = objectLiteralOf(first.node, resolution);
+  const written =
+    object === null ? null : propertyOf(object, versioning.option, resolution);
+  if (written !== null) {
+    const stated = passedFor({ node: written, calls: first.calls }, resolution);
+    return stated === null || isUndefined(boundValue(stated, resolution))
+      ? UNSTATED
+      : statedVersionOf(stated, versioning, modules, resolution);
   }
-  const stated = propertyOf(object, versioning.option, resolution);
-  return stated === null
-    ? UNSTATED
-    : statedVersionOf(stated, versioning, modules, resolution);
+
+  // A spread of something only the evaluator can read may state one.
+  const value = boundValue(first, resolution);
+  if (value.kind !== "record") {
+    return UNSTATED;
+  }
+  const field = value.fields.get(versioning.option);
+  if (field !== undefined) {
+    return versionsIn(force(field.value));
+  }
+  return value.open ? UNREAD_VERSION : UNSTATED;
+}
+
+function versionsIn(value: Value): StatedVersion {
+  if (isUndefined(value)) {
+    return UNSTATED;
+  }
+  const listed =
+    value.kind === "sequence" ? value.items.map((item) => item.value) : [value];
+  const versions = listed.map(literalOf);
+  return versions.includes(null)
+    ? UNREAD_VERSION
+    : { kind: "listed", versions };
 }
 
 /** What every route in one file needs to read the versions it serves. */
@@ -322,7 +357,7 @@ export function routeVersionsIn(
 /** The version segments one route is served under, from `versionSegmentsOf`. */
 export function routeVersionSegments(
   versions: RouteVersions,
-  classArgs: readonly Node[],
+  onClass: BoundExpression | undefined,
   routeDecorator: Node,
 ): ReadonlyArray<string | null> | null {
   const { app, decorators, versioning, modules, resolution } = versions;
@@ -336,7 +371,7 @@ export function routeVersionSegments(
       versioning,
       modules,
       resolution,
-    ) ?? classVersionOf(classArgs, versioning, modules, resolution);
+    ) ?? classVersionOf(onClass, versioning, modules, resolution);
   return versionSegmentsOf(app, stated);
 }
 
@@ -360,7 +395,12 @@ function methodVersionOf(
     const [argument] = decorator.getArguments();
     return argument === undefined
       ? UNREAD_VERSION
-      : statedVersionOf(argument, versioning, modules, resolution);
+      : statedVersionOf(
+          { node: argument, calls: [] },
+          versioning,
+          modules,
+          resolution,
+        );
   }
   return null;
 }
