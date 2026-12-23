@@ -27,6 +27,8 @@ export interface WrapperAnswer {
    * middleware in front of it at each place.
    */
   onRouter?: NonNullable<RegisteredUnit["onRouter"]>;
+  /** The route's own hooks, when the framework runs them event by event among the app's. */
+  ownHooks?: Pick<RegisteredUnit, "routeWrappers" | "routeWrapperStages">;
   /** What the index said, left out when nothing wraps the unit. */
   said?: string;
 }
@@ -36,18 +38,36 @@ export function wrapperAnswerFor(
   unit: RegisteredUnit,
   index: WrapperIndex,
 ): WrapperAnswer | null {
-  const { registrationSubjectId: subject, onRouter } = unit;
+  const { registrationSubjectId: subject, registeredBy, onRouter } = unit;
   if (subject === undefined) {
     return null;
   }
-  const call = unit.registeredBy?.call;
-  const said = saidAbout(unit, subject, index);
+
+  const ownHooks = ownHooksOf(unit);
+  const asked: RegisteredUnit = {
+    registrationSubjectId: subject,
+    ...(registeredBy === undefined ? {} : { registeredBy }),
+    ...(onRouter === undefined ? {} : { onRouter }),
+    ...ownHooks,
+  };
+  const said = saidAbout(asked, subject, index);
   return {
     subject,
-    ...(call === undefined ? {} : { call: nodeId(call) }),
+    ...(registeredBy === undefined ? {} : { call: nodeId(registeredBy.call) }),
     ...(onRouter === undefined ? {} : { onRouter }),
+    ...(ownHooks === undefined ? {} : { ownHooks }),
     ...(said === undefined ? {} : { said }),
   };
+}
+
+/** Undefined for middleware the route lists, which always runs inside the app's and changes only with the route's file. */
+function ownHooksOf({
+  routeWrappers,
+  routeWrapperStages,
+}: RegisteredUnit): WrapperAnswer["ownHooks"] {
+  return routeWrappers === undefined || routeWrapperStages === undefined
+    ? undefined
+    : { routeWrappers, routeWrapperStages };
 }
 
 /** Whether this run's index says the same about every unit of a file that hasn't changed. */
@@ -56,7 +76,7 @@ export function wrapperAnswersAgree(
   index: WrapperIndex,
   project: Project,
 ): boolean {
-  return stored.every(({ subject, call, onRouter, said }) => {
+  return stored.every(({ subject, call, onRouter, ownHooks, said }) => {
     const written = call === undefined ? undefined : callAt(call, project);
     const unit: RegisteredUnit = {
       registrationSubjectId: subject,
@@ -64,6 +84,7 @@ export function wrapperAnswersAgree(
         ? {}
         : { registeredBy: { call: written, as: "lastArgument" } }),
       ...(onRouter === undefined ? {} : { onRouter }),
+      ...ownHooks,
     };
     return saidAbout(unit, subject, index) === said;
   });

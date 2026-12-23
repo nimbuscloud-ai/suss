@@ -2209,11 +2209,8 @@ function stampWrappers(
     recordWrapperAnswer(answer);
   }
 
-  // The app's own wrappers come first and run outermost; the ones the
-  // route lists run inside them, in the order they are written.
   const applied = [
-    ...(wrappers?.wrappersFor(unit) ?? []),
-    ...(unit.routeWrappers ?? []),
+    ...(wrappers?.wrappersFor(unit) ?? unit.routeWrappers ?? []),
   ];
   if (applied.length === 0) {
     return;

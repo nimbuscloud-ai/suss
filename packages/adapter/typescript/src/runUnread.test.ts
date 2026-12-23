@@ -1289,7 +1289,17 @@ describe("a registration the pack doesn't read", () => {
             {
               method: "addHook",
               targetPosition: 1,
-              unread: { eventPosition: 0, respondsOn: ["before"] },
+              events: {
+                eventPosition: 0,
+                hooks: [
+                  {
+                    option: "before",
+                    continuationParam: 1,
+                    terminals: HANDLERS.terminals,
+                    values: [{ parameter: 0, methods: [] }],
+                  },
+                ],
+              },
             },
           ],
         }),
@@ -1328,13 +1338,39 @@ app.get("/a", () => 1);
   });
 
   it("doesn't make a partial run read a route again when it stays as it was", async () => {
-    fs.writeFileSync(file("app.ts"), `${APP}app.addHook("before", () => 2);\n`);
+    fs.writeFileSync(
+      file("app.ts"),
+      `${APP}app.addHook("before", app.guard);\n`,
+    );
     await run(packs);
     fs.writeFileSync(file("hooks.ts"), `${HOOKS}export const two = 2;\n`);
 
     const partial = await partialRun(packs);
 
     expect(partial.readAgain).toBe(1);
+    expect(gaps(partial)).toBe(1);
+  });
+
+  it("reads a route again when a helper its hook calls changes", async () => {
+    const helper = (body: string): string =>
+      `export function verify(request: any): void { ${body} }\n`;
+    fs.writeFileSync(file("verify.ts"), helper(""));
+    fs.writeFileSync(
+      file("guard.ts"),
+      `import { verify } from "./verify";
+export function guard(request: any) { verify(request); return 2; }
+`,
+    );
+    fs.writeFileSync(
+      file("app.ts"),
+      `import { guard } from "./guard";\n${APP}app.addHook("before", guard);\n`,
+    );
+    const first = await run(packs);
+    fs.writeFileSync(file("verify.ts"), helper("request.jwtVerify();"));
+
+    const partial = await partialRun(packs);
+
+    expect(first.summaries.flatMap((one) => one.gaps)).toEqual([]);
     expect(gaps(partial)).toBe(1);
   });
 });

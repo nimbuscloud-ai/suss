@@ -1,16 +1,9 @@
 /**
  * What a run could not read that only its walk of the files can tell:
-<<<<<<< HEAD
  * files it went on without, files whose exports could not be followed,
- * pack hooks that threw, and registration helpers that did not match any
- * call. The cache keeps it with the entry, so a run served from the cache
- * reports it again.
-=======
- * files whose exports could not be followed, pack hooks that threw,
- * registration helpers that did not match any call, and registrations
- * on an app of a kind the pack does not read. The cache keeps it
- * with the entry, so a run served from the cache reports it again.
->>>>>>> e3d35f44f (fix(fastify): list the plugins, routes and hooks suss doesn't read)
+ * pack hooks that threw, registration helpers that did not match any
+ * call, and registrations on an app of a kind the pack does not read. The
+ * cache keeps it with the entry, so a cached run reports it again.
  */
 
 import path from "node:path";

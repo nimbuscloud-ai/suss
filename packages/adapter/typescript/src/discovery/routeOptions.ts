@@ -36,7 +36,7 @@ export interface ReadRouteOptions {
   /** What the handler's key is set to, which is a method when it is written as one. */
   handler: Node | null;
   /** The functions under each hook's key, in the order they run. */
-  hooks: { hook: RouteHook; values: Node[] }[];
+  hooks: { hook: RouteHook; stage: number; values: Node[] }[];
   /** Which part could not be read, as a sentence for the summary. */
   unread: string | null;
 }
@@ -66,11 +66,13 @@ export function readRouteOptions(
       ? methods.map((method) => ({ method, path }))
       : [],
     handler: valueAlong(options.handler, set, resolution),
-    hooks: options.hooks.flatMap((hook) => {
+    hooks: options.hooks.flatMap((hook, stage) => {
       const written = set.get(hook.option);
-      return written === undefined
-        ? []
-        : [{ hook, values: arrayElementsOf(written, resolution) ?? [written] }];
+      if (written === undefined) {
+        return [];
+      }
+      const values = arrayElementsOf(written, resolution) ?? [written];
+      return [{ hook, stage, values }];
     }),
     unread: unreadPartOf(object, options, methods, path, resolution),
   };

@@ -621,21 +621,22 @@ describe("fastifyFramework: the calls suss doesn't read", () => {
     }
   `;
 
-  it("lists each plugin and hook that may respond, with its file and line", async () => {
+  it("lists each plugin and hook it couldn't follow, with its file and line", async () => {
     const { routes, unread } = await run({
       "orders.ts": ORDERS,
       "app.ts": `import Fastify from "fastify";
 import { orders } from "./orders.js";
 const app = Fastify({ logger: true });
 app.addHook("preHandler", async (request, reply) => reply.code(401).send({}));
-app.addHook("onClose", async () => {});
+app.addHook("preHandler", app.authenticate);
+app.addHook("onClose", app.closeStore);
 app.get("/health", async () => ({ ok: true }));
 app.route({ method: "GET", url: "/users", handler: async () => [] });
 app.register(orders, { prefix: "/v1/orders" });
 app.setErrorHandler((error, request, reply) => reply.code(500).send({}));
 app.register(import("@fastify/cors"));
 app.register(async (inner) => {
-  inner.addHook("onRequest", async () => {});
+  inner.addHook("onRequest", app.authenticate);
 });
 app.log.info("up");
 app.listen({ port: 3000 });
@@ -644,10 +645,10 @@ app.listen({ port: 3000 });
 
     expect(routes).toHaveLength(3);
     expect([...unread].sort()).toEqual([
-      'app.addHook("preHandler") /shop/src/app.ts:4',
-      "app.register /shop/src/app.ts:10",
-      "app.setErrorHandler /shop/src/app.ts:9",
-      'inner.addHook("onRequest") /shop/src/app.ts:12',
+      'app.addHook("preHandler") /shop/src/app.ts:5',
+      "app.register /shop/src/app.ts:11",
+      "app.setErrorHandler /shop/src/app.ts:10",
+      'inner.addHook("onRequest") /shop/src/app.ts:13',
     ]);
   });
 
@@ -728,14 +729,14 @@ const other = Fastify();
 const event = process.env.EVENT;
 app.get("/a", async () => ({ ok: true }));
 other.get("/b", async () => ({ ok: true }));
-app.addHook("onRequest", async () => {});
-app.addHook("onSend", async () => {});
+app.addHook("onRequest", app.authenticate);
+app.addHook("onResponse", app.record);
 app.addHook(event as any, async () => {});
 `,
     });
 
     const says =
-      "registers a hook that may respond before this route's handler does. suss doesn't read hooks like this one, and any response it sends is missing from this summary";
+      "registers a hook that may change what this route sends, and suss couldn't read it. Any response it sends is missing from this summary";
     expect(gapsOf(routes[0])).toEqual([
       `The call to app.addHook("onRequest") at app.ts:7 ${says}`,
       `The call to app.addHook(event as any) at app.ts:9 ${says}`,

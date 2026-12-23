@@ -1174,19 +1174,28 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
    */
   inStackOrder?: true;
   /**
-   * Set when the pack can't read what the function does yet. Each route
-   * on the routable gets a gap saying the function may respond first,
-   * and the run lists the call among what it didn't read.
+   * Set when the call says which event the function runs on. The event
+   * decides how the function is read, and the function runs for every
+   * route on the routable and on what it mounts, wherever it's written.
    */
-  unread?: UnreadWrapper;
+  events?: HookEvents;
 }
 
-/** The registrations of an unread wrapper that can send a response, such as Fastify's `addHook("preHandler", fn)`. */
-export interface UnreadWrapper {
+/**
+ * The events a call such as Fastify's `addHook("preHandler", fn)` takes.
+ * When suss can't read the event or follow the function, and it may
+ * change the response, each route it runs for gets a gap and the run
+ * lists the call among what it didn't read.
+ */
+export interface HookEvents {
   /** Argument position of the event's name. */
   eventPosition: number;
-  /** The events that run before the handler and can respond. One suss can't read counts as one of them. */
-  respondsOn: readonly string[];
+  /**
+   * How to read the function for each event, in the order the events
+   * happen, with the event's name as `option`. A call for any other
+   * event has nothing to do with a route, so it is left out.
+   */
+  hooks: readonly RouteHook[];
 }
 
 /**
@@ -1320,6 +1329,19 @@ export interface RouteHook {
    * What a hook returns is not a response, so a pack leaves that out.
    */
   terminals: TerminalPattern[];
+  /**
+   * The parameters a plugin can add methods to, each with the methods
+   * the framework defines on it. A hook that calls any other method on
+   * one, or passes it to a function suss can't follow, may end the
+   * request there, so each route it runs for gets a gap.
+   */
+  values?: readonly HookValue[];
+}
+
+export interface HookValue {
+  /** Parameter position in the hook. */
+  parameter: number;
+  methods: readonly string[];
 }
 
 export interface DiscoveryPattern {

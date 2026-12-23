@@ -27,6 +27,7 @@ app.get("/orders/:id", async (request, reply) => {
 | `app.get("/orders/:id", handler)` | `GET /orders/:id` (and `.post`, `.put`, `.delete`, `.patch`, `.head`, `.options`, `.all` on `Fastify()` or `fastify()`) |
 | `app.route({ method, url, handler })` | the same, with one route for each method when `method` is a list |
 | `preHandler`, `onRequest` and the other hooks in a route's options | what each hook sends, on the route it runs for |
+| `app.addHook("preHandler", fn)` and the other hooks | the same, on every route of the app and its plugins |
 | `reply.code(201).send(body)`, `reply.status(201).send(body)` | a 201 response with `body` |
 | `reply.send(body)` or `return body` | a 200 response, or the status set earlier on that path |
 | `reply.code(201)`, `reply.status(201)`, `reply.statusCode = 201` | sets the status for the next send or return on that path |
@@ -44,6 +45,10 @@ app.get("/orders/:id", { preHandler: [requireUser, checkId] }, getOrder);
 ```
 
 A hook can be one function or a list, and each one gets a summary of its own. If `requireUser` sends a 401, all three routes above list it. A hook that runs after the response has gone out, such as `onResponse`, doesn't add to what the route sends.
+
+`app.addHook("onRequest", requireUser)` puts the hook on every route of the app and of the plugins in it, even those written before the call. A hook added inside a plugin stays in that plugin, unless `fastify-plugin` wraps it.
+
+Many hooks call a package to do the check, as in `await request.jwtVerify()`. suss can't see what that call sends or throws, so each route the hook runs for gets a gap that says where the call is. If a client handles a 401 from that route, `suss check` reports the branch as dead at low confidence, with that call as the reason.
 
 The options can be in a variable, spread from another object or imported. When suss can't read part of them, it still lists the route and says which part is missing.
 
@@ -85,7 +90,7 @@ suss tells you about some of the calls it skips:
 | You write | What suss says |
 |---|---|
 | `app.register(cors)`, or `@fastify/autoload` | `suss check` lists the call under `Not read`, with its file and line. Any routes that plugin adds are missing. |
-| `app.addHook("preHandler", fn)`, and `onRequest`, `preParsing` or `preValidation` | The same. Each route the hook runs for, in plugins too, also gets a gap saying the hook may respond before the handler does. |
+| `app.addHook("preHandler", app.authenticate)`, or any hook suss can't follow to a function in the project | The same. Each route the hook runs for also gets a gap saying the hook may change what the route sends. |
 
 - `suss check` lists `setErrorHandler` and `setNotFoundHandler` the same way. The responses they send are missing.
 - `suss check` doesn't report a client's call to a route a Fastify app doesn't have, because that route may be in a plugin suss didn't read.
