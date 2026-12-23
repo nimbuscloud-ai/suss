@@ -1747,6 +1747,7 @@ function sideLines(f: Finding, indent: string): string[] {
   const mergedSide = mergedSideOf(f);
   return [
     `${indent}provider: ${formatSide(f.provider)}`,
+    ...onlyWhenLines(f, `${indent}  `),
     ...(mergedSide === "provider"
       ? alsoFromLines(f, f.provider.summary, indent)
       : []),
@@ -1755,6 +1756,13 @@ function sideLines(f: Finding, indent: string): string[] {
       ? alsoFromLines(f, f.consumer.summary, indent)
       : []),
   ];
+}
+
+/** The condition a filter or another wrapper is registered under, when the finding is about one of its outcomes. */
+function onlyWhenLines({ provider }: Finding, indent: string): string[] {
+  return provider.onlyWhen === undefined
+    ? []
+    : [`${indent}only when: ${provider.onlyWhen}`];
 }
 
 function boundaryLine(f: Finding): string {
@@ -1781,13 +1789,18 @@ function sharedCauseBlock(
   const oneText = group.findings.every(
     (f) => normalizedDescription(f) === normalizedDescription(first),
   );
+  const oneCondition = group.findings.every(
+    (f) => f.provider.onlyWhen === first.provider.onlyWhen,
+  );
   const lines = [
     `[${formatSeverityHeader(first)}] ${first.kind} ${atBoundaries(group.findings)}`,
     ...(oneText ? [`  ${first.description}`] : []),
     ...suppressedLines(first),
     `  ${causeLine(group.cause)}`,
+    ...(oneCondition ? onlyWhenLines(first, "  ") : []),
   ];
-  for (const f of listed) {
+  for (const finding of listed) {
+    const f = oneCondition ? withoutOnlyWhen(finding) : finding;
     lines.push(
       `  ${boundaryLine(f)}`,
       ...(oneText ? [] : [`    ${f.description}`]),
@@ -1803,6 +1816,12 @@ function sharedCauseBlock(
   }
   lines.push(...groupRuleLines(groupRule(group, every), group));
   return lines;
+}
+
+/** The finding for a list whose heading has said the condition already. */
+function withoutOnlyWhen(f: Finding): Finding {
+  const { onlyWhen: _onlyWhen, ...provider } = f.provider;
+  return { ...f, provider };
 }
 
 /** Where an outcome comes from reads as it always has. Every other cause says the fact. */

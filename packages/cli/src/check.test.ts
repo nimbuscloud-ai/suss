@@ -15,7 +15,11 @@ import { check, checkDir, checkDirectory, renderFindings } from "./check.js";
 import { CHECK_EXIT_CODES } from "./checkOutcome.js";
 import { runCli } from "./run.js";
 
-import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  Finding,
+  Predicate,
+} from "@suss/behavioral-ir";
 
 function transition(
   id: string,
@@ -2518,6 +2522,50 @@ describe("findings one filter gives at many routes", () => {
     // The route that sends 403 from its own body is a finding of its own.
     expect(output).toContain("boundary: ts-rest (http) GET /health");
     expect(output.match(/\[ERROR\]/g)).toHaveLength(2);
+  });
+
+  it("says once what a request has to be for a filter that runs under a condition", () => {
+    const signedIn: Predicate = {
+      type: "opaque",
+      sourceText: "signed_in?",
+      reason: "complexExpression",
+    };
+    const { from } = filterForbids().metadata?.wrappers as {
+      from: { file: string; name: string };
+    };
+    const behind = (name: string, conditions: Predicate[]) => ({
+      ...providerWithRoute(name, "GET", `/${name}`, [
+        { ...filterForbids(), conditions },
+        transition(`${name}-200`, { statusCode: 200, isDefault: true }),
+      ]),
+      metadata: { wrappers: { applied: [{ ...from, conditions }] } },
+    });
+    const write = (own: Predicate[]): void => {
+      fs.writeFileSync(
+        path.join(tmpDir, "api.json"),
+        JSON.stringify([behind("orders", [signedIn]), behind("invoices", own)]),
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, "openapi.json"),
+        JSON.stringify(
+          ["orders", "invoices"].map((name) =>
+            openapiDocument("GET", `/${name}`, [200]),
+          ),
+        ),
+      );
+    };
+
+    write([signedIn]);
+    const alike = captureQuietly(() => checkDir({ dir: tmpDir })).output;
+    expect(alike).toContain(
+      "comes from: require_login (app/controllers/base_controller.rb:15)\n  only when: signed_in?\n",
+    );
+    expect(alike.match(/only when/g)).toHaveLength(1);
+
+    write([]);
+    const apart = captureQuietly(() => checkDir({ dir: tmpDir })).output;
+    expect(apart).toContain("\n      only when: signed_in?\n");
+    expect(apart.match(/only when/g)).toHaveLength(1);
   });
 
   it("lists every route under --all", () => {
