@@ -187,11 +187,16 @@ export function fastapiWrappers(modules: readonly string[]): PyWrapperForm[] {
 
 const PAGE_METHODS = ["GET", "HEAD"];
 
-/** The methods Starlette's `Route` serves when the call lists none: those its endpoint class defines, or GET for a function. */
+/**
+ * A route added as Starlette's `Route`. One that lists no methods serves
+ * those its endpoint class defines, or GET for a function. Unlike
+ * FastAPI's own routes, one for GET also serves HEAD.
+ */
 const STARLETTE_ROUTE: PyServingCall = {
   serves: "route",
   path: [{ at: 0 }, { keyword: "path" }],
   methods: { pick: { keyword: "methods" } },
+  headOnGet: { library: "starlette", versions: ">=0.13.6 <2.0.0" },
 };
 
 /** A websocket route, which a client opens with a GET. */
@@ -258,6 +263,8 @@ function shippedMiddleware(
  * under a path. A route added by a call, middleware the library does not
  * ship, and an error handler for the not-found error may serve any path.
  * Starlette's CORS middleware responds to a preflight `OPTIONS` itself.
+ * `otherMethods` is left out because a FastAPI route sends a 405 for HEAD
+ * and OPTIONS unless it lists them.
  * So may any other method, and any library call the app is handed to
  * other than a server or a test client.
  */
