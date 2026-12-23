@@ -1500,6 +1500,26 @@ export type TerminalMatch =
     }
   | {
       /**
+       * A library call that throws instead of returning, such as Next.js's
+       * `notFound()`. A path ends there the way it ends at a `throw`: a
+       * `catch` around the call catches it, and a function that makes the
+       * call throws to its own callers. The pattern's `kind` is `throw`.
+       */
+      type: "throwingCall";
+      functionName: string;
+      /** The modules the function is imported from, by prefix. An import under another name counts. */
+      importedFrom: string[];
+      /** Which of JavaScript's own error classes it throws an instance of. A `catch` that tests for another class lets the error past. */
+      errorClass?: string;
+      /**
+       * Why the framework may send another status for this call, such as a
+       * setting the pack doesn't read. The response is low confidence with
+       * this reason.
+       */
+      otherStatusDoubt?: string;
+    }
+  | {
+      /**
        * A return statement whose value is a JSX element or fragment. The
        * root element or component name is recorded in
        * `RawTerminal.component`. React, and any other JSX-based framework

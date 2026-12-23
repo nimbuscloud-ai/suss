@@ -16,9 +16,7 @@
 import { createHash } from "node:crypto";
 
 import {
-  BOUNDARY_ROLE,
   CallTargets,
-  exchangesHttpResponses,
   readWrapperMetadata,
   type WrapperIndex,
   withWrapperMetadata,
@@ -38,6 +36,7 @@ import {
   lowConfidence,
   type ResolvedWrapper,
   resolvedHandlersOf,
+  sendsResponses,
   uncaughtResponse,
   withContractStatusGaps,
   withDistinctIds,
@@ -114,14 +113,9 @@ export function composeCalleeThrows(
 
 /** A route, or code the framework runs around one. */
 function servesRequests(summary: BehavioralSummary): boolean {
-  if (summary.kind === "middleware") {
-    return true;
-  }
-  const binding = summary.identity.boundaryBinding;
   return (
-    BOUNDARY_ROLE[summary.kind] === "provider" &&
-    binding !== null &&
-    exchangesHttpResponses(binding)
+    summary.kind === "middleware" ||
+    sendsResponses(summary.kind, summary.identity.boundaryBinding)
   );
 }
 
@@ -259,7 +253,7 @@ function outputsAtCall(
   for (const raise of raises) {
     const atCall = outputAtCall(raise, caller);
     if (atCall !== null) {
-      const { output, doubt } = atCall;
+      const { output, doubt = raise.doubt } = atCall;
       const handed = output.type === "throw" || mayBeHandled(raise, caller);
       const raised = handed ? classOf(raise) : undefined;
       const fields = raised?.statusFields;

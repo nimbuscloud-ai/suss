@@ -208,6 +208,7 @@
   "theInput": "suss: message location, the call's whole input is one message",
   "throw": "suss: terminal kind",
   "throwExpression": "suss: TerminalMatch variant tag",
+  "throwingCall": "suss: TerminalMatch variant tag, a call to a library function that throws",
   "true": "JavaScript literal",
   "typescript": "language the adapter reads",
   "unchecked": "suss: graphqlUnboundClients value, list an unbound operation as not checked",

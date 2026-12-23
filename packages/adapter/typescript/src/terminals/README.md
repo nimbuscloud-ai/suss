@@ -15,7 +15,8 @@ It runs once per discovered unit, after discovery and before assembly. It receiv
 - `argumentCall.ts:tryMatchParameterArgumentCall` matches a call that passes the response object to a library function that sends through it, `pipeline(file, res)` or `file.pipe(res)`.
 - `propertyWrite.ts:tryMatchParameterPropertyWrite` matches a response sent by assigning to a property of the response object, Koa's `ctx.body = order`. The walk visits assignments only for a pack that declares this match.
 - `unreadSendSites.ts:findUnreadSendSites` finds the statements a pack lists in `unreadSends`, such as Fastify's `return reply`.
-- `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message. It also reads the statuses the thrown value sets, as the next section describes.
+- `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message. It also reads the statuses the thrown value sets, as "The status a thrown error sets" describes.
+- `throwingCall.ts:tryMatchThrowingCall` matches a call to a library function that throws, such as Next.js's `notFound()`. The call is the terminal, and assembly gives the path engine each such call as an ending, so the path stops there and a `catch` around it applies.
 - `errorStatus.ts:statusFromError` reads a status an error handler sends off the error it was handed, `err.status || 500`.
 - `extract.ts` contains field-extraction helpers that the per-pattern matchers share, such as the status code from a constructor name or the body from a property name.
 

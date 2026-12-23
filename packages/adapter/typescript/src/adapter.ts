@@ -92,6 +92,7 @@ import {
   SkippedFiles,
   type StatusWritePattern,
   type SubUnitOpsCarrier,
+  sendsResponses,
   stampClaimMetadata,
   stampModuleImports,
   stampModules,
@@ -1186,7 +1187,7 @@ function terminalsFor(
     unit.defaultStatusCode,
   );
   const declared = [
-    ...everyUnitTerminals,
+    ...withoutCallsReadBy(own, everyUnitTerminals),
     ...own,
     ...continuationTerminal(unit),
   ];
@@ -1197,6 +1198,26 @@ function terminalsFor(
     return declared;
   }
   return [...declared, FUNCTION_FALLTHROUGH_TERMINAL];
+}
+
+/**
+ * The terminals every unit is read with, without a throwing call the
+ * unit's own terminals list. Next.js sends another status for a
+ * `redirect()` in a server action than in a route handler.
+ */
+function withoutCallsReadBy(
+  own: readonly TerminalPattern[],
+  everyUnitTerminals: readonly TerminalPattern[],
+): TerminalPattern[] {
+  const listed = new Set(own.map(throwingCallListed));
+  return everyUnitTerminals.filter((pattern) => {
+    const call = throwingCallListed(pattern);
+    return call === null || !listed.has(call);
+  });
+}
+
+function throwingCallListed({ match }: TerminalPattern): string | null {
+  return match.type === "throwingCall" ? match.functionName : null;
 }
 
 /**
@@ -1952,7 +1973,6 @@ function extractFromSourceFile(
       if (rejections !== undefined) {
         raw.rejections = rejections;
       }
-      settleUncaughtThrows(raw, unit);
 
       const matchedPattern =
         unit.pattern ?? pack.discovery.find((d) => d.kind === unit.kind);
@@ -2114,6 +2134,7 @@ function extractFromSourceFile(
         }
       }
 
+      settleUncaughtThrows(raw);
       const summary = assembleSummary(raw, options);
       if (options?.gapHandling !== "silent") {
         for (const stop of unfollowedStopsOf(unit, wrappers)) {
@@ -2259,14 +2280,12 @@ function thrownStatusFallbackByPack(
  * Turns each throw the framework sends a status for into that response,
  * on a route with no error handler registered. Where one is, the throw
  * stays for composition to put through it, and a middleware's throws
- * stay for the routes it runs in front of.
+ * stay for the routes it runs in front of. Code that serves no route
+ * keeps its throws too, a page that calls `redirect()` or a client.
  */
-function settleUncaughtThrows(
-  raw: RawCodeStructure,
-  unit: DiscoveredUnit,
-): void {
+function settleUncaughtThrows(raw: RawCodeStructure): void {
   if (
-    unit.kind === "middleware" ||
+    !sendsResponses(raw.identity.kind, raw.boundaryBinding) ||
     raw.rejections !== undefined ||
     (raw.wrappers ?? []).some((wrapper) => wrapper.onThrow === true)
   ) {

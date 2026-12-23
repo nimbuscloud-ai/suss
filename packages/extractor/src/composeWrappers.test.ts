@@ -546,6 +546,27 @@ describe("composeWrappers", () => {
 
     expect(composeWrappers([route])[0]).toBe(route);
   });
+
+  it("sends the framework's status for a throw on a route, and leaves it a throw in a client of the route", () => {
+    const missing: Transition = {
+      ...throws("missing", [guard("!order")]),
+      output: {
+        type: "throw",
+        exceptionType: "notFound",
+        message: null,
+        statusWhenUncaught: 404,
+      },
+    };
+    const route = unit("route", "src/app.ts", [missing], { path: "/orders" });
+    const client: BehavioralSummary = { ...route, kind: "client" };
+
+    const [served, called] = composeWrappers([route, client]);
+
+    expect(served && statusesOf(served)).toEqual([
+      { type: "literal", value: 404 },
+    ]);
+    expect(called).toBe(client);
+  });
 });
 
 describe("composeWrappers and the declared contract", () => {

@@ -94,7 +94,7 @@ export { claimBinding } from "./claimBinding.js";
 export { clientResponseOf } from "./clientResponse.js";
 export { composeCalleeThrows } from "./composeCalleeThrows.js";
 export { composeUnits } from "./composeUnits.js";
-export { composeWrappers } from "./composeWrappers.js";
+export { composeWrappers, sendsResponses } from "./composeWrappers.js";
 export {
   type DeclaredModule,
   MODULE_SURFACE_RECOGNITION,
@@ -505,8 +505,9 @@ export interface RawTerminal {
   /** Set on a response that code suss didn't read sends, from the pattern's `unreadSend`. */
   unreadSend?: true;
   /**
-   * On a response, why its status may be another one: code suss didn't
-   * read was handed the response first and may set it. The transition
+   * On a response, or a throw that becomes one, why its status may be
+   * another one. Code suss didn't read was handed the response first and
+   * may set it, or the framework's config decides it. The transition
    * comes out at low confidence with this reason.
    */
   statusDoubt?: string;

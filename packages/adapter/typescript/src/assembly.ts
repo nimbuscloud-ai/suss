@@ -71,6 +71,7 @@ import {
   type StatusWriteSite,
   type WrittenStatus,
 } from "./terminals/statusWrites.js";
+import { isThrowingCall } from "./terminals/throwingCall.js";
 import { findUnreadSendSites } from "./terminals/unreadSendSites.js";
 import {
   lastUnfollowedText,
@@ -87,7 +88,7 @@ import {
 import { forEachDescendantOfKinds } from "./walk/rawDescent.js";
 import { peelValue } from "./walk/unwrap.js";
 
-import type { Effect, HandedError } from "@suss/behavioral-ir";
+import type { Effect, HandedError, RaisedClass } from "@suss/behavioral-ir";
 import type {
   AccessRecognizer,
   BodyContent,
@@ -108,6 +109,7 @@ import type {
 } from "@suss/extractor";
 import type { FunctionRoot } from "./conditions.js";
 import type { ResolutionStore } from "./facts/store.js";
+import type { Endings } from "./paths/lowering.js";
 import type {
   AnchorCallsOf,
   InvocationEffectLocation,
@@ -141,13 +143,16 @@ function underHandlers(
   terminal: RawTerminal,
   handlers: HandlersIn,
   func: FunctionRoot,
+  raisedByCall: RaisedClass | undefined,
 ): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls" | "handedOn"> {
-  if (terminal.kind !== "throw" || !Node.isThrowStatement(node)) {
+  if (terminal.kind !== "throw") {
     return {};
   }
   const caughtBy = handlers.around(node);
   const under = caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] };
-  const raised = raisedClassOf(node.getExpression());
+  const raised = Node.isThrowStatement(node)
+    ? raisedClassOf(node.getExpression())
+    : (raisedByCall ?? null);
   const thrown: Pick<RawBranch, "raised"> =
     raised === null
       ? {}
@@ -633,11 +638,14 @@ export function extractRawBranches(
   // path engine cannot enumerate comes back as the enclosing conditions
   // plus an opaque conjunct, so there is no second code path here.
   const endsPath = pathEndingKinds(terminalPatterns, within !== undefined);
-  const endings: ReadonlySet<Node> = new Set(
-    terminals
+  const endings: Endings = new Map([
+    ...terminals
       .filter(({ terminal }) => endsPath.has(terminal.kind))
-      .map(({ node }) => node),
-  );
+      .map(({ node }) => [node, "return"] as const),
+    ...terminals
+      .filter(isThrowingCall)
+      .map(({ node }) => [node, "throw"] as const),
+  ]);
   // `res.status(404)` inside `res.status(404).json(body)` is part of the
   // terminal, which reads its status already.
   const matched = new Set(terminals.map(({ node }) => node));
@@ -868,6 +876,11 @@ export function extractRawBranches(
 
   const settled = new Map<Node, SettledCondition | null>();
   const handlers = handlersIn(func);
+  const raisedByCall = new Map(
+    terminals.flatMap(({ node, raised }) =>
+      raised === undefined ? [] : [[node, raised] as const],
+    ),
+  );
   const placedAt = (
     node: Node,
     terminal: RawTerminal,
@@ -880,7 +893,13 @@ export function extractRawBranches(
     const marksOnPaths = marks.get(node) ?? [];
     const caughtOnPaths = caughtOn.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
-    const raise = underHandlers(node, terminal, handlers, func);
+    const raise = underHandlers(
+      node,
+      terminal,
+      handlers,
+      func,
+      raisedByCall.get(node),
+    );
     const branchOn = (
       infos: ConditionInfo[],
       caughtThrows: readonly CaughtThrow<Node>[],
