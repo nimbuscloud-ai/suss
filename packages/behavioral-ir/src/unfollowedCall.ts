@@ -28,7 +28,6 @@ import type { Gap } from "./index.js";
  * `selfCallInMixin`: a call on `self` in a mixin that does not define the method, so the class that mixes it in decides what runs.
  * `unsettledJob`: a call that enqueues a background job, where the run could not settle which job.
  * `handedBlock`: a call in a block a file hands to a method as it loads, where that method decides whether the block runs.
- * `fileMiddleware`: the function a file exports for the framework to run before a route, as Next.js's `proxy.ts` does, that the run could not resolve.
  */
 export type UnfollowedReason =
   | "noBody"
@@ -45,7 +44,8 @@ export type UnfollowedReason =
   | "selfCallInMixin"
   | "unsettledJob"
   | "handedBlock"
-  | "fileMiddleware";
+  /** Something the framework runs before a route's handler, such as a guard, that no summary describes. */
+  | "unreadBeforeRoute";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
@@ -56,6 +56,8 @@ export interface UnfollowedCall {
   readonly candidates?: number;
   /** True when every place the unit makes this call uses its result as a value. */
   readonly usedAsValue?: boolean;
+  /** What the framework calls something it runs around a route, such as "guard". */
+  readonly wrapperKind?: string;
 }
 
 /**
@@ -81,7 +83,7 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   selfCallInMixin: true,
   unsettledJob: true,
   handedBlock: true,
-  fileMiddleware: true,
+  unreadBeforeRoute: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -147,8 +149,8 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} enqueues a background job, and suss couldn't work out which job. What the job does is missing from this summary`,
   handedBlock: ({ callee }) =>
     `The call to ${callee} is in a block the file hands to another method as it loads, and that method decides whether the block runs. What runs there is missing from this summary`,
-  fileMiddleware: ({ callee }) =>
-    `The call to ${callee} is made by the framework before this route runs, and suss couldn't follow it to one function. What it sends instead of the route is missing from this summary`,
+  unreadBeforeRoute: ({ callee, wrapperKind }) =>
+    `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`,
 };
 
 export function unfollowedCallGap(stop: UnfollowedCall): Gap {

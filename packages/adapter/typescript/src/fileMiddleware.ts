@@ -148,7 +148,11 @@ function readMiddlewareFile(
           references: [
             { file, name: match.exportNames[0] ?? "default", unresolved: true },
           ],
-          unfollowed: { callee: name, reason: "fileMiddleware" },
+          unfollowed: {
+            callee: name,
+            reason: "unreadBeforeRoute",
+            wrapperKind: "middleware file",
+          },
         }),
   };
 }

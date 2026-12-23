@@ -25,7 +25,7 @@ describe("unfollowed calls", () => {
       selfCallInMixin: true,
       unsettledJob: true,
       handedBlock: true,
-      fileMiddleware: true,
+      unreadBeforeRoute: true,
     };
     for (const [reason, expected] of Object.entries(recorded)) {
       expect(worthRecording(reason as UnfollowedReason)).toBe(expected);
@@ -51,7 +51,7 @@ describe("unfollowed calls", () => {
       selfCallInMixin: "runs whatever the class that mixes it in provides",
       unsettledJob: "couldn't work out which job",
       handedBlock: "decides whether the block runs",
-      fileMiddleware: "is made by the framework before this route runs",
+      unreadBeforeRoute: "may respond first",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {
       const gap = unfollowedCallGap({
@@ -64,9 +64,18 @@ describe("unfollowed calls", () => {
         callee: "svc.run",
         consequence: "unknown",
       });
-      expect(gap.description).toContain("The call to svc.run ");
+      expect(gap.description).toContain("svc.run ");
       expect(gap.description).toContain(fragment);
     }
+  });
+
+  it("says what the framework calls something it runs around a route", () => {
+    const gap = unfollowedCallGap({
+      callee: "RolesGuard",
+      reason: "unreadBeforeRoute",
+      wrapperKind: "guard",
+    });
+    expect(gap.description).toContain("The guard RolesGuard runs before");
   });
 
   it("says several receivers when nobody counted them", () => {
