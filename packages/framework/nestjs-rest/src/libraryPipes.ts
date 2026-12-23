@@ -6,20 +6,12 @@
  * `exceptionFactory` makes the exception, which may have any status.
  */
 
-import { NEST_EXCEPTIONS } from "./httpStatus.js";
+import { NEST_RAISES } from "./httpStatus.js";
 
 import type { LibraryRefusal, LibraryWrapper } from "@suss/extractor";
 
 const MODULE = "@nestjs/common";
 const VERSIONS = { library: MODULE, versions: ">=8.0.0 <13.0.0" };
-
-/** The exception Nest makes for each status a pipe can be given. */
-const RAISES: Record<number, string[]> = Object.fromEntries(
-  Object.entries(NEST_EXCEPTIONS.codes).map(([name, status]) => [
-    status,
-    [`${MODULE}.${name}`, `${MODULE}.HttpException`, "globalThis.Error"],
-  ]),
-);
 
 interface PipeForm {
   /** Which argument has its options, counted from 0. */
@@ -37,7 +29,7 @@ function refusal(
     status: 400,
     statusFrom: { at: options, property: ["errorHttpStatusCode"] },
     replacedBy: [{ at: options, property: ["exceptionFactory"] }],
-    raises: RAISES,
+    raises: NEST_RAISES,
     statusFields: ["status"],
     ...only,
   };

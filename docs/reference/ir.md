@@ -833,14 +833,14 @@ A Next.js route also has one when `proxy.ts` or `middleware.ts` may run in front
 }
 ```
 
-A NestJS route has one for each guard, interceptor, pipe, exception filter and middleware that runs on it, since suss doesn't read what those send yet. A library's own guard or pipe counts too:
+A NestJS route has one for each interceptor, exception filter, middleware and pipe of the project that runs on it, since suss doesn't read those yet. A package's guard or pipe has one too when the pack doesn't list it:
 
 ```json
 {
   "type": "unfollowedCall",
   "consequence": "unknown",
-  "description": "The guard RolesGuard runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
-  "callee": "RolesGuard"
+  "description": "The pipe TrimPipe runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+  "callee": "TrimPipe"
 }
 ```
 

@@ -95,3 +95,15 @@ export const NEST_EXCEPTIONS = {
   },
   statusArgument: { HttpException: 1 },
 };
+
+/** The exception Nest itself throws for each status, for an exception filter to catch. */
+export const NEST_RAISES: Record<number, string[]> = Object.fromEntries(
+  Object.entries(NEST_EXCEPTIONS.codes).map(([name, status]) => [
+    status,
+    [
+      `@nestjs/common.${name}`,
+      "@nestjs/common.HttpException",
+      "globalThis.Error",
+    ],
+  ]),
+);
