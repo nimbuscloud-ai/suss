@@ -1265,16 +1265,26 @@ class FactValue implements ValueOps {
     return this.asClass()?.name() ?? null;
   }
 
-  /** Read off the class the adapter's `classKeyOf` gives where it has one, so it is the class `className` read. */
   classAttribute(attribute: string, notFrom: readonly string[]): string | null {
+    return this.classThatNames(notFrom)?.attribute(attribute) ?? null;
+  }
+
+  classInherits(
+    bases: readonly Inherits[],
+    notFrom: readonly string[],
+  ): boolean {
+    return this.classThatNames(notFrom)?.inherits(bases) ?? false;
+  }
+
+  /** The class the adapter's `classKeyOf` gives where it has one, so it is the class `className` read. */
+  private classThatNames(notFrom: readonly string[]): FactClass | null {
     const adapters = this.facts.classKeyOf;
     if (adapters === undefined) {
-      return this.asClass()?.attribute(attribute) ?? null;
+      return this.asClass();
     }
+
     const cls = adapters(this.key, notFrom);
-    return cls === null
-      ? null
-      : new FactClass(cls, this.facts).attribute(attribute);
+    return cls === null ? null : new FactClass(cls, this.facts);
   }
 
   /** Asked of the settled value, as `asArg` is, so an encoding kept in a name is still read. */

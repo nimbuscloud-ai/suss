@@ -37,6 +37,7 @@ import {
   generatedClientsUnder,
 } from "./generatedClients.js";
 import { readSubmodules } from "./gitSubmodules.js";
+import { withoutIncludedPacks } from "./includedPacks.js";
 import {
   detectLanguages,
   isSkippedDirectory,
@@ -510,8 +511,10 @@ export async function inspectProject(root: string): Promise<InitReport> {
   return {
     root: resolved,
     tsconfig: tsconfig ?? null,
-    suggestions: withoutIdleShippedPacks(
-      withGeneratedClients(resolved, suggestions),
+    suggestions: withoutIncludedPacks(
+      withoutIdleShippedPacks(withGeneratedClients(resolved, suggestions)),
+      (suggestion) => suggestion.name,
+      packs,
     ),
     languages,
     unread: declared.unread,

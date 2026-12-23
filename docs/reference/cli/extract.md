@@ -276,6 +276,12 @@ Twenty-seven of them read something other than TypeScript, and a run reads one l
 | Python | `fastapi`, `flask-restx`, `aws-lambda-python`, `celery`, `sqlalchemy`, `sqlmodel`, `bigquery-python`, `pytest`, `requests`, `httpx`, `aiohttp`, `grpcio` |
 | Ruby | `rails`, `graphql-ruby`, `aws-lambda-ruby`, `activerecord`, `activejob`, `sidekiq`, `bigquery-ruby`, `pg-ruby`, `rspec`, `minitest`, `factory-bot`, `fabrication`, `faraday`, `net-http`, `grpc-ruby` |
 
+### Packs that include another
+
+`sqlmodel` includes everything `sqlalchemy` reads. When a run asks for both, suss leaves `sqlalchemy` out and prints a line about it, and the run goes on. The options given to `sqlmodel` apply to the whole project.
+
+When `sqlmodel` still needs its `storageSystem`, `sqlalchemy` stays in.
+
 ### Custom packs
 
 A name that isn't on the list gets treated as a module to import, and that is how you run your own pack.

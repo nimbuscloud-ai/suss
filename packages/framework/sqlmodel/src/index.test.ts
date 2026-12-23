@@ -198,6 +198,167 @@ describe("a FastAPI handler using SQLModel", () => {
     ]);
   });
 
+  it("names a model's table by the class in lower case, unless the model says another", async () => {
+    write(
+      "app/__init__.py",
+      [
+        "from typing import ClassVar",
+        "from sqlmodel import Field, Session, SQLModel, delete, select, update",
+        "",
+        "class HeroBase(SQLModel):",
+        "    name: str",
+        "",
+        "class Hero(HeroBase, table=True):",
+        "    id: int | None = Field(default=None, primary_key=True)",
+        "",
+        "class HeroTeamLink(SQLModel, table=True):",
+        "    id: int = Field(primary_key=True)",
+        "",
+        "class Team(SQLModel, table=True):",
+        '    __tablename__ = "Teams"',
+        "    id: int = Field(primary_key=True)",
+        "",
+        "class Mission(SQLModel, table=True):",
+        '    __tablename__: ClassVar[str] = "missions"',
+        "    id: int = Field(primary_key=True)",
+        "",
+        "def one(session: Session, id: int):",
+        "    return session.get(Hero, id)",
+        "",
+        "def listed(session: Session):",
+        "    return session.exec(select(Hero).where(Hero.id == 1)).all()",
+        "",
+        "def add(session: Session, link: HeroTeamLink):",
+        "    session.add(link)",
+        "",
+        "def rename(session: Session):",
+        "    session.exec(update(Hero).values(name='x'))",
+        "",
+        "def clear(session: Session):",
+        "    session.exec(delete(Team))",
+        "",
+        "def missions(session: Session):",
+        "    return session.exec(select(Mission)).all()",
+        "",
+        "class Repository:",
+        "    def __init__(self, session: Session, model):",
+        "        self.session = session",
+        "        self.model = model",
+        "",
+        "    def all(self):",
+        "        return self.session.exec(select(self.model)).all()",
+        "",
+        "def through(session: Session):",
+        "    return Repository(session, Hero).all()",
+        "",
+      ].join("\n"),
+    );
+    const { summaries } = await extractPythonProject({
+      files: [...findPythonFiles(tmpDir)],
+      packs: [sqlmodelFramework({ storageSystem: "postgresql" })],
+      roots: [tmpDir],
+      modules: [{ name: "app", root: path.join(tmpDir, "app") }],
+      workspaceRoot: tmpDir,
+      cacheDir: null,
+    });
+
+    const storage = summaries
+      .flatMap((summary) => summary.transitions)
+      .flatMap((transition) => transition.effects)
+      .flatMap((effect) =>
+        effect.type === "interaction" &&
+        effect.interaction.class === "storage-access"
+          ? [effect]
+          : [],
+      );
+    const tables = storage.flatMap(({ binding }) =>
+      binding.semantics.name === "storage" ? [binding.semantics.container] : [],
+    );
+    // The repository's own read has no one table, so each caller's is beside it.
+    expect([...new Set(tables)]).toEqual([
+      "hero",
+      "heroteamlink",
+      "Teams",
+      "missions",
+      null,
+    ]);
+    expect(JSON.stringify(storage)).not.toContain('"Hero"');
+  });
+
+  it("keeps SQLAlchemy's naming for a SQLAlchemy model in the same project", async () => {
+    write(
+      "app/__init__.py",
+      [
+        "import sqlmodel",
+        "from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column",
+        "from sqlmodel import Field, SQLModel, select",
+        "",
+        "class Base(DeclarativeBase):",
+        "    pass",
+        "",
+        "class Team(Base):",
+        "    id: Mapped[int] = mapped_column(primary_key=True)",
+        "",
+        "class Hero(SQLModel, table=True):",
+        "    id: int = Field(primary_key=True)",
+        "",
+        "class Mission(sqlmodel.SQLModel, table=True):",
+        "    id: int = Field(primary_key=True)",
+        "",
+        "def teams(session: Session):",
+        "    return session.query(Team).all()",
+        "",
+        "def team(session: Session):",
+        "    return session.scalars(select(Team)).first()",
+        "",
+        "def heroes(session: Session):",
+        "    return session.query(Hero).all()",
+        "",
+        "def missions(session: Session):",
+        "    return session.query(Mission).all()",
+        "",
+        "class Repository:",
+        "    def __init__(self, model):",
+        "        self.model = model",
+        "",
+        "    def all(self, session: Session):",
+        "        return session.query(self.model).all()",
+        "",
+        "def through(session: Session):",
+        "    return Repository(Team).all(session)",
+        "",
+      ].join("\n"),
+    );
+    const { summaries } = await extractPythonProject({
+      files: [...findPythonFiles(tmpDir)],
+      packs: [sqlmodelFramework({ storageSystem: "postgresql" })],
+      roots: [tmpDir],
+      modules: [{ name: "app", root: path.join(tmpDir, "app") }],
+      workspaceRoot: tmpDir,
+      cacheDir: null,
+    });
+
+    const storage = summaries
+      .flatMap((summary) => summary.transitions)
+      .flatMap((transition) => transition.effects)
+      .flatMap((effect) =>
+        effect.type === "interaction" &&
+        effect.interaction.class === "storage-access"
+          ? [effect]
+          : [],
+      );
+    const tables = storage.flatMap(({ binding }) =>
+      binding.semantics.name === "storage" ? [binding.semantics.container] : [],
+    );
+    // The repository's own read has no one table, so each caller's is beside it.
+    expect([...new Set(tables)]).toEqual(["Team", "hero", "mission", null]);
+    expect(
+      storage.flatMap((effect) =>
+        Object.values(effect.containerByConstruction ?? {}),
+      ),
+    ).toEqual(["Team"]);
+  });
+
   it("reads a statement written as SQL under the package it imported `text` from", async () => {
     write(
       "app/__init__.py",

@@ -628,6 +628,11 @@ export interface ValueOps {
    * class assigns no string there.
    */
   classAttribute?(attribute: string, notFrom: readonly string[]): string | null;
+  /** Whether the class `className` reads reaches one of the bases, as `ClassValueOps.inherits` says it of a class. */
+  classInherits?(
+    bases: readonly Inherits[],
+    notFrom: readonly string[],
+  ): boolean;
   /**
    * The path among the runtime object's that this value is: the one it
    * is spelled as, or the object's first path when the rules followed

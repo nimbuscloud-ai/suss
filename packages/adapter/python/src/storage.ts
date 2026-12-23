@@ -8,8 +8,13 @@
  * the chains match.
  */
 
-import { runPackRecognizer } from "@suss/extractor";
-import { classAttributeAt, factCallOps, SlotsHeard } from "@suss/recognize/ops";
+import { nameForClass, runPackRecognizer } from "@suss/extractor";
+import {
+  classAttributeAt,
+  factCallOps,
+  inheritsFrom,
+  SlotsHeard,
+} from "@suss/recognize/ops";
 
 import { children, enclosingFunction, field, rangeOf } from "./ast.js";
 import {
@@ -27,7 +32,7 @@ import { constructionSitesOf, evaluationScope } from "./values/evaluator.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
-import type { FactSource, PackRecognizer } from "@suss/extractor";
+import type { ClassNaming, FactSource, PackRecognizer } from "@suss/extractor";
 import type { HeardSlot } from "@suss/recognize/ops";
 import type { BoundPythonFile } from "./boundFiles.js";
 import type { PyNode } from "./parser.js";
@@ -46,7 +51,7 @@ const STORAGE_RECOGNITION = "python-storage";
 function containerByConstruction(
   root: PyNode,
   options: ConstructionLookup,
-  attributes: readonly string[],
+  naming: readonly ClassNaming[],
 ): Record<string, string> | null {
   const files = options.files;
   const model = receiverFieldModel(root, options);
@@ -63,7 +68,7 @@ function containerByConstruction(
   for (const [site, key] of argumentKeys) {
     const cls = classes.get(key);
     const container =
-      cls === undefined ? null : containerOfClass(cls, attributes, source);
+      cls === undefined ? null : containerOfClass(cls, naming, source);
     const ref = constructionRef(site, files);
     if (container !== null && ref !== null) {
       found[ref] = container;
@@ -72,19 +77,17 @@ function containerByConstruction(
   return Object.keys(found).length === 0 ? null : found;
 }
 
-/** The first of the attributes the class assigns a string to, as the chain names its container, or else the class's name. */
+/** The class's name as a container, the way the chain that reads it names one. */
 function containerOfClass(
   cls: { node: PyNode; key: string },
-  attributes: readonly string[],
+  naming: readonly ClassNaming[],
   source: FactSource,
 ): string | null {
-  for (const attribute of attributes) {
-    const named = classAttributeAt(cls.key, attribute, source);
-    if (named !== null) {
-      return named;
-    }
-  }
-  return classNameOf(cls.node);
+  return nameForClass(naming, {
+    name: () => classNameOf(cls.node),
+    attribute: (attribute) => classAttributeAt(cls.key, attribute, source),
+    inherits: (bases) => inheritsFrom(cls.key, bases, source),
+  });
 }
 
 /** What naming a model by the constructions of a method's class reads. */
@@ -254,10 +257,10 @@ function declaredStorage(
     ...(lookup.files === undefined ? {} : { files: lookup.files }),
   };
   for (const { call, effects, heard } of declaredReads(calls, lookup, true)) {
-    for (const { effect, attributes } of effects) {
+    for (const { effect, naming } of effects) {
       const located = { ...effect, location: rangeOf(call) };
       const byConstruction = withoutContainer(located)
-        ? containerByConstruction(rootOf(call), constructions, attributes)
+        ? containerByConstruction(rootOf(call), constructions, naming)
         : null;
       if (located.type === "interaction" && byConstruction !== null) {
         located.containerByConstruction = byConstruction;
@@ -304,8 +307,8 @@ export function declaredCallIds(
 /** What the declared hooks made of one call. */
 interface DeclaredRead {
   readonly call: PyNode;
-  /** Each effect, with the attributes its hook names a class container by. */
-  readonly effects: { effect: Effect; attributes: readonly string[] }[];
+  /** Each effect, with how its hook names a class container. */
+  readonly effects: { effect: Effect; naming: readonly ClassNaming[] }[];
   readonly heard: SlotsHeard;
   /** The calls the hooks that matched claim. */
   readonly claims: PyNode[];
@@ -352,7 +355,7 @@ function declaredReads(
         effects: read.flatMap(({ hook, made }) =>
           made.map((effect) => ({
             effect,
-            attributes: hook.recognize.containerAttributes ?? [],
+            naming: hook.recognize.containerNaming ?? ["className" as const],
           })),
         ),
         heard,

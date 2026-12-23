@@ -184,6 +184,8 @@ export const declares: PackDeclaration = {
 
 `suss init` reads `dependencies` to work out which packs a project needs, and the tables in the [pack catalog](/packs/catalog) are generated from `reads`.
 
+A pack built on another one's patterns lists that pack's `-f` name under `includes`, as the SQLModel pack does with `includes: ["sqlalchemy"]`. `suss init` then suggests the outer pack alone, and a run asked for both leaves the included one out. Otherwise every call the two share would be recorded twice.
+
 ## Pack kinds
 
 `kind` on the declaration puts a pack in one of three groups, and the catalog has a table per group. Contract readers are a fourth kind of thing, and they aren't a `PatternPack` at all.

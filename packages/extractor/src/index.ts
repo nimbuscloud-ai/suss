@@ -256,6 +256,7 @@ export type {
   ClassBodyFields,
   ClassBodyMeaning,
   ClassCases,
+  ClassNaming,
   ClientResponse,
   ContractPattern,
   DeclaredBinding,
@@ -1708,6 +1709,7 @@ export {
   argumentsLeftAloneBy,
   declaredMatchOf,
   generatedFileLibrary,
+  nameForClass,
   pooledWords,
   stampClaimMetadata,
 } from "./framework.js";

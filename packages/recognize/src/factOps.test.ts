@@ -2233,6 +2233,34 @@ describe("the comparisons, the class and the receiver a query reads, over the fa
     ).toBeNull();
   });
 
+  it("says whether the class a value is reaches one of the bases", () => {
+    const spec = [{ from: ["lib"], named: ["Model"] }];
+    const db = new Database();
+    db.add("objectValue", ["Orders"]);
+    db.add("exportsAs", ["models.py", "Orders", "Orders"]);
+    db.add("extendsNamed", ["Orders", "lib.Model"]);
+    const spells = {
+      db,
+      spellsBase: (written: string) => written === "lib.Model",
+    };
+    const settled = source(spells);
+    const byAdapter = source({
+      ...spells,
+      classKeyOf: (key) => (key === "order" ? "Orders" : null),
+    });
+
+    expect(factValueOps("Orders", settled).classInherits?.(spec, [])).toBe(
+      true,
+    );
+    expect(factValueOps("tpl", settled).classInherits?.(spec, [])).toBe(false);
+    expect(factValueOps("order", byAdapter).classInherits?.(spec, [])).toBe(
+      true,
+    );
+    expect(factValueOps("tpl", byAdapter).classInherits?.(spec, [])).toBe(
+      false,
+    );
+  });
+
   it("reads a member written in place, and a call with no arguments as one only where the language writes members that way", () => {
     // Entry.id as a read, Entry.id as a Ruby call, Entry.find(1), and a name
     const db = new Database();
