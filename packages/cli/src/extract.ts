@@ -124,6 +124,7 @@ import type {
   PackPathMissing,
   PatternPack,
   RunUnread,
+  SkippedFile,
   TimingReport,
   TsconfigProblem,
 } from "@suss/extractor";
@@ -1275,6 +1276,7 @@ async function runTypeScript(
       projectRoot: runRoot,
       frameworks: packs,
       modules,
+      skipFailedFiles: true,
       ...(extractorOptions !== undefined ? { extractorOptions } : {}),
       ...(options.noCache === true ? { cacheDir: null } : {}),
       onTiming: (report) => {
@@ -1748,6 +1750,7 @@ export async function extract(
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
   );
+  process.stderr.write(formatSkippedFiles(run.unread.filesSkipped, run.root));
 
   if (options.failOnPackError === true && packsNeedingConfig.length > 0) {
     process.stderr.write(
@@ -2121,6 +2124,35 @@ export function formatExtractionReport(
   }
 
   return `${lines.join("\n")}\n`;
+}
+
+/** One line for the files suss threw an error on, with the offer a crash ends with, and one for the files it couldn't open. */
+export function formatSkippedFiles(
+  skipped: readonly SkippedFile[],
+  projectRoot: string,
+): string {
+  const lineFor = (
+    cause: SkippedFile["cause"],
+    why: (files: number) => string,
+  ): string => {
+    const files = skipped.filter((one) => one.cause === cause);
+    const [first] = files;
+    if (first === undefined) {
+      return "";
+    }
+
+    const more = files.length - 1;
+    const others =
+      more === 0 ? "" : ` and ${more} more ${more === 1 ? "file" : "files"}`;
+    return `Skipped ${pathInProject(first.file, projectRoot)}${others} because ${why(files.length)}: ${first.message}\n`;
+  };
+
+  const threw = lineFor("threw", () => "of a bug in suss");
+  const notOpened = lineFor(
+    "notOpened",
+    (files) => `${files === 1 ? "it" : "they"} couldn't be opened`,
+  );
+  return `${notOpened}${threw}${threw === "" ? "" : `${feedbackFor("crash").offer}\n`}`;
 }
 
 export function formatCacheDiagnostic(diag: CacheDiagnostic): string {

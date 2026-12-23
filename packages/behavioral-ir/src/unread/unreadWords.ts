@@ -157,6 +157,20 @@ export const UNREAD_FORMATS: Readonly<
   ".svelte": { one: "Svelte component", many: "Svelte components" },
 };
 
+/** Only an error suss threw is worth a report. The user can fix a file that couldn't be opened. */
+const WHY_SKIPPED: Readonly<
+  Record<
+    UnreadPartOf<"fileSkipped">["cause"],
+    (message: string) => Pick<UnreadWords, "why" | "remedy">
+  >
+> = {
+  threw: (message) => ({
+    why: `suss threw an error on it: ${message}`,
+    remedy: "This is a bug in suss, and worth reporting.",
+  }),
+  notOpened: (message) => ({ why: `it couldn't be opened: ${message}` }),
+};
+
 type Worder<K extends UnreadKind> = (part: UnreadPartOf<K>) => UnreadWords;
 
 export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
@@ -199,6 +213,12 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
     object: javascriptFilesOf(part, ` in ${folderOf(part)}`),
     why: `${part.tsconfig} doesn't include ${part.count === 1 ? "it" : "them"}`,
     remedy: LEFT_OUT_REMEDY,
+  }),
+  fileSkipped: (part) => ({
+    where: filesOf(part),
+    what: "the whole file",
+    object: filesOf(part),
+    ...WHY_SKIPPED[part.cause](withoutFullStop(part.message)),
   }),
   exportsUnread: (part) => {
     const files = filesOf(part);

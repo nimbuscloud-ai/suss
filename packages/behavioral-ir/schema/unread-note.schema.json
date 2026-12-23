@@ -438,6 +438,77 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "fileSkipped"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "cause": {
+                "type": "string",
+                "enum": ["threw", "notOpened"]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": ["kind", "directory", "sides", "cause", "message"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "exportsUnread"
               },
               "workspace": {

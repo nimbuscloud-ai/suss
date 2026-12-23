@@ -87,8 +87,10 @@ import {
   runRootOf,
   runUnreadOf,
   type SettledModule,
+  type SkippedFile,
   type StatusWritePattern,
   type SubUnitOpsCarrier,
+  skippedFile,
   stampClaimMetadata,
   stampModuleImports,
   stampModules,
@@ -2979,6 +2981,11 @@ export interface TypeScriptAdapterConfig {
   extractorOptions?: ExtractorOptions;
   /** A `library` summary per function reachable by a static call edge. */
   includeReachable?: boolean;
+  /**
+   * Goes on without a file whose walk throws, and reports the file in
+   * `RunUnread.filesSkipped`. Off by default, where the error ends the run.
+   */
+  skipFailedFiles?: boolean;
   onTiming?: (report: TimingReport) => void;
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
   /** Not called on a cache hit, where no stage ran. */
@@ -3235,6 +3242,7 @@ export function createTypeScriptAdapter(
     frameworks: config.frameworks,
     options: config.extractorOptions,
     includeReachable: config.includeReachable !== false,
+    skipFailedFiles: config.skipFailedFiles === true,
     sourceFiles,
     projectFileSet,
     runRoot,
@@ -3660,6 +3668,7 @@ interface FileReading {
   frameworks: PatternPack[];
   options: ExtractorOptions | undefined;
   includeReachable: boolean;
+  skipFailedFiles: boolean;
   /** The files walked for units, which every index is built from. */
   sourceFiles: SourceFile[];
   /** What the closure walk may add to the project, which keeps `node_modules` out. */
@@ -3822,6 +3831,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const summaries: BehavioralSummary[] = [];
   const sinkByRoot = new Map<string, DependencySink>();
   const ownersBySummary = new Map<BehavioralSummary, Set<string>>();
+  const filesSkipped: SkippedFile[] = [];
   timer.time("extract per-file", () => {
     for (const sourceFile of walkList) {
       const rootPath = sourceFile.getFilePath();
@@ -3835,8 +3845,8 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       if (applicablePacks === undefined) {
         continue;
       }
-      // A module graph too deep for the checker takes the stack down
-      // with it. Reporting the one file costs less than the run.
+      // A module graph too deep for the checker takes the stack down with
+      // it, and any other error is a bug in suss. Either costs one file.
       try {
         const walked = withDependencySink(sink, () => {
           for (const helperFile of projectHelpers.helperFilesFor(sourceFile)) {
@@ -3865,10 +3875,21 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         }
         summaries.push(...walked);
       } catch (error) {
-        if (!(error instanceof RangeError)) {
+        if (error instanceof RangeError) {
+          noteUnreadableExports(sourceFile);
+          continue;
+        }
+
+        if (!reading.skipFailedFiles) {
           throw error;
         }
-        noteUnreadableExports(sourceFile);
+
+        filesSkipped.push(skippedFile(rootPath, error));
+        for (const [key, claim] of claimedUnits) {
+          if (claim.file === rootPath) {
+            claimedUnits.delete(key);
+          }
+        }
       }
     }
   });
@@ -4045,17 +4066,19 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     closureOwnership,
     closureFacts,
     reusedOwners: merged.reusedOwners,
-    unread: unreadOfWalk(reading, projectHelpers),
+    unread: unreadOfWalk(reading, projectHelpers, filesSkipped),
   };
 }
 
 function unreadOfWalk(
   { frameworks, sourceFiles, tallies }: FileReading,
   projectHelpers: ProjectHelperIndex,
+  filesSkipped: readonly SkippedFile[],
 ): RunUnread {
   const projectRoot = walkedRootOf(sourceFiles);
   return runUnreadOf({
     tallies,
+    filesSkipped,
     filesWithUnreadableExports: unreadableExportFiles(),
     helpersUnmatched: frameworks.flatMap((pack) =>
       helpersUnmatchedIn(pack, tallies.get(pack.name), {

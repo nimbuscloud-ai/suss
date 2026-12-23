@@ -1,9 +1,75 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createPackTallies } from "./extractionReport.js";
-import { NOTHING_UNREAD, runUnreadOf } from "./runUnread.js";
+import { NOTHING_UNREAD, runUnreadOf, skippedFile } from "./runUnread.js";
 
 import type { PackTally } from "./extractionReport.js";
+
+describe("skippedFile", () => {
+  let dir: string;
+
+  beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-skipped-"));
+  });
+
+  afterAll(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const errorReading = (file: string): unknown => {
+    try {
+      fs.readFileSync(file);
+    } catch (error) {
+      return error;
+    }
+    throw new Error(`${file} can be read`);
+  };
+
+  it("has the first line of an error suss threw", () => {
+    const error = new TypeError("cannot read this\nand more");
+
+    expect(skippedFile("/shop/a.py", error)).toEqual({
+      file: "/shop/a.py",
+      cause: "threw",
+      message: "cannot read this",
+    });
+    expect(skippedFile("/shop/a.py", "out of stack")).toEqual({
+      file: "/shop/a.py",
+      cause: "threw",
+      message: "out of stack",
+    });
+    expect(skippedFile("/shop/a.py", undefined).cause).toBe("threw");
+  });
+
+  it("has the system's words for a file it can't open", () => {
+    const gone = path.join(dir, "gone.py");
+
+    expect(skippedFile(gone, errorReading(gone))).toEqual({
+      file: gone,
+      cause: "notOpened",
+      message: "no such file or directory",
+    });
+    // Reading a folder fails without a path on the error.
+    expect(skippedFile(dir, errorReading(dir))).toEqual({
+      file: dir,
+      cause: "notOpened",
+      message: "illegal operation on a directory",
+    });
+  });
+
+  it("counts a system error about another file as suss's own", () => {
+    const { cause } = skippedFile(
+      path.join(dir, "a.py"),
+      errorReading(path.join(dir, "gone.py")),
+    );
+
+    expect(cause).toBe("threw");
+  });
+});
 
 function talliesOf(
   failures: Record<string, PackTally["failures"]>,
@@ -61,12 +127,20 @@ describe("runUnreadOf", () => {
   it("lists the files and helpers it is given once each, in order", () => {
     const unread = runUnreadOf({
       tallies: new Map(),
+      filesSkipped: [
+        { file: "/app/z.ts", cause: "threw", message: "boom" },
+        { file: "/app/a.ts", cause: "threw", message: "bang" },
+      ],
       filesWithUnreadableExports: ["/app/z.ts", "/app/a.ts", "/app/z.ts"],
       helpersUnmatched: [
         { pack: "express", helper: "registerCrud" },
         { pack: "express", helper: "registerAdmin" },
       ],
     });
+    expect(unread.filesSkipped).toEqual([
+      { file: "/app/a.ts", cause: "threw", message: "bang" },
+      { file: "/app/z.ts", cause: "threw", message: "boom" },
+    ]);
     expect(unread.filesWithUnreadableExports).toEqual([
       "/app/a.ts",
       "/app/z.ts",

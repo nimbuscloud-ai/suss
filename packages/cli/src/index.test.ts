@@ -9,7 +9,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readHttpMetadata } from "@suss/behavioral-ir";
 import { readSummaryFile } from "@suss/behavioral-ir/files";
 
-import { extract } from "./extract.js";
+import {
+  type ExtractOptions,
+  extract as extractCommand,
+  incompletenessPathFor,
+} from "./extract.js";
 import { inspect } from "./inspect.js";
 
 import type { BehavioralSummary, Predicate } from "@suss/behavioral-ir";
@@ -28,9 +32,25 @@ afterAll(() => {
   }
 });
 
-function createTempTsConfig(fixtureDir: string): string {
+function createTempDir(): string {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-test-"));
   tempDirs.push(tmpDir);
+  return tmpDir;
+}
+
+/** Fails when a bug in suss made the run skip a file, since the other files can still pass. */
+async function extract(options: ExtractOptions): Promise<BehavioralSummary[]> {
+  const output = options.output ?? path.join(createTempDir(), "summaries.json");
+  const summaries = await extractCommand({ ...options, output });
+  const note = incompletenessPathFor(output);
+  expect(
+    fs.existsSync(note) ? fs.readFileSync(note, "utf8") : "",
+  ).not.toContain('"fileSkipped"');
+  return summaries;
+}
+
+function createTempTsConfig(fixtureDir: string): string {
+  const tmpDir = createTempDir();
   const tsconfig = {
     compilerOptions: {
       target: "ESNext",

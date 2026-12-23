@@ -128,7 +128,7 @@ beforeAll(async () => {
 
 async function run(
   packs: PatternPack[],
-  { cached = true, project = dir } = {},
+  { cached = true, project = dir, skipFailedFiles = true } = {},
 ): Promise<Run> {
   const reported: RunUnread[] = [];
   const diagnostics: CacheDiagnostic[] = [];
@@ -140,6 +140,7 @@ async function run(
       tsConfigFilePath: path.join(project, "tsconfig.json"),
       projectRoot: project,
       frameworks: packs,
+      skipFailedFiles,
       cacheDir: cached ? path.join(project, ".suss", "cache") : null,
       onRunUnread: (unread) => reported.push(unread),
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
@@ -893,6 +894,69 @@ describe("a generated module hook that throws", () => {
     expect(partial.unread.failures.map((failure) => failure.file)).toContain(
       file("lib"),
     );
+  });
+});
+
+describe("a file suss throws an error on", () => {
+  let broken: boolean;
+
+  /** Throws on the files that import `acme-sdk`, as a bug in suss would. */
+  const throwsOnSome: PatternPack = {
+    ...HANDLERS,
+    name: "some",
+    requiresImport: ["acme-sdk"],
+    get terminals(): PatternPack["terminals"] {
+      if (broken && new Error().stack?.includes("extractFromSourceFile")) {
+        throw new TypeError("Cannot read properties of undefined\nmore");
+      }
+      return HANDLERS.terminals;
+    },
+  };
+  const packs = [HANDLERS, throwsOnSome];
+  const filesIn = (read: Run): string[] => [
+    ...new Set(read.summaries.map((one) => path.basename(one.location.file))),
+  ];
+
+  beforeEach(() => {
+    broken = true;
+    fs.writeFileSync(
+      file("a.ts"),
+      `import "acme-sdk";\n${handlerCalling("total")}`,
+    );
+    fs.writeFileSync(file("b.ts"), CALLS_HELPER);
+  });
+
+  it("is skipped and reported, and the other files are read", async () => {
+    const read = await run(packs, { cached: false });
+
+    expect(read.unread.filesSkipped).toEqual([
+      {
+        file: file("a.ts"),
+        cause: "threw",
+        message: "Cannot read properties of undefined",
+      },
+    ]);
+    expect(filesIn(read)).toEqual(["b.ts"]);
+  });
+
+  it("is tried again by the next run over the cache", async () => {
+    await run(packs);
+    const second = await partialRun(packs);
+    expect(second.unread.filesSkipped).toHaveLength(1);
+    expect(second.readAgain).toBe(1);
+
+    broken = false;
+    const third = await partialRun(packs);
+
+    expect(third.unread.filesSkipped).toEqual([]);
+    expect(filesIn(third)).toEqual(["a.ts", "b.ts"]);
+    expect((await run(packs)).kind).toBe("hit");
+  });
+
+  it("ends the run when the caller doesn't ask to skip files", async () => {
+    await expect(
+      run(packs, { cached: false, skipFailedFiles: false }),
+    ).rejects.toThrow("Cannot read properties of undefined");
   });
 });
 

@@ -103,6 +103,7 @@ Every part says where the code is: `workspace` as the summaries spell it, `direc
 | `packPathMissing` | What a pack would read through a path in its config that doesn't exist. | `packPathMissing` |
 | `tsconfigPartlyRead` | Options in a tsconfig TypeScript couldn't read, such as the ones an `extends` that doesn't resolve would give. | `tsconfigPartlyRead` |
 | `javascriptLeftOut` | JavaScript the tsconfig doesn't include, with the `count` and one `example`. `entry` is there when package.json points to that file: `bin` when only its `bin` does, and `app` otherwise. | |
+| `fileSkipped` | A file suss skipped. With `cause` set to `threw`, a bug in suss made it throw an error on the file, and `message` has the first line of the error. With `notOpened`, suss couldn't open the file, and `message` says why, such as "permission denied". The next run tries the file again. | |
 | `exportsUnread` | The exports of files whose re-export chains TypeScript couldn't follow. | |
 | `packThrew` | What a pack would have read in a file where one of its hooks threw. | |
 | `helperUnmatched` | What a helper the pack found registers, when the pack didn't match any call to it. | |

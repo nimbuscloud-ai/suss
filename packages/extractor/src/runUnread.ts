@@ -1,24 +1,63 @@
 /**
  * What a run could not read that only its walk of the files can tell:
- * files whose exports could not be followed, pack hooks that threw, and
- * registration helpers that did not match any call. The cache keeps it
- * with the entry, so a run served from the cache reports it again.
+ * files it went on without, files whose exports could not be followed,
+ * pack hooks that threw, and registration helpers that did not match any
+ * call. The cache keeps it with the entry, so a run served from the cache
+ * reports it again.
  */
+
+import path from "node:path";
+import { getSystemErrorMap } from "node:util";
 
 import type { PackFailure, PackTally } from "./extractionReport.js";
 
+/** A file the run went on without. */
+export interface SkippedFile {
+  file: string;
+  /** `threw` is a bug in suss. `notOpened` is a file the system didn't let suss read. */
+  cause: "threw" | "notOpened";
+  /** The first line of the error, or for `notOpened` the system's own words, such as "permission denied". */
+  message: string;
+}
+
 /** Every path is absolute. */
 export interface RunUnread {
+  /** Every run tries these again, so an entry that has one is never served whole. */
+  filesSkipped: SkippedFile[];
   filesWithUnreadableExports: string[];
   failures: Array<PackFailure & { pack: string }>;
   helpersUnmatched: Array<{ pack: string; helper: string }>;
 }
 
 export const NOTHING_UNREAD: RunUnread = {
+  filesSkipped: [],
   filesWithUnreadableExports: [],
   failures: [],
   helpersUnmatched: [],
 };
+
+/** The record of a file this error made the run skip. */
+export function skippedFile(file: string, error: unknown): SkippedFile {
+  const refused = whyNotOpened(file, error);
+  if (refused !== null) {
+    return { file, cause: "notOpened", message: refused };
+  }
+
+  const message = error instanceof Error ? error.message : String(error);
+  return { file, cause: "threw", message: message.split("\n")[0] ?? "" };
+}
+
+/** The system's words for why it didn't let suss read this file, or null when the error is about anything else. */
+function whyNotOpened(file: string, error: unknown): string | null {
+  const { errno, path: asked = file } = Object(
+    error,
+  ) as Partial<NodeJS.ErrnoException>;
+  if (errno === undefined || path.resolve(asked) !== path.resolve(file)) {
+    return null;
+  }
+
+  return getSystemErrorMap().get(errno)?.[1] ?? null;
+}
 
 /**
  * What the run could not read, from each pack's tally and what the
@@ -28,10 +67,12 @@ export const NOTHING_UNREAD: RunUnread = {
  */
 export function runUnreadOf(args: {
   tallies: ReadonlyMap<string, PackTally>;
+  filesSkipped?: readonly SkippedFile[];
   filesWithUnreadableExports?: readonly string[];
   helpersUnmatched?: readonly { pack: string; helper: string }[];
 }): RunUnread {
   return {
+    filesSkipped: distinctInOrder(args.filesSkipped ?? [], ({ file }) => file),
     filesWithUnreadableExports: distinctInOrder(
       args.filesWithUnreadableExports ?? [],
       (file) => file,
