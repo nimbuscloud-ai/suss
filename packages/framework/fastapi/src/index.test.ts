@@ -28,7 +28,7 @@ describe("fastapiFramework", () => {
   it("accepts fastapi's own module by default", () => {
     const pack = fastapiFramework();
     expect(pack.name).toBe("fastapi");
-    expect(pack.version).toBe("10");
+    expect(pack.version).toBe("11");
     expect(pack.protocol).toBe("http");
     expect(pack.discovery).toEqual([
       {
@@ -357,11 +357,11 @@ describe("what FastAPI serves beside its routes", () => {
   });
 });
 
-/** The status a GET route sends when its handler is these lines, or null when suss says it can't tell. */
-async function statusSent(
+/** What a GET route whose handler is these lines sends on each path. */
+async function transitionsOf(
   body: readonly string[],
   { decorator = "", before = [] as readonly string[] } = {},
-): Promise<unknown[]> {
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fastapi-response-"));
   tempDirs.push(dir);
   fs.writeFileSync(
@@ -393,11 +393,20 @@ async function statusSent(
     workspaceRoot: dir,
   });
   const show = summaries.find((summary) => summary.identity.name === "show");
-  return (show?.transitions ?? []).map(({ output }) =>
-    output.type === "response" && output.statusCode?.type === "literal"
-      ? output.statusCode.value
-      : null,
-  );
+  return (show?.transitions ?? []).map(({ output, confidence }) => ({
+    status:
+      output.type === "response" && output.statusCode?.type === "literal"
+        ? output.statusCode.value
+        : null,
+    confidence,
+  }));
+}
+
+/** The status on each path, or null when suss says it can't tell. */
+async function statusSent(
+  ...route: Parameters<typeof transitionsOf>
+): Promise<unknown[]> {
+  return (await transitionsOf(...route)).map(({ status }) => status);
 }
 
 describe("the status of a response a route builds", () => {
@@ -444,6 +453,61 @@ describe("the status of a response a route builds", () => {
     "return templates.TemplateResponse(*arguments)",
   ])("claims no status for %s", async (line) => {
     expect(await statusSent([line])).toEqual([null]);
+  });
+
+  const HELPER = [
+    "def not_found(request):",
+    '    return templates.TemplateResponse(request, "x.html", {}, 404)',
+  ];
+
+  it.each([
+    'return templates.TemplateResponse("x.html", {"request": 1}, 404)',
+    'return templates.TemplateResponse(request, "x.html", {}, 404)',
+    "return not_found(request)",
+    'return JSONResponse({}, 404) if api else templates.TemplateResponse("x.html", {}, 404)',
+  ])("gives the 404 of %s low confidence", async (line) => {
+    expect(await transitionsOf([line], { before: HELPER })).toEqual([
+      {
+        status: 404,
+        confidence: {
+          source: "inferred_static",
+          level: "low",
+          reason: expect.stringContaining("in 0.29 and in 1.0"),
+        },
+      },
+    ]);
+  });
+
+  it.each<[string, number]>([
+    [
+      'return templates.TemplateResponse(request, "x.html", {}, status_code=404)',
+      404,
+    ],
+    [
+      'return templates.TemplateResponse("x.html", {"request": 1}, status_code=404)',
+      404,
+    ],
+    [
+      'return templates.TemplateResponse(name="x.html", context={}, status_code=404)',
+      404,
+    ],
+    ['return templates.TemplateResponse(request, "x.html", {})', 200],
+    ['return templates.TemplateResponse("x.html", {"request": 1})', 200],
+    ['return JSONResponse({"e": 1}, 404)', 404],
+  ])("has no doubt about %s", async (line, status) => {
+    expect(await transitionsOf([line])).toEqual([
+      { status, confidence: undefined },
+    ]);
+  });
+
+  it("has no doubt about a status set after the template response was built", async () => {
+    expect(
+      await transitionsOf([
+        'resp = templates.TemplateResponse("x.html", {}, 404)',
+        "resp.status_code = 410",
+        "return resp",
+      ]),
+    ).toEqual([{ status: 410, confidence: undefined }]);
   });
 
   it("sends the response's own 200, whatever status the decorator states", async () => {
