@@ -166,6 +166,20 @@ export function resolvePackageExportsCached(
   return fresh;
 }
 
+/**
+ * The entries that can lead from a published declaration to its source.
+ * An entry that is its own source leads back to the same declaration, and
+ * one whose published file hasn't been built exports nothing.
+ */
+export function builtEntriesOf(packageDir: string): ResolvedPackageExport[] {
+  return resolvePackageExportsCached(
+    path.join(packageDir, "package.json"),
+  ).entries.filter(
+    ({ publishedFile, sourceFile }) =>
+      publishedFile !== sourceFile && fs.existsSync(publishedFile),
+  );
+}
+
 /** Drop every resolved package.json. Tests reach for this; a run does not. */
 export function clearPackageExportsCache(): void {
   packageExportsCache.clear();

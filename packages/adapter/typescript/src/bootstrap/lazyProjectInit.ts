@@ -23,8 +23,12 @@ import { matchesTestFileName } from "@suss/extractor";
 
 import { generatedModulesOf } from "../facts/generatedModules.js";
 import { namesAnyPackage } from "../facts/moduleGraph.js";
-import { specifiersInText } from "../facts/moduleLoads.js";
+import {
+  specifiersInText,
+  unlistedSpecifiersInText,
+} from "../facts/moduleLoads.js";
 import { noteListedFiles } from "../listedFiles.js";
+import { isInstalled, projectLoads, sourceBehind } from "./neededFiles.js";
 import {
   collectPackGates,
   collectPackMarks,
@@ -389,13 +393,14 @@ function readSpecifierPaths(
   options: ts.CompilerOptions,
   host: ts.ModuleResolutionHost,
 ): string[] {
-  const text = readFileText(project, filePath);
+  const text = isInstalled(filePath) ? null : readFileText(project, filePath);
   if (text === null) {
     return [];
   }
 
   const cache = resolutionCacheFor(project, options);
-  const paths: string[] = [];
+  const unlisted = unlistedSpecifiersInText(filePath, text);
+  const paths = sourceBehind(filePath);
   for (const specifier of specifiersInText(text)) {
     const resolved = ts.resolveModuleName(
       specifier,
@@ -404,7 +409,11 @@ function readSpecifierPaths(
       host,
       cache,
     ).resolvedModule?.resolvedFileName;
-    if (resolved !== undefined && !resolved.includes("/node_modules/")) {
+    const listed = !unlisted.has(specifier);
+    if (
+      resolved !== undefined &&
+      projectLoads(project, { specifier, resolved, listed })
+    ) {
       paths.push(resolved);
     }
   }

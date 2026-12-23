@@ -16,11 +16,12 @@ import { ts } from "ts-morph";
 import { loadedSpecifiersOf } from "../facts/moduleLoads.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { resolutionCacheFor } from "./lazyProjectInit.js";
+import { isInstalled, projectLoads, sourceBehind } from "./neededFiles.js";
 
 import type { Project, SourceFile } from "ts-morph";
 
 export interface FileImports {
-  /** The project files the imports lead to. */
+  /** What the project loads for this file: its own files, a few installed ones, and the source a built declaration comes from. */
   readonly files: readonly string[];
   /**
    * Every path an import was looked for at and not found. Something that
@@ -49,7 +50,7 @@ export function programImportsOf(
   }
 
   const sourceFile = project.getSourceFile(filePath);
-  if (sourceFile === undefined) {
+  if (sourceFile === undefined || isInstalled(filePath)) {
     return NO_IMPORTS;
   }
 
@@ -126,16 +127,17 @@ function resolveImportsOf(
   const host = project.getModuleResolutionHost();
   const cache = resolutionCacheFor(project, options);
   const disk = diskSeenWith(cache, host);
-  const files = new Set<string>();
+  const importer = sourceFile.getFilePath();
+  const files = new Set<string>(sourceBehind(importer));
   const missing = new Set<string>();
   const manifests = new Set<string>();
-  for (const { specifier, mode } of importsIn(sourceFile, options)) {
+  for (const { specifier, mode, listed } of importsIn(sourceFile, options)) {
     // The facts resolve an import without a mode and the program with one.
     // They differ for a package with an entry for each module system.
     for (const asked of new Set([undefined, mode])) {
       const resolution = ts.resolveModuleName(
         specifier,
-        sourceFile.getFilePath(),
+        importer,
         options,
         host,
         cache,
@@ -143,7 +145,10 @@ function resolveImportsOf(
         asked,
       );
       const resolved = resolution.resolvedModule?.resolvedFileName;
-      if (resolved !== undefined && !resolved.includes(NODE_MODULES)) {
+      if (
+        resolved !== undefined &&
+        projectLoads(project, { specifier, resolved, listed })
+      ) {
         files.add(resolved);
       }
       const lookups = lookupsOf(resolution, disk);
@@ -170,6 +175,8 @@ function resolveImportsOf(
 interface WrittenImport {
   readonly specifier: string;
   readonly mode: ts.ResolutionMode;
+  /** Whether it is one of the compiler's own. */
+  readonly listed: boolean;
 }
 
 function importsIn(
@@ -183,6 +190,7 @@ function importsIn(
       literal.compilerNode,
       options,
     ),
+    listed: true,
   }));
   const others = new Set(loadedSpecifiersOf(sourceFile));
   for (const { specifier } of listed) {
@@ -190,7 +198,11 @@ function importsIn(
   }
   return [
     ...listed,
-    ...[...others].map((specifier) => ({ specifier, mode: undefined })),
+    ...[...others].map((specifier) => ({
+      specifier,
+      mode: undefined,
+      listed: false,
+    })),
   ];
 }
 

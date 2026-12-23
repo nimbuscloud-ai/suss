@@ -12,6 +12,7 @@ import { Node, type SourceFile, SyntaxKind, ts } from "ts-morph";
 import { DEFAULT_IMPORT_NAME, NAMESPACE_IMPORT_NAME } from "@suss/resolution";
 
 import { resolutionCacheFor } from "../bootstrap/lazyProjectInit.js";
+import { isJavaScript } from "../bootstrap/sourceFileLookup.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { moduleFileOf, moduleSpecifierOf } from "../walk/moduleSpecifier.js";
@@ -66,6 +67,27 @@ export function specifiersInText(text: string): string[] {
   // what `createRequire` returns any name.
   const called = [...text.matchAll(/\b\w+\(\s*["']([^"'\s]+)["']\s*\)/g)];
   return [...new Set([...listed, ...called.map((one) => one[1] ?? "")])];
+}
+
+/**
+ * Those of a file's specifiers that the compiler doesn't count as imports:
+ * what a TypeScript file loads with `require`, and what any file loads
+ * through `createRequire`.
+ */
+export function unlistedSpecifiersInText(
+  filePath: string,
+  text: string,
+): ReadonlySet<string> {
+  if (!/\brequire\b|createRequire/.test(text)) {
+    return new Set();
+  }
+
+  const listed = new Set(
+    ts
+      .preProcessFile(text, true, isJavaScript(filePath))
+      .importedFiles.map((one) => one.fileName),
+  );
+  return new Set(specifiersInText(text).filter((one) => !listed.has(one)));
 }
 
 const loadsByFile = createPerFileCache<readonly ModuleLoad[]>();
