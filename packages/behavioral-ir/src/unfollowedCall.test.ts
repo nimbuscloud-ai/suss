@@ -27,6 +27,7 @@ describe("unfollowed calls", () => {
       handedBlock: true,
       unreadHook: true,
       unfollowedHook: true,
+      callInHook: true,
     };
     for (const [reason, expected] of Object.entries(recorded)) {
       expect(worthRecording(reason as UnfollowedReason)).toBe(expected);
@@ -52,8 +53,9 @@ describe("unfollowed calls", () => {
       selfCallInMixin: "runs whatever the class that mixes it in provides",
       unsettledJob: "couldn't work out which job",
       handedBlock: "decides whether the block runs",
-      unreadHook: "may respond before this route's handler does",
+      unreadHook: "may change what this route sends",
       unfollowedHook: "is a hook this route sets",
+      callInHook: "is in a hook that runs for this route",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {
       const gap = unfollowedCallGap({

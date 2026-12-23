@@ -24,6 +24,7 @@ import { fileOfKey } from "@suss/resolution";
 import { projectWithoutTsconfig } from "./bootstrap/noTsconfigProject.js";
 import { checkerReads } from "./bootstrap/sourceFileLookup.js";
 import { withReadsNoted } from "./depTracking.js";
+import { hookCallOf } from "./discovery/appHooks.js";
 import { moduleOpsFor } from "./discovery/declared.js";
 import { routePathFromFile } from "./discovery/filenameRoute.js";
 import {
@@ -34,7 +35,6 @@ import {
   registrationMethodsOf,
   registrationSubjectsOf,
 } from "./discovery/registrationCall.js";
-import { mayRespondFirst, writtenWithEvent } from "./discovery/wrapperIndex.js";
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
@@ -49,8 +49,8 @@ import type {
   ServedBesideDeclaration,
   ServedConfig,
   ServedMiddleware,
-  UnreadWrapper,
   ValueOps,
+  WrapperMethodRegistration,
 } from "@suss/extractor";
 import type { CallExpression, Project, SourceFile } from "ts-morph";
 import type { MountBeside } from "./discovery/mountPrefix.js";
@@ -148,8 +148,8 @@ export function registrationsUnreadIn(
     const methods = new Set(pack.registersUnread ?? []);
     const hooks = new Map(
       pack.discovery.flatMap(({ wraps }) =>
-        wraps !== undefined && "method" in wraps && wraps.unread !== undefined
-          ? [[wraps.method, wraps.unread] as const]
+        wraps !== undefined && "method" in wraps && wraps.events !== undefined
+          ? [[wraps.method, wraps] as const]
           : [],
       ),
     );
@@ -201,7 +201,7 @@ function writtenWhenUnread(
     store,
   }: {
     always: boolean;
-    hook: UnreadWrapper | undefined;
+    hook: WrapperMethodRegistration | undefined;
     store: ResolutionStore;
   },
 ): string | null {
@@ -209,9 +209,11 @@ function writtenWhenUnread(
     return call.getExpression().getText();
   }
 
-  return hook !== undefined && mayRespondFirst(call, hook, store)
-    ? writtenWithEvent(call, hook)
-    : null;
+  const read =
+    hook?.events === undefined
+      ? null
+      : hookCallOf(call, hook, hook.events, store);
+  return read?.kind === "unread" ? read.written : null;
 }
 
 /**

@@ -269,6 +269,8 @@ export interface DiscoveredUnit {
    * are applied after those.
    */
   routeWrappers?: WrapperReference[];
+  /** For each route wrapper that is a hook, the position of its event among the ones the pack lists. */
+  routeWrapperStages?: readonly number[];
   /**
    * Set on the closure a wrapper factory hands back: the position of the
    * factory's parameter it calls to run the handler it was given. That

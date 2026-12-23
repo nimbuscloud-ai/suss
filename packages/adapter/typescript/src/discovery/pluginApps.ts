@@ -18,7 +18,6 @@ import { nodeId } from "../facts/extract.js";
 import { loadedFileOf, moduleLoadsOf } from "../facts/moduleLoads.js";
 import { exportedDeclarationsOf } from "../moduleExports.js";
 import { compareText } from "../shapes/typeText.js";
-import { settledUsesOf } from "./filesGivenRoutables.js";
 import {
   methodsRegisteredOn,
   registrationSubjectIdsOf,
@@ -32,6 +31,7 @@ import {
   writtenNodeOf,
 } from "./resolveValue.js";
 import { spreadsSomethingUnread } from "./routeOptions.js";
+import { settledUsesOf } from "./settledUses.js";
 
 import type {
   DiscoveryPattern,

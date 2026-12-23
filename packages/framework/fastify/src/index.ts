@@ -9,6 +9,7 @@ import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import type {
   DiscoveryPattern,
+  HookValue,
   ParameterAddress,
   PatternPack,
   RouteHook,
@@ -170,17 +171,24 @@ const GOES_ON: TerminalPattern = {
 };
 
 const MAY_REPLY = [...fastifyReplyTerminals(REPLY), THROWN, GOES_ON];
-const MAY_THROW = [THROWN, GOES_ON];
+/** A hook that is given the payload returns it, or another in its place. */
+const RETURNS_THE_PAYLOAD: TerminalPattern = {
+  kind: "delegate",
+  match: { type: "returnStatement" },
+  extraction: {},
+};
+
+const MAY_THROW = [THROWN, RETURNS_THE_PAYLOAD, GOES_ON];
 const AFTER_THE_REPLY = [GOES_ON];
 
 /**
- * The hooks a route's own options can set, in the order Fastify runs
- * them. The first four run before the handler and can reply in its
+ * The hooks a route's options or `app.addHook()` can set, in the order
+ * Fastify runs them. The first four run before the handler and can reply in its
  * place. The next ones run on the way out, where a throw still becomes
  * an error response, and the last run once the client has its response
  * or is gone. `onError` can't change what is sent either.
  */
-const HOOKS: readonly RouteHook[] = [
+const HOOKS_AS_LISTED: readonly RouteHook[] = [
   { option: "onRequest", continuationParam: 2, terminals: MAY_REPLY },
   { option: "preParsing", continuationParam: 3, terminals: MAY_REPLY },
   { option: "preValidation", continuationParam: 2, terminals: MAY_REPLY },
@@ -197,9 +205,56 @@ const HOOKS: readonly RouteHook[] = [
   },
 ];
 
-const HOOKS_BEFORE_HANDLER = HOOKS.filter(
-  (hook) => hook.terminals === MAY_REPLY,
-).map((hook) => hook.option);
+/**
+ * Every method Fastify 4 and 5 put on a request and a reply. Any other
+ * one is a plugin's, such as `request.jwtVerify()`, which throws a 401.
+ * `callNotFound` is left out because it ends the request too.
+ */
+const HOOK_VALUES: readonly HookValue[] = [
+  {
+    parameter: 0,
+    methods: [
+      "compileValidationSchema",
+      "getDecorator",
+      "getValidationFunction",
+      "setDecorator",
+      "validateInput",
+    ],
+  },
+  {
+    parameter: 1,
+    methods: [
+      "code",
+      "compileSerializationSchema",
+      "getDecorator",
+      "getHeader",
+      "getHeaders",
+      "getResponseTime",
+      "getSerializationFunction",
+      "hasHeader",
+      "hasTrailer",
+      "header",
+      "headers",
+      "hijack",
+      "redirect",
+      "removeHeader",
+      "removeTrailer",
+      "send",
+      "serialize",
+      "serializeInput",
+      "serializer",
+      "status",
+      "trailer",
+      "type",
+      "writeEarlyHints",
+    ],
+  },
+];
+
+const HOOKS: readonly RouteHook[] = HOOKS_AS_LISTED.map((hook) => ({
+  ...hook,
+  values: HOOK_VALUES,
+}));
 
 const REGISTERS_UNREAD = [
   "register",
@@ -236,7 +291,7 @@ export function fastifyFramework(
           {
             method: "addHook",
             targetPosition: 1,
-            unread: { eventPosition: 0, respondsOn: HOOKS_BEFORE_HANDLER },
+            events: { eventPosition: 0, hooks: HOOKS },
           },
         ],
       }),

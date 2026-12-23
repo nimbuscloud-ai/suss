@@ -19,11 +19,14 @@ import {
 
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 
+import { recordFileDependency } from "../depTracking.js";
 import { calledThroughComma } from "../facts/commonJs.js";
 import { nodeId } from "../facts/extract.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
+import { changesResponse } from "./appHooks.js";
+import { hookCallsOf } from "./hookCalls.js";
 import { loadsOfModules } from "./importScan.js";
 import {
   type ChangePlace,
@@ -437,7 +440,10 @@ function unitsFromOptions(
       ...unreadIn(read.unread, placement),
       ...(chain.references.length === 0
         ? {}
-        : { routeWrappers: chain.references }),
+        : {
+            routeWrappers: chain.references,
+            routeWrapperStages: chain.stages,
+          }),
       ...(chain.unfollowed.length === 0
         ? {}
         : { routeUnfollowed: chain.unfollowed }),
@@ -482,11 +488,25 @@ function unreadIn(
  * reported too, unless it is of a kind that can't change the response.
  */
 function hookStopOf(element: Node, hook: RouteHook): UnfollowedCall | null {
-  const changesResponse = hook.terminals.some((one) => one.kind !== "delegate");
   const written = element.getText().split("\n")[0] ?? "";
-  return changesResponse
+  return changesResponse(hook)
     ? { callee: written.slice(0, 80), reason: "unfollowedHook" }
     : null;
+}
+
+function callsOutOfSight(
+  unit: DiscoveredUnit,
+  hook: RouteHook,
+  { resolution }: OptionsCall,
+): UnfollowedCall[] {
+  if (unit.func === null) {
+    return [];
+  }
+  const { unfollowed, files } = hookCallsOf(unit.func, hook, resolution);
+  for (const file of files) {
+    recordFileDependency(file);
+  }
+  return unfollowed === null ? [] : [unfollowed];
 }
 
 /** The functions a route's options run around its handler, read with each hook's own terminals. */
@@ -495,8 +515,8 @@ function hookChainOf(
   read: ReadRouteOptions,
   routeInfo: OptionsRoute | null,
   at: OptionsCall,
-): RouteChain {
-  const chains = read.hooks.map(({ hook, values }) => {
+): RouteChain & { stages: number[] } {
+  const chains = read.hooks.map(({ hook, stage, values }) => {
     const pattern: DiscoveryPattern = {
       kind: "middleware",
       match: at.match,
@@ -522,12 +542,18 @@ function hookChainOf(
         ...unit,
         terminals: hook.terminals,
       })),
+      unfollowed: [
+        ...chain.unfollowed,
+        ...chain.units.flatMap((unit) => callsOutOfSight(unit, hook, at)),
+      ],
+      stages: chain.references.map(() => stage),
     };
   });
   return {
     units: chains.flatMap((chain) => chain.units),
     references: chains.flatMap((chain) => chain.references),
     unfollowed: chains.flatMap((chain) => chain.unfollowed),
+    stages: chains.flatMap((chain) => chain.stages),
   };
 }
 

@@ -65,12 +65,24 @@ export function recordParameterGaps(
         !passed.has(`${plainKeyOf(key)}#${parameterIndex}`),
     );
     for (const summary of summaries) {
+      const handsOnTo = continuationsCalledIn(summary);
       summary.gaps = [
         ...summary.gaps.filter((gap) => !descriptions.has(gap.description)),
-        ...unbound.map(gapOf),
+        ...unbound.filter(({ callee }) => !handsOnTo.has(callee)).map(gapOf),
       ];
     }
   }
+}
+
+/** The callbacks a hook or a middleware hands the request on through. The framework passes those, so no caller in the run does. */
+function continuationsCalledIn(
+  summary: BehavioralSummary,
+): ReadonlySet<string> {
+  return new Set(
+    summary.transitions.flatMap(({ output }) =>
+      output.type === "delegate" ? [output.to] : [],
+    ),
+  );
 }
 
 /**

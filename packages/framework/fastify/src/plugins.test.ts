@@ -222,13 +222,13 @@ describe("what suss says about a plugin", () => {
     expect(
       await gapsOf(`
         app.register(plugin);
-        app.addHook("preHandler", async (request, reply) => reply.code(401).send({}));
+        app.addHook("preHandler", app.authenticate);
       `),
     ).toEqual({ "GET /a": ['app.addHook("preHandler")'] });
   });
 
   it("keeps a plugin's hook off its siblings, unless fastify-plugin wraps it", async () => {
-    const guard = `async (two: any) => { two.addHook("preHandler", async (request: any, reply: any) => reply.code(401).send({})); }`;
+    const guard = `async (two: any) => { two.addHook("preHandler", two.authenticate); }`;
     expect(
       await gapsOf(`app.register(${guard}); app.register(plugin);`),
     ).toEqual({ "GET /a": [] });
