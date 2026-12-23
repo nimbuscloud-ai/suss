@@ -381,16 +381,16 @@ describe("an Express app whose client calls a renamed route", () => {
       ],
     ],
     [
-      "the project's own function adds a route in a file that does not import Express",
-      "untyped-helper",
-      ['import { addLegacy } from "./legacy";', "", "addLegacy(app);"],
+      "the project's own class keeps the app and adds a route to it later",
+      "kept-app",
+      ['import { Legacy } from "./legacy";', "", "new Legacy(app).add();"],
       [
-        "interface RouteSink {",
-        "  get(path: string, handler: (req: unknown, res: { json(body: unknown): void }) => void): void;",
-        "}",
+        "export class Legacy {",
+        "  constructor(private readonly kept: any) {}",
         "",
-        "export function addLegacy(sink: RouteSink) {",
-        '  sink.get("/legacy", (req, res) => res.json({}));',
+        "  add() {",
+        '    this.kept.get("/api/orders/:id/summary", (req: any, res: any) => res.json({}));',
+        "  }",
         "}",
       ],
     ],
@@ -434,34 +434,56 @@ describe("an Express app whose client calls a renamed route", () => {
     ).toEqual([EXPRESS_RENAMED]);
   }, 120_000);
 
-  it("still reports the call when the app is handed to the project's own function that adds routes", async () => {
-    const app = copyOf("missing-route-express", "express-project-setup");
-    fs.writeFileSync(
-      path.join(app, "src", "health.ts"),
+  it.each([
+    [
+      "whose file imports Express",
+      "typed",
+      ['import type { Express } from "express";', "", "type Server = Express;"],
+    ],
+    [
+      "whose file doesn't import Express",
+      "untyped",
       [
-        'import type { Express } from "express";',
-        "",
-        "export function addHealth(server: Express) {",
-        '  server.get("/health", (req, res) => res.json({ ok: true }));',
+        "interface Server {",
+        "  get(path: string, handler: (req: unknown, res: { json(body: unknown): void }) => void): void;",
         "}",
-        "",
-      ].join("\n"),
-    );
-    fs.appendFileSync(
-      serverOf(app),
-      [
-        "",
-        'import { addHealth } from "./health";',
-        "",
-        "addHealth(app);",
-        "",
-      ].join("\n"),
-    );
+      ],
+    ],
+  ])(
+    "still reports the call when the app is passed to the project's own function that adds routes, %s",
+    async (_label, slug, typing) => {
+      const app = copyOf(
+        "missing-route-express",
+        `express-project-setup-${slug}`,
+      );
+      fs.writeFileSync(
+        path.join(app, "src", "health.ts"),
+        [
+          ...typing,
+          "",
+          "export function addHealth(server: Server) {",
+          '  server.get("/health", (req, res) => res.json({ ok: true }));',
+          "}",
+          "",
+        ].join("\n"),
+      );
+      fs.appendFileSync(
+        serverOf(app),
+        [
+          "",
+          'import { addHealth } from "./health";',
+          "",
+          "addHealth(app);",
+          "",
+        ].join("\n"),
+      );
 
-    expect(
-      (await expressFindings(app)).map((finding) => finding.description),
-    ).toEqual([EXPRESS_RENAMED]);
-  }, 120_000);
+      expect(
+        (await expressFindings(app)).map((finding) => finding.description),
+      ).toEqual([EXPRESS_RENAMED]);
+    },
+    120_000,
+  );
 });
 
 const EXPRESS_RENAMED =
