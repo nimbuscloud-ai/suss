@@ -14,6 +14,7 @@ import { DEFAULT_IMPORT_NAME, NAMESPACE_IMPORT_NAME } from "@suss/resolution";
 import { resolutionCacheFor } from "../bootstrap/lazyProjectInit.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
+import { moduleFileOf, moduleSpecifierOf } from "../walk/moduleSpecifier.js";
 import {
   forEachDescendantWhere,
   statementsOfKind,
@@ -75,12 +76,13 @@ export function moduleLoadsOf(sourceFile: SourceFile): readonly ModuleLoad[] {
     return known;
   }
   const loads = [
-    ...statementsOfKind(sourceFile, SyntaxKind.ImportDeclaration).map(
-      (one) => ({
-        specifier: one.getModuleSpecifierValue(),
-        at: one,
-        names: importedNamesIn(one),
-      }),
+    ...statementsOfKind(sourceFile, SyntaxKind.ImportDeclaration).flatMap(
+      (one) => {
+        const specifier = moduleSpecifierOf(one);
+        return specifier === undefined
+          ? []
+          : [{ specifier, at: one, names: importedNamesIn(one) }];
+      },
     ),
     ...importEqualsIn(sourceFile),
     ...runtimeLoadsIn(sourceFile),
@@ -94,7 +96,7 @@ export function loadedSpecifiersOf(sourceFile: SourceFile): string[] {
   return [
     ...moduleLoadsOf(sourceFile).map((load) => load.specifier),
     ...statementsOfKind(sourceFile, SyntaxKind.ExportDeclaration).flatMap(
-      (one) => one.getModuleSpecifierValue() ?? [],
+      (one) => moduleSpecifierOf(one) ?? [],
     ),
   ];
 }
@@ -102,7 +104,7 @@ export function loadedSpecifiersOf(sourceFile: SourceFile): string[] {
 /** The file a load resolves to, when the project has loaded it. */
 export function loadedFileOf(load: ModuleLoad): SourceFile | undefined {
   if (Node.isImportDeclaration(load.at)) {
-    return load.at.getModuleSpecifierSourceFile();
+    return moduleFileOf(load.at);
   }
   const resolved = compilerResolvedPathOf(load.at, load.specifier);
   return resolved === null

@@ -54,6 +54,12 @@ import {
   takenApartBy,
 } from "../walk/bindingPattern.js";
 import { runsInline } from "../walk/descent.js";
+import {
+  isReExport,
+  type LoadsModule,
+  moduleFileOf,
+  moduleSpecifierOf,
+} from "../walk/moduleSpecifier.js";
 import { isAssignmentOperator } from "../walk/nameWrites.js";
 import { memberNameOf, propertyNameOf } from "../walk/propertyName.js";
 import {
@@ -106,6 +112,7 @@ import type {
   ClassDeclaration,
   Decorator,
   ElementAccessExpression,
+  ImportDeclaration,
   JsxAttribute,
   JsxElement,
   JsxSelfClosingElement,
@@ -228,18 +235,13 @@ const idByNode = new WeakMap<ts.Node, string>();
  * is correct: a package has no facts, and reaching a package key is
  * what the gate query is looking for.
  */
-function moduleKeyOf(
-  declaration: Node & {
-    getModuleSpecifierSourceFile(): SourceFile | undefined;
-    getModuleSpecifierValue(): string | undefined;
-  },
-): string | null {
-  const resolved = declaration.getModuleSpecifierSourceFile();
+function moduleKeyOf(declaration: LoadsModule): string | null {
+  const resolved = moduleFileOf(declaration);
   if (resolved !== undefined) {
     return resolved.getFilePath();
   }
 
-  const specifier = declaration.getModuleSpecifierValue();
+  const specifier = moduleSpecifierOf(declaration);
   if (specifier === undefined) {
     return null;
   }
@@ -264,10 +266,7 @@ function emitImportFacts(
   table: NodeTable,
   referenceId: string,
   declaration: Node,
-  importDecl: Node & {
-    getModuleSpecifierSourceFile(): SourceFile | undefined;
-    getModuleSpecifierValue(): string | undefined;
-  },
+  importDecl: ImportDeclaration,
   name: string,
 ): void {
   const declarationId = nodeId(declaration);
@@ -282,7 +281,7 @@ function emitImportFacts(
   table.seenImports.add(declaration);
   fact(db, "binds", referenceId, declarationId);
 
-  const specifier = importDecl.getModuleSpecifierValue();
+  const specifier = moduleSpecifierOf(importDecl);
   const keys = new Set([
     ...moduleKeysOf(moduleKey, specifier),
     ...packagesBehind(declaration),
@@ -504,10 +503,10 @@ function importedNameOf(declaration: Node): string {
   return DEFAULT_IMPORT_NAME;
 }
 
-/** The module specifier an import-shaped declaration names. */
+/** The module an import's declaration comes from, null when its path isn't finished. */
 export function importSpecifierOf(declaration: Node): string | null {
   if (Node.isImportSpecifier(declaration)) {
-    return declaration.getImportDeclaration().getModuleSpecifierValue();
+    return moduleSpecifierOf(declaration.getImportDeclaration()) ?? null;
   }
   if (Node.isImportEqualsDeclaration(declaration)) {
     return importEqualsSpecifierOf(declaration);
@@ -518,7 +517,7 @@ export function importSpecifierOf(declaration: Node): string | null {
   if (Node.isImportClause(owner)) {
     const importDecl = owner.getParent();
     if (Node.isImportDeclaration(importDecl)) {
-      return importDecl.getModuleSpecifierValue();
+      return moduleSpecifierOf(importDecl) ?? null;
     }
   }
   return null;
@@ -3318,7 +3317,7 @@ function emitLocalExportLists(
     sourceFile,
     SyntaxKind.ExportDeclaration,
   )) {
-    if (exportDecl.getModuleSpecifier() !== undefined) {
+    if (isReExport(exportDecl)) {
       continue;
     }
     for (const named of exportDecl.getNamedExports()) {
