@@ -2,9 +2,9 @@
  * The source under a repository that no read will read, and why, so a
  * user does not take a quiet report for a full one.
  *
- * Two kinds are found. A project deeper than init looks for projects,
- * whose dependencies match packs that would read it. And files in a
- * format no adapter reads, such as Vue single-file components.
+ * Three kinds are found. A project deeper than init looks for projects,
+ * whose dependencies match packs that would read it. Files in a format
+ * no adapter reads, such as Vue components. And folders suss can't list.
  *
  * A folder a read covers is left out, so the list never says code is
  * unread when it may not be. `init` counts a folder as covered by the
@@ -16,7 +16,7 @@
 import path from "node:path";
 
 import { UNREAD_FORMATS } from "@suss/behavioral-ir";
-import { isSameOrUnder } from "@suss/behavioral-ir/files";
+import { isSameOrUnder, pathInProject } from "@suss/behavioral-ir/files";
 
 import {
   declaredPacks,
@@ -47,6 +47,8 @@ export interface UnreadSourceFacts {
   /** Projects deeper than init looks, with the packs that would read each. */
   deeper: Array<{ directory: string; packs: string[] }>;
   formats: FormatCount[];
+  /** Folders suss couldn't list, by where they are. A read that covers one reports it itself. */
+  refused: Array<{ directory: string; message: string }>;
 }
 
 /** `owners` are folders that count the files in unread formats under them, as `foldersBelow` takes them. */
@@ -64,7 +66,16 @@ export async function unreadSourceFacts(
       deeper.push({ directory, packs });
     }
   }
-  return { deeper, formats: walked.formats };
+  const refused = walked.refused
+    .map(({ file, message }) => ({
+      directory: pathInProject(file, root),
+      message,
+    }))
+    .filter(
+      ({ directory }) =>
+        !LANGUAGES.some((language) => covered(directory, language)),
+    );
+  return { deeper, formats: walked.formats, refused };
 }
 
 export async function unreadSourceUnder(
@@ -82,6 +93,10 @@ export async function unreadSourceUnder(
       directory,
       `init does not look for projects this deep, and ${packs.join(", ")} would read it; run \`suss init ${directory}\``,
     );
+  }
+
+  for (const { directory, message } of facts.refused) {
+    add(directory, `this folder couldn't be opened: ${message}`);
   }
 
   for (const { directory, format, count } of facts.formats) {

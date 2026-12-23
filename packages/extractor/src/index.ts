@@ -1789,6 +1789,7 @@ export {
   runUnreadOf,
   type SkippedFile,
   skippedFile,
+  withFoldersSkipped,
 } from "./runUnread.js";
 export {
   type SettledCondition,
@@ -1800,6 +1801,7 @@ export {
   SkippedFiles,
   withoutFailedFiles,
 } from "./skippedFiles.js";
+export { isGone, isRefusal } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
 
 export type {

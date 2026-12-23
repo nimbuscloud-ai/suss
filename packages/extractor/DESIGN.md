@@ -386,6 +386,12 @@ A caller that sets `skipFailedFiles` gets a run that goes on without a file suss
 
 A file the system doesn't let suss read, because of its permissions for example, goes on the same list with the cause `notOpened` and the system's reason. Nobody should report that as a bug in suss. An error counts as this only when Node gives it a system error number and it's about the file itself. When a pack's code can't open some other file, that's still a bug in suss.
 
+A folder the system doesn't let suss list goes on the list with the cause `notListed`. Docker leaves one in the repository when a database keeps its files there. An adapter lists a project's folders through `SkippedFiles.entriesIn`, which finds such a folder empty and records it. When git ignores the folder, it isn't recorded, because nobody commits code there. Otherwise every finding about something missing would have low confidence in a project with such a database.
+
+The cache entry doesn't have these folders. Every run lists the project's folders before it looks at the cache, so it finds them again, and `withFoldersSkipped` puts them on the list of a run the cache serves. When suss can list the folder again, the files in it are new files to the cache.
+
+An error about the machine always ends the run, such as too many open files or too little memory. The file is there, and a run a minute later could read it.
+
 Python and Ruby state the facts of every file before they ask the rules anything. A file that throws in that stage has stated only some of its facts, so `withoutFailedFiles` starts the run again without it, and other files read as if it weren't there. A file that throws later keeps its facts, because a router it mounts or a base class in it still changes what other files do. The run drops the file's summaries before it links and composes the rest. An error in a step that works on every file together, such as putting the route tables together or composing units, still ends the run.
 
 A file whose exports couldn't be followed counts as changed. A partial run reads it again, and every file that read it. The mark can't do this, because the type checker keeps the answer it gave to the first file that asked, and the failure isn't seen again when others ask.

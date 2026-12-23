@@ -15,6 +15,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { rubyFilesUnder } from "./folders.js";
+
 import type { RbInflections } from "@suss/adapter-ruby";
 
 const ACRONYM_CALL = /\.acronym\s*\(?\s*(["'])([A-Za-z\d]+)\1/g;
@@ -107,16 +109,9 @@ function wordsIn(argument: string): string[] {
 
 /** The initializer files that register an inflection, for the cache key. */
 export function inflectionFiles(configDirectory: string): string[] {
-  const directory = path.join(configDirectory, "config", "initializers");
-  if (!fs.existsSync(directory)) {
-    return [];
-  }
-  return fs
-    .readdirSync(directory, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".rb"))
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .filter((file) => ANY_CALL.test(uncommented(fs.readFileSync(file, "utf8"))))
-    .sort();
+  return rubyFilesUnder(
+    path.join(configDirectory, "config", "initializers"),
+  ).filter((file) => ANY_CALL.test(uncommented(fs.readFileSync(file, "utf8"))));
 }
 
 function uncommented(source: string): string {

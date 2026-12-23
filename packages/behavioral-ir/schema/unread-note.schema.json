@@ -495,7 +495,7 @@
               },
               "cause": {
                 "type": "string",
-                "enum": ["threw", "notOpened"]
+                "enum": ["threw", "notOpened", "notListed"]
               },
               "message": {
                 "type": "string"

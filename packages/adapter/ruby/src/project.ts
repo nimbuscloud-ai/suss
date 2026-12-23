@@ -1559,22 +1559,10 @@ function rubyAttribution(args: {
 
 const SKIPPED_DIRECTORIES = new Set(["vendor", "node_modules", "tmp", ".git"]);
 
-/** Every `.rb` file under `root`, sorted, skipping vendored, temporary and VCS directories. */
-export function findRubyFiles(root: string): string[] {
-  const found: string[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        if (!SKIPPED_DIRECTORIES.has(entry.name)) {
-          walk(path.join(dir, entry.name));
-        }
-        continue;
-      }
-      if (entry.isFile() && entry.name.endsWith(".rb")) {
-        found.push(path.join(dir, entry.name));
-      }
-    }
-  };
-  walk(root);
-  return found.sort();
+/** Every `.rb` file under `root`, sorted, skipping vendored, temporary and VCS directories. `skipped` gets the folders the system didn't let suss list. */
+export function findRubyFiles(
+  root: string,
+  skipped: SkippedFiles = new SkippedFiles(true),
+): string[] {
+  return skipped.filesUnder(root, ".rb", SKIPPED_DIRECTORIES);
 }

@@ -47,6 +47,7 @@ import {
   runDigest,
   runRootOf,
   runUnreadOf,
+  SkippedFiles,
   stampModuleImports,
   stampModules,
   storedPathsOfRun,
@@ -122,7 +123,6 @@ import type {
   RawCodeStructure,
   ReceiverOrigin,
   RunUnread,
-  SkippedFiles,
   Timer,
   TimingReport,
 } from "@suss/extractor";
@@ -1378,24 +1378,12 @@ const SKIPPED_DIRECTORIES = new Set([
   ".git",
 ]);
 
-/** Every `.py` file under `root`, depth-first, skipping the usual non-source directories. */
-export function findPythonFiles(root: string): string[] {
-  const found: string[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        if (!SKIPPED_DIRECTORIES.has(entry.name)) {
-          walk(path.join(dir, entry.name));
-        }
-        continue;
-      }
-      if (entry.isFile() && entry.name.endsWith(".py")) {
-        found.push(path.join(dir, entry.name));
-      }
-    }
-  };
-  walk(root);
-  return found.sort();
+/** Every `.py` file under `root`, depth-first, skipping the usual non-source directories. `skipped` gets the folders the system didn't let suss list. */
+export function findPythonFiles(
+  root: string,
+  skipped: SkippedFiles = new SkippedFiles(true),
+): string[] {
+  return skipped.filesUnder(root, ".py", SKIPPED_DIRECTORIES);
 }
 
 /** Every function in a file, under the key the facts give it. */

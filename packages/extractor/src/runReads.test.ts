@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listingsChanged, RunReads } from "./runReads.js";
 
@@ -61,6 +61,33 @@ describe("RunReads", () => {
       );
     },
   );
+
+  it.skipIf(process.getuid?.() === 0)(
+    "lists the rest of a folder with one in it that suss can't list",
+    () => {
+      const reads = new RunReads();
+      fs.chmodSync(at("public/images"), 0o000);
+      const listed = reads.list(at("public/**"));
+      const unchanged = listingsChanged(reads.listings);
+      fs.chmodSync(at("public/images"), 0o755);
+
+      expect(listed.map((entry) => entry.path)).toEqual([
+        at("public/robots.txt"),
+      ]);
+      expect(unchanged).toEqual([]);
+      expect(listingsChanged(reads.listings)).toEqual([at("public/**")]);
+    },
+  );
+
+  it("throws when the machine has too many files open, since the folder isn't empty", () => {
+    const tooMany = Object.assign(new Error("too many"), { code: "EMFILE" });
+    const listing = vi.spyOn(fs, "readdirSync").mockImplementationOnce(() => {
+      throw tooMany;
+    });
+
+    expect(() => new RunReads().list(at("public/*"))).toThrow(tooMany);
+    listing.mockRestore();
+  });
 
   it("tells a file from a folder with the same name", () => {
     const reads = new RunReads();

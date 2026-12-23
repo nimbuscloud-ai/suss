@@ -161,14 +161,22 @@ export const UNREAD_FORMATS: Readonly<
 const WHY_SKIPPED: Readonly<
   Record<
     UnreadPartOf<"fileSkipped">["cause"],
-    (message: string) => Pick<UnreadWords, "why" | "remedy">
+    (message: string) => Pick<UnreadWords, "what" | "why" | "remedy">
   >
 > = {
   threw: (message) => ({
+    what: "the whole file",
     why: `suss threw an error on it: ${message}`,
     remedy: "This is a bug in suss, and worth reporting.",
   }),
-  notOpened: (message) => ({ why: `it couldn't be opened: ${message}` }),
+  notOpened: (message) => ({
+    what: "the whole file",
+    why: `it couldn't be opened: ${message}`,
+  }),
+  notListed: (message) => ({
+    what: "the whole folder",
+    why: `it couldn't be opened: ${message}`,
+  }),
 };
 
 type Worder<K extends UnreadKind> = (part: UnreadPartOf<K>) => UnreadWords;
@@ -216,7 +224,6 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
   }),
   fileSkipped: (part) => ({
     where: filesOf(part),
-    what: "the whole file",
     object: filesOf(part),
     ...WHY_SKIPPED[part.cause](withoutFullStop(part.message)),
   }),

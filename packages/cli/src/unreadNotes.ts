@@ -165,11 +165,14 @@ export function unreadPartsOfRun(
             ...returned.javascriptLeftOut,
           },
         ]),
+    // Two reads can look for files in one folder, so a folder's part leaves
+    // out the read's service and the reads' parts merge.
     ...unread.filesSkipped.map(
       ({ file, cause, message }): UnreadPart => ({
         kind: "fileSkipped",
-        ...at,
-        files: [inSummaries(file)],
+        ...(cause === "notListed"
+          ? { directory: pathInProject(file, roots.read) }
+          : { ...at, files: [inSummaries(file)] }),
         sides: [...place.sides],
         cause,
         message,

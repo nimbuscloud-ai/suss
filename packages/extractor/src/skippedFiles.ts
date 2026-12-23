@@ -9,7 +9,12 @@
  * still applies to the other files, and loses its summaries.
  */
 
-import { skippedFile } from "./runUnread.js";
+import fs from "node:fs";
+import path from "node:path";
+
+import { gitIgnores } from "./checkout.js";
+import { skippedFile, skippedFolder } from "./runUnread.js";
+import { isGone, machineRanOut } from "./systemErrors.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { SkippedFile } from "./runUnread.js";
@@ -17,7 +22,7 @@ import type { SkippedFile } from "./runUnread.js";
 export class SkippedFiles {
   private readonly byFile: Map<string, SkippedFile>;
 
-  /** With `goOn` false, every error ends the run. `leftOut` lists the files an earlier start of the run already gave up on. */
+  /** With `goOn` false, every error ends the run. One about the machine, such as too many open files, always does. `leftOut` lists the files an earlier start of the run already gave up on. */
   constructor(
     private readonly goOn: boolean,
     private readonly leftOut: readonly SkippedFile[] = [],
@@ -36,11 +41,65 @@ export class SkippedFiles {
   /** Records that suss threw `error` on this file, or throws it again when the run can't go on. */
   add(file: string, error: unknown): void {
     const skipped = skippedFile(file, error);
-    if (!this.goOn) {
+    if (!this.canGoOnAfter(error)) {
       throw skipped.cause === "notOpened" ? new FileNotOpened(skipped) : error;
     }
 
     this.byFile.set(file, skipped);
+  }
+
+  /**
+   * Records a folder the system didn't let suss list. One git ignores is
+   * left out without a word, since it's usually a database's or another
+   * program's, and none of the project's code is in it.
+   */
+  addFolder(folder: string, error: unknown): void {
+    if (!machineRanOut(error) && gitIgnores(folder)) {
+      return;
+    }
+
+    const skipped = skippedFolder(folder, error);
+    if (!this.canGoOnAfter(error)) {
+      throw new FileNotOpened(skipped);
+    }
+    this.byFile.set(folder, skipped);
+  }
+
+  private canGoOnAfter(error: unknown): boolean {
+    return this.goOn && !machineRanOut(error);
+  }
+
+  /** What a walk finds in `folder`, which is nothing when the system doesn't let suss list it, or when it's gone since the walk found it. */
+  entriesIn(folder: string): fs.Dirent[] {
+    try {
+      return fs.readdirSync(folder, { withFileTypes: true });
+    } catch (error) {
+      if (!isGone(error)) {
+        this.addFolder(folder, error);
+      }
+      return [];
+    }
+  }
+
+  /** Every file under `root` with this ending, sorted. `leftOut` lists what the folders it doesn't look in are called. Throws when `root` isn't a folder. */
+  filesUnder(
+    root: string,
+    ending: string,
+    leftOut: ReadonlySet<string>,
+  ): string[] {
+    if (!fs.statSync(root).isDirectory()) {
+      throw new Error(`${root} isn't a folder.`);
+    }
+
+    const walk = (folder: string): string[] =>
+      this.entriesIn(folder).flatMap((entry) => {
+        const at = path.join(folder, entry.name);
+        if (entry.isDirectory()) {
+          return leftOut.has(entry.name) ? [] : walk(at);
+        }
+        return entry.isFile() && entry.name.endsWith(ending) ? [at] : [];
+      });
+    return walk(root).sort();
   }
 
   /** What one file's `work` returns, or `instead` when it throws or the file threw before. */
@@ -92,7 +151,7 @@ export class SkippedFiles {
   }
 }
 
-/** Ends a run that can't go on without a file the system didn't let suss open. It isn't a bug in suss, so a caller prints only the message. */
+/** Ends a run that can't go on without a file or folder the system didn't let suss open. It isn't a bug in suss, so a caller prints only the message. */
 export class FileNotOpened extends Error {
   constructor({ file, message }: SkippedFile) {
     super(`suss couldn't open ${file}: ${message}.`);
