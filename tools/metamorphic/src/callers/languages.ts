@@ -136,7 +136,7 @@ export const CALLER_LANGUAGES: readonly CallerLanguage[] = [
 /** The path of a summary about a REST route or request. */
 export function restPath(summary: BehavioralSummary): string | undefined {
   const semantics = summary.identity.boundaryBinding?.semantics;
-  return semantics?.name === "rest" ? semantics.path : undefined;
+  return semantics?.name === "rest" ? (semantics.path ?? undefined) : undefined;
 }
 
 /** Whether this is the route or the job that starts one of a program's callers. */

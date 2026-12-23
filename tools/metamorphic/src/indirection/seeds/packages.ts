@@ -3,8 +3,10 @@
 import packageExportsFramework from "@suss/packs/package-exports";
 
 import { typescriptReaderOnDisk } from "../readers.js";
-import { comparedAsUnits } from "../units.js";
+import { EVERYTHING } from "../seed.js";
+import { comparedAsUnitsWhere } from "../units.js";
 
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { Language } from "../language.js";
 import type { ProgramSeed } from "../seed.js";
 
@@ -39,13 +41,24 @@ function workspace(language: Language): Record<string, string> {
   };
 }
 
+/** Whether a summary is about something a package exports, or a call to it. */
+function isInPackage({ identity }: BehavioralSummary): boolean {
+  const semantics = identity.boundaryBinding?.semantics;
+  return semantics?.name === "function-call" && semantics.package !== undefined;
+}
+
 export function packageExportsSeed(language: Language): ProgramSeed {
   const forward =
     language.name === "typescript" ? "(orderId: string)" : "(orderId)";
   return {
     pack: "package-exports",
     read: typescriptReaderOnDisk(() => [packageExportsFramework()]),
-    ...comparedAsUnits("library", "caller"),
+    ...comparedAsUnitsWhere(isInPackage),
+    // suss gives the caller even when it doesn't read the package's export.
+    missingDirectly: (direct) =>
+      direct.some((one) => one.kind === "library" && isInPackage(one))
+        ? []
+        : [EVERYTHING],
     parts: {
       language,
       library: workspace(language),

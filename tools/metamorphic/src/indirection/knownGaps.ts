@@ -1,6 +1,8 @@
 /** Reads and writes a file of known gaps, which only gets shorter unless somebody says what to add. */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 /** The outcomes that are a gap, the worst one first. */
 export const GAPS = ["wrong", "missing", "noted"] as const;
@@ -133,6 +135,15 @@ export class GapFile<Known extends Gaps> {
     }
 
     fs.writeFileSync(this.file, `${JSON.stringify(found, null, 2)}\n`);
+    const { status } = spawnSync(
+      "npx",
+      ["biome", "format", "--write", fileURLToPath(this.file)],
+      { stdio: "ignore" },
+    );
+    if (status !== 0) {
+      throw new Error("Biome couldn't format knownGaps.json.");
+    }
+
     console.error(`knownGaps.json has ${JSON.stringify(countsOf(found))}`);
   }
 }

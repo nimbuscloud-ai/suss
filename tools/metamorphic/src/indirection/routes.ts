@@ -111,11 +111,8 @@ function differenceIn(
     return missing(`no ${lost.join(", ")}`);
   }
 
-  const [added] = missingFrom(rewritten.around, direct.around);
-  if (added !== undefined) {
-    return wrong(`also ${added}`);
-  }
-
+  // One more middleware isn't wrong. It's the function a rewrite puts
+  // around the handler, and a status it sent would be in `gained`.
   const [around] = missingFrom(direct.around, rewritten.around);
   return around === undefined
     ? differenceInConditions(direct, rewritten)

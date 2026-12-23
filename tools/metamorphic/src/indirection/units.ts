@@ -32,15 +32,32 @@ function endingOf({ output, conditions }: Transition): unknown {
   };
 }
 
+/** Whether an ending says that the unit returns, and neither what nor when. That's all suss has for a function it couldn't follow. */
+function saysNothing({ output, conditions }: Transition): boolean {
+  return output.type === "return" && conditions.length === 0;
+}
+
 function endingsOf(units: readonly BehavioralSummary[]): unknown[] {
-  return units.flatMap((unit) => unit.transitions).map(endingOf);
+  return units
+    .flatMap((unit) => unit.transitions)
+    .filter((transition) => !saysNothing(transition))
+    .map(endingOf);
 }
 
 /** How a program is compared when it is about units of these kinds, the first of which can refuse. */
-export function comparedAsUnits(
-  ...kinds: readonly string[]
-): Pick<ProgramSeed, "compare" | "missingDirectly" | "shownBy"> {
-  const isUnit = (summary: BehavioralSummary) => kinds.includes(summary.kind);
+export function comparedAsUnits(...kinds: readonly string[]): UnitComparison {
+  return comparedAsUnitsWhere((summary) => kinds.includes(summary.kind));
+}
+
+type UnitComparison = Pick<
+  ProgramSeed,
+  "compare" | "missingDirectly" | "shownBy"
+>;
+
+/** The same, for a program where the kind doesn't tell its units apart from the functions a rewrite adds. */
+export function comparedAsUnitsWhere(
+  isUnit: (summary: BehavioralSummary) => boolean,
+): UnitComparison {
   const compare: ProgramSeed["compare"] = (direct, rewritten) => {
     const before = direct.filter(isUnit);
     const after = rewritten.filter(isUnit);

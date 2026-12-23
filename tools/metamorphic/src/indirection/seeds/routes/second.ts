@@ -59,7 +59,7 @@ export function withSecondRoute(parts: Parts, send: SendError): Parts {
           },
         },
       },
-      uses: parts.uses.flatMap((use) =>
+      uses: parts.uses.flatMap((use): Use[] =>
         isRoute(use) ? [use, usersRoute(use)] : [use],
       ),
     },
