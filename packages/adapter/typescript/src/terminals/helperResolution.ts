@@ -39,6 +39,7 @@ import {
 import { passedFor } from "../helperArguments.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo, type ProgramMemo } from "../programMemo.js";
+import { readOnce } from "../readOnce.js";
 import { propertyTakenBy } from "../walk/bindingPattern.js";
 import { propertyWrittenAs } from "../walk/propertyName.js";
 import { peelParens, peelSyntax } from "../walk/unwrap.js";
@@ -243,8 +244,8 @@ const EXTERNAL = { kind: "external" } as const;
  * `json(...)` used to re-resolve `json` and re-read its body ten
  * times; the symbol is the identity every one of those shares.
  */
-const functionBySymbol = createProgramMemo<object, ProjectFunction>();
-const helperBySymbol = createProgramMemo<object, LocalHelper>();
+const functionBySymbol = createProgramMemo<object, () => ProjectFunction>();
+const helperBySymbol = createProgramMemo<object, () => LocalHelper>();
 
 /**
  * The function a call runs, when its body is in this project. A call
@@ -302,7 +303,7 @@ function localHelperFor(
 
 /** `read()` once per symbol per program when the callee is a plain name, and every time otherwise. */
 function bySymbol<T>(
-  memo: ProgramMemo<object, T>,
+  memo: ProgramMemo<object, () => T>,
   callee: TsNode,
   read: () => T,
 ): T {
@@ -311,13 +312,9 @@ function bySymbol<T>(
     return read();
   }
   const project = callee.getProject();
-  const cached = memo.get(project, symbol);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const value = read();
-  memo.set(project, symbol, value);
-  return value;
+  const known = memo.get(project, symbol) ?? readOnce(read);
+  memo.set(project, symbol, known);
+  return known();
 }
 
 function resolveProjectFunction(

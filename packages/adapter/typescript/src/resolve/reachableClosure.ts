@@ -52,9 +52,10 @@ import {
 } from "../bootstrap/sourceFileLookup.js";
 import {
   createDependencySink,
-  recordFileDependency,
+  recordReads,
   withDependencySink,
 } from "../depTracking.js";
+import { functionNameOrAnon } from "../discovery/graphqlShared.js";
 import { functionValuesOf } from "../discovery/resolveValue.js";
 import {
   forEachInUnitBodyOfKinds,
@@ -69,6 +70,7 @@ import {
 import { propertyNameOf } from "../walk/propertyName.js";
 import { climbSyntax } from "../walk/unwrap.js";
 import {
+  bodiesReached,
   fromScanRecord,
   type ParameterCall,
   type RecordedScan,
@@ -90,6 +92,11 @@ import {
   resolveDecl,
 } from "./functionBehind.js";
 import {
+  recordParameterGaps,
+  servedParameterUse,
+  servedSummariesByKey,
+} from "./parameterGaps.js";
+import {
   candidateOnReceiver,
   subclassPlace,
   type TsSubclass,
@@ -98,7 +105,13 @@ import {
   followedPastSeveralWrites,
   readsRequiredProjectFile,
 } from "./requiredMember.js";
+import {
+  replacedByUnits,
+  type ServedRun,
+  startsLeftUndescribed,
+} from "./servedUnits.js";
 import { readsVaryingModule, valuesInNoOrder } from "./severalWrites.js";
+import { declarationsOf } from "./typeOrigins.js";
 import {
   classifyStop,
   declarationsBehind,
@@ -124,6 +137,7 @@ import type { FunctionRoot } from "../conditions.js";
 import type { DiscoveredUnit } from "../discovery/index.js";
 import type { EveryUnitDeclarations } from "../everyUnit.js";
 import type { DispatchedCall, ResolutionStore } from "../facts/store.js";
+import type { Reads } from "../reads.js";
 
 /**
  * What the closure pass leaves behind for the passes after it: the
@@ -147,6 +161,12 @@ export interface ClosureFacts {
    * recorded files are unchanged. A body found here is not scanned.
    */
   previousScans?: ReadonlyMap<string, UnitRecord<ScanRecord>>;
+  /** For each file served from the cache, the bodies its units start at. */
+  servedStarts?: ReadonlyMap<string, readonly string[]>;
+  /** The closure puts here the served summaries that a unit of this run replaces. */
+  replaced?: ReadonlySet<BehavioralSummary>;
+  /** The closure puts here the served files it walked again, for a function no unit describes any more. */
+  walkedAgain?: ReadonlyMap<string, readonly string[]>;
   /** When present, the closure puts what each body's scan found here. */
   scans?: Map<string, RecordedScan>;
 }
@@ -181,6 +201,11 @@ const reachablePack: PatternPack = {
   terminals: GENERIC_TERMINALS,
   inputMapping: { type: "allPositional" },
 };
+
+/** Whether the closure wrote the summary for a function it reached, and no pack did for a unit. */
+function isReachedUnit(summary: BehavioralSummary): boolean {
+  return summary.identity.boundaryBinding?.recognition === reachablePack.name;
+}
 
 /**
  * The status each framework in the run sends for a thrown class it lists,
@@ -362,19 +387,16 @@ function resolveCalleeExpression(
       declaration: null,
     };
   }
-  const symbol = callee.getSymbol();
+  // The stop classifier reads these too, so a call the walk refuses and a
+  // call it describes as unfollowed are the same call.
+  const declarations = declarationsOf(callee);
   if (
-    symbol === undefined &&
+    declarations.length === 0 &&
     readsRequiredProjectFile(callee, scan.resolution)
   ) {
     const stop = { callee: calleeName, reason: "unsettledValue" } as const;
     return stopFor(callee, [], stop, scan);
   }
-  // The same declarations the stop classifier reads, so a call the
-  // walk refuses and a call it describes as unfollowed are the same
-  // call. An imported name's own declaration says only that something
-  // was imported.
-  const declarations = declarationsBehind(symbol);
   const direct = functionAmong(declarations, runName);
   const onReceiver = candidateOnReceiver(callee, direct, {
     scanning: scan.scanning,
@@ -451,7 +473,7 @@ function resolveConstruction(
   if (ctor !== null) {
     return { kind: "followed", candidate: ctor };
   }
-  const declarations = declarationsBehind(made.getSymbol());
+  const declarations = declarationsOf(made);
   if (classAmong(declarations) !== null) {
     return null;
   }
@@ -514,10 +536,10 @@ function stopFor(
   };
 }
 
-/** What the store said about one callee, and the files it read to say it. */
+/** What the store said about one callee, and what it read to say it. */
 interface StoreAnswer {
   func: FunctionRoot | null;
-  files: ReadonlySet<string>;
+  reads: Reads;
 }
 
 /**
@@ -592,7 +614,7 @@ function settleThroughStore(
         (given.get(callee) ?? []).every(
           (value) => value !== null && found.get(value) === func,
         );
-      storeAnswers.set(key, { func: agreed ? func : null, files: sink.files });
+      storeAnswers.set(key, { func: agreed ? func : null, reads: sink.reads });
     }
   }
 
@@ -605,9 +627,7 @@ function settleThroughStore(
     }
     // A body that reuses another's answer read the same files, which the
     // per-file cache has to hear about from each of them.
-    for (const filePath of answer.files) {
-      recordFileDependency(filePath);
-    }
+    recordReads(answer.reads);
     const candidate =
       answer.func === null
         ? null
@@ -873,7 +893,7 @@ function resolveJsxReference(
     return null;
   }
   const name = tag.getText();
-  const declarations = declarationsBehind(tag.getSymbol());
+  const declarations = declarationsOf(tag);
   const resolved = functionAmong(declarations, name);
   if (resolved !== null) {
     return { tag: name, outcome: { kind: "followed", candidate: resolved } };
@@ -1431,6 +1451,29 @@ export function expandReachableClosure(
   // walked through for reachability, but reaching one emits nothing,
   // since its summary already exists with its gaps on it.
   const known = knownUnits(alreadySummarized, lookup, facts);
+  const starts = facts?.servedStarts ?? new Map<string, readonly string[]>();
+  const served: ServedRun = {
+    summaries: alreadySummarized,
+    starts,
+    bodies: bodiesReached(
+      [...starts.values()].flat(),
+      facts?.previousScans ?? new Map(),
+    ),
+  };
+  if (facts !== undefined && starts.size > 0) {
+    facts.replaced = replacedByUnits(served, seedKeys, lookup, isReachedUnit);
+    facts.walkedAgain = startsLeftUndescribed(served, seedKeys, lookup);
+    for (const key of [...facts.walkedAgain.values()].flat()) {
+      const func = functionAtKey(key, lookup);
+      const moduleFile = lookup.byPath(fileOfOffsetKey(key) ?? "");
+      if (func !== undefined && !nameByKey.has(key)) {
+        nameByKey.set(key, functionNameOrAnon(func));
+      } else if (moduleFile !== null && moduleScopeKey(moduleFile) === key) {
+        moduleByKey.set(key, moduleFile);
+      }
+      db.add("entry", [key]);
+    }
+  }
 
   for (;;) {
     evaluate(db, REACHABLE_RULES);
@@ -1557,12 +1600,18 @@ export function expandReachableClosure(
     }
   }
   recordCalleeParameters(parameterCallsByKey, summariesByKey);
-  recordParameterGaps(
-    parameterCallsByKey,
-    summariesByKey,
-    passedPositions,
-    options,
-  );
+  // A run told to leave gaps out has none on the summaries it serves either.
+  if (options?.gapHandling !== "silent") {
+    const { callsByKey: servedCalls, passed: servedPasses } =
+      servedParameterUse(served.bodies);
+    const passed = new Set([...passedPositions, ...servedPasses]);
+    recordParameterGaps(parameterCallsByKey, summariesByKey, passed);
+    recordParameterGaps(
+      servedCalls,
+      servedSummariesByKey(alreadySummarized, servedCalls, lookup),
+      passed,
+    );
+  }
 
   return [...seeds, ...reached];
 }
@@ -1721,7 +1770,7 @@ function scanOrReport(
 }
 
 /** The function a key was minted from, found in its file by offsets. */
-function functionAtKey(
+export function functionAtKey(
   key: string,
   lookup: SourceFileLookup,
 ): FunctionRoot | undefined {
@@ -1750,11 +1799,12 @@ function scanWithRecording<T>(
   }
   const sink = createDependencySink();
   const result = withDependencySink(sink, fn);
-  noteFilesRead(key, facts, sink.files);
+  const read = sink.files;
+  noteFilesRead(key, facts, read);
   if (sink.hookThrew) {
     facts.keysHooksThrewIn?.add(key);
   }
-  return { result, read: sink.files };
+  return { result, read };
 }
 
 function noteFilesRead(
@@ -1899,40 +1949,6 @@ function recordCalleeParameters(
           }
         }
       }
-    }
-  }
-}
-
-/**
- * A call through one of this unit's own parameters is a gap only once
- * the whole run is scanned and nothing anywhere passes a function into
- * that position (#809): until then it is the ordinary `callerSupplied`
- * stop, which nothing records.
- */
-function recordParameterGaps(
-  parameterCallsByKey: ReadonlyMap<string, ReadonlyArray<ParameterCall>>,
-  summariesByKey: ReadonlyMap<string, BehavioralSummary[]>,
-  passedPositions: ReadonlySet<string>,
-  options: ExtractorOptions | undefined,
-): void {
-  if (options?.gapHandling === "silent") {
-    return;
-  }
-  for (const [key, parameterCalls] of parameterCallsByKey) {
-    const unbound = parameterCalls.filter(
-      ({ parameterIndex, inNestedUnit }) =>
-        inNestedUnit !== true &&
-        !passedPositions.has(`${plainKeyOf(key)}#${parameterIndex}`),
-    );
-    if (unbound.length === 0) {
-      continue;
-    }
-    for (const summary of summariesByKey.get(key) ?? []) {
-      summary.gaps.push(
-        ...unbound.map(({ callee }) =>
-          unfollowedCallGap({ callee, reason: "unboundParameter" }),
-        ),
-      );
     }
   }
 }

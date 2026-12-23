@@ -205,6 +205,36 @@ describe("a cached run after only a package.json changes", () => {
     });
   });
 
+  it.each([
+    ["with a cache", ".suss/cache"],
+    ["without a cache", null],
+  ])(
+    "notices a new major version in a process that keeps its project, %s",
+    async (_name, cacheDir) => {
+      const adapter = createTypeScriptAdapter({
+        tsConfigFilePath: path.join(root, "tsconfig.json"),
+        projectRoot: root,
+        frameworks: [pack],
+        cacheDir: cacheDir === null ? null : path.join(root, cacheDir),
+      });
+      const reachNow = async () => {
+        const refreshed = adapter.refresh([manifestIn("")]);
+        const [route] = await adapter.extractAll();
+        expect(route).toBeDefined();
+        return {
+          startedOver: refreshed.startedOver,
+          reach: route && readWrapperMetadata(route)?.rejections?.reachHandlers,
+        };
+      };
+
+      expect(await reachNow()).toEqual({ startedOver: null, reach: "no" });
+      declare("", "^5.0.0");
+      expect(await reachNow()).toEqual({ startedOver: null, reach: undefined });
+      declare("", "^4.18.0");
+      expect(await reachNow()).toEqual({ startedOver: null, reach: "no" });
+    },
+  );
+
   it("notices a package.json added nearer to the source", async () => {
     await cachedRun();
     declare("src", "^5.0.0");

@@ -87,6 +87,15 @@ export function projectOptionsFor(tsConfigFilePath: string): {
     : { tsConfigFilePath };
 }
 
+/**
+ * The compiler and the options it runs with, as text two runs can compare.
+ * The options come from the whole `extends` chain, so an edit to any
+ * config file in it that changes one of them changes this.
+ */
+export function compilerSettingsText(options: ts.CompilerOptions): string {
+  return JSON.stringify([ts.version, options]);
+}
+
 function parseTsconfigWith(
   source: ts.TsConfigSourceFile,
   host: ts.ParseConfigHost,

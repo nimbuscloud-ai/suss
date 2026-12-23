@@ -10,7 +10,11 @@ import { describe, expect, it } from "vitest";
 import { profileEvaluation } from "@suss/datalog";
 import { createTestProject, testCompilerOptions } from "@suss/test-project";
 
-import { createDependencySink, withDependencySink } from "../depTracking.js";
+import {
+  callersOf,
+  createDependencySink,
+  withDependencySink,
+} from "../depTracking.js";
 import { NO_RUNTIME_SPELLINGS, nodeId } from "./extract.js";
 import { ResolutionStore } from "./store.js";
 
@@ -914,6 +918,45 @@ describe("a query rooted at a wrapped value", () => {
     expect(first?.getText()).toContain('path: "/x"');
     expect(second).toBe(first);
     expect([...sink.files]).toContain("/contract.ts");
+  });
+
+  it("records every search for callers, whoever asks and however often", () => {
+    const project = projectOf({
+      "/orders.ts": "export function get(run: any) { return run(); }",
+      "/late.ts": `import { get } from "./orders"; get(() => 1);`,
+    });
+    const store = new ResolutionStore();
+    const orders = project.getSourceFileOrThrow("/orders.ts");
+    const recordedBy = (search: () => void) => {
+      const sink = createDependencySink();
+      withDependencySink(sink, search);
+      return [...sink.files];
+    };
+
+    // The one method every reader of callers goes through.
+    const search = () => store["readPossibleCallersOf"](orders);
+
+    expect(recordedBy(search)).toContain(callersOf("/orders.ts"));
+    expect(recordedBy(search)).toContain(callersOf("/orders.ts"));
+  });
+
+  it("records what finding a class's constructions read, on a repeated question too", () => {
+    const project = projectOf({
+      "/kept.ts": "export class Kept {}",
+      "/late.ts": `import { Kept } from "./kept"; new Kept();`,
+    });
+    const store = new ResolutionStore();
+    const kept = project
+      .getSourceFileOrThrow("/kept.ts")
+      .getClassOrThrow("Kept");
+    const first = createDependencySink();
+    const second = createDependencySink();
+
+    withDependencySink(first, () => store.constructionSitesOf(kept));
+    withDependencySink(second, () => store.constructionSitesOf(kept));
+
+    expect([...first.files]).toContain(callersOf("/kept.ts"));
+    expect(second.files).toEqual(first.files);
   });
 
   it("keeps an answer it had to ask again while the files read since add nothing it looked up", () => {
