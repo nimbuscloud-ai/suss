@@ -996,6 +996,59 @@ describe("apolloClientPack, client-preset fragments", () => {
     expect(graphql?.ambiguousFragments).toBeUndefined();
   });
 
+  const cardWith = (field: string, root = "."): string => `
+    import { gql } from "${root}/generated/gql.js";
+    export const UserCardFragment = gql(\`
+      fragment UserCard on User { id ${field} }
+    \`);
+  `;
+
+  it.each([
+    ["userCard.test.ts", "."],
+    ["userCard.stories.tsx", "."],
+    ["__mocks__/userCard.ts", ".."],
+  ])(
+    "reads the app's fragment when %s has its own copy",
+    async (copy, root) => {
+      const summaries = await runInMemoryFiles({
+        "generated/gql.ts": generatedGql,
+        "userCard.ts": cardWith("avatarUrl"),
+        [copy]: cardWith("nickname", root),
+        "profile.ts": profilePage,
+      });
+      const graphql = readGraphqlMetadata(withGraphql(summaries)[0]);
+
+      expect(graphql?.document).toContain("avatarUrl");
+      expect(graphql?.document).not.toContain("nickname");
+      expect(graphql?.ambiguousFragments).toBeUndefined();
+    },
+  );
+
+  // Storybook keeps stories in a folder with this name, and an app can have
+  // a feature called stories.
+  it("uses a fragment from a stories folder when nothing else defines it", async () => {
+    const summaries = await runInMemoryFiles({
+      "generated/gql.ts": generatedGql,
+      "stories/userCard.ts": cardWith("nickname", ".."),
+      "profile.ts": profilePage,
+    });
+    const graphql = readGraphqlMetadata(withGraphql(summaries)[0]);
+
+    expect(graphql?.document).toContain("nickname");
+    expect(graphql?.unresolvedFragments).toBeUndefined();
+  });
+
+  it("puts a test's fragment into a query in a test", async () => {
+    const summaries = await runInMemoryFiles({
+      "generated/gql.ts": generatedGql,
+      "userCard.test.ts": cardWith("nickname"),
+      "profile.test.ts": profilePage,
+    });
+    const graphql = readGraphqlMetadata(withGraphql(summaries)[0]);
+
+    expect(graphql?.document).toContain("nickname");
+  });
+
   it("uses neither body when two files define the fragment differently", async () => {
     const summaries = await runInMemoryFiles({
       "generated/gql.ts": generatedGql,
