@@ -882,6 +882,8 @@ describe("a generated module hook that throws", () => {
     const unrelated =
       'import "acme-sdk";\nexport function handler(): number {\n  return 1;\n}\n';
     fs.writeFileSync(file("c.ts"), unrelated);
+    // A run takes a package installed right before it for a later install.
+    await new Promise((done) => setTimeout(done, 20));
     // The folder of a file that the packs' import gates left out, so the
     // hook is asked about it only while a.ts is walked.
     expect(
