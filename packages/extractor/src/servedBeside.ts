@@ -6,10 +6,11 @@
  * in a service whose routes all have a statement from their pack.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 
 import { BOUNDARY_ROLE, withServedBesideMetadata } from "@suss/behavioral-ir";
+
+import { RunReads } from "./runReads.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
 
@@ -34,28 +35,24 @@ export function stampServedBeside(
 /**
  * The files each static directory serves for GET: a file at the top at
  * its own path, and a directory as every path under it. A directory is
- * read against `root` unless it is absolute.
+ * read against `root` unless it is absolute. An adapter that caches
+ * passes the run's reads, or a new static file goes unnoticed.
  */
 export function staticDirectoryEntries(
   root: string,
   directories: readonly string[],
+  reads: RunReads = new RunReads(),
 ): ServedBesideEntry[] {
-  return directories.flatMap((directory) => {
-    const at = path.resolve(root, directory);
-    let names: fs.Dirent[];
-    try {
-      names = fs.readdirSync(at, { withFileTypes: true });
-    } catch {
-      return [];
-    }
-    return names.map((name) => ({
-      by: "static" as const,
-      path: name.isDirectory()
-        ? `/${name.name.toLowerCase()}/{rest*}`
-        : `/${name.name.toLowerCase()}`,
-      methods: ["GET", "HEAD"],
-      file: path.join(at, name.name),
-      line: 1,
-    }));
-  });
+  return directories.flatMap((directory) =>
+    reads.list(path.join(path.resolve(root, directory), "*")).map((entry) => {
+      const served = `/${path.basename(entry.path).toLowerCase()}`;
+      return {
+        by: "static" as const,
+        path: entry.isDirectory ? `${served}/{rest*}` : served,
+        methods: ["GET", "HEAD"],
+        file: entry.path,
+        line: 1,
+      };
+    }),
+  );
 }

@@ -6,9 +6,11 @@
  * helpers it uses one hop away; reads that go further arrive through
  * recorded mechanisms (the resolution store's walks, the reachable
  * closure, unit claims), so the dependency set stays close to what a
- * walk can see rather than the whole import closure. A type chain
- * deeper than one hop past what those record is the stated gap.
+ * walk can see rather than the whole import closure. A shape records
+ * the files its types are declared in.
  */
+
+import { programImportsOf } from "./bootstrap/programImports.js";
 
 import type { SourceFile } from "ts-morph";
 
@@ -17,21 +19,24 @@ export interface ReferenceIndex {
   directOf(filePath: string): ReadonlySet<string>;
 }
 
-/** Project files only: a package's change comes in through the key. */
+/**
+ * Project files only: a package's change comes in through the key. The
+ * compiler's own list leaves out a `require` in a TypeScript file.
+ */
 export function createReferenceIndex(
   sourceFiles: ReadonlyArray<SourceFile>,
 ): ReferenceIndex {
-  const direct = new Map<string, Set<string>>();
-  for (const sourceFile of sourceFiles) {
-    const referenced = new Set<string>();
-    for (const target of sourceFile.getReferencedSourceFiles()) {
-      if (target.isInNodeModules() || target.isDeclarationFile()) {
-        continue;
-      }
-      referenced.add(target.getFilePath());
-    }
-    direct.set(sourceFile.getFilePath(), referenced);
-  }
+  const byPath = new Map(
+    sourceFiles
+      .filter((one) => !one.isInNodeModules() && !one.isDeclarationFile())
+      .map((one) => [one.getFilePath() as string, one] as const),
+  );
+  const direct = new Map(
+    [...byPath].map(([filePath, sourceFile]) => {
+      const { files } = programImportsOf(sourceFile.getProject(), filePath);
+      return [filePath, new Set(files.filter((one) => byPath.has(one)))];
+    }),
+  );
 
   const none: ReadonlySet<string> = new Set();
   return {

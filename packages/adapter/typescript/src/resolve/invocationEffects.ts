@@ -63,6 +63,7 @@ import {
   defaultsRunBy,
 } from "./functionBehind.js";
 import { opsOverFacts } from "./opsOverFacts.js";
+import { recordFilesThatCouldDeclare } from "./typeOrigins.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type {
@@ -528,6 +529,9 @@ function invocationAt(
   func: Node,
   handlers: HandlersIn,
 ): InvocationEffectLocation {
+  // Several readers look this callee up on their own, and any of them can
+  // read the call differently once something declares it.
+  recordFilesThatCouldDeclare(call.getExpression());
   const preconditions = collectPreconditions(call, func);
   const caughtBy = handlers.around(call);
   return {

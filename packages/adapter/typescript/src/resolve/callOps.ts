@@ -32,6 +32,7 @@ import { decodedIn, encodedIn } from "../values/encoded.js";
 import { keyedReadOf, keysReadOf } from "../values/readSites.js";
 import { typedAsExported } from "../values/receiverType.js";
 import { propertyNameOf } from "../walk/propertyName.js";
+import { returnedValues } from "../walk/returnedValues.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbValue, peelValue } from "../walk/unwrap.js";
 import { functionCalledAt } from "./functionBehind.js";
@@ -1371,23 +1372,9 @@ function functionAt(
   return found.length === 1 && one !== undefined ? one : null;
 }
 
-/**
- * The one value a function returns: an arrow's expression body, or the
- * value of its one `return`, counting every `return` in its body but not
- * those of a function inside it.
- */
+/** The value of a function that returns in one place only. */
 function returnedOnce(fn: FunctionRoot): Node | null {
-  const body = fn.getBody();
-  if (body === undefined) {
-    return null;
-  }
-  if (!Node.isBlock(body)) {
-    return peelValue(body);
-  }
-  const returned = body
-    .getDescendantsOfKind(SyntaxKind.ReturnStatement)
-    .filter((statement) => statement.getFirstAncestor(isFunctionRoot) === fn)
-    .flatMap((statement) => statement.getExpression() ?? []);
+  const returned = returnedValues(fn);
   const [one] = returned;
   return returned.length === 1 && one !== undefined ? peelValue(one) : null;
 }

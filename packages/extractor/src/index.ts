@@ -226,6 +226,7 @@ export {
   readShapeOf,
 } from "./responseReads.js";
 export { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
+export { RunReads } from "./runReads.js";
 export { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
 export { statusFromThrownFields } from "./thrownStatus.js";
@@ -1747,6 +1748,7 @@ export {
   functionCallBindingOfDiscoveredUnit,
   type StatedBoundary,
 } from "./discoveredUnitBinding.js";
+export { existingAmong } from "./existingAmong.js";
 export {
   buildUngatedExtractionReport,
   createPackTallies,

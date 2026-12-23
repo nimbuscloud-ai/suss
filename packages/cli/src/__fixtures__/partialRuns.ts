@@ -1,0 +1,180 @@
+/**
+ * Runs `extract` before and after an edit to a small project, with an empty
+ * cache and with one filled on the other side of the edit.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { vi } from "vitest";
+
+import { restoreCacheDir, setCacheDir } from "../cacheDirFlag.js";
+import { extract } from "../extract.js";
+import { readSummaries } from "../summaryFile.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
+
+/** Each file's text, or null for a file that isn't there. */
+export type Files = Readonly<Record<string, string | null>>;
+
+export type Direction = "made" | "undone";
+
+export interface Change {
+  /** What the project has besides `PROJECT`, before and after the edit. */
+  readonly files?: Files;
+  readonly before: Files;
+  readonly after: Files;
+  /** The packs both runs use, when they aren't the shop's own. */
+  readonly packs?: readonly string[];
+}
+
+export interface Run {
+  readonly text: string;
+  /** What the run said it did with the cache: hit, partial or miss. */
+  readonly cache: string | undefined;
+  /** How many files a partial run read again. */
+  readonly readAgain: number;
+  /** The same file as `text`, read back, with what it shares written out. */
+  readonly summaries: readonly BehavioralSummary[];
+}
+
+export interface BothWays {
+  readonly empty: { readonly before: Run; readonly after: Run };
+  /** `again` is the edit made once more, over the cache that the run after undoing it wrote. */
+  readonly reused: Readonly<Record<Direction | "again", Run>>;
+}
+
+export const json = (value: unknown): string => `${JSON.stringify(value)}\n`;
+
+export const compilerOptions = {
+  target: "ES2022",
+  module: "ESNext",
+  moduleResolution: "Bundler",
+  strict: true,
+  noEmit: true,
+  types: [],
+};
+
+/** A shop with one router, mounted in another file. */
+export const PROJECT: Files = {
+  "package.json": json({
+    name: "shop",
+    private: true,
+    dependencies: { express: "^4.18.2" },
+  }),
+  "tsconfig.json": json({ compilerOptions, include: ["src"] }),
+  "src/orders.ts": `import { Router } from "express";
+export const orders = Router();
+orders.get("/orders/:id", (req, res) => {
+  res.status(200).json({ id: req.params.id });
+});
+`,
+  "src/app.ts": `import express from "express";
+import { orders } from "./orders";
+const app = express();
+app.use(orders);
+app.listen(3000);
+`,
+};
+
+const REPO_MODULES = path.resolve(__dirname, "../../../../node_modules");
+const PACKS = ["express", "fetch", "node"];
+
+const roots: string[] = [];
+const cacheDirBefore = process.env.SUSS_CACHE_DIR;
+
+export function removeProjects(): void {
+  restoreCacheDir(cacheDirBefore);
+  for (const root of roots.splice(0)) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+/** `linked` is the packages of this repository's own that the project uses. */
+export function projectFor(
+  change: Change,
+  linked: readonly string[] = ["express"],
+): string {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "suss-partial-")),
+  );
+  roots.push(root);
+  const shop = path.join(root, "shop");
+  writeInto(shop, { ...PROJECT, ...change.files, ...change.before });
+  fs.mkdirSync(path.join(shop, "node_modules", "@shop"), { recursive: true });
+  for (const name of linked) {
+    fs.symlinkSync(
+      path.join(REPO_MODULES, name),
+      path.join(shop, "node_modules", name),
+    );
+  }
+  if (fs.existsSync(path.join(shop, "packages", "parcels"))) {
+    fs.symlinkSync(
+      path.join(shop, "packages", "parcels"),
+      path.join(shop, "node_modules", "@shop", "parcels"),
+    );
+  }
+  return root;
+}
+
+export async function runIn(
+  root: string,
+  cache: string,
+  packs: readonly string[] = PACKS,
+): Promise<Run> {
+  setCacheDir(path.join(root, cache));
+  const output = path.join(root, `${cache}.json`);
+  const said: string[] = [];
+  const stderr = vi.spyOn(process.stderr, "write").mockImplementation((one) => {
+    said.push(String(one));
+    return true;
+  });
+  try {
+    await extract({
+      dir: path.join(root, "shop"),
+      tsconfig: path.join(root, "shop", "tsconfig.json"),
+      frameworks: [...packs],
+      output,
+      timing: true,
+    });
+  } finally {
+    stderr.mockRestore();
+  }
+  return {
+    text: fs.readFileSync(output, "utf8"),
+    cache: /cache: (\w+)/.exec(said.join(""))?.[1],
+    readAgain: Number(/(\d+) re-extracted/.exec(said.join(""))?.[1] ?? 0),
+    summaries: readSummaries(output),
+  };
+}
+
+/** Makes the edit and undoes it, each time over a cache filled before it, and then makes it again. */
+export async function runBothWays(
+  change: Change,
+  linked?: readonly string[],
+): Promise<BothWays> {
+  const root = projectFor(change, linked);
+  const shop = path.join(root, "shop");
+  const before = await runIn(root, "filled-before", change.packs);
+  writeInto(shop, change.after);
+  const after = await runIn(root, "filled-after", change.packs);
+  const made = await runIn(root, "filled-before", change.packs);
+  writeInto(shop, change.before);
+  const undone = await runIn(root, "filled-after", change.packs);
+  writeInto(shop, change.after);
+  const again = await runIn(root, "filled-after", change.packs);
+  return { empty: { before, after }, reused: { made, undone, again } };
+}
+
+function writeInto(root: string, files: Files): void {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(root, name);
+    if (text === null) {
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+}

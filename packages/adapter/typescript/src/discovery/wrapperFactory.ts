@@ -10,11 +10,8 @@
 import { Node } from "ts-morph";
 
 import { factKeyOf } from "../facts/extract.js";
-import {
-  classifyStop,
-  declarationsBehind,
-  worthRecording,
-} from "../resolve/unfollowedCall.js";
+import { declarationsOf } from "../resolve/typeOrigins.js";
+import { classifyStop, worthRecording } from "../resolve/unfollowedCall.js";
 
 import type { UnfollowedCall } from "@suss/behavioral-ir";
 
@@ -49,9 +46,7 @@ export function factoryStopOf(targetArg: Node): UnfollowedCall | null {
   if (callee === undefined) {
     return null;
   }
-  const reason = classifyStop(
-    declarationsBehind(written.getExpression().getSymbol()),
-  );
+  const reason = classifyStop(declarationsOf(written.getExpression()));
   if (!worthRecording(reason)) {
     return null;
   }

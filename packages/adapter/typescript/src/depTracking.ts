@@ -12,26 +12,50 @@
  * caller is collecting, which is what `--no-cache` runs get.
  */
 
+import { Reads } from "./reads.js";
+
+import type { HandedInParameter } from "@suss/extractor";
+import type { WrapperAnswer } from "./discovery/wrapperAnswers.js";
+
+/** A function by its offset key, and which of its parameters the platform fills. */
+export interface HandedInTo {
+  key: string;
+  parameters: readonly HandedInParameter[];
+}
+
 export interface DependencySink {
-  /** Absolute paths of the other files read along the way. */
-  files: Set<string>;
+  /** What was read along the way, up to now. */
+  reads: Reads;
+  /** Absolute paths of the other files read, and a `callersOf` for each file whose callers were looked for. Collected on each use. */
+  readonly files: ReadonlySet<string>;
+  /** See `Reads.hookThrew`. */
+  readonly hookThrew: boolean;
   /** Mount prefixes consumed, by mounted router node id, "" included. */
   mountPrefixes: Map<string, string>;
   /** Units this walk claimed, for a partial run to replay. */
   claims: { key: string; pack: string }[];
+  /** Functions this walk found the platform fills parameters of, for a partial run to state again. */
+  handedIn: HandedInTo[];
+  /** What this walk was told about the middleware around each unit. */
+  wrapperAnswers: WrapperAnswer[];
   /** Registration helpers this walk matched a call to, for a partial run to replay. */
   helpers: { pack: string; helper: string }[];
-  /** Whether a pack's hook threw along the way, which keeps a later run from serving the result. */
-  hookThrew: boolean;
 }
 
 export function createDependencySink(): DependencySink {
   return {
-    files: new Set(),
+    reads: new Reads(),
+    get files() {
+      return this.reads.files();
+    },
+    get hookThrew() {
+      return this.reads.hookThrew;
+    },
     mountPrefixes: new Map(),
     claims: [],
+    handedIn: [],
+    wrapperAnswers: [],
     helpers: [],
-    hookThrew: false,
   };
 }
 
@@ -48,43 +72,93 @@ export function withDependencySink<T>(sink: DependencySink, fn: () => T): T {
 }
 
 /**
- * Run `fn` and give back the files it read and whether a hook threw, which
- * still go to whichever sink is active, so work that is not repeated can
- * report them again.
+ * Run `fn` and give back what it read, which still goes to whichever sink
+ * is active, so work that is not repeated can report it again.
  */
-export function withReadsNoted<T>(fn: () => T): {
-  value: T;
-  files: string[];
-  hookThrew: boolean;
-} {
+export function withReadsNoted<T>(fn: () => T): { value: T; reads: Reads } {
   const outer = activeSink;
-  const noted = createDependencySink();
-  activeSink = noted;
-  let value: T;
+  const sink = outer ?? createDependencySink();
+  const readBefore = sink.reads;
+  const reads = new Reads();
+  sink.reads = reads;
+  activeSink = sink;
   try {
-    value = fn();
+    return { value: fn(), reads };
   } finally {
     activeSink = outer;
-    // An error can cut the work short after a hook threw in it.
-    if (noted.hookThrew) {
-      recordHookThrow();
-    }
+    sink.reads = readBefore;
+    // Also when an error cut the work short, since it had read them.
+    readBefore.again(reads);
   }
-  if (outer !== null) {
-    for (const filePath of noted.files) {
-      outer.files.add(filePath);
-    }
-    for (const [childId, prefix] of noted.mountPrefixes) {
-      outer.mountPrefixes.set(childId, prefix);
-    }
-    outer.claims.push(...noted.claims);
-    outer.helpers.push(...noted.helpers);
-  }
-  return { value, files: [...noted.files], hookThrew: noted.hookThrew };
+}
+
+/** Reports what something kept was read from, for work that uses it. */
+export function recordReads(kept: Reads): void {
+  activeSink?.reads.again(kept);
 }
 
 export function recordFileDependency(filePath: string): void {
-  activeSink?.files.add(filePath);
+  activeSink?.reads.file(filePath);
+}
+
+const CALLERS_OF = "callers of:";
+
+/**
+ * What a result depends on when it came from looking for the callers of a
+ * file's functions or the subclasses of its classes. It goes among the
+ * files a result was read from. A file that starts to import this one can
+ * change the result, though nothing the result was read from has changed.
+ */
+export function callersOf(filePath: string): string {
+  return CALLERS_OF + filePath;
+}
+
+/** Reports that the work under way looked for a file's callers. */
+export function recordCallerSearch(filePath: string): void {
+  recordFileDependency(callersOf(filePath));
+}
+
+/** The file whose callers a dependency is about, or null for a dependency on a file's own text. */
+export function fileWithCallers(dependency: string): string | null {
+  return dependency.startsWith(CALLERS_OF)
+    ? dependency.slice(CALLERS_OF.length)
+    : null;
+}
+
+const IMPORTERS_OF = "importers of:";
+
+/**
+ * Reports that the work under way looked for a file importing `module`,
+ * such as one that patches a library, and found none. The first file to
+ * import it changes the result.
+ */
+export function recordImporterSearch(module: string): void {
+  recordFileDependency(IMPORTERS_OF + module);
+}
+
+/** The module whose importers a dependency is about, or null for any other dependency. */
+export function moduleSearchedFor(dependency: string): string | null {
+  return dependency.startsWith(IMPORTERS_OF)
+    ? dependency.slice(IMPORTERS_OF.length)
+    : null;
+}
+
+const NOTHING_HANDED_IN = "no parameter filled by the platform";
+
+/**
+ * Reports that the work under way asked what the platform hands in while
+ * no unit read so far took anything from it. The first unit that does can
+ * change the result.
+ */
+export function recordNothingHandedIn(): void {
+  recordFileDependency(NOTHING_HANDED_IN);
+}
+
+/** Whether a result was read while the platform filled no parameter. */
+export function reliesOnNothingHandedIn(
+  dependencies: readonly string[],
+): boolean {
+  return dependencies.includes(NOTHING_HANDED_IN);
 }
 
 export function recordMountPrefix(childId: string, prefix: string): void {
@@ -95,12 +169,18 @@ export function recordUnitClaim(key: string, pack: string): void {
   activeSink?.claims.push({ key, pack });
 }
 
+export function recordHandedIn(handed: HandedInTo): void {
+  activeSink?.handedIn.push(handed);
+}
+
+export function recordWrapperAnswer(answer: WrapperAnswer): void {
+  activeSink?.wrapperAnswers.push(answer);
+}
+
 export function recordHelperMatch(pack: string, helper: string): void {
   activeSink?.helpers.push({ pack, helper });
 }
 
 export function recordHookThrow(): void {
-  if (activeSink !== null) {
-    activeSink.hookThrew = true;
-  }
+  activeSink?.reads.hookThrow();
 }

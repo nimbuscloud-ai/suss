@@ -92,6 +92,12 @@ choosesNamedEntry(site, o, n)  the same read, where the source says the
                             (TypeScript), or a name written out in send
                             or getattr (Python, Ruby). An adapter states
                             this in place of choosesEntry
+typesKeysOf(f, g)           a key that file g reads a table with has a
+                            type written in file f, so an edit to f can
+                            change the choosesNamedEntry rows of g. Both
+                            are file paths. The store reads it to list
+                            the files behind an answer, and no rule does
+                            (TypeScript)
 choosesEntryLike(site, o, p, s)  the same read, where the source writes the
                             start p and the end s of the key and computes
                             the rest, as send("complete_#{step}") or

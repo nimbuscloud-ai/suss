@@ -28,12 +28,15 @@ import { Node, TypeFormatFlags } from "ts-morph";
 
 import { MAX_SHAPE_DEPTH } from "@suss/behavioral-ir";
 
+import { recordFileDependency } from "../depTracking.js";
+import { isFunctionValued, recordTypeOrigins } from "../resolve/typeOrigins.js";
 import {
   definitionSource,
   definitionsInProgress,
   withMentionsHeld,
   writeNotedDefinitions,
 } from "./definitions.js";
+import { isOutsideProject } from "./outsideProject.js";
 import {
   compareMembers,
   compareText,
@@ -100,6 +103,8 @@ function atTop(enclosing: Node): ConvertContext {
  * uninformative to bother representing (e.g. `any`).
  */
 export function shapeFromNodeType(node: Node): TypeShape | null {
+  // The type of `basket.count` is a plain `number`, wherever it was declared.
+  recordTypeOrigins(node);
   if (overloadIsAGuess(node)) {
     return { type: "unknown" };
   }
@@ -234,6 +239,7 @@ function typeToShape(type: Type, ctx: ConvertContext): TypeShape | null {
     return refFromType(type, ctx);
   }
 
+  recordDeclarationsOf(type.getAliasSymbol());
   if (type.isUnion()) {
     return unionToShape(type, withSeen(ctx, compoundKey));
   }
@@ -423,6 +429,9 @@ function objectToShape(type: Type, ctx: ConvertContext): TypeShape {
   nextSeen.add(key);
   const childCtx: ConvertContext = { ...descend(ctx), seen: nextSeen };
 
+  for (const base of type.isClassOrInterface() ? type.getBaseTypes() : []) {
+    recordDeclarationsOf(base.getAliasSymbol() ?? base.getSymbol());
+  }
   const symbols = type.getProperties();
 
   // Dictionary types: an index signature (`{ [key: string]: T }`,
@@ -499,6 +508,7 @@ function inStableOrder(symbols: TsSymbol[], reader: Node): NamedProperty[] {
 function earliestDeclaration(sym: TsSymbol): DeclaredAt | null {
   let earliest: DeclaredAt | null = null;
   for (const declaration of sym.getDeclarations()) {
+    recordWhatDecides(declaration);
     const at = {
       ...declaringFilePlace(declaration.getSourceFile()),
       start: declaration.getStart(),
@@ -508,6 +518,33 @@ function earliestDeclaration(sym: TsSymbol): DeclaredAt | null {
     }
   }
   return earliest;
+}
+
+/**
+ * Reports the project file a declaration is in, so an edit to the file is
+ * an edit to every shape read from it, however far it is by import.
+ */
+function recordDeclaration(declaration: Node): void {
+  const file = declaration.getSourceFile();
+  if (!isOutsideProject(file)) {
+    recordFileDependency(file.getFilePath());
+  }
+}
+
+function recordDeclarationsOf(symbol: TsSymbol | undefined): void {
+  symbol?.getDeclarations().forEach(recordDeclaration);
+}
+
+/**
+ * Reports every project file that decides the type of a property. A shape
+ * says only that a function is one, so the file it is in is enough there.
+ */
+function recordWhatDecides(property: Node): void {
+  if (isFunctionValued(property)) {
+    recordDeclaration(property);
+  } else if (!isOutsideProject(property.getSourceFile())) {
+    recordTypeOrigins(property);
+  }
 }
 
 const NODE_MODULES = "/node_modules/";
@@ -614,29 +651,6 @@ function outsideProjectRef(type: Type, ctx: ConvertContext): TypeShape | null {
   return outside ? refFromType(type, ctx) : null;
 }
 
-/** One answer per file: a run asks about the same library files constantly. */
-const outsideProjectByFile = new WeakMap<object, boolean>();
-
-/**
- * Whether a file belongs to something other than the code being read: the
- * default library, or a dependency. The compiler already tracks both, so
- * this asks it rather than matching paths.
- */
-function isOutsideProject(file: SourceFile): boolean {
-  const key = file.compilerNode;
-  const memoised = outsideProjectByFile.get(key);
-  if (memoised !== undefined) {
-    return memoised;
-  }
-  const program = file.getProject().getProgram().compilerObject;
-  const outside =
-    program.isSourceFileDefaultLibrary(key) ||
-    file.isFromExternalLibrary() ||
-    file.isInNodeModules();
-  outsideProjectByFile.set(key, outside);
-  return outside;
-}
-
 /**
  * A name for a type we are not expanding, and where that name was
  * declared.
@@ -704,6 +718,7 @@ function refFromType(type: Type, ctx: ConvertContext): TypeShape {
   if (symbol) {
     const name = symbol.getName();
     if (name && name !== "__type" && name !== "__object") {
+      recordDeclarationsOf(symbol);
       const declaredIn = declaringFileOf(symbol);
       return declaredIn === null
         ? { type: "ref", name }

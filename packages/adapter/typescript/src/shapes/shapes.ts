@@ -35,6 +35,7 @@ import {
 
 import { passedFor } from "../helperArguments.js";
 import { resolveNodeFromAst } from "../resolve/astResolve.js";
+import { recordTypeOrigins } from "../resolve/typeOrigins.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { peelSyntax } from "../walk/unwrap.js";
@@ -198,6 +199,7 @@ function extractShapeInner(node: Node): TypeShape | null {
   // fall back to the type checker.
   const astShape = resolveNodeFromAst(unwrapped, extractShape);
   if (astShape !== null) {
+    recordTypeOrigins(unwrapped);
     return astShape;
   }
   return shapeFromNodeType(unwrapped);

@@ -103,14 +103,11 @@ function importedUnder(
 }
 
 /**
- * The calls each callee writes, worked out once per store, so a helper
- * that twenty handlers call is read once and its calls keep what the
- * chains already asked them.
+ * The calls each callee writes, so a helper that twenty handlers call is
+ * walked once. Only the nodes are kept. The ops remember what a chain
+ * asked them and not which files that read, so each caller has its own.
  */
-const CALLS_BY_CALLEE = new WeakMap<
-  ResolutionStore,
-  WeakMap<Node, readonly CallOps[]>
->();
+const callsWrittenIn = new WeakMap<Node, readonly CallExpression[]>();
 
 /** The calls written in the project function the call reaches, nested functions included, in source order. */
 function callsInCalleeOf(
@@ -121,30 +118,9 @@ function callsInCalleeOf(
   if (callee === null) {
     return [];
   }
-  const kept = keptFor(reading.resolution);
-  const known = kept?.get(callee);
-  if (known !== undefined) {
-    return known;
-  }
-  const calls = callee
-    .getDescendantsOfKind(SyntaxKind.CallExpression)
-    .map((one) => deferredCallOps(one, reading));
-  kept?.set(callee, calls);
-  return calls;
-}
-
-/** The calls kept for one store's callees, or none to keep without a store. */
-function keptFor(
-  store: ResolutionStore | undefined,
-): WeakMap<Node, readonly CallOps[]> | undefined {
-  if (store === undefined) {
-    return undefined;
-  }
-  const kept = CALLS_BY_CALLEE.get(store);
-  if (kept !== undefined) {
-    return kept;
-  }
-  const made = new WeakMap<Node, readonly CallOps[]>();
-  CALLS_BY_CALLEE.set(store, made);
-  return made;
+  const calls =
+    callsWrittenIn.get(callee) ??
+    callee.getDescendantsOfKind(SyntaxKind.CallExpression);
+  callsWrittenIn.set(callee, calls);
+  return calls.map((one) => deferredCallOps(one, reading));
 }

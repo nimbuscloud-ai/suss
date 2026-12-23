@@ -14,11 +14,16 @@ import picomatch from "picomatch";
 import { Node } from "ts-morph";
 
 import { boundaryKey, restBinding } from "@suss/behavioral-ir";
-import { stampServedBeside, staticDirectoryEntries } from "@suss/extractor";
+import {
+  type RunReads,
+  stampServedBeside,
+  staticDirectoryEntries,
+} from "@suss/extractor";
 import { fileOfKey } from "@suss/resolution";
 
 import { projectWithoutTsconfig } from "./bootstrap/noTsconfigProject.js";
 import { checkerReads } from "./bootstrap/sourceFileLookup.js";
+import { withReadsNoted } from "./depTracking.js";
 import { moduleOpsFor } from "./discovery/declared.js";
 import { routePathFromFile } from "./discovery/filenameRoute.js";
 import {
@@ -31,6 +36,7 @@ import {
 } from "./discovery/registrationCall.js";
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
+import { runReadsOf } from "./runReads.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
 import type {
@@ -74,6 +80,26 @@ export function stampServedBesideOn(
   if (root === undefined) {
     return;
   }
+  const reads = runReadsOf(run.project);
+  const stamped = withReadsNoted(() =>
+    stampFrom(summaries, { ...run, root, reads }),
+  );
+  for (const file of stamped.reads.files()) {
+    reads.file(file);
+  }
+}
+
+/** A run whose root is known, with where to say what it reads. */
+interface ReadableRun extends ServedBesideRun {
+  root: string;
+  reads: RunReads;
+}
+
+function stampFrom(
+  summaries: readonly BehavioralSummary[],
+  run: ReadableRun,
+): void {
+  const { root, reads } = run;
   const recognized = new Set(
     summaries.map((summary) => summary.identity.boundaryBinding?.recognition),
   );
@@ -84,20 +110,20 @@ export function stampServedBesideOn(
     }
     const syntax = declared.patternSyntax ?? "routePath";
     const read = moduleReader(run);
-    const configFile = firstExisting(root, declared.config?.files ?? []);
+    const configFile = firstExisting(run, declared.config?.files ?? []);
     const inProgram = run.sourceFiles.map((one) => one.getFilePath());
-    const leftOut = filesTheProgramLeavesOut(pack, declared, inProgram);
+    const leftOut = filesTheProgramLeavesOut(pack, declared, inProgram, reads);
     stampServedBeside(summaries, pack.name, [
       ...pageEntries(declared, [...inProgram, ...leftOut]),
       ...unreadRouteFiles(pack, summaries, run.sourceFiles, read),
       ...routeFilesLeftOut(pack, leftOut),
-      ...staticDirectoryEntries(root, declared.staticDirectories ?? []),
+      ...staticDirectoryEntries(root, declared.staticDirectories ?? [], reads),
       ...(declared.config === undefined || configFile === null
         ? []
         : configEntries(declared.config, configFile, read, syntax)),
       ...(declared.middleware === undefined
         ? []
-        : middlewareEntries(declared.middleware, root, read, syntax)),
+        : middlewareEntries(declared.middleware, run, read, syntax)),
       ...mountEntries(run.mounts.get(pack.name) ?? []),
       ...heldEntries(pack, declared, run),
     ]);
@@ -417,6 +443,7 @@ function filesTheProgramLeavesOut(
   pack: PatternPack,
   declared: ServedBesideDeclaration,
   inProgram: readonly string[],
+  reads: RunReads,
 ): string[] {
   const conventions = [
     ...pack.discovery.filter(isFileRoute).map((pattern) => ({
@@ -439,7 +466,11 @@ function filesTheProgramLeavesOut(
     }
   }
   const known = new Set(inProgram);
-  const onDisk = new Set([...directories].flatMap(filesUnder));
+  const onDisk = new Set(
+    [...directories]
+      .flatMap((directory) => reads.list(path.join(directory, "**")))
+      .map((entry) => entry.path),
+  );
   return [...onDisk].filter((file) => !known.has(file)).sort();
 }
 
@@ -453,26 +484,6 @@ function routingDirectoryOf(file: string, root: string): string | null {
     }
   }
   return null;
-}
-
-/** Every file under a directory, with `node_modules` left out. */
-function filesUnder(directory: string): string[] {
-  let entries: fs.Dirent[];
-  try {
-    entries = fs.readdirSync(directory, {
-      recursive: true,
-      withFileTypes: true,
-    });
-  } catch {
-    return [];
-  }
-  return entries
-    .filter(
-      (entry) =>
-        entry.isFile() &&
-        !entry.parentPath.split(path.sep).includes("node_modules"),
-    )
-    .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
 /** Each route file the program leaves out, which covers its path for every method. */
@@ -612,11 +623,11 @@ function listItems(value: ValueOps): readonly ValueOps[] | null {
  */
 function middlewareEntries(
   declared: ServedMiddleware,
-  root: string,
+  run: ReadableRun,
   read: (file: string) => ModuleOps | null,
   syntax: Syntax,
 ): ServedBesideEntry[] {
-  const file = firstExisting(root, declared.files);
+  const file = firstExisting(run, declared.files);
   if (file === null) {
     return [];
   }
@@ -790,9 +801,13 @@ function escaped(char: string): string {
   return char.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 }
 
-function firstExisting(root: string, files: readonly string[]): string | null {
+function firstExisting(
+  { root, reads }: ReadableRun,
+  files: readonly string[],
+): string | null {
   for (const file of files) {
     const at = path.join(root, file);
+    reads.file(at);
     if (fs.existsSync(at)) {
       return at;
     }
@@ -807,11 +822,10 @@ function firstExisting(root: string, files: readonly string[]): string | null {
  * a file, often the framework's config, is read in a project of its own
  * made the way a codebase with no tsconfig is read.
  */
-function moduleReader(
-  run: ServedBesideRun,
-): (file: string) => ModuleOps | null {
+function moduleReader(run: ReadableRun): (file: string) => ModuleOps | null {
   let javascript: { project: Project; store: ResolutionStore } | null = null;
   return (file) => {
+    run.reads.file(file);
     if (checkerReads(run.project, file)) {
       return moduleOpsIn(run.project, run.store, file);
     }

@@ -20,13 +20,16 @@ import { Node } from "ts-morph";
 
 import { DEFAULT_IMPORT_NAME } from "@suss/resolution";
 
+import { recordFileDependency } from "../depTracking.js";
 import { loadsBehind } from "../facts/moduleLoads.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo } from "../programMemo.js";
+import { runReadsOf } from "../runReads.js";
 import { functionNameOf } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
 import { stringValueOf } from "./resolveValue.js";
 
+import type { RunReads } from "@suss/extractor";
 import type { Project, SourceFile, Symbol as TsSymbol } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ModuleLoad } from "../facts/moduleLoads.js";
@@ -560,7 +563,7 @@ function buildFragmentIndex(project: Project): FragmentDefinitions {
       recordFragmentDefinitions(text, definitions);
     }
   }
-  for (const text of graphqlFileTextsNear(sourceFiles)) {
+  for (const text of graphqlFileTextsNear(sourceFiles, runReadsOf(project))) {
     recordFragmentDefinitions(text, definitions);
   }
   return definitions;
@@ -574,34 +577,24 @@ function buildFragmentIndex(project: Project): FragmentDefinitions {
  */
 function graphqlFileTextsNear(
   sourceFiles: ReadonlyArray<SourceFile>,
+  reads: RunReads,
 ): string[] {
-  const roots = [
-    ...new Set(
-      sourceFiles.map((sourceFile) => path.dirname(sourceFile.getFilePath())),
-    ),
-  ].sort();
-  const texts: string[] = [];
-  for (const root of roots) {
-    let entries: fs.Dirent[];
+  const roots = new Set(
+    sourceFiles.map((sourceFile) => path.dirname(sourceFile.getFilePath())),
+  );
+  const files = [...roots]
+    .flatMap((root) => reads.list(path.join(root, "*.{graphql,gql}")))
+    .map((entry) => entry.path)
+    .sort();
+  return files.flatMap((file) => {
+    reads.file(file);
     try {
-      entries = fs.readdirSync(root, { withFileTypes: true });
+      return [fs.readFileSync(file, "utf8")];
     } catch {
-      continue;
+      // A file the run cannot read says nothing either way.
+      return [];
     }
-
-    for (const entry of [...entries].sort((left, right) =>
-      left.name.localeCompare(right.name),
-    )) {
-      if (entry.isFile() && /\.(graphql|gql)$/.test(entry.name)) {
-        try {
-          texts.push(fs.readFileSync(path.join(root, entry.name), "utf8"));
-        } catch {
-          // A file the run cannot read says nothing either way.
-        }
-      }
-    }
-  }
-  return texts;
+  });
 }
 
 /**
@@ -1339,6 +1332,7 @@ function graphqlFileText({ specifier, at }: ModuleLoad): string | null {
   }
   const baseDir = path.dirname(at.getSourceFile().getFilePath());
   const absolute = path.resolve(baseDir, specifier);
+  recordFileDependency(absolute);
   try {
     return fs.readFileSync(absolute, "utf8");
   } catch {
