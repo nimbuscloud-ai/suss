@@ -460,8 +460,9 @@ export class ResolutionStore {
     }
   >();
   /**
-   * What the most recent query recorded, for its memo entries to record again
-   * on a hit. They can share it, since the next query starts a new one.
+   * What the most recent query recorded, whether it was asked or `remembered`,
+   * for its memo entries to record again on a hit. They can share it, since
+   * the next query starts a new one.
    */
   private lastQueryWalked = new Reads();
   /** See `environmentSiteFiles`; null until the first env question. */
@@ -482,7 +483,7 @@ export class ResolutionStore {
   private readonly possibleCallers = new Set<SourceFile>();
   /** See `readPossibleCallersOf`, by the path of the file the function is in. */
   private readonly callerFiles = new Map<string, readonly SourceFile[]>();
-  /** How many times any question has read some function's callers. See `settledSince`. */
+  /** How many times any question has read some function's callers, or used an answer that did. See `settledSince`. */
   private callerReads = 0;
   /** Files whose every call `extractCallFacts` has stated. */
   private readonly callsStated = new Set<string>();
@@ -679,6 +680,12 @@ export class ResolutionStore {
       (known.settled || this.stillDerives(known.check))
     ) {
       recordReads(known.walked);
+      this.lastQueryWalked = known.walked;
+      // Whoever asked may keep what it makes of this answer, which lasts
+      // no longer than the answer does.
+      if (!known.settled) {
+        this.callerReads += 1;
+      }
       return known.answer as T;
     }
     const callerReads = this.callerReads;
@@ -2193,9 +2200,11 @@ export class ResolutionStore {
     target: Node,
     importModule: string,
     importName: string,
-  ): ReturnType<ResolutionStore["lookupSubjectConstruction"]> {
-    const first = this.askAbout(target, "wantedSubject", () =>
-      this.lookupSubjectConstruction(target, importModule, importName),
+  ): ReturnType<ResolutionStore["constructionFrom"]> {
+    const first = this.constructionFrom(
+      this.constructionsBehind(target),
+      importModule,
+      importName,
     );
     // The rule that unwraps a call's return fires only for a call asked
     // about directly, so a candidate that is itself a project function's
@@ -2208,9 +2217,10 @@ export class ResolutionStore {
     ) {
       return first;
     }
-    const call = first.candidate;
-    return this.askAbout(call, "wantedSubject", () =>
-      this.lookupSubjectConstruction(call, importModule, importName),
+    return this.constructionFrom(
+      this.constructionsBehind(first.candidate),
+      importModule,
+      importName,
     );
   }
 
@@ -2232,31 +2242,37 @@ export class ResolutionStore {
     );
   }
 
+  private constructionsBehind(value: Node): ConstructionsBehind {
+    const key = nodeId(value);
+    return this.remembered(`constructions|${key}`, () =>
+      this.askAbout(value, "wantedSubject", () => {
+        this.derive();
+        const written = writtenAnswersFor(this.db, "wantedSubjectWritten", key);
+        return {
+          candidates: new Set(
+            this.nodesFor(written).filter((node) => Node.isExpression(node)),
+          ),
+          imported: this.db
+            .lookup("wantedSubjectConstruction", 0, key)
+            .map((row) => ({
+              constructionId: String(row[1]),
+              module: String(row[2]),
+              name: String(row[3]),
+            })),
+        };
+      }),
+    );
+  }
+
   /**
    * The single-answer policy over the written-value chain, then the
    * origin check on the one candidate.
    */
-  private lookupSubjectConstruction(
-    value: Node,
+  private constructionFrom(
+    { candidates, imported }: ConstructionsBehind,
     importModule: string,
     importName: string,
   ): { construction: Node | null; candidate: Node | null; candidates: number } {
-    this.derive();
-
-    const valueId = nodeId(value);
-    const candidates = new Set<Node>();
-    for (const target of writtenAnswersFor(
-      this.db,
-      "wantedSubjectWritten",
-      valueId,
-    )) {
-      const node = this.table.byId.get(target);
-      if (node === undefined || !Node.isExpression(node)) {
-        continue;
-      }
-      candidates.add(node);
-    }
-
     // Counting only the ones this pack's own import built keeps a
     // parameter two callers hand two unrelated objects out of the
     // report, since neither of those is a routable.
@@ -2265,7 +2281,7 @@ export class ResolutionStore {
         construction: null,
         candidate: null,
         candidates: [...candidates].filter((one) =>
-          this.constructionComesFrom(valueId, one, importModule, importName),
+          this.constructionComesFrom(imported, one, importModule, importName),
         ).length,
       };
     }
@@ -2276,7 +2292,7 @@ export class ResolutionStore {
 
     return {
       construction: this.constructionComesFrom(
-        valueId,
+        imported,
         single,
         importModule,
         importName,
@@ -2296,25 +2312,20 @@ export class ResolutionStore {
    * declared name.
    */
   private constructionComesFrom(
-    valueId: string,
+    imported: ConstructionsBehind["imported"],
     construction: Node,
     importModule: string,
     importName: string,
   ): boolean {
     const constructionId = nodeId(construction);
-    for (const tuple of this.db.lookup(
-      "wantedSubjectConstruction",
-      0,
-      valueId,
-    )) {
-      if (String(tuple[1]) !== constructionId) {
+    for (const { constructionId: built, module, name } of imported) {
+      if (built !== constructionId) {
         continue;
       }
-      const module = String(tuple[2]);
+
       if (module !== importModule && !namesPackage(module, [importModule])) {
         continue;
       }
-      const name = String(tuple[3]);
       // Calling a whole module, as `require("p")()` does, calls its default.
       if (
         name === importName ||
@@ -2460,8 +2471,16 @@ export class ResolutionStore {
       return cached.names;
     }
     const target = factKeyOf(value);
-    const found = this.askAbout(target, "wantedOrigin", () =>
-      this.lookupImportedNames(target, modules, reach),
+    const { imported, called } = this.remembered(
+      `origin|${nodeId(target)}`,
+      () =>
+        this.askAbout(target, "wantedOrigin", () =>
+          this.lookupNamesBehind(target),
+        ),
+    );
+    const found = namesFrom(
+      reach === "imported" ? imported : [...imported, ...called],
+      modules,
     );
     this.importedNames.set(declaration, {
       names: found,
@@ -2604,26 +2623,15 @@ export class ResolutionStore {
       .sort((a, b) => a.path.join(".").localeCompare(b.path.join(".")));
   }
 
-  private lookupImportedNames(
-    value: Node,
-    modules: string[],
-    reach: NameReach,
-  ): string[] {
+  private lookupNamesBehind(value: Node): NamesBehind {
     this.derive();
 
-    const reached = new Set(
-      this.answerPairsFor("wantedComesFrom", nodeId(value)),
-    );
-    const called =
-      reach === "imported"
-        ? []
-        : this.answersFor("wantedComesTo", nodeId(value));
-    for (const target of called) {
-      for (const entry of this.answerPairsFor("wantedCallsInto", target)) {
-        reached.add(entry);
-      }
-    }
-    return namesFrom([...reached], modules);
+    return {
+      imported: this.answerPairsFor("wantedComesFrom", nodeId(value)),
+      called: this.answersFor("wantedComesTo", nodeId(value)).flatMap(
+        (target) => this.answerPairsFor("wantedCallsInto", target),
+      ),
+    };
   }
 
   private askAbout<T>(
@@ -3223,6 +3231,29 @@ function onlySource(sources: readonly Node[]): Node | null {
  */
 type NameReach = "imported" | "importedOrCalled";
 
+/**
+ * What a registration subject may be written as, and the import each of
+ * those constructions calls. Kept for the same reason as `NamesBehind`.
+ */
+interface ConstructionsBehind {
+  candidates: ReadonlySet<Node>;
+  imported: ReadonlyArray<{
+    constructionId: string;
+    module: string;
+    name: string;
+  }>;
+}
+
+/**
+ * Every module and name a value comes down to, as joined pairs. A caller
+ * asks about one library at a time and the question is the same for all
+ * of them, so this is kept and each caller picks its library's names.
+ */
+interface NamesBehind {
+  imported: readonly string[];
+  called: readonly string[];
+}
+
 /** The export each origin points at. A member read off an export is left out. */
 function exportNamesOf(
   origins: ReadonlyArray<{ path: readonly string[] }>,
@@ -3278,7 +3309,7 @@ function loadsGeneratedCopy(
   );
 }
 
-function namesFrom(pairs: string[], packages: string[]): string[] {
+function namesFrom(pairs: readonly string[], packages: string[]): string[] {
   const names = new Set<string>();
   for (const pair of pairs) {
     const { module, name } = pairHalves(pair);

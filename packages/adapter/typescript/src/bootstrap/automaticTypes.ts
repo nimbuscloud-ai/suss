@@ -10,13 +10,21 @@
 
 import { type Project, ts } from "ts-morph";
 
+const pinned = new WeakSet<Project>();
+
 export function pinAutomaticTypes(project: Project): void {
   const options = project.getCompilerOptions();
   if (options.types !== undefined) {
     return;
   }
 
+  pinned.add(project);
   project.compilerOptions.set({
     types: ts.getAutomaticTypeDirectiveNames(options, ts.sys),
   });
+}
+
+/** Whether installing any `@types` package adds it to this project. */
+export function takesEveryTypesPackage(project: Project): boolean {
+  return pinned.has(project);
 }

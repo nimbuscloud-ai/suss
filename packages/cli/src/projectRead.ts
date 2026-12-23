@@ -557,11 +557,7 @@ async function placeOf(entry: ReadEntry, root: string): Promise<ReadPlace> {
     ...(workspace === null ? {} : { workspace }),
     directory: folderOf(entry),
     language,
-    sides: sidesOfRead(
-      ADAPTER_SIDES[language],
-      packs,
-      await packSidesByName(packs),
-    ),
+    sides: sidesOfRead(ADAPTER_SIDES[language], packs, await packSidesByName()),
   };
 }
 
@@ -578,7 +574,7 @@ async function projectPartsOf(
       root,
       projectReadsOf(reads.reads),
       reads.targets ?? (await findInitTargets(root)),
-      packSidesByName,
+      await packSidesByName(),
     );
   } catch (error) {
     process.stderr.write(

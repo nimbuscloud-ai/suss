@@ -25,6 +25,10 @@
     "url": "https://github.com/nimbuscloud-ai/suss/issues"
   },
   "exports": {
+    "./declarations": {
+      "types": "./declarations.d.ts",
+      "import": "./dist/declarations.js"
+    },
     "./activerecord": {
       "types": "./dist/activerecord.d.ts",
       "import": "./dist/activerecord.js"
@@ -300,6 +304,7 @@
   },
   "files": [
     "dist",
+    "declarations.d.ts",
     "README.md",
     "LICENSE"
   ],
@@ -322,6 +327,7 @@
     "@suss/contract-graphql": "0.42.2",
     "@suss/contract-serverless": "0.42.2",
     "@suss/extractor": "0.42.2",
+    "@suss/ir-core": "0.42.2",
     "@suss/manifest-aws": "0.42.2",
     "@suss/recognize": "0.42.2",
     "@suss/sql": "0.42.2",

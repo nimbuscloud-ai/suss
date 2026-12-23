@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   messageBusBinding,
@@ -28,8 +28,13 @@ import {
   parseQuestion,
   unfollowedCalls,
 } from "./ask.js";
+import { preloadWhySessions } from "./askWhy.js";
 
 import type { BehavioralSummary, Gap } from "@suss/behavioral-ir";
+
+beforeAll(async () => {
+  await preloadWhySessions();
+});
 
 describe("hiddenBehindLine", () => {
   it("says the one stopped call by its callee", () => {

@@ -17,6 +17,7 @@ import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
 import { functionOf, readCallFacts, touchesOfUnits } from "@suss/checker";
 
 import { answerQuestion } from "./ask.js";
+import { preloadWhySessions } from "./askWhy.js";
 import { relativizeSummaryPaths } from "./extract.js";
 
 import type { RubyPack } from "@suss/adapter-ruby";
@@ -176,6 +177,7 @@ describe("what a graphql-ruby field's resolver reaches", () => {
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, "code.json"), JSON.stringify(summaries));
 
+    await preloadWhySessions();
     const { exitCode } = answerQuestion({
       question: "why does Query.orders reach postgresql:Order",
       dir: out,
