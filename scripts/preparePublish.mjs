@@ -107,7 +107,7 @@ const TS_MORPH_RANGE = JSON.parse(
   ),
 ).dependencies["ts-morph"];
 
-/** Every source file under `dir` that is not a test. */
+/** Every source file under `dir` that isn't a test or a fixture of one. */
 function sourceFiles(dir) {
   if (!fs.existsSync(dir)) {
     return [];
@@ -115,7 +115,7 @@ function sourceFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      return sourceFiles(file);
+      return entry.name === "__fixtures__" ? [] : sourceFiles(file);
     }
     return /\.(ts|tsx|mts)$/.test(entry.name) &&
       !/\.(test|spec)\./.test(entry.name)
