@@ -32,6 +32,7 @@ import type {
   RawBranch,
   RequestClaim,
   TerminalPattern,
+  UncertainPath,
   WrapperFunctionShape,
 } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
@@ -270,8 +271,8 @@ export interface DiscoveredUnit {
    * summary as an `unreadOutcome` gap.
    */
   unreadBinding?: string;
-  /** Why the path in `routeInfo` may be wrong, which gives the unit low confidence. */
-  uncertainPath?: string;
+  /** Set when the path in `routeInfo` may be wrong, which gives the unit low confidence. */
+  uncertainPath?: UncertainPath;
   /**
    * A call the handler met and could not follow, which reaches the
    * summary as an `unfollowedCall` gap beside the ones the closure

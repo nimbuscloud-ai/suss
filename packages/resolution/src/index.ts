@@ -69,6 +69,7 @@ export { type LoopedRead, loopedReadOf } from "./loopedRead.js";
 export { memberOf } from "./members.js";
 export {
   joinMountedPath,
+  type MountDoubt,
   type MountEdge,
   type MountEdges,
   type MountedPaths,

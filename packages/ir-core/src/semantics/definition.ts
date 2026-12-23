@@ -76,6 +76,17 @@ export interface BoundaryBehavior<S extends { name: string }> {
   agreementLabel?(semantics: S): string | null;
 
   /**
+   * For a boundary whose name has a prefix nobody could read: the rest
+   * of the name, and the semantics with no name at all, when the rest
+   * alone would pair with the callers of other boundaries. A REST path
+   * of parameters, `/:id`, is one. Null when the rest says enough. A
+   * protocol whose names take no prefix leaves this undefined.
+   */
+  withoutOpenName?(
+    semantics: S,
+  ): { readonly rest: string; readonly semantics: S } | null;
+
+  /**
    * The key two providers of one operation share, such as a handler and
    * the spec that documents it. Defaults to `identityKey`. Leave out
    * what two sources can spell differently without serving different

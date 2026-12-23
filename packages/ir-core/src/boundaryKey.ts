@@ -80,6 +80,17 @@ export function unreadAgreementBinding(
   return semantics === null ? null : { ...binding, semantics };
 }
 
+/** For a binding whose name has an unread prefix, the rest of the name and the binding with no name, as `withoutOpenName` gives them. Null when the binding keeps its name. */
+export function withoutOpenName(
+  binding: BoundaryBinding,
+): { readonly rest: string; readonly binding: BoundaryBinding } | null {
+  const found =
+    behaviorOf(binding.semantics).withoutOpenName?.(binding.semantics) ?? null;
+  return found === null
+    ? null
+    : { rest: found.rest, binding: { ...binding, semantics: found.semantics } };
+}
+
 export function agreementLabel(binding: BoundaryBinding): string | null {
   return (
     behaviorOf(binding.semantics).agreementLabel?.(binding.semantics) ?? null
