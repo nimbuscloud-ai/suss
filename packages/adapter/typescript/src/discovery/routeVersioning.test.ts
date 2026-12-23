@@ -275,6 +275,92 @@ describe("versioned routes", () => {
     ]);
   });
 
+  it.each<[string, string, string, (string | null)[]]>([
+    [
+      "the second argument",
+      "(path: string, version: string) => Controller({ path, version })",
+      '@Own("cats", "2")',
+      ["/v2/cats"],
+    ],
+    [
+      "a second argument the class leaves out",
+      "(path: string, version?: string) => Controller({ path, version })",
+      '@Own("cats")',
+      ["/cats"],
+    ],
+    [
+      "a default",
+      'version(path: string, version = "1") { return Controller({ path, version }); }',
+      '@Own.version("cats")',
+      ["/v1/cats"],
+    ],
+    [
+      "a list with an argument in it",
+      '(path: string, version: string) => Controller({ path, version: ["1", version] })',
+      '@Own("cats", "2")',
+      ["/v1/cats", "/v2/cats"],
+    ],
+    [
+      "a list with a missing argument in it",
+      '(path: string, version?: string) => Controller({ path, version: ["1", version] })',
+      '@Own("cats")',
+      [null],
+    ],
+    [
+      "options passed on",
+      "(options: object) => Controller(options)",
+      '@Own({ path: "cats", version: "2" })',
+      ["/v2/cats"],
+    ],
+    [
+      "options spread beside another field",
+      '(options: object) => Controller({ path: "cats", ...options })',
+      '@Own({ version: ["1", "2"] })',
+      ["/v1/cats", "/v2/cats"],
+    ],
+    [
+      "spread options without one",
+      '(options: object) => Controller({ path: "cats", ...options })',
+      '@Own({ host: "a" })',
+      ["/cats"],
+    ],
+    [
+      "spread options with a version that isn't read",
+      '(options: object) => Controller({ path: "cats", ...options })',
+      "@Own({ version: picked })",
+      [null],
+    ],
+    [
+      "spread options that may have one",
+      '(options: object) => Controller({ ...options, path: "cats" })',
+      "@Own(more)",
+      [null],
+    ],
+    [
+      "spread options with an argument that's left out",
+      '(version?: string) => Controller({ path: "cats", ...{ version } })',
+      "@Own()",
+      ["/cats"],
+    ],
+  ])(
+    "reads the version a project's own decorator gives as %s",
+    (_what, own, applied, paths) => {
+      const declared = own.startsWith("version") ? `{ ${own} }` : own;
+      expect(
+        routesIn({
+          ...bootWith("app.useVersions({ type: Placement.URL });"),
+          "/cats.ts": `
+          import { Controller, Get } from "@acme/web";
+          declare const picked: string;
+          declare const more: object;
+          const Own = ${declared};
+          ${applied}
+          export class Cats { @Get() list() { return []; } }`,
+        }),
+      ).toEqual(paths.map((path) => `Cats.list: GET ${path}`));
+    },
+  );
+
   it("records how the application serves versions, so a cached walk sees a change", () => {
     const sourceFiles = projectWith(bootWith("app.useVersions();"));
     const index = buildMountPrefixIndex(
