@@ -642,7 +642,11 @@ export function receiverOf(
 
   if (
     resolution === undefined ||
-    !(Node.isIdentifier(subject) || Node.isPropertyAccessExpression(subject))
+    !(
+      Node.isIdentifier(subject) ||
+      Node.isPropertyAccessExpression(subject) ||
+      resolution.returnsItsReceiver(subject)
+    )
   ) {
     return NOT_A_ROUTABLE;
   }

@@ -487,6 +487,7 @@ words?: {
   givesBackOneOfArgument?: Array<{ base: string; method: string; argument: number }>;
   givesBackOneOfImport?: Array<{ module: string; name: string; argument: number }>;
   makesWhenCalled?: Array<{ module: string; name: string; makes: { module: string; name: string } }>;
+  returnsReceiver?: string[];
 }
 ```
 
@@ -500,6 +501,8 @@ words?: {
 | `makesWhenCalled` | Calling what this export returns makes one of `makes`. | what `sessionmaker(...)` returns makes a `Session` |
 
 The SQLAlchemy and SQLModel packs declare these for their models and sessions.
+
+`returnsReceiver` lists methods that return the object they're called on. The Fastify pack lists `withTypeProvider`, so suss knows that `Fastify().withTypeProvider()` is still the app. suss matches on the name alone, whatever the object is, so list only a name no other library is likely to use.
 
 ### `environmentObjects` and `libraryEnvVars`
 

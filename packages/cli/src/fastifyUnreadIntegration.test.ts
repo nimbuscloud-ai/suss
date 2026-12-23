@@ -121,15 +121,4 @@ app.register(orders, { prefix: "/v1/orders" });
       `Not read (1):\n  src/app.ts:4: what app.register ${WHY}`,
     );
   });
-
-  it("lists the call that gives the app another type", async () => {
-    const report = await checked(`import Fastify from "fastify";
-const app = Fastify().withTypeProvider<any>();
-app.get("/health", async () => ({ ok: true }));
-`);
-
-    expect(report).toContain(
-      `Not read (1):\n  src/app.ts:2: what Fastify().withTypeProvider ${WHY}`,
-    );
-  });
 });
