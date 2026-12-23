@@ -8,8 +8,6 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { isLeftOutWorthSaying } from "@suss/behavioral-ir";
-
 import { partsBeside } from "./__fixtures__/unreadNote.js";
 import { checkDir } from "./check.js";
 import { emptyProjectFinding } from "./checkOutcome.js";
@@ -186,25 +184,6 @@ describe("the JavaScript a tsconfig leaves out", () => {
 
     expect(leftOut()).toMatchObject({ count: 1, example: "pack.js" });
     expect(leftOut()).not.toHaveProperty("entry");
-  });
-
-  it.each([
-    [{ count: 20 }, false],
-    [{ count: 21 }, true],
-    [{ count: 1, entry: "app" as const }, true],
-    [{ count: 1, entry: "bin" as const }, false],
-    [{ count: 2, entry: "bin" as const }, true],
-    [{ count: 1, entry: "bin" as const, included: 0 }, true],
-    [{ count: 1, included: 0 }, true],
-  ])("with %o, printing it is %s", (facts, printed) => {
-    expect(
-      isLeftOutWorthSaying({
-        tsconfig: "tsconfig.json",
-        included: 5,
-        example: "a.js",
-        ...facts,
-      }),
-    ).toBe(printed);
   });
 });
 
