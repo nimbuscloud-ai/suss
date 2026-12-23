@@ -288,7 +288,19 @@ export function isObjectAssign(node: Node): node is CallExpression {
   );
 }
 
+const writesByFile = createPerFileCache<readonly ExportWrite[]>();
+
 function exportWritesIn(sourceFile: SourceFile): readonly ExportWrite[] {
+  const known = writesByFile.get(sourceFile);
+  if (known !== undefined) {
+    return known;
+  }
+  const writes = readExportWrites(sourceFile);
+  writesByFile.set(sourceFile, writes);
+  return writes;
+}
+
+function readExportWrites(sourceFile: SourceFile): readonly ExportWrite[] {
   const writes: ExportWrite[] = [];
   forEachDescendantWhere(sourceFile, isAssignment, (node) => {
     const assignment = node as BinaryExpression;
@@ -397,6 +409,34 @@ function memberReadBy(
   return Node.isStringLiteral(key) || Node.isNoSubstitutionTemplateLiteral(key)
     ? key.getLiteralText()
     : null;
+}
+
+/** Whether a node is `exports` or `module.exports`, the object a CommonJS file hands out. */
+export function isOwnExportsObject(node: Node): boolean {
+  return exportsObjectOf(node) !== null;
+}
+
+/**
+ * What a file reads back with `exports.list` when no other file can get it,
+ * since the file ends with `module.exports = router`. Null when another file
+ * can, or when the file doesn't say which value it is.
+ */
+export function droppedExportReadBy(read: Node): Node | null {
+  const target = exportTargetOf(read);
+  if (target === null || target.name === null) {
+    return null;
+  }
+  const { through, name } = target;
+  const sourceFile = read.getSourceFile();
+  const [only, ...others] = exportWritesIn(sourceFile).filter(
+    (one) => one.name === name && one.through === through,
+  );
+  return only === undefined ||
+    others.length > 0 ||
+    !only.runsInOrder ||
+    commonJsExportsOf(sourceFile).has(name)
+    ? null
+    : only.value;
 }
 
 function exportsObjectOf(node: Node): ExportWrite["through"] | null {
