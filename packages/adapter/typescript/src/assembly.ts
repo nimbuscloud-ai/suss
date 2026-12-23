@@ -60,6 +60,7 @@ import { settledConditionOf } from "./settledConditions.js";
 import { pathCanRun } from "./terminals/boundConditions.js";
 import { branchCanRun } from "./terminals/helperResolution.js";
 import {
+  coversFallthrough,
   type FoundTerminal,
   findTerminals,
   functionMayFallThrough,
@@ -143,16 +144,17 @@ function underHandlers(
   terminal: RawTerminal,
   handlers: HandlersIn,
   func: FunctionRoot,
-  raisedByCall: RaisedClass | undefined,
+  raisedThere: RaisedClass | undefined,
 ): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls" | "handedOn"> {
   if (terminal.kind !== "throw") {
-    return {};
+    // The framework throws this one after the function returned, so no `catch` in it applies.
+    return raisedThere === undefined ? {} : { raised: raisedThere };
   }
   const caughtBy = handlers.around(node);
   const under = caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] };
   const raised = Node.isThrowStatement(node)
     ? raisedClassOf(node.getExpression())
-    : (raisedByCall ?? null);
+    : (raisedThere ?? null);
   const thrown: Pick<RawBranch, "raised"> =
     raised === null
       ? {}
@@ -861,8 +863,7 @@ export function extractRawBranches(
   // the `functionFallthrough` match keeps the decision close to
   // where the semantics are declared.
   const fallthroughPattern =
-    terminalPatterns.find((p) => p.match.type === "functionFallthrough") ??
-    floor?.atEnd;
+    terminalPatterns.find(coversFallthrough) ?? floor?.atEnd;
   if (fallthroughPattern !== undefined && functionMayFallThrough(func)) {
     const hasDefaultTerminal = terminals.some(({ node }) =>
       (byTerminal.get(node) ?? []).some(isDefaultConditionList),
@@ -908,30 +909,21 @@ export function extractRawBranches(
 
   const settled = new Map<Node, SettledCondition | null>();
   const handlers = handlersIn(func);
-  const raisedByCall = new Map(
-    terminals.flatMap(({ node, raised }) =>
-      raised === undefined ? [] : [[node, raised] as const],
-    ),
-  );
-  const placedAt = (
-    node: Node,
-    terminal: RawTerminal,
-    whenAlso?: RawCondition,
-    sendsWrittenStatus?: WriteKept,
-  ): BranchOnPath<Node>[] => {
+  const placedAt = ({
+    node,
+    terminal,
+    whenAlso,
+    sendsWrittenStatus,
+    raised,
+    notDefault,
+  }: Omit<FoundTerminal, "source">): BranchOnPath<Node>[] => {
     // A terminal that no path from the entry reaches doesn't make a
     // branch, since a terminal that cannot fire is not behavior.
     const conditionLists = byTerminal.get(node) ?? [];
     const marksOnPaths = marks.get(node) ?? [];
     const caughtOnPaths = caughtOn.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
-    const raise = underHandlers(
-      node,
-      terminal,
-      handlers,
-      func,
-      raisedByCall.get(node),
-    );
+    const raise = underHandlers(node, terminal, handlers, func, raised);
     const branchOn = (
       infos: ConditionInfo[],
       caughtThrows: readonly CaughtThrow<Node>[],
@@ -968,7 +960,7 @@ export function extractRawBranches(
         location: sent.location,
         ...(loopAround === undefined ? {} : { loopAround }),
         ...skippedBy(caughtThrows),
-        isDefault: isDefaultConditionList(infos),
+        isDefault: notDefault !== true && isDefaultConditionList(infos),
         ...raise,
         ...(handed === null ? {} : { handedError: handed }),
       };
@@ -1011,17 +1003,9 @@ export function extractRawBranches(
     });
   };
   const branchesAt = (node: Node, terminal: RawTerminal): RawBranch[] =>
-    placedAt(node, terminal).map(({ branch }) => branch);
-  const rawBranches = carryRethrows(
-    terminals.flatMap((found) =>
-      placedAt(
-        found.node,
-        found.terminal,
-        found.whenAlso,
-        found.sendsWrittenStatus,
-      ),
-    ),
-    (node) => rethrownTry(node, func),
+    placedAt({ node, terminal }).map(({ branch }) => branch);
+  const rawBranches = carryRethrows(terminals.flatMap(placedAt), (node) =>
+    rethrownTry(node, func),
   );
 
   // Two branches with the same conditions, terminal and location are

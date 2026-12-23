@@ -19,6 +19,7 @@ import { tryMatchParameterCall } from "./continuation.js";
 import { declaredStatusCode, unreadSendMark } from "./extract.js";
 import { tryMatchJsxReturn } from "./jsx.js";
 import { tryMatchParameterPropertyWrite } from "./propertyWrite.js";
+import { refusalAt, tryMatchReturnedDecision } from "./returnedDecision.js";
 import { tryMatchReturnedHelper } from "./returnedHelper.js";
 import {
   tryMatchFunctionCall,
@@ -235,6 +236,8 @@ export function findTerminals(
           lookups,
         ),
       ),
+    returnedDecision: (node, pattern) =>
+      tryMatchReturnedDecision(node, func, pattern.match, resolution),
     // Assembly adds a fallthrough to a path that ends with no terminal.
     functionFallthrough: () => [],
   };
@@ -296,6 +299,14 @@ export function findTerminals(
           }
           continue;
         }
+
+        if (pattern.match.type === "returnedDecision") {
+          results.push(
+            ...tryMatchReturnedDecision(func, func, pattern.match, resolution),
+          );
+          break;
+        }
+
         if (pattern.match.type === "returnStatement") {
           found = tryMatchReturnStatement(
             func,
@@ -347,6 +358,13 @@ export function functionMayFallThrough(func: FunctionRoot): boolean {
   return true;
 }
 
+/** Whether the pattern says what running off the end of a function means. */
+export function coversFallthrough({ match }: TerminalPattern): boolean {
+  return (
+    match.type === "functionFallthrough" || match.type === "returnedDecision"
+  );
+}
+
 /**
  * Build a synthetic fall-through terminal anchored at the closing of
  * the function body. Used by the assembly pass when no other terminal
@@ -365,6 +383,9 @@ export function makeFallthroughTerminal(
   const body = func.getBody();
   const anchor: Node = body ?? func;
   const line = endLineOf(anchor);
+  if (pattern.match.type === "returnedDecision") {
+    return refusalAt(anchor, pattern.match, { start: line, end: line });
+  }
   return {
     node: anchor,
     terminal: {

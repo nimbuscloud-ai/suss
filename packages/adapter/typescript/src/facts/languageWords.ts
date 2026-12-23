@@ -265,6 +265,35 @@ export const BUILT_IN_METHODS_LEAVING_VALUES_ALONE: ReadonlyMap<
   ["RegExp", new Set(["toString"])],
 ]);
 
+/** The globals that say yes or no about what they are given. */
+export const GLOBAL_TESTS: ReadonlySet<string> = new Set([
+  "Array.isArray",
+  "Boolean",
+  "Number.isFinite",
+  "Number.isInteger",
+  "Number.isNaN",
+  "Number.isSafeInteger",
+  "Object.hasOwn",
+  "Object.is",
+  "isFinite",
+  "isNaN",
+]);
+
+/** The methods of the built-in types that say yes or no. Any receiver's method of the name matches. */
+export const TEST_METHODS: ReadonlySet<string> = new Set([
+  "endsWith",
+  "every",
+  "has",
+  "hasOwnProperty",
+  "includes",
+  "some",
+  "startsWith",
+  "test",
+]);
+
+/** The global that makes a promise of what it is given. */
+export const PROMISE_OF = "Promise.resolve";
+
 /** The methods that convert the value they are called on. */
 export const CONVERTING_METHODS: ReadonlySet<string> = new Set(["toString"]);
 
