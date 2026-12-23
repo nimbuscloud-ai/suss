@@ -36,7 +36,7 @@ import type {
   ObjectLiteralExpression,
 } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
-import type { ResolutionStore } from "../facts/store.js";
+import type { PassedRequire, ResolutionStore } from "../facts/store.js";
 
 /**
  * Whether a value is a name rather than something written out where it
@@ -86,11 +86,13 @@ export function functionValueOf(
 
 /**
  * `functionValueOf` for several values, asked of the store as one
- * question, which costs one derivation rather than one per value.
+ * question, which costs one derivation rather than one per value. The
+ * same question fills `passedRequire`, for a caller that hands one in.
  */
 export function functionValuesOf(
   values: readonly Node[],
   resolution: ResolutionStore | undefined,
+  passedRequire?: PassedRequire,
 ): Map<Node, FunctionRoot | null> {
   const found = new Map<Node, FunctionRoot | null>();
   const asked: Node[] = [];
@@ -112,7 +114,10 @@ export function functionValuesOf(
   }
   // A pack's unwrapping answer wins; only then is a call, or a name
   // written as one, what its factory returns.
-  for (const [value, resolved] of resolution.resolveCalledFunctions(asked)) {
+  for (const [value, resolved] of resolution.resolveCalledFunctions(
+    asked,
+    passedRequire,
+  )) {
     found.set(value, resolved === null ? null : toFunctionRoot(resolved));
   }
   return found;

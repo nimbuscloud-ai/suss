@@ -110,9 +110,10 @@ and doesn't read `module.exports`. The facts state both there, so the
 store follows `m.load()`, `const { load } = m` and
 `import m = require("./fast")`. `m.load()` has no declaration to classify,
 and `requiredMember.ts` recognises it, so a call the store can't follow
-still leaves a gap. The rules skip a write they can't follow. After the
-store follows a call through a `require`, the closure asks it for every
-name on the way, and stops if one of them has several writes in no order.
+still leaves a gap. The rules skip a write they can't follow. So when the
+store follows a call through a `require`, it also gives the closure every
+name on the way, and the call stops if one of them has several writes in
+no order.
 
 A stop that would come out `unsettledValue` gets one more try first. The
 closure asks the resolution store, through `functionValueOf`, which

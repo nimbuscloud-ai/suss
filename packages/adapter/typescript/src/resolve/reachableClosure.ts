@@ -136,7 +136,11 @@ import type {
 import type { FunctionRoot } from "../conditions.js";
 import type { DiscoveredUnit } from "../discovery/index.js";
 import type { EveryUnitDeclarations } from "../everyUnit.js";
-import type { DispatchedCall, ResolutionStore } from "../facts/store.js";
+import type {
+  DispatchedCall,
+  PassedRequire,
+  ResolutionStore,
+} from "../facts/store.js";
 import type { Reads } from "../reads.js";
 
 /**
@@ -594,6 +598,7 @@ function settleThroughStore(
     const given = new Map(
       [...unasked.values()].map((callee) => [callee, writesOfName(callee)]),
     );
+    const passed: PassedRequire = new Map();
     const found = withDependencySink(sink, () =>
       functionValuesOf(
         [
@@ -601,16 +606,13 @@ function settleThroughStore(
           ...[...given.values()].flat().filter((one) => one !== null),
         ],
         resolution,
+        passed,
       ),
-    );
-    const followed = [...given.keys()].filter((one) => found.get(one) != null);
-    const unsure = withDependencySink(sink, () =>
-      followedPastSeveralWrites(followed, resolution),
     );
     for (const [key, callee] of unasked) {
       const func = found.get(callee) ?? null;
       const agreed =
-        !unsure.has(callee) &&
+        !followedPastSeveralWrites(callee, passed) &&
         (given.get(callee) ?? []).every(
           (value) => value !== null && found.get(value) === func,
         );

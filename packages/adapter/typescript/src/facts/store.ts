@@ -261,6 +261,14 @@ const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
   .filter((one) => one.relation === "overriddenIn" && one.bound[0] === true)
   .map((one) => one.demand);
 
+/**
+ * For each value that comes to a function through a `require` of a
+ * project file, every name and value on the way. The rules skip a write
+ * they can't follow, so whoever asks checks these for a name with another
+ * write.
+ */
+export type PassedRequire = Map<Node, readonly Node[]>;
+
 export interface ExplainCallableOptions {
   /** A second file to walk out from; see `resolveCallable`. */
   alsoFrom?: SourceFile;
@@ -797,7 +805,10 @@ export class ResolutionStore {
    * demand set and one derivation shared by all of them, where asking
    * each alone re-derives once per value.
    */
-  resolveCalledFunctions(values: readonly Node[]): Map<Node, Node | null> {
+  resolveCalledFunctions(
+    values: readonly Node[],
+    passedRequire?: PassedRequire,
+  ): Map<Node, Node | null> {
     const targets = values.map((value) => ({
       value,
       target: factKeyOf(value),
@@ -810,39 +821,43 @@ export class ResolutionStore {
         for (const { value, target } of targets) {
           found.set(value, this.calledFunctionOf(target));
         }
+
+        if (passedRequire !== undefined) {
+          this.notePassedRequires(
+            targets.filter(({ value }) => found.get(value) !== null),
+            passedRequire,
+          );
+        }
         return found;
       },
     );
   }
 
-  /**
-   * For each value the rules follow through a `require` of a project file,
-   * every name and value on the way. The rules skip a write they can't
-   * follow, so a caller checks these for a name with another write.
-   */
-  passedThroughRequire(values: readonly Node[]): Map<Node, Node[]> {
-    const found = new Map<Node, Node[]>();
+  /** Reads the steps the question derived, so it has to run before the question is forgotten. */
+  private notePassedRequires(
+    followed: ReadonlyArray<{ value: Node; target: Node }>,
+    into: PassedRequire,
+  ): void {
     // Only a `require` states an import under this name.
     if (
-      values.length === 0 ||
+      followed.length === 0 ||
       this.db.lookup("imports", 2, WHOLE_EXPORT_NAME).length === 0
     ) {
-      return found;
+      return;
     }
-    const targets = values.map((value) => factKeyOf(value));
-    return this.askAboutAll(targets, PASSED_THROUGH_QUESTION, () => {
-      this.derive();
-      values.forEach((value, i) => {
-        const key = nodeId(targets[i] ?? value);
-        const passed = this.answersFor(PASSED_THROUGH_ANSWER, key).flatMap(
-          (one) => this.table.byId.get(one) ?? [],
-        );
-        if (passed.some(loadsProjectFile)) {
-          found.set(value, passed);
-        }
-      });
-      return found;
-    });
+    for (const { target } of followed) {
+      this.wantValue(PASSED_THROUGH_QUESTION, target);
+    }
+    this.derive();
+    for (const { value, target } of followed) {
+      const passed = this.answersFor(
+        PASSED_THROUGH_ANSWER,
+        nodeId(target),
+      ).flatMap((one) => this.table.byId.get(one) ?? []);
+      if (passed.some(loadsProjectFile)) {
+        into.set(value, passed);
+      }
+    }
   }
 
   private calledFunctionOf(target: Node): Node | null {
