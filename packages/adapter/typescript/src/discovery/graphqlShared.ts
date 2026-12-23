@@ -25,6 +25,7 @@ import { recordFileDependency } from "../depTracking.js";
 import { loadsBehind } from "../facts/moduleLoads.js";
 import { couldDefineFragment } from "../fragmentText.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
+import { packageFolderOf } from "../packageFolder.js";
 import { createProgramMemo } from "../programMemo.js";
 import { inTestFile } from "../testCode.js";
 import { functionNameOf } from "../walk/propertyName.js";
@@ -460,14 +461,14 @@ function fillDanglingSpreads(
   const unresolved = new Set<string>();
   const ambiguous = new Set<string>();
   let filled = text;
-  let pending = spreads.dangling;
+  let pending = spreadsIn(arg.getSourceFile().getFilePath(), spreads.dangling);
   while (pending.length > 0) {
-    const brought: string[] = [];
-    for (const name of pending) {
+    const brought: FragmentSpread[] = [];
+    for (const { name, file } of pending) {
       if (settled.has(name) || unresolved.has(name)) {
         continue;
       }
-      const definition = definitionOf(name);
+      const definition = definitionOf(name, file);
       if (definition === undefined) {
         unresolved.add(name);
         continue;
@@ -479,7 +480,7 @@ function fillDanglingSpreads(
       }
       filled += `\n\n${definition.text}`;
       settled.add(name);
-      brought.push(...definition.spreads);
+      brought.push(...spreadsIn(definition.file, definition.spreads));
     }
     pending = brought;
   }
@@ -490,25 +491,35 @@ function fillDanglingSpreads(
   };
 }
 
+/** A spread to look up, with the file that writes it. */
+interface FragmentSpread {
+  name: string;
+  file: string;
+}
+
+function spreadsIn(file: string, names: readonly string[]): FragmentSpread[] {
+  return names.map((name) => ({ name, file }));
+}
+
 /** One fragment definition, ready to append to a document. */
-interface IndexedFragment {
+interface FragmentDefinition {
+  name: string;
   /** The definition as printed GraphQL. */
   text: string;
   /** The fragments it spreads, which have to be appended with it. */
   spreads: string[];
 }
 
-/** Fragments by name. A `null` value means two documents define that name differently. */
-type FragmentDefinitions = ReadonlyMap<string, IndexedFragment | null>;
-
-interface ProjectFragments {
-  everywhere: FragmentDefinitions;
-  /** The ones outside test code. */
-  inApp: FragmentDefinitions;
+interface IndexedFragment extends FragmentDefinition {
+  file: string;
+  inTestCode: boolean;
 }
 
+/** Every definition of a fragment, by its name. */
+type FragmentDefinitions = ReadonlyMap<string, readonly IndexedFragment[]>;
+
 interface CachedFragmentIndex {
-  definitions: ProjectFragments;
+  definitions: FragmentDefinitions;
   /** What the project looked like when this index was built. */
   signature: string;
 }
@@ -518,18 +529,51 @@ const fragmentIndexes = createProgramMemo<Project, CachedFragmentIndex>();
 /**
  * A query in the app prefers the app's fragment to a test's own copy. It can
  * still take one from test code, which an app's `stories` folder counts as.
+ * The lookup returns null for a name that is defined in different ways.
  */
 function fragmentLookupFor(
   document: Node,
-): (name: string) => IndexedFragment | null | undefined {
-  const { everywhere, inApp } = projectFragmentDefinitions(
-    document.getProject(),
-  );
-  if (inTestFile(document)) {
-    return (name) => everywhere.get(name);
+): (name: string, spreadIn: string) => IndexedFragment | null | undefined {
+  const project = document.getProject();
+  const definitions = projectFragmentDefinitions(project);
+  const inTest = inTestFile(document);
+  return (name, spreadIn) => {
+    const all = definitions.get(name) ?? [];
+    const inApp = inTest ? [] : all.filter((one) => !one.inTestCode);
+    return definitionFor(project, inApp.length > 0 ? inApp : all, spreadIn);
+  };
+}
+
+/**
+ * Two packages can each define a name, and a build of one of them uses its
+ * own. A package that doesn't define it takes another's, as long as the
+ * others agree. Equal copies can still spread fragments that differ between
+ * their packages, so only one without spreads is taken from either.
+ */
+function definitionFor(
+  project: Project,
+  candidates: readonly IndexedFragment[],
+  spreadIn: string,
+): IndexedFragment | null | undefined {
+  const [first] = candidates;
+  if (first === undefined || candidates.length === 1) {
+    return first;
   }
 
-  return (name) => (inApp.has(name) ? inApp.get(name) : everywhere.get(name));
+  if (first.spreads.length === 0 && sameText(candidates)) {
+    return first;
+  }
+
+  const home = packageFolderOf(project, spreadIn);
+  const own = candidates.filter(
+    (one) => packageFolderOf(project, one.file) === home,
+  );
+  const usable = own.length > 0 ? own : candidates;
+  return sameText(usable) ? (usable[0] ?? null) : null;
+}
+
+function sameText(fragments: readonly IndexedFragment[]): boolean {
+  return fragments.every((one) => one.text === fragments[0]?.text);
 }
 
 /**
@@ -537,7 +581,7 @@ function fragmentLookupFor(
  * needs one and kept for the rest of the run. A run adds source files
  * as it follows imports, so an index built before that is rebuilt.
  */
-function projectFragmentDefinitions(project: Project): ProjectFragments {
+function projectFragmentDefinitions(project: Project): FragmentDefinitions {
   const signature = projectSignature(project);
   const cached = fragmentIndexes.get(project, project);
   if (cached !== undefined && cached.signature === signature) {
@@ -563,14 +607,15 @@ function projectSignature(project: Project): string {
   return `${files}:${characters}`;
 }
 
-function buildFragmentIndex(project: Project): ProjectFragments {
-  const everywhere = new Map<string, IndexedFragment | null>();
-  const inApp = new Map<string, IndexedFragment | null>();
+function buildFragmentIndex(project: Project): FragmentDefinitions {
+  const found = new Map<string, IndexedFragment[]>();
   const record = (file: string, text: string): void => {
-    recordFragmentDefinitions(
-      text,
-      isTestFileIn(project, file) ? [everywhere] : [everywhere, inApp],
-    );
+    const inTestCode = isTestFileIn(project, file);
+    for (const definition of fragmentsDefinedIn(text)) {
+      const known = found.get(definition.name) ?? [];
+      known.push({ ...definition, file, inTestCode });
+      found.set(definition.name, known);
+    }
   };
   const sourceFiles = [...project.getSourceFiles()]
     .filter(
@@ -604,7 +649,7 @@ function buildFragmentIndex(project: Project): ProjectFragments {
       record(file.path, file.text);
     }
   }
-  return { everywhere, inApp };
+  return found;
 }
 
 /** By file, what the source files this run had not loaded write as documents. */
@@ -658,46 +703,27 @@ function documentTextsIn(sourceFile: SourceFile): string[] {
   return texts;
 }
 
-function recordFragmentDefinitions(
-  text: string,
-  indexes: ReadonlyArray<Map<string, IndexedFragment | null>>,
-): void {
+function fragmentsDefinedIn(text: string): FragmentDefinition[] {
   let doc: GraphqlDocumentNode;
   try {
     doc = graphqlParse(text);
   } catch {
-    return;
+    return [];
   }
-  for (const definition of doc.definitions) {
+  return doc.definitions.flatMap((definition) => {
     if (definition.kind !== GraphqlKind.FRAGMENT_DEFINITION) {
-      continue;
+      return [];
     }
     const spreads = new Set<string>();
     collectDanglingSpreads(definition.selectionSet, NO_NAMES, spreads);
-    const fragment = {
-      text: graphqlPrint(definition),
-      spreads: [...spreads],
-    };
-    for (const index of indexes) {
-      addDefinition(index, definition.name.value, fragment);
-    }
-  }
-}
-
-function addDefinition(
-  index: Map<string, IndexedFragment | null>,
-  name: string,
-  fragment: IndexedFragment,
-): void {
-  const found = index.get(name);
-  if (found === undefined) {
-    index.set(name, fragment);
-    return;
-  }
-
-  if (found?.text !== fragment.text) {
-    index.set(name, null);
-  }
+    return [
+      {
+        name: definition.name.value,
+        text: graphqlPrint(definition),
+        spreads: [...spreads],
+      },
+    ];
+  });
 }
 
 /** Nothing is defined here, so every spread counts as one to collect. */
