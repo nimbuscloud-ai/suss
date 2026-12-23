@@ -680,6 +680,7 @@ A member has no function. This match never builds a unit, and a pack can't list 
   classDecorators: string[];
   methodDecorators: string[];
   methodDecoratorTypeMap: Record<string, string>;
+  typeDecorators?: string[];
 }
 ```
 
@@ -691,6 +692,7 @@ A member has no function. This match never builds a unit, and a pack can't list 
 | `classDecorators` | The class decorators to match. The first one found on a class supplies the type when the map doesn't. | required |
 | `methodDecorators` | The method decorators that mark a resolver, such as `["Query", "Mutation", "ResolveField", "Subscription"]`. | required |
 | `methodDecoratorTypeMap` | The decorators that set their own type, and the type each one sets. | required |
+| `typeDecorators` | The decorators that make a class a type of the schema, such as `@ObjectType("Recipe")`. A string as the first argument is the type's name. | unset, and the type is the class's name |
 
 ```ts
 @Resolver(() => User)
@@ -703,9 +705,9 @@ class UserResolver {
 }
 ```
 
-`@Query` puts its field on the root `Query` type however the class is decorated. It goes in the map. `@ResolveField` needs the class to say which type. It stays out of the map, and `@Resolver(() => User)` on the class supplies the type. The field name is the method's name unless the decorator overrides it with `@Query(() => User, { name: "foo" })`.
+`@Query` puts its field on the root `Query` type however the class is decorated. It goes in the map. `@ResolveField` needs the class to say which type. It stays out of the map, and `@Resolver(() => User)` on the class supplies the type. The field name is the method's name unless the decorator overrides it, as `@Query("foo")` and `@Query(() => User, { name: "foo" })` both do.
 
-When neither the map nor the class decorator gives a type, the binding goes out without one and doesn't pair. Python decorators go through `decoratedFunctionRoute` and `decoratedClassRoute`, which the Python adapter defines for itself. See [Read Python or Ruby](/guides/python-and-ruby).
+When neither the map nor the class decorator gives a type, or the decorator's name doesn't come to one string, the binding goes out without that part and doesn't pair. Python decorators go through `decoratedFunctionRoute` and `decoratedClassRoute`, which the Python adapter defines for itself. See [Read Python or Ruby](/guides/python-and-ruby).
 
 #### `resolverMap`
 

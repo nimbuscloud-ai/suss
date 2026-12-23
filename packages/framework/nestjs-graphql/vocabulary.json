@@ -1,5 +1,7 @@
 {
   "Resolver": "@nestjs/graphql: class decorator marking a resolver",
+  "ObjectType": "@nestjs/graphql: class decorator marking an object type of the schema",
+  "InterfaceType": "@nestjs/graphql: class decorator marking an interface type of the schema",
   "Query": "@nestjs/graphql: method decorator marking a query field",
   "Mutation": "@nestjs/graphql: method decorator marking a mutation field",
   "ResolveField": "@nestjs/graphql: method decorator marking a field resolver",

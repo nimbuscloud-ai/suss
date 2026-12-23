@@ -63,6 +63,7 @@ export function nestjsGraphqlFramework(
             Mutation: "Mutation",
             Subscription: "Subscription",
           },
+          typeDecorators: ["ObjectType", "InterfaceType"],
         },
         requiresImport: ["@nestjs/graphql"],
       },
