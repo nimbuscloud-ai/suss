@@ -53,9 +53,10 @@ runs:
           exit 0
         fi
         # Other markdown is code: the CLI ships agentInstructions.md, and
-        # tests read the skills, the grammar notes and the fixtures.
+        # tests read the skills, the grammar notes and the fixtures. The docs
+        # site has code too, which lint and the typecheck cover.
         DOCS='^(docs/|design/.*\.md$|examples/.*\.md$|\.github/badges/|\.github/[^/]*\.md$|[^/]*\.md$|(.*/)?(README|DESIGN)\.md$)'
-        READ='^(AGENTS\.md$|fixtures/|scripts/__fixtures__/|.*/grammar/)'
+        READ='^(AGENTS\.md$|docs/\.vitepress/|fixtures/|scripts/__fixtures__/|.*/grammar/)'
         if grep -qvE "$DOCS" <<< "$CHANGED" || grep -qE "$READ" <<< "$CHANGED"; then
           echo "docs_only=false" >> "$GITHUB_OUTPUT"
         else

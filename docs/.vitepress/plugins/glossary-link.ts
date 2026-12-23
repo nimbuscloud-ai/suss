@@ -17,8 +17,8 @@
 //     tokens, not `code_inline`, so this falls out naturally)
 
 import type MarkdownIt from "markdown-it";
-import type StateCore from "markdown-it/lib/rules_core/state_core.js";
-import type Token from "markdown-it/lib/token.js";
+import type StateCore from "markdown-it/lib/rules_core/state_core.mjs";
+import type Token from "markdown-it/lib/token.mjs";
 
 export interface GlossaryLinkOptions {
   /** Map from identifier → site-absolute URL (without VitePress base). */

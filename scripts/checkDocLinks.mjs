@@ -97,10 +97,10 @@ function githubSlug(text) {
  * one hyphen, and a slug that opens with a digit gets an underscore first.
  */
 function siteSlug(text) {
-  return text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[\u0000-\u001f]/g, "")
+  const plain = text.normalize("NFKD").replace(/[̀-ͯ]/g, "");
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: VitePress takes them out of a slug
+  const printable = plain.replace(/[\u0000-\u001f]/g, "");
+  return printable
     .replace(/[\s~`!@#$%^&*()\-_+=[\]{}|\\;:"'“”‘’<>,.?/]+/g, "-")
     .replace(/-{2,}/g, "-")
     .replace(/^-+|-+$/g, "")

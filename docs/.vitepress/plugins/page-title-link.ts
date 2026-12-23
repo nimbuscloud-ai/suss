@@ -19,8 +19,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type MarkdownIt from "markdown-it";
-import type StateCore from "markdown-it/lib/rules_core/state_core.js";
-import type Token from "markdown-it/lib/token.js";
+import type StateCore from "markdown-it/lib/rules_core/state_core.mjs";
+import type Token from "markdown-it/lib/token.mjs";
 
 export interface PageTitleLinkOptions {
   /** Absolute path to the docs root (the directory holding the markdown files). */
