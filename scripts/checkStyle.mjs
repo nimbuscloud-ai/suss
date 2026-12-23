@@ -41,6 +41,19 @@ const RULES = [
       (file.endsWith(".ts") || file.endsWith(".tsx")) &&
       !file.endsWith(".test.ts"),
   },
+  {
+    name: "module-specifier-from-ts-morph",
+    // ts-morph throws for an import whose path isn't written yet, so one
+    // unfinished line in an editor would end the whole run.
+    pattern:
+      /\.(getModuleSpecifier(Value|SourceFile|SourceFileOrThrow)?|isModuleSpecifierRelative)\(/g,
+    message:
+      "ask moduleSpecifierOf, moduleFileOf or isReExport instead, which give undefined or false for an unfinished import",
+    appliesTo: (file) =>
+      file.endsWith(".ts") &&
+      !file.endsWith(".test.ts") &&
+      !file.endsWith("walk/moduleSpecifier.ts"),
+  },
 ];
 
 function* sourceFiles(dir) {

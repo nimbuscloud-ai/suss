@@ -19,6 +19,7 @@ import {
   type SourceFile,
 } from "ts-morph";
 
+import { moduleSpecifierOf } from "../walk/moduleSpecifier.js";
 import { functionNameOf, memberNameOf } from "../walk/propertyName.js";
 import { type DiscoveredUnit, findEnclosingFunction } from "./shared.js";
 
@@ -245,15 +246,13 @@ function couldBePackageLinked(
   );
 }
 
-/** A relative import, or one of a package nobody asked about. */
+/** A relative import, one of a package nobody asked about, or one whose path isn't finished. */
 function importAimsElsewhere(
   declaration: ImportSpecifier,
   packages: readonly string[],
 ): boolean {
-  const specifier = declaration
-    .getImportDeclaration()
-    .getModuleSpecifierValue();
-  if (specifier.startsWith(".")) {
+  const specifier = moduleSpecifierOf(declaration.getImportDeclaration());
+  if (specifier === undefined || specifier.startsWith(".")) {
     return true;
   }
   const { packageName } = splitPackageSpec(specifier);

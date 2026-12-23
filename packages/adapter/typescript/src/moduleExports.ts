@@ -6,6 +6,7 @@ import {
 } from "./bootstrap/lazyProjectInit.js";
 import { recordFileDependency } from "./depTracking.js";
 import { createPerFileCache } from "./perFileCache.js";
+import { isReExport, moduleFileOf } from "./walk/moduleSpecifier.js";
 import { statementsOfKind } from "./walk/rawDescent.js";
 
 import type {
@@ -195,14 +196,14 @@ function reExportShapeOf(file: SourceFile, reach: Reach): ReExportShape {
   const localNames = new Set<string>();
 
   for (const decl of statementsOfKind(file, SyntaxKind.ExportDeclaration)) {
-    const target = decl.getModuleSpecifierSourceFile();
+    const target = moduleFileOf(decl);
     if (target !== undefined) {
       targets.push(target);
     }
 
     for (const named of decl.getNamedExports()) {
       exportNodes.push(named);
-      if (decl.getModuleSpecifier() === undefined) {
+      if (!isReExport(decl)) {
         localNames.add(named.getName());
       }
     }
@@ -230,7 +231,7 @@ function reExportShapeOf(file: SourceFile, reach: Reach): ReExportShape {
       continue;
     }
 
-    const target = decl.getModuleSpecifierSourceFile();
+    const target = moduleFileOf(decl);
     if (target !== undefined) {
       targets.push(target);
     }
