@@ -716,10 +716,13 @@ function shortHash(text: string): string {
 function refFromType(type: Type, ctx: ConvertContext): TypeShape {
   const symbol = type.getAliasSymbol() ?? type.getSymbol();
   if (symbol) {
-    const name = symbol.getName();
-    if (name && name !== "__type" && name !== "__object") {
+    const written = symbol.getName();
+    if (written && written !== "__type" && written !== "__object") {
       recordDeclarationsOf(symbol);
       const declaredIn = declaringFileOf(symbol);
+      const name = isModule(symbol)
+        ? stableTypeText(type, ctx.enclosing)
+        : written;
       return declaredIn === null
         ? { type: "ref", name }
         : { type: "ref", name, from: declaredIn };
@@ -747,6 +750,10 @@ const PRINTED_NAME_FLAGS =
 function printedTypeName(type: Type, ctx: ConvertContext): string {
   return stableTypeText(type, ctx.enclosing, ctx.enclosing, PRINTED_NAME_FLAGS);
 }
+
+/** A whole module, whose name to the checker is its absolute path in quotes. */
+const isModule = (symbol: TsSymbol): boolean =>
+  symbol.getName().startsWith('"');
 
 /** The project file declaring this symbol, or null when nothing in the project does. */
 function declaringFileOf(symbol: TsSymbol): string | null {
