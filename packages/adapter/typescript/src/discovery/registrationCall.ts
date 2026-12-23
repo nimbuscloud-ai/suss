@@ -79,6 +79,7 @@ import type {
   PatternPack,
   RouteHook,
   RouteOptions,
+  UncertainPath,
 } from "@suss/extractor";
 import type { SlashBefore } from "@suss/resolution";
 import type { LocalDeclaration } from "../facts/assignments.js";
@@ -169,7 +170,7 @@ export interface RouterMounts {
   /** Which paths written on it get a slash behind the prefix. */
   slashBefore?: SlashBefore;
   /** Why a prefix in `paths` may be wrong, for each one that may be. */
-  doubts?: ReadonlyMap<string, string>;
+  doubts?: ReadonlyMap<string, UncertainPath>;
 }
 
 export function discoverRegistrationCalls(
