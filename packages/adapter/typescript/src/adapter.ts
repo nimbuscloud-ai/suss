@@ -132,6 +132,7 @@ import {
 } from "./bootstrap/lazyProjectInit.js";
 import { shareLibraryFiles } from "./bootstrap/libraryFiles.js";
 import { scopeFilesAsModules } from "./bootstrap/moduleScope.js";
+import { packageLookupsIn } from "./bootstrap/packageLookups.js";
 import {
   filesImportingThrough,
   importsPassedOn,
@@ -3219,6 +3220,7 @@ export function createTypeScriptAdapter(
     forgetEarlierRuns(supplied);
     return prepared(supplied);
   };
+  let loaded = emptyLoadedState();
   let project =
     config.project === undefined
       ? newProject()
@@ -3228,7 +3230,6 @@ export function createTypeScriptAdapter(
   // files a fresh process would.
   const ownsProject =
     config.tsConfigFilePath !== undefined && config.project === undefined;
-  let loaded = emptyLoadedState();
 
   // The whole tsconfig include set, which bounds what closure expansion
   // may lazy-add, so a run never pulls in `node_modules`.
@@ -3236,11 +3237,11 @@ export function createTypeScriptAdapter(
   // False until a run or loadProgram has loaded the walked files.
   let programLoaded = false;
   const startOver = (holder: HoldsProject): void => {
+    loaded = emptyLoadedState();
     project = newProject();
     if (holder !== undefined) {
       holder.tsProject = project;
     }
-    loaded = emptyLoadedState();
     projectFileSet = undefined;
     programLoaded = false;
   };
@@ -4853,6 +4854,7 @@ function buildCacheAttribution(args: {
     ...importLookupsIn(args.project),
     reachedByFile: args.reachedByFile,
     readByRun: runReadsOf(args.project),
+    packages: packageLookupsIn(args.project),
   };
 }
 
