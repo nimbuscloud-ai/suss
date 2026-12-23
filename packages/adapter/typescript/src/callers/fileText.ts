@@ -39,7 +39,8 @@ export class FileText {
   private readonly fromPackage = new Map<Name, boolean>();
   private readonly deciding = new Map<Statement, Deciding>();
   private readonly decidingTypes = new Map<Statement, Deciding>();
-  private readonly lines = new Map<Statement | Name, string>();
+  private readonly lines = new Map<Statement, string>();
+  private readonly modules = new Map<string, string>();
 
   constructor(
     sourceFile: SourceFile,
@@ -92,15 +93,13 @@ export class FileText {
         addAround(one.parent);
       }
     }
-    return hashOfText(
-      [
-        ambient,
-        ...[...imported].map((name) => this.importLine(name)).sort(),
-        ...all
-          .filter(({ at }) => reached[at] !== 0)
-          .map((one) => this.line(one)),
-      ].join("\n"),
-    );
+    const lines = [...imported].map((name) => this.importLine(name)).sort();
+    for (const one of all) {
+      if (reached[one.at] !== 0) {
+        lines.push(this.line(one));
+      }
+    }
+    return hashOfText(`${ambient}\n${lines.join("\n")}`);
   }
 
   /**
@@ -197,8 +196,8 @@ export class FileText {
         imported.add(name);
       }
       include(this.whatMakes(name));
-      const writes = this.isFromPackage(name) ? [] : writesTo(name);
-      if (writes.length > 0) {
+      const writes = writesTo(name);
+      if (writes.size > 0 && !this.isFromPackage(name)) {
         include(writes);
         // Where it is read decides which of its writes count.
         if (!name.isMember) {
@@ -251,22 +250,25 @@ export class FileText {
     return line;
   }
 
-  /** How a name is imported, and from which file, measured from this one's folder so that two checkouts agree. */
-  private importLine(name: Name): string {
-    const known = this.lines.get(name);
-    if (known !== undefined || name.imported === null) {
-      return known ?? "";
+  /** How a name is imported, and from where. */
+  private importLine({ imported }: Name): string {
+    return imported === null
+      ? ""
+      : `${imported.written} ${this.module(imported.specifier)}`;
+  }
+
+  /** A module and the files it leads to, measured from this one's folder so that two checkouts agree. */
+  private module(specifier: string): string {
+    const known = this.modules.get(specifier);
+    if (known !== undefined) {
+      return known;
     }
-    const { specifier, written } = name.imported;
-    const line = [
-      written,
-      specifier,
-      ...this.leadsTo(specifier).map((one) =>
-        path.relative(this.directory, one),
-      ),
-    ].join(" ");
-    this.lines.set(name, line);
-    return line;
+    const files = this.leadsTo(specifier).map((one) =>
+      path.relative(this.directory, one),
+    );
+    const found = [specifier, ...files].join(" ");
+    this.modules.set(specifier, found);
+    return found;
   }
 }
 
@@ -278,7 +280,11 @@ function declarationsOf(name: Name): Iterable<Statement> {
 }
 
 /** The statements that write to a value, under this name or another one it has. */
-function writesTo(name: Name): Statement[] {
+function writesTo(name: Name): ReadonlySet<Statement> {
+  if (name.aliases.length === 0) {
+    return name.writtenBy;
+  }
+
   const names = new Set([name]);
   // A set goes on to what is added to it on the way.
   for (const { aliases } of names) {
@@ -286,7 +292,7 @@ function writesTo(name: Name): Statement[] {
       names.add(alias);
     }
   }
-  return [...names].flatMap(({ writtenBy }) => [...writtenBy]);
+  return new Set([...names].flatMap(({ writtenBy }) => [...writtenBy]));
 }
 
 function withNested(statements: readonly Statement[]): Statement[] {
