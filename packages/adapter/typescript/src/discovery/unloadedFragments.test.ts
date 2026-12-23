@@ -25,10 +25,9 @@ function projectOf(files: Files, loaded: readonly string[]): Project {
   for (const [name, text] of Object.entries(files)) {
     project.getFileSystem().writeFileSync(`/app/${name}`, text);
   }
-  noteListedFiles(
-    project,
-    Object.keys(files).map((name) => `/app/${name}`),
-  );
+  noteListedFiles(project, {
+    files: Object.keys(files).map((name) => `/app/${name}`),
+  });
   for (const name of loaded) {
     project.addSourceFileAtPath(`/app/${name}`);
   }
@@ -69,13 +68,12 @@ describe("unloadedFragmentSources", () => {
       },
       ["loaded.ts"],
     );
-    noteListedFiles(
-      project,
-      [
+    noteListedFiles(project, {
+      files: [
         ...["loaded.ts", "parts.ts", "partsView.tsx", "parts.d.ts"],
         ...["node_modules/shop/parts.ts", "plain.ts", "gone.ts"],
       ].map((name) => `/app/${name}`),
-    );
+    });
 
     const found = unloadedFragmentSources(project, new Set(["/app/loaded.ts"]));
 

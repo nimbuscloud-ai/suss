@@ -24,17 +24,15 @@ import { DEFAULT_IMPORT_NAME } from "@suss/resolution";
 import { recordFileDependency } from "../depTracking.js";
 import { loadsBehind } from "../facts/moduleLoads.js";
 import { couldDefineFragment } from "../fragmentText.js";
-import { isOwnSourcePath, listedFilesOf } from "../listedFiles.js";
 import { resolveAliasedSymbol } from "../moduleExports.js";
 import { createProgramMemo } from "../programMemo.js";
-import { runReadsOf } from "../runReads.js";
 import { inTestFile } from "../testCode.js";
 import { functionNameOf } from "../walk/propertyName.js";
 import { peelSyntax } from "../walk/unwrap.js";
+import { graphqlFilesOf } from "./graphqlFiles.js";
 import { stringValueOf } from "./resolveValue.js";
 import { unloadedFragmentSources } from "./unloadedFragments.js";
 
-import type { RunReads } from "@suss/extractor";
 import type { Project, SourceFile, Symbol as TsSymbol } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ModuleLoad } from "../facts/moduleLoads.js";
@@ -600,12 +598,11 @@ function buildFragmentIndex(project: Project): ProjectFragments {
       record(sourceFile.getFilePath(), text);
     }
   }
-  const sourcePaths = [
-    ...loaded,
-    ...listedFilesOf(project).filter(isOwnSourcePath),
-  ];
-  for (const one of graphqlFilesNear(sourcePaths, runReadsOf(project))) {
-    record(one.file, one.text);
+  for (const file of graphqlFilesOf(project, loaded)) {
+    // Parsing a large schema costs more than reading it.
+    if (couldDefineFragment(file.text)) {
+      record(file.path, file.text);
+    }
   }
   return { everywhere, inApp };
 }
@@ -636,32 +633,6 @@ function unloadedDocuments(
   );
   unloadedByProject.set(project, project, found);
   return found;
-}
-
-/**
- * What the `.graphql` and `.gql` files beside the source say. Codegen
- * scans them for documents the same way it scans the TypeScript, so a
- * fragment written in one is a fragment the build can put into any
- * document that spreads it.
- */
-function graphqlFilesNear(
-  sourcePaths: ReadonlyArray<string>,
-  reads: RunReads,
-): Array<{ file: string; text: string }> {
-  const roots = new Set(sourcePaths.map((file) => path.dirname(file)));
-  const files = [...roots]
-    .flatMap((root) => reads.list(path.join(root, "*.{graphql,gql}")))
-    .map((entry) => entry.path)
-    .sort();
-  return files.flatMap((file) => {
-    reads.file(file);
-    try {
-      return [{ file, text: fs.readFileSync(file, "utf8") }];
-    } catch {
-      // A file the run cannot read says nothing either way.
-      return [];
-    }
-  });
 }
 
 /**

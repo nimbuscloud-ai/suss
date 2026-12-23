@@ -3396,7 +3396,7 @@ export function createTypeScriptAdapter(
       startOver(holder);
       noteRunTsconfig(loaded, tsConfigFilePath, tsconfig);
     }
-    admitListedFiles(project, tsconfig);
+    admitListedFiles(project, tsConfigFilePath, tsconfig);
     const lazy = await createLazyProject(
       tsConfigFilePath,
       config.frameworks,
@@ -3500,8 +3500,8 @@ export function createTypeScriptAdapter(
         startOver(this);
         noteRunTsconfig(loaded, config.tsConfigFilePath, tsconfig);
       }
-      if (tsconfig !== null) {
-        admitListedFiles(project, tsconfig);
+      if (tsconfig !== null && config.tsConfigFilePath !== undefined) {
+        admitListedFiles(project, config.tsConfigFilePath, tsconfig);
       }
       const foldersSkipped = skippedFoldersOf(tsconfig, config);
 

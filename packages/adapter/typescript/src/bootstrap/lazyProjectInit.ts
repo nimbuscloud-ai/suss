@@ -435,9 +435,13 @@ export function readFileText(
  */
 export function admitListedFiles(
   project: Project,
+  tsConfigFilePath: string,
   tsconfig: TsconfigRead,
 ): void {
-  noteListedFiles(project, tsconfig.fileNames);
+  noteListedFiles(project, {
+    folder: path.dirname(path.resolve(tsConfigFilePath)),
+    files: tsconfig.fileNames,
+  });
   if (
     tsconfig.options.allowJs === true &&
     project.getCompilerOptions().allowJs !== true
