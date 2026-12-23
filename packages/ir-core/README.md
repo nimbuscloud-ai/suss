@@ -98,7 +98,7 @@ A field appears in that projection only when the value suss writes is the value 
 - **A value suss writes where the source stated none.** `scope: "default"` means no source said which database, and a REST method of `"*"` means the route responds to every method. A span has neither.
 - **The same thing under a different string.** `service.name` and `cloud.resource_id` both identify the deployable that a `runtime-config` boundary belongs to. `instanceName` is the deployment template's logical id, which matches neither of those strings.
 
-Where the conventions have no word at all, suss keeps its own. That covers a store they never covered (`s3`, `gcs`, `r2`, `d1`, `cloudflare-kv`), a bus they never covered (`eventbridge`, `bullmq`, `nats`, the Cloudflare triggers), and a metric's system and type. It also covers every boundary nobody crosses at run time: a function call across a package boundary, a contract a template declares, and an intent. suss exists for those boundaries, and no observability convention has a word for them.
+Where the conventions have no word at all, suss keeps its own. That covers a store they never covered (`s3`, `gcs`, `r2`, `d1`, `cloudflare-kv`), a bus they never covered (`eventbridge`, `bullmq`, `nats`, the Cloudflare triggers), and a metric's system and type. It also covers boundaries that aren't crossed as traced network hops at run time: a function call across a package boundary, a contract a template declares, and an intent. suss exists for those boundaries, and no observability convention has a word for them.
 
 Adding a protocol means filling in `semconv` on its definition, even when it is empty, so the question is always answered and never skipped.
 

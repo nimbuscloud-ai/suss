@@ -122,5 +122,5 @@ An answer that is wrong in the same way today and tomorrow. The
 baseline records what the rules derive, whether or not that is what
 they should derive, so a rule that has always been wrong is committed as
 correct. The cases in `packages/resolution/src/index.test.ts` are what
-establish that an answer is right. This package only shows that nobody
-changed one by accident.
+establish that an answer is right. This package only shows that a change
+did not alter an existing answer by accident.

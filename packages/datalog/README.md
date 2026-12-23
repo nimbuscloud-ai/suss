@@ -37,7 +37,7 @@ db.facts("reachable"); // [["main"], ["helper"], ["util"]]
 The engine guarantees termination and soundness, and those are proved
 once, for the engine. Negation (`notLit`) is *stratified*: a rule set
 with a negation cycle is a hard error at evaluation time. Because of
-that, you can check a rule on its own without thinking about the engine.
+that, you can check an individual rule without thinking about the engine.
 
 Rules are plain data, without DSL strings or embedded code, so the same
 rule set can later run on a faster external engine. An analysis written
