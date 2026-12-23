@@ -351,8 +351,8 @@ const arbApiPrefix = arbFlaskWrittenPrefix(arbNoValue);
 /**
  * What the `Api` is built on: the app itself, or a blueprint carrying
  * a prefix of its own, reaching the `Api` at its construction or
- * through a later handoff. The last two are the registrations the pack
- * documents as abstentions.
+ * through a later handoff. The last one is the registration the pack
+ * documents as an abstention.
  */
 const arbFlaskApiMount: fc.Arbitrary<FlaskApiMount> = fc.oneof(
   { weight: 3, arbitrary: fc.constant<FlaskApiMount>({ type: "app" }) },
