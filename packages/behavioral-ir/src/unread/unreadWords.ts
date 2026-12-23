@@ -252,6 +252,16 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
     why: `the ${part.pack} pack didn't match any call to it`,
     remedy: "This is a bug in suss, and worth reporting.",
   }),
+  registrationUnread: (part) => {
+    const where = placeOf(part.files?.[0] ?? folderOf(part), part.line);
+    const what = `what ${part.written} adds to the app`;
+    return {
+      where,
+      what,
+      object: `${what} at ${where}`,
+      why: `the ${part.pack} pack doesn't read that kind of call yet`,
+    };
+  },
   submoduleNotCheckedOut: (part) => ({
     where: part.directory,
     what: "a submodule",

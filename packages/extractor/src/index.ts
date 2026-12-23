@@ -341,6 +341,7 @@ export type {
   UnitSpec,
   UnreadSendMatch,
   UnreadSendPattern,
+  UnreadWrapper,
   VersionPlacement,
   WrapperMethodRegistration,
   WrapperOptionRegistration,
@@ -1799,6 +1800,7 @@ export {
 } from "./packHealth.js";
 export {
   NOTHING_UNREAD,
+  type RegistrationUnread,
   type RunUnread,
   runUnreadOf,
   type SkippedFile,

@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { httpRouteDiscovery, routeHelperIndex } from "@suss/extractor";
+import {
+  httpRouteDiscovery,
+  routeHelperIndex,
+  wrapperDiscovery,
+} from "@suss/extractor";
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import type {
@@ -144,6 +148,33 @@ export function fastifyUnreadSends(
   ];
 }
 
+const APP = { importModule: "fastify", importNames: ["fastify", "default"] };
+
+/**
+ * The hooks Fastify runs before a route's handler. Any of them can send
+ * a response, and the handler then never runs.
+ */
+const HOOKS_BEFORE_HANDLER = [
+  "onRequest",
+  "preParsing",
+  "preValidation",
+  "preHandler",
+];
+
+/**
+ * A plugin registers routes of its own, `route` registers one from an
+ * object, and `withTypeProvider` returns the app under another type, so
+ * suss loses every route registered on what it returns.
+ */
+const REGISTERS_UNREAD = [
+  "register",
+  "route",
+  "addHttpMethod",
+  "withTypeProvider",
+  "setErrorHandler",
+  "setNotFoundHandler",
+];
+
 /** The fastify pack takes no options, so the CLI refuses any key. */
 export const optionsSchema = z.object({}).strict();
 
@@ -160,20 +191,24 @@ export function fastifyFramework(
     // The app factory is the package's default export and also its
     // `fastify` export, and both register routes the same way.
     discovery: [
-      ...httpRouteDiscovery({
-        importModule: "fastify",
-        importNames: ["fastify", "default"],
-        methods: METHODS,
+      ...httpRouteDiscovery({ ...APP, methods: METHODS }),
+      ...wrapperDiscovery({
+        ...APP,
+        wraps: [
+          {
+            method: "addHook",
+            targetPosition: 1,
+            unread: { eventPosition: 0, respondsOn: HOOKS_BEFORE_HANDLER },
+          },
+        ],
       }),
     ],
 
+    registersUnread: REGISTERS_UNREAD,
+
     // A route a project helper registers is read from the helper's own
     // body, before extraction, and expanded at each call site.
-    projectHelpers: routeHelperIndex({
-      importModule: "fastify",
-      importNames: ["fastify", "default"],
-      methods: METHODS,
-    }),
+    projectHelpers: routeHelperIndex({ ...APP, methods: METHODS }),
 
     terminals: [
       ...fastifyReplyTerminals(REPLY),

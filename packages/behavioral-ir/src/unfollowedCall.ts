@@ -28,6 +28,7 @@ import type { Gap } from "./index.js";
  * `selfCallInMixin`: a call on `self` in a mixin that does not define the method, so the class that mixes it in decides what runs.
  * `unsettledJob`: a call that enqueues a background job, where the run could not settle which job.
  * `handedBlock`: a call in a block a file hands to a method as it loads, where that method decides whether the block runs.
+ * `unreadHook`: a hook the framework runs before the route's handler, of a kind the pack doesn't read.
  */
 export type UnfollowedReason =
   | "noBody"
@@ -43,13 +44,16 @@ export type UnfollowedReason =
   | "behindUnreadAncestor"
   | "selfCallInMixin"
   | "unsettledJob"
-  | "handedBlock";
+  | "handedBlock"
+  | "unreadHook";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
   /** The callee as the source writes it, such as `this.dao.getEditions`. */
   readonly callee: string;
   readonly reason: UnfollowedReason;
+  /** The file's name and the line, `app.ts:12`, for a call written outside the unit. */
+  readonly at?: string;
   /** How many candidates the walk reached where it needed exactly one. */
   readonly candidates?: number;
   /** True when every place the unit makes this call uses its result as a value. */
@@ -79,6 +83,7 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   selfCallInMixin: true,
   unsettledJob: true,
   handedBlock: true,
+  unreadHook: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -144,6 +149,8 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} enqueues a background job, and suss couldn't work out which job. What the job does is missing from this summary`,
   handedBlock: ({ callee }) =>
     `The call to ${callee} is in a block the file hands to another method as it loads, and that method decides whether the block runs. What runs there is missing from this summary`,
+  unreadHook: ({ callee, at }) =>
+    `The call to ${callee}${at === undefined ? "" : ` at ${at}`} registers a hook that may respond before this route's handler does. suss doesn't read hooks like this one, and any response it sends is missing from this summary`,
 };
 
 export function unfollowedCallGap(stop: UnfollowedCall): Gap {

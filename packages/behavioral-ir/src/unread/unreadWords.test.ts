@@ -261,6 +261,21 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read what registerCrud from src/crud.ts registers in services/api, because the express pack didn't match any call to it",
     },
   ],
+  registrationUnread: [
+    {
+      part: {
+        kind: "registrationUnread",
+        ...api,
+        files: ["src/app.ts"],
+        pack: "fastify",
+        written: "app.register",
+        line: 22,
+      },
+      line: "src/app.ts:22: what app.register adds to the app, because the fastify pack doesn't read that kind of call yet.",
+      clause:
+        "suss didn't read what app.register adds to the app at src/app.ts:22, because the fastify pack doesn't read that kind of call yet",
+    },
+  ],
   submoduleNotCheckedOut: [
     {
       part: {

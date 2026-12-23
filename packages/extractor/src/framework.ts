@@ -1173,6 +1173,20 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
    * routable or, past the call that mounts it, on a parent.
    */
   inStackOrder?: true;
+  /**
+   * Set when the pack can't read what the function does yet. Each route
+   * on the routable gets a gap saying the function may respond first,
+   * and the run lists the call among what it didn't read.
+   */
+  unread?: UnreadWrapper;
+}
+
+/** The registrations of an unread wrapper that can send a response, such as Fastify's `addHook("preHandler", fn)`. */
+export interface UnreadWrapper {
+  /** Argument position of the event's name. */
+  eventPosition: number;
+  /** The events that run before the handler and can respond. One suss can't read counts as one of them. */
+  respondsOn: readonly string[];
 }
 
 /**
@@ -2374,6 +2388,12 @@ export interface PatternPack {
    * the pack recognized, an empty list included.
    */
   servedBeside?: ServedBesideDeclaration;
+  /**
+   * The methods of an app that add routes or handlers to it in a way the
+   * pack doesn't read, such as Fastify's `register`. The run lists each
+   * call to one, with its file and line, among what it didn't read.
+   */
+  registersUnread?: readonly string[];
   /**
    * The transport written into `BoundaryBinding.transport` on discovered
    * units, such as `"http"` or `"in-process"`. It is required so a pack

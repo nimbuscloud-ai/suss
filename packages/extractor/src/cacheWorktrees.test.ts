@@ -323,6 +323,14 @@ describe("a cache shared by the worktrees of a repository", () => {
       helpersUnmatched: [
         { pack: "express", helper: "registerCrud from crud.ts" },
       ],
+      registrationsUnread: [
+        {
+          pack: "fastify",
+          written: "app.register",
+          file: path.join(checkout, "src/a.ts"),
+          line: 3,
+        },
+      ],
     });
     const { summaries, attribution } = summariesIn(main);
     const written = inputIn(main);
