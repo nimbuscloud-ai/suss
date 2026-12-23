@@ -8,6 +8,17 @@
   "hijack": "fastify: reply method telling Fastify the handler sends through reply.raw itself",
   "sent": "fastify: reply property that Fastify 4 lets a handler set to true, the older spelling of hijack",
   "params": "fastify: request property with the path parameters the route matched",
+  "register": "fastify: app method adding a plugin",
+  "route": "fastify: app method registering a route from one options object",
+  "addHttpMethod": "fastify: app method adding a verb the app can register routes for",
+  "withTypeProvider": "fastify: app method returning the same app under another type",
+  "setErrorHandler": "fastify: app method registering the error handler",
+  "setNotFoundHandler": "fastify: app method registering the handler for a request no route matches",
+  "addHook": "fastify: app method registering a hook",
+  "onRequest": "fastify: hook that runs first, before the body is parsed",
+  "preParsing": "fastify: hook that runs before the body is parsed",
+  "preValidation": "fastify: hook that runs before the request is validated",
+  "preHandler": "fastify: hook that runs right before the handler",
   "request": "suss: input role",
   "reply": "suss: input role"
 }

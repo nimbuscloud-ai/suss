@@ -1,9 +1,16 @@
 /**
  * What a run could not read that only its walk of the files can tell:
+<<<<<<< HEAD
  * files it went on without, files whose exports could not be followed,
  * pack hooks that threw, and registration helpers that did not match any
  * call. The cache keeps it with the entry, so a run served from the cache
  * reports it again.
+=======
+ * files whose exports could not be followed, pack hooks that threw,
+ * registration helpers that did not match any call, and registrations
+ * on an app of a kind the pack does not read. The cache keeps it
+ * with the entry, so a run served from the cache reports it again.
+>>>>>>> e3d35f44f (fix(fastify): list the plugins, routes and hooks suss doesn't read)
  */
 
 import path from "node:path";
@@ -32,6 +39,16 @@ export interface RunUnread {
   filesWithUnreadableExports: string[];
   failures: Array<PackFailure & { pack: string }>;
   helpersUnmatched: Array<{ pack: string; helper: string }>;
+  registrationsUnread: RegistrationUnread[];
+}
+
+/** A call that registers something on an app in a way the pack doesn't read, such as Fastify's `app.register(orders)`. */
+export interface RegistrationUnread {
+  pack: string;
+  /** The callee as the source writes it, with a hook's event after it. */
+  written: string;
+  file: string;
+  line: number;
 }
 
 export const NOTHING_UNREAD: RunUnread = {
@@ -39,6 +56,7 @@ export const NOTHING_UNREAD: RunUnread = {
   filesWithUnreadableExports: [],
   failures: [],
   helpersUnmatched: [],
+  registrationsUnread: [],
 };
 
 /** The record of a file this error made the run skip. */
@@ -92,6 +110,7 @@ export function runUnreadOf(args: {
   filesSkipped?: readonly SkippedFile[];
   filesWithUnreadableExports?: readonly string[];
   helpersUnmatched?: readonly { pack: string; helper: string }[];
+  registrationsUnread?: readonly RegistrationUnread[];
 }): RunUnread {
   return {
     filesSkipped: distinctInOrder(args.filesSkipped ?? [], ({ file }) => file),
@@ -115,6 +134,11 @@ export function runUnreadOf(args: {
     helpersUnmatched: distinctInOrder(
       args.helpersUnmatched ?? [],
       ({ pack, helper }) => JSON.stringify([pack, helper]),
+    ),
+    registrationsUnread: distinctInOrder(
+      args.registrationsUnread ?? [],
+      ({ file, line, pack, written }) =>
+        JSON.stringify([file, String(line).padStart(8, "0"), pack, written]),
     ),
   };
 }

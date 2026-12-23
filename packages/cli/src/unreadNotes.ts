@@ -213,6 +213,17 @@ export function unreadPartsOfRun(
         helper: one.helper,
       }),
     ),
+    ...unread.registrationsUnread.map(
+      (one): UnreadPart => ({
+        kind: "registrationUnread",
+        ...at,
+        files: [inSummaries(one.file)],
+        sides: packSides(one.pack).filter((side) => side.role === "provider"),
+        pack: one.pack,
+        written: one.written,
+        line: one.line,
+      }),
+    ),
     // Every read in the repository lists each submodule, so the part
     // leaves out the read's service and the reads' parts merge.
     ...returned.missingSubmodules.map(
