@@ -1,0 +1,46 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueuePriority",
+        "channel": "priority#museum.issue_pass"
+      },
+      "instead": {
+        "channel": "museum.issue_pass"
+      },
+      "bug": "Celery routes issue_pass.apply_async(..., queue=\"priority\") onto the priority queue, which a worker listening on default and passes never receives. suss ignores the per-call queue keyword and records channel museum.issue_pass, pairing it with the passes worker."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueuePass",
+        "channel": "passes#museum.issue_pass"
+      },
+      "instead": {
+        "channel": "museum.issue_pass"
+      },
+      "bug": "Celery routes issue_pass.delay(...) to the passes queue declared on the task decorator. suss records sends under the bare task name museum.issue_pass without the queue prefix."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueSignature",
+        "channel": "passes#museum.issue_pass"
+      },
+      "instead": {
+        "channel": "unread",
+        "payload": []
+      },
+      "bug": "Celery's Canvas signature issue_pass.s(...).apply_async() enqueues museum.issue_pass on passes with both arguments. suss doesn't follow Canvas signatures, leaving the apply_async call unsettled with an unread channel and empty payload."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "museum.archive_exhibit"
+      },
+      "missing": true,
+      "bug": "Celery registers class-based Task subclasses passed to celery_app.register_task(ArchiveExhibitTask()). suss doesn't discover tasks registered through register_task."
+    }
+  ]
+}

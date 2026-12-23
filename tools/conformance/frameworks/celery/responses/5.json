@@ -1,0 +1,43 @@
+{
+  "packages": { "celery": "5.7.0" },
+  "broker": "memory://",
+  "routes": [],
+  "sends": [
+    {
+      "producer": "enqueueArchive",
+      "channel": "museum.archive_exhibit",
+      "payload": ["$0"]
+    },
+    {
+      "producer": "enqueueAudit",
+      "channel": "museum.audit_pass",
+      "payload": ["$0"]
+    },
+    {
+      "producer": "enqueueNotice",
+      "channel": "museum.tasks.send_notice",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "producer": "enqueuePass",
+      "channel": "passes#museum.issue_pass",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "producer": "enqueuePriority",
+      "channel": "priority#museum.issue_pass",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "producer": "enqueueSignature",
+      "channel": "passes#museum.issue_pass",
+      "payload": ["$0", "$1"]
+    }
+  ],
+  "workers": [
+    { "channel": "museum.archive_exhibit", "receives": ["$0"] },
+    { "channel": "museum.audit_pass", "receives": ["$0"] },
+    { "channel": "museum.tasks.send_notice", "receives": ["$0", "$1"] },
+    { "channel": "passes#museum.issue_pass", "receives": ["$0", "$1"] }
+  ]
+}
