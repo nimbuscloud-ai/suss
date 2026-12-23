@@ -187,7 +187,6 @@ const EVENT_OF: Record<string, string[]> = {
   update: ["update"],
   "update!": ["update"],
   touch: ["update"],
-  upsert: ["create", "update"],
   destroy: ["destroy"],
   "destroy!": ["destroy"],
   destroy_all: ["destroy"],

@@ -29,7 +29,12 @@ describe("the ActiveRecord pack", () => {
 
   it("counts the writes that skip callbacks as writes that run none", () => {
     const [pattern] = activeRecordStorage({ storageSystem: "postgresql" });
-    for (const write of ["update_column", "update_columns", "increment!"]) {
+    for (const write of [
+      "update_column",
+      "update_columns",
+      "increment!",
+      "upsert",
+    ]) {
       expect(pattern?.writes).toContain(write);
       expect(pattern?.callbacks?.eventOf[write]).toBeUndefined();
     }
