@@ -270,10 +270,12 @@ export function discoverNamedExports(
           ? null
           : resolutionToFunctionRoot(resolution, decl));
       // A default reached through a re-export belongs to the file that
-      // declares the function, which discovers it on its own turn.
+      // declares the function, which discovers it on its own turn. A
+      // route file serves its own path with it, so there it's a unit.
       if (
         fn !== null &&
         targetName === "default" &&
+        options.handlersInsideCalls !== true &&
         fn.getSourceFile() !== sourceFile
       ) {
         continue;

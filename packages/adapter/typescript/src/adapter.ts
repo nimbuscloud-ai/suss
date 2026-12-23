@@ -4241,6 +4241,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   const extraRoots = includeReachable
     ? recognizerOnlyRoots(
         reused === null ? packsByFile : packsOf(packsByFile, walkList),
+        resolution,
       )
     : [];
   // Closure needs `projectFileSet` to lazy-add a callee's file as it

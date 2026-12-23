@@ -169,6 +169,16 @@ store drops that table and derives it once more from the demand alone.
 The order then follows the file's own statements, whatever was read
 before.
 
+`exportsOf` gives the same table for a CommonJS file as for an ES module,
+so a reader that finds a unit by its export never asks which one a file
+is. `exports.load = load` is an export called `load`. When a file sets
+`module.exports`, the table has the members of that object under their
+names and the object itself as `default`, because that's what
+`import x from` and a framework that loads a file's default both get.
+`module.exports = require("./lib")` has everything `lib` exports. A name
+that two branches of an `if` set is left out, since either could be the
+one that counts.
+
 Several values can go into one question. `resolveWrittenValues`,
 `resolveCallables`, `resolveCalledFunctions` and `importOriginsOfMany`
 ask about every value at once, read the files any of them demands,
