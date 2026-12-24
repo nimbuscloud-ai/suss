@@ -99,10 +99,22 @@ describe("clientReceiverCheckFor without a store", () => {
 
   it("recognizes a parameter typed as the client class", () => {
     const { file, subject } = subjectNamed(
-      `import Deck from "tapedeck";\nexport const play = (deck: Deck) => deck;\nconst use = play;\nconst deck = 0;\n`,
+      `import Deck from "tapedeck";\nexport const play = (deck: Deck) => deck;\n`,
       "deck",
     );
     expect(clientReceiverCheckFor(file, match, undefined)(subject)).toBe(true);
+  });
+
+  it("says no for another function's variable with the client's name", () => {
+    const { file, subject } = subjectNamed(
+      `
+        import Deck from "tapedeck";
+        export const play = (deck: Deck) => deck;
+        export const shuffle = (deck: string[]) => deck;
+      `,
+      "deck",
+    );
+    expect(clientReceiverCheckFor(file, match, undefined)(subject)).toBe(false);
   });
 
   it("recognizes a namespace import spelled as the client name", () => {

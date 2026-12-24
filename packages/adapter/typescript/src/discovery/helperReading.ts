@@ -15,10 +15,12 @@
 
 import { Node } from "ts-morph";
 
+import { entryNamed } from "../facts/localReads.js";
 import { memberNameOf } from "../walk/propertyName.js";
 
 import type { HelperSink, HelperValue } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
+import type { LocalDeclaration } from "../facts/assignments.js";
 
 const UNREAD: HelperValue = { as: "unread" };
 
@@ -54,12 +56,18 @@ export function parameterNames(helper: FunctionRoot): string[] {
   return helper.getParameters().map((p) => p.getName());
 }
 
-function parameterPositions(helper: FunctionRoot): Map<string, number> {
-  const positions = new Map<string, number>();
-  helper.getParameters().forEach((parameter, position) => {
-    positions.set(parameter.getName(), position);
-  });
-  return positions;
+/**
+ * Where each parameter of the helper comes in its list. A callback in the
+ * body can have a parameter of the same name, which no call site fills in.
+ */
+type Positions = ReadonlyMap<LocalDeclaration, number>;
+
+function parameterPositions(helper: FunctionRoot): Positions {
+  return new Map(
+    helper
+      .getParameters()
+      .map((parameter, position) => [parameter, position] as const),
+  );
 }
 
 /**
@@ -67,7 +75,7 @@ function parameterPositions(helper: FunctionRoot): Map<string, number> {
  * unread rather than as its text, so a pack never mistakes a module
  * constant for something the call site fills in.
  */
-function readValue(node: Node, positions: Map<string, number>): HelperValue {
+function readValue(node: Node, positions: Positions): HelperValue {
   if (
     Node.isStringLiteral(node) ||
     Node.isNoSubstitutionTemplateLiteral(node)
@@ -78,14 +86,11 @@ function readValue(node: Node, positions: Map<string, number>): HelperValue {
     return templateText(node, positions);
   }
   if (Node.isIdentifier(node)) {
-    const position = positions.get(node.getText());
+    const position = entryNamed(node, positions);
     return position === undefined ? UNREAD : { as: "parameter", position };
   }
   if (Node.isPropertyAccessExpression(node)) {
-    const target = node.getExpression();
-    const position = Node.isIdentifier(target)
-      ? positions.get(target.getText())
-      : undefined;
+    const position = entryNamed(node.getExpression(), positions);
     return position === undefined
       ? UNREAD
       : { as: "parameter", position, property: node.getName() };
@@ -108,16 +113,13 @@ function readValue(node: Node, positions: Map<string, number>): HelperValue {
  * interpolated. An interpolation of anything else leaves the whole
  * template unread: half a path is worse than none.
  */
-function templateText(node: Node, positions: Map<string, number>): HelperValue {
+function templateText(node: Node, positions: Positions): HelperValue {
   if (!Node.isTemplateExpression(node)) {
     return UNREAD;
   }
   let text = node.getHead().getLiteralText();
   for (const span of node.getTemplateSpans()) {
-    const expression = span.getExpression();
-    const position = Node.isIdentifier(expression)
-      ? positions.get(expression.getText())
-      : undefined;
+    const position = entryNamed(span.getExpression(), positions);
     if (position === undefined) {
       return UNREAD;
     }
@@ -126,7 +128,7 @@ function templateText(node: Node, positions: Map<string, number>): HelperValue {
   return { as: "text", text };
 }
 
-function objectValue(node: Node, positions: Map<string, number>): HelperValue {
+function objectValue(node: Node, positions: Positions): HelperValue {
   if (!Node.isObjectLiteralExpression(node)) {
     return UNREAD;
   }

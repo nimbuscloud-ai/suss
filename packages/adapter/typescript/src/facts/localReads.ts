@@ -60,7 +60,7 @@ export function entryNamed<Entry>(
 }
 
 /** Which of these locals a name refers to. The checker is asked only about a name one of them has. */
-function localsNamed(
+export function localsNamed(
   name: Node,
   locals: Iterable<LocalDeclaration>,
 ): LocalDeclaration[] {
@@ -97,7 +97,7 @@ function closestAround(
   return [];
 }
 
-/** Where a local can be read: the whole function for a parameter or a `var`, else the block it's written in. */
+/** Where a local can be read: the whole function for a parameter or a `var`, else the block or loop it's written in. */
 function scopeOf(local: LocalDeclaration): Node | undefined {
   const inWholeFunction =
     Node.isParameterDeclaration(local) || isVarDeclaration(local.compilerNode);
@@ -105,7 +105,8 @@ function scopeOf(local: LocalDeclaration): Node | undefined {
     (one) =>
       startsItsOwnScope(one) ||
       Node.isSourceFile(one) ||
-      (!inWholeFunction && Node.isBlock(one)),
+      (!inWholeFunction &&
+        (Node.isBlock(one) || Node.isIterationStatement(one))),
   );
 }
 

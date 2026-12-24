@@ -85,11 +85,6 @@ export function runsNothing(raw: ts.Node): boolean {
   return isTypeOnlySyntax(raw) || isAmbient(raw);
 }
 
-/** For a walk that reads type annotations too, such as a parameter's. */
-export function skipsNothing(): boolean {
-  return false;
-}
-
 /**
  * Whether a node and everything under it is type syntax. A class's
  * `extends` clause is an expression, as in `extends mixin(() => ...)`,

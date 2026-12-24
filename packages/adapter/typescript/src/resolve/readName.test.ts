@@ -113,6 +113,17 @@ describe("a name built by a helper", () => {
     ).toBe("session:{userId}");
   });
 
+  it("keeps a constant's own variable apart from the helper's parameter of the same name", () => {
+    expect(
+      nameOf(`
+        const name = "orders";
+        const TABLE = \`\${name}-table\`;
+        const keyOf = (name: string) => \`\${TABLE}:\${name}\`;
+        export const subject = keyOf("users");
+      `),
+    ).toBe("orders-table:users");
+  });
+
   it("reads a literal the caller passed", () => {
     expect(
       nameOf(`

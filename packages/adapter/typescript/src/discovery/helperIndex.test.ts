@@ -365,6 +365,22 @@ describe("reading one body", () => {
     expect(sinks[0]?.arguments[0]).toEqual({ as: "unread" });
   });
 
+  it("leaves a callback's own parameter unread when the helper has one of that name", () => {
+    const { sinks } = bodyOf(`
+      export function f(sink: { get(p: string, h: unknown): void }, path: string) {
+        ["/x", "/y"].forEach((path) => {
+          sink.get(path, () => {});
+        });
+        sink.get(path, () => {});
+      }
+    `);
+
+    const paths = sinks
+      .filter((sink) => sink.method === "get")
+      .map((sink) => sink.arguments[0]);
+    expect(paths).toEqual([{ as: "unread" }, { as: "parameter", position: 1 }]);
+  });
+
   it("reads a literal with no interpolation as itself", () => {
     const { sinks } = bodyOf(`
       export function f(sink: { get(p: string, h: unknown): void }) {
