@@ -33,6 +33,7 @@ import {
   servedRows,
   workerRows,
 } from "./project.js";
+import { accessRows, endRows, runsRead, startableUnits } from "./storeApps.js";
 import {
   checkSummaries,
   extractCopy,
@@ -40,10 +41,36 @@ import {
   runDirectory,
 } from "./suss.js";
 
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { FrameworkApp } from "./frameworkApps.js";
 import type { ConformanceRow } from "./rows.js";
 
 const TEST_FILE = /^frameworks\d+\.test\.ts$/;
+
+function protocolRows(
+  app: FrameworkApp,
+  summaries: readonly BehavioralSummary[],
+): ConformanceRow[] {
+  return [
+    ...servedRows(summaries),
+    ...calledRows(app, clientCalls(summaries)),
+    ...resolverRows(summaries),
+    ...graphqlOperationRows(summaries),
+    ...sendRows(summaries),
+    ...workerRows(summaries),
+  ];
+}
+
+function storeAppRows(
+  summaries: readonly BehavioralSummary[],
+): ConformanceRow[] {
+  const runs = runsRead(summaries);
+  return [
+    ...accessRows(runs),
+    ...endRows(runs),
+    ...sendRows(startableUnits(summaries), (name) => name),
+  ];
+}
 
 function describeApp(app: FrameworkApp): void {
   describe(`frameworks/${app.name} on version ${app.version}`, () => {
@@ -63,12 +90,9 @@ function describeApp(app: FrameworkApp): void {
       const check = checkSummaries(out);
       run = check.run;
       rows = [
-        ...servedRows(summaries),
-        ...calledRows(app, clientCalls(summaries)),
-        ...resolverRows(summaries),
-        ...graphqlOperationRows(summaries),
-        ...sendRows(summaries),
-        ...workerRows(summaries),
+        ...(app.config.protocol === "store"
+          ? storeAppRows(summaries)
+          : protocolRows(app, summaries)),
         ...findingRowsByUnit(check.findings, summaries),
       ];
     });
@@ -91,12 +115,16 @@ function describeApp(app: FrameworkApp): void {
       },
     );
 
-    it("pairs the client with the routes suss reads", () => {
-      expect(
-        run.map((one) => one.kind),
-        run.map((one) => one.description ?? "").join("\n"),
-      ).toEqual(expectedRun(app));
-    });
+    // A store app has no second side, so there is nothing to pair.
+    it.skipIf(app.config.protocol === "store")(
+      "pairs the client with the routes suss reads",
+      () => {
+        expect(
+          run.map((one) => one.kind),
+          run.map((one) => one.description ?? "").join("\n"),
+        ).toEqual(expectedRun(app));
+      },
+    );
 
     it.each(frameworkRowsFor(app))("gives the %s rows", (kind) => {
       expect(
