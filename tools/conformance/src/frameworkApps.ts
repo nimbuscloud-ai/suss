@@ -83,6 +83,8 @@ export interface QueueRequest extends OnVersions {
   readonly producer: string;
   readonly args?: readonly unknown[];
   readonly url?: string;
+  /** In a queue app, says that the producer runs and no job goes out. */
+  readonly sendsNothing?: true;
 }
 
 export type AppRequest = RouteRequest | GraphqlRequest | QueueRequest;
@@ -137,6 +139,8 @@ export interface Responses {
   readonly unserved?: readonly RouteResponses[];
   readonly resolvers?: readonly ResolverResponses[];
   readonly sends?: readonly SendResponses[];
+  /** Producers of a queue app that ran and sent no job. */
+  readonly sendsNothing?: readonly string[];
   readonly workers?: readonly WorkerResponses[];
   /** What the units of a store app did to its tables. */
   readonly accesses?: ReadonlyArray<Omit<AccessRow, "kind">>;
@@ -508,6 +512,18 @@ export function calledRows(
   );
 }
 
+function inOneListOnly(
+  requested: readonly string[],
+  recorded: readonly string[],
+): string[] {
+  return [
+    ...new Set([
+      ...requested.filter((one) => !recorded.includes(one)),
+      ...recorded.filter((one) => !requested.includes(one)),
+    ]),
+  ];
+}
+
 /** The routes or resolvers that are requested and have no recorded response, or the other way round. */
 export function routesOutOfStep(app: FrameworkApp): string[] {
   if (app.config.protocol === "graphql") {
@@ -534,15 +550,16 @@ export function routesOutOfStep(app: FrameworkApp): string[] {
   }
 
   if (app.config.protocol === "queue") {
-    const requested = new Set(
-      app.requests.filter(isQueueRequest).map((request) => request.producer),
-    );
-    const recordedSends = new Set(
-      (app.responses.sends ?? []).map((send) => send.producer),
-    );
+    const requests = app.requests.filter(isQueueRequest);
     return sortedOutOfStep([
-      ...[...requested].filter((producer) => !recordedSends.has(producer)),
-      ...[...recordedSends].filter((producer) => !requested.has(producer)),
+      ...inOneListOnly(
+        requests.filter((one) => !one.sendsNothing).map((one) => one.producer),
+        (app.responses.sends ?? []).map((send) => send.producer),
+      ),
+      ...inOneListOnly(
+        requests.filter((one) => one.sendsNothing).map((one) => one.producer),
+        app.responses.sendsNothing ?? [],
+      ),
     ]);
   }
 
