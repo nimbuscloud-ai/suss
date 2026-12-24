@@ -68,6 +68,7 @@ interface ScopedView {
   pairs: ComparedPair[];
   unmatched: CheckAllResult["unmatched"];
   uncheckedRoutes: CheckAllResult["unchecked"]["routes"];
+  uncheckedFields: CheckAllResult["unchecked"]["graphqlFields"];
   gaps: UnitGaps[];
 }
 
@@ -141,6 +142,11 @@ function scopeTo(
     },
     uncheckedRoutes: result.unchecked.routes.filter((route) =>
       target.kind === "boundary" ? keyed(route.call) : ids.has(route.consumer),
+    ),
+    uncheckedFields: result.unchecked.graphqlFields.filter((one) =>
+      target.kind === "boundary"
+        ? keyed(`gql:${one.field}`)
+        : ids.has(one.consumer),
     ),
     gaps: gapsOn(target.summaries),
   };
@@ -220,7 +226,10 @@ function asJson(target: ResolvedTarget, view: ScopedView): unknown {
     findings: view.findings,
     pairs: view.pairs,
     unmatched: view.unmatched,
-    unchecked: { routes: view.uncheckedRoutes },
+    unchecked: {
+      routes: view.uncheckedRoutes,
+      graphqlFields: view.uncheckedFields,
+    },
     gaps: view.gaps,
   };
 }
@@ -332,6 +341,9 @@ function renderUnpaired(view: ScopedView): string[] {
   }
   for (const route of view.uncheckedRoutes) {
     lines.push(`  ${route.consumer} (${route.call}): ${route.reason}`);
+  }
+  for (const { consumer, field, reason } of view.uncheckedFields) {
+    lines.push(`  ${consumer} (${field}): ${reason}`);
   }
   if (lines.length === 0) {
     return [];

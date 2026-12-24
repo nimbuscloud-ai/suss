@@ -15,8 +15,11 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { recordFileDependency } from "../depTracking.js";
 import { keepsWhatCallersPass, writeTargetsOf } from "../facts/assignments.js";
-import { referencedSymbol } from "../facts/extract.js";
-import { ARRAY_RECEIVER_WRITES } from "../facts/languageWords.js";
+import { globalNameOf, referencedSymbol } from "../facts/extract.js";
+import {
+  ARRAY_RECEIVER_WRITES,
+  OBJECT_ASSIGN,
+} from "../facts/languageWords.js";
 import { fileReads } from "../readOnce.js";
 import { catchesAround } from "../resolve/handlers.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
@@ -421,6 +424,15 @@ function expressionOf(
     return { kind: "record", fields: node.getProperties().flatMap(fieldOf) };
   }
   if (Node.isCallExpression(node) || Node.isNewExpression(node)) {
+    if (givesAssignedObject(node)) {
+      return {
+        kind: "record",
+        fields: node.getArguments().map((arg) => ({
+          kind: "spread",
+          node: arg,
+        })),
+      };
+    }
     return {
       kind: "call",
       callee: calleeOf(node.getExpression(), originOf),
@@ -456,6 +468,26 @@ function expressionOf(
     return { kind: "function", node };
   }
   return { kind: "opaque" };
+}
+
+/**
+ * Whether the value of `Object.assign(target, ...sources)` is used here,
+ * which has the fields of a literal that spreads them all. As a statement
+ * it only changes its target, as a call the engine can't follow may.
+ */
+function givesAssignedObject(call: Node): boolean {
+  if (
+    !Node.isCallExpression(call) ||
+    Node.isExpressionStatement(call.getParent())
+  ) {
+    return false;
+  }
+  const callee = peelValue(call.getExpression());
+  return (
+    Node.isPropertyAccessExpression(callee) &&
+    callee.getText() === OBJECT_ASSIGN.name &&
+    globalNameOf(callee) === OBJECT_ASSIGN.name
+  );
 }
 
 function elementOf(node: Node): Element<Node> {

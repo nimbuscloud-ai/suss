@@ -66,6 +66,7 @@ import type {
   WrapperIndex,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "./pairing/comparedPair.js";
+import type { UncheckedField } from "./pairing/graphqlPairing.js";
 import type {
   AmbiguousPairing,
   SummaryPair,
@@ -215,6 +216,7 @@ export {
 export {
   type GraphqlPairingResult,
   pairGraphqlOperations,
+  type UncheckedField,
 } from "./pairing/graphqlPairing.js";
 export {
   boundaryKey,
@@ -435,12 +437,14 @@ export interface CheckAllResult {
    * is one: it may run there or not, so it is neither a finding nor clear.
    * A contract document that nothing serves or calls is another, and so
    * is a REST call suss read in full whose service it could not settle.
-   * So is a call to a handler with no response read for its method.
+   * So is a call to a handler with no response read for its method, and a
+   * GraphQL field whose resolver suss may not have read.
    */
   unchecked: {
     runtimeConfig: UncheckedRead[];
     contracts: UncheckedContract[];
     routes: UncheckedRoute[];
+    graphqlFields: UncheckedField[];
   };
 }
 
@@ -683,6 +687,7 @@ export function checkAll(
       runtimeConfig: uncheckedReads,
       contracts: uncheckedContracts,
       routes: uncheckedRoutes,
+      graphqlFields: graphql.uncheckedFields,
     },
   };
 }
