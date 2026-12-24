@@ -10,6 +10,8 @@ export {
   keyOfVariable,
   NOT_COUNTED,
 } from "./body.js";
+export { runsToTheEnd } from "./ending.js";
+export { listingOf } from "./listingOf.js";
 export {
   type BodyOptions,
   type Contents,
