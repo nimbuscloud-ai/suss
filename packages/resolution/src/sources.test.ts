@@ -247,6 +247,25 @@ describe("askSources", () => {
     ]);
   });
 
+  it("ends at the read of a name whose write has no value the source writes out", () => {
+    // total += 1; and, further down, total after an if that wrote it once more
+    const db = databaseOf([
+      ["binds", "/a.rb:40-45", "/a.rb:10-15="],
+      ["writesUnstated", "/a.rb:10-15="],
+      ["binds", "/a.rb:90-95", "/a.rb:join2"],
+      ["mayHold", "/a.rb:join2", "/a.rb:70-71"],
+      ["writtenValue", "/a.rb:70-71"],
+      ["writesUnstated", "/a.rb:join2"],
+      ["readsProperty", "/a.rb:90-101", "/a.rb:90-95", "size"],
+    ]);
+    const endsOf = (key: string) =>
+      askSources(db, [key])
+        .get(key)
+        ?.map((leaf) => [leaf.key, ...leaf.path, leaf.end.is]);
+    expect(endsOf("/a.rb:40-45")).toEqual([["/a.rb:40-45", "other"]]);
+    expect(endsOf("/a.rb:90-101")).toEqual([["/a.rb:90-95", "size", "other"]]);
+  });
+
   /** Where `out` can be in what the request gives back, for the values each write gives `out`. */
   const placesOf = (writes: Array<[string, ...string[]]>) =>
     askSources(
