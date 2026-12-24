@@ -29,9 +29,9 @@ import {
   valuesReplacedAt,
   type Write,
 } from "./assignments.js";
-import { flowOf, functionNamesIn } from "./nameFlow.js";
+import { flowOf, flowWhileUnset, functionNamesIn } from "./nameFlow.js";
 
-import type { Expression, SourceFile } from "ts-morph";
+import type { Expression, SourceFile, VariableDeclaration } from "ts-morph";
 
 /** The parts of a store the walk's answers go through. */
 export interface StatesValues {
@@ -91,6 +91,52 @@ export function rewrittenNamesIn(
   ];
   const points = pointsOf(statements, `${file.getFilePath()}:join`);
   return { locals, language, points };
+}
+
+/**
+ * The keys of the reads where a variable declared without a value may
+ * still be undefined, as `ok` is in `let ok; if (admin) { ok = true; }
+ * return ok;`. The facts have the values written to a name and leave this
+ * start out, so a reader that needs all it can be asks here as well.
+ */
+export function unsetReadsOf(
+  declaration: VariableDeclaration,
+  keys: Pick<StatesValues, "exitCalls" | "keyOf">,
+): ReadonlySet<string> {
+  const file = declaration.getSourceFile();
+  const checker = file.getProject().getTypeChecker().compilerObject;
+  const name = declaration.compilerNode.name;
+  const symbol = checker.getSymbolAtLocation(name);
+  if (symbol === undefined || startsWithAValue(declaration)) {
+    return new Set();
+  }
+  const local: RewrittenLocal = {
+    key: "0",
+    symbol,
+    declarations: [declaration],
+    writes: new Map(),
+    madeIn: scopesAround(declaration.compilerNode),
+  };
+  const language = languageOf(file, [local], checker, keys);
+  const { reads, joins } = pointsOf(
+    statementsOf(file.compilerNode.statements, {
+      ...language,
+      flowOf: (node) =>
+        flowWhileUnset(node, symbol.name) ?? language.flowOf(node),
+    }),
+    `${file.getFilePath()}:join`,
+  );
+
+  const unset = new Set<string | null>([null, keys.keyOf(name, file)]);
+  for (const [join, inputs] of joins) {
+    // A join comes after the joins it brings together.
+    if (inputs.some((input) => unset.has(input))) {
+      unset.add(join);
+    }
+  }
+  return new Set(
+    [...reads].flatMap(([read, point]) => (unset.has(point) ? [read] : [])),
+  );
 }
 
 /**

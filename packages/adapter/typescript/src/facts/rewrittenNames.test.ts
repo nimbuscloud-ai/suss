@@ -10,7 +10,7 @@ import { declarationBehind } from "../resolve/declarationBehind.js";
 import { NO_RUNTIME_SPELLINGS, nodeId } from "./extract.js";
 import { flowOf, hasFlow } from "./nameFlow.js";
 import { linesSeen, randomNameProgram } from "./randomNamePrograms.js";
-import { rewrittenNamesIn } from "./rewrittenNames.js";
+import { rewrittenNamesIn, unsetReadsOf } from "./rewrittenNames.js";
 import { ResolutionStore } from "./store.js";
 
 import type { Block, Node, SourceFile } from "ts-morph";
@@ -168,16 +168,13 @@ describe("random programs", () => {
     for (let i = 0; i < PROGRAMS; i++) {
       const source = randomNameProgram(seed + i);
       const listed = linesListedIn(fileOf(source, "/program.js"));
-      const startsEmpty = /^let \w+;$/m.test(source);
       for (const [read, lines] of linesSeen(source, 60)) {
         const known = listed.get(read);
         if (known === undefined) {
           continue;
         }
         compared++;
-        const missed = [...lines].filter(
-          (line) => !known.has(line) && !(line === 0 && startsEmpty),
-        );
+        const missed = [...lines].filter((line) => !known.has(line));
         expect(missed, `${read} in program ${seed + i}\n${source}`).toEqual([]);
       }
     }
@@ -209,19 +206,24 @@ const mayGoOnInPaths = ({ compilerNode }: Node): boolean =>
   (ts.isTryStatement(compilerNode) && compilerNode.finallyBlock !== undefined);
 
 /**
- * The lines the walk lists for each read of a rewritten name, by the
- * read's line and name. A line of 0 is what a caller passes, which the
- * run knows as a value no line wrote.
+ * The lines the walk lists for each read of a rewritten name, by the read's line and name.
+ * A 0 is a value no line wrote: what a caller passes, or a `let` that is still undefined.
  */
 function linesListedIn(file: SourceFile): Map<string, Set<number>> {
   const listed = new Map<string, Set<number>>();
-  const walk = rewrittenNamesIn(file, {
+  const keys = {
     exitCalls: [],
-    keyOf: (node) => `${node.getStart(file.compilerNode)}-${node.end}`,
-  });
+    keyOf: (node: ts.Node) => `${node.getStart(file.compilerNode)}-${node.end}`,
+  };
+  const walk = rewrittenNamesIn(file, keys);
   if (walk === null) {
     return listed;
   }
+  const unset = new Set(
+    file
+      .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
+      .flatMap((one) => [...unsetReadsOf(one, keys)]),
+  );
   const { language, points } = walk;
   const parameters = new Set(
     file
@@ -235,6 +237,9 @@ function linesListedIn(file: SourceFile): Map<string, Set<number>> {
     const read = `${lineOf(file, name.getStart())} ${name.getText()}`;
     const lines = listed.get(read) ?? new Set();
     listed.set(read, lines);
+    if (unset.has(keys.keyOf(name.compilerNode))) {
+      lines.add(0);
+    }
     const point = points.reads.get(language.keyOf(name.compilerNode));
     const found = new Set(point === undefined || point === null ? [] : [point]);
     for (const one of found) {

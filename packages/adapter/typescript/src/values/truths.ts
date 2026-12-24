@@ -26,7 +26,6 @@ import { returnsOf } from "../walk/returnedValues.js";
 import { peelValue } from "../walk/unwrap.js";
 import { soundValueOf } from "./evaluator.js";
 import { javascriptTruthiness } from "./truthiness.js";
-import { mayBeUnset } from "./unsetReads.js";
 
 import type { BinaryExpression, CallExpression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
@@ -125,7 +124,7 @@ class TruthReader {
     return this.once(`value ${this.readAs(node)}`, () =>
       either(
         this.ofOperator(node) ?? this.ofSources(node),
-        mayBeUnset(node) ? ALWAYS_FALSE : NEITHER,
+        this.resolution.mayBeUnset(node) ? ALWAYS_FALSE : NEITHER,
       ),
     );
   }
@@ -192,7 +191,9 @@ class TruthReader {
     const found = this.resolution.sourcesOf(
       [node],
       "wantedInputRead",
-      (one) => one !== node && (mayBeUnset(one) || isTakenOffParameter(one)),
+      (one) =>
+        one !== node &&
+        (this.resolution.mayBeUnset(one) || isTakenOffParameter(one)),
     );
     return found.get(node) ?? [];
   }
