@@ -2698,10 +2698,22 @@ function takenKey(emitter: Emitter, { taken }: LocalWrite): string | null {
     : listEntryKey(emitter, taken.list, taken.entry);
 }
 
+/** The key of the value a write gives a name, read in the lambda when the write is in one. */
+function writtenKey(
+  emitter: Emitter,
+  write: LocalWrite,
+  value: RbNode,
+): string {
+  return readKey(emitter.filePath, value, write.lambda ?? emitter.enclosing);
+}
+
 function describeWrite(emitter: Emitter, write: LocalWrite): NameWrite {
   const value = write.value === null ? null : readThrough(write.value);
   return {
-    value: value === null ? takenKey(emitter, write) : valueKey(emitter, value),
+    value:
+      value === null
+        ? takenKey(emitter, write)
+        : writtenKey(emitter, write, value),
     placeholder: value?.type === "nil",
     construction:
       value !== null && isConstruction(value) ? sourceOf(value) : null,
@@ -2789,7 +2801,7 @@ function emitCandidates(
       continue;
     }
     if (!describeWrite(emitter, write).narrowsName) {
-      add(emitter, "mayHold", key, valueKey(emitter, write.value));
+      add(emitter, "mayHold", key, writtenKey(emitter, write, write.value));
       stated += 1;
     }
   }
