@@ -4,14 +4,6 @@
       "app: a parameter taken apart": "another route, GET /items",
       "app: a bound method": "another route, GET /items"
     },
-    "fastapi": {
-      "response: a field of an object": "also 500",
-      "response: a field of an exported object": "also 500",
-      "response: a constructor's parameter": "also 500",
-      "response: an untyped constructor's parameter": "also 500",
-      "response: a context object it is written onto": "also 500",
-      "response: destructuring": "also 500"
-    },
     "zustand": {
       "object: another name": "another call",
       "object: a field of an object": "another call",
@@ -919,6 +911,14 @@
       "response: the return value of a function": "no 400",
       "response: a setter and a getter in another file": "no 400",
       "handler: a parameter taken apart": "no 400, 200"
+    },
+    "fastapi": {
+      "response: a field of an object": "no 400",
+      "response: a field of an exported object": "no 400",
+      "response: a constructor's parameter": "no 400",
+      "response: an untyped constructor's parameter": "no 400",
+      "response: a context object it is written onto": "no 400",
+      "response: destructuring": "no 400"
     },
     "flask-restx": {
       "app: a field of a class": "no error handler"

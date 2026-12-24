@@ -164,16 +164,6 @@
       "bug": "Flask runs cross_bp.before_request(require_token) for GET /cross-file/late and sends 401 without a token. suss reads no before_request hooks registered on a blueprint, so 401 is missing."
     },
     {
-      "row": { "kind": "route", "path": "/err-override/item" },
-      "instead": { "statuses": [200, 502] },
-      "bug": "Flask-RESTX replaces the earlier 502 handler for OverrideBoomError with the later 503 handler on err_override_api. suss keeps 502 instead of 503."
-    },
-    {
-      "row": { "kind": "route", "path": "/err-scope/bp" },
-      "instead": { "statuses": [200, 502] },
-      "bug": "Flask-RESTX uses err_scope_api's 503 handler for AppBoomError on /err-scope/bp rather than the app api's 502 handler. suss takes the first handler registered for an exception class on whichever Api instance it belongs to, so /err-scope/bp gets 502."
-    },
-    {
       "row": { "kind": "route" },
       "adds": { "statuses": [419] },
       "bug": "Flask runs @app.before_request on every request, and guard_app_before returns 419 only when request.path starts with /app-before/. suss does not filter app-level before_request statuses by request.path and attaches 419 to every route on app."
