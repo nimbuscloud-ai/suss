@@ -36,6 +36,11 @@ on:
         required: false
         default: false
         type: boolean
+      release-anyway:
+        description: Why to release although the last Fuzz or Corpus run found a problem
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: release
@@ -51,6 +56,9 @@ jobs:
       # one. Releases are part of the contents scope, so nothing else
       # has to be granted for them.
       contents: write
+      # The first check lists the Fuzz and Corpus runs and reads a file
+      # one of them uploaded.
+      actions: read
 
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +72,14 @@ jobs:
         with:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
+
+      # A dry run publishes nothing, so it prints the problem and goes on.
+      - name: Check the last Fuzz and Corpus runs
+        continue-on-error: ${{ inputs.dry-run }}
+        run: node scripts/checkScheduledRuns.mjs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ANYWAY: ${{ inputs.release-anyway }}
 
       # Trusted publishing needs npm 11.5.1 or newer, and the first
       # releases of Node 24 came with an older one.

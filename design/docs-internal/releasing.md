@@ -44,6 +44,31 @@ You can publish from a laptop with `npm run release -- --otp <code>`,
 which does the same thing without the tag or the GitHub release. It
 prints the three commands for those at the end.
 
+### The Fuzz and Corpus runs
+
+The nightly Fuzz run and the weekly Corpus run don't run on pull
+requests, so the release workflow asks GitHub how they ended before it
+does anything else. It looks for a run on the commit being released
+first, then for the last one on `main`. To have the released commit
+checked, start the Fuzz workflow on it by hand before you publish.
+
+| The last run | The release |
+| --- | --- |
+| passed | goes on |
+| failed or timed out | stops, with the link |
+| Corpus, and counts only rose | goes on and prints the counts |
+| Corpus, and a count dropped | stops, with the counts |
+| hasn't finished, on this commit | stops, so that you can wait for it |
+| was cancelled | goes by the run before it |
+| is on `main` and older than 3 days (Fuzz) or 10 days (Corpus) | stops |
+
+The `release-anyway` input takes a reason, and the release goes on with
+the problem and the reason in its log. A dry run prints the problem and
+goes on.
+
+A Corpus count that rose waits for somebody to read what was added and
+record it, by starting the Corpus workflow with `refresh-baseline`.
+
 ## What goes in the release notes
 
 [`scripts/changelog.mjs`](https://github.com/nimbuscloud-ai/suss/blob/main/scripts/changelog.mjs)

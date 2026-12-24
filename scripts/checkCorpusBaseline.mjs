@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { COUNTS_FILE, changesFrom } from "./corpusCounts.mjs";
 import { CORPUS_REPOS, CORPUS_TARGETS } from "./corpusTargets.mjs";
 import { initPlan } from "./initPlan.mjs";
 
@@ -24,6 +25,7 @@ const { values } = parseArgs({
     update: { type: "boolean", default: false },
     target: { type: "string", multiple: true },
     "targets-dir": { type: "string" },
+    "out-dir": { type: "string" },
   },
 });
 
@@ -144,7 +146,7 @@ for (const name of wanted) {
 }
 
 const baseline = readBaseline();
-const problems = [];
+const changes = [];
 const next = { targets: { ...baseline.targets } };
 
 for (const name of wanted) {
@@ -165,19 +167,15 @@ for (const name of wanted) {
   if (values.update || recorded === undefined) {
     continue;
   }
-  if (recorded.pin !== measured.pin) {
-    problems.push(
-      `${name}: the baseline was recorded at pin ${recorded.pin.slice(0, 12)} and the registry now pins ${measured.pin.slice(0, 12)}. Re-record with --update.`,
-    );
-    continue;
-  }
-  for (const field of ["summaries", "boundaries"]) {
-    if (measured[field] !== recorded[field]) {
-      problems.push(
-        `${name}: ${field} moved from ${recorded[field]} to ${measured[field]} on pinned code. A drop is a regression; a rise gets recorded with --update.`,
-      );
-    }
-  }
+  changes.push(...changesFrom(name, recorded, measured));
+}
+
+if (values["out-dir"] !== undefined) {
+  fs.mkdirSync(values["out-dir"], { recursive: true });
+  fs.writeFileSync(
+    path.join(values["out-dir"], COUNTS_FILE),
+    `${JSON.stringify({ targets: next.targets, changes }, null, 2)}\n`,
+  );
 }
 
 if (values.update) {
@@ -196,7 +194,7 @@ if (unrecorded.length > 0) {
   );
 }
 
-if (problems.length > 0) {
-  fail(problems.join("\n"));
+if (changes.length > 0) {
+  fail(changes.map(({ message }) => message).join("\n"));
 }
 process.stdout.write("Corpus counts match the baseline.\n");

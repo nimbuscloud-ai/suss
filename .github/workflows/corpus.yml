@@ -60,7 +60,16 @@ jobs:
 
       - name: Compare against the committed baseline
         if: ${{ !inputs.refresh-baseline }}
-        run: node scripts/checkCorpusBaseline.mjs
+        run: node scripts/checkCorpusBaseline.mjs --out-dir ${{ runner.temp }}/corpus
+
+      # A release reads this to tell a count that rose from one that dropped.
+      - name: Upload what changed
+        if: ${{ !cancelled() && !inputs.refresh-baseline }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-counts
+          path: ${{ runner.temp }}/corpus/corpus-counts.json
+          overwrite: true
 
       - name: Refresh the baseline and push it
         if: ${{ inputs.refresh-baseline }}
