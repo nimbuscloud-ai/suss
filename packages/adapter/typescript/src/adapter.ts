@@ -99,6 +99,7 @@ import {
   storedPathsOfRun,
   type TerminalPattern,
   type UnreadSendPattern,
+  type UnwalkedFileRecord,
   withFoldersSkipped,
 } from "@suss/extractor";
 import { joinedPath } from "@suss/recognize";
@@ -4469,11 +4470,12 @@ function dropWhatCallersChanged(
 ): void {
   const { reachedByFile } = now;
   const importedNow = importedByChangedFiles(plan, project, now.resolution);
-  const moved = filesWithMovedImports(plan, project);
-  const imported = filesImportedByChanges(plan, project, moved);
+  const stored = storedFilesOf(plan);
+  const moved = filesWithMovedImports(plan, project, stored);
+  const imported = filesImportedByChanges(plan, project, moved, stored);
   const changedIn = new Set([
     ...moved,
-    ...filesBehindMovedBarrels(plan, project, moved),
+    ...filesBehindMovedBarrels(plan, project, moved, stored),
     ...[...plan.reachedByFile.keys(), ...reachedByFile.keys()].filter(
       (file) => plan.reachedByFile.get(file) !== reachedByFile.get(file),
     ),
@@ -4494,6 +4496,21 @@ function dropWhatCallersChanged(
       plan.validUnits.delete(key);
     }
   }
+}
+
+type StoredFiles = ReadonlyMap<string, UnwalkedFileRecord>;
+
+/** What each file imported and passed on in the stored run, walked or not. */
+function storedFilesOf(
+  plan: PartialPlan<TsCacheMeta, ScanRecord>,
+): StoredFiles {
+  return new Map([
+    ...plan.unwalkedFiles,
+    ...[...plan.roots].map(
+      ([filePath, { imports = [], meta }]) =>
+        [filePath, { imports, passedOn: meta.passedOn }] as const,
+    ),
+  ]);
 }
 
 /** Whether a file that changed since the stored run imports a module, asked once for each. */
@@ -4526,9 +4543,10 @@ function importedByChangedFiles(
 function filesWithMovedImports(
   plan: PartialPlan<TsCacheMeta, ScanRecord>,
   project: Project,
+  stored: StoredFiles,
 ): string[] {
   const anyCanMove = plan.added.size > 0 || plan.removed.size > 0;
-  return [...plan.roots].flatMap(([filePath, record]) => {
+  return [...stored].flatMap(([filePath, { imports }]) => {
     const canMove =
       anyCanMove ||
       plan.importManifests.get(filePath)?.some((one) => plan.changed.has(one));
@@ -4538,9 +4556,7 @@ function filesWithMovedImports(
     const now = plan.removed.has(filePath)
       ? []
       : programImportsOf(project, filePath).files;
-    return now.join("\n") === (record.imports ?? []).join("\n")
-      ? []
-      : [filePath];
+    return now.join("\n") === imports.join("\n") ? [] : [filePath];
   });
 }
 
@@ -4552,10 +4568,11 @@ function filesBehindMovedBarrels(
   plan: PartialPlan<TsCacheMeta, ScanRecord>,
   project: Project,
   moved: readonly string[],
+  stored: StoredFiles,
 ): Set<string> {
   const edited = new Set([...plan.changed, ...plan.removed]);
   const before = (filePath: string): string =>
-    plan.roots.get(filePath)?.meta.passedOn ?? "";
+    stored.get(filePath)?.passedOn ?? "";
   const barrels = [
     ...moved.filter((filePath) => before(filePath) !== ""),
     ...[...edited].filter(
@@ -4564,8 +4581,8 @@ function filesBehindMovedBarrels(
   ];
   return filesImportingThrough(barrels, {
     imports: [
-      ...[...plan.roots].map(
-        ([filePath, record]) => [filePath, record.imports ?? []] as const,
+      ...[...stored].map(
+        ([filePath, { imports }]) => [filePath, imports] as const,
       ),
       ...[...plan.changed].map(
         (filePath) =>
@@ -4588,10 +4605,11 @@ function filesImportedByChanges(
   plan: PartialPlan<TsCacheMeta, ScanRecord>,
   project: Project,
   moved: readonly string[],
+  stored: StoredFiles,
 ): Set<string> {
   const edited = new Set([...plan.changed, ...plan.removed, ...moved]);
   const importsOf = (filePath: string): string[] => [
-    ...(edited.has(filePath) ? (plan.roots.get(filePath)?.imports ?? []) : []),
+    ...(edited.has(filePath) ? (stored.get(filePath)?.imports ?? []) : []),
     ...(plan.removed.has(filePath)
       ? []
       : programImportsOf(project, filePath).files),
@@ -5008,11 +5026,21 @@ function buildCacheAttribution(args: {
   }
 
   const owners = args.summaries.map((summary) => ownersOf(summary, args));
+  const walked = new Set(roots.map((root) => root.path));
+  const { imports, ...lookups } = importLookupsIn(args.project);
   return {
     roots,
     owners,
     units,
-    ...importLookupsIn(args.project),
+    ...lookups,
+    unwalkedFiles: new Map(
+      [...imports]
+        .filter(([filePath]) => !walked.has(filePath))
+        .map(([filePath, files]) => [
+          filePath,
+          { imports: files, passedOn: passedOnNow(args.project, filePath) },
+        ]),
+    ),
     reachedByFile: args.reachedByFile,
     readByRun: runReadsOf(args.project),
     packages: packageLookupsIn(args.project),

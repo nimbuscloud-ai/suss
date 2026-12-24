@@ -1238,6 +1238,35 @@ describe("per-file plan", () => {
     });
   });
 
+  describe("a file that the run read and didn't walk", () => {
+    it("gives its record back, and notices an edit though no result was read from it", async () => {
+      const { cache, input, dir, summaryA } = await writeTwoFileEntry();
+      const at = (name: string) => path.join(dir, name);
+      const unwalkedFiles = new Map([
+        [
+          at("types.d.ts"),
+          { imports: [at("order.d.ts")], passedOn: 'export * from "./order";' },
+        ],
+        [at("order.d.ts"), { imports: [], passedOn: "" }],
+      ]);
+      await cache.write(input, [summaryA], NOTHING_UNREAD, {
+        ...attributionFor(
+          dir,
+          [{ summary: summaryA, owners: ["a.ts"] }],
+          [{ file: "a.ts" }, { file: "b.ts" }],
+        ),
+        unwalkedFiles,
+      });
+      expect((await cache.lookup(input)).kind).toBe("hit");
+      await fs.writeFile(at("types.d.ts"), 'export * from "./numbered";');
+
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.changed ?? [])]).toEqual([at("types.d.ts")]);
+      expect(plan?.unwalkedFiles).toEqual(unwalkedFiles);
+    });
+  });
+
   describe("the package.json files imports went through", () => {
     it("gives an importer's list back only while its package.json is the same", async () => {
       const { cache, input, dir, summaryA, summaryB } =

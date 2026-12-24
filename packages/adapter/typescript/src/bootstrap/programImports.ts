@@ -98,6 +98,7 @@ export function forgetProgramImportsOf(
 
 /** What the cache keeps about the imports of every project file loaded, by importer. */
 export function importLookupsIn(project: Project): {
+  imports: Map<string, readonly string[]>;
   missingImports: Map<string, readonly string[]>;
   importManifests: Map<string, readonly string[]>;
 } {
@@ -109,6 +110,7 @@ export function importLookupsIn(project: Project): {
       return [filePath, programImportsOf(project, filePath)] as const;
     });
   return {
+    imports: new Map(imports.map(([filePath, { files }]) => [filePath, files])),
     missingImports: new Map(
       imports.map(([filePath, { missing }]) => [filePath, missing]),
     ),

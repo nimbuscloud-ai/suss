@@ -234,6 +234,21 @@ const SEND = `export function send(options: { method: string; path: string }) {
 }
 `;
 
+const repoNamed = (name: string): string => `export class ${name} {
+  find(options: { method: string; path: string }) {
+    return fetch(options.path, { method: options.method });
+  }
+}
+`;
+
+const shopRepoIs = (file: string, type: string): string => {
+  const from = `import("./${file}")`;
+  return `declare module "@shop/repo" {
+  export const repo: ${from}.${type};
+}
+`;
+};
+
 /** A second barrel that takes an enum from another file, and passes it on the way `written` says. */
 const enumPassedOnBy = (written: string, code = "Code"): Edit => {
   const barrel = (from: string): string =>
@@ -632,6 +647,53 @@ app.listen(3000);
     "Shop.Code",
   ),
   {
+    name: "a type that a second declaration file takes from another file",
+    files: {
+      "src/order.d.ts": ORDER,
+      "src/numbered.d.ts": ORDER.replace("string", "number"),
+      "src/orders.ts": ordersTyped("./types", "Order"),
+      "src/types.d.ts": 'export * from "./barrel";\n',
+    },
+    before: { "src/barrel.d.ts": 'export * from "./order";\n' },
+    after: { "src/barrel.d.ts": 'export * from "./numbered";\n' },
+  },
+  {
+    name: "a type that a second file outside the tsconfig takes from another file",
+    files: {
+      "shared/order.ts": ORDER,
+      "shared/numbered.ts": ORDER.replace("string", "number"),
+      "shared/types.ts": 'export * from "./barrel";\n',
+      "src/orders.ts": ordersTyped("../shared/types", "Order"),
+    },
+    before: { "shared/barrel.ts": 'export * from "./order";\n' },
+    after: { "shared/barrel.ts": 'export * from "./numbered";\n' },
+  },
+  {
+    name: "a type that a second file takes from another, when the run walks only the routes",
+    files: {
+      "src/order.ts": ORDER,
+      "src/numbered.ts": ORDER.replace("string", "number"),
+      "src/orders.ts": ordersTyped("./types", "Order"),
+      "src/types.ts": 'export * from "./barrel";\n',
+    },
+    before: { "src/barrel.ts": 'export * from "./order";\n' },
+    after: { "src/barrel.ts": 'export * from "./numbered";\n' },
+    packs: ["express"],
+  },
+  {
+    // Whether `find` in each class still gets the request depends on the edit.
+    name: "the class that a declared module says a value is",
+    files: {
+      "src/pg.ts": repoNamed("PgRepo"),
+      "src/my.ts": repoNamed("MyRepo"),
+      "src/orders.ts": `import { repo } from "@shop/repo";
+export const send = () => repo.find({ method: "POST", path: "/one" });
+`,
+    },
+    before: { "src/modules.d.ts": shopRepoIs("pg", "PgRepo") },
+    after: { "src/modules.d.ts": shopRepoIs("my", "MyRepo") },
+  },
+  {
     name: "a file that a require looks for and doesn't find",
     files: { "src/orders.ts": ordersRequiring('require("./barrel")') },
     before: { "src/barrel.ts": null },
@@ -819,6 +881,22 @@ it("leaves the routes behind two guards alone when some other file changes", asy
   });
   const { made, undone } = reused;
   expect([made.readAgain, undone.readAgain]).toEqual([1, 1]);
+});
+
+it("reads no file again while a declaration file passes on what it did", async () => {
+  const barrel = 'export * from "./order";\n';
+  const { reused } = await runBothWays({
+    files: {
+      "src/order.d.ts": ORDER,
+      "src/orders.ts": ordersTyped("./types", "Order"),
+      "src/types.d.ts": 'export * from "./barrel";\n',
+    },
+    before: { "src/barrel.d.ts": barrel },
+    after: { "src/barrel.d.ts": `// Every type of the shop.\n${barrel}` },
+  });
+  const { made, undone } = reused;
+  expect([made.cache, undone.cache]).toEqual(["partial", "partial"]);
+  expect([made.readAgain, undone.readAgain]).toEqual([0, 0]);
 });
 
 it.each(GUARD_EDITS.map((edit) => [edit.name, edit] as const))(
