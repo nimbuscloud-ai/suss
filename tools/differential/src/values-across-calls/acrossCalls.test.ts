@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { compare, isFailure, RUNS } from "./compare.js";
+import { CASES } from "./cases.js";
+import { compare, compareCallerClaims, isFailure, RUNS } from "./compare.js";
 import { fixedPrograms } from "./fixed.js";
 import { randomProgram } from "./generate.js";
 import {
@@ -16,8 +17,10 @@ import {
   KNOWN_FAILURES,
   RANDOM_PROGRAMS,
 } from "./knownFailures.js";
-import { isInstalled, LANGUAGES, type LanguageName } from "./languages.js";
+import { isInstalled, LANGUAGES, type LanguageName, run } from "./languages.js";
 import { failureReport } from "./report.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
 
 /** Below this, a comparison that finds nothing wrong hasn't compared much. */
 const SMALLEST_RIGHT_SHARE = 0.3;
@@ -81,6 +84,158 @@ describe("known failure causes", () => {
   });
 });
 
+describe("caller claims (derivedFromWrapper)", () => {
+  function wrapperSummary(opts: {
+    name: string;
+    start: number;
+    end: number;
+    method: string;
+    path: string | null;
+    confidence: "high" | "low";
+  }): BehavioralSummary {
+    return {
+      kind: "client",
+      location: {
+        file: "/src/main.ts",
+        range: { start: opts.start, end: opts.end },
+      },
+      identity: {
+        id: `test::/src/main.ts::${opts.name}`,
+        name: opts.name,
+        exportPath: [opts.name],
+        boundaryBinding: {
+          protocol: "http",
+          role: "consumer",
+          semantics: {
+            name: "rest",
+            transport: "http",
+            method: opts.method,
+            path: opts.path,
+            recognition: "@suss/client-web",
+          },
+        },
+      },
+      inputs: [],
+      transitions: [],
+      gaps: [],
+      confidence: { source: "inferred_static", level: opts.confidence },
+      metadata: {
+        derivedFromWrapper: { file: "/src/main.ts", name: "load" },
+      },
+    } as unknown as BehavioralSummary;
+  }
+
+  it("grades high-confidence caller claims as right, misses, or wrong against what that caller sent", () => {
+    const callerSeen = new Map<string, ReadonlySet<string>>([
+      ["main:10", new Set(["GET /orders"])],
+      ["main:15", new Set(["GET /users", "GET /admin"])],
+    ]);
+
+    const ok = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/orders",
+        confidence: "high",
+      }),
+    ]);
+    expect(ok).toHaveLength(1);
+    expect(ok[0]?.verdict).toBe("right");
+
+    const wrong = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/users",
+        confidence: "high",
+      }),
+    ]);
+    expect(wrong[0]?.verdict).toBe("wrong");
+
+    const misses = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "users",
+        start: 13,
+        end: 18,
+        method: "GET",
+        path: "/users",
+        confidence: "high",
+      }),
+    ]);
+    expect(misses[0]?.verdict).toBe("misses");
+
+    const wrongMethod = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "POST",
+        path: "/orders",
+        confidence: "high",
+      }),
+    ]);
+    expect(wrongMethod[0]?.verdict).toBe("wrong");
+
+    const low = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/users",
+        confidence: "low",
+      }),
+    ]);
+    expect(low[0]?.verdict).toBe("in doubt");
+
+    const anotherCallers = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/orders",
+        confidence: "high",
+      }),
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/users",
+        confidence: "high",
+      }),
+    ]);
+    const firstAnother = anotherCallers[0];
+    expect(firstAnother?.verdict).toBe("another caller's");
+    expect(firstAnother !== undefined && isFailure(firstAnother)).toBe(true);
+
+    const unsentBranch = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/orders",
+        confidence: "high",
+      }),
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/never-sent",
+        confidence: "high",
+      }),
+    ]);
+    expect(unsentBranch[0]?.verdict).toBe("right");
+  });
+});
+
 describe.each(Object.entries(LANGUAGES))(
   "values across calls in %s",
   (name, language) => {
@@ -88,12 +243,39 @@ describe.each(Object.entries(LANGUAGES))(
     const canRun = process.env.CI !== undefined || isInstalled(language);
     const known = KNOWN_FAILURES[name as LanguageName];
 
+    it.skipIf(!canRun)(
+      "does not blame check() callers for kept callbacks",
+      () => {
+        const keptCase =
+          CASES[
+            "callback kept by library, run during another function's check"
+          ];
+        if (keptCase === undefined) {
+          throw new Error("missing kept-callback case");
+        }
+        const files = keptCase.files[name as LanguageName];
+        const source = Object.values(files)[0] ?? "";
+        const mainLines = source.split("\n");
+        const checkLine =
+          mainLines.findIndex((line) => /\bcheck\b/.test(line)) + 1;
+        expect(checkLine).toBeGreaterThan(0);
+
+        const { callers, strange } = run([files], RUNS, language);
+        expect([...strange.values()]).toEqual([]);
+        const atCheck = callers[0]?.get(`main:${checkLine}`);
+        expect(atCheck?.has("GET /a") ?? false).toBe(false);
+      },
+    );
+
     it.skipIf(!canRun)("fixed programs", async () => {
       const programs = fixedPrograms(name as LanguageName);
-      const { results, strange } = await compare(
+      const { results, callerCoverage, strange } = await compare(
         programs.map(({ files }) => files),
         RUNS,
         language,
+      );
+      console.log(
+        `[values-across-calls] ${name} (fixed): ${callerCoverage.claimedBySuss}/${callerCoverage.sentThroughHelper} helper-calling sites listed by suss`,
       );
       expect([...strange.values()]).toEqual([]);
 
@@ -123,7 +305,14 @@ describe.each(Object.entries(LANGUAGES))(
       const programs = Array.from({ length: RANDOM_PROGRAMS }, (_, i) =>
         language.write(randomProgram(i + 1)),
       );
-      const { results, strange } = await compare(programs, RUNS, language);
+      const { results, callerCoverage, strange } = await compare(
+        programs,
+        RUNS,
+        language,
+      );
+      console.log(
+        `[values-across-calls] ${name} (random): ${callerCoverage.claimedBySuss}/${callerCoverage.sentThroughHelper} helper-calling sites listed by suss`,
+      );
       expect([...strange.values()]).toEqual([]);
 
       const requests = results.flatMap((one) => one ?? []);
