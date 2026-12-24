@@ -10,6 +10,8 @@ import { createTestProject } from "@suss/test-project";
 
 import { honoFramework } from "./index.js";
 
+import type { Transition } from "@suss/behavioral-ir";
+
 const SETUP = `
   import { Hono } from "hono";
 
@@ -47,39 +49,35 @@ async function statuses(files: Record<string, string>) {
   return Object.fromEntries(routes);
 }
 
-function statusOf({
-  output,
-  confidence,
-}: {
-  output: { type: string; statusCode?: { type: string; value?: unknown } };
-  confidence?: { level: string };
-}): unknown {
-  const status =
-    output.type === "response" ? output.statusCode?.value : output.type;
-  return confidence?.level === "low" ? `${status} low` : status;
+/** The status a response has at high confidence, and otherwise what suss says in its place. */
+function statusOf({ output, confidence }: Transition): unknown {
+  return output.type === "response" &&
+    output.statusCode?.type === "literal" &&
+    confidence?.level !== "low"
+    ? output.statusCode.value
+    : { output, confidence };
 }
 
 describe("honoFramework, middleware in the order it's registered", () => {
-  it.each<[string, string, unknown[]]>([
-    ["on every path, before the mount", 'app.use("*", requireUser);', [401]],
-    ["without a path, before the mount", "app.use(requireUser);", [401]],
-    [
-      "on the mounted path, before the mount",
-      'app.use("/orders/*", requireUser);',
-      [401],
-    ],
-    ["on another path", 'app.use("/users/*", requireUser);', []],
+  it.each([
+    ["every path", 'app.use("*", requireUser);'],
+    ["no path", "app.use(requireUser);"],
+    ["the mounted path", 'app.use("/orders/*", requireUser);'],
   ])(
-    "gives a mounted app's route %s its own statuses",
-    async (_name, use, sent) => {
+    "reaches the routes of an app mounted after it, on %s",
+    async (_name, use) => {
       const source = `${SETUP}${LIST}\n${use}\n${MOUNT}`;
       expect(await statuses({ "/app.ts": source })).toEqual({
-        "/orders/list": [...sent, 200],
+        "/orders/list": [401, 200],
       });
     },
   );
 
   it.each([
+    [
+      "the app, on another path",
+      `${LIST}\napp.use("/users/*", requireUser);\n${MOUNT}`,
+    ],
     [
       "the app, after the mount",
       `${LIST}\n${MOUNT}\napp.use("*", requireUser);`,

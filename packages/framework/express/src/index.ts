@@ -276,7 +276,7 @@ export function expressFramework(
             targetPosition: 0,
             continuationParam: 2,
             variadic: true,
-            inStackOrder: true,
+            runs: "inOrder",
           },
           {
             method: "use",
@@ -285,7 +285,7 @@ export function expressFramework(
             throwParam: 0,
             arity: 4,
             variadic: true,
-            inStackOrder: true,
+            runs: "inOrder",
           },
         ],
       }),

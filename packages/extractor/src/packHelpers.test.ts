@@ -127,8 +127,14 @@ describe("wrapperDiscovery", () => {
       importModule: "express",
       importNames: ["Router", "express"],
       wraps: [
-        { method: "use", targetPosition: 0 },
-        { method: "use", targetPosition: 0, throwParam: 0, arity: 4 },
+        { method: "use", targetPosition: 0, runs: "inOrder" },
+        {
+          method: "use",
+          targetPosition: 0,
+          throwParam: 0,
+          arity: 4,
+          runs: "inOrder",
+        },
       ],
     });
 
@@ -139,12 +145,17 @@ describe("wrapperDiscovery", () => {
       "middleware",
       "middleware",
     ]);
-    expect(patterns[0].wraps).toEqual({ method: "use", targetPosition: 0 });
+    expect(patterns[0].wraps).toEqual({
+      method: "use",
+      targetPosition: 0,
+      runs: "inOrder",
+    });
     expect(patterns[1].wraps).toEqual({
       method: "use",
       targetPosition: 0,
       throwParam: 0,
       arity: 4,
+      runs: "inOrder",
     });
     expect(patterns[0].requiresImport).toEqual(["express"]);
   });
@@ -153,7 +164,14 @@ describe("wrapperDiscovery", () => {
     const patterns = wrapperDiscovery({
       importModule: "hono",
       importNames: ["Hono"],
-      wraps: [{ method: "onError", targetPosition: 0, throwParam: 0 }],
+      wraps: [
+        {
+          method: "onError",
+          targetPosition: 0,
+          throwParam: 0,
+          runs: "whereverWritten",
+        },
+      ],
       kind: "handler",
     });
 

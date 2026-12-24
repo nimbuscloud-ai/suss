@@ -818,7 +818,7 @@ export function discoverWrapperRegistrations(
               onThrow: wraps.throwParam !== undefined,
               scope,
               place: { call: node, position },
-              inStackOrder: wraps.inStackOrder === true,
+              inStackOrder: wraps.runs === "inOrder",
               pathUnread: registered.pathUnread,
               argument: targetArg,
               listMayChange,

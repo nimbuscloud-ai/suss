@@ -33,16 +33,21 @@ const HONO_WRAPPERS: ReadonlyArray<NonNullable<DiscoveryPattern["wraps"]>> = [
     method: "use",
     targetPosition: 0,
     continuationParam: 1,
-    inStackOrder: true,
+    runs: "inOrder",
   },
   {
     method: "use",
     scopePosition: 0,
     targetPosition: 1,
     continuationParam: 1,
-    inStackOrder: true,
+    runs: "inOrder",
   },
-  { method: "onError", targetPosition: 0, throwParam: 0 },
+  {
+    method: "onError",
+    targetPosition: 0,
+    throwParam: 0,
+    runs: "whereverWritten",
+  },
 ];
 
 /**
