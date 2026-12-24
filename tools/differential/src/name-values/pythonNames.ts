@@ -226,6 +226,15 @@ const makers: readonly Maker[] = [
       (here) => `[see(${here}, "${name}", ${name}) for _ in rng() if t()]`,
     );
   }),
+  // The variable of a comprehension is another one than the name around it.
+  small(2, (p) => {
+    const name = p.name();
+    const [open, close] = p.pick(["[]", "()"]);
+    p.line(`any(${open}`);
+    p.line((here) => `    see(${here}, "${name}", ${name})`);
+    p.line((here) => `    for ${name} in items(${here})`);
+    p.line(`${close})`);
+  }),
   small(1, (p) => p.line("flush()"), hasFunction),
   small(9, (p) => p.line(use(p, p.pick(p.functions))), hasFunction),
   small(
@@ -350,6 +359,22 @@ function frame(program: NameProgram): void {
   program.line(`main(${parameter ? "0" : ""})`);
 }
 
+// More than one `except*` can run, and the rest of the block doesn't.
+const EXCEPT_GROUP = `def main():
+    a = v(2)
+    try:
+        see(4, "a", a)
+        a = v(5)
+        if t(): raise ExceptionGroup("both", [Boom(), Other()])
+    except* Boom:
+        a = 8
+    except* Other:
+        look(10, a=a)
+        if t(): a = 11
+    see(12, "a", a)
+main()
+`;
+
 const RUNNER = `
 import json, os, sys, warnings, random as rnd
 from contextlib import suppress, contextmanager
@@ -443,6 +468,7 @@ export const pythonNames: NameLanguage = {
   indent: "    ",
   makers,
   frame,
+  fixed: [EXCEPT_GROUP],
   runner: RUNNER,
   command: DEFAULT_PYTHON,
 };

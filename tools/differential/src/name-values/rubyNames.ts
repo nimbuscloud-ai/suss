@@ -520,6 +520,7 @@ export const rubyNames: NameLanguage = {
   indent: "  ",
   makers,
   frame,
+  fixed: [],
   runner: RUNNER,
   command: DEFAULT_RUBY,
 };
