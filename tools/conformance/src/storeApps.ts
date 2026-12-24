@@ -100,11 +100,15 @@ function accessesIn(transition: Transition): SqlAccess[] {
       return [];
     }
 
+    const access = effect.interaction.kind;
     return [
       {
         table: effect.binding.semantics.container ?? "unread",
-        access: effect.interaction.kind,
-        columns: sortedSet(effect.interaction.fields),
+        access,
+        // A read of `*` takes the whole row, which a recording has as no columns.
+        columns: sortedSet(effect.interaction.fields).filter(
+          (field) => field !== "*" || access === "write",
+        ),
         filters: sortedSet(effect.interaction.selector ?? []),
         // The summary format can't say that a write is undone.
         stays: true,
