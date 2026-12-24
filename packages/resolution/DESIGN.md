@@ -9,7 +9,9 @@ does every relation a rule reads that no rule derives. Before adding a
 fact, look here for one that already says what you need. After adding
 one, give it a line in its group. `npm run check:fact-vocabulary` fails
 when a relation is missing, and when a line is left for a relation that
-nothing emits or reads any more.
+nothing emits or reads any more. A fact that a rule reads also needs an
+entry in `KEY_COLUMNS`, which tells a cached run which of its columns
+have a key.
 
 Every adapter keys an expression on its node: the file path and the
 node's start and end offsets. The TypeScript adapter keys a name that
@@ -2378,7 +2380,9 @@ question derived for itself, and every value in the rows it added to
 the answers. The relations derived for the question include the
 `wanted:` demand relations the on-demand rewrite adds, which is where
 the demand that travels down from a question ends up. The asking
-relations only ever contain the caller's own keys.
+relations only ever contain the caller's own keys. What a rule joins on
+and leaves out of its rows is recorded by rules of its own, described at
+the end of this section.
 
 Every key a tree-sitter adapter writes starts with its file, so the
 ledger keeps the values that are keys and drops names. A question asked
@@ -2434,10 +2438,37 @@ stores has no record of that file. `changesBetween` turns that into a
 file that joined or left the set, in whichever direction it moved
 between the two runs, before `replayChanges` looks at it.
 
-One case is not seen: a derivation that joins through a base row and
-uses a key only inside that join, so the key never appears in a
-derived row. The rules cross files through `binds` and `imports` rows,
-whose keys do appear in what they derive.
+A rule can also join two facts on a key that is in no row it derives:
+
+```
+callsNamed(r, f) <- moduleExport(m, n, f), imports(c, m, n), call(r, c)
+```
+
+When a file imports `load` and doesn't call it, no `callsNamed` row has
+the name `c` that the import gave it. If the ledger only read the derived
+rows, the first call through `c` would leave the old answer in place. So
+an observed database is evaluated with more rules, one for each key like
+this, which `recordingJoins` makes from the program:
+
+```
+joinedOn(c) <- wanted:callsNamed(f), moduleExport(m, n, f), imports(c, m, n)
+```
+
+Some facts are found by a name with no key beside it. A write
+`box.path = "/orders"` can be in any file, and the rule for `contains`
+starts from the name `path`. The added rule records that name, and the
+ledger keeps the lookup with how many facts it found. Only a new fact
+changes the number without changing a key the ledger already has.
+
+`KEY_COLUMNS` says which columns of each fact have a key, and
+`FACTS_FROM_PACKS` lists the facts that can't change under a cache entry.
+A new fact needs an entry in one of them. The rows the added rules read
+don't count towards a question's budget, because a cached run has to give
+up on the same questions as an uncached one.
+
+One case is not seen. A question that runs out of its budget has its rows
+taken back, so the ledger never learns what it read, and an edit that
+makes the question cheaper doesn't run the work again.
 
 ## Why rules and not a walker
 

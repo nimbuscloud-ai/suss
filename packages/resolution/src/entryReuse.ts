@@ -11,6 +11,7 @@
  */
 
 import { noDependencies, stillValid } from "./dependencyLedger.js";
+import { NAME_LOOKUP } from "./joinedValues.js";
 import { FILE_LOOKUP } from "./program.js";
 
 import type {
@@ -239,10 +240,15 @@ export function replayChanges(args: {
     hash: (text) => ledger.hashOfText(text),
     values,
     lookAgain: (id) => {
-      if (!id.startsWith(FILE_LOOKUP)) {
-        return args.lookAgain(id);
+      if (id.startsWith(NAME_LOOKUP)) {
+        return args.log.lookUpAgain(id);
       }
-      return inRun.has(id.slice(FILE_LOOKUP.length)) ? "present" : "";
+
+      if (id.startsWith(FILE_LOOKUP)) {
+        return inRun.has(id.slice(FILE_LOOKUP.length)) ? "present" : "";
+      }
+
+      return args.lookAgain(id);
     },
   };
 }

@@ -25,7 +25,13 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
-import { global } from "@suss/recognize";
+import {
+  global,
+  httpRequests,
+  imported,
+  requestRecognizersOf,
+  verbs,
+} from "@suss/recognize";
 
 import {
   fastapiTestRoutes,
@@ -1050,4 +1056,115 @@ describe("a cached run over a route whose except lists a name from another file"
     expect(statuses(fresh.summaries)).toContain(404);
     expect(replayed.summaries).toEqual(fresh.summaries);
   });
+});
+
+describe("a cached run over a file that starts to use what it already imports", () => {
+  const pack: PythonPack = {
+    name: "httpclient",
+    protocol: "http",
+    discovery: [],
+    requestRecognizers: requestRecognizersOf([
+      httpRequests({
+        client: imported({ from: ["httpclient"], named: ["*"] }),
+      })
+        .methods(verbs({ get: "GET" }, { at: 0 }))
+        .example('httpclient.get("/orders")'),
+    ]),
+  };
+
+  const helper = {
+    "app/loads.py":
+      'import httpclient\n\n\ndef load(key):\n    return httpclient.get("https://api.test/" + key)\n',
+    "app/named.py":
+      'from app.loads import load\n\n\ndef run():\n    load("name")\n',
+  };
+  const field = {
+    "app/box.py":
+      "class Box:\n    def __init__(self):\n        self.other = 1\n\n\nbox = Box()\n",
+    "app/loads.py":
+      'import httpclient\nfrom app.box import box\n\n\ndef load():\n    return httpclient.get("https://api.test/" + box.key)\n',
+  };
+
+  const EDITS: Array<{
+    what: string;
+    files: Record<string, string>;
+    before: string;
+    after: string;
+    paths: [before: string, after: string];
+  }> = [
+    {
+      what: "calls the helper it imports",
+      files: helper,
+      before: "from app.loads import load\n",
+      after: 'from app.loads import load\n\nload("other")\n',
+      paths: ["/name", "/{key}"],
+    },
+    {
+      what: "calls the helper with a keyword",
+      files: helper,
+      before: "from app.loads import load\n",
+      after: 'from app.loads import load\n\nload(key="other")\n',
+      paths: ["/name", "/{key}"],
+    },
+    {
+      what: "calls the helper through a name of its own",
+      files: helper,
+      before: "from app.loads import load\n\nfetch = load\n",
+      after: 'from app.loads import load\n\nfetch = load\nfetch("other")\n',
+      paths: ["/name", "/{key}"],
+    },
+    {
+      what: "writes a field of the object it imports",
+      files: field,
+      before: "from app.box import box\n",
+      after: 'from app.box import box\n\nbox.key = "name"\n',
+      paths: ["/{key}", "/name"],
+    },
+  ];
+
+  const options = () => ({
+    files: findPythonFiles(tmpDir),
+    roots: [tmpDir],
+    packs: [pack],
+    projectRoot: tmpDir,
+  });
+
+  const pathsIn = (summaries: readonly BehavioralSummary[]) =>
+    summaries.flatMap(({ identity }) => {
+      const semantics = identity.boundaryBinding?.semantics;
+      return semantics?.name === "rest" ? [semantics.path] : [];
+    });
+
+  it.each(EDITS)(
+    "follows a file that $what, and the edit undone",
+    async ({ files, before, after, paths }) => {
+      write("app/__init__.py", "");
+      write("app/other.py", before);
+      for (const [file, text] of Object.entries(files)) {
+        write(file, text);
+      }
+      const first = await extractPythonProject(options());
+      expect(pathsIn(first.summaries)).toEqual([paths[0]]);
+
+      for (const [text, path] of [
+        [after, paths[1]],
+        [before, paths[0]],
+      ] as const) {
+        write("app/other.py", text);
+        const diagnostics: CacheDiagnostic[] = [];
+        const replayed = await extractPythonProject({
+          ...options(),
+          onCacheDiagnostic: (one) => diagnostics.push(one),
+        });
+        const fresh = await extractPythonProject({
+          ...options(),
+          cacheDir: null,
+        });
+
+        expect(diagnostics.map(({ kind }) => kind)).toEqual(["partial"]);
+        expect(pathsIn(fresh.summaries)).toEqual([path]);
+        expect(replayed.summaries).toEqual(fresh.summaries);
+      }
+    },
+  );
 });

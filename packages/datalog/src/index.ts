@@ -621,12 +621,22 @@ function relationsOf(
 export interface RowBudget {
   examined: number;
   limit: number;
+  /**
+   * The relations whose rules read rows this budget doesn't count, for
+   * rules only some runs add. Write them last in the rule set, so that
+   * another rule pays for an index both of them use.
+   */
+  readonly uncounted?: ReadonlySet<string>;
 }
 
 /** A budget for one evaluation, ready to hand to `evaluate`. */
-export const rowBudget = (limit: number): RowBudget => ({
+export const rowBudget = (
+  limit: number,
+  uncounted?: ReadonlySet<string>,
+): RowBudget => ({
   examined: 0,
   limit,
+  ...(uncounted === undefined ? {} : { uncounted }),
 });
 
 /**
@@ -1740,6 +1750,8 @@ function runRules<Tag>(
     examined: 0,
     limit: Number.POSITIVE_INFINITY,
   };
+  const { uncounted } = budget;
+  const spare = rowBudget(Number.POSITIVE_INFINITY);
   const startedAt = budget.examined;
   // Only a budgeted evaluation can be asked to take its conclusions
   // back, and remembering them costs memory every other run would pay.
@@ -1830,7 +1842,9 @@ function runRules<Tag>(
         }
         return;
       }
-      evaluateRule(emit, seed, plan, deltaIndex, seedRows, budget, selfBuf);
+      const counting =
+        uncounted?.has(plan.rule.head.relation) === true ? spare : budget;
+      evaluateRule(emit, seed, plan, deltaIndex, seedRows, counting, selfBuf);
     };
 
     // One rule against one delta. Profiling charges the rule here, where

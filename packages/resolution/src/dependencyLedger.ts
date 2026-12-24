@@ -13,6 +13,7 @@
  */
 
 import { ANSWER_RELATIONS } from "./index.js";
+import { lookUpNamesAgain } from "./joinedValues.js";
 
 import type { Database, Tuple } from "@suss/datalog";
 
@@ -38,11 +39,18 @@ export function noDependencies(): Dependencies {
 }
 
 const NO_VALUES: ReadonlySet<string> = new Set();
+const NO_LOOKUPS: ReadonlyMap<string, string> = new Map();
+
+/** What one question depended on. */
+interface Asked {
+  readonly values: ReadonlySet<string>;
+  readonly checks: ReadonlyMap<string, number>;
+}
 
 export class DependencyLedger {
   private readonly files: ReadonlySet<string>;
   private readonly fileByValue = new Map<string, string | null>();
-  private readonly valuesByAsked = new Map<string, ReadonlySet<string>>();
+  private readonly chargeByAsked = new Map<string, Asked>();
   private readonly active: Dependencies[] = [];
 
   /**
@@ -175,20 +183,23 @@ export class DependencyLedger {
     if (this.active.length === 0) {
       return;
     }
-    const digest = this.hashOfText(found);
-    for (const charge of this.active) {
-      charge.checks.set(id, digest);
-    }
+    this.charge({
+      values: NO_VALUES,
+      checks: new Map([[id, this.hashOfText(found)]]),
+    });
   }
 
   /**
    * The keys one evaluation asked about for the first time, and every
    * value the rules asked about or derived on the way to the answer.
+   * `lookups` has what the rules found by a name alone, the way `looked`
+   * takes it.
    */
   evaluated(
     asking: string,
     keys: readonly string[],
     values: ReadonlySet<string>,
+    lookups: ReadonlyMap<string, string> = NO_LOOKUPS,
   ): void {
     // Only a key's facts are compared between runs, so names are dropped.
     const touched = new Set<string>();
@@ -197,10 +208,14 @@ export class DependencyLedger {
         touched.add(value);
       }
     }
+    const checks = new Map(
+      [...lookups].map(([id, found]) => [id, this.hashOfText(found)] as const),
+    );
+    const asked = { values: touched, checks };
     for (const key of keys) {
-      this.valuesByAsked.set(`${asking} ${key}`, touched);
+      this.chargeByAsked.set(`${asking} ${key}`, asked);
     }
-    this.chargeValues(touched);
+    this.charge(asked);
   }
 
   /** Keys asked about again, whose answers are already in the database. */
@@ -209,16 +224,20 @@ export class DependencyLedger {
       return;
     }
     for (const key of keys) {
-      this.chargeValues(
-        this.valuesByAsked.get(`${asking} ${key}`) ?? NO_VALUES,
-      );
+      const asked = this.chargeByAsked.get(`${asking} ${key}`);
+      if (asked !== undefined) {
+        this.charge(asked);
+      }
     }
   }
 
-  private chargeValues(values: ReadonlySet<string>): void {
+  private charge({ values, checks }: Asked): void {
     for (const charge of this.active) {
       for (const value of values) {
         charge.values.add(value);
+      }
+      for (const [id, digest] of checks) {
+        charge.checks.set(id, digest);
       }
     }
   }
@@ -472,6 +491,19 @@ export class FactLog {
 
   endJoined(): void {
     this.joinedRanges.push([this.opened, rowMarks(this.db)]);
+  }
+
+  private readonly countByLookup = new Map<string, string>();
+
+  /** What a lookup by name the last run stored finds among this run's facts. */
+  lookUpAgain(id: string): string {
+    const known = this.countByLookup.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    const found = lookUpNamesAgain(this.db, id);
+    this.countByLookup.set(id, found);
+    return found;
   }
 
   private fileOf(atom: string): string | null {
