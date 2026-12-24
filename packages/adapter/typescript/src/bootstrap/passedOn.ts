@@ -10,6 +10,7 @@
 
 import { ts } from "ts-morph";
 
+import { namesForExportsIn } from "../facts/commonJs.js";
 import { moduleLoadsOf } from "../facts/moduleLoads.js";
 
 import type { SourceFile } from "ts-morph";
@@ -54,6 +55,8 @@ interface Imported {
   readonly byName: ReadonlyMap<string, ImportedName>;
   /** Every expression that loads a module, such as `require("./plain")`. */
   readonly loads: ReadonlySet<ts.Node>;
+  /** What the file calls an object it may export, as in `const h = module.exports`. */
+  readonly exportNames: ReadonlySet<string>;
 }
 
 function originsOf(
@@ -110,7 +113,11 @@ function importedIn(sourceFile: SourceFile): Imported {
   const file = sourceFile.compilerNode;
   const byName = new Map<string, ImportedName>();
   const loads = moduleLoadsOf(sourceFile).map(({ at }) => at.compilerNode);
-  const imported = { byName, loads: new Set<ts.Node>(loads) };
+  const imported = {
+    byName,
+    loads: new Set<ts.Node>(loads),
+    exportNames: namesForExportsIn(sourceFile),
+  };
   for (const statement of statementsRunBy(file.statements)) {
     const names = namesAliasedBy(statement);
     for (const name of namesImportedBy(statement)) {
@@ -166,14 +173,42 @@ function exportedParts(
       under(name.getText(file), initializer),
     );
   }
-  return ts.isExpressionStatement(statement)
-    ? assignmentsIn(statement.expression)
-        .filter(({ left }) => EXPORTS_OBJECT.test(left.getText(file)))
-        .flatMap(({ left, value }) => under(left.getText(file), value))
-    : [];
+  const run = ts.isExpressionStatement(statement)
+    ? [statement.expression]
+    : declarationsIn(statement).flatMap(({ initializer }) => initializer ?? []);
+  return run
+    .flatMap((one) => [...assignmentsIn(one), ...copiesIn(one)])
+    .filter(({ left }) => isOnExports(left, imported))
+    .flatMap(({ left, value }) => under(left.getText(file), value));
 }
 
 const EXPORTS_OBJECT = /^(module\s*\.\s*)?exports\b/;
+
+/** Whether `exports.get` or `h.get` is written on an object the file may export. */
+function isOnExports(written: ts.Expression, imported: Imported): boolean {
+  if (EXPORTS_OBJECT.test(written.getText())) {
+    return true;
+  }
+  if (
+    ts.isPropertyAccessExpression(written) ||
+    ts.isElementAccessExpression(written)
+  ) {
+    return isOnExports(written.expression, imported);
+  }
+  return ts.isIdentifier(written) && imported.exportNames.has(written.text);
+}
+
+/** Each object in `Object.assign(exports, handlers)`, with what it's copied onto. */
+function copiesIn(
+  expression: ts.Expression,
+): { left: ts.Expression; value: ts.Expression }[] {
+  const [left, ...copied] =
+    ts.isCallExpression(expression) &&
+    expression.expression.getText() === "Object.assign"
+      ? expression.arguments
+      : [];
+  return left === undefined ? [] : copied.map((value) => ({ left, value }));
+}
 
 /** Each target of `exports = module.exports = value`, with the value. */
 function assignmentsIn(

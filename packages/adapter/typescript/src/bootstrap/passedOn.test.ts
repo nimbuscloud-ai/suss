@@ -61,6 +61,19 @@ describe("importsPassedOn", () => {
       'exports = module.exports = require("./orders");',
     ],
     [
+      "a name for module.exports",
+      'const h = module.exports; h.get = require("./orders").get;',
+    ],
+    [
+      "a name in front of module.exports",
+      'const h = module.exports = require("./orders");',
+    ],
+    [
+      "an object that's exported after it's filled",
+      'const h = {}; h.get = require("./orders").get; module.exports = h;',
+    ],
+    ["Object.assign", 'Object.assign(module.exports, require("./orders"));'],
+    [
       "a required name in module.exports",
       'const { get } = require("./orders"); module.exports = { get };',
     ],

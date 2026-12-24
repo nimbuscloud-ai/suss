@@ -27,6 +27,16 @@ describe("scopeFilesAsModules", () => {
     expect(declarationsOf(project, "/scope/a.ts", "lib")).toBe(1);
   });
 
+  it("gives a TypeScript file its own names when it gives exports a name", () => {
+    const project = createTestProject();
+    scopeFilesAsModules(project);
+    const text = "const lib = exports;\nlib.run = () => 1;";
+    project.createSourceFile("/named/a.ts", text);
+    project.createSourceFile("/named/b.ts", text);
+
+    expect(declarationsOf(project, "/named/a.ts", "lib")).toBe(1);
+  });
+
   it("covers files that were in the project already", () => {
     const project = createTestProject();
     project.createSourceFile("/already/a.ts", LOADS);
