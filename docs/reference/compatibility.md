@@ -140,13 +140,13 @@ The helper's file doesn't have to mention express. A parameter typed with your o
 
 **A helper reached through an object.** suss follows a helper called directly by name. `responses.json(200, payload)` isn't followed, and the handler comes back with a low-confidence summary recording that the return didn't match any terminal shape in the pack.
 
-**An app with two values.** When the app itself is built twice and handed to one helper, suss can't tell which app the helper registered on. It leaves the route out, and the handler's summary lists the call under `Could not follow:` in `suss inspect`:
+**An app with two values.** When the app itself is built twice and handed to one helper, suss can't tell which app the helper registered on. The route gets its method and no path, and its summary lists the call under `Could not follow:` in `suss inspect`:
 
 ```
 Could not follow:
   The call to target.get is made on a receiver this run reads as 2 different
-  values. The registration is left out, since suss can't tell which one it's
-  on
+  values. The registration doesn't pair with anything, since suss can't tell
+  which one it's on
 ```
 
 **Two services in one folder.** suss identifies an HTTP boundary by its method and path alone. Two services that both expose `GET /users` count as one boundary.

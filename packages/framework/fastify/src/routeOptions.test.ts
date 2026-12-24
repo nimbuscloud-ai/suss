@@ -194,6 +194,23 @@ describe("app.route()", () => {
     );
   });
 
+  it("lists app.get() without a path when it can't read the path, with options and without", async () => {
+    const app = `
+      declare const config: any;
+      app.get(config.films, list);
+      app.post(config.shows, { schema: {} }, list);
+      app.register(async (v1) => { v1.put(config.tides, list); }, { prefix: "/v1" });
+    `;
+    expect(await routesIn(app)).toEqual([
+      "GET ? 200",
+      "POST ? 200",
+      "PUT ? 200",
+    ]);
+    expect(await gapsIn(app)).toEqual(
+      Array(3).fill(expect.stringContaining("couldn't read the path")),
+    );
+  });
+
   it("leaves another object's route() alone", async () => {
     expect(
       await routesIn(

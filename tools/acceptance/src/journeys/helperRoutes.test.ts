@@ -117,13 +117,13 @@ describe("say which registration a second app took away", () => {
     expect(stops[0].description).toContain("2 different values");
   });
 
-  it("claims no route it could not attribute", () => {
+  it("gives the route it could not attribute no path", () => {
     const summaries = readSummaries(summariesFile);
     const routes = summaries.flatMap((one) => {
       const semantics = one.identity.boundaryBinding?.semantics;
       return semantics?.name === "rest" ? [semantics.path] : [];
     });
-    expect(routes).toEqual(["/direct"]);
+    expect(routes).toEqual(["/direct", null]);
   });
 
   it("reads the handler behind the registration it declined", () => {

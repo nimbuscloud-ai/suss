@@ -358,6 +358,14 @@ describe("an Express app whose client calls a renamed route", () => {
       ['app.frontend("/");'],
     ],
     [
+      "a route is added at a path suss can't read",
+      "unread-path",
+      [
+        'import { PATHS } from "@shop/paths";',
+        "app.get(PATHS.summary, (req, res) => res.json({}));",
+      ],
+    ],
+    [
       "the app is handed to a library call",
       "library-call",
       ['import { mountDocs } from "docs-kit";', "mountDocs(app);"],
