@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 5308,
-      "covered": 5299,
+      "total": 5337,
+      "covered": 5328,
       "skipped": 0,
       "pct": 99.83
     },
     "statements": {
-      "total": 5465,
-      "covered": 5455,
+      "total": 5496,
+      "covered": 5486,
       "skipped": 0,
       "pct": 99.81
     },
     "functions": {
-      "total": 1825,
-      "covered": 1820,
+      "total": 1851,
+      "covered": 1846,
       "skipped": 0,
       "pct": 99.72
     },
     "branches": {
-      "total": 5357,
-      "covered": 4972,
+      "total": 5384,
+      "covered": 5001,
       "skipped": 0,
-      "pct": 92.81
+      "pct": 92.88
     },
     "branchesTrue": {
       "total": 0,
@@ -527,28 +527,28 @@
   },
   "src/ops.ts": {
     "lines": {
-      "total": 37,
-      "covered": 37,
+      "total": 51,
+      "covered": 51,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 32,
-      "covered": 32,
+      "total": 47,
+      "covered": 47,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 39,
-      "covered": 39,
+      "total": 55,
+      "covered": 55,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 10,
-      "covered": 9,
+      "total": 12,
+      "covered": 11,
       "skipped": 0,
-      "pct": 90
+      "pct": 91.66
     }
   },
   "src/pack.ts": {
@@ -631,28 +631,28 @@
   },
   "src/routeTable.ts": {
     "lines": {
-      "total": 1293,
-      "covered": 1290,
+      "total": 1308,
+      "covered": 1305,
       "skipped": 0,
-      "pct": 99.76
+      "pct": 99.77
     },
     "functions": {
-      "total": 330,
-      "covered": 329,
+      "total": 341,
+      "covered": 340,
       "skipped": 0,
-      "pct": 99.69
+      "pct": 99.7
     },
     "statements": {
-      "total": 1322,
-      "covered": 1319,
+      "total": 1337,
+      "covered": 1334,
       "skipped": 0,
       "pct": 99.77
     },
     "branches": {
-      "total": 1390,
-      "covered": 1274,
+      "total": 1415,
+      "covered": 1301,
       "skipped": 0,
-      "pct": 91.65
+      "pct": 91.94
     }
   },
   "src/routeTableDiscovery.ts": {

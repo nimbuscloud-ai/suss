@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 1620,
-      "covered": 1607,
+      "total": 1670,
+      "covered": 1657,
       "skipped": 0,
-      "pct": 99.19
+      "pct": 99.22
     },
     "statements": {
-      "total": 1713,
-      "covered": 1700,
+      "total": 1767,
+      "covered": 1754,
       "skipped": 0,
-      "pct": 99.24
+      "pct": 99.26
     },
     "functions": {
-      "total": 501,
-      "covered": 501,
+      "total": 520,
+      "covered": 520,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 1025,
-      "covered": 905,
+      "total": 1069,
+      "covered": 947,
       "skipped": 0,
-      "pct": 88.29
+      "pct": 88.58
     },
     "branchesTrue": {
       "total": 0,
@@ -475,20 +475,20 @@
   },
   "src/index.ts": {
     "lines": {
-      "total": 53,
-      "covered": 53,
+      "total": 54,
+      "covered": 54,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 19,
-      "covered": 19,
+      "total": 20,
+      "covered": 20,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 53,
-      "covered": 53,
+      "total": 54,
+      "covered": 54,
       "skipped": 0,
       "pct": 100
     },
@@ -553,28 +553,28 @@
   },
   "src/mount.ts": {
     "lines": {
-      "total": 34,
-      "covered": 34,
+      "total": 41,
+      "covered": 41,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 5,
-      "covered": 5,
+      "total": 9,
+      "covered": 9,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 34,
-      "covered": 34,
+      "total": 42,
+      "covered": 42,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 27,
-      "covered": 26,
+      "total": 36,
+      "covered": 36,
       "skipped": 0,
-      "pct": 96.29
+      "pct": 100
     }
   },
   "src/nameReads.ts": {
@@ -969,28 +969,28 @@
   },
   "src/writtenValue.ts": {
     "lines": {
-      "total": 62,
-      "covered": 62,
+      "total": 104,
+      "covered": 104,
       "skipped": 0,
       "pct": 100
     },
     "functions": {
-      "total": 27,
-      "covered": 27,
+      "total": 41,
+      "covered": 41,
       "skipped": 0,
       "pct": 100
     },
     "statements": {
-      "total": 65,
-      "covered": 65,
+      "total": 110,
+      "covered": 110,
       "skipped": 0,
       "pct": 100
     },
     "branches": {
-      "total": 55,
-      "covered": 51,
+      "total": 90,
+      "covered": 83,
       "skipped": 0,
-      "pct": 92.72
+      "pct": 92.22
     }
   }
 }
