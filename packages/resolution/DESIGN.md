@@ -15,9 +15,9 @@ Every adapter keys an expression on its node: the file path and the
 node's start and end offsets. The TypeScript adapter keys a name that
 way too, and links each reference to its declaration with `binds`. The
 Python and Ruby adapters key a name on the scope that declares it plus
-the name, so every read of one name is the same key and needs no
-`binds` row. In Python that is only so for a name written once, and
-each read of any other name is keyed on its node. `refersToParam`
+the name, so every read of a name written once is the same key and needs
+no `binds` row. Each read of a name written more than once is keyed on
+its node, except a Ruby constant's. `refersToParam`
 accepts both spellings of a parameter read. A position or a count is
 written as a decimal string.
 
@@ -2709,10 +2709,10 @@ stays unresolved on purpose.
 **An element of an array.** No fact records what an array contains, so
 `all[0]` has nothing to step to.
 
-**Which write a read sees, for a whole name.** TypeScript and Python
-state what a name has at each read, as described under "What a name has
-at each read". Ruby has one answer for a whole name, and so does Python
-for a module's name when another file imports it. A name
+**Which write a read sees, for a whole name.** Every adapter states what
+a local has at each read, as described under "What a name has at each
+read". One answer for a whole name is left for a Ruby constant and for a
+Python module's name when another file imports it. A name
 written twice in a module's own statement list does resolve that way.
 Those statements run once each, top to bottom, so anything importing the
 name gets the last write, and the adapter records that with

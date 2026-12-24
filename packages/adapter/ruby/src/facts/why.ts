@@ -23,7 +23,7 @@ import { parseRubySync } from "../parser.js";
 import { findRubyFiles, RunFacts } from "../project.js";
 import { parametersOf, paramNameOf } from "./locals.js";
 import { RUBY_RULES } from "./resolve.js";
-import { calleeKeyOf, nodeId, readKey } from "./values.js";
+import { calleeKeyOf, nodeId, readKey, sharedNameKey } from "./values.js";
 
 import type { ValueLocation, WhyExplained } from "@suss/resolution";
 import type { RubyPack } from "../pack.js";
@@ -73,7 +73,7 @@ function indexFile(
   locations: Map<string, Located>,
 ): void {
   const writesName = (name: RbNode): void => {
-    locations.set(readKey(file, name, enclosingDefinition(name)), {
+    locations.set(sharedNameKey(file, name, enclosingDefinition(name)), {
       file,
       node: name,
     });

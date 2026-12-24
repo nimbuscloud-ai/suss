@@ -42,7 +42,7 @@ export const RUBY_NAME_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** The left sides of a multiple assignment that contain more targets. */
-const TARGET_LIST_TYPES = new Set([
+export const TARGET_LIST_TYPES: ReadonlySet<string> = new Set([
   "left_assignment_list",
   "destructured_left_assignment",
   "rest_assignment",
@@ -91,7 +91,7 @@ export function paramNameOf(param: RbNode): RbNode | null {
 }
 
 /** Every name a parameter declares. `(name, (kind, *))` takes its argument apart into two. */
-function namesDeclaredBy(param: RbNode): RbNode[] {
+export function namesDeclaredBy(param: RbNode): RbNode[] {
   if (param.type === "destructured_parameter") {
     return bodyStatements(param).flatMap(namesDeclaredBy);
   }
@@ -352,6 +352,8 @@ interface ScopeNames {
 interface TreeCache {
   file: ScopeNames | null;
   byMethod: NodeMap<ScopeNames>;
+  /** What `collectWrites` found in each body, which the walk of rewritten names asks for again. */
+  writesByBody: NodeMap<readonly NameWrites[]>;
 }
 
 const namesByTree = new WeakMap<RbTree, TreeCache>();
@@ -361,7 +363,11 @@ function cacheFor(tree: RbTree): TreeCache {
   if (known !== undefined) {
     return known;
   }
-  const fresh: TreeCache = { file: null, byMethod: new NodeMap<ScopeNames>() };
+  const fresh: TreeCache = {
+    file: null,
+    byMethod: new NodeMap<ScopeNames>(),
+    writesByBody: new NodeMap<readonly NameWrites[]>(),
+  };
   namesByTree.set(tree, fresh);
   return fresh;
 }
@@ -459,7 +465,7 @@ function maySkip(statement: RbNode, read: RbNode): boolean {
   return false;
 }
 
-function contains(node: RbNode, inner: RbNode): boolean {
+export function contains(node: RbNode, inner: RbNode): boolean {
   return node.startIndex <= inner.startIndex && node.endIndex >= inner.endIndex;
 }
 
@@ -656,7 +662,17 @@ function parameterWrites(method: RbNode | null): LocalWrite[] {
 export function collectWrites(
   method: RbNode | null,
   body: RbNode,
-): NameWrites[] {
+): readonly NameWrites[] {
+  const { writesByBody } = cacheFor(body.tree);
+  let found = writesByBody.get(body);
+  if (found === undefined) {
+    found = groupedWrites(method, body);
+    writesByBody.set(body, found);
+  }
+  return found;
+}
+
+function groupedWrites(method: RbNode | null, body: RbNode): NameWrites[] {
   const bodyWrites = writesOfScope(method, body);
   rememberScopeNames(method, body, bodyWrites);
   const writes = [...parameterWrites(method), ...bodyWrites].sort(
