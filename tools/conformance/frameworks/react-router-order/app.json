@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["react-router", "fetch"],
+  "install": "npm",
+  "start": ["npm", "run", "start"],
+  "packages": ["react-router"],
+  "versions": ["7"]
+}

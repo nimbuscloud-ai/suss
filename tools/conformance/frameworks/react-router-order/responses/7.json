@@ -1,0 +1,53 @@
+{
+  "packages": { "react-router": "7.18.8" },
+  "routes": [
+    { "method": "GET", "path": "/", "statuses": [200] },
+    { "method": "GET", "path": "/StrictCase/{}", "statuses": [200] },
+    { "method": "GET", "path": "/api/arm-ends", "statuses": [200, 403] },
+    { "method": "GET", "path": "/api/cond-on", "statuses": [200] },
+    { "method": "GET", "path": "/api/default-status", "statuses": [200, 201] },
+    { "method": "GET", "path": "/api/if-status", "statuses": [200, 202] },
+    { "method": "GET", "path": "/api/items", "statuses": [200] },
+    { "method": "POST", "path": "/api/items", "statuses": [201, 422] },
+    { "method": "GET", "path": "/api/items/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/api/kept", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/api/loop-status",
+      "statuses": [200, 202, 422]
+    },
+    { "method": "GET", "path": "/api/loop/alpha", "statuses": [200] },
+    { "method": "GET", "path": "/api/loop/beta", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/api/overwrite-both-arms",
+      "statuses": [200, 201]
+    },
+    { "method": "GET", "path": "/api/overwrite-key", "statuses": [200] },
+    { "method": "GET", "path": "/api/overwrite-status", "statuses": [201] },
+    { "method": "GET", "path": "/api/subclass-field", "statuses": [201] },
+    { "method": "GET", "path": "/api/throw-data", "statuses": [200, 418] },
+    { "method": "GET", "path": "/api/throw-loader", "statuses": [200, 500] },
+    { "method": "GET", "path": "/api/throw-response", "statuses": [200, 410] },
+    { "method": "GET", "path": "/api/try-catch", "statuses": [200, 500] },
+    { "method": "GET", "path": "/api/try-finally", "statuses": [202] },
+    { "method": "GET", "path": "/docs/latest", "statuses": [200] },
+    { "method": "GET", "path": "/docs/{}", "statuses": [200] },
+    { "method": "GET", "path": "/login", "statuses": [200] },
+    { "method": "POST", "path": "/login", "statuses": [302, 400] },
+    { "method": "GET", "path": "/nested/secret", "statuses": [200, 401, 403] },
+    { "method": "GET", "path": "/open/item", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/protected/admin",
+      "statuses": [200, 302, 403]
+    },
+    { "method": "GET", "path": "/protected/item", "statuses": [200, 302] },
+    { "method": "GET", "path": "/{}/about", "statuses": [200] }
+  ],
+  "unserved": [
+    { "method": "GET", "path": "/api/cond-off", "statuses": [404] },
+    { "method": "GET", "path": "/api/dropped", "statuses": [404] },
+    { "method": "GET", "path": "/strictcase/1", "statuses": [404] }
+  ]
+}

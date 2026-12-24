@@ -1,0 +1,179 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/" },
+      "missing": true,
+      "bug": "React Router serves GET / from index(\"./routes/home.tsx\") in app/routes.ts. suss does not read app/routes.ts from @react-router/dev/routes, so it finds the component without giving it a route path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/login" },
+      "missing": true,
+      "bug": "React Router serves GET /login from route(\"login\", \"./routes/login.tsx\") in app/routes.ts. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/login" },
+      "missing": true,
+      "bug": "React Router routes POST /login to the action export of ./routes/login.tsx, sending 400 or 302. suss does not read app/routes.ts, so the action is not bound to POST /login."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/open/item" },
+      "missing": true,
+      "bug": "React Router serves GET /open/item outside any layout guard in app/routes.ts. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/protected/item" },
+      "missing": true,
+      "bug": "React Router nests /protected/item inside layout(\"./routes/authLayout.tsx\") in app/routes.ts and sends 302 without a valid token or 200 with one. suss does not read app/routes.ts or layout loaders."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/protected/admin" },
+      "missing": true,
+      "bug": "React Router runs authLayout's loader (302) before adminItem's loader (403 or 200) for GET /protected/admin in app/routes.ts. suss does not read app/routes.ts or layout loaders."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/nested/secret" },
+      "missing": true,
+      "bug": "React Router nests /nested/secret inside outerLayout (401) and innerLayout (403) in app/routes.ts and sends 200, 401, or 403. suss does not read app/routes.ts or nested layout loaders."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/items" },
+      "missing": true,
+      "bug": "React Router mounts GET /api/items under prefix(\"api\", ...) in app/routes.ts. suss does not read app/routes.ts, so the resource route loader has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/api/items" },
+      "missing": true,
+      "bug": "React Router routes POST /api/items under prefix(\"api\", ...) to the action in ./routes/itemsApi.ts, sending 201 or 422. suss does not read app/routes.ts, so the action has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/items/{}" },
+      "missing": true,
+      "bug": "React Router mounts GET /api/items/:id under prefix(\"api\", ...) in app/routes.ts, sending 200 or 404. suss does not read app/routes.ts, so the resource route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/docs/latest" },
+      "missing": true,
+      "bug": "React Router serves the static route GET /docs/latest beside the splat route under prefix(\"docs\", ...) in app/routes.ts. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/docs/{}" },
+      "missing": true,
+      "bug": "React Router serves the splat route GET /docs/* under prefix(\"docs\", ...) in app/routes.ts. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/{}/about" },
+      "missing": true,
+      "bug": "React Router serves GET /:lang?/about with an optional segment in app/routes.ts. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/StrictCase/{}" },
+      "missing": true,
+      "bug": "React Router serves GET /StrictCase/:id with { caseSensitive: true } in app/routes.ts and returns 404 for /strictcase/1. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/kept" },
+      "missing": true,
+      "bug": "React Router serves GET /api/kept from the reassigned route array spread into app/routes.ts while dropping /api/dropped. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/cond-on" },
+      "missing": true,
+      "bug": "React Router serves GET /api/cond-on pushed conditionally in app/routes.ts while omitting /api/cond-off. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/loop/alpha" },
+      "missing": true,
+      "bug": "React Router serves GET /api/loop/alpha pushed inside a loop in app/routes.ts. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/loop/beta" },
+      "missing": true,
+      "bug": "React Router serves GET /api/loop/beta pushed on the second loop iteration in app/routes.ts. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/throw-loader" },
+      "missing": true,
+      "bug": "React Router sends 200 or 500 when ./routes/throwLoader.ts throws an Error. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/api/throw-response"
+      },
+      "missing": true,
+      "bug": "React Router sends 200 or 410 when ./routes/throwResponse.ts throws a Response. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/throw-data" },
+      "missing": true,
+      "bug": "React Router sends 200 or 418 when ./routes/throwData.ts throws data() with status 418. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/if-status" },
+      "missing": true,
+      "bug": "React Router sends 200 or 202 from ./routes/ifStatus.ts depending on whether the if branch reassigns code. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/loop-status" },
+      "missing": true,
+      "bug": "React Router sends 200, 202, or 422 from ./routes/loopStatus.ts depending on loop assignments to code. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/api/default-status"
+      },
+      "missing": true,
+      "bug": "React Router sends 200 or 201 from ./routes/defaultStatus.ts after falling back through code = code || 200. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/api/overwrite-status"
+      },
+      "missing": true,
+      "bug": "React Router sends 201 from ./routes/overwriteStatus.ts after overwriting code from 400 to 201. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/api/overwrite-both-arms"
+      },
+      "missing": true,
+      "bug": "React Router sends 200 or 201 from ./routes/overwriteBothArms.ts because both arms overwrite code. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/overwrite-key" },
+      "missing": true,
+      "bug": "React Router sends 200 from ./routes/overwriteKey.ts because tier is overwritten before the guard check. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/arm-ends" },
+      "missing": true,
+      "bug": "React Router sends 200 or 403 from ./routes/armEnds.ts when the early return runs. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/try-catch" },
+      "missing": true,
+      "bug": "React Router sends 200 or 500 from ./routes/tryCatch.ts when loadItem throws inside try. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/api/try-finally" },
+      "missing": true,
+      "bug": "React Router sends 202 from ./routes/tryFinally.ts because finally overwrites code. suss does not read app/routes.ts, so the route has no path."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/api/subclass-field"
+      },
+      "missing": true,
+      "bug": "React Router sends 201 from ./routes/subclassField.ts because Created overrides Reply.status in its constructor. suss does not read app/routes.ts, so the route has no path."
+    }
+  ]
+}
