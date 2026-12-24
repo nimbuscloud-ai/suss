@@ -71,6 +71,10 @@ import {
   unreadRecordOf,
 } from "./summaryFolder.js";
 import { loadSuppressionsOrEmpty } from "./suppressionsLoader.js";
+import {
+  unreadRouteGroupText,
+  unreadRoutesHeading,
+} from "./unreadRouteText.js";
 import { UsageError } from "./usageError.js";
 
 import type {
@@ -100,6 +104,7 @@ import type {
   UncheckedField,
   UncheckedRead,
   UncheckedRoute,
+  UnreadRouteGroup,
 } from "@suss/checker";
 import type { CheckIntentResult, IntentFinding } from "@suss/checker-intent";
 import type { BaseRevision } from "./checkBase.js";
@@ -2486,6 +2491,7 @@ function renderDirHuman(
 
   lines.push(...uncheckedReadLines(result.unchecked.runtimeConfig, summaries));
   lines.push(...uncheckedRouteLines(result.unchecked.routes, all));
+  lines.push(...unreadRouteLines(result.unchecked.unreadRoutes, all));
   lines.push(...uncheckedFieldLines(result.unchecked.graphqlFields, all));
 
   const testCode = unpairable.filter((u) => u.reason === "testCode").length;
@@ -2521,6 +2527,18 @@ function uncheckedRouteLines(
   return listUnchecked(
     `${unchecked.length} REST call${one ? " was" : "s were"} not checked against the routes ${one ? "it goes" : "they go"} to:`,
     unchecked.map((u) => `${u.consumer} (${u.call}): ${u.reason}`),
+    all,
+  );
+}
+
+/** The routes suss couldn't read in full, each with the calls it may take. */
+function unreadRouteLines(
+  groups: readonly UnreadRouteGroup[],
+  all: boolean,
+): string[] {
+  return listUnchecked(
+    unreadRoutesHeading(groups),
+    groups.map((group) => unreadRouteGroupText(group, all)),
     all,
   );
 }

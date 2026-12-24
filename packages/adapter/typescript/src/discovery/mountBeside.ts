@@ -54,6 +54,16 @@ export interface BesideMounts {
   listed: (literals: readonly string[]) => void;
 }
 
+/** What the mount scan knows of a call whose prefix did not read. */
+export interface UnprefixedMount {
+  /** The routers suss mounted from it. */
+  routers: readonly Node[];
+  /** Whether the call writes a default for the prefix, which its routers' routes were given. */
+  defaulted: boolean;
+  /** Whether suss only took the value in the prefix's place for middleware. */
+  underAGuess: boolean;
+}
+
 /**
  * A mount call whose prefix did not read, or read only as a default the
  * deployment may replace. `path` is the value in the prefix's place, or
@@ -61,18 +71,35 @@ export interface BesideMounts {
  * string covers every path, and so does any other value when a router,
  * or a value that may be one, comes after it. A call with no path is
  * middleware, which serves something only when it is a serving call.
+ *
+ * A router suss mounted says on its own routes that their prefix is
+ * missing, so only what the call mounts besides it is left to list.
  */
 export function noteUnprefixedMount(
   call: CallExpression,
   path: Node | null,
   args: readonly Node[],
-  mounts: { router: boolean; underAGuess: boolean },
+  mounts: UnprefixedMount,
   beside: BesideMounts,
   reading: MountReading,
 ): void {
+  const router = mounts.routers.length > 0;
+  if (path !== null && router && !mounts.defaulted && writtenAsString(path)) {
+    noteMountedBeside(
+      call,
+      args,
+      args.indexOf(path) + 1,
+      mounts.routers,
+      null,
+      beside,
+      reading,
+    );
+    return;
+  }
+
   const mayMount =
-    path !== null && !mounts.router && mayMountAfter(call, path, args, reading);
-  if (path !== null && (writtenAsString(path) || mounts.router || mayMount)) {
+    path !== null && !router && mayMountAfter(call, path, args, reading);
+  if (path !== null && (writtenAsString(path) || router || mayMount)) {
     beside.found({
       ...besideAt(call, "mount", null),
       // Under middleware a router's routes keep the paths they are written with.
@@ -94,7 +121,7 @@ export function noteMountedBeside(
   args: readonly Node[],
   targetPosition: number,
   mounted: readonly Node[],
-  prefix: string,
+  prefix: string | null,
   beside: BesideMounts,
   reading: MountReading,
 ): void {
@@ -197,7 +224,7 @@ function besideAt(
 function servedBy(
   { by, methods }: ServingCall,
   call: CallExpression,
-  prefix: string,
+  prefix: string | null,
 ): MountBeside {
   return {
     ...besideAt(call, by, prefix),

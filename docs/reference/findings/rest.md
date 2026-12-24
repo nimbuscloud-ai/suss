@@ -418,17 +418,49 @@ A write to a library's default base anywhere in the run, as `axios.defaults.base
 
 #### Fully read route tables
 
-Every route has a method and a path, and the path doesn't start with a base the deployment sets.
+No route's path starts with a base the deployment sets, and no route that suss couldn't read in full may take the call.
 
 A route written `` app.get(`${process.env.ROOT}/health`, h) `` is `GET {ROOT}/health`. A call to `/shop/health` reaches it when the deployment sets `ROOT` to `/shop`. The run doesn't say what `ROOT` is. A service with such a route isn't checked.
 
-A route whose path may be missing a prefix, because suss couldn't follow the app's mounts, counts as read. A call to that path under a prefix, such as `/api/orders` for a route written `/orders`, is reported at low confidence, with the mount's file and line in the reason. A flask-restx service that has a route like this isn't checked.
+A route whose path suss couldn't read may be the one a call reaches. suss lists that call as not compared, under the route, and goes on reporting the calls the route can't take. It uses what it did read: the route's method, the prefix its router is mounted at, and the end of the path when only the prefix is unknown.
 
-A route written as `/` or with only parameters, such as `/:id`, has no path when its prefix may be missing. A service that has one isn't checked.
+These lines are from `fixtures/unread-route-express`, where the deployment sets both of the `settings`:
+
+```ts
+admin.get(settings.reports, listReports);
+app.use("/admin", admin);
+app.use(settings.base, orders);
+```
+
+`listReports` may take a GET below `/admin`, and a route written `/orders` on the `orders` router may take a GET that ends in `/orders`. Nothing else is left out:
+
+<!-- suss:example fixture=unread-route-express -->
+
+```bash
+suss extract -p tsconfig.json -f express -f fetch -o .suss/code.json
+suss check --dir .suss
+```
+
+<!-- suss:excerpt -->
+
+```
+3 REST calls were not compared, because a route suss couldn't read may take them:
+  GET /admin/{path*} (get at src/server.ts:13): suss couldn't read the path this route is registered with
+    GET /admin/reports/today, from shop::src/calls.ts::loadReports
+    GET /admin/users/all, from shop::src/calls.ts::loadUsers
+  GET /{path*}/orders (get at src/orders.ts:7): the mount at src/server.ts:10 has a prefix suss couldn't read, so that prefix is missing from this route's path
+    GET /api/orders, from shop::src/calls.ts::loadOrders
+```
+
+The JSON has the same groups under [`unchecked.unreadRoutes`](/reference/cli/check#unchecked).
+
+#### What else serves requests
+
+There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
 
 Most `next.config` files pass their object through a library's function, as `export default withSentryConfig(config)` does. suss reads the object behind it and adds the paths that function is known to serve, such as Sentry's `tunnelRoute`. When the pack doesn't list the function, a call to a missing route is reported at low confidence with the function's name in the reason. The [Next.js pack](https://github.com/nimbuscloud-ai/suss/blob/main/packages/framework/nextjs/README.md#config-wrappers) lists the ones it knows.
 
-A rewrite or a redirect may not apply to every request at its path. It can have conditions on the host, a header, a cookie or the query (`has` and `missing`), or a `source` that suss can only read in part. When only such a rule covers the call, the call is reported at low confidence. The reason says which rule may serve it, with its file and line:
+A rewrite or a redirect may not apply to every request at its path. It can have conditions on the host, a header, a cookie or the query (`has` and `missing`). When only such a rule covers the call, the call is reported at low confidence. The reason says which rule may serve it, with its file and line:
 
 ```
 the redirect `/:path*` at next.config.js:162 may serve this call: it asks for more than the path, such as a host or a header
@@ -440,7 +472,7 @@ The function in a Next.js `proxy.ts` or `middleware.ts` counts by what it does w
 - A function that rewrites requests or sends a success may serve the call, so the call isn't reported.
 - When the function redirects some requests, or suss couldn't read all of it, the call is reported at low confidence.
 
-There's no catch-all route. The framework pack that read each route states what else in the framework serves requests, and the call doesn't fall under any of them. A service whose pack doesn't state any of this, such as one Hono serves, isn't checked.
+Each pack states these:
 
 | Pack | What else it reads as serving requests |
 |---|---|
@@ -450,20 +482,23 @@ There's no catch-all route. The framework pack that read each route states what 
 | FastAPI | The docs pages and the OpenAPI document the app serves, each `mount` under its path, a route added by `add_api_route` or `add_route`, middleware added by `add_middleware`, and an error handler added for the not-found error. |
 | flask-restx | Flask's static folder, Flask's own routes and the blueprints the app registers, and the Swagger UI and `swagger.json` flask-restx serves. |
 
-What a pack can't read covers part of the route table, and a call to that part isn't reported:
+What a pack can't read covers part of the route table too. A call to that part is listed as not compared, under what suss couldn't read:
 
 | Pack | What it can't read | What that covers |
 |---|---|---|
 | Next.js | A `next.config` whose object isn't in the project, that spreads an object or a list of rules suss can't follow, or that builds its rules in a loop | every path |
 | Next.js | A `next.config` that sets `basePath`, `i18n`, `pageExtensions` or `exportPathMap` | every path |
+| Next.js | A rewrite or a redirect whose `source` suss can't read, or reads in part, such as `` `/:locale(${locales.join("|")})/docs` `` | the part it read, or every path |
 | Next.js | A route file suss didn't read a route from, such as a `pages/api` file whose default export is re-exported from a package | its own path, for every method |
 | Next.js | A `.js` route file beside the others that the TypeScript program leaves out | its own path, for every method |
 | Express | A mount of anything the pack can't follow | the mount's prefix |
-| Express | A mount whose prefix doesn't read, such as `app.use(settings.basePath, orders)`, or reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)` | every path |
+| Express | A mount whose prefix doesn't read, such as `app.use(settings.basePath, orders)` | the end of each path on the router, or every path when suss can't read which router is mounted, or can't tell whether the value is a path |
+| Express | A mount whose prefix reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)` | every path |
 | Express | A mount that starts with a package's value when suss can't find the package's types, such as `app.use(cors(), orders)` before `npm install`. suss takes the value to be middleware, and gives the router's routes low confidence. | every path |
 | Rails | Any other declaration in `config/routes.rb` the pack doesn't read. That includes a route, and every route under a `scope`, whose path doesn't read, such as `scope ENV.fetch("BASE_PATH") do`. | every path |
 | Rails | A route whose controller suss doesn't recognize, such as one built on `ActionController::Metal` | its own path |
-| FastAPI, flask-restx | A route added on a router, a blueprint or a namespace whose prefix suss can't put together | every path |
+| FastAPI, flask-restx | A decorated route on a router or a namespace whose prefix suss can't put together | the part of its path suss read |
+| FastAPI, flask-restx | A route added by a call, such as `add_api_route`, on a router, a blueprint or a namespace whose prefix suss can't put together | every path |
 | FastAPI, flask-restx | Middleware the library doesn't ship | every path |
 | FastAPI, flask-restx | An `include_router` or `add_namespace` of something the route table doesn't read | its prefix |
 | FastAPI, flask-restx | Middleware, a `before_request` hook or an error handler registered on the app by a decorator, when it responds with anything but an error status | every path |

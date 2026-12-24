@@ -21,9 +21,12 @@ import { namesBoundaryExactly } from "../boundarySpelling.js";
 import {
   opensWithBase,
   pathAfterBase,
+  pathsEndingIn,
+  pathsUnder,
   restSemantics,
   routeOf,
   routePathAdmits,
+  routePathsMeet,
 } from "./rest.js";
 
 import type { Deployment } from "../deployment.js";
@@ -223,6 +226,28 @@ describe("a route whose path is missing its prefix", () => {
         recognition: "test",
       }),
     ).toBeNull();
+  });
+});
+
+describe("a path with a part missing", () => {
+  it.each([
+    [pathsUnder("/admin"), "/admin/reports/1", true],
+    [pathsUnder("/admin/"), "/admin", true],
+    [pathsUnder("admin"), "/admin/reports", true],
+    [pathsUnder("/admin"), "/orders", false],
+    [pathsUnder("/admin"), "/administrators", false],
+    [pathsUnder("/orgs/:org"), "/orgs/7/reports", true],
+    [pathsUnder("/"), "/anything/at/all", true],
+    [pathsUnder(""), "/", true],
+    [pathsEndingIn("/orders"), "/api/v1/orders", true],
+    [pathsEndingIn("/orders"), "/orders", true],
+    [pathsEndingIn("/orders"), "/api/orders/1", false],
+    [pathsEndingIn("/:id"), "/api/1", true],
+    [pathsEndingIn("/"), "/api/v1", true],
+    [pathsEndingIn(pathsUnder("/admin")), "/v1/admin/reports", true],
+    [pathsEndingIn(pathsUnder("/admin")), "/v1/reports", false],
+  ])("%s fits %s: %s", (known, path, fits) => {
+    expect(routePathsMeet(known, path)).toBe(fits);
   });
 });
 

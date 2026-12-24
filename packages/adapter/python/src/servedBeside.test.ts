@@ -535,6 +535,35 @@ describe("what a Flask app serves beside the resources its pack reads", () => {
     ]);
   });
 
+  it("serves the Swagger pages at any path with their end, under a prefix that doesn't read", async () => {
+    const pagesFor = async (
+      changed: Readonly<Record<string, string>>,
+    ): Promise<string[]> =>
+      (
+        await besideOf(
+          flaskPack,
+          FLASK_APP.map((line) => changed[line] ?? line),
+        )
+      ).filter((entry) => entry.startsWith("page"));
+    const blueprint = 'api_bp = Blueprint("api", __name__, url_prefix="/api")';
+    const namespace = 'ns = Namespace("orders", path="/orders")';
+
+    expect(
+      await pagesFor({
+        [blueprint]: 'api_bp = Blueprint("api", __name__, url_prefix=PREFIX)',
+        "api = Api(api_bp)": 'api = Api(api_bp, prefix="/v1", doc="/docs")',
+      }),
+    ).toEqual(["page GET /{path*}/v1/docs"]);
+    expect(
+      await pagesFor({
+        "api = Api(api_bp)": "api = Api(api_bp, prefix=PREFIX)",
+      }),
+    ).toEqual(["page GET /{path*}/"]);
+    expect(
+      await pagesFor({ [namespace]: 'ns = Namespace("orders", path=PATH)' }),
+    ).toEqual(["page GET /", "page GET /api"]);
+  });
+
   it("serves the static folder where its keywords put it", async () => {
     const at = async (construction: string): Promise<string[]> =>
       (

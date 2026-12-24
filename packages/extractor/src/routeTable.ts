@@ -597,6 +597,8 @@ export interface MountHop {
 export interface PathDoubt {
   readonly reason: "prefixUnread" | ReceiverUnread;
   readonly router?: CallOps;
+  /** What the outcome's `prefix` has after the last piece that did not read, so the route's path surely ends in this and the entry's own. Absent when that isn't known. */
+  readonly below?: string;
 }
 
 /** What one entry of a table whose handlers are values came to, in the order the walk met it. */
@@ -682,6 +684,16 @@ export interface RouteSet {
   readonly gaps: readonly RouteGap[];
   /** Each route an entry whose handler is a value serves, and each such entry or list item left unread, in walk order. */
   readonly outcomes: readonly RouteOutcome[];
+  /** Where the entries of each root a walk read are, by the root's construction. */
+  readonly roots: ReadonlyMap<string, RootPath>;
+}
+
+/** What a root and its carrier put in front of every entry under them. */
+export interface RootPath {
+  /** Null when a part of it did not read. */
+  readonly path: string | null;
+  /** What surely comes after the part that did not read, when that is known. */
+  readonly below?: string;
 }
 
 export interface RoutedAction {

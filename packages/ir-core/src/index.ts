@@ -236,6 +236,8 @@ export {
   opensWithBase,
   pathAfterBase,
   pathShape,
+  pathsEndingIn,
+  pathsUnder,
   routeOf,
   routePathAdmits,
   routePathsMeet,
