@@ -175,6 +175,8 @@ The branch never runs and doesn't cause a misread. There's no wrong result to na
 
 A status inside a range the provider declares (404 against an OpenAPI `4XX`) counts as produced, and a provider with a `default` response produces any status. Neither makes a branch dead.
 
+suss never reports a branch for a 5xx as dead, because any server can fail. A client that handles a 500 or a 503 is right to do it, even when no path of the provider sends one.
+
 A provider suss read only in part may send a status its summary doesn't show. A branch on one of those statuses is still reported, marked [low confidence](/reference/findings/#confidence) with the reason:
 
 - A route behind a wrapper suss couldn't read, such as one a library factory built, can send a redirect or a failure from it.

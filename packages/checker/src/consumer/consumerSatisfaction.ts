@@ -74,7 +74,8 @@ export function checkConsumerSatisfaction(
   for (const ct of consumer.transitions) {
     const expected = consumerExpectedStatuses(ct, statusAccessors);
     for (const status of expected) {
-      if (producesStatus(status)) {
+      // Any server can fail, so a client that handles a 5xx has nothing to fix.
+      if (status >= 500 || producesStatus(status)) {
         continue;
       }
       const dead: Finding = {

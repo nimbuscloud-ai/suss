@@ -503,7 +503,7 @@ describe("check CLI command", () => {
       consumerPath,
       JSON.stringify([
         consumer("UserPage", [
-          transition("ct-503", { conditionStatus: 503 }),
+          transition("ct-409", { conditionStatus: 409 }),
           transition("ct-default", { isDefault: true }),
         ]),
       ]),
@@ -520,7 +520,7 @@ describe("check CLI command", () => {
       });
     });
     expect(output).toContain('provider: { transitionId: "t-410" }');
-    expect(output).toContain('consumer: { transitionId: "ct-503" }');
+    expect(output).toContain('consumer: { transitionId: "ct-409" }');
   });
 
   it("silences the finding whose printed rule was copied, and only that one", () => {
@@ -580,7 +580,7 @@ describe("check CLI command", () => {
       });
     });
     expect(output).not.toContain('provider: { transitionId: "t-410" }');
-    expect(output).toContain('consumer: { transitionId: "ct-503" }');
+    expect(output).toContain('consumer: { transitionId: "ct-409" }');
   });
 
   it("marks a suppressed finding and excludes it from the failure threshold", () => {

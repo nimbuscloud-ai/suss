@@ -10,7 +10,7 @@ description: What kind of truth an artifact about code can tell you, the three c
 Take an invoice endpoint:
 
 - The API document declares that `GET /invoices/:id` returns 200, 404 or 500.
-- The handler never produces a 500, and somebody in the web app wrote a retry path for one anyway.
+- The handler never produces a 500, and the web app doesn't have a branch for one.
 - The panel that renders the invoice treats every 200 as a live invoice, and the handler returns voided invoices as 200 too.
 
 Each of those statements is true by itself. The trouble shows up when you put two of them side by side.

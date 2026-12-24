@@ -6,7 +6,7 @@ export async function getHealth() {
   if (res.status === 200) {
     return res.json();
   }
-  if (res.status === 503) {
+  if (res.status === 410) {
     return { healthy: false };
   }
   throw new Error(`health check failed: ${res.status}`);

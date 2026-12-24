@@ -411,19 +411,6 @@
       "extra": {
         "kind": "finding",
         "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /try-catch",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "getTryCatch",
-        "statuses": [500]
-      },
-      "bug": "Hono sends 500 from GET /try-catch when loadItem throws. Because suss drops the 500 status from try/catch, check flags the client's 500 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
         "finding": "lowConfidence",
         "boundary": "GET /default-status",
         "severity": "info",

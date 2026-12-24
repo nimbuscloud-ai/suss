@@ -1105,7 +1105,7 @@ describe("end-to-end: extract provider + consumer, then check", () => {
       });
 
       // The provider (ts-rest) produces multiple statuses (200, 404, 400, 201);
-      // the consumer (fetch/getHealth) only handles 200 and 503.
+      // the consumer (fetch/getHealth) only handles 200 and 410.
       // Provider coverage should flag unhandled provider cases.
       expect(result.findings.length).toBeGreaterThan(0);
 
