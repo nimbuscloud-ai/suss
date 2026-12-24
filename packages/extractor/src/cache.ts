@@ -69,9 +69,8 @@ import type { PackageLookups, PackagesFound } from "./installedPackages.js";
 import type { RunReads } from "./runReads.js";
 import type { RunUnread } from "./runUnread.js";
 
-// 17: the functions suss threw an error on, beside what else a run could
-// not read.
-const SCHEMA_VERSION = "17";
+// 18: a file that is only read has its imports stored.
+const SCHEMA_VERSION = "18";
 
 const INDEX = "index.json";
 
@@ -114,6 +113,14 @@ export interface UnitRecord<Data = unknown> {
   data: Data;
 }
 
+/** What the cache keeps about a file that the run read and didn't walk. */
+export interface UnwalkedFileRecord {
+  /** The files it imports. */
+  imports: readonly string[];
+  /** How it exports what it imports, as text the adapter compares on the next run. */
+  passedOn: string;
+}
+
 /**
  * Which files each summary belongs to. `summaries[i]` is reused while at
  * least one file in `owners[i]` is. An empty list marks a summary built
@@ -134,6 +141,11 @@ export interface CacheAttribution<Meta = unknown, UnitData = unknown> {
    * change to one can move an import, though the importer hashes the same.
    */
   importManifests?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Each file that the run read and didn't walk, such as a declaration
+   * file. The same facts about a walked file are in its root.
+   */
+  unwalkedFiles?: ReadonlyMap<string, UnwalkedFileRecord>;
   /**
    * What the adapter followed into each file from the rest of the run, as
    * text it compares on the next run. The cache only stores it.
@@ -195,6 +207,8 @@ interface Manifest<UnitData> {
   missingImports?: number[][];
   /** Each importing file, then the package.json files its imports went through, the same way. */
   importManifests?: number[][];
+  /** See `CacheAttribution.unwalkedFiles`. Each file and then its imports, as indices into depPaths, with what it passes on. */
+  unwalkedFiles?: [number[], string][];
   /** See `CacheAttribution.reachedByFile`, each file as an index into depPaths. */
   reachedByFile?: [number, string][];
   /** See `CacheAttribution.readByRun`. The files' stamps are in `outside`. */
@@ -273,6 +287,8 @@ export interface PartialPlan<Meta = unknown, UnitData = unknown> {
   missingImports: Map<string, string[]>;
   /** The package.json files each stored file's imports went through. */
   importManifests: Map<string, string[]>;
+  /** See `CacheAttribution.unwalkedFiles`, from the run that wrote the entry. */
+  unwalkedFiles: Map<string, UnwalkedFileRecord>;
   /** See `CacheAttribution.reachedByFile`, from the run that wrote the entry. */
   reachedByFile: Map<string, string>;
   roots: Map<string, RootRecord<Meta>>;
@@ -850,6 +866,12 @@ async function buildPlan<Meta, UnitData>(
     );
   const storedMissing = byImporter(manifest.missingImports);
   const importManifests = byImporter(manifest.importManifests);
+  const unwalkedFiles = new Map(
+    (manifest.unwalkedFiles ?? []).map(([ids, passedOn]) => {
+      const [filePath = "", ...imports] = pathsOf(ids);
+      return [filePath, { imports, passedOn }] as const;
+    }),
+  );
   const reachedByFile = new Map(
     (manifest.reachedByFile ?? []).map(([id, reached]) => [
       depPaths[id] ?? "",
@@ -928,6 +950,7 @@ async function buildPlan<Meta, UnitData>(
     resolvedImports,
     missingImports,
     importManifests,
+    unwalkedFiles,
     reachedByFile,
     roots,
     validRoots,
@@ -955,6 +978,7 @@ async function buildPlan<Meta, UnitData>(
         units,
         missingImports: storedMissing,
         importManifests,
+        unwalkedFiles,
         reachedByFile,
         ...(manifest.packages === undefined
           ? {}
@@ -1101,6 +1125,7 @@ function readOutsideWalk(
       (record) => record.deps,
     ),
     ...[...(attribution?.importManifests?.values() ?? [])].flat(),
+    ...(attribution?.unwalkedFiles?.keys() ?? []),
     ...(attribution?.readByRun?.files ?? []),
   ];
   return [...new Set(read)]
@@ -1123,6 +1148,7 @@ interface EncodedAttribution<UnitData> {
     | "units"
     | "missingImports"
     | "importManifests"
+    | "unwalkedFiles"
     | "reachedByFile"
     | "readByRun"
   >;
@@ -1178,6 +1204,12 @@ function encodeAttribution<Meta, UnitData>(
       .map(([importer, paths]) => [importer, ...paths].map(depIdOf));
   const missingImports = byImporter(attribution.missingImports);
   const importManifests = byImporter(attribution.importManifests);
+  const unwalkedFiles = [...(attribution.unwalkedFiles ?? [])].map(
+    ([filePath, { imports, passedOn }]): [number[], string] => [
+      [filePath, ...imports].map(depIdOf),
+      passedOn,
+    ],
+  );
   const reachedByFile = [...(attribution.reachedByFile ?? [])].map(
     ([filePath, reached]): [number, string] => [depIdOf(filePath), reached],
   );
@@ -1196,6 +1228,7 @@ function encodeAttribution<Meta, UnitData>(
       ...(units === undefined ? {} : { units }),
       ...(missingImports.length === 0 ? {} : { missingImports }),
       ...(importManifests.length === 0 ? {} : { importManifests }),
+      ...(unwalkedFiles.length === 0 ? {} : { unwalkedFiles }),
       ...(reachedByFile.length === 0 ? {} : { reachedByFile }),
       ...(readAnything ? { readByRun } : {}),
     },

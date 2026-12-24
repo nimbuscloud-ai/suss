@@ -1874,6 +1874,7 @@ export type {
   PartialPlan,
   RootRecord,
   UnitRecord,
+  UnwalkedFileRecord,
 } from "./cache.js";
 export type { CodeHasher } from "./codeHash.js";
 export type {
