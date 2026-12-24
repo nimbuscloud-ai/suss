@@ -1,0 +1,25 @@
+{
+  "name": "@suss/growth",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Generates small programs that repeat one code pattern N and 4N times, runs suss extract on each, and fails when processor time grows much faster than the program. Internal; never published.",
+  "license": "Apache-2.0",
+  "author": "Nimbus Cloud AI LLC",
+  "scripts": {
+    "test": "vitest run",
+    "report": "tsx src/report.ts",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@suss/behavioral-ir": "*",
+    "@suss/cli": "*"
+  },
+  "devDependencies": {
+    "tsx": "*",
+    "typescript": "*",
+    "vitest": "*"
+  }
+}

@@ -67,6 +67,7 @@
     "check:fact-vocabulary": "node scripts/checkFactVocabulary.mjs",
     "check:fuzz": "npm run -w @suss/differential check:fuzz",
     "check:fuzz-python": "npm run -w @suss/differential fuzz:python",
+    "check:growth": "npm run -w @suss/growth test",
     "check:metadata-wiring": "node scripts/checkMetadataWiring.mjs",
     "check:name-syntax": "node scripts/checkNameSyntax.mjs",
     "check:pack-counts": "node scripts/checkPackCounts.mjs",
@@ -105,7 +106,7 @@
     "test:badges": "npm run test:coverage && npm run badges",
     "test:coverage": "turbo test:coverage --concurrency=3",
     "test:scripts": "node --test scripts/*.test.mjs",
-    "test:tools": "turbo test --concurrency=3 --filter='./plugins/*' --filter='./tools/*' --filter='!@suss/acceptance' --filter='!@suss/conformance' --filter='!@suss/differential'",
+    "test:tools": "turbo test --concurrency=3 --filter='./plugins/*' --filter='./tools/*' --filter='!@suss/acceptance' --filter='!@suss/conformance' --filter='!@suss/differential' --filter='!@suss/growth'",
     "typecheck": "node scripts/reopenStaleTypechecks.mjs && tsc --build tsconfig.typecheck.json",
     "fuzz:properties": "vitest run packages/datalog/src packages/resolution/src"
   },
