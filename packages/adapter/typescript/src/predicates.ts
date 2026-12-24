@@ -463,7 +463,7 @@ function subjectsPassed(
 }
 
 /** The arguments whose position is known, which a spread ends. */
-function argumentsInPlace(call: CallExpression): Expression[] {
+export function argumentsInPlace(call: CallExpression): Expression[] {
   const written = call.getArguments();
   const spread = written.findIndex(Node.isSpreadElement);
   return (spread === -1 ? written : written.slice(0, spread)) as Expression[];

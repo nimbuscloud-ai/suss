@@ -186,6 +186,7 @@ libraryWrappers?: Array<{
   versions: { library: string; versions: string };
   refuses: LibraryRefusal[];
   mayAlso?: string;
+  turnedOffBy?: string[];
 }>
 ```
 
@@ -222,6 +223,7 @@ Each route under `/admin/` gets a 401 outcome, with `when` as its condition. If 
 | `versions` | The versions this was checked with. | required |
 | `refuses` | Each way it turns a request away, in the order it checks them. An empty list is for one that never responds. | required |
 | `mayAlso` | Why it may send something else, such as "a passport strategy can send another status". The route keeps a gap with that reason. | unset, when the list is all it sends |
+| `turnedOffBy` | The library's decorators that can turn it off for a route, `SkipThrottle` for NestJS's `ThrottlerGuard`. What it sends is low confidence on a route that has one. | unset |
 
 An export whose statuses changed has an entry for each range of versions. When suss doesn't know which version the project runs, every entry applies. What they disagree on is low confidence, and the reason says which versions send which status.
 
@@ -399,7 +401,7 @@ A route the matcher covers only in part gets the responses at low confidence. Wh
 | `globalPrefix` | The call that puts one path in front of every route. | unset |
 | `versioning` | How a route states an API version and how the application serves one, NestJS's `@Controller({ version })` with `app.enableVersioning()`. | unset |
 | `declaredStatuses` | Decorators on a route or its class that list a status it can respond with, such as `@ApiNotFoundResponse()`. A check doesn't expect a path to produce these. | unset |
-| `wrappers` | What the framework runs around a route besides its handler, NestJS's guards, pipes, exception filters and middleware. One that `libraryWrappers` lists adds its statuses to the route. Any other leaves a gap that says which one it is. | unset |
+| `wrappers` | What the framework runs around a route besides its handler, NestJS's guards, pipes, exception filters and middleware. A guard adds the statuses it sends to the route, and so does one that `libraryWrappers` lists. Any other leaves a gap that says which one it is. | unset |
 
 ```ts
 @Controller("users")
@@ -444,15 +446,33 @@ The file has to import at least one of the method decorators from `importModule`
   decorator: "UseGuards",
   applicationMethod: "useGlobalGuards",
   token: "APP_GUARD",
+  method: {
+    name: "canActivate",
+    returnDecides: { refusal: { status: 403 }, valueGivenBy: [{ module: "rxjs", name: "of" }] },
+    responseFrom: "getResponse",
+    routeFrom: ["getHandler", "getClass"],
+  },
 }
 ```
 
 - `runs` is `before` for one that may respond and stop the request, `around` for one that may also change what the handler sends, and `onThrow` for an error handler.
+- `method` is the method the framework calls on one. suss summarizes that method where the project wrote it, and adds what it sends to the route.
 - `onParameters` is for one that runs on the handler's parameters. It says which parameter decorators give it a value.
 - `middleware` gives the methods of a chain such as `consumer.apply(log).exclude("health").forRoutes(CatsController)`. Its `onApplication` is for `app.use(path?, ...middleware)`, where the path is the whole path of a request.
 - `onParameters.checksClass` is for one that checks a value against the rules on a class, NestJS's `ValidationPipe`. It says which packages' decorators are rules, so the route of a class without any rule doesn't get the status.
 
-The ones that come with a library go in the pack's [`libraryWrappers`](#librarywrappers), with the statuses they send. Any other leaves a gap on the route.
+The ones that come with a library go in the pack's [`libraryWrappers`](#librarywrappers), with the statuses they send. One of a kind without a `method` leaves a gap on the route.
+
+##### What `method` says
+
+| Field | What it does | Default |
+|---|---|---|
+| `name` | The method the framework calls. | required |
+| `returnDecides` | The request goes on only when the method returns a value that counts as true, or a promise of one. `refusal` is what the framework sends for any other. `valueGivenBy` lists library functions that pass their last argument on as the value. | unset, when its returned value doesn't matter |
+| `responseFrom` | The method that gives it the response object. suss doesn't read what is sent through that, so the route keeps a gap. | required |
+| `routeFrom` | The methods that give it the route it runs for. It may let a route through because of the route's decorators, so what it sends is low confidence. | required |
+
+It also takes the parameter positions of [`wraps`](#wraps).
 
 #### `routeTable`
 

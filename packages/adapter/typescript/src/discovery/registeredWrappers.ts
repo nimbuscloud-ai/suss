@@ -121,8 +121,11 @@ export function describeRegistrationsFor(
   return describeRegistered(found?.appliedTo(id.slice(end + 1)) ?? []);
 }
 
+/** A unit's function is a syntax node, and the walk that reads it records its file. */
 function describeRegistered(found: readonly RegisteredWrapper[]): string {
-  return found.length === 0 ? "" : JSON.stringify(found);
+  return found.length === 0
+    ? ""
+    : JSON.stringify(found.map(({ unit: _read, ...listed }) => listed));
 }
 
 /** Every registration these files make, or null when they make none. */

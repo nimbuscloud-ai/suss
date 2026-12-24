@@ -72,7 +72,7 @@ export interface UnfollowedCall {
   readonly usedAsValue?: boolean;
   /** What the framework calls something it runs around a route, such as "guard". */
   readonly wrapperKind?: string;
-  /** Why something the pack doesn't list may happen, as part of a sentence. */
+  /** Why something may happen that the pack doesn't list, or that a wrapper's summary doesn't have, as part of a sentence. */
   readonly because?: string;
 }
 
@@ -177,8 +177,10 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} is a hook this route sets, and suss couldn't follow it to one function. Any response it sends is missing from this summary`,
   callInHook: ({ callee, at }) =>
     `The call to ${callee}${at === undefined ? "" : ` at ${at}`} is in a hook that runs for this route, and suss couldn't follow it. Any response it sends or error it throws is missing from this summary`,
-  unreadBeforeRoute: ({ callee, wrapperKind }) =>
-    `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`,
+  unreadBeforeRoute: ({ callee, wrapperKind, because }) =>
+    because === undefined
+      ? `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`
+      : `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler, and ${because}. Any other response it sends is missing from this summary`,
   unreadAroundRoute: ({ callee, wrapperKind }) =>
     `The ${wrapperKind ?? "wrapper"} ${callee} runs around this route's handler, and may respond first or change what the handler sends. suss didn't read it, so what it does is missing from this summary`,
   unreadOnError: ({ callee, wrapperKind }) =>

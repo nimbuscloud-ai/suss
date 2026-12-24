@@ -1,4 +1,4 @@
-import { Node, SyntaxKind } from "ts-morph";
+import { Node, type ReturnStatement, SyntaxKind } from "ts-morph";
 
 import { isFunctionRoot } from "../discovery/shared.js";
 
@@ -14,19 +14,24 @@ export function returnedValues(
   fn: FunctionRoot | GetAccessorDeclaration,
 ): Node[] {
   const body = fn.getBody();
-  if (body === undefined) {
-    return [];
-  }
+  return body === undefined || Node.isBlock(body)
+    ? returnsOf(fn).flatMap((statement) => statement.getExpression() ?? [])
+    : [body];
+}
 
-  if (!Node.isBlock(body)) {
-    return [body];
-  }
-  return body
-    .getDescendantsOfKind(SyntaxKind.ReturnStatement)
-    .filter(
-      (statement) =>
-        statement.getFirstAncestor((at) => at === fn || isFunctionRoot(at)) ===
-        fn,
-    )
-    .flatMap((statement) => statement.getExpression() ?? []);
+/** Each `return` a function runs itself, with or without a value. */
+export function returnsOf(
+  fn: FunctionRoot | GetAccessorDeclaration,
+): ReturnStatement[] {
+  const body = fn.getBody();
+  return Node.isBlock(body)
+    ? body
+        .getDescendantsOfKind(SyntaxKind.ReturnStatement)
+        .filter(
+          (statement) =>
+            statement.getFirstAncestor(
+              (at) => at === fn || isFunctionRoot(at),
+            ) === fn,
+        )
+    : [];
 }

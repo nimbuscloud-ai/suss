@@ -17,6 +17,7 @@ It runs once per discovered unit, after discovery and before assembly. It receiv
 - `unreadSendSites.ts:findUnreadSendSites` finds the statements a pack lists in `unreadSends`, such as Fastify's `return reply`.
 - `throws.ts:tryMatchThrowExpression` matches `throw new Error(...)` patterns. It extracts the constructor name, and the first string-literal argument as the message. It also reads the statuses the thrown value sets, as "The status a thrown error sets" describes.
 - `throwingCall.ts:tryMatchThrowingCall` matches a call to a library function that throws, such as Next.js's `notFound()`. The call is the terminal, and assembly gives the path engine each such call as an ending, so the path stops there and a `catch` around it applies.
+- `returnedDecision.ts:tryMatchReturnedDecision` matches a return whose value lets a request go on or turns it away, as a NestJS guard's does. `truthsOf` in `values/truths.ts` says which of the two the value can be, and the return gives a terminal for each.
 - `errorStatus.ts:statusFromError` reads a status an error handler sends off the error it was handed, `err.status || 500`.
 - `extract.ts` contains field-extraction helpers that the per-pattern matchers share, such as the status code from a constructor name or the body from a property name.
 
