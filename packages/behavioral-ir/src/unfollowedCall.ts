@@ -156,7 +156,7 @@ const STOP_SENTENCE: Record<
   callerSupplied: ({ callee }) =>
     `The call to ${callee} runs the function this unit's caller passed in. What happens there depends on the call site`,
   multipleReceivers: ({ callee, candidates }) =>
-    `The call to ${callee} is made on a receiver this run reads as ${candidates ?? "several"} different values. The registration is left out, since suss can't tell which one it's on`,
+    `The call to ${callee} is made on a receiver this run reads as ${candidates ?? "several"} different values. The registration doesn't pair with anything, since suss can't tell which one it's on`,
   unboundParameter: ({ callee }) =>
     `The call to ${callee} runs through a parameter, and the callers in this run don't pass it a function by name. What runs there is missing from this summary`,
   unresolvedWrapper: ({ callee }) =>

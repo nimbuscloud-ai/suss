@@ -149,6 +149,105 @@ describe("expressFramework: a path built by joining strings", () => {
   });
 });
 
+describe("expressFramework: a route whose path it can't read", () => {
+  const HANDLER = "(req: any, res: any) => { res.json([]); }";
+
+  /** Each route the app has, as its method, path and gaps. */
+  async function routesIn(app: string): Promise<unknown[]> {
+    const project = createTestProject();
+    project.createSourceFile(
+      "app.ts",
+      `
+        import express, { type Express } from "express";
+        import { PATHS } from "@shop/paths";
+        const app = express();
+        const admin = express.Router();
+        app.use("/admin", admin);
+        ${app}
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [expressFramework()],
+    }).extractAll();
+    return summaries
+      .filter((one) => one.kind === "handler")
+      .map((one) => {
+        const semantics = one.identity.boundaryBinding?.semantics;
+        const at = semantics?.name === "rest" ? semantics : null;
+        return [
+          at?.method,
+          at?.path,
+          ...one.gaps.map((gap) => gap.description),
+        ];
+      });
+  }
+
+  const UNREAD =
+    "suss couldn't read the path this route is registered with, so it doesn't pair with anything";
+
+  it.each([
+    [
+      "a constant of a package",
+      `app.get(PATHS.reports, ${HANDLER});`,
+      ["GET", null, UNREAD],
+    ],
+    [
+      "a constant, on a mounted router",
+      `admin.post(PATHS.reports, ${HANDLER});`,
+      ["POST", null, UNREAD],
+    ],
+    [
+      "a constant, for every method",
+      `app.all(PATHS.reports, ${HANDLER});`,
+      ["*", null, UNREAD],
+    ],
+    [
+      "a list with a path it can't read",
+      `app.get(["/reports", PATHS.reports], ${HANDLER});`,
+      ["GET", null, UNREAD],
+    ],
+    [
+      "a constant, through a helper",
+      `function register(on: Express, path: string, handler: any) { on.put(path, handler); }
+       register(app, PATHS.reports, ${HANDLER});`,
+      ["PUT", null, UNREAD],
+    ],
+    [
+      "a constant, in a loop over routes",
+      `const routes = [{ method: "patch", path: PATHS.reports, handler: ${HANDLER} }];
+       for (const r of routes) { app[r.method](r.path, r.handler); }`,
+      ["PATCH", null, UNREAD],
+    ],
+  ])("lists a route with %s", async (_written, app, route) => {
+    expect(await routesIn(app)).toEqual([route]);
+  });
+
+  it("lists a route on each of two routers that share a handler", async () => {
+    const routes = await routesIn(`
+      const list = ${HANDLER};
+      app.get(PATHS.reports, list);
+      admin.get(PATHS.shows, list);
+    `);
+    expect(routes).toEqual([
+      ["GET", null, UNREAD],
+      ["GET", null, UNREAD],
+    ]);
+  });
+
+  it("keeps the method of a route on a receiver that is one of two apps", async () => {
+    const routes = await routesIn(`
+      const other = express();
+      function onEither(target: Express) { target.delete("/reports", ${HANDLER}); }
+      onEither(app);
+      onEither(other);
+    `);
+    expect(routes).toEqual([
+      ["DELETE", null, expect.stringContaining("2 different values")],
+    ]);
+  });
+});
+
 describe("expressFramework: however a file loads Express", () => {
   const routesIn = async (files: Record<string, string>): Promise<string[]> => {
     const project = createTestProject();

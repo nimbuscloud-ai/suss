@@ -220,6 +220,42 @@ describe("honoFramework, an optional parameter", () => {
   });
 });
 
+describe("honoFramework, a path or a method suss can't read", () => {
+  it("lists the route with the parts it read and a gap", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/app.ts",
+      `
+        import { Hono } from "hono";
+        import { OpenAPIHono } from "@hono/zod-openapi";
+        import { PATHS, reports } from "@shop/paths";
+        const app = new Hono();
+        app.get(PATHS.films, (c) => c.json([]));
+        app.all(PATHS.shows, (c) => c.json([]));
+        const api = new OpenAPIHono();
+        api.openapi(reports, (c) => c.json([]));
+        api.openapi({ method: "post", path: PATHS.tides, responses: {} }, (c) => c.json([]));
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [honoFramework()],
+      cacheDir: null,
+    }).extractAll();
+    const routes = summaries.map((one) => {
+      const semantics = one.identity.boundaryBinding?.semantics;
+      const at = semantics?.name === "rest" ? semantics : null;
+      return [at?.method, at?.path, ...one.gaps.map((gap) => gap.description)];
+    });
+    expect(routes).toEqual([
+      ["GET", null, expect.stringContaining("the path this route")],
+      ["*", null, expect.stringContaining("the path this route")],
+      [null, null, expect.stringContaining("the method and path this route")],
+      ["POST", null, expect.stringContaining("the path this route")],
+    ]);
+  });
+});
+
 describe("honoFramework, app.route mount prefix", () => {
   it("composes a sub-app's mount prefix into its routes, across a file boundary", async () => {
     const project = createTestProject();

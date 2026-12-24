@@ -160,14 +160,18 @@ describe("registrationLoop discovery", () => {
     expect(units).toHaveLength(0);
   });
 
-  it("skips elements whose method or path the evaluator cannot fold", () => {
+  it("keeps what it read of an element whose method or path it can't", () => {
     const file = makeFile(`
       function h() {}
       const app: any = {};
-      function build(dynamicMethod: string) {
+      function build(dynamicMethod: string, dynamicPath: string) {
         const routes = [
           { method: "get", path: "/ok", handler: h },
-          { method: dynamicMethod, path: "/skip", handler: h },
+          { method: dynamicMethod, path: "/any", handler: h },
+          { method: "post", path: dynamicPath, handler: h },
+          { method: "put", path: "/no-handler" },
+          { path: "/no-method", handler: h },
+          { method: "put", handler: h },
         ];
         for (const r of routes) {
           app[r.method](r.path, r.handler);
@@ -175,11 +179,16 @@ describe("registrationLoop discovery", () => {
       }
     `);
     const units = discoverUnits(file, [PATTERN], new ResolutionStore());
-    const routes = units
-      .map((u) => u.routeInfo)
-      .filter((r): r is { method: string; path: string } => r !== undefined)
-      .map((r) => `${r.method} ${r.path}`);
-    expect(routes).toEqual(["GET /ok"]);
+    expect(units.map((unit) => unit.routeInfo)).toEqual([
+      { method: "GET", path: "/ok" },
+      { method: null, path: "/any" },
+      { method: "POST", path: null },
+    ]);
+    expect(units.map((unit) => unit.unreadBinding)).toEqual([
+      undefined,
+      expect.stringContaining("couldn't read the method"),
+      expect.stringContaining("couldn't read the path"),
+    ]);
   });
 
   it("reads a method bound to a constant declared elsewhere in the module", () => {

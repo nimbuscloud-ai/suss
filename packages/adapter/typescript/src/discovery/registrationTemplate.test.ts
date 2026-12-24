@@ -82,7 +82,7 @@ describe("registrationTemplate discovery", () => {
     ]);
   });
 
-  it("skips registrations whose path slot resolves to a non-literal arg", () => {
+  it("lists a route whose path slot isn't a string it can read, without a path", () => {
     const file = makeFile(`
       function registerCrud(_app: unknown, _resource: string, _handlers: any) {}
       const app = {};
@@ -92,7 +92,10 @@ describe("registrationTemplate discovery", () => {
       }
     `);
     const units = discoverUnits(file, [CRUD_PATTERN], new ResolutionStore());
-    expect(units).toHaveLength(0);
+    expect(units.map((unit) => unit.routeInfo)).toEqual([
+      { method: "GET", path: null },
+    ]);
+    expect(units[0]?.unreadBinding).toContain("couldn't read the path");
   });
 
   it("reads the resource name from a constant imported from another module", () => {

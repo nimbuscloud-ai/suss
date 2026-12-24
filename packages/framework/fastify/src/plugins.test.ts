@@ -208,13 +208,13 @@ describe("what suss says about a plugin", () => {
     },
   );
 
-  it("leaves out a route in a helper two plugins call, and says so", async () => {
+  it("gives a route in a helper two plugins call no path, and says so", async () => {
     const summaries = await summariesOf(`
       function add(to: any) { to.get("/b", async () => ({})); }
       app.register(async (one) => { add(one); }, { prefix: "/v1" });
       app.register(async (two) => { add(two); }, { prefix: "/v2" });
     `);
-    expect(summaries.flatMap(pathOf)).toEqual([]);
+    expect(summaries.flatMap(pathOf)).toEqual(["GET ?"]);
     expect(
       summaries.flatMap((one) => one.gaps.map((gap) => gap.description)),
     ).toEqual([

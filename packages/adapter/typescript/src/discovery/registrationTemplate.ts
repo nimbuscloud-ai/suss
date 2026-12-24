@@ -22,6 +22,7 @@ import { declarationsBehind } from "../resolve/unfollowedCall.js";
 import { callsResolvingTo } from "./importedCalls.js";
 import {
   type MountPrefixIndex,
+  placementsOf,
   registrationSubjectsOf,
   routePlacements,
   subjectNodeFor,
@@ -57,27 +58,25 @@ export function discoverRegistrationTemplates(
     const args = node.getArguments();
     const subject = subjectOfCall(sourceFile, args, match, resolution);
     for (const reg of match.registrations) {
-      const path = substitutePath(reg.pathTemplate, args, resolution);
-      if (path === null) {
-        // Template referenced a non-literal arg slot; we can still
-        // emit the registration with an opaque marker, but for v0
-        // skip entirely so the report stays clean.
-        continue;
-      }
       const handler = resolveHandler(reg.handlerArg, args, resolution);
       if (handler === null) {
         continue;
       }
-      const written = { method: reg.method.toUpperCase(), path };
+      const written = {
+        method: reg.method.toUpperCase(),
+        path: substitutePath(reg.pathTemplate, args, resolution),
+      };
       results.push(
-        ...routePlacements(
-          written,
-          subject,
-          match.subject === undefined
-            ? undefined
-            : args[match.subject.argument],
-          mountPrefixes,
-          resolution,
+        ...placementsOf(written, (route) =>
+          routePlacements(
+            route,
+            subject,
+            match.subject === undefined
+              ? undefined
+              : args[match.subject.argument],
+            mountPrefixes,
+            resolution,
+          ),
         ).map((placement) => ({
           func: handler.func,
           kind,
@@ -192,6 +191,7 @@ function isModuleFile(filePath: string, module: string): boolean {
   return withoutExtension === named || withoutExtension === `${named}/index`;
 }
 
+/** The path a template gives for one call, or null when an argument in it is missing or isn't a string suss can read. */
 function substitutePath(
   template: string,
   args: Node[],
@@ -210,8 +210,6 @@ function substitutePath(
     }
     const literal = stringValueOf(arg, resolution);
     if (literal === null) {
-      // Non-literal arg in a path slot: return null so caller can
-      // skip this registration. Tombstone emission is a v1 concern.
       return null;
     }
     result += literal;
