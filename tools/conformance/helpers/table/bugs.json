@@ -251,6 +251,78 @@
       "language": "ruby",
       "verdict": "missing",
       "detail": "orders read {*}_orders missing; users read {*}_users missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users read users silent"
+    },
+    {
+      "case": "dict-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra read orders on loadRow"
+    },
+    {
+      "case": "dict-caller",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra read orders on loadRow"
+    },
+    {
+      "case": "library-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users read users silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra read orders on loadRow"
+    },
+    {
+      "case": "library-caller",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra read orders on loadRow"
+    },
+    {
+      "case": "spread-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users read users silent"
+    },
+    {
+      "case": "spread-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra read orders on loadRow"
+    },
+    {
+      "case": "spread-caller",
+      "language": "ruby",
+      "verdict": "silent",
+      "detail": "users read users silent"
+    },
+    {
+      "case": "exported-helper",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders missing"
+    },
+    {
+      "case": "exported-helper",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "fabricated read orders on unknown caller loadRow"
+    },
+    {
+      "case": "exported-helper",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "fabricated read orders on unknown caller loadRow"
     }
   ]
 }
