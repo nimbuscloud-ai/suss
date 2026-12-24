@@ -904,6 +904,74 @@ describe("the functions a route reaches", () => {
       ["helper", "app/main.py::helper@2"],
     ]);
   });
+
+  it("keeps the ids it gave when another file starts to call the first of two functions with one name", async () => {
+    write("app/readers.py", [
+      "class Orders:",
+      "    def read(self):",
+      "        return 0",
+      "",
+      "def first():",
+      "    def read():",
+      "        return 1",
+      "    return read()",
+      "",
+      "def second():",
+      "    def read():",
+      "        return 2",
+      "    return read()",
+    ]);
+    write("app/main.py", [
+      "from app.readers import second",
+      ...APP_HEADER,
+      '@app.get("/a")',
+      "def a():",
+      "    return second()",
+    ]);
+    const before = await extract();
+    write("app/about.py", [
+      "from app.readers import first",
+      ...APP_HEADER,
+      '@app.get("/about")',
+      "def about():",
+      "    return first()",
+    ]);
+    const after = await extract();
+
+    const idsIn = (summaries: BehavioralSummary[]) =>
+      summaries.map((summary) => summary.identity.id);
+    expect(calls(unitNamed(before, "second"))).toEqual([
+      ["read", "app/readers.py::read@2"],
+    ]);
+    expect(calls(unitNamed(after, "second"))).toEqual(
+      calls(unitNamed(before, "second")),
+    );
+    expect(idsIn(after)).toEqual(expect.arrayContaining(idsIn(before)));
+  });
+
+  it("doesn't count the signatures that overload states", async () => {
+    write("app/main.py", [
+      "import typing",
+      "from typing import overload",
+      ...APP_HEADER,
+      "@overload",
+      "def read(key: int) -> int: ...",
+      "",
+      "@typing.overload",
+      "def read(key: str) -> str: ...",
+      "",
+      "def read(key):",
+      "    return key",
+      "",
+      '@app.get("/a")',
+      "def a():",
+      "    return read(1)",
+    ]);
+
+    expect(calls(unitNamed(await extract(), "a"))).toEqual([
+      ["read", "app/main.py::read"],
+    ]);
+  });
 });
 
 describe("the spellings a callee can have", () => {

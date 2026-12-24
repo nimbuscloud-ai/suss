@@ -44,6 +44,61 @@ export function disambiguateSummaryIds(summaries: BehavioralSummary[]): void {
   numberInFileOrder(summaries);
 }
 
+/** A function in the source, whether or not the run has a summary of it. */
+export interface WrittenFunction {
+  /** The file, in the form a summary's `location.file` has. */
+  file: string;
+  name: string;
+  exportPath: string[];
+  /** Where it starts, in the characters `location.span` counts. */
+  start: number;
+}
+
+/**
+ * Give each summary its `location.ordinal`: which one its function is of
+ * those the file has under one id. `written` lists every function of the
+ * run, because a number that counts only the summaries would change with
+ * the first call to an earlier function. Call it before the ids are settled.
+ */
+export function writeOrdinals(
+  summaries: readonly BehavioralSummary[],
+  written: Iterable<WrittenFunction>,
+): void {
+  const starts = new Map<string, number[]>();
+  for (const one of written) {
+    const id = summaryIdFromParts({ ...one, workspace: undefined });
+    const sharing = starts.get(id);
+    if (sharing === undefined) {
+      starts.set(id, [one.start]);
+    } else {
+      sharing.push(one.start);
+    }
+  }
+
+  for (const { identity, location } of summaries) {
+    const start = location.span?.start;
+    if (start === undefined || identity.nameKind === "label") {
+      continue;
+    }
+    const { name, exportPath } = identity;
+    const sharing = starts.get(
+      summaryIdFromParts({
+        workspace: undefined,
+        file: location.file,
+        name,
+        exportPath,
+      }),
+    );
+    if (sharing?.includes(start) !== true) {
+      continue;
+    }
+    const before = sharing.filter((one) => one < start).length;
+    if (before > 0) {
+      location.ordinal = before + 1;
+    }
+  }
+}
+
 /** The place among the functions with its name, for each one whose boundary has no key to tell it apart. */
 function numberByOrdinal(summaries: BehavioralSummary[]): void {
   for (const { identity, location } of summaries) {

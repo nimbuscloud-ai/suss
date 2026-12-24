@@ -215,6 +215,41 @@ describe("the methods a graphql-ruby field's resolver reaches", () => {
     ]);
   });
 
+  it("keeps the ids it gave when another file starts to call the first of two methods with one name", async () => {
+    writeQueryType("orders", ["OrderService.new.call(current_user)"]);
+    write("app/services/order_service.rb", [
+      "class OrderService",
+      "  def self.call(user)",
+      "    user.name",
+      "  end",
+      "",
+      "  def call(user)",
+      "    user.orders",
+      "  end",
+      "end",
+    ]);
+    const before = await extract();
+    write("app/graphql/types/account_type.rb", [
+      "class Types::AccountType < Types::BaseObject",
+      "  field :owner, String, null: false",
+      "",
+      "  def owner(current_user)",
+      "    OrderService.call(current_user)",
+      "  end",
+      "end",
+    ]);
+    const after = await extract();
+
+    const idsIn = (summaries: BehavioralSummary[]) =>
+      summaries.map((summary) => summary.identity.id);
+    const second = "app/services/order_service.rb::OrderService.call@2";
+    expect(idsIn(before)).toContain(second);
+    expect(calls(unitNamed(after, "Query.orders"))).toEqual(
+      calls(unitNamed(before, "Query.orders")),
+    );
+    expect(idsIn(after)).toEqual(expect.arrayContaining(idsIn(before)));
+  });
+
   it("follows a class method called through a local the constant was written to", async () => {
     writeQueryType("orders", [
       "service = OrderService",

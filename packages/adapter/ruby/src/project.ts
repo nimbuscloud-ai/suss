@@ -27,6 +27,7 @@ import {
   recordParameterGaps,
   summaryIdFromParts,
   unfollowedCallGap,
+  writeOrdinals,
 } from "@suss/behavioral-ir";
 import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
@@ -132,7 +133,7 @@ import {
   ReplayFailed,
   reachedFunctions,
 } from "./reach/closure.js";
-import { buildReachContext } from "./reach/context.js";
+import { buildReachContext, writtenFunctions } from "./reach/context.js";
 import {
   lookAgainIn,
   rubyEntryReuse,
@@ -1427,6 +1428,7 @@ async function runRuby(
       exportPath: summary.identity.exportPath,
     });
   }
+  writeOrdinals(summaries, writtenFunctions(plainContext, displayPathOf));
   disambiguateSummaryIds(summaries);
   linkCallsToSummaries(summaries);
   const composed = timer.time("summarize", () => {

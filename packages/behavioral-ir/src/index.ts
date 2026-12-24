@@ -353,6 +353,8 @@ export {
   summaryIdentifier,
   summaryIdFromParts,
   unsettledSummaryId,
+  type WrittenFunction,
+  writeOrdinals,
 } from "./summaryId.js";
 export { isTestFile } from "./testFiles.js";
 export {

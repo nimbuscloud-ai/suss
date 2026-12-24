@@ -18,12 +18,14 @@ import {
   methodsDefinedIn,
   NO_BODY_BLOCKS,
   OWN_BODY_TYPES,
+  spanOf,
 } from "../ast.js";
 import { createConstantFileCache } from "../constantPath.js";
 import { nodeId } from "../facts/values.js";
 import { walkDefinitions } from "../scope.js";
 import { methodDefinitionsIn } from "../values/evaluator.js";
 
+import type { WrittenFunction } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
 import type { AncestorLookup, Ancestry, ReachedBody } from "../ancestry.js";
 import type { BodyBlocks } from "../ast.js";
@@ -140,6 +142,19 @@ export async function buildReachContext(
     dynamicNames,
     loaders,
   };
+}
+
+/** Every method in the run's files, called or not. The number in an id such as `Order.call@2` counts these. */
+export function writtenFunctions(
+  { definitions }: Pick<ReachContext, "definitions">,
+  displayPathOf: (file: string) => string,
+): WrittenFunction[] {
+  const displayed = new Map<string, string>();
+  return [...definitions.values()].map(({ file, node, name, exportPath }) => {
+    const path = displayed.get(file) ?? displayPathOf(file);
+    displayed.set(file, path);
+    return { file: path, name, exportPath, start: spanOf(node).start };
+  });
 }
 
 /**

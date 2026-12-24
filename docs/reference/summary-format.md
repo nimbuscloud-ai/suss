@@ -147,7 +147,7 @@ A callback a pack claims inside that handler, such as the timer `get.setTimeout#
 
 Any other summary gets the boundary only when another summary in the run would have the same id and its boundary has a key. A later one in the same file that still matches gets `@2`, `@3`.
 
-`location.ordinal` is 2 for the second TypeScript function with the unit's name in the file. The first of them doesn't have to be in the run. Such a unit always ends in its boundary or in that number, such as `find@2`, and a new call to the first function doesn't change it.
+`location.ordinal` is 2 for the second function with the unit's name in the file. The first of them doesn't have to be in the run. Such a unit always ends in its boundary or in that number, such as `find@2`, and a new call to the first function doesn't change it. A Python or Ruby method counts under its class, so `Orders.read` and `Users.read` don't get a number.
 
 ### Parameters
 

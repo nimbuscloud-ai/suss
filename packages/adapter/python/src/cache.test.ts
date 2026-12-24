@@ -343,6 +343,44 @@ describe("extractPythonProject's on-disk cache", () => {
       expect(diagnostics[1]?.kind).toBe("partial");
     });
 
+    it("keeps the number of a function when another file starts to call the first one with its name", async () => {
+      shopProject();
+      write(
+        "app/helpers.py",
+        [
+          "def first():",
+          "    def read():",
+          "        return 1",
+          "    return read()",
+          "",
+          "",
+          "def summarize():",
+          "    def read():",
+          "        return 2",
+          "    return read()",
+          "",
+        ].join("\n"),
+      );
+      const files = findPythonFiles(tmpDir);
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files, diagnostics);
+      write(
+        "app/routes/items.py",
+        ITEMS.replace(
+          "from app.deps import current_user",
+          "from app.deps import current_user\nfrom app.helpers import first",
+        ).replace("    return []", "    return first()"),
+      );
+
+      const { cached, cold } = await bothRuns(files, diagnostics);
+
+      expect(before.cold).toContain("app/helpers.py::read@2");
+      expect(before.cold).not.toContain('app/helpers.py::read"');
+      expect(cold).toContain('app/helpers.py::read"');
+      expect(cached).toBe(cold);
+      expect(diagnostics[1]?.kind).toBe("partial");
+    });
+
     it("gives what a run without the cache gives after a wildcard import starts bringing in a called name", async () => {
       const files = shopProject();
       const diagnostics: CacheDiagnostic[] = [];

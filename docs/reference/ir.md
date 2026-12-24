@@ -218,7 +218,7 @@ Location tells you where the code is. Identity tells you what it is, whatever fi
 | `file` | The path from the root of the project the file is in. |
 | `range` | The line range, for a reader and an editor link. |
 | `span` | The character span, which identity and joins measure with, because two functions can share a line and never an offset range. |
-| `ordinal` | 2 for the second function with the unit's name in the file, 3 for the third. It counts functions suss has no summary of too. The TypeScript adapter writes it, and leaves it out for the first. |
+| `ordinal` | 2 for the second function with the unit's name in the file, 3 for the third. It counts functions suss has no summary of too, and is left out for the first. |
 | `workspace` | The name of the project the file is in, from its `package.json`. |
 | `module` | The module of the application the unit is in, by the name the project's `suss.json` gives it. |
 | `inTests` | True when the unit is test code and `file` doesn't show it, because the file's own project starts below the directory `file` is measured from. |
@@ -250,7 +250,7 @@ When two units would still get one id, each gets its boundary key added after a 
 
 A unit whose boundary has no key, such as a helper a route calls, doesn't get anything after a `#`, and is told apart by the number alone. The number is an order, not a line. The id stays the same when the code moves.
 
-In TypeScript, the number is the unit's `ordinal`. If a file has two functions called `find`, the second one is always `find@2`, even when nothing calls the first one and suss has no summary of it. A new call to the first one then leaves the second one's id alone.
+For a function in your code, the number is the unit's `ordinal`. If a file has two functions called `find`, the second one is always `find@2`, even when nothing calls the first one and suss has no summary of it. A new call to the first one then leaves the second one's id alone.
 
 The checker joins on `deployableUnit`. Several Lambdas can each subscribe to one channel with their own handler, and the channel alone doesn't tell you which handler runs where.
 
