@@ -13,11 +13,14 @@
  * overwrites it.
  */
 
+import { isComparison, onlyFilters } from "./comparison.js";
+
 import type { Atom, Literal, Rule, Tuple } from "./index.js";
 
 /** What reading one literal involves once the literals in a step's mask have matched. */
 export interface LiteralStep {
-  negated: boolean;
+  /** Set for a negated literal and for a comparison, which only rule a match out. */
+  filters: boolean;
   arity: number;
   /** The columns a constant or a bound variable fixes, lowest first, and the slot with each value. */
   fixedColumns: readonly number[];
@@ -46,8 +49,8 @@ export interface StepPlan {
   /** Per body position, how to read that literal from here, or undefined once it is taken. */
   literals: readonly (LiteralStep | undefined)[];
   /**
-   * The literals the join weighs next, in body order: negated ones with
-   * every variable bound, and positive ones with a column fixed.
+   * The literals the join weighs next, in body order: the ones that only
+   * filter with every variable bound, and the others with a column fixed.
    */
   candidates: readonly number[];
   /** The first untaken positive literal, read whole when no candidate is, or -1. */
@@ -76,7 +79,7 @@ export interface JoinPlan {
   rule: Rule;
   /** A number of its own, so a database can keep each plan's relations in an array. */
   id: number;
-  /** The body positions of the rule's positive literals, in written order. */
+  /** The body positions of the literals that read rows, in written order. */
   positives: readonly number[];
   /** Constant columns for each positive literal, indexed by position in `positives`. */
   positiveConstants: readonly (ConstantColumns | null)[];
@@ -146,7 +149,7 @@ function compile(rule: Rule): JoinPlan {
   const headSlots = rule.head.terms.map(slotOf);
   const boundByBody = new Set<string>();
   for (const literal of rule.body) {
-    if (!literal.negated) {
+    if (!onlyFilters(literal)) {
       for (const term of literal.terms) {
         if (term.type === "variable") {
           boundByBody.add(term.name);
@@ -158,7 +161,7 @@ function compile(rule: Rule): JoinPlan {
     (term) => term.type === "variable" && !boundByBody.has(term.name),
   );
   const positives = rule.body
-    .map((literal, index) => (literal.negated ? -1 : index))
+    .map((literal, index) => (onlyFilters(literal) ? -1 : index))
     .filter((index) => index !== -1);
   const positiveConstants = positives.map((pos): ConstantColumns | null => {
     const literal = rule.body[pos] as Literal;
@@ -203,10 +206,10 @@ function compile(rule: Rule): JoinPlan {
     const from = rule.body[deltaAt] as Literal;
     const entries: SharedLiteral[] = [];
     let anyFixed = false;
-    if (!from.negated) {
+    if (!onlyFilters(from)) {
       for (let index = 0; index < rule.body.length; index++) {
         const other = rule.body[index] as Literal;
-        if (index === deltaAt || other.negated) {
+        if (index === deltaAt || onlyFilters(other)) {
           continue;
         }
         const column = from.terms.findIndex(
@@ -262,7 +265,7 @@ function stepAt(plan: JoinPlan, taken: number): StepPlan {
   const body = plan.rule.body;
   const bound = plan.initialSlots.map((value) => value !== undefined);
   body.forEach((literal, index) => {
-    if (!literal.negated && taken & (1 << index)) {
+    if (!onlyFilters(literal) && taken & (1 << index)) {
       for (const slot of plan.termSlots[index]) {
         bound[slot] = true;
       }
@@ -279,10 +282,10 @@ function stepAt(plan: JoinPlan, taken: number): StepPlan {
     if (step === undefined) {
       return;
     }
-    if (!step.negated && scanWhole === -1) {
+    if (!step.filters && scanWhole === -1) {
       scanWhole = index;
     }
-    const ready = step.negated
+    const ready = step.filters
       ? step.fixedColumns.length === step.arity
       : step.fixedColumns.length > 0;
     if (ready) {
@@ -307,7 +310,7 @@ function literalStep(
   bound: readonly boolean[],
 ): LiteralStep {
   const step = {
-    negated: literal.negated,
+    filters: onlyFilters(literal),
     arity: slots.length,
     fixedColumns: [] as number[],
     fixedSlots: [] as number[],
@@ -404,8 +407,8 @@ export function headTuple(
   return tupleIn(plan.headSlots, values);
 }
 
-/** A negated literal's tuple, for a literal the step lists as a candidate. */
-export function groundNegated(
+/** The tuple of a literal that only filters, once the step lists it as a candidate. */
+export function groundFilter(
   plan: JoinPlan,
   index: number,
   values: readonly (Atom | undefined)[],
@@ -414,19 +417,20 @@ export function groundNegated(
 }
 
 /**
- * The error for a branch left with only negated literals, each with a
- * variable no positive literal binds. The message gives the first such
+ * The error for a branch left with only literals that filter, each with a
+ * variable no other literal binds. The message gives the first such
  * variable of the first literal left.
  */
-export function unboundNegated(plan: JoinPlan, at: StepPlan): Error {
+export function unboundFilter(plan: JoinPlan, at: StepPlan): Error {
   const index = at.literals.findIndex((step) => step !== undefined);
   const literal = plan.rule.body[index] as Literal;
   const column = (plan.termSlots[index] as readonly number[]).findIndex(
     (slot) => !at.bound[slot],
   );
   const term = literal.terms[column] as { name: string };
+  const kind = isComparison(literal) ? "comparison" : "negated literal";
   return new Error(
-    `unbound variable "${term.name}" in negated literal "${literal.relation}": ` +
-      "negated literals may only use variables bound by earlier positive literals",
+    `unbound variable "${term.name}" in ${kind} "${literal.relation}": ` +
+      `${kind}s may only use variables bound by earlier positive literals`,
   );
 }

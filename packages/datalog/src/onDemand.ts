@@ -13,6 +13,8 @@
  * DESIGN.md has the worked examples and the costs.
  */
 
+import { isComparison } from "./comparison.js";
+
 import type { Literal, Rule, Term } from "./index.js";
 
 /**
@@ -327,12 +329,22 @@ function boundFirst(
         bound.has(term.name),
     ).length;
 
+  // A demand rule's body is what comes before a literal, so a comparison
+  // goes in only once its variables have values.
+  const weight = (literal: Literal): number =>
+    isComparison(literal) &&
+    literal.terms.some(
+      (term) => term.type === "variable" && !bound.has(term.name),
+    )
+      ? -1
+      : boundColumns(literal);
+
   const remaining = [...r.body];
   const body: Literal[] = [];
   while (remaining.length > 0) {
     let pick = 0;
     for (let at = 1; at < remaining.length; at++) {
-      if (boundColumns(remaining[at]) > boundColumns(remaining[pick])) {
+      if (weight(remaining[at]) > weight(remaining[pick])) {
         pick = at;
       }
     }

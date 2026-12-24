@@ -431,13 +431,13 @@ export interface ExplainOptions {
 /**
  * Flatten a proof of one resolution answer into its chain. Returns
  * null for a proof that is not over these rules: an absence (the fact
- * was never derived), or some other rule set's relation.
+ * was never derived), a comparison, or some other rule set's relation.
  */
 export function explainResolutionProof(
   proof: Proof,
   options: ExplainOptions,
 ): ResolutionExplanation | null {
-  if (proof.kind === "absence") {
+  if (proof.kind === "absence" || proof.kind === "comparison") {
     return null;
   }
   if (proof.kind === "derived" && !CHAIN_RELATIONS.has(proof.relation)) {

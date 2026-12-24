@@ -12,17 +12,18 @@
  * positions, which suits the thousands of tuples extraction produces.
  */
 
+import { isTrueOf } from "./comparison.js";
 import { FactIndex, type FactKey } from "./factIndex.js";
 import {
   type ConstantColumns,
   followingStep,
-  groundNegated,
+  groundFilter,
   headTuple,
   type JoinPlan,
   type LiteralStep,
   type SharedLiteral,
   type StepPlan,
-  unboundNegated,
+  unboundFilter,
   unify,
 } from "./joinPlan.js";
 import { isDemandRewritten } from "./onDemand.js";
@@ -50,6 +51,7 @@ import { planStratum, rulesReading, type Stratum } from "./stratum.js";
 
 import type { LeadNotes } from "./leads.js";
 
+export { atMost, differs, less } from "./comparison.js";
 export {
   type ConfidenceLevel,
   confidence,
@@ -442,7 +444,7 @@ export class Database {
 export interface TagAlgebra<Tag> {
   /** What a fact nobody tagged contributes, i.e. every caller-asserted fact. */
   asserted: Tag;
-  /** What a matched negated literal contributes: there is no fact to read. */
+  /** What a matched negated literal or comparison contributes: there is no fact to read. */
   absent: Tag;
   /** The head's tag from the body's, in rule-body order, once per derivation. */
   combine(bodyTags: readonly Tag[], derivation: Derivation): Tag;
@@ -459,12 +461,14 @@ export interface TagAlgebra<Tag> {
 
 /**
  * How one body literal was satisfied: the fact a positive literal
- * matched, or the grounded tuple that was not in the database when a
- * negated literal checked, kept so a proof can point at the absence.
+ * matched, the grounded tuple that was not in the database when a
+ * negated literal checked, kept so a proof can point at the absence, or
+ * the two values a comparison was true of.
  */
 export type BodyMatch =
   | { kind: "fact"; relation: string; tuple: Tuple }
-  | { kind: "absence"; relation: string; tuple: Tuple };
+  | { kind: "absence"; relation: string; tuple: Tuple }
+  | { kind: "comparison"; relation: string; tuple: Tuple };
 
 /**
  * One rule firing, handed to `combine` beside the body tags: the rule
@@ -731,9 +735,9 @@ function evalStep(
   if (index === -1) {
     return;
   }
-  const literal = plan.rule.body[index];
-  if (literal.negated) {
-    if (!emit.db.has(literal.relation, groundNegated(plan, index, values))) {
+  if ((at.literals[index] as LiteralStep).filters) {
+    const literal = plan.rule.body[index] as Literal;
+    if (letsThrough(emit.db, literal, groundFilter(plan, index, values))) {
       evalStep(
         emit,
         plan,
@@ -746,6 +750,13 @@ function evalStep(
     return;
   }
   evalWalk(emit, plan, relations, values, budget, index, nextSource, at);
+}
+
+/** Whether a literal that only filters lets these values through. */
+function letsThrough(db: Database, literal: Literal, tuple: Tuple): boolean {
+  return literal.negated
+    ? !db.has(literal.relation, tuple)
+    : isTrueOf(literal.relation, tuple);
 }
 
 /**
@@ -976,9 +987,9 @@ let nextSource: readonly Tuple[] = [];
 
 /**
  * Which body literal a join reads next, once the literals the step has
- * taken have matched and filled `values`. A negated literal only
- * filters, so it comes as soon as its variables are bound. Otherwise the
- * positive literal with the fewest rows under the bound values comes
+ * taken have matched and filled `values`. A negated literal or a
+ * comparison only filters, so it comes as soon as its variables are
+ * bound. Otherwise the literal with the fewest rows under the bound values comes
  * next, and one that shares no bound variable is scanned whole only when
  * nothing else is left. For a positive literal, the join reads the rows
  * it finds in `nextSource`. Returns -1 when a literal has no rows under
@@ -996,7 +1007,7 @@ function nextLiteral(
   let fewest = 0;
   for (const index of at.candidates) {
     const reading = at.literals[index] as LiteralStep;
-    if (reading.negated) {
+    if (reading.filters) {
       return index;
     }
     const column = narrowestFixed(
@@ -1027,8 +1038,8 @@ function nextLiteral(
     nextSource = db.facts(plan.rule.body[at.scanWhole].relation);
     return at.scanWhole;
   }
-  // Only negated literals with a variable nothing binds are left.
-  throw unboundNegated(plan, at);
+  // Only literals that filter, with a variable nothing binds, are left.
+  throw unboundFilter(plan, at);
 }
 
 /** How many rows the column `narrowestFixed` picked has, or 0 when one of the columns is empty. */
@@ -1259,17 +1270,17 @@ function evaluateRuleTagged<Tag>(
     if (index === -1) {
       return;
     }
-    const literal = body[index];
-    if (literal.negated) {
-      const grounded = groundNegated(plan, index, values);
-      if (!db.has(literal.relation, grounded)) {
+    if ((at.literals[index] as LiteralStep).filters) {
+      const literal = body[index] as Literal;
+      const tuple = groundFilter(plan, index, values);
+      if (letsThrough(db, literal, tuple)) {
         if (readsTags) {
           bodyTags[index] = algebra.absent;
         }
         bodyMatches[index] = {
-          kind: "absence",
+          kind: literal.negated ? "absence" : "comparison",
           relation: literal.relation,
-          tuple: grounded,
+          tuple,
         };
         step(followingStep(plan, at, index));
       }
