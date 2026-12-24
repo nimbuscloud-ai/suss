@@ -55,6 +55,7 @@ import {
   resolveStreamObjects,
   resolveValues,
   writtenValueOf,
+  writtenValuesOf,
   writtenValueUnder,
 } from "./facts/resolve.js";
 import { writtenArgument } from "./facts/values.js";
@@ -140,6 +141,7 @@ export function rubyFactSource(
     db,
     read: () => undefined,
     writtenAs: (key) => writtenValueOf(db, key),
+    writtenAsEach: (key) => writtenValuesOf(db, key),
     writtenUnder: (key, site) => writtenValueUnder(db, key, site),
     anchorCalls: (key) => anchorCallsOf(db, key),
     importedFrom: (key, module) =>

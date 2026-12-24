@@ -1476,12 +1476,14 @@ class FactValue implements ValueOps {
   }
 
   asCalls(): readonly CallOps[] {
-    if (this.asCall({ follow: "namesAndFields" }) !== null) {
+    const isCallHere = isCall(this.key, this.facts);
+    if (!isCallHere && this.asCall({ follow: "namesAndFields" }) !== null) {
       return [];
     }
-    return (this.facts.writtenAsEach?.(this.key) ?? []).flatMap(
-      (key) => factCallOps(key, this.facts) ?? [],
-    );
+    const each = this.facts.writtenAsEach?.(this.key) ?? [];
+    return isCallHere && each.length === 1
+      ? []
+      : each.flatMap((key) => factCallOps(key, this.facts) ?? []);
   }
 
   nothing(): boolean {
