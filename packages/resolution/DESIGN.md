@@ -911,13 +911,14 @@ target. Such a write has a key of its own, the target's with a `=` after
 it, so that an adapter can say `elementOf` or `entersAs` about it. The
 read, or the join, then has `writesUnstated`.
 
-An adapter supplies a table from its node types to a `Flow`, which says
-how a construct runs: which parts come first, which may be skipped,
-which go round, and where it leaves. A statement the table doesn't have
-counts as one that may run any part of itself, so nothing written before
-it is hidden. The walk lowers a body through the table into the few
-statements in `statements.ts` and goes through them in order, with one
-point for each name.
+The walk goes through the few statements in `statements.ts` in order,
+with one point for each name. There are two ways to get them. For Python,
+`statementsOfBody` makes them from the function's body, which
+`src/body/README.md` describes. The TypeScript and Ruby adapters supply a
+table from their node types to a `Flow`, which says how a construct runs:
+which parts come first, which may be skipped, which go round, and where
+it leaves. Syntax that the body or the table doesn't know may run any
+part of itself, so nothing written before it is hidden.
 
 - At the top of a loop a name has a join of what it had before the loop
   and what the end of a round leaves in it.
@@ -935,9 +936,9 @@ point for each name.
 
 Two methods check the walk. `reachingWrites.ts` works out the same
 answer with sets of writes, which costs too much to run on a project,
-and the tests compare the two on random programs. Each table is also
-checked with random programs in its language. A test runs them, and
-every value a read got has to be on the walk's list.
+and the tests compare the two on random programs. Python and Ruby are
+also checked with random programs in the language itself. A test runs
+them, and every value a read got has to be on the walk's list.
 
 ## What runs before what
 
