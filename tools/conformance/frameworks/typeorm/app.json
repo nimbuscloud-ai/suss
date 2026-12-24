@@ -1,0 +1,9 @@
+{
+  "protocol": "store",
+  "lang": "typescript",
+  "packs": ["nestjs-rest", "typeorm=suss.typeorm.json"],
+  "install": "npm",
+  "start": ["npm", "run", "start"],
+  "packages": ["typeorm"],
+  "versions": ["0", "1"]
+}

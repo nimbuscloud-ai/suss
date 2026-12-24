@@ -1,0 +1,105 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "access",
+        "unit": "OrdersController.createOrder",
+        "access": "write",
+        "table": "orders"
+      },
+      "instead": { "columns": ["*"] },
+      "bug": "TypeORM writes the title and the slug, which a BeforeInsert listener in the base class fills in. suss doesn't follow the object through create(), so it says every column is written."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "RefundsController.createRefund",
+        "access": "write",
+        "table": "refunds"
+      },
+      "instead": { "columns": ["*"], "kept": "always" },
+      "bug": "A BeforeInsert listener throws for a refund above 100, and nothing is written. suss says the refund is always written, with every column, because it doesn't follow the object through create()."
+    },
+    {
+      "row": { "kind": "end", "unit": "RefundsController.createRefund" },
+      "removes": { "ends": ["raises AmountTooHigh"] },
+      "bug": "The error of the listener reaches the caller. suss says the method always returns."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "MembersController.listMembers",
+        "access": "read",
+        "table": "members"
+      },
+      "removes": { "filters": ["deletedAt"] },
+      "bug": "The entity has a DeleteDateColumn, so TypeORM leaves out members with a deletedAt. suss says the method reads all of them."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "MembersController.findMembers",
+        "access": "read",
+        "table": "members"
+      },
+      "removes": { "filters": ["deletedAt"] },
+      "bug": "The entity has a DeleteDateColumn, so TypeORM leaves out members with a deletedAt. suss lists the filter on name alone."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "BasketsController.fillBasket",
+        "access": "write",
+        "table": "baskets"
+      },
+      "adds": { "columns": ["items"] },
+      "bug": "items is a relation, and baskets has no such column. suss lists it as one that is written."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "BasketsController.fillBasket",
+        "access": "write",
+        "table": "basket_items"
+      },
+      "missing": true,
+      "bug": "The relation cascades, so TypeORM writes the item to basket_items. suss lists the write of the basket alone."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "InvoicesController.payInvoice",
+        "access": "write",
+        "table": "invoices"
+      },
+      "removes": { "filters": ["id"] },
+      "instead": { "columns": ["*"] },
+      "bug": "save writes the status, the one column that changed, for the invoice with that id. suss says every column is written, and doesn't say for which row."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "BookingsController.bookAndFail",
+        "access": "write",
+        "table": "bookings"
+      },
+      "missing": true,
+      "bug": "The transaction's manager writes a booking, and the error undoes it. suss doesn't read calls on that manager."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "BookingsController.book",
+        "access": "write",
+        "table": "bookings"
+      },
+      "missing": true,
+      "bug": "The transaction's manager writes a booking. suss doesn't read calls on that manager."
+    },
+    {
+      "row": { "kind": "end", "unit": "BookingsController.bookAndFail" },
+      "instead": { "ends": ["returns"] },
+      "bug": "The error passes through the transaction, and the caller gets FullyBooked. suss says the method returns."
+    }
+  ]
+}

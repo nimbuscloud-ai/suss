@@ -1,0 +1,117 @@
+{
+  "packages": { "typeorm": "0.3.31" },
+  "routes": [],
+  "accesses": [
+    {
+      "unit": "OrdersController.createOrder",
+      "table": "orders",
+      "access": "write",
+      "columns": ["slug", "title"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "OrdersController.renameOrders",
+      "table": "orders",
+      "access": "write",
+      "columns": ["title"],
+      "filters": ["slug"],
+      "kept": "always"
+    },
+    {
+      "unit": "RefundsController.createRefund",
+      "table": "refunds",
+      "access": "write",
+      "columns": ["amount"],
+      "filters": [],
+      "kept": "sometimes"
+    },
+    {
+      "unit": "MembersController.listMembers",
+      "table": "members",
+      "access": "read",
+      "columns": [],
+      "filters": ["deletedAt"]
+    },
+    {
+      "unit": "MembersController.findMembers",
+      "table": "members",
+      "access": "read",
+      "columns": [],
+      "filters": ["deletedAt", "name"]
+    },
+    {
+      "unit": "MembersController.listAllMembers",
+      "table": "members",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "BasketsController.fillBasket",
+      "table": "baskets",
+      "access": "write",
+      "columns": ["owner"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "BasketsController.fillBasket",
+      "table": "basket_items",
+      "access": "write",
+      "columns": ["basketId", "sku"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "InvoicesController.payInvoice",
+      "table": "invoices",
+      "access": "read",
+      "columns": [],
+      "filters": ["id"]
+    },
+    {
+      "unit": "InvoicesController.payInvoice",
+      "table": "invoices",
+      "access": "write",
+      "columns": ["status"],
+      "filters": ["id"],
+      "kept": "sometimes"
+    },
+    {
+      "unit": "BookingsController.bookAndFail",
+      "table": "bookings",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "never"
+    },
+    {
+      "unit": "BookingsController.book",
+      "table": "bookings",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "always"
+    }
+  ],
+  "ends": [
+    { "unit": "OrdersController.createOrder", "ends": ["returns"] },
+    { "unit": "OrdersController.renameOrders", "ends": ["returns"] },
+    {
+      "unit": "RefundsController.createRefund",
+      "ends": ["raises AmountTooHigh", "returns"]
+    },
+    { "unit": "MembersController.listMembers", "ends": ["returns"] },
+    { "unit": "MembersController.findMembers", "ends": ["returns"] },
+    { "unit": "MembersController.listAllMembers", "ends": ["returns"] },
+    { "unit": "BasketsController.fillBasket", "ends": ["returns"] },
+    { "unit": "InvoicesController.payInvoice", "ends": ["returns"] },
+    {
+      "unit": "BookingsController.bookAndFail",
+      "ends": ["raises FullyBooked"]
+    },
+    { "unit": "BookingsController.book", "ends": ["returns"] }
+  ],
+  "sends": []
+}
