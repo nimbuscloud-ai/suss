@@ -188,11 +188,26 @@ names and the object itself as `default`, because that's what
 that two branches of an `if` set is left out, since either could be the
 one that counts.
 
+Which object a member is written on decides whether it's exported.
+`exports` and `module.exports` start as one object, and `commonJs.ts`
+follows each assignment that gives either of them another one, and each
+variable that is set to one of them:
+
+| The file | What it exports |
+|---|---|
+| `const h = module.exports; h.load = load;` | `load` |
+| `const h = {}; h.load = load; module.exports = h;` | `load` |
+| `const h = module.exports; module.exports = main; h.load = load;` | `main` alone |
+
+A variable that is given two values may be either object, so an export
+written through it is left out.
+
 A file can read its own exports too, as `router.get("/", exports.list)`
 does. `exports` and `module.exports` are stated as an import of the file
 itself, so the rules for `require("./lib").list` cover it. When the file
 ends with `module.exports = router`, no other file can get `exports.list`,
-and the read is bound to the value the file wrote there.
+and the read is bound to the value the file wrote there. `h.list` is bound
+to its value the same way.
 
 Several values can go into one question. `resolveWrittenValues`,
 `resolveCallables`, `resolveCalledFunctions` and `importOriginsOfMany`

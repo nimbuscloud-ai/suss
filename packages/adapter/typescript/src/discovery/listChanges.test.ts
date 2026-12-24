@@ -240,6 +240,16 @@ describe("a list of routers that something may change before the loop", () => {
         "/routes.ts": `import { users } from "./routers";\nexport default [{ path: "/u", route: users }];`,
       },
     ],
+    ...["module.exports.all", "h.all"].map(
+      (exported): [string, string, string, Files] => [
+        `a list written to ${exported}`,
+        `const { all } = require("./routes");\nfor (const r of all) { app.use(r.path, r.route); }`,
+        "routes.ts:3",
+        {
+          "/routes.ts": `import { users } from "./routers"; ${LIST}\nconst h = module.exports;\n${exported} = routes;`,
+        },
+      ],
+    ),
     [
       "an export list",
       `import { all } from "./routes";\nfor (const r of all) { app.use(r.path, r.route); }`,

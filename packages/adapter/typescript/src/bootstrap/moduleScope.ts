@@ -33,7 +33,8 @@ export function scopeFilesAsModules(project: Project): void {
   };
 }
 
-const COMMON_JS = /\brequire\s*\(|\bmodule\.exports\b|\bexports\.\w/;
+const COMMON_JS =
+  /\brequire\s*\(|\bmodule\.exports\b|\bexports\.\w|=\s*exports\s*(?:[;,=]|$)/m;
 const LOADS_WITHOUT_REQUIRE = /\bimport\s*\(|\bcreateRequire\b/;
 
 function markAsModule(file: ts.SourceFile): void {

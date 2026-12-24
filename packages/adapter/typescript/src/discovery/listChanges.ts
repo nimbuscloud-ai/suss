@@ -9,6 +9,7 @@
 import { Node } from "ts-morph";
 
 import { writeNodesOf, writesThroughLocal } from "../facts/assignments.js";
+import { isWithinExports } from "../facts/commonJs.js";
 import { globalNameOf } from "../facts/extract.js";
 import {
   ARRAY_RECEIVER_WRITES,
@@ -77,7 +78,6 @@ export function changesInItsFile(
 const LISTINGS = new Set(["Object.entries", "Object.values"]);
 const REORDERS = new Set(["sort", "reverse"]);
 const ARRAY_READS = BUILT_IN_METHODS_LEAVING_VALUES_ALONE.get("Array");
-const COMMONJS_EXPORT = /^(?:module\.)?exports\b/;
 
 /** What may change a list `readAs` came to, or null when nothing does. */
 export function changeToList(literal: Node, readAs: Node): ListChange | null {
@@ -124,8 +124,7 @@ function exportsValue(value: Node): boolean {
   return (
     Node.isExportAssignment(parent) ||
     Node.isExportSpecifier(parent) ||
-    (Node.isBinaryExpression(parent) &&
-      COMMONJS_EXPORT.test(parent.getLeft().getText()))
+    (Node.isBinaryExpression(parent) && isWithinExports(parent.getLeft()))
   );
 }
 

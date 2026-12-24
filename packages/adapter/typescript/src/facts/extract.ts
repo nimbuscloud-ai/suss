@@ -85,7 +85,8 @@ import {
 } from "./assignments.js";
 import {
   commonJsExportsOf,
-  droppedExportReadBy,
+  exportReadBy,
+  isExportedObject,
   isOwnExportsObject,
   type RuntimeLoad,
   runtimeLoadOf,
@@ -1105,14 +1106,16 @@ export function emitValue(
   // `exports.list` read in the file that wrote it is the same value another
   // file gets with `require`, so the rules for a module follow it.
   if (isOwnExportsObject(expression)) {
-    const file = expression.getSourceFile().getFilePath();
-    fact(db, "imports", id, file, NAMESPACE_IMPORT_NAME);
-    fact(db, "imports", id, file, WHOLE_EXPORT_NAME);
+    if (isExportedObject(expression)) {
+      const file = expression.getSourceFile().getFilePath();
+      fact(db, "imports", id, file, NAMESPACE_IMPORT_NAME);
+      fact(db, "imports", id, file, WHOLE_EXPORT_NAME);
+    }
     return id;
   }
-  const dropped = droppedExportReadBy(expression);
-  if (dropped !== null && Node.isExpression(dropped)) {
-    fact(db, "binds", id, emitValue(db, table, dropped));
+  const written = exportReadBy(expression);
+  if (written !== null && Node.isExpression(written)) {
+    fact(db, "binds", id, emitValue(db, table, written));
     return id;
   }
 
