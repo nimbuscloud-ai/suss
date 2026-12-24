@@ -2178,7 +2178,7 @@ export class ResolutionStore {
    * them all is what keeps the answer the same whatever was asked first.
    * Every search for callers comes through here, and this records it.
    */
-  private readPossibleCallersOf(target: SourceFile): readonly SourceFile[] {
+  readPossibleCallersOf(target: SourceFile): readonly SourceFile[] {
     this.callerReads += 1;
     const targetPath = target.getFilePath();
     recordCallerSearch(targetPath);

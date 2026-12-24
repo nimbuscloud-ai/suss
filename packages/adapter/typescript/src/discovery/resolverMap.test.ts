@@ -36,9 +36,13 @@ function unitsOf(server: string, desk = ""): DiscoveredUnit[] {
   return discoverUnits(file, [PATTERN], new ResolutionStore());
 }
 
-/** Each unit's name, with `?` after a field with no function read, and `...` for a part that went unread. */
 function resolversOf(server: string, desk?: string): string[] {
-  return unitsOf(server, desk)
+  return namesOf(unitsOf(server, desk));
+}
+
+/** Each unit's name, with `?` after a field with no function read, and `...` for a part that went unread. */
+function namesOf(units: readonly DiscoveredUnit[]): string[] {
+  return units
     .map((unit) => {
       if (unit.resolverInfo?.fieldName === "") {
         return `${unit.resolverInfo.typeName ?? "any type"}...`;
@@ -122,6 +126,22 @@ describe("a resolver map put together from other parts", () => {
       `import { desk } from "./desk.js"; new ApolloServer({ ...desk, introspection: true });`,
       `export const desk = { typeDefs: "", resolvers: { Query: { exhibits: () => 1, hours: () => 2 } } };`,
     ],
+    "a field set after the map is made": [
+      `import { desk } from "./desk.js"; const Query: any = { exhibits: () => 1 }; Query.hours = desk; new ApolloServer({ typeDefs: "", resolvers: { Query } });`,
+      "export const desk = () => 2;",
+    ],
+    "Object.assign with another map": [
+      query("Object.assign({ exhibits: () => 1 }, desk)"),
+      "export const desk = { hours: () => 2 };",
+    ],
+    "a field set on a type taken out of the map": [
+      `import { desk } from "./desk.js"; const resolvers: any = { Query: { exhibits: () => 1 } }; const { Query } = resolvers; Query.hours = desk; new ApolloServer({ typeDefs: "", resolvers });`,
+      "export const desk = () => 2;",
+    ],
+    "a type set after the map is made": [
+      `import { desk } from "./desk.js"; const resolvers: any = {}; resolvers.Query = desk; new ApolloServer({ typeDefs: "", resolvers });`,
+      "export const desk = { exhibits: () => 1, hours: () => 2 };",
+    ],
   };
 
   for (const [label, [server, desk]] of Object.entries(followed)) {
@@ -135,33 +155,13 @@ describe("a resolver map put together from other parts", () => {
 });
 
 describe("a resolver suss knows by its field alone", () => {
-  const known: Record<string, [server: string, desk: string]> = {
-    "a library's wrapper around the function": [
-      `import { cached } from "lib"; ${query("{ exhibits: () => 1, hours: cached(() => 2) }")}`,
-      "",
-    ],
-    "a field set after the map is made": [
-      `import { desk } from "./desk.js"; const Query: any = { exhibits: () => 1 }; Query.hours = desk; new ApolloServer({ typeDefs: "", resolvers: { Query } });`,
-      "export const desk = () => 2;",
-    ],
-    "Object.assign with another map": [
-      query("Object.assign({ exhibits: () => 1 }, desk)"),
-      "export const desk = { hours: () => 2 };",
-    ],
-    "a parameter spread into the result of a function called twice": [
-      query("{ exhibits: () => 1, ...desk({ hours: () => 2 }) }"),
-      "export function desk(more: object) { return { ...more }; } export const rest = desk({ slots: () => 3 });",
-    ],
-  };
-
-  for (const [label, [server, desk]] of Object.entries(known)) {
-    it(`lists the field of ${label}`, () => {
-      expect(resolversOf(server, desk)).toEqual([
-        "Query.exhibits",
-        "Query.hours?",
-      ]);
-    });
-  }
+  it("lists the field of a library's wrapper around the function", () => {
+    expect(
+      resolversOf(
+        `import { cached } from "lib"; ${query("{ exhibits: () => 1, hours: cached(() => 2) }")}`,
+      ),
+    ).toEqual(["Query.exhibits", "Query.hours?"]);
+  });
 
   it("lists a subscription written as an object", () => {
     expect(
@@ -198,6 +198,10 @@ describe("a resolver map suss couldn't read all of", () => {
       query("{ exhibits: () => 1, [process.env.FIELD!]: () => 2 }"),
       "",
     ],
+    "a parameter spread into the result of a function called twice": [
+      query("{ exhibits: () => 1, ...desk({ hours: () => 2 }) }"),
+      "export function desk(more: object) { return { ...more }; } export const rest = desk({ slots: () => 3 });",
+    ],
   };
 
   for (const [label, [server, desk]] of Object.entries(unread)) {
@@ -233,6 +237,37 @@ describe("a resolver map suss couldn't read all of", () => {
     ).toEqual(["Query.exhibits", "any type..."]);
   });
 
+  it("says so for a list that gets another map later", () => {
+    expect(
+      resolversOf(
+        `const maps = [{ Query: { exhibits: () => 1 } }]; maps.push({ Query: { hours: () => 2 } }); new ApolloServer({ typeDefs: "", resolvers: maps });`,
+      ),
+    ).toEqual(["Query.exhibits", "any type..."]);
+  });
+
+  const changedLater: Record<string, string> = {
+    "replaced by a copy with more":
+      "const resolvers: any = { Query: { exhibits: () => 1 } }; resolvers.Query = { ...resolvers.Query, hours: () => 2 };",
+    "set after the map is made, then changed":
+      "const resolvers: any = {}; resolvers.Query = { exhibits: () => 1 }; resolvers.Query.hours = () => 2;",
+    "set after the map is made, then changed under another name":
+      "const resolvers: any = {}; resolvers.Query = { exhibits: () => 1 }; const fields = resolvers.Query; fields.hours = () => 2;",
+    "spread into the map, then changed there":
+      "const base: any = { Query: { exhibits: () => 1 } }; const resolvers: any = { ...base }; resolvers.Query.hours = () => 2;",
+    "copied into the map, then changed there":
+      "const resolvers: any = {}; Object.assign(resolvers, { Query: { exhibits: () => 1 } }); resolvers.Query.hours = () => 2;",
+  };
+
+  for (const [label, written] of Object.entries(changedLater)) {
+    it(`says so for a type ${label}`, () => {
+      expect(
+        resolversOf(
+          `${written} new ApolloServer({ typeDefs: "", resolvers });`,
+        ),
+      ).toEqual(["Query...", "Query.exhibits"]);
+    });
+  }
+
   it("points at the part, and gives the server's schema", () => {
     const [unreadPart] = unitsOf(
       `import { fields } from "lib";
@@ -254,4 +289,158 @@ describe("a resolver map suss couldn't read all of", () => {
       "suss couldn't read all the Query resolvers here, so there may be fields it doesn't list",
     );
   });
+});
+
+describe("a resolver map that another file writes out", () => {
+  /** How the server's file gets the map, and how the other file exports it. */
+  const ways: Record<string, [server: string, exported: string]> = {
+    "imported by name": [
+      `import { resolvers } from "./resolvers.js"; new ApolloServer({ typeDefs: "", resolvers });`,
+      "export { resolvers };",
+    ],
+    "imported by default": [
+      `import resolvers from "./resolvers.js"; new ApolloServer({ typeDefs: "", resolvers });`,
+      "export default resolvers;",
+    ],
+    "read off the imported module": [
+      `import * as file from "./resolvers.js"; new ApolloServer({ typeDefs: "", resolvers: file.all.resolvers });`,
+      "export const all = { resolvers };",
+    ],
+    "taken out of an imported object": [
+      `import { all } from "./resolvers.js"; const { resolvers } = all; new ApolloServer({ typeDefs: "", resolvers });`,
+      "export const all = { resolvers };",
+    ],
+    "spread into a map of its own": [
+      `import { resolvers } from "./resolvers.js"; new ApolloServer({ typeDefs: "", resolvers: { ...resolvers } });`,
+      "export { resolvers };",
+    ],
+    "taken out of what require gives": [
+      `const { resolvers } = require("./resolvers"); new ApolloServer({ typeDefs: "", resolvers });`,
+      "module.exports = { resolvers };",
+    ],
+    "read off what require gives": [
+      `const all = require("./resolvers"); new ApolloServer({ typeDefs: "", resolvers: all.resolvers });`,
+      "exports.resolvers = resolvers;",
+    ],
+    "through a function taken out of what require gives": [
+      `const { wrap, resolvers } = require("./resolvers"); new ApolloServer({ typeDefs: "", resolvers: wrap(resolvers) });`,
+      "function wrap(map) { return map; } module.exports = { wrap, resolvers };",
+    ],
+    "required whole": [
+      `const resolvers = require("./resolvers"); new ApolloServer({ typeDefs: "", resolvers });`,
+      "module.exports = resolvers;",
+    ],
+    "required inside the config": [
+      `new ApolloServer({ typeDefs: "", resolvers: require("./resolvers") });`,
+      "module.exports = resolvers;",
+    ],
+    "required and spread into a map of its own": [
+      `const { resolvers } = require("./resolvers"); new ApolloServer({ typeDefs: "", resolvers: { ...resolvers } });`,
+      "module.exports = { resolvers };",
+    ],
+  };
+
+  const MAP = "const resolvers = { Query: { exhibits: () => 1 } };";
+  /** What the other file writes, and the resolvers a server has from it. */
+  const maps: Record<string, [written: string, expected: string[]]> = {
+    "that never changes": [MAP, ["Query.exhibits"]],
+    "with a field set later": [
+      `${MAP} resolvers.Query.hours = () => 2;`,
+      ["Query.exhibits", "Query.hours"],
+    ],
+    "with a type set later": [
+      `${MAP} resolvers.Mutation = { book: () => 2 };`,
+      ["Mutation.book", "Query.exhibits"],
+    ],
+    "with an object copied into it later": [
+      `${MAP} Object.assign(resolvers.Query, { hours: () => 2 });`,
+      ["Query.exhibits", "Query.hours"],
+    ],
+    "that a function of the project adds to": [
+      `${MAP} function open(map) { map.Query.hours = () => 2; } open(resolvers);`,
+      ["Query.exhibits", "Query.hours"],
+    ],
+    "that a library may add to": [
+      `${MAP} extend(resolvers);`,
+      ["Query.exhibits", "any type..."],
+    ],
+    "with a library's fields copied into it": [
+      `${MAP} Object.assign(resolvers.Query, fields);`,
+      ["Query...", "Query.exhibits"],
+    ],
+    "with a library's fields spread into it": [
+      "const resolvers = { Query: { exhibits: () => 1, ...fields } };",
+      ["Query...", "Query.exhibits"],
+    ],
+    "with a key worked out as it runs": [
+      "const resolvers = { Query: { exhibits: () => 1, [process.env.FIELD]: () => 2 } };",
+      ["Query...", "Query.exhibits"],
+    ],
+    "with a field set later under such a key": [
+      `${MAP} resolvers.Query[process.env.FIELD] = () => 2;`,
+      ["Query...", "Query.exhibits"],
+    ],
+  };
+
+  /** The resolvers of a server whose map is in `resolvers.ts`, with one more file that imports the map. */
+  function withAnother(name: string, written: string): string[] {
+    const project = createTestProject();
+    project.createSourceFile("resolvers.ts", `export ${MAP}`);
+    project.createSourceFile(
+      name,
+      `import { resolvers } from "./resolvers.js"; ${written}`,
+    );
+    const file = project.createSourceFile(
+      "server.ts",
+      `import { ApolloServer } from "@apollo/server"; import { resolvers } from "./resolvers.js"; new ApolloServer({ typeDefs: "", resolvers });`,
+    );
+    return namesOf(discoverUnits(file, [PATTERN], new ResolutionStore()));
+  }
+
+  it("has the field that a third file sets on it", () => {
+    expect(withAnother("hours.ts", "resolvers.Query.hours = () => 2;")).toEqual(
+      ["Query.exhibits", "Query.hours"],
+    );
+  });
+
+  it("has the field that a third file sets through a cast", () => {
+    expect(
+      withAnother("hours.ts", "(resolvers as any).Query.hours = () => 2;"),
+    ).toEqual(["Query.exhibits", "Query.hours"]);
+  });
+
+  it("doesn't have a field that only a test sets", () => {
+    expect(
+      withAnother(
+        "resolvers.test.ts",
+        "resolvers.Query.hours = () => 2; resolvers.Query.exhibits = () => 3;",
+      ),
+    ).toEqual(["Query.exhibits"]);
+  });
+
+  for (const [way, [server, exported]] of Object.entries(ways)) {
+    const isRequired = server.includes("require(");
+    const load = (names: string, from: string) =>
+      isRequired
+        ? `const { ${names} } = require("${from}");`
+        : `import { ${names} } from "${from}";`;
+    const extension = isRequired ? "js" : "ts";
+
+    for (const [map, [written, expected]] of Object.entries(maps)) {
+      it(`${way}, ${map}`, () => {
+        const project = createTestProject();
+        project.createSourceFile(
+          `resolvers.${extension}`,
+          `${load("fields, extend", "lib")}\n${written}\n${exported}`,
+        );
+        const file = project.createSourceFile(
+          `server.${extension}`,
+          `${load("ApolloServer", "@apollo/server")}\n${server}`,
+        );
+        expect(
+          namesOf(discoverUnits(file, [PATTERN], new ResolutionStore())),
+        ).toEqual(expected);
+      });
+    }
+  }
 });
