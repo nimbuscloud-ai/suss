@@ -1099,6 +1099,51 @@ describe("a cached run after an edit to package.json", () => {
     });
   });
 
+  it("keeps two helpers' routers apart when one is renamed to the other's name and back", async () => {
+    const helpersWith = (router: string) =>
+      fs.writeFileSync(
+        path.join(root, "helpers.ts"),
+        `
+          import express, { Router } from "express";
+          export function one(app: express.Express) {
+            const r = Router();
+            r.get("/a", (req, res) => { res.json({}); });
+            app.use("/one", r);
+          }
+          export function two(app: express.Express) {
+            const ${router} = Router();
+            ${router}.get("/b", (req, res) => { res.json({}); });
+            app.use("/two", ${router});
+          }
+        `,
+      );
+    fs.writeFileSync(
+      path.join(root, "app.ts"),
+      `
+        import express from "express";
+        import { one, two } from "./helpers";
+        const app = express();
+        one(app);
+        two(app);
+        app.listen(3000);
+      `,
+    );
+    const mounted = expect.arrayContaining(["/one/a", "/two/b"]);
+
+    helpersWith("users");
+    expect((await cachedRun(MANIFEST)).paths).toEqual(mounted);
+    helpersWith("r");
+    expect(await cachedRun(MANIFEST)).toMatchObject({
+      paths: mounted,
+      served: "partial",
+    });
+    helpersWith("users");
+    expect(await cachedRun(MANIFEST)).toMatchObject({
+      paths: mounted,
+      served: "partial",
+    });
+  });
+
   it("counts the mount in a test folder's helper only while production code imports it", async () => {
     const write = (name: string, text: string) => {
       fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
@@ -1150,6 +1195,185 @@ describe("a cached run after an edit to package.json", () => {
     expect((await cachedRun(MANIFEST)).doubts).toEqual(imported);
     appWithSetup("");
     expect((await cachedRun(MANIFEST)).doubts).toEqual(onlyTests);
+  });
+});
+
+describe("a router whose variable has the same name as another in its file", () => {
+  /** A function that mounts its own router, with one route on it. */
+  const helper = (name: string, prefix: string, path: string, router = "r") => `
+    export function ${name}(app: express.Express) {
+      const ${router} = Router();
+      ${router}.get("${path}", (req, res) => { res.json({}); });
+      app.use("${prefix}", ${router});
+    }
+  `;
+  const IMPORTS = `import express, { Router } from "express";`;
+  const ONE = helper("one", "/one", "/a");
+  const TWO = helper("two", "/two", "/b");
+  const START =
+    "const app = express();\none(app);\ntwo(app);\napp.listen(3000);";
+
+  it.each<[string, Record<string, string>, string[]]>([
+    [
+      "in two helpers beside the app",
+      { "/app.ts": `${IMPORTS}${ONE}${TWO}${START}` },
+      ["/one/a", "/two/b"],
+    ],
+    [
+      "in two helpers of one other file",
+      {
+        "/helpers.ts": `${IMPORTS}${ONE}${TWO}`,
+        "/app.ts": `import express from "express";\nimport { one, two } from "./helpers";\n${START}`,
+      },
+      ["/one/a", "/two/b"],
+    ],
+    [
+      "in two helpers with a file each",
+      {
+        "/one.ts": `${IMPORTS}${ONE}`,
+        "/two.ts": `${IMPORTS}${TWO}`,
+        "/app.ts": `import express from "express";\nimport { one } from "./one";\nimport { two } from "./two";\n${START}`,
+      },
+      ["/one/a", "/two/b"],
+    ],
+    [
+      "in a function nested in the other's",
+      {
+        "/app.ts": `
+          ${IMPORTS}
+          function outer(app: express.Express) {
+            const r = Router();
+            function inner(parent: Router) {
+              const r = Router();
+              r.get("/b", (req, res) => { res.json({}); });
+              parent.use("/inner", r);
+            }
+            inner(r);
+            r.get("/a", (req, res) => { res.json({}); });
+            app.use("/outer", r);
+          }
+          const app = express();
+          outer(app);
+          app.listen(3000);
+        `,
+      },
+      ["/outer/a", "/outer/inner/b"],
+    ],
+    [
+      "in a function, over one the module declares",
+      {
+        "/app.ts": `
+          ${IMPORTS}
+          const app = express();
+          const r = Router();
+          r.get("/a", (req, res) => { res.json({}); });
+          app.use("/module", r);
+          function own() {
+            const r = Router();
+            r.get("/b", (req, res) => { res.json({}); });
+            app.use("/own", r);
+          }
+          own();
+          app.listen(3000);
+        `,
+      },
+      ["/module/a", "/own/b"],
+    ],
+    [
+      "in a block, over one outside it",
+      {
+        "/app.ts": `
+          ${IMPORTS}
+          const app = express();
+          const r = Router();
+          {
+            const r = Router();
+            r.get("/b", (req, res) => { res.json({}); });
+            app.use("/block", r);
+          }
+          r.get("/a", (req, res) => { res.json({}); });
+          app.use("/outside", r);
+          app.listen(3000);
+        `,
+      },
+      ["/block/b", "/outside/a"],
+    ],
+    [
+      "as the parameter of two functions given different routers",
+      {
+        "/app.ts": `
+          ${IMPORTS}
+          const app = express();
+          const first = Router();
+          const second = Router();
+          function listOrders(r: Router) {
+            r.get("/a", (req, res) => { res.json({}); });
+          }
+          function listUsers(r: Router) {
+            r.get("/b", (req, res) => { res.json({}); });
+          }
+          listOrders(first);
+          listUsers(second);
+          app.use("/first", first);
+          app.use("/second", second);
+          app.listen(3000);
+        `,
+      },
+      ["/first/a", "/second/b"],
+    ],
+  ])("%s", async (_where, files, paths) => {
+    expect(pathsOf(await extracted(files))).toEqual(paths);
+  });
+
+  it("reads no route from a parameter that isn't the app", async () => {
+    const summaries = await extracted({
+      "/app.ts": `
+        import express from "express";
+        interface Cache { get(key: string, fill: () => string): string }
+        const app = express();
+        app.get("/a", (req, res) => { res.json({}); });
+        export function warm(app: Cache) {
+          app.get("/not-a-route", () => "x");
+        }
+        app.listen(3000);
+      `,
+    });
+
+    expect(pathsOf(summaries)).toEqual(["/a"]);
+  });
+
+  // The store has no facts for such a file, so nothing follows its mounts.
+  it("still lists the routes of a JavaScript file the tsconfig leaves out", async () => {
+    const project = new Project({
+      useInMemoryFileSystem: true,
+      compilerOptions: { ...testCompilerOptions, allowJs: false },
+    });
+    project.createSourceFile(
+      "/app.js",
+      `
+        import express, { Router } from "express";
+        const app = express();
+        function one() {
+          const r = Router();
+          r.get("/a", (req, res) => { res.json({}); });
+          app.use("/one", r);
+        }
+        function two() {
+          const r = Router();
+          r.get("/b", (req, res) => { res.json({}); });
+          app.use("/two", r);
+        }
+        one();
+        two();
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [expressLikePack],
+      cacheDir: null,
+    }).extractAll();
+
+    expect(pathsOf(summaries)).toEqual(["/a", "/b"]);
   });
 });
 

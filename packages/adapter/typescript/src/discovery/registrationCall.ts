@@ -12,9 +12,12 @@
 
 import {
   type CallExpression,
+  type FunctionTypeNode,
   Node,
   type ObjectLiteralElementLike,
+  type ParameterDeclaration,
   type SourceFile,
+  type TypeNode,
 } from "ts-morph";
 
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
@@ -22,6 +25,7 @@ import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 import { recordFileDependency } from "../depTracking.js";
 import { calledThroughComma } from "../facts/commonJs.js";
 import { nodeId } from "../facts/extract.js";
+import { entryNamed } from "../facts/localReads.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
@@ -76,6 +80,7 @@ import type {
   RouteHook,
   RouteOptions,
 } from "@suss/extractor";
+import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { GlobalPrefix } from "./globalPrefix.js";
 import type { AppVersioning } from "./routeVersioning.js";
@@ -817,6 +822,13 @@ export function readRegisteringFiles(
 }
 
 /**
+ * Where each variable of a file that is an app or a router gets it, by
+ * the variable's declaration. Two functions in one file can each call
+ * theirs `router`, so the name alone doesn't say which router it is.
+ */
+export type RegistrationSubjects = ReadonlyMap<LocalDeclaration, Node>;
+
+/**
  * The routable a registration call's receiver is, or undefined when it
  * is not one. The map from `registrationSubjectsOf` settles the common
  * case in this file's own syntax. A receiver it misses is put to the
@@ -827,7 +839,7 @@ export function readRegisteringFiles(
  */
 export function subjectNodeFor(
   subject: Node,
-  subjects: ReadonlyMap<string, Node>,
+  subjects: RegistrationSubjects,
   match: { importModule: string; importName: string },
   resolution: ResolutionStore | undefined,
 ): Node | undefined {
@@ -850,7 +862,7 @@ const NOT_A_ROUTABLE: ResolvedReceiver = { kind: "none" };
 
 export function receiverOf(
   subject: Node,
-  subjects: ReadonlyMap<string, Node>,
+  subjects: RegistrationSubjects,
   match: { importModule: string; importName: string },
   resolution: ResolutionStore | undefined,
 ): ResolvedReceiver {
@@ -868,11 +880,9 @@ export function receiverOf(
       : NOT_A_ROUTABLE;
   }
 
-  if (Node.isIdentifier(subject)) {
-    const known = subjects.get(subject.getText());
-    if (known !== undefined) {
-      return { kind: "routable", node: known };
-    }
+  const known = entryNamed(subject, subjects);
+  if (known !== undefined) {
+    return { kind: "routable", node: known };
   }
 
   if (
@@ -905,7 +915,7 @@ export function receiverOf(
 export function looksForRegistrations(
   sourceFile: SourceFile,
   match: Extract<DiscoveryPattern["match"], { type: "registrationCall" }>,
-  subjects: ReadonlyMap<string, Node>,
+  subjects: RegistrationSubjects,
   resolution: ResolutionStore | undefined,
 ): boolean {
   return (
@@ -1028,14 +1038,14 @@ export function registrationSubjectsOf(
   importModule: string,
   importName: string,
   resolution?: ResolutionStore,
-): Map<string, Node> {
+): RegistrationSubjects {
   const spellings = importedReferenceSpellings(
     sourceFile,
     importModule,
     importName,
   );
 
-  const subjects = new Map<string, Node>();
+  const subjects = new Map<LocalDeclaration, Node>();
   if (spellings.length === 0) {
     return subjects;
   }
@@ -1054,7 +1064,7 @@ export function registrationSubjectsOf(
           ? calledThroughComma(init.getExpression()).getText()
           : null;
       if (calleeText !== null && spellings.includes(calleeText)) {
-        subjects.set(node.getName(), init);
+        subjects.set(node, init);
       }
       return;
     }
@@ -1064,12 +1074,9 @@ export function registrationSubjectsOf(
     if (!Node.isParameterDeclaration(node)) {
       return;
     }
-    const typeNode = node.getTypeNode();
-    if (typeNode === undefined) {
-      return;
-    }
-    const typeText = typeNode.getText();
+    const typeText = writtenTypeOf(node)?.getText();
     if (
+      typeText === undefined ||
       !spellings.some(
         (spelling) =>
           typeText === spelling || typeText.startsWith(`${spelling}<`),
@@ -1079,11 +1086,42 @@ export function registrationSubjectsOf(
     }
     const behind = creationSiteBehind(node, resolution);
     if (behind !== null) {
-      subjects.set(node.getName(), behind);
+      subjects.set(node, behind);
     }
   });
 
   return subjects;
+}
+
+/**
+ * The type written for a parameter. A function assigned to a variable can
+ * leave its parameters without one and get them from the variable's type:
+ * `const routes: (app: Express) => void = (app) => { ... }`.
+ */
+function writtenTypeOf(parameter: ParameterDeclaration): TypeNode | undefined {
+  const own = parameter.getTypeNode();
+  if (own !== undefined) {
+    return own;
+  }
+
+  const declared = parameter.getParent();
+  const variable = declared.getParent();
+  if (!Node.isParametered(declared) || !Node.isVariableDeclaration(variable)) {
+    return undefined;
+  }
+
+  const position = declared.getParameters().indexOf(parameter);
+  return signatureOf(variable.getTypeNode())
+    ?.getParameters()
+    [position]?.getTypeNode();
+}
+
+/** The function type a type annotation is, written there or under a name in the same file. */
+function signatureOf(type: TypeNode | undefined): FunctionTypeNode | undefined {
+  const written = Node.isTypeReference(type)
+    ? type.getSourceFile().getTypeAlias(type.getText())?.getTypeNode()
+    : type;
+  return Node.isFunctionTypeNode(written) ? written : undefined;
 }
 
 /**

@@ -301,6 +301,24 @@ describe("registrationLoop with a declared receiver", () => {
     expect(units.filter((u) => u.routeInfo !== undefined)).toEqual([]);
   });
 
+  it("leaves a loop alone when only another function's variable of that name is an app", () => {
+    const file = makeFile(`
+      import express from "express";
+      function onUsers() {}
+      function build() {
+        const app = express();
+        app.get("/health", () => {});
+      }
+      function warm(app: any) {
+        for (const r of [{ method: "get", path: "/users", handler: onUsers }]) {
+          app[r.method](r.path, r.handler);
+        }
+      }
+    `);
+    const units = discoverUnits(file, [GUARDED], new ResolutionStore());
+    expect(units.filter((u) => u.routeInfo !== undefined)).toEqual([]);
+  });
+
   it("skips a file that never constructs the routable", () => {
     const file = makeFile(`
       function onUsers() {}

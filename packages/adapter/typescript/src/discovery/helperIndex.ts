@@ -32,6 +32,7 @@ import type {
 } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
+import type { RegistrationSubjects } from "./registrationCall.js";
 
 /** The name a failure gives a pack's hook that says what the project's helpers are. */
 export const DECLARE_HOOK = "projectHelpers.declare";
@@ -264,7 +265,7 @@ function registrationMatchesOf(pack: PatternPack): RegistrationMatch[] {
  */
 function collectHandOffs(
   sourceFile: SourceFile,
-  subjects: ReadonlyMap<string, Node>,
+  subjects: RegistrationSubjects,
   match: RegistrationMatch,
   resolution: ResolutionStore,
   found: Map<string, Reading>,
@@ -300,7 +301,7 @@ function collectHandOffs(
  */
 function subjectArgument(
   call: Node,
-  subjects: ReadonlyMap<string, Node>,
+  subjects: RegistrationSubjects,
   match: RegistrationMatch,
   resolution: ResolutionStore,
 ): number {

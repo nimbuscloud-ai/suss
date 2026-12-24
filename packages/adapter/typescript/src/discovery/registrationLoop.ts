@@ -40,7 +40,9 @@ import {
 import type { DiscoveryPattern } from "@suss/extractor";
 import type { ObjectLiteralExpression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
+import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
+import type { RegistrationSubjects } from "./registrationCall.js";
 import type { DiscoveredUnit } from "./shared.js";
 
 type LoopMatch = Extract<
@@ -57,7 +59,7 @@ type Receiver = NonNullable<LoopMatch["receiver"]>;
  */
 interface ReceiverGuard {
   receiver: Receiver;
-  routables: ReadonlyMap<string, Node>;
+  routables: RegistrationSubjects;
 }
 
 export function discoverRegistrationLoops(
@@ -104,15 +106,15 @@ function receiverGuard(
   if (receiver === undefined) {
     return null;
   }
-  const routables = new Map<string, Node>();
+  const routables = new Map<LocalDeclaration, Node>();
   for (const importName of receiver.importNames) {
-    for (const [name, node] of registrationSubjectsOf(
+    for (const [declaration, node] of registrationSubjectsOf(
       sourceFile,
       receiver.importModule,
       importName,
       resolution,
     )) {
-      routables.set(name, node);
+      routables.set(declaration, node);
     }
   }
   return { receiver, routables };

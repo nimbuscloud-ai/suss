@@ -6,7 +6,10 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
+import { checkerReads } from "../bootstrap/sourceFileLookup.js";
 import { createPerFileCache } from "../perFileCache.js";
+import { startsItsOwnScope } from "../walk/descent.js";
+import { isVarDeclaration } from "../walk/nameWrites.js";
 import { referencedSymbol } from "./extract.js";
 
 import type { Identifier, SourceFile } from "ts-morph";
@@ -39,6 +42,71 @@ export function localOf(name: Node): LocalDeclaration | null {
     Node.isParameterDeclaration(declaration)
     ? declaration
     : null;
+}
+
+/**
+ * What a table of locals has for the one a name refers to. Two functions
+ * can each have a local called `router`, so the table is by declaration.
+ * A `var` declared twice may be either one, so it has no entry.
+ */
+export function entryNamed<Entry>(
+  name: Node,
+  table: ReadonlyMap<LocalDeclaration, Entry>,
+): Entry | undefined {
+  const [local, ...others] = localsNamed(name, table.keys());
+  return local === undefined || others.length > 0
+    ? undefined
+    : table.get(local);
+}
+
+/** Which of these locals a name refers to. The checker is asked only about a name one of them has. */
+function localsNamed(
+  name: Node,
+  locals: Iterable<LocalDeclaration>,
+): LocalDeclaration[] {
+  if (!Node.isIdentifier(name)) {
+    return [];
+  }
+
+  const text = name.getText();
+  const sameText = [...locals].filter((local) => local.getName() === text);
+  if (sameText.length === 0) {
+    return [];
+  }
+
+  if (!checkerReads(name.getProject(), name.getSourceFile().getFilePath())) {
+    return closestAround(name, sameText);
+  }
+
+  const declarations = referencedSymbol(name)?.getDeclarations() ?? [];
+  return sameText.filter((local) => declarations.includes(local));
+}
+
+/** The locals of the closest scope around a name, for a file the checker doesn't read. */
+function closestAround(
+  name: Node,
+  locals: readonly LocalDeclaration[],
+): LocalDeclaration[] {
+  for (const scope of name.getAncestors()) {
+    const declaredHere = locals.filter((local) => scopeOf(local) === scope);
+    if (declaredHere.length > 0) {
+      return declaredHere;
+    }
+  }
+
+  return [];
+}
+
+/** Where a local can be read: the whole function for a parameter or a `var`, else the block it's written in. */
+function scopeOf(local: LocalDeclaration): Node | undefined {
+  const inWholeFunction =
+    Node.isParameterDeclaration(local) || isVarDeclaration(local.compilerNode);
+  return local.getFirstAncestor(
+    (one) =>
+      startsItsOwnScope(one) ||
+      Node.isSourceFile(one) ||
+      (!inWholeFunction && Node.isBlock(one)),
+  );
 }
 
 const identifiersByFile = createPerFileCache<Map<string, Identifier[]>>();
