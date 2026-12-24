@@ -3,40 +3,21 @@
  * Whatever isn't one of them is a test for a true value.
  */
 
-import { visitExpression, visitTest } from "@suss/resolution/body";
+import { at, isTrue, not } from "@suss/resolution/body";
 
 import { field, fields } from "../ast.js";
-import { at, type Making, partsOf, readOf } from "./making.js";
+import { type Making, partsOf } from "./making.js";
 import { anyPartOf } from "./targets.js";
 
-import type { Expression, Place, Test, Visitor } from "@suss/resolution/body";
+import type { Expression, Place, Test } from "@suss/resolution/body";
 import type { PyNode } from "../parser.js";
 
 export function testOf(node: PyNode, making: Making): Test {
   return (
-    TESTS[node.type]?.(node, making) ?? isTrue(node, making.expression(node))
+    TESTS[node.type]?.(node, making) ??
+    isTrue(at(node), making.expression(node))
   );
 }
-
-/** A test as a value, and the value of one that only asks whether a value is true. */
-export function testValue(test: Test): Expression {
-  const { kind, number, start, end } = test;
-  return kind === "isTrue"
-    ? test.of
-    : { kind: "test", number, start, end, test };
-}
-
-export const isTrue = (node: PyNode, of: Expression): Test => ({
-  kind: "isTrue",
-  ...at(node),
-  of,
-});
-
-export const not = (node: PyNode, test: Test): Test => ({
-  kind: "not",
-  ...at(node),
-  test,
-});
 
 /** Null when the syntax is no test after all, as a call of something other than `isinstance` is none. */
 const TESTS: Readonly<
@@ -50,19 +31,18 @@ const TESTS: Readonly<
     const argument = field(node, "argument");
     return argument === null
       ? unclear(node, making)
-      : not(node, making.test(argument));
+      : not(at(node), making.test(argument));
   },
   boolean_operator: (node, making) => {
     const left = field(node, "left");
     const right = field(node, "right");
     return left === null || right === null
       ? unclear(node, making)
-      : bothTests(
+      : making.bothTests(
           field(node, "operator")?.text === "and" ? "every" : "some",
-          node,
+          at(node),
           making.test(left),
           () => making.test(right),
-          making,
         );
   },
   comparison_operator: comparison,
@@ -71,55 +51,7 @@ const TESTS: Readonly<
 
 /** A test with a part missing. */
 const unclear = (node: PyNode, making: Making): Test =>
-  isTrue(node, anyPartOf(node, making));
-
-/**
- * `a and b` or `a or b`. The second part only runs when the first left the
- * result open, so one that does more than read is written out as a branch.
- */
-function bothTests(
-  kind: "every" | "some",
-  node: PyNode,
-  first: Test,
-  second: () => Test,
-  making: Making,
-): Test {
-  const { steps, value: rest } = making.apart(second);
-  if (steps.length === 0 && onlyReads(rest)) {
-    return { kind, ...at(node), tests: [first, rest] };
-  }
-  const result = making.temporary();
-  making.writeAdded(result, testValue(first));
-  const isOpen = isTrue(node, readOf(result, at(node)));
-  making.push({
-    kind: "if",
-    ...at(node),
-    isWritten: false,
-    test: kind === "every" ? isOpen : not(node, isOpen),
-    steps: making.steps(() => {
-      making.push(...steps);
-      making.writeAdded(result, testValue(rest));
-    }),
-    otherwise: [],
-  });
-  return isTrue(node, readOf(result, at(node)));
-}
-
-function onlyReads(test: Test): boolean {
-  let runsCode = false;
-  const visitor: Visitor = {
-    step: () => {},
-    expression: (expression) => {
-      runsCode ||= expression.kind === "call" || expression.kind === "wait";
-      visitExpression(expression, visitor);
-    },
-    target: () => {},
-    test: (inner) => visitTest(inner, visitor),
-    fragment: () => {},
-  };
-  visitor.test(test);
-  return !runsCode;
-}
+  isTrue(at(node), anyPartOf(node, making));
 
 // ---------------------------------------------------------------------------
 // Comparisons
@@ -157,7 +89,9 @@ function comparedInTurn(
     const test = compareValues(node, operators[index] as string, left, right());
     return isLast
       ? test
-      : bothTests("every", node, test, () => from(index + 1, right()), making);
+      : making.bothTests("every", at(node), test, () =>
+          from(index + 1, right()),
+        );
   };
   return from(0, making.kept(making.expression(operands[0] as PyNode)));
 }
@@ -179,7 +113,7 @@ function compared(
       of: of as Expression,
       values,
     };
-    return operator === "in" ? isOneOf : not(node, isOneOf);
+    return operator === "in" ? isOneOf : not(at(node), isOneOf);
   }
   const [of, to] = making.inOrder([left, right]);
   return compareValues(node, operator, of as Expression, to as Expression);
@@ -221,7 +155,7 @@ function compareValues(
   const turned = TURNED_ROUND[operator];
   const compare = COMPARISONS[turned ?? operator] ?? operatorTest(operator);
   const test = compare(at(node), of, to);
-  return turned === undefined ? test : not(node, test);
+  return turned === undefined ? test : not(at(node), test);
 }
 
 function ordered(operator: "<" | "<=" | ">" | ">="): Compared {

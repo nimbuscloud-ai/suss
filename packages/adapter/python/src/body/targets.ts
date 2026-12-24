@@ -3,15 +3,10 @@
  * pattern that takes the value apart.
  */
 
+import { at, readOf, written } from "@suss/resolution/body";
+
 import { field, fields } from "../ast.js";
-import {
-  at,
-  hasWord,
-  type Making,
-  partsOf,
-  readOf,
-  written,
-} from "./making.js";
+import { hasWord, type Making, partsOf } from "./making.js";
 
 import type {
   Element,
