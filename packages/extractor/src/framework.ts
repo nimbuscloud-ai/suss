@@ -1258,13 +1258,16 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
    */
   variadic?: true;
   /**
-   * The framework runs what this method registers in the order it was
-   * registered beside the routes, as Express does. A wrapper that runs
-   * on the ordinary path runs for a route registered after it, and an
-   * error handler for a route registered before it, on the route's own
-   * routable or, past the call that mounts it, on a parent.
+   * Whether the line a wrapper is registered on decides which routes it
+   * runs for. With `inOrder`, as in Express, one that runs on the
+   * ordinary path runs for a route registered after it, and an error
+   * handler for a route registered before it, on the route's own routable
+   * or, past the call that mounts it, on a parent. With
+   * `whereverWritten`, it runs for every route on the routable. Check it
+   * against the running framework, with a route before the wrapper and one
+   * after it.
    */
-  inStackOrder?: true;
+  runs: "inOrder" | "whereverWritten";
   /**
    * Set when the call says which event the function runs on. The event
    * decides how the function is read, and the function runs for every

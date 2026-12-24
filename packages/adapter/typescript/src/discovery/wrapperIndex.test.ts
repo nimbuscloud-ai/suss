@@ -46,7 +46,12 @@ const expressLikePack: PatternPack = {
         importName: "express",
         registrationChain: [],
       },
-      wraps: { method: "use", targetPosition: 0, continuationParam: 2 },
+      wraps: {
+        method: "use",
+        targetPosition: 0,
+        continuationParam: 2,
+        runs: "whereverWritten",
+      },
       requiresImport: ["express"],
     },
     {
@@ -63,6 +68,7 @@ const expressLikePack: PatternPack = {
         continuationParam: 3,
         throwParam: 0,
         arity: 4,
+        runs: "whereverWritten",
       },
       requiresImport: ["express"],
     },
@@ -126,6 +132,7 @@ const honoLikePack: PatternPack = {
         scopePosition: 0,
         targetPosition: 1,
         continuationParam: 1,
+        runs: "whereverWritten",
       },
       requiresImport: ["hono"],
     },
@@ -1265,7 +1272,7 @@ function orderedPatterns(
     method: "use",
     targetPosition: 0,
     variadic: true as const,
-    inStackOrder: true as const,
+    runs: "inOrder" as const,
   };
   return [
     {

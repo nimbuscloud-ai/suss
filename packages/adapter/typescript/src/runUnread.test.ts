@@ -1451,6 +1451,7 @@ describe("a registration the pack doesn't read", () => {
             {
               method: "addHook",
               targetPosition: 1,
+              runs: "whereverWritten",
               events: {
                 eventPosition: 0,
                 hooks: [

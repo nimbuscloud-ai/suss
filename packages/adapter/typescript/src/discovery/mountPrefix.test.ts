@@ -83,7 +83,12 @@ const expressLikePack: PatternPack = {
         importName: "express",
         registrationChain: [".use"],
       },
-      wraps: { method: "use", targetPosition: 0, continuationParam: 2 },
+      wraps: {
+        method: "use",
+        targetPosition: 0,
+        continuationParam: 2,
+        runs: "whereverWritten",
+      },
       requiresImport: ["express"],
     },
   ],

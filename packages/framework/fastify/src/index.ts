@@ -291,6 +291,7 @@ export function fastifyFramework(
           {
             method: "addHook",
             targetPosition: 1,
+            runs: "whereverWritten",
             events: { eventPosition: 0, hooks: HOOKS },
           },
         ],

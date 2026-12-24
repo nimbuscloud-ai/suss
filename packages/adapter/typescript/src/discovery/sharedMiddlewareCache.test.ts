@@ -56,7 +56,12 @@ const PACK: PatternPack = {
         importName: "express",
         registrationChain: [],
       },
-      wraps: { method: "use", targetPosition: 0, continuationParam: 2 },
+      wraps: {
+        method: "use",
+        targetPosition: 0,
+        continuationParam: 2,
+        runs: "whereverWritten",
+      },
       requiresImport: ["express"],
     },
     {
@@ -216,7 +221,7 @@ const MOUNTING_PACK: PatternPack = {
             targetPosition: 0,
             continuationParam: 2,
             variadic: true,
-            inStackOrder: true,
+            runs: "inOrder",
           },
         },
   ),
