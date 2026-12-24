@@ -26,6 +26,7 @@ import {
   hasOpaqueStatus,
   isSuccessStatus,
 } from "../coverage/responseMatch.js";
+import { outcomesCitedAt } from "../sideSummary.js";
 
 import type {
   BehavioralSummary,
@@ -73,7 +74,7 @@ export function allMarkedLow(
  * this outcome: an error handler that added it, or a `try` around the
  * code that raises it.
  */
-export function catchIsUncertain(transition: Transition): boolean {
+function catchIsUncertain(transition: Transition): boolean {
   return readWrapperMetadata(transition)?.catchUncertain === true;
 }
 
@@ -89,6 +90,33 @@ export function outcomeDoubtReason(transition: Transition): string | null {
       : "an error handler adds this outcome, and suss could not tell whether it catches what the route throws";
   }
   return lowConfidenceReason(transition);
+}
+
+/** Why the provider may never send any of these outcomes as written, or null when it surely sends one. */
+export function neverSentReason(
+  provider: BehavioralSummary,
+  transitionIds: readonly string[],
+): string | null {
+  const reasons = provider.transitions
+    .filter(({ id }) => transitionIds.includes(id))
+    .map(outcomeDoubtReason);
+  return reasons.includes(null) ? null : (reasons[0] ?? null);
+}
+
+/**
+ * Each finding marked low when the provider may never send any outcome it
+ * cites. The confidence of the whole summary doesn't show that doubt.
+ */
+export function lowWhereNeverSent(
+  findings: readonly Finding[],
+  provider: BehavioralSummary,
+): Finding[] {
+  return findings.flatMap((finding) =>
+    allMarkedLow(
+      [finding],
+      neverSentReason(provider, outcomesCitedAt(finding.provider)),
+    ),
+  );
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   statusAccessorsFor,
   unwrapBodyField,
 } from "../contract/declaredContract.js";
+import { lowWhereNeverSent } from "../contract/partlyRead.js";
 import { failureOnlyBodyFields } from "../coverage/contentDiscrimination.js";
 import { branchesToRead } from "../coverage/rejoinedPaths.js";
 import {
@@ -483,5 +484,5 @@ export function checkBodyCompatibility(
     }
   }
 
-  return findings;
+  return lowWhereNeverSent(findings, provider);
 }

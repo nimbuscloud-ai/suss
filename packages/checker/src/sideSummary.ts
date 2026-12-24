@@ -53,6 +53,14 @@ export function summariesAtSide(
   return there.length > 0 ? there : named;
 }
 
+/** The ids of the outcomes one side of a finding cites. */
+export function outcomesCitedAt(side: FindingSide): readonly string[] {
+  return (
+    side.transitionIds ??
+    (side.transitionId === undefined ? [] : [side.transitionId])
+  );
+}
+
 /** Provider outcomes a finding cites, in the order it lists them, and the summary they're in. */
 export interface CitedOutcomes {
   readonly summary: BehavioralSummary;
@@ -64,9 +72,7 @@ export function citedOutcomes(
   { provider, boundary }: Finding,
   byRef: SummariesByRef,
 ): CitedOutcomes | null {
-  const cited =
-    provider.transitionIds ??
-    (provider.transitionId === undefined ? [] : [provider.transitionId]);
+  const cited = outcomesCitedAt(provider);
   if (cited.length === 0) {
     return null;
   }

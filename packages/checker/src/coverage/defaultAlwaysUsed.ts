@@ -13,6 +13,7 @@
 import { fieldsWithDefault } from "@suss/behavioral-ir";
 
 import { lowWhereKeysUnsettled } from "../body/unsettledKeys.js";
+import { allMarkedLow, neverSentReason } from "../contract/partlyRead.js";
 import { makeBoundary, makeSide } from "./responseMatch.js";
 import {
   pathAbsent,
@@ -27,11 +28,13 @@ import type {
   TypeShape,
 } from "@suss/behavioral-ir";
 
-/** What one consumer path reads off the body, and a success it runs on. */
+/** What one consumer path reads off the body, and the successes it runs on. */
 export interface SuccessRead {
   ct: Transition;
   reads: TypeShape;
+  /** The success the finding cites. */
   success: ProviderResponse;
+  successes: readonly ProviderResponse[];
   /** The fields the path can't do without, which the misread check reports. */
   needed: readonly (readonly string[])[];
   /** Whether a top-level field tells the consumer which response it got, or isn't part of the body. */
@@ -39,7 +42,7 @@ export interface SuccessRead {
 }
 
 export function defaultsAlwaysUsed(
-  { ct, reads, success, needed, notAFieldRead }: SuccessRead,
+  { ct, reads, success, successes, needed, notAFieldRead }: SuccessRead,
   provider: BehavioralSummary,
   consumer: BehavioralSummary,
 ): Finding[] {
@@ -53,7 +56,7 @@ export function defaultsAlwaysUsed(
           ),
       ) && sentByNone(provider, paths),
   );
-  return withoutFieldsOfThose(neverSent).map((paths) =>
+  const findings = withoutFieldsOfThose(neverSent).map((paths) =>
     lowWhereKeysUnsettled(
       {
         kind: "misreadProviderResponse",
@@ -72,6 +75,13 @@ export function defaultsAlwaysUsed(
           keys: path.slice(-1),
         })),
       ),
+    ),
+  );
+  return allMarkedLow(
+    findings,
+    neverSentReason(
+      provider,
+      successes.map(({ transitionId }) => transitionId),
     ),
   );
 }
