@@ -416,11 +416,17 @@ function namedRestOf(fn: PyNode): NamedRest | null {
   });
 }
 
+const nonlocalsByTree: RememberedByTree<ReadonlySet<string>> = new WeakMap();
+
 /** Whether a function inside this one says `nonlocal` for the name, which lets it write it. */
 function isWrittenInside(fn: PyNode, name: string): boolean {
-  return fn
-    .descendantsOfType("nonlocal_statement")
-    .some((shared) => children(shared).some(({ text }) => text === name));
+  // Every mention of `*args` asks this, and finding the statements takes a
+  // walk over the whole function.
+  const shared = rememberedFor(nonlocalsByTree, fn, () => {
+    const statements = fn.descendantsOfType("nonlocal_statement");
+    return new Set(statements.flatMap(children).map(({ text }) => text));
+  });
+  return shared.has(name);
 }
 
 /** The function a name is read in, and what it binds, so two functions' `query` stay apart. */
