@@ -31,6 +31,7 @@ export function keyOfWrite(write: Point): string {
   return `${write}=`;
 }
 
+/** A file with several bodies counts the joins of each one apart, as in `join2.7`. */
 const WITHOUT_SOURCE = /(=|join[\d.]+)$/;
 
 /** Whether a key is a join or a `keyOfWrite`, which have no expression in the source. */
