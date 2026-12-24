@@ -31,6 +31,7 @@ const DTOS = `
   export class CatRow { @Column() name!: string; }
   export class Outside extends BaseDto {}
   export interface CatFilter { name: string }
+  export { BuiltCat } from "./built";
 `;
 
 const IMPORTS = `
@@ -41,7 +42,7 @@ const IMPORTS = `
     ParseFloatPipe, ParseIntPipe, ParseUUIDPipe, Post, Query, UploadedFile, UseFilters, UsePipes, ValidationPipe,
   } from "@nestjs/common";
   import {
-    CatFilter, CatRow, CreateCat, CreateKitten, OpenCat, Outside, Page, PlainCat, UpdateCat, UpdatePlain,
+    BuiltCat, CatFilter, CatRow, CreateCat, CreateKitten, OpenCat, Outside, Page, PlainCat, UpdateCat, UpdatePlain,
   } from "./dtos";
   import type { CreateCat as CatType } from "./dtos";
   import { given } from "./given";
@@ -93,6 +94,7 @@ async function routeOf(
   const app: Record<string, string> = {
     "dtos.ts": DTOS,
     "given.ts": "export declare const given: any;",
+    "built.d.ts": "export declare class BuiltCat { name: string; }",
     "cats.controller.ts": `${IMPORTS}
       @Controller("cats") export class CatsController { ${members} }`,
     ...files,
@@ -382,6 +384,7 @@ describe("NestJS's ValidationPipe", () => {
   it.each([
     ["a decorator that may check the field", body("CatRow")],
     ["a class it has no source for", body("Outside")],
+    ["a class in a declaration file", body("BuiltCat")],
     [
       "a class the options give",
       body("CatFilter", "{ expectedType: CreateCat }"),

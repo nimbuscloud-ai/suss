@@ -25,10 +25,16 @@ const SHAPES = `
   export class Made extends fieldsOf(Cat) {}
   export class Outside extends Elsewhere {}
   export interface Filter { name: string }
+  export { Built } from "./built";
+  export declare class Declared { name: string; }
+  export declare class DeclaredCat extends Cat {}
+  export class FromBuilt extends Built { age!: number; }
 `;
 
+const BUILT = "export declare class Built {\n    name: string;\n}\n";
+
 const NAMES =
-  "Bare, Cat, Filter, Kitten, Looped, Made, Mixed, Outside, Plain, Row, SomeCat, SomePlain";
+  "Bare, Built, Cat, Declared, DeclaredCat, Filter, FromBuilt, Kitten, Looped, Made, Mixed, Outside, Plain, Row, SomeCat, SomePlain";
 
 /** What a parameter of this type is checked against. */
 function typedAs(
@@ -42,7 +48,10 @@ function typedAs(
      import { type Cat as OnlyType } from "./shapes";
      import { Elsewhere } from "some-shapes";
      export function serve(given: ${type}) {}`,
-    { files: { "/app/shapes.ts": SHAPES }, compilerOptions },
+    {
+      files: { "/app/shapes.ts": SHAPES, "/app/built.d.ts": BUILT },
+      compilerOptions,
+    },
   );
   const [parameter] = project
     .getSourceFileOrThrow("/app/cats.ts")
@@ -69,6 +78,10 @@ describe("the rules on a parameter's class", () => {
     ["unsure for a class that another function makes", "Made", "unsure"],
     ["unsure for one that extends a package's class", "Outside", "unsure"],
     ["unsure for a package's own class", "Elsewhere", "unsure"],
+    ["unsure for a class in a declaration file", "Built", "unsure"],
+    ["unsure for one that extends such a class", "FromBuilt", "unsure"],
+    ["unsure for a class written with `declare`", "Declared", "unsure"],
+    ["one a declared class inherits", "DeclaredCat", "some"],
   ])("reads %s", (_, type, rules) => {
     expect(typedAs(type)).toEqual({ name: type, rules });
   });
