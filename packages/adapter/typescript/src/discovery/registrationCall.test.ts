@@ -228,7 +228,7 @@ describe("discoverRegistrationCalls: handler discovery", () => {
     expect(units[0].routeInfo).toEqual({ method: "GET", path: "/dynamic" });
   });
 
-  it("omits routeInfo when the path argument is a parameter", () => {
+  it("keeps the method when the path argument is a parameter", () => {
     const sf = sourceFile(`
       import { Router } from "express";
       const r = Router();
@@ -243,7 +243,8 @@ describe("discoverRegistrationCalls: handler discovery", () => {
       httpBinding,
     );
     expect(units).toHaveLength(1);
-    expect(units[0].routeInfo).toBeUndefined();
+    expect(units[0].routeInfo).toEqual({ method: "GET", path: null });
+    expect(units[0].unreadBinding).toContain("couldn't read the path");
   });
 
   it("keeps the route when the handler comes from a parameter", () => {
@@ -296,7 +297,22 @@ describe("discoverRegistrationCalls: handler discovery", () => {
     expect(units).toHaveLength(0);
   });
 
-  it("announces nothing when the call states no route to pair on", () => {
+  it("takes a call with a parameter alone for no route", () => {
+    const sf = sourceFile(`
+      import express from "express";
+      const app = express();
+      const settingOf = (setting: string) => app.get(setting);
+    `);
+    const units = discoverRegistrationCalls(
+      sf,
+      { ...expressMatch, importName: "default" },
+      "handler",
+      httpBinding,
+    );
+    expect(units).toEqual([]);
+  });
+
+  it("keeps the route when it can read neither the path nor the handler", () => {
     const sf = sourceFile(`
       import { Router } from "express";
       const r = Router();
@@ -309,7 +325,9 @@ describe("discoverRegistrationCalls: handler discovery", () => {
       "handler",
       httpBinding,
     );
-    expect(units).toHaveLength(0);
+    expect(units.map((unit) => [unit.func, unit.routeInfo])).toEqual([
+      [null, { method: "GET", path: null }],
+    ]);
   });
 
   it("omits routeInfo when no bindingExtraction is supplied", () => {
@@ -345,7 +363,7 @@ describe("discoverRegistrationCalls: handler discovery", () => {
     });
   });
 
-  it("omits routeInfo when the numeric method argument isn't a literal", () => {
+  it("keeps the path when the numeric method argument isn't a literal", () => {
     const sf = sourceFile(`
       import { App } from "framework";
       const app = App();
@@ -364,7 +382,31 @@ describe("discoverRegistrationCalls: handler discovery", () => {
       path: { type: "fromArgument", position: 1 },
     };
     const units = discoverRegistrationCalls(sf, match, "handler", binding);
-    expect(units[0].routeInfo).toBeUndefined();
+    expect(units[0].routeInfo).toEqual({ method: null, path: "/x" });
+    expect(units[0].unreadBinding).toContain("couldn't read the method");
+  });
+
+  it("gives no route to a call without the argument its path is in", () => {
+    const sf = sourceFile(`
+      import { App } from "framework";
+      const app = App();
+      app.route((req, res) => {});
+    `);
+    const units = discoverRegistrationCalls(
+      sf,
+      {
+        type: "registrationCall",
+        importModule: "framework",
+        importName: "App",
+        registrationChain: [".route"],
+      },
+      "handler",
+      {
+        method: { type: "fromRegistration", position: "methodName" },
+        path: { type: "fromArgument", position: 1 },
+      },
+    );
+    expect(units.map((unit) => unit.routeInfo)).toEqual([undefined]);
   });
 
   it("reads a numeric-position method from a constant declared in the module", () => {
@@ -1437,7 +1479,7 @@ describe("discoverRegistrationCalls: a helper the app was passed to", () => {
     expect(units).toEqual([]);
   });
 
-  it("claims no route when two callers pass two different apps", () => {
+  it("gives a route no path when two callers pass two different apps", () => {
     const { file, resolution } = twoApps();
 
     const units = discoverRegistrationCalls(
@@ -1448,7 +1490,9 @@ describe("discoverRegistrationCalls: a helper the app was passed to", () => {
       resolution,
     );
 
-    expect(units.map((unit) => unit.routeInfo)).toEqual([undefined]);
+    expect(units.map((unit) => unit.routeInfo)).toEqual([
+      { method: "GET", path: null },
+    ]);
   });
 
   it("claims no route for a pattern asking about the parameter's own type", () => {
