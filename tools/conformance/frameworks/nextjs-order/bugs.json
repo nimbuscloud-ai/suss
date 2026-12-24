@@ -1,0 +1,377 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/api/legacy-items/{}" },
+      "missing": true,
+      "bug": "Next.js rewrites GET /api/legacy-items/:id to /api/items/:id from next.config.ts and serves 200. suss records next.config.ts rewrites in servedBeside and does not emit a route summary for them."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/old-docs" },
+      "missing": true,
+      "bug": "Next.js redirects GET /api/old-docs to /api/docs/latest with 307 from next.config.ts. suss records next.config.ts redirects in servedBeside and does not emit a route summary for them."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/moved-docs" },
+      "missing": true,
+      "bug": "Next.js redirects GET /api/moved-docs to /api/docs/latest with 308 from next.config.ts. suss records next.config.ts redirects in servedBeside and does not emit a route summary for them."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/mw-rewrite/from" },
+      "missing": true,
+      "bug": "Next.js proxy.ts rewrites GET /api/mw-rewrite/from to /api/mw-rewrite/to and serves 200 with no route file at /api/mw-rewrite/from. suss records matched middleware paths in servedBeside and does not emit a route summary without a route file."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/mw-redirect" },
+      "missing": true,
+      "bug": "Next.js proxy.ts redirects GET /api/mw-redirect to /api/open/item with 302 with no route file at /api/mw-redirect. suss records matched middleware paths in servedBeside and does not emit a route summary without a route file."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/mw-guarded/item" },
+      "adds": { "statuses": [307, 419] },
+      "bug": "Next.js proxy.ts checks pathname and sends 401 or 200 for GET /api/mw-guarded/item, never 307 or 419. suss does not resolve which routes pass proxy.ts pathname checks and attaches every middleware response at low confidence, adding 307 and 419."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/mw-pages-guarded" },
+      "adds": { "statuses": [307, 419] },
+      "bug": "Next.js proxy.ts checks pathname and sends 401 or 200 for /api/mw-pages-guarded, never 307 or 419. suss does not resolve which routes pass proxy.ts pathname checks and attaches every middleware response at low confidence, adding 307 and 419."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/mw-scope/guarded" },
+      "adds": { "statuses": [307, 401] },
+      "bug": "Next.js proxy.ts checks pathname and sends 419 or 200 for GET /api/mw-scope/guarded, never 307 or 401. suss does not resolve which routes pass proxy.ts pathname checks and attaches every middleware response at low confidence, adding 307 and 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/mw-scope/open" },
+      "adds": { "statuses": [307, 401, 419] },
+      "bug": "Next.js proxy.ts passes GET /api/mw-scope/open through via NextResponse.next(), so it always sends 200. suss does not resolve which routes pass proxy.ts pathname checks and attaches 307, 401, and 419 at low confidence."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/throw-app" },
+      "removes": { "statuses": [500] },
+      "bug": "Next.js sends 500 when an App Router handler throws an error. suss records the throw without a 500 status."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/throw-pages" },
+      "removes": { "statuses": [500] },
+      "bug": "Next.js sends 500 when a Pages Router API handler throws an error. suss records the throw without a 500 status."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/pages-redirect" },
+      "removes": { "statuses": [307] },
+      "bug": "Next.js sends 307 from res.redirect(307, \"/api/open/item\") in a Pages Router API handler. suss does not read res.redirect as a response."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Next.js sends 200 or 202 depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/loop-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Next.js sends 200, 202, or 422 depending on assignments to code inside the loop. suss cannot read a status variable updated inside a loop and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/default-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Next.js sends 200 or 201 after falling back through code = code || 200. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/overwrite-both-arms" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Next.js sends 200 or 201 because both arms of the if/else overwrite code. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/pages-if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Next.js sends 200 or 202 from pages/api/pages-if-status.ts depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/overwrite-key" },
+      "adds": { "statuses": [403] },
+      "bug": "Next.js overwrites tier from \"guest\" to \"member\" before the guard check, so 403 is never sent. suss ignores the overwrite and still includes 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/try-catch" },
+      "removes": { "statuses": [500] },
+      "bug": "Next.js sends 500 when loadItem throws inside try and 200 otherwise. suss drops the 500 status from try/catch, and also loses the status when catch writes another code."
+    },
+    {
+      "row": { "kind": "route", "path": "/api/subclass-field" },
+      "instead": { "statuses": [400] },
+      "bug": "Next.js sends 201 because Created overrides Reply.status in its constructor. suss reads the superclass field initializer and reports 400."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "* /api/pages-if-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getPagesIfStatus",
+        "statuses": [202]
+      },
+      "bug": "Next.js sends 202 from /api/pages-if-status when alt=1. Because suss reports unread for that route, check flags the client's 202 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "* /api/throw-pages",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getThrowPages",
+        "statuses": [500]
+      },
+      "bug": "Next.js sends 500 from /api/throw-pages when fail=1 throws. Because suss omits the 500 status for thrown errors, check flags the client's 500 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/default-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getDefaultStatus",
+        "statuses": [201]
+      },
+      "bug": "Next.js sends 201 from GET /api/default-status when created=1. Because suss reports unread for that route, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/if-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getIfStatus",
+        "statuses": [202]
+      },
+      "bug": "Next.js sends 202 from GET /api/if-status when alt=1. Because suss reports unread for that route, check flags the client's 202 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/loop-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": [202]
+      },
+      "bug": "Next.js sends 202 from GET /api/loop-status for warn items. Because suss reports unread for that route, check flags the client's 202 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/loop-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": [422]
+      },
+      "bug": "Next.js sends 422 from GET /api/loop-status for bad items. Because suss reports unread for that route, check flags the client's 422 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/overwrite-both-arms",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getOverwriteBothArms",
+        "statuses": [201]
+      },
+      "bug": "Next.js sends 201 from GET /api/overwrite-both-arms when mode=new. Because suss reports unread for that route, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/subclass-field",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getSubclassField",
+        "statuses": [201]
+      },
+      "bug": "Next.js sends 201 from GET /api/subclass-field. Because suss reports 400 instead of 201, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/throw-app",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getThrowApp",
+        "statuses": [500]
+      },
+      "bug": "Next.js sends 500 from GET /api/throw-app when fail=1 throws. Because suss omits the 500 status for thrown errors, check flags the client's 500 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /api/try-catch",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTryCatch",
+        "statuses": [500]
+      },
+      "bug": "Next.js sends 500 from GET /api/try-catch when loadItem throws. Because suss drops the 500 status from try/catch, check flags the client's 500 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "* /api/pages-if-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getPagesIfStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Next.js sends 200 or 202 from /api/pages-if-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /api/default-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getDefaultStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Next.js sends 200 or 201 from GET /api/default-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /api/if-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getIfStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Next.js sends 200 or 202 from GET /api/if-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /api/loop-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Next.js sends 200, 202, or 422 from GET /api/loop-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /api/overwrite-both-arms",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getOverwriteBothArms",
+        "statuses": ["unread"]
+      },
+      "bug": "Next.js sends 200 or 201 from GET /api/overwrite-both-arms. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "* /api/mw-pages-guarded",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getMwPagesGuarded",
+        "statuses": [419]
+      },
+      "bug": "Next.js never sends 419 for /api/mw-pages-guarded. Because suss attaches every proxy.ts response at low confidence to every matched route, check flags getMwPagesGuarded for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /api/mw-guarded/item",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getMwGuarded",
+        "statuses": [419]
+      },
+      "bug": "Next.js never sends 419 for GET /api/mw-guarded/item. Because suss attaches every proxy.ts response at low confidence to every matched route, check flags getMwGuarded for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /api/mw-scope/guarded",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getMwScopeGuarded",
+        "statuses": [401]
+      },
+      "bug": "Next.js never sends 401 for GET /api/mw-scope/guarded. Because suss attaches every proxy.ts response at low confidence to every matched route, check flags getMwScopeGuarded for not handling 401."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /api/mw-scope/open",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getMwScopeOpen",
+        "statuses": [401]
+      },
+      "bug": "Next.js always sends 200 for GET /api/mw-scope/open. Because suss attaches every proxy.ts response at low confidence to every matched route, check flags getMwScopeOpen for not handling 401."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /api/mw-scope/open",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getMwScopeOpen",
+        "statuses": [419]
+      },
+      "bug": "Next.js always sends 200 for GET /api/mw-scope/open. Because suss attaches every proxy.ts response at low confidence to every matched route, check flags getMwScopeOpen for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /api/overwrite-key",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getOverwriteKey",
+        "statuses": [403]
+      },
+      "bug": "Next.js never sends 403 from GET /api/overwrite-key because tier is overwritten before the guard. Because suss includes 403, check flags getOverwriteKey for not handling 403."
+    }
+  ]
+}

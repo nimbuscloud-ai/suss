@@ -1,0 +1,9 @@
+{
+  "lang": "typescript",
+  "packs": ["nextjs", "fetch"],
+  "install": "npm",
+  "start": ["npx", "next", "dev"],
+  "env": { "NEXT_TELEMETRY_DISABLED": "1" },
+  "packages": ["next"],
+  "versions": ["16"]
+}
