@@ -569,6 +569,33 @@ describe("functions", () => {
     expect(literalOf(subject("app.py"))).toBe("/api/x");
   });
 
+  it("runs the function an imported name is set to with the arguments of that call", async () => {
+    const { subject } = await projectValues({
+      "settings.py": [
+        "def join(name):",
+        '    return "/api/" + name',
+        "",
+        "def outer(name):",
+        "    return join(name)",
+        "",
+        'FIRST = join("a")',
+        'SECOND = join("b")',
+        'THIRD = outer("c")',
+        'FOURTH = outer("d")',
+        "",
+      ].join("\n"),
+      "first.py": "from settings import FIRST\n\nsubject = FIRST\n",
+      "second.py": "from settings import SECOND\n\nsubject = SECOND\n",
+      "third.py": "from settings import THIRD\n\nsubject = THIRD\n",
+      "fourth.py": "from settings import FOURTH\n\nsubject = FOURTH\n",
+    });
+    expect(
+      ["first.py", "second.py", "third.py", "fourth.py"].map((file) =>
+        literalOf(subject(file)),
+      ),
+    ).toEqual(["/api/a", "/api/b", "/api/c", "/api/d"]);
+  });
+
   it("follows a name imported from another file", async () => {
     const { subject } = await projectValues({
       "settings.py": 'PREFIX = "/api/v1"\n',

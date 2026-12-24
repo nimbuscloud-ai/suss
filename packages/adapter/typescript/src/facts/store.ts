@@ -43,9 +43,8 @@ import {
   DISPATCH_QUESTION,
   ELEMENTS_RUN_QUESTION,
   type ExplainStats,
-  fallbackAroundOne,
+  evaluatedValueOf,
   fallbackAroundOneUnder,
-  fallbackWrittenAs,
   type HandedInAt,
   type HeldUses,
   HOLDERS_QUESTION,
@@ -68,10 +67,14 @@ import {
   type SourceLeaf,
   type SourceQuestion,
   SPREAD_ENTRY,
+  settledByKey,
   sourceLeavesOf,
   stateHandedIn,
   type ValueUses,
   writtenAnswersFor,
+  writtenStepOf,
+  writtenValueOf,
+  writtenValuesByKey,
   writtenValueUnder,
 } from "@suss/resolution";
 
@@ -325,7 +328,10 @@ interface KeptAnswer {
 
 /** What one value is written as, kept per declaration. */
 interface WrittenAnswer extends KeptAnswer {
-  written: Node | null;
+  /** Undefined for a call that comes to another call, until somebody asks for it to be followed. */
+  written: Node | null | undefined;
+  /** What `resolveWrittenStep` gives. */
+  step: Node | null;
   /** What a value reader evaluates, which `resolveEvaluatedValue` says. */
   evaluated: Node | null;
   /** The class the value refers to, which `written` leaves out. */
@@ -869,10 +875,22 @@ export class ResolutionStore {
 
   /**
    * For a value that is neither a function nor an object, such as a
-   * GraphQL document kept in a constant in another file.
+   * GraphQL document kept in a constant in another file. A name set to a
+   * call comes to the call, which a pack may recognize or read arguments
+   * off. A call to a project function comes to what it returns, through
+   * as many functions as return one another's calls.
    */
   resolveWrittenValue(value: Node): Node | null {
     return this.resolveWrittenValues([value]).get(value) ?? null;
+  }
+
+  /**
+   * `resolveWrittenValue`, one function at a time. A call to a function
+   * that returns `build()` comes to `build()`, for a caller that asks
+   * which calls made a value.
+   */
+  resolveWrittenStep(value: Node): Node | null {
+    return this.writtenAnswers([value], "step").get(value) ?? null;
   }
 
   /**
@@ -935,11 +953,11 @@ export class ResolutionStore {
 
   /**
    * What a value reader evaluates for a value: the expression
-   * `resolveWrittenValue` gives, or the fallback that expression is a
-   * branch of when the other branch came to nothing the rules could
-   * find, as `process.env.API_URL` does in `process.env.API_URL || ""`.
-   * The reader's own `||` then takes the default and marks it as taken
-   * over a value that did not read.
+   * `resolveWrittenStep` gives, so a call runs with its own arguments, or
+   * the fallback that expression is a branch of when the other branch
+   * came to nothing the rules could find, as `process.env.API_URL` does
+   * in `process.env.API_URL || ""`. The reader's own `||` then takes the
+   * default and marks it as taken over a value that did not read.
    */
   resolveEvaluatedValue(value: Node): Node | null {
     return this.writtenAnswers([value], "evaluated").get(value) ?? null;
@@ -947,7 +965,7 @@ export class ResolutionStore {
 
   private writtenAnswers(
     values: readonly Node[],
-    wanted: "written" | "evaluated" | "writtenClass",
+    wanted: "written" | "step" | "evaluated" | "writtenClass",
   ): Map<Node, Node | null> {
     const found = new Map<Node, Node | null>();
     const asked = new Map<string, Node>();
@@ -956,8 +974,12 @@ export class ResolutionStore {
       const target = factKeyOf(value);
       const key = nodeId(this.sharedDeclarationFor(target));
       const cached = this.writtenValues.get(key);
-      if (this.stillTrue(cached, (one) => one[wanted] !== null)) {
-        found.set(value, cached[wanted]);
+      const known = cached?.[wanted];
+      if (
+        known !== undefined &&
+        this.stillTrue(cached, (one) => one[wanted] !== null)
+      ) {
+        found.set(value, known);
         continue;
       }
       if (!asked.has(key)) {
@@ -974,26 +996,23 @@ export class ResolutionStore {
       [...asked.values()],
       "wantedWritten",
       () => {
-        const read = new Map<string, Omit<WrittenAnswer, "settled">>();
+        const read = new Map<string, Omit<WrittenAnswer, keyof KeptAnswer>>();
+        if (wanted === "written") {
+          this.followCalls([...asked.values()].filter(Node.isCallExpression));
+        }
         for (const [key, target] of asked) {
-          const written = this.lookupWritten(target);
-          read.set(key, {
-            written,
-            evaluated:
-              written === null
-                ? null
-                : (this.fallbackAround(target) ?? written),
-            writtenClass: this.lookupWrittenClass(target),
-            walked: this.lastQueryWalked,
-            extractedAt: this.fullyExtracted.size,
-          });
+          read.set(key, this.lookupWritten(target, wanted === "written"));
         }
         return read;
       },
     );
-    const settled = this.settledSince(callerReads);
+    const kept: KeptAnswer = {
+      walked: this.lastQueryWalked,
+      extractedAt: this.fullyExtracted.size,
+      settled: this.settledSince(callerReads),
+    };
     for (const [key, answer] of answers) {
-      this.writtenValues.set(key, { ...answer, settled });
+      this.writtenValues.set(key, { ...answer, ...kept });
     }
     for (const [value, key] of keyOf) {
       found.set(value, this.writtenValues.get(key)?.[wanted] ?? null);
@@ -1052,17 +1071,6 @@ export class ResolutionStore {
     return node === null || node === asked || !Node.isExpression(node)
       ? null
       : node;
-  }
-
-  /** The fallback `resolveEvaluatedValue` reads in place of the one branch `lookupWritten` gave. */
-  private fallbackAround(value: Node): Node | null {
-    const fallback = fallbackAroundOne(this.db, nodeId(value), (keys) => {
-      for (const behind of keys) {
-        this.wantKey("wantedWritten", behind);
-      }
-      this.derive();
-    });
-    return this.expressionAt(fallback, value);
   }
 
   /**
@@ -2267,27 +2275,24 @@ export class ResolutionStore {
     importModule: string,
     importName: string,
   ): ReturnType<ResolutionStore["constructionFrom"]> {
-    const first = this.constructionFrom(
-      this.constructionsBehind(target),
-      importModule,
-      importName,
-    );
-    // The rule that unwraps a call's return fires only for a call asked
-    // about directly, so a candidate that is itself a project function's
-    // call gets a second, separate query with the call as the subject.
-    if (
-      first.construction !== null ||
-      first.candidate === null ||
-      !Node.isCallExpression(first.candidate) ||
-      this.resolveCallable(first.candidate.getExpression()) === null
-    ) {
+    const written = this.constructionsBehind(target, "asWritten");
+    const first = this.constructionFrom(written, importModule, importName);
+    if (first.construction !== null) {
       return first;
     }
-    return this.constructionFrom(
-      this.constructionsBehind(first.candidate),
-      importModule,
-      importName,
-    );
+
+    // Most subjects are the library's own call, so what a project
+    // function's call returns is a question of its own.
+    const runsProjectCode = (candidate: Node): boolean =>
+      Node.isCallExpression(candidate) &&
+      this.resolveCallable(candidate.getExpression()) !== null;
+    return [...written.candidates].some(runsProjectCode)
+      ? this.constructionFrom(
+          this.constructionsBehind(target, "callsFollowed"),
+          importModule,
+          importName,
+        )
+      : first;
   }
 
   /**
@@ -2308,28 +2313,45 @@ export class ResolutionStore {
     );
   }
 
-  private constructionsBehind(value: Node): ConstructionsBehind {
+  private constructionsBehind(
+    value: Node,
+    reading: "asWritten" | "callsFollowed",
+  ): ConstructionsBehind {
     const key = nodeId(value);
-    return this.remembered(`constructions|${key}`, () =>
+    const relation = "wantedSubjectWritten";
+    // A call that returns its receiver built nothing. What it was called
+    // on is an answer of its own.
+    const keep = (answer: string): boolean => {
+      const node = this.table.byId.get(answer);
+      return (
+        node !== undefined &&
+        Node.isExpression(node) &&
+        !this.returnsItsReceiver(node)
+      );
+    };
+    return this.remembered(`constructions|${reading}|${key}`, () =>
       this.askAbout(value, "wantedSubject", () => {
         this.derive();
-        const written = writtenAnswersFor(this.db, "wantedSubjectWritten", key);
+        const written =
+          reading === "asWritten"
+            ? writtenAnswersFor(this.db, relation, key).filter(keep)
+            : (settledByKey(
+                this.db,
+                [key],
+                this.askingFurther("wantedSubject"),
+                {
+                  relation,
+                  keep,
+                },
+              ).get(key) ?? []);
         return {
-          // A call that returns its receiver built nothing. What it was
-          // called on is an answer of its own.
-          candidates: new Set(
-            this.nodesFor(written).filter(
-              (node) =>
-                Node.isExpression(node) && !this.returnsItsReceiver(node),
-            ),
-          ),
-          imported: this.db
-            .lookup("wantedSubjectConstruction", 0, key)
-            .map((row) => ({
-              constructionId: String(row[1]),
-              module: String(row[2]),
-              name: String(row[3]),
-            })),
+          candidates: new Set(this.nodesFor(written)),
+          // The rows of the calls asked about on the way count as well.
+          imported: this.db.facts("wantedSubjectConstruction").map((row) => ({
+            constructionId: String(row[1]),
+            module: String(row[2]),
+            name: String(row[3]),
+          })),
         };
       }),
     );
@@ -2343,14 +2365,13 @@ export class ResolutionStore {
     { candidates, imported }: ConstructionsBehind,
     importModule: string,
     importName: string,
-  ): { construction: Node | null; candidate: Node | null; candidates: number } {
+  ): { construction: Node | null; candidates: number } {
     // Counting only the ones this pack's own import built keeps a
     // parameter two callers hand two unrelated objects out of the
     // report, since neither of those is a routable.
     if (candidates.size > 1) {
       return {
         construction: null,
-        candidate: null,
         candidates: [...candidates].filter((one) =>
           this.constructionComesFrom(imported, one, importModule, importName),
         ).length,
@@ -2358,7 +2379,7 @@ export class ResolutionStore {
     }
     const single = [...candidates][0];
     if (single === undefined) {
-      return { construction: null, candidate: null, candidates: 0 };
+      return { construction: null, candidates: 0 };
     }
 
     return {
@@ -2370,7 +2391,6 @@ export class ResolutionStore {
       )
         ? single
         : null,
-      candidate: single,
       candidates: 1,
     };
   }
@@ -2987,52 +3007,99 @@ export class ResolutionStore {
   }
 
   /**
+   * What one value is written as, for each reader `WrittenAnswer` lists.
    * Two candidates give null, since ambiguity is nothing. The value
    * itself is never a result either, or an identifier whose chain went
    * nowhere would come back as itself.
    *
-   * An answer has to be an expression, which leaves out the class a
-   * construction makes an instance of. The README says why.
+   * Unless `follow` says so, a call that comes to another call leaves
+   * `written` out, since following one asks the rules again.
    */
-  private lookupWritten(value: Node): Node | null {
+  private lookupWritten(
+    value: Node,
+    follow: boolean,
+  ): Omit<WrittenAnswer, keyof KeptAnswer> {
     this.derive();
 
-    const candidates = new Set<Node>();
     const key = nodeId(value);
-    const fromProduction = !inTestFile(value);
-    let fromTests = 0;
-    for (const target of writtenAnswersFor(this.db, "wantedIsWrittenAs", key)) {
-      const node = this.table.byId.get(target);
-      if (node === undefined || !Node.isExpression(node)) {
-        continue;
-      }
-      // A test passing a stand-in value never decides what production
-      // code reads, the same rule pairing keeps for test code.
-      if (fromProduction && inTestFile(node)) {
-        fromTests += 1;
-        continue;
-      }
-      candidates.add(node);
-    }
+    const ask = this.askingFurther("wantedWritten");
+    const keep = this.mayBeWrittenAs(value);
+    const nodeOf = (answer: string | null): Node | null =>
+      answer === null ? null : (this.table.byId.get(answer) ?? null);
+    const step = nodeOf(writtenStepOf(this.db, key, ask, keep));
+    const comesToCall = writtenAnswersFor(
+      this.db,
+      "wantedIsWrittenAs",
+      key,
+    ).some((answer) => this.db.lookup("call", 0, answer).length > 0);
+    const followed = (): Node | null | undefined =>
+      follow
+        ? nodeOf(writtenValueOf(this.db, key, ask, undefined, keep))
+        : undefined;
+    return {
+      written: Node.isCallExpression(value) && comesToCall ? followed() : step,
+      step,
+      evaluated: nodeOf(evaluatedValueOf(this.db, key, ask, keep)),
+      writtenClass: this.lookupWrittenClass(value),
+    };
+  }
 
-    if (candidates.size === 1) {
-      return [...candidates][0] as Node;
+  /**
+   * Whether `value` can be written as the node at a key. That has to be
+   * an expression, which leaves out the class a construction makes an
+   * instance of. The README says why. A stand-in value a test passes
+   * never decides what production code reads, the same rule pairing
+   * keeps for test code.
+   */
+  private mayBeWrittenAs(value: Node): (key: string) => boolean {
+    const fromProduction = !inTestFile(value);
+    return (key) => {
+      const node = this.table.byId.get(key);
+      return (
+        node !== undefined &&
+        Node.isExpression(node) &&
+        !(fromProduction && inTestFile(node))
+      );
+    };
+  }
+
+  /** Asks in one round about the calls all these calls return, so that reading each of them finds its own settled. */
+  private followCalls(calls: readonly Node[]): void {
+    if (calls.length === 0) {
+      return;
     }
-    if (candidates.size === 0 && fromTests > 0) {
-      return null;
-    }
-    const fallback = fallbackWrittenAs(this.db, key, (keys) => {
-      for (const behind of keys) {
-        this.wantKey("wantedWritten", behind);
+    this.derive();
+    writtenValuesByKey(
+      this.db,
+      calls.map(nodeId),
+      this.askingFurther("wantedWritten"),
+    );
+  }
+
+  /**
+   * Asks about more keys while a question is still open, and reads the
+   * files the rules need for them. The answer then depends on those
+   * files as well.
+   */
+  private askingFurther(question: Question): (keys: readonly string[]) => void {
+    return (keys) => {
+      for (const key of keys) {
+        this.wantKey(question, key);
       }
-      this.derive();
-    });
-    const node = fallback === null ? null : this.table.byId.get(fallback);
-    return node === undefined ||
-      node === null ||
-      (fromProduction && inTestFile(node))
-      ? null
-      : node;
+      if (!this.stale) {
+        return;
+      }
+
+      const files = keys.flatMap((key) => {
+        const node = this.table.byId.get(key);
+        return node === undefined ? [] : [node.getSourceFile()];
+      });
+      const walked = new Reads();
+      walked.again(this.lastQueryWalked);
+      this.extractDemanded(files);
+      walked.again(this.lastQueryWalked);
+      this.lastQueryWalked = walked;
+    };
   }
 
   /** The one class among what a value is written as, under the same policy. */

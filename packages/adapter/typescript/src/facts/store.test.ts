@@ -1443,6 +1443,48 @@ describe("resolveWrittenValue", () => {
     );
     expect(written?.getKindName()).toBe("NewExpression");
   });
+
+  const THROUGH_FILES = {
+    "/build.ts": `export const build = () => ({ base: "/api" });`,
+    "/first.ts": `import { build } from "./build.js"; export const first = () => build();`,
+    "/mod.ts": `
+      import { first } from "./first.js";
+      declare function run(...values: unknown[]): void;
+      const made = () => first();
+      const kept = made();
+      export function go() { run(made()); run(kept); }
+    `,
+  };
+
+  it("follows a call through every function that returns another's call", () => {
+    const project = projectOf(THROUGH_FILES);
+    const call = usageOf(project, "/mod.ts", "made()");
+    const store = new ResolutionStore();
+
+    expect(store.resolveWrittenValue(call)?.getText()).toBe('{ base: "/api" }');
+    expect(store.resolveWrittenStep(call)?.getText()).toBe("first()");
+    expect(store.resolveEvaluatedValue(call)?.getText()).toBe("first()");
+  });
+
+  it("gives the same answers whichever of them is asked first", () => {
+    const project = projectOf(THROUGH_FILES);
+    const call = usageOf(project, "/mod.ts", "made()");
+    const store = new ResolutionStore();
+
+    expect(store.resolveWrittenStep(call)?.getText()).toBe("first()");
+    expect(store.resolveWrittenValue(call)?.getText()).toBe('{ base: "/api" }');
+    expect(store.resolveWrittenStep(call)?.getText()).toBe("first()");
+  });
+
+  it("stops at the call for a name set to one", () => {
+    const project = projectOf(THROUGH_FILES);
+    const store = new ResolutionStore();
+
+    const written = store.resolveWrittenValue(
+      usageOf(project, "/mod.ts", "kept"),
+    );
+    expect(written?.getText()).toBe("made()");
+  });
 });
 
 describe("several values in one question", () => {

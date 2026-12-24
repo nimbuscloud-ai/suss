@@ -467,6 +467,23 @@ the class, because a class declaration is not an expression, and the
 question is what the source wrote the value as. A caller that wants the
 class asks `resolveObject`.
 
+A call is followed further than a name:
+
+```ts
+const build = () => axios.create({ baseURL: "https://billing.example.com" });
+const made = () => build();
+const client = made();
+```
+
+`resolveWrittenValue` gives `made()` for the name `client`, because a
+pack may recognize that call. Asked about the call `made()`, it gives
+`axios.create(...)`, through as many functions as return one another's
+calls. `writtenNodeOf` in discovery asks both questions, so it gives
+the construction for `client` too. `resolveWrittenStep` stops at
+`build()`, for the caller that lists which calls made a router, and
+`resolveEvaluatedValue` starts from the same step, so that a call is
+evaluated with its own arguments.
+
 One answer can still depend on what was read before it: a parameter's
 value. The argument step runs from a call to the parameter it fills, and
 the call is in a file that imports this one, which no demand asks for.

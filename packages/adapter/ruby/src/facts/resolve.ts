@@ -13,6 +13,7 @@ import {
   askResolution,
   askResolutionUnder,
   askSources,
+  evaluatedValueOf,
   fallbackAroundOne,
   fallbackAroundOneUnder,
   INSTANCE_STEP,
@@ -154,24 +155,45 @@ export function writtenValueOf(db: Database, key: string): string | null {
     key,
     (keys) => resolveValues(db, keys),
     undefined,
-    answersFromTestsLeftOut(key, (file) => isTestFileIn(db, file)),
+    productionAnswers(db, key),
   );
 }
 
+function productionAnswers(
+  db: Database,
+  key: string,
+): (answer: string) => boolean {
+  return answersFromTestsLeftOut(key, (file) => isTestFileIn(db, file));
+}
+
 /**
- * The expression a value reader evaluates for `key`: the one
+ * The expression a reader of syntax takes for `key`: the one
  * `writtenValueOf` gives, or the fallback that expression is a branch
- * of when the other branch came to nothing the rules could find. The
- * reader's own `||` then takes the default and marks it as taken over a
- * value that did not read.
+ * of when the other branch came to nothing the rules could find.
  */
-export function evaluatedAsOf(db: Database, key: string): string | null {
+export function writtenOrFallbackOf(db: Database, key: string): string | null {
   const written = writtenValueOf(db, key);
   if (written === null) {
     return null;
   }
   return (
     fallbackAroundOne(db, key, (keys) => resolveValues(db, keys)) ?? written
+  );
+}
+
+/**
+ * The expression the evaluator reads for `key`. A call stays the call,
+ * so it runs with the arguments it was given. For a fallback with a
+ * branch that came to nothing, the evaluator's own `||` takes the
+ * default and marks it as taken over a value that did not read.
+ */
+export function evaluatedAsOf(db: Database, key: string): string | null {
+  resolveValues(db, [key]);
+  return evaluatedValueOf(
+    db,
+    key,
+    (keys) => resolveValues(db, keys),
+    productionAnswers(db, key),
   );
 }
 

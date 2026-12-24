@@ -1337,6 +1337,36 @@ describe("functions", () => {
     expect(literalOf(subject("routes.rb"))).toBe("/api/orders");
   });
 
+  it("runs the method a constant is set to with the arguments of that call", async () => {
+    const { subject } = await projectValues({
+      "config.rb": [
+        "module Config",
+        "  def self.join(name)",
+        '    "/api/" + name',
+        "  end",
+        "",
+        "  def self.outer(name)",
+        "    join(name)",
+        "  end",
+        "",
+        '  FIRST = join("a")',
+        '  SECOND = join("b")',
+        '  THIRD = outer("c")',
+        '  FOURTH = outer("d")',
+        "end",
+      ].join("\n"),
+      "first.rb": 'require "config"\nsubject = Config::FIRST',
+      "second.rb": 'require "config"\nsubject = Config::SECOND',
+      "third.rb": 'require "config"\nsubject = Config::THIRD',
+      "fourth.rb": 'require "config"\nsubject = Config::FOURTH',
+    });
+    expect(
+      ["first.rb", "second.rb", "third.rb", "fourth.rb"].map((file) =>
+        literalOf(subject(file)),
+      ),
+    ).toEqual(["/api/a", "/api/b", "/api/c", "/api/d"]);
+  });
+
   it("follows a constant computed from another constant across files", async () => {
     const { subject } = await projectValues({
       "config.rb":

@@ -148,32 +148,19 @@ export function objectLiteralOf(
   value: Node,
   resolution: ResolutionStore | undefined,
 ): ObjectLiteralExpression | null {
-  return (
-    literalValueOf(value, resolution, (node): node is ObjectLiteralExpression =>
+  const literal = literalValueOf(
+    value,
+    resolution,
+    (node): node is ObjectLiteralExpression =>
       Node.isObjectLiteralExpression(node),
-    ) ?? objectReturnedBy(value, resolution)
   );
-}
-
-/** The object literal a call returns, through as many project functions as hand it back. */
-function objectReturnedBy(
-  value: Node,
-  resolution: ResolutionStore | undefined,
-): ObjectLiteralExpression | null {
-  const seen = new Set<Node>();
-  let at: Node = value;
-  while (!seen.has(at)) {
-    seen.add(at);
-    const written = writtenNodeOf(at, resolution);
-    if (written === null) {
-      return null;
-    }
-    if (Node.isObjectLiteralExpression(written)) {
-      return written;
-    }
-    at = written;
+  if (literal !== null) {
+    return literal;
   }
-  return null;
+  const returned = writtenNodeOf(value, resolution);
+  return returned !== null && Node.isObjectLiteralExpression(returned)
+    ? returned
+    : null;
 }
 
 /**

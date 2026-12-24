@@ -2189,11 +2189,29 @@ when it compares the writes to a name.
 
 A name bound to a call is a separate case. Its only answer is the call.
 The rule that treats a call as written as what its callee returns fires
-only for the call itself, and never for a name that reaches the call. An
-adapter that needs the deeper answer asks `wantedSubject` a second time
-with the call as the subject, and uses that answer. The TypeScript store
-does this in `resolveWrittenValue` and in `subjectConstructionOf`
-whenever a name resolves to a call.
+only for the call itself, and never for a name that reaches the call.
+The same goes for a function that returns another function's call:
+
+```ts
+function build() { return { prefix: "/api" }; }
+function made() { return build(); }
+```
+
+Asked about `made()`, the rules list `build()`, and also the object
+`build` returns. The two are one value, so the reader has to pick, and
+which one is right depends on what it is going to do:
+
+- `writtenValueOf` follows each call to the one value it comes down to,
+  through any number of functions, and gives the object. `settledByKey`
+  is the same for several keys and for `wantedSubject`. Each call on the
+  way is asked about in turn. A call whose function returns more than
+  one value stays a call.
+- `writtenStepOf` gives the expression before any call is followed,
+  which is `build()`.
+- `evaluatedValueOf` starts from that step. A value evaluator runs the
+  call with the arguments it was given. If it got what the function
+  returns, `path("a")` would read as the function's own template,
+  `/api/{name}`.
 
 That rule takes each return of the function on its own, and a return
 the rules read as nothing adds no answer. So a function with `return 0`

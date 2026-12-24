@@ -33,8 +33,10 @@ import type { GoValueNode } from "./nodes.js";
 import type { StatementContext } from "./statements.js";
 
 export interface EvaluationContext extends StatementContext {
-  /** The expression the facts say a name, a member or a call was written as, under a site when one is given. */
+  /** The expression the facts say a name, a member or a call was written as, with each project call followed, under a site when one is given. */
   readonly writtenTo: (node: GoNode, site?: string) => GoValueNode | null;
+  /** `writtenTo` for the evaluator, which runs a call itself, so a name set to one comes to the call. */
+  readonly evaluatedAs: (node: GoNode, site?: string) => GoValueNode | null;
 }
 
 const nothing = (): null => null;
@@ -46,6 +48,7 @@ export const WITHOUT_FACTS: EvaluationContext = {
   declaredTypeOf: nothing,
   calledFunction: nothing,
   writtenTo: nothing,
+  evaluatedAs: nothing,
 };
 
 export interface LoweringOptions {
@@ -120,7 +123,8 @@ export function goLowering(options: LoweringOptions): Lowering<GoValueNode> {
     functionOf,
     writtenTo: (node, site) => {
       const parsed = parsedNodeOf(node);
-      const written = parsed === null ? null : context.writtenTo(parsed, site);
+      const written =
+        parsed === null ? null : context.evaluatedAs(parsed, site);
       return written === null ? null : writtenElsewhere(written);
     },
     callable: (node) => callableOf(node, context),

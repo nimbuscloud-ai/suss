@@ -9,6 +9,7 @@
 import {
   askResolution,
   askResolutionUnder,
+  evaluatedValueOf,
   resolutionProgram,
   resolutionUnderProgram,
   settledFunction,
@@ -50,6 +51,17 @@ export function writtenAs(
   const ask = writtenAsker(db);
   ask([key]);
   return writtenValueOf(db, key, ask, undefined, keep);
+}
+
+/** The expression the evaluator reads for a value, which is a call when the value is set to one. */
+export function evaluatedAs(
+  db: Database,
+  key: string,
+  keep: (answer: string) => boolean,
+): string | null {
+  const ask = writtenAsker(db);
+  ask([key]);
+  return evaluatedValueOf(db, key, ask, keep);
 }
 
 /** Every expression a value was written as. */

@@ -313,7 +313,7 @@ function writtenAs(
   const makes =
     Node.isNewExpression(written) ||
     (Node.isCallExpression(written) && requiredModule(written) === null);
-  return makes ? written : (resolution?.resolveWrittenValue(written) ?? null);
+  return makes ? written : (resolution?.resolveWrittenStep(written) ?? null);
 }
 
 /** The project function a call runs, or the class a `new` builds. */
@@ -340,12 +340,7 @@ function returnedBy(
     return { from: null, func };
   }
 
-  const written = resolution.resolveWrittenValue(call);
-  if (written !== null && written !== call) {
-    return { from: written, func };
-  }
-
-  // The store gives null for a function that returns another call.
-  const [only, ...others] = resolution.returnedValuesOf(func);
-  return { from: others.length > 0 ? null : (only ?? null), func };
+  // One function at a time, so that every call on the way is listed.
+  const written = resolution.resolveWrittenStep(call);
+  return { from: written === call ? null : written, func };
 }

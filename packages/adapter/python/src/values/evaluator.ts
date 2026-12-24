@@ -25,6 +25,7 @@ import {
   resolveCalls,
   settledFunction,
   settleWrittenValues,
+  writtenOrFallbackOf,
   writtenValuesOf,
 } from "../facts/resolve.js";
 import { parameterShapes, readKey } from "../facts/values.js";
@@ -577,6 +578,20 @@ function projectOver(
     return file === null ? null : readKey(file, node, enclosingFunction(node));
   };
 
+  const answerFor = (
+    node: PyNode,
+    read: (key: string) => string | null,
+  ): PyNode | null => {
+    const key = keyOf(node);
+    const answer = key === null ? null : read(key);
+    if (answer === null) {
+      return null;
+    }
+    // The reader goes on to read the syntax around the answer.
+    noteKeyRead(db, answer);
+    return nodeOfKey(rootsByFile, answer);
+  };
+
   const context: EvaluationContext = {
     leavesArgumentsAlone: argumentsLeftAloneIn(
       db,
@@ -584,22 +599,13 @@ function projectOver(
       fileOf,
       calleeOrigin,
     ),
-    writtenTo: (node, site) => {
-      const key = keyOf(node);
-      if (key === null) {
-        return null;
-      }
-      const answer =
+    writtenTo: (node) => answerFor(node, (key) => writtenOrFallbackOf(db, key)),
+    evaluatedAs: (node, site) =>
+      answerFor(node, (key) =>
         site === undefined
           ? evaluatedAsOf(db, key)
-          : evaluatedAsUnder(db, key, site);
-      if (answer === null) {
-        return null;
-      }
-      // The evaluator goes on to read the syntax around the answer.
-      noteKeyRead(db, answer);
-      return nodeOfKey(rootsByFile, answer);
-    },
+          : evaluatedAsUnder(db, key, site),
+      ),
     callable: (call) => {
       const callee = field(call, "function");
       const key = callee === null ? null : keyOf(callee);

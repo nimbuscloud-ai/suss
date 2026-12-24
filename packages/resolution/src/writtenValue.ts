@@ -29,19 +29,78 @@ export function writtenValueOf(
   relation: string = WRITTEN_AS,
   keep: (answer: string) => boolean = () => true,
 ): string | null {
-  const settled = settledByKey(db, [key], ask, relation).get(key) ?? [];
-  const answers = settled.filter(keep);
-  if (answers.length === 1) {
-    return answers[0] as string;
+  const [only, ...others] =
+    settledByKey(db, [key], ask, { relation, keep }).get(key) ?? [];
+  if (only !== undefined && others.length === 0) {
+    return only;
   }
-  // Every answer it had was one the caller set aside, so nothing is left
-  // for a fallback to choose between.
-  if (answers.length === 0 && settled.length > 0) {
+  return relation === WRITTEN_AS ? writtenStepOf(db, key, ask, keep) : null;
+}
+
+/**
+ * The single expression a value was written as before any call is
+ * followed: `wrap(handler)` for `const PUT = wrap(handler)`, which
+ * `writtenValueOf` follows to what `wrap` returns. For a call to a
+ * function with `return build()`, that is `build()`. This is for a
+ * reader that needs the call, to pass its arguments on or to know who
+ * made the value.
+ */
+export function writtenStepOf(
+  db: Database,
+  key: string,
+  ask: Ask,
+  keep: (answer: string) => boolean = () => true,
+): string | null {
+  const answers = writtenAnswersFor(db, WRITTEN_AS, key).filter(keep);
+  if (answers.length < 2) {
+    return answers[0] ?? null;
+  }
+  const fallback = fallbackWrittenAs(db, key, ask);
+  if (fallback !== null) {
+    return keep(fallback) ? fallback : null;
+  }
+  return callBehindTheRest(db, answers, ask, keep);
+}
+
+/**
+ * What a value reader evaluates for a value: `writtenStepOf`, so a call
+ * is run with the arguments it was given, or the fallback that
+ * expression is a branch of when the rules found nothing for the other
+ * branch.
+ */
+export function evaluatedValueOf(
+  db: Database,
+  key: string,
+  ask: Ask,
+  keep: (answer: string) => boolean = () => true,
+): string | null {
+  const step = writtenStepOf(db, key, ask, keep);
+  return step === null ? null : (fallbackAroundOne(db, key, ask) ?? step);
+}
+
+/**
+ * The one call among these answers that the others were read through.
+ * For `function made() { return build(); }` the rules list `build()`
+ * and what `build` returns, however many more calls it goes through.
+ */
+function callBehindTheRest(
+  db: Database,
+  answers: readonly string[],
+  ask: Ask,
+  keep: (answer: string) => boolean,
+): string | null {
+  const calls = answers.filter((answer) => isCall(db, answer));
+  if (calls.length === 0) {
     return null;
   }
-  const fallback =
-    relation === WRITTEN_AS ? fallbackWrittenAs(db, key, ask) : null;
-  return fallback !== null && keep(fallback) ? fallback : null;
+  ask(calls);
+  const [only, ...others] = calls.filter((call) => {
+    const behind = new Set(
+      writtenAnswersFor(db, WRITTEN_AS, call).filter(keep),
+    );
+    return answers.every((answer) => answer === call || behind.has(answer));
+  });
+  return only === undefined || others.length > 0 ? null : only;
 }
 
 /**
@@ -211,7 +270,10 @@ export function writtenValuesOf(
   relation: string = WRITTEN_AS,
 ): string[] {
   const settled =
-    settledByKey(db, [key], ask, relation, eachWrittenAnswerFor).get(key) ?? [];
+    settledByKey(db, [key], ask, {
+      relation,
+      answersOf: eachWrittenAnswerFor,
+    }).get(key) ?? [];
   return settled.length > 0 ? settled : writesLeft(db, key);
 }
 
@@ -229,7 +291,7 @@ export function writtenValuesByKey(
   relation: string = WRITTEN_AS,
 ): Map<string, string> {
   const one = new Map<string, string>();
-  for (const [key, answers] of settledByKey(db, keys, ask, relation)) {
+  for (const [key, answers] of settledByKey(db, keys, ask, { relation })) {
     if (answers.length === 1) {
       one.set(key, answers[0] as string);
     }
@@ -237,59 +299,126 @@ export function writtenValuesByKey(
   return one;
 }
 
+/** How a caller of `settledByKey` reads one key's answers, and which of them count. */
+interface AnswerReading {
+  relation?: string;
+  /** A reader that lists each answer passes the one that keeps them all. */
+  answersOf?: typeof writtenAnswersFor;
+  keep?: (answer: string) => boolean;
+}
+
 /**
  * What the rules settled each key on, with a call to a project function
- * followed to what it returns. `answers` reads one key's answers, and a
- * reader that lists each one passes the reader that keeps them all.
+ * followed to what it returns, however many functions return one
+ * another's calls on the way.
  */
-function settledByKey(
+export function settledByKey(
   db: Database,
   keys: readonly string[],
   ask: Ask,
-  relation: string,
-  answers: typeof writtenAnswersFor = writtenAnswersFor,
+  {
+    relation = WRITTEN_AS,
+    answersOf = writtenAnswersFor,
+    keep = () => true,
+  }: AnswerReading = {},
 ): Map<string, string[]> {
-  const direct = new Map(keys.map((key) => [key, answers(db, relation, key)]));
-
-  const throughCalls = [...direct.values()]
-    .flat()
-    .filter((answer) => isCall(db, answer));
-  if (throughCalls.length === 0) {
-    return direct;
-  }
-
-  ask(throughCalls);
+  const direct = new Map(
+    keys.map((key) => [key, answersOf(db, relation, key).filter(keep)]),
+  );
+  const behind = (call: string): string[] =>
+    writtenAnswersFor(db, relation, call).filter(keep);
+  askAboutCalls(db, [...direct.values()].flat(), behind, ask);
   return new Map(
     [...direct].map(([key, answers]) => [
       key,
-      collapseCalls(db, relation, answers),
+      withCallsFollowed(db, answers, behind, new Map()),
     ]),
   );
+}
+
+/** Asks about each call among these answers, and about each call one of those was written as, until no new one comes up. */
+function askAboutCalls(
+  db: Database,
+  answers: readonly string[],
+  behind: (call: string) => string[],
+  ask: Ask,
+): void {
+  const asked = new Set<string>();
+  let found = answers;
+  while (found.length > 0) {
+    const calls = [...new Set(found)].filter(
+      (answer) => !asked.has(answer) && isCall(db, answer),
+    );
+    if (calls.length === 0) {
+      return;
+    }
+
+    ask(calls);
+    for (const call of calls) {
+      asked.add(call);
+    }
+    found = calls.flatMap(behind);
+  }
 }
 
 function isCall(db: Database, key: string): boolean {
   return db.lookup("call", 0, key).length > 0;
 }
 
-/** A step off a call that keeps its value, `list.freeze`, leaves the call and what it comes down to as two answers that are the same one. */
-function collapseCalls(
+/**
+ * The answers, with each call replaced by the one value it comes down
+ * to. A call that comes to nothing or to several stays. `followed` has
+ * the calls seen so far, so functions that call one another in a loop
+ * end it, and a call reached twice is followed once.
+ */
+function withCallsFollowed(
   db: Database,
-  relation: string,
-  direct: readonly string[],
+  answers: readonly string[],
+  behind: (call: string) => string[],
+  followed: Map<string, string>,
 ): string[] {
-  return [
-    ...new Set(
-      direct.map((answer) =>
-        isCall(db, answer) ? behindCall(db, relation, answer) : answer,
-      ),
-    ),
-  ];
+  const follow = (answer: string): string => {
+    const known = followed.get(answer);
+    if (known !== undefined || !isCall(db, answer)) {
+      return known ?? answer;
+    }
+    followed.set(answer, answer);
+    const [only, ...others] = withCallsFollowed(
+      db,
+      behind(answer),
+      behind,
+      followed,
+    );
+    const value = only === undefined || others.length > 0 ? answer : only;
+    followed.set(answer, value);
+    return value;
+  };
+  return [...new Set(withoutPassedOnCalls(db, answers, behind).map(follow))];
 }
 
-/** What an asked-about call comes down to, or the call itself when the rules settled on nothing or on several. */
-function behindCall(db: Database, relation: string, call: string): string {
-  const answers = writtenAnswersFor(db, relation, call);
-  return answers.length === 1 ? (answers[0] as string) : call;
+/**
+ * The answers without a call that a function returned as it was. The
+ * rules list `build()` beside what `build` returns for `function made() {
+ * return build(); }`, and the two are one value.
+ */
+function withoutPassedOnCalls(
+  db: Database,
+  answers: readonly string[],
+  behind: (call: string) => string[],
+): string[] {
+  if (answers.length < 2) {
+    return [...answers];
+  }
+  const all = new Set(answers);
+  const passedOn = (answer: string): boolean => {
+    if (db.lookup("wantedResultReturn", 0, answer).length === 0) {
+      return false;
+    }
+    const values = behind(answer);
+    return values.length > 0 && values.every((value) => all.has(value));
+  };
+  const kept = answers.filter((answer) => !passedOn(answer));
+  return kept.length > 0 ? kept : [...answers];
 }
 
 /**

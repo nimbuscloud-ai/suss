@@ -40,12 +40,14 @@ import type {
 import type { PyNode } from "../parser.js";
 
 export interface EvaluationContext {
+  /** The expression a name or call resolves to through the facts, with each project call followed, or null. */
+  writtenTo(node: PyNode): PyNode | null;
   /**
-   * The expression a name or call resolves to through the facts, or
-   * null. With a site, what it resolves to when its receiver is the
-   * instance built at that site.
+   * The expression the evaluator reads for a name or a call, or null. A
+   * name set to a call comes to the call. With a site, what it resolves
+   * to when its receiver is the instance built at that site.
    */
-  writtenTo(node: PyNode, site?: string): PyNode | null;
+  evaluatedAs(node: PyNode, site?: string): PyNode | null;
   /** The function definition a call's callee resolves to, or null. */
   callable(call: PyNode): PyNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
@@ -137,7 +139,7 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     siteOf,
     functionOf,
     writtenTo: (node, site) =>
-      context === null ? null : context.writtenTo(node, site),
+      context === null ? null : context.evaluatedAs(node, site),
     callable: (node) => {
       if (context === null || hasDictionarySplat(node)) {
         return null;
