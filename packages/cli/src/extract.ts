@@ -1789,7 +1789,10 @@ export async function extract(
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
   );
-  process.stderr.write(formatSkippedFiles(run.unread.filesSkipped, run.root));
+  const { filesSkipped, functionsUnread } = run.unread;
+  process.stderr.write(
+    formatSkippedFiles(filesSkipped, run.root, functionsUnread),
+  );
 
   if (options.failOnPackError === true && packsNeedingConfig.length > 0) {
     process.stderr.write(
@@ -1844,6 +1847,15 @@ export async function extract(
           `  and ${remaining} more gap${remaining === 1 ? "" : "s"} not shown.\n`,
         );
       }
+      process.exitCode = 1;
+    }
+
+    // A function whose calls suss couldn't follow has no gap on its summary.
+    const count = functionsUnread.length;
+    if (count > 0) {
+      process.stderr.write(
+        `Failing because suss threw an error on ${count} function${count === 1 ? "" : "s"} (--gaps strict).\n`,
+      );
       process.exitCode = 1;
     }
   }

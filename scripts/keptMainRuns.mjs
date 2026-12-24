@@ -123,6 +123,7 @@ export function useKept({ root = KEPT_ROOT, print, slug, key, outFile }) {
     wallMs: meta.wallMs,
     peakBytes: meta.peakBytes,
     summaries: meta.summaries,
+    errors: meta.errors,
     stderrTail: "",
     kept: true,
     besideOthers: meta.besideOthers === true,
@@ -180,6 +181,7 @@ export function keepRun({ root = KEPT_ROOT, print, slug, key, run }) {
     wallMs: run.wallMs,
     peakBytes: run.peakBytes,
     summaries: run.summaries,
+    errors: run.errors,
     besideOthers: run.besideOthers === true,
     keptAt: new Date().toISOString(),
   };

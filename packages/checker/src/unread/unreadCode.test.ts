@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { functionCallBinding } from "@suss/behavioral-ir";
 
 import { HIGH_CONFIDENCE } from "../confidence.js";
-import { lowForSkippedFiles } from "./skippedFiles.js";
+import { lowForUnreadCode } from "./unreadCode.js";
 
 import type { Finding, UnreadPart } from "@suss/behavioral-ir";
 
@@ -41,6 +41,17 @@ function skipped(file: string, workspace?: string): UnreadPart {
   };
 }
 
+const threwOn = (missing: "body" | "calls"): UnreadPart => ({
+  kind: "functionThrew",
+  directory: ".",
+  files: ["src/orders.ts"],
+  sides: [],
+  name: "sendReceipt",
+  line: 12,
+  missing,
+  message: "Debug Failure.",
+});
+
 const missingRoute = finding({
   kind: "restMethodOnUnknownPath",
   target: { service: "shop", routes: 3, nearby: [] },
@@ -49,9 +60,9 @@ const missingRoute = finding({
 const levels = (findings: readonly Finding[]) =>
   findings.map((one) => one.confidence?.level);
 
-describe("lowForSkippedFiles", () => {
+describe("lowForUnreadCode", () => {
   it("lowers a finding that says something is missing, with each skipped file as a reason", () => {
-    const [low] = lowForSkippedFiles(
+    const [low] = lowForUnreadCode(
       [finding({})],
       [skipped("src/orders.ts"), skipped("src/refunds.ts")],
     );
@@ -76,7 +87,7 @@ describe("lowForSkippedFiles", () => {
       message: "permission denied",
     };
 
-    expect(lowForSkippedFiles([finding({})], [shut])[0]?.confidence).toEqual({
+    expect(lowForUnreadCode([finding({})], [shut])[0]?.confidence).toEqual({
       level: "low",
       reasons: [
         "suss didn't read src/orders.ts, because it couldn't be opened: permission denied, and what this finding says is missing could be in it",
@@ -88,7 +99,7 @@ describe("lowForSkippedFiles", () => {
     const disagreement = finding({ kind: "boundaryShapeMismatch" });
 
     expect(
-      lowForSkippedFiles([disagreement], [skipped("src/orders.ts")]),
+      lowForUnreadCode([disagreement], [skipped("src/orders.ts")]),
     ).toEqual([disagreement]);
   });
 
@@ -101,7 +112,7 @@ describe("lowForSkippedFiles", () => {
     (_where, workspace, level) => {
       expect(
         levels(
-          lowForSkippedFiles(
+          lowForUnreadCode(
             [missingRoute],
             [skipped("src/orders.ts", workspace)],
           ),
@@ -109,6 +120,38 @@ describe("lowForSkippedFiles", () => {
       ).toEqual([level]);
     },
   );
+
+  it.each([
+    ["a channel nobody sends to", "messageBusConsumerOrphan", "low"],
+    ["a field nobody reads", "boundaryFieldUnused", "low"],
+    ["a status nobody sends", "providerContractViolation", "low"],
+    ["a route no service has", "restMethodOnUnknownPath", "high"],
+    ["a queue nobody declares", "messageBusProducerOrphan", "high"],
+    ["two sides suss read", "boundaryShapeMismatch", "high"],
+  ] as const)(
+    "gives a finding about %s (%s) %s confidence when suss threw on a function",
+    (_about, kind, level) => {
+      expect(
+        levels(
+          lowForUnreadCode(
+            [finding({ kind })],
+            [threwOn("body"), threwOn("calls")],
+          ),
+        ),
+      ).toEqual([level]);
+    },
+  );
+
+  it("gives the function as the reason", () => {
+    const [low] = lowForUnreadCode(
+      [finding({ kind: "messageBusConsumerOrphan" })],
+      [threwOn("body")],
+    );
+
+    expect(low?.confidence?.reasons).toEqual([
+      "suss didn't read what sendReceipt does at src/orders.ts:12, because suss threw an error on it: Debug Failure, and what this finding says is missing could be in it",
+    ]);
+  });
 
   it("doesn't change a finding for a part that isn't a skipped file", () => {
     const other: UnreadPart = {
@@ -118,8 +161,6 @@ describe("lowForSkippedFiles", () => {
       sides: [],
     };
 
-    expect(levels(lowForSkippedFiles([finding({})], [other]))).toEqual([
-      "high",
-    ]);
+    expect(levels(lowForUnreadCode([finding({})], [other]))).toEqual(["high"]);
   });
 });

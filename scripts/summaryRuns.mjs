@@ -92,6 +92,7 @@ export async function runSuss({ build, args, cwd, outFile, nodeFlags }) {
     wallMs,
     peakBytes,
     summaries: fs.existsSync(outFile) ? summaryCount(outFile) : null,
+    errors: errorsThrownIn(outFile),
     // `--timing` prints this line, and without the flag it is left out.
     cache: /^\s*cache: (.*)$/m.exec(stderr)?.[1],
     stderrTail: stderr.split("\n").slice(-6).join("\n"),
@@ -114,21 +115,70 @@ export function runFailure(run) {
   if (!fs.existsSync(run.outFile)) {
     return "wrote no output";
   }
-  // Two runs can skip the same file and still write the same bytes.
-  const [skipped] = filesSkippedIn(run.outFile);
-  return skipped === undefined
+  // The system kept suss out of the file, so another run could read it.
+  const shut = unreadIn(run.outFile).find(
+    (part) => part.kind === "fileSkipped" && !sussThrew(part),
+  );
+  return shut === undefined
     ? null
-    : `skipped ${skipped.files.join(", ")}: ${skipped.message}`;
+    : `skipped ${shut.files.join(", ")}: ${shut.message}`;
 }
 
-/** The files this extract skipped, from the note beside its output. */
-function filesSkippedIn(outFile) {
+/** What this extract couldn't read, from the note beside its output. */
+function unreadIn(outFile) {
   const note = noteBeside(outFile);
   return fs.existsSync(note)
-    ? JSON.parse(fs.readFileSync(note, "utf8")).unread.filter(
-        (part) => part.kind === "fileSkipped",
-      )
+    ? JSON.parse(fs.readFileSync(note, "utf8")).unread
     : [];
+}
+
+/** How to print a part of the note that records an error suss threw. */
+const THROWN = {
+  fileSkipped: ({ files, message }) => `${files[0]}: ${message}`,
+  functionThrew: ({ files, line, name, message }) =>
+    `${files[0]}:${line} (${name}): ${message}`,
+  packThrew: ({ files, line, pack, message }) =>
+    `${files[0]}${line === undefined ? "" : `:${line}`} (the ${pack} pack): ${message}`,
+};
+
+/** Whether suss threw here. It also skips a file the system didn't let it open. */
+function sussThrew(part) {
+  return part.kind in THROWN && (part.cause ?? "threw") === "threw";
+}
+
+/** The errors suss threw and went on from while it wrote these summaries, one line each. */
+export function errorsThrownIn(outFile) {
+  return unreadIn(outFile)
+    .filter(sussThrew)
+    .map((part) => THROWN[part.kind](part));
+}
+
+/**
+ * The errors only the second run threw, and the ones both runs did. Two
+ * runs that throw on the same function write the same bytes, so comparing
+ * the summaries doesn't show it.
+ */
+export function compareErrors(first, second) {
+  const before = new Set(first);
+  return {
+    added: second.filter((error) => !before.has(error)),
+    inBoth: second.filter((error) => before.has(error)),
+  };
+}
+
+const ERRORS_SHOWN = 5;
+
+/** These errors on lines of their own, under what they have in common. */
+export function errorLines(what, errors = []) {
+  if (errors.length === 0) {
+    return [];
+  }
+  const hidden = errors.length - ERRORS_SHOWN;
+  return [
+    `    ${what}:`,
+    ...errors.slice(0, ERRORS_SHOWN).map((error) => `      ${error}`),
+    ...(hidden > 0 ? [`      and ${hidden} more`] : []),
+  ];
 }
 
 /** The first byte where two files part, with a little of each around it. */

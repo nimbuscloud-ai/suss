@@ -57,6 +57,9 @@ import {
 } from "../depTracking.js";
 import { functionNameOrAnon } from "../discovery/graphqlShared.js";
 import { functionValuesOf } from "../discovery/resolveValue.js";
+import { startLineOf } from "../lines.js";
+import { moduleInitName } from "../moduleInit.js";
+import { noteFunctionUnread } from "../readFailure.js";
 import {
   forEachInUnitBodyOfKinds,
   isModuleScopeStop,
@@ -132,6 +135,7 @@ import type {
   PatternPack,
   TerminalPattern,
   UnitRecord,
+  UnreadFunction,
 } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
 import type { DiscoveredUnit } from "../discovery/index.js";
@@ -1747,7 +1751,7 @@ function findingsFor(key: string, ctx: FindingContext): ScanFindings | null {
 /**
  * Scan one body for what it calls. A body whose scan throws is left out
  * of the closure, so what it calls is not followed, and the run goes on.
- * Nothing is recorded for it, so a later run scans it again.
+ * The files that reach it are marked, so a later run scans it again.
  */
 function scanOrReport(
   key: string,
@@ -1758,15 +1762,19 @@ function scanOrReport(
   try {
     return scanWithRecording(key, facts, () => collectReachable(root, scan));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const where = Node.isSourceFile(root)
-      ? root.getFilePath()
-      : `${root.getSourceFile().getFilePath()}:${root.getStartLineNumber()}`;
-    process.stderr.write(
-      `[suss] could not scan the function at ${where} for the calls it makes, so nothing it calls is followed from it: ${message}\n`,
-    );
+    noteFunctionUnread({ ...placeOfScan(root), missing: "calls" }, error);
+    facts?.keysHooksThrewIn?.add(key);
     return null;
   }
+}
+
+function placeOfScan(
+  root: ScanRoot,
+): Pick<UnreadFunction, "file" | "line" | "name"> {
+  const file = root.getSourceFile().getFilePath();
+  return Node.isSourceFile(root)
+    ? { file, line: 1, name: moduleInitName(root) }
+    : { file, line: startLineOf(root), name: functionNameOrAnon(root) };
 }
 
 /** The function a key was minted from, found in its file by offsets. */

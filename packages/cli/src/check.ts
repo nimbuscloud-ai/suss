@@ -348,6 +348,7 @@ const RUN_FINDING_OF_PART: Readonly<Record<UnreadKind, FindingPart | null>> = {
   tsconfigPartlyRead: "tsconfigPartlyRead",
   javascriptLeftOut: null,
   fileSkipped: null,
+  functionThrew: null,
   exportsUnread: null,
   packThrew: null,
   helperUnmatched: null,

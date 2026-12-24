@@ -5,14 +5,14 @@
  * out with an empty summary.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
 import { createTypeScriptAdapter } from "../adapter.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { PatternPack } from "@suss/extractor";
+import type { PatternPack, UnreadFunction } from "@suss/extractor";
 
 const PACK: PatternPack = {
   name: "handlers",
@@ -37,35 +37,29 @@ const LEGACY = `
   export = Legacy;
 `;
 
-/** What suss says about a handler with this body, and what it prints on the way. */
-async function read(
-  body: string,
-): Promise<{ handler: BehavioralSummary | undefined; printed: string }> {
+/** What suss says about a handler with this body, and the functions it threw an error on. */
+async function read(body: string): Promise<{
+  handler: BehavioralSummary | undefined;
+  functionsUnread: UnreadFunction[] | undefined;
+}> {
   const project = createTestProject();
   project.createSourceFile("/node_modules/legacy/index.d.ts", LEGACY);
   project.createSourceFile(
     "/src/orders.ts",
     `export async function get(id: string) {\n${body}\n}\n`,
   );
-  const writes: string[] = [];
-  const stderr = vi
-    .spyOn(process.stderr, "write")
-    .mockImplementation((chunk) => {
-      writes.push(String(chunk));
-      return true;
-    });
-  try {
-    const summaries = await createTypeScriptAdapter({
-      project,
-      frameworks: [PACK],
-    }).extractAll();
-    return {
-      handler: summaries.find((one) => one.identity.name === "get"),
-      printed: writes.join(""),
-    };
-  } finally {
-    stderr.mockRestore();
-  }
+  let functionsUnread: UnreadFunction[] | undefined;
+  const summaries = await createTypeScriptAdapter({
+    project,
+    frameworks: [PACK],
+    onRunUnread: (unread) => {
+      ({ functionsUnread } = unread);
+    },
+  }).extractAll();
+  return {
+    handler: summaries.find((one) => one.identity.name === "get"),
+    functionsUnread,
+  };
 }
 
 describe("a handler that uses the default of an imported CommonJS module", () => {
@@ -95,9 +89,9 @@ describe("a handler that uses the default of an imported CommonJS module", () =>
       `const legacy = await import("legacy");\ntry {\n  return JSON.parse(id);\n} catch (error) {\n  if (error instanceof legacy.default) {\n    return null;\n  }\n  throw error;\n}`,
     ],
   ])("is read when it %s", async (_what, body) => {
-    const { handler, printed } = await read(body);
+    const { handler, functionsUnread } = await read(body);
 
-    expect(printed).not.toContain("Debug Failure");
+    expect(functionsUnread).toEqual([]);
     expect(handler?.gaps.map((gap) => gap.type)).not.toContain("unreadOutcome");
     expect(handler?.transitions.length).toBeGreaterThan(0);
   });

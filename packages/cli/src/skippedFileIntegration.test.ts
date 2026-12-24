@@ -10,7 +10,11 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const bug = vi.hoisted(() => ({ on: false }));
+const bug = vi.hoisted(() => ({
+  on: false,
+  /** The functions the TypeScript adapter says it threw an error on, with their paths under the project. */
+  functions: [] as UnreadFunction[],
+}));
 
 vi.mock("@suss/adapter-typescript", async (importOriginal) => {
   const actual =
@@ -41,6 +45,8 @@ vi.mock("@suss/adapter-typescript", async (importOriginal) => {
         frameworks: options.frameworks.flatMap((pack) =>
           pack.name === "express" ? [pack, throwsOnLegacy(pack)] : [pack],
         ),
+        onRunUnread: (unread) =>
+          options.onRunUnread?.({ ...unread, functionsUnread: bug.functions }),
       }),
   };
 });
@@ -98,6 +104,8 @@ import {
   type SummaryCommand,
   typescript,
 } from "./__fixtures__/missingRoute.js";
+
+import type { UnreadFunction } from "@suss/extractor";
 
 const copyOf = fixtureCopier("suss-skipped-file-");
 
@@ -229,3 +237,46 @@ describe.each(Object.entries(SERVICES))(
     }, 120_000);
   },
 );
+
+describe("a check of a service with a function suss threw an error on", () => {
+  afterEach(() => {
+    bug.functions = [];
+  });
+
+  const threwOnTotals = (app: string, missing: "body" | "calls") => {
+    bug.functions = [
+      {
+        file: path.join(fs.realpathSync(app), "src", "orders.ts"),
+        line: 6,
+        name: "ordersRouter.get",
+        missing,
+        message: "Debug Failure.",
+      },
+    ];
+  };
+
+  it("lists the function, passes the extract, and stays sure about a route no file has", async () => {
+    const app = copyOf(EXPRESS.fixture, "function-threw");
+    threwOnTotals(app, "body");
+
+    const report = await missingRouteReport(app, EXPRESS.commands(app));
+
+    expect(report.notRead).toEqual([
+      "src/orders.ts:6: what ordersRouter.get does, because suss threw an error on it: Debug Failure. This is a bug in suss, and worth reporting.",
+    ]);
+    expect(report.findings).toHaveLength(1);
+    expect(report.findings[0]?.confidence?.level).not.toBe("low");
+  }, 120_000);
+
+  it("fails an extract with --gaps strict, though no summary has a gap for the calls it missed", async () => {
+    const app = copyOf(EXPRESS.fixture, "function-threw-strict");
+    const [extract] = EXPRESS.commands(app) as [SummaryCommand];
+    const strictExit = () =>
+      exitCodeOf(app, extract, path.join(app, "out.json"), "--gaps", "strict");
+    expect(await strictExit()).toBe(0);
+
+    threwOnTotals(app, "calls");
+
+    expect(await strictExit()).toBe(1);
+  }, 120_000);
+});

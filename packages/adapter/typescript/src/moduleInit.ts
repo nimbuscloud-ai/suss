@@ -79,7 +79,7 @@ export function unreadModuleInitSummary(
       }),
       branches: [],
       bodyContent: "statements",
-      readFailure: reportReadFailure(name, file, error),
+      readFailure: reportReadFailure({ name, file, line: 1 }, error),
     },
     options,
   );

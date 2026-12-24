@@ -110,6 +110,15 @@ describe("the parts of one read", () => {
               message: "boom",
             },
           ],
+          functionsUnread: [
+            {
+              file: path.join(readRoot, "refunds.ts"),
+              line: 7,
+              name: "refund",
+              missing: "calls",
+              message: "bang",
+            },
+          ],
           filesWithUnreadableExports: [path.join(readRoot, "barrel.ts")],
           failures: [
             {
@@ -146,6 +155,18 @@ describe("the parts of one read", () => {
         sides: PLACE.sides,
         cause: "threw",
         message: "boom",
+      },
+      {
+        kind: "functionThrew",
+        workspace: "@acme/gadget-api",
+        directory: ".",
+        language: "typescript",
+        files: ["src/refunds.ts"],
+        sides: PLACE.sides,
+        name: "refund",
+        line: 7,
+        missing: "calls",
+        message: "bang",
       },
       {
         kind: "exportsUnread",

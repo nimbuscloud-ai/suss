@@ -274,7 +274,11 @@ import {
 } from "./parameterRoles.js";
 import { platformRead, settlePlatforms } from "./platforms.js";
 import { sourcesOfValues } from "./provenance.js";
-import { reportReadFailure } from "./readFailure.js";
+import {
+  forgetFunctionsUnread,
+  functionsUnread,
+  reportReadFailure,
+} from "./readFailure.js";
 import { createReferenceIndex } from "./referencedFiles.js";
 import {
   createRejectionReader,
@@ -948,16 +952,17 @@ function unreadUnitStructure(
 ): RawCodeStructure {
   const at = unit.func ?? unit.announcedAt;
   const file = at?.getSourceFile().getFilePath() ?? "an unknown file";
+  const range =
+    at === undefined
+      ? { start: 0, end: 0 }
+      : { start: startLineOf(at), end: endLineOf(at) };
   return {
     identity: {
       name: unit.name,
       ...(unit.nameKind !== undefined ? { nameKind: unit.nameKind } : {}),
       kind: unit.kind as CodeUnitKind,
       file,
-      range:
-        at === undefined
-          ? { start: 0, end: 0 }
-          : { start: startLineOf(at), end: endLineOf(at) },
+      range,
       ...(at === undefined
         ? {}
         : { span: { start: at.getStart(), end: at.getEnd() } }),
@@ -970,7 +975,10 @@ function unreadUnitStructure(
     bodyContent: "statements",
     dependencyCalls: [],
     declaredContract: null,
-    readFailure: reportReadFailure(unit.name, file, error),
+    readFailure: reportReadFailure(
+      { file, line: range.start, name: unit.name },
+      error,
+    ),
   };
 }
 
@@ -3810,11 +3818,11 @@ function skippedFoldersOf(
 }
 
 /**
- * Each pack's tally for a new run, with the records of unreadable
- * exports and unstated reassigned names cleared, so what this run could
- * not read is what this run reports.
+ * Each pack's tally for a new run, with every record of what the last
+ * run could not read cleared.
  */
 function startRun(frameworks: PatternPack[]): Map<string, PackTally> {
+  forgetFunctionsUnread();
   forgetUnreadableExportFiles();
   forgetReassignedNamesUnstated();
   return createPackTallies(frameworks, undefined, recordHookThrow);
@@ -4397,6 +4405,7 @@ function unreadOfWalk(
   return runUnreadOf({
     tallies,
     filesSkipped: skipped.list(),
+    functionsUnread: functionsUnread(),
     filesWithUnreadableExports: unreadableExportFiles(),
     helpersUnmatched: frameworks.flatMap((pack) =>
       helpersUnmatchedIn(pack, tallies.get(pack.name), {

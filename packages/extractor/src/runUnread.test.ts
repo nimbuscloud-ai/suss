@@ -137,6 +137,27 @@ describe("runUnreadOf", () => {
     ]);
   });
 
+  it("lists a function once, in file and line order, and leaves out the calls of one whose body wasn't read", () => {
+    const at = { file: "/app/b.ts", message: "boom" };
+    const total = { ...at, line: 12, name: "total" };
+    const refund = { ...at, line: 9, name: "refund" };
+
+    expect(
+      runUnreadOf({
+        tallies: talliesOf({}),
+        functionsUnread: [
+          { ...total, missing: "calls" },
+          { ...total, missing: "body" },
+          { ...total, missing: "body" },
+          { ...refund, missing: "calls" },
+        ],
+      }).functionsUnread,
+    ).toEqual([
+      { ...refund, missing: "calls" },
+      { ...total, missing: "body" },
+    ]);
+  });
+
   it("keeps two failures at one line that say different things", () => {
     const at = { hook: "discovery", file: "/app/a.ts" };
     expect(

@@ -142,6 +142,13 @@ const RECORDED_PARTS = [
     cause: z.enum(["threw", "notOpened", "notListed"]),
     message: z.string(),
   }),
+  /** A function in the file in `files` that suss threw `message` on. With `missing` set to `body` its summary is empty, and with `calls` suss didn't follow the functions it calls. */
+  part("functionThrew", {
+    name: z.string(),
+    line: z.number(),
+    missing: z.enum(["body", "calls"]),
+    message: z.string(),
+  }),
   /** Files whose exports TypeScript could not follow, listed in `files`. */
   part("exportsUnread", {}),
   /** A pack's hook that threw on the file in `files`. */

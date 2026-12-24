@@ -1817,12 +1817,14 @@ export {
   tsconfigCheck,
 } from "./packHealth.js";
 export {
+  firstLineOfError,
   NOTHING_UNREAD,
   type RegistrationUnread,
   type RunUnread,
   runUnreadOf,
   type SkippedFile,
   skippedFile,
+  type UnreadFunction,
   withFoldersSkipped,
 } from "./runUnread.js";
 export {
@@ -1836,7 +1838,7 @@ export {
   withoutFailedFiles,
 } from "./skippedFiles.js";
 export { isSkippedDirectory, SKIP_DIRECTORIES } from "./skippedFolders.js";
-export { isGone, isRefusal } from "./systemErrors.js";
+export { isGone, isRefusal, machineRanOut } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";
 
 export type {

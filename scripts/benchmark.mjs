@@ -40,6 +40,12 @@ import {
   thisBuild,
 } from "./comparisonBuild.mjs";
 import { loadPerCore, percent, settle } from "./machineLoad.mjs";
+import {
+  compareErrors,
+  errorLines,
+  errorsThrownIn,
+  removeOutput,
+} from "./summaryRuns.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -247,7 +253,8 @@ function extractOnce(build, target, targetsDir, nodeFlags) {
     timeout: EXTRACT_TIMEOUT_MS,
   });
   const wallMs = performance.now() - started;
-  fs.rmSync(output, { force: true });
+  const errors = errorsThrownIn(output);
+  removeOutput(output);
 
   if (res.error?.code === "ETIMEDOUT") {
     fail(
@@ -268,6 +275,7 @@ function extractOnce(build, target, targetsDir, nodeFlags) {
     datalogMs: profile === null ? null : Number(profile[1]),
     datalogShare: profile === null ? null : Number(profile[2]),
     summaries: summaries === null ? null : Number(summaries[1]),
+    errors,
   };
 }
 
@@ -489,6 +497,28 @@ lines.push(
 );
 lines.push("");
 process.stdout.write(`${lines.join("\n")}\n`);
+
+// A build that threw on a function did less work than one that read it.
+const onlyHere = [];
+for (const target of targets) {
+  const [here, against] = builds.map(
+    (build) => results.get(`${target.name} ${build.sha}`)[0].errors,
+  );
+  const { added, inBoth } = compareErrors(against ?? [], here);
+  onlyHere.push(...added);
+  const found = [
+    ...errorLines(`errors ${builds[0].sha} lists on ${target.name}`, added),
+    ...errorLines(`errors suss threw in both on ${target.name}`, inBoth),
+  ];
+  process.stdout.write(found.map((line) => `${line}\n`).join(""));
+}
+
+if (comparing && onlyHere.length > 0) {
+  process.stderr.write(
+    `${builds[0].sha} threw errors that ${builds[1].sha} doesn't list, so the two didn't do the same work.\n`,
+  );
+  process.exitCode = 1;
+}
 
 if (values.json !== undefined) {
   const payload = {

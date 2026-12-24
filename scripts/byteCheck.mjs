@@ -11,7 +11,8 @@
  * Several inputs run at once, as far as memory and shared clones allow.
  * Each extract runs with --no-cache and prints its time and peak memory.
  * Under an input that differs, `suss inspect --diff` says what changed.
- * The run exits non-zero when any input differs or fails. CONTRIBUTING.md
+ * The run exits non-zero when any input differs or fails, or when suss
+ * threw an error on it that main's build doesn't list. CONTRIBUTING.md
  * has the details: which build is which, field clones, and --expect.
  */
 
@@ -57,7 +58,9 @@ import {
   undoWhenStopped,
 } from "./stoppable.mjs";
 import {
+  compareErrors,
   compareOutputs,
+  errorLines,
   megabytes,
   runFailure,
   runSuss,
@@ -457,9 +460,15 @@ function verdict(runs, base) {
       reason: "the clone changed commit during the run",
     };
   }
-  const [left, right] = [...runs.values()].map((run) => run.outFile);
-  const diff = compareOutputs(left, right);
-  return diff === null ? { status: "identical" } : { status: "differs", diff };
+  const [left, right] = [...runs.values()];
+  const errors = compareErrors(left.errors, right.errors);
+  if (errors.added.length > 0) {
+    return { status: "threw", errors };
+  }
+  const diff = compareOutputs(left.outFile, right.outFile);
+  return diff === null
+    ? { status: "identical", errors }
+    : { status: "differs", diff, errors };
 }
 
 // ---------------------------------------------------------------------------
@@ -474,13 +483,15 @@ function timeOf(run) {
 const RESULT_TEXT = {
   identical: () => "identical",
   differs: (r) => `DIFFERS at byte ${r.diff.offset}, line ${r.diff.line}`,
+  threw: (r) =>
+    `THREW ${r.errors.added.length} error${r.errors.added.length === 1 ? "" : "s"} main doesn't list`,
   failed: (r) => `FAILED: ${r.reason}`,
   missing: (r) => `NOT CHECKED: ${r.reason}`,
   moved: (r) => `NOT CHECKED: ${r.reason}`,
   skipped: (r) => `skipped: ${r.reason}`,
 };
 
-const FAILING = new Set(["differs", "failed", "missing", "moved"]);
+const FAILING = new Set(["differs", "threw", "failed", "missing", "moved"]);
 
 /** One line of the table: time and peak memory for each build, then the result. */
 function row(name, summaries, cells, result) {
@@ -757,6 +768,10 @@ async function check({ input, index }, hadCompany) {
   ];
   const text = [
     row(input.name, summaries, cells, RESULT_TEXT[result.status](result)),
+    ...[
+      ...errorLines(`errors only ${branch.label} lists`, result.errors?.added),
+      ...errorLines("errors suss threw in both", result.errors?.inBoth),
+    ].map((line) => `${line}\n`),
   ];
   if (result.status === "differs") {
     text.push(
