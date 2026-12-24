@@ -13,6 +13,8 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { readServedBesideMetadata } from "@suss/behavioral-ir";
+
 import {
   type Files,
   json,
@@ -28,10 +30,12 @@ const LONGER = "a-folder-with-a-longer-name/and-another/store";
 const PACKS = ["express", "fetch", "node", "nextjs"];
 
 const SHOP: Files = {
+  // This file and `orders.ts` each serve a folder. Every route's summary has a list of both.
   "src/app.ts": `import express from "express";
 import { early } from "./early";
 import { orders } from "./orders";
 const app = express();
+app.use("/pictures", express.static("pictures"));
 app.use(early);
 app.use(orders);
 app.listen(3000);
@@ -70,13 +74,14 @@ export async function subscribe(email: string) {
   "src/size.d.ts": "interface Parcel { size: number }\n",
   "src/parcels.ts": `export const parcel = (size: number): Parcel => ({ size, weight: 1 });
 `,
-  "src/orders.ts": `import { Router } from "express";
+  "src/orders.ts": `import express, { Router } from "express";
 import { subscribe } from "./actions";
 import { everything, load } from "./loaded";
 import { mark } from "./marks";
 import { parcel } from "./parcels";
 import { pieces } from "./pieces";
 export const orders = Router();
+orders.use("/invoices", express.static("invoices"));
 orders.get("/orders/:id", async (req, res) => {
   mark();
   res.status(200).json({
@@ -138,6 +143,14 @@ describe("the summaries of one project", () => {
     ["when the files are read in the opposite order", "reversed"],
   ])("are the same %s", (_where, run) => {
     expect(others[run]?.text).toBe(first.text);
+  });
+
+  it("list both folders of static files, by the file that serves them", () => {
+    const served = first.summaries.flatMap(
+      (one) => readServedBesideMetadata(one)?.entries ?? [],
+    );
+    const paths = new Set(served.map((entry) => entry.path));
+    expect([...paths]).toEqual(["/pictures/{path*}", "/invoices/{path*}"]);
   });
 
   it("have no path from the root of the disk in them", () => {

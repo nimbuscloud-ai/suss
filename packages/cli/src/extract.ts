@@ -106,6 +106,7 @@ import type {
   BehavioralSummary,
   JavaScriptLeftOut,
   RenderNode,
+  ServedBesideEntry,
   WrapperReference,
 } from "@suss/behavioral-ir";
 import type {
@@ -2285,11 +2286,25 @@ function relativizeServedBeside(
   }
   summary.metadata = withServedBesideMetadata(summary.metadata, {
     ...servedBeside,
-    entries: servedBeside.entries.map((entry) => ({
-      ...entry,
-      file: relativeIfAbsolute(projectRoot, entry.file),
-    })),
+    entries: servedBeside.entries
+      .map((entry) => ({
+        ...entry,
+        file: relativeIfAbsolute(projectRoot, entry.file),
+      }))
+      .sort(byPlace),
   });
+}
+
+/** The adapters list the entries in the order they read the files, which `files` in a tsconfig can change. */
+function byPlace(a: ServedBesideEntry, b: ServedBesideEntry): number {
+  if (a.file !== b.file) {
+    return a.file < b.file ? -1 : 1;
+  }
+
+  if (a.line !== b.line) {
+    return a.line - b.line;
+  }
+  return JSON.stringify(a) < JSON.stringify(b) ? -1 : 1;
 }
 
 /**
