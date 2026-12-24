@@ -30,6 +30,7 @@ import {
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
 } from "./index.js";
+import { PACK_WORD_RELATIONS } from "./packWords.js";
 import { ASKING_RELATIONS, queryFacts } from "./program.js";
 
 // Pinned so a run repeats and a counterexample can be reproduced from
@@ -38,7 +39,7 @@ import { ASKING_RELATIONS, queryFacts } from "./program.js";
 const PROPERTY_SEED = Number(process.env.SUSS_FUZZ_SEED) || 20260730;
 
 const COMPLETE = [...RESOLUTION_RULES, ...RESOLUTION_QUESTIONS];
-const PROGRAM = deriveOnDemand(COMPLETE, ANSWER_RELATIONS);
+const PROGRAM = deriveOnDemand(COMPLETE, ANSWER_RELATIONS, PACK_WORD_RELATIONS);
 const ON_DEMAND = PROGRAM.rules;
 
 /** What the store takes back once it has read a query's answer. */
@@ -75,6 +76,7 @@ const ARITY: Record<string, number> = {
   reExports: 4,
   reExportsAll: 2,
   unwrapsByName: 3,
+  returnsReceiver: 1,
   paramNamed: 3,
   callKeywordArg: 3,
   callArgCount: 2,
@@ -112,6 +114,7 @@ const COLUMNS: Record<string, string[][]> = {
   reExports: [MODULES, NAMES, MODULES, NAMES],
   reExportsAll: [MODULES, MODULES],
   unwrapsByName: [MODULES, NAMES, POSITIONS],
+  returnsReceiver: [NAMES],
 };
 
 const universeFor = (relation: string, column: number): string[] =>

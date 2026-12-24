@@ -13,7 +13,7 @@
 
 import { classMemberName } from "./classMember.js";
 
-import type { Database } from "@suss/datalog";
+import type { Tuple } from "@suss/datalog";
 
 /** A method on a class reaching `base` gives back one of that class. */
 export interface GivesBackOne {
@@ -83,6 +83,27 @@ export interface PackWords {
 }
 
 /**
+ * Every relation `addPackWords` adds rows to. A demand rule waits for these,
+ * since the packs state them once for a run, whatever the rules ask for.
+ */
+export const PACK_WORD_RELATIONS = [
+  "givesBackOne",
+  "givesBackOneOfArgument",
+  "givesBackOneOfImport",
+  "entersAsSelf",
+  "makesWhenCalled",
+  "unwrapsByName",
+  "associationConstructor",
+  "returnsReceiver",
+  "suppliesParameter",
+] as const;
+
+/** A database seen as taking pack words only, so a word whose relation the list misses does not compile. */
+interface PackWordStore {
+  add(relation: (typeof PACK_WORD_RELATIONS)[number], row: Tuple): unknown;
+}
+
+/**
  * A method named in a pack word, spelled both ways a read can spell it. A
  * finder runs on the class itself, `Account.where(x)`, and on what another
  * finder handed back, `where(x).first`, and `freeze` runs on anything.
@@ -92,7 +113,7 @@ function readOffAnything(method: string): string[] {
 }
 
 /** Put a run's pack declarations in the store, so the shared rules can read them. */
-export function addPackWords(db: Database, words: PackWords): void {
+export function addPackWords(db: PackWordStore, words: PackWords): void {
   for (const word of words.givesBackOne ?? []) {
     for (const method of readOffAnything(word.method)) {
       db.add("givesBackOne", [word.base, method]);

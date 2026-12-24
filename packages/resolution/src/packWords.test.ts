@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { addPackWords } from "./packWords.js";
+import { addPackWords, PACK_WORD_RELATIONS } from "./packWords.js";
 
 /** The rows of one relation, as strings, in the order they went in. */
 function rows(db: Database, relation: string): string[][] {
@@ -68,17 +68,27 @@ describe("the facts a pack states about its own library", () => {
   it("adds nothing for a run whose packs declared nothing", () => {
     const db = new Database();
     addPackWords(db, {});
-    for (const relation of [
-      "givesBackOne",
-      "givesBackOneOfArgument",
-      "givesBackOneOfImport",
-      "entersAsSelf",
-      "unwrapsByName",
-      "associationConstructor",
-      "returnsReceiver",
-    ]) {
+    for (const relation of PACK_WORD_RELATIONS) {
       expect(db.size(relation)).toBe(0);
     }
+  });
+
+  it("lists every relation a word adds a row to", () => {
+    const db = new Database();
+    const of = { module: "lib", name: "make", argument: 0 };
+    addPackWords(db, {
+      givesBackOne: [{ base: "Base", method: "find" }],
+      givesBackOneOfArgument: [{ base: "Base", method: "get", argument: 0 }],
+      givesBackOneOfImport: [of],
+      entersAsSelf: [of],
+      makesWhenCalled: [{ ...of, makes: of }],
+      unwrapsByName: [of],
+      associationConstructor: [of],
+      returnsReceiver: ["freeze"],
+      suppliesParameter: [of],
+    });
+
+    expect(db.relationNames().sort()).toEqual([...PACK_WORD_RELATIONS].sort());
   });
 
   it("leaves one row behind when two packs declare the same word", () => {

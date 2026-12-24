@@ -13,6 +13,7 @@
  */
 
 import { type JoinPlan, joinPlanOf } from "./joinPlan.js";
+import { type Needs, needsOf } from "./waitingRules.js";
 
 import type { Rule, Tuple } from "./index.js";
 
@@ -36,6 +37,8 @@ export interface Stratum {
    * marking them costs less than sorting them.
    */
   marked: Uint8Array;
+  /** The relations each rule has to wait for before it can fire. */
+  needs: Needs;
 }
 
 /** A stratum's lookups, worked out once for every round that runs it. */
@@ -80,6 +83,7 @@ export function planStratum(rules: readonly Rule[]): Stratum {
     derived,
     readers,
     marked: new Uint8Array(rules.length),
+    needs: needsOf(rules, derived),
   };
 }
 
@@ -88,12 +92,14 @@ const NONE: readonly number[] = [];
 /**
  * The positions of the rules that read a relation with facts in `seed`,
  * ascending. With `derivedOnly`, only the relations this stratum derives
- * count, as in the round loop after a stratum's first round.
+ * count, as in the round loop after a stratum's first round. A caller
+ * that knows which rules still wait passes `readers` without them.
  */
 export function rulesReading(
   stratum: Stratum,
   seed: ReadonlyMap<string, readonly Tuple[]>,
   derivedOnly: boolean,
+  readers: Stratum["readers"] = stratum.readers,
 ): readonly number[] {
   const lists: (readonly number[])[] = [];
   for (const [relation, tuples] of seed) {
@@ -103,7 +109,7 @@ export function rulesReading(
     if (derivedOnly && !stratum.derived.has(relation)) {
       continue;
     }
-    const positions = stratum.readers.get(relation);
+    const positions = readers.get(relation);
     if (positions !== undefined) {
       lists.push(positions);
     }

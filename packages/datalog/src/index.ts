@@ -48,6 +48,12 @@ import {
   storedTuplesOf,
 } from "./relation.js";
 import { planStratum, rulesReading, type Stratum } from "./stratum.js";
+import {
+  noteWaiting,
+  startWaiting,
+  type WaitingRules,
+  wakeRules,
+} from "./waitingRules.js";
 
 export {
   type ConfidenceLevel,
@@ -122,6 +128,12 @@ export interface Rule {
   body: Literal[];
   /** The name a proof shows for this rule. `ruleLabel` renders a default without it. */
   name?: string;
+  /**
+   * Sets of base relations. Until every relation of one set has a row,
+   * nobody can use what this rule derives, so it is not matched.
+   * `deriveOnDemand` writes this on demand rules.
+   */
+  waitsFor?: readonly (readonly string[])[];
 }
 
 export const rule = (
@@ -1410,6 +1422,8 @@ interface RuleSetState {
    * for rule sets that use negation.
    */
   derived: Map<string, Map<FactKey, Tuple>>;
+  /** Per stratum, which rules wait for a relation to get its first row. */
+  waiting: WaitingRules[];
 }
 
 function stateFor(db: Database, shape: RuleSetShape): RuleSetState {
@@ -1424,6 +1438,7 @@ function stateFor(db: Database, shape: RuleSetShape): RuleSetState {
       marks: [],
       dirty: [],
       derived: new Map(),
+      waiting: [],
     };
     db.statesBySignature.set(shape.signature, state);
     db.ruleStates.push(state);
@@ -1777,8 +1792,15 @@ function runRules<Tag>(
   // Taken before any stratum runs, so a later stratum's seed picks up
   // what the strata below it just derived.
   const resuming = canResume(shape, state);
+  if (!resuming) {
+    // A relation may have been emptied since, so its rules wait again.
+    state.waiting = strata.map(({ needs, readers }) =>
+      startWaiting(needs, readers),
+    );
+  }
 
-  const runStratum = (stratum: Stratum): void => {
+  const runStratum = (stratum: Stratum, waiting: WaitingRules): void => {
+    const woken = wakeRules(db, stratum.needs, stratum.readers, waiting);
     let delta = new Map<string, Tuple[]>();
     const selfBuf: Tuple[] = [];
     const emit: EmitContext = {
@@ -1860,19 +1882,36 @@ function runRules<Tag>(
       );
     };
 
+    // An answer depends on why a rule could not fire, so while reads are
+    // noted a waiting rule is checked too.
+    const canFire = (at: number): boolean => {
+      const waits = waiting.awake[at] === 0;
+      if (waits && db.readLog === null) {
+        return false;
+      }
+      if (!couldProduce(db, stratum.plans[at] as JoinPlan)) {
+        return false;
+      }
+      if (waits && db.readLog !== null) {
+        noteWaiting(db.readLog, stratum.needs, waiting, at);
+      }
+      return !waits;
+    };
+
     // A rule `rulesReading` leaves out has no positive literal with new
-    // facts, so the loop below would never run it.
+    // facts, or still waits, so the loop below would never run it.
     const applyDelta = (
       seed: Map<string, readonly Tuple[]>,
       derivedOnly: boolean,
     ): void => {
       const plans = stratum.plans;
       const derivedPositives = stratum.derivedPositives;
-      const matching = rulesReading(stratum, seed, derivedOnly);
+      const readers = db.readLog === null ? waiting.readers : stratum.readers;
+      const matching = rulesReading(stratum, seed, derivedOnly, readers);
       for (let m = 0; m < matching.length; m++) {
         const at = matching[m] as number;
         const plan = plans[at] as JoinPlan;
-        if (!couldProduce(db, plan)) {
+        if (!canFire(at)) {
           continue;
         }
         const body = plan.rule.body;
@@ -1898,19 +1937,26 @@ function runRules<Tag>(
       }
     };
 
-    if (!resuming) {
-      // Seed round: naive evaluation with every positive literal drawn
-      // from the full database.
-      const plans = stratum.plans;
-      for (let at = 0; at < plans.length; at++) {
-        const plan = plans[at] as JoinPlan;
-        if (!couldProduce(db, plan)) {
-          continue;
+    // Naive evaluation, with every positive literal drawn from the full
+    // database.
+    const runOverEveryRow = (rulesAt: Iterable<number>): void => {
+      for (const at of rulesAt) {
+        if (canFire(at)) {
+          runOneRule(
+            stratum.plans[at] as JoinPlan,
+            EMPTY_SEED,
+            -1,
+            EMPTY_TUPLES,
+          );
         }
-        runOneRule(plan, EMPTY_SEED, -1, EMPTY_TUPLES);
       }
+    };
+
+    if (!resuming) {
+      runOverEveryRow(stratum.rules.keys());
       chargeRound(ruleSetName);
     } else {
+      runOverEveryRow(woken);
       applyDelta(factsSince(state), false);
       chargeRound(ruleSetName);
     }
@@ -1930,9 +1976,9 @@ function runRules<Tag>(
   const readHere = (): number => budget.examined - startedAt;
 
   try {
-    for (const stratum of strata) {
-      runStratum(stratum);
-    }
+    strata.forEach((stratum, at) => {
+      runStratum(stratum, state.waiting[at] as WaitingRules);
+    });
   } catch (error) {
     if (error !== OUT_OF_BUDGET) {
       throw error;
