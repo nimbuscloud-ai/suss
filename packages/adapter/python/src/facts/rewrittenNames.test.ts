@@ -263,6 +263,28 @@ describe("a read of a name written more than once", () => {
     );
   });
 
+  it.each([
+    ["a list", "ids = [see(x) for x in xs]"],
+    ["a generator", "total = sum(see(x) for x in xs)"],
+    ["one of two in a function", "ids = [x for x in ys], [see(x) for x in xs]"],
+  ])("has the element in a comprehension that makes %s", async (_, line) => {
+    expect(await seenIn("for x in first:", "  pass", line)).toEqual([
+      "elementOf xs",
+    ]);
+  });
+
+  it.each([
+    ["a comparison with a side missing", "h", ["if x <:", "  see(x)"]],
+    ["a bracket that never closes", "h", ["x = g(", "see(x)"]],
+    [
+      "a method the parser can't place, for its parameter",
+      "x",
+      ["class A:", "  def f(self) x = 1", "    def g(x):", "      x = see(x)"],
+    ],
+  ])("still has a value next to %s", async (_, value, lines) => {
+    expect(await seenIn("x = f", "x = h", ...lines)).toContain(value);
+  });
+
   it("isn't mixed up with a field of a class", async () => {
     expect(
       await seenIn("x = f", "x = g", "class A:", "  x = h", "  see(x)"),

@@ -280,6 +280,45 @@ The order of the statements counts. A guard above the statement that changes the
 
 tree-sitter hands back a fresh wrapper object every time a child is read, so two reads of one node are never `===` and a plain `Set` or `Map` keyed on a node matches nothing. Use `NodeSet` and `NodeMap`, which key on the node id. `npm run check:style` fails a build that keys either one on a node.
 
+## The body of a function
+
+`src/body/` turns a file into bodies: one for the file, and one for each
+function, class and generator expression in it. The README in
+`packages/resolution/src/body` says what a body is, and these are the
+parts that are special to Python.
+
+```python
+ids = [row.id for row in rows if row.ok]
+```
+
+```
+~ write t1 = []
+~ loop over rows
+    declare row
+    write row = item
+    if row.ok is true
+    ~ write next place of t1 = row.id
+  write ids = t1
+```
+
+- A comprehension is a loop with a variable of its own. A generator
+  expression is a function that gets its first collection, because its
+  loop runs when somebody asks for a value.
+- A `with` is a `try`. Whether it goes on after an error is up to its
+  object, `handler for what t1 decides`.
+- A default value runs where the `def` is, so it's kept in a variable
+  unless it's a literal. The function starts with an `if` for each one.
+- A class body is a body too. A function in the class doesn't see its
+  names, and neither does a comprehension.
+- `match` is a `switch`. A body can't ask how long a list is, so
+  `case [first, second]:` has a test that suss doesn't know the result of.
+- `except*` is `unknown`, because more than one of them can run for one
+  error. suss then expects any part of the `try` to run any number of
+  times, in any order.
+
+`kinds.ts` lists every kind of node in the grammar, and a test fails when
+a new version of the grammar has one that isn't there.
+
 ## What a rewritten name has at each read
 
 ```python
@@ -293,9 +332,9 @@ app.include_router(router) # the second one
 ```
 
 Each read of a name that a function or a module writes more than once is
-a key of its own, and binds to what the name has there. The resolution
-package's DESIGN.md describes the walk that works it out, and
-`facts/nameFlow.ts` is the table it reads Python through.
+a key of its own, and binds to what the name has there. The answer comes
+from the function's body. The resolution package's DESIGN.md describes
+the walk that works it out.
 
 - A method can run from the first mention of its class on, and a
   function or a lambda from the first mention of its name. One with a
@@ -306,8 +345,10 @@ package's DESIGN.md describes the walk that works it out, and
   manager to let an exception through.
 - A name keeps one key for all its reads when an `import` in the file
   gives it a value, since the walk doesn't list imports as writes.
-- A comprehension's variable and a name a class body writes belong to
-  the comprehension and the class, so those reads aren't the function's.
+- A comprehension's variable isn't the function's, even when they have
+  the same name. Each of its reads gets an element of its own loop.
+- A name that a class body writes belongs to the class, so reads of it
+  aren't the function's either.
 - What another file imports is still the name as a whole: the last write
   when every write is a statement of the module, and any of them when one
   is in a branch.
