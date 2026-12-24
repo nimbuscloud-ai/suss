@@ -18,7 +18,10 @@ import {
   bodyStatements,
   enclosingDefinition,
   field,
+  groupsWrittenBy,
   LAMBDA_TYPE,
+  MATCHES_A_PATTERN,
+  namesBoundBy,
   OWN_BODY_TYPES,
   readAsType,
 } from "../ast.js";
@@ -109,6 +112,13 @@ function assignedNames(node: RbNode, names: Set<string>): void {
   addNamesUnder(field(node, "left"), names);
 }
 
+function matchedNames(node: RbNode, names: Set<string>): void {
+  const pattern = field(node, "pattern");
+  for (const name of pattern === null ? [] : namesBoundBy(pattern)) {
+    names.add(name.text);
+  }
+}
+
 /** The node types that bind a name, and where each one writes it. */
 const BINDS_A_NAME: Record<string, (node: RbNode, names: Set<string>) => void> =
   {
@@ -116,6 +126,14 @@ const BINDS_A_NAME: Record<string, (node: RbNode, names: Set<string>) => void> =
     operator_assignment: assignedNames,
     for: (node, names) => addNamesUnder(field(node, "pattern"), names),
     exception_variable: (node, names) => addNamesUnder(node, names),
+    binary: (node, names) => {
+      for (const name of groupsWrittenBy(node)) {
+        names.add(name);
+      }
+    },
+    ...Object.fromEntries(
+      [...MATCHES_A_PATTERN].map((type) => [type, matchedNames]),
+    ),
     ...Object.fromEntries(
       PARAMETER_LIST_TYPES.map((type) => [type, parameterNames]),
     ),

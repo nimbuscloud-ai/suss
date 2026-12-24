@@ -20,9 +20,11 @@ import {
   bodyStatements,
   enclosingDefinition,
   field,
+  groupsWrittenBy,
   isShorthandKey,
   LAMBDA_TYPE,
   NodeMap,
+  namesBoundBy,
   OWN_BODY_TYPES,
   readAsType,
 } from "../ast.js";
@@ -60,7 +62,7 @@ export const WHOLE_VALUE_OPERATORS: ReadonlySet<string> = new Set([
 /** One write to a name, at the node it happens. */
 export interface LocalWrite {
   name: string;
-  /** The identifier written to. */
+  /** The identifier written to, or the whole match for a named group of a regular expression. */
   target: RbNode;
   /** The expression written, or null when the write states no value of its own. */
   value: RbNode | null;
@@ -88,6 +90,15 @@ export function paramNameOf(param: RbNode): RbNode | null {
   return param.type === "identifier" ? param : (field(param, "name") ?? null);
 }
 
+/** Every name a parameter declares. `(name, (kind, *))` takes its argument apart into two. */
+function namesDeclaredBy(param: RbNode): RbNode[] {
+  if (param.type === "destructured_parameter") {
+    return bodyStatements(param).flatMap(namesDeclaredBy);
+  }
+  const name = paramNameOf(param);
+  return name === null ? [] : [name];
+}
+
 export function parametersOf(owner: RbNode): RbNode[] {
   const params = field(owner, "parameters");
   return params === null ? [] : bodyStatements(params);
@@ -95,14 +106,11 @@ export function parametersOf(owner: RbNode): RbNode[] {
 
 /** The names a method or a block declares as parameters. */
 function parameterNames(owner: RbNode): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const param of parametersOf(owner)) {
-    const name = paramNameOf(param);
-    if (name !== null) {
-      names.add(name.text);
-    }
-  }
-  return names;
+  return new Set(
+    parametersOf(owner)
+      .flatMap(namesDeclaredBy)
+      .map((name) => name.text),
+  );
 }
 
 /** Every name an assignment's left side writes to. `a, (b, c) = pair` writes three. */
@@ -189,14 +197,24 @@ function readRescueVariable(node: RbNode): LocalWrite[] {
 }
 
 function readBlockParameters(node: RbNode): LocalWrite[] {
-  const found: LocalWrite[] = [];
-  for (const param of parametersOf(node)) {
-    const name = paramNameOf(param);
-    if (name !== null) {
-      found.push(writeOf(name, null, param, true));
-    }
-  }
-  return found;
+  return parametersOf(node).flatMap((param) =>
+    namesDeclaredBy(param).map((name) => writeOf(name, null, param, true)),
+  );
+}
+
+/** `case row in { id: }` and `row => { id: }` write the names in the pattern, which outlive the match. */
+function readPattern(node: RbNode): LocalWrite[] {
+  const pattern = field(node, "pattern");
+  return pattern === null
+    ? []
+    : namesBoundBy(pattern).map((name) => writeOf(name, null, node, false));
+}
+
+function readNamedGroups(node: RbNode): LocalWrite[] {
+  return groupsWrittenBy(node).map((name) => ({
+    ...writeOf(node, null, node, false),
+    name,
+  }));
 }
 
 const WRITE_READERS: Record<string, WriteReader> = {
@@ -206,6 +224,10 @@ const WRITE_READERS: Record<string, WriteReader> = {
   rescue: readRescueVariable,
   block: readBlockParameters,
   do_block: readBlockParameters,
+  in_clause: readPattern,
+  match_pattern: readPattern,
+  test_pattern: readPattern,
+  binary: readNamedGroups,
 };
 
 /**
@@ -598,14 +620,9 @@ function blockDeclaring(node: RbNode, name: string): RbNode | null {
 }
 
 function parameterWrites(method: RbNode | null): LocalWrite[] {
-  const found: LocalWrite[] = [];
-  for (const param of method === null ? [] : parametersOf(method)) {
-    const name = paramNameOf(param);
-    if (name !== null) {
-      found.push(writeOf(name, name, param, true));
-    }
-  }
-  return found;
+  return (method === null ? [] : parametersOf(method)).flatMap((param) =>
+    namesDeclaredBy(param).map((name) => writeOf(name, name, param, true)),
+  );
 }
 
 /**

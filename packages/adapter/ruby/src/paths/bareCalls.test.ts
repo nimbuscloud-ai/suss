@@ -106,4 +106,23 @@ describe("localNamesIn", () => {
     const method = tree.rootNode.namedChild(0) as RbNode;
     expect([...localNamesIn(method)]).toEqual(["total"]);
   });
+
+  it.each([
+    { body: "case row\nin { id:, tags: [first, *rest] } then id\nend" },
+    { body: "row => { id:, tags: [first, *rest] }" },
+    { body: "row in { id: ^seen, tags: [id, first, *rest] }" },
+    { body: "/(?<id>\\d+)-(?<first>\\w)(?<rest>.*)/ =~ row" },
+  ])("binds the names a match writes, in $body", async ({ body }) => {
+    const tree = await parseRuby(`def load\n${body}\nend\n`);
+    const method = tree.rootNode.namedChild(0) as RbNode;
+    expect([...localNamesIn(method)]).toEqual(["id", "first", "rest"]);
+  });
+
+  it("binds nothing for a regular expression that isn't written out on the left", async () => {
+    const tree = await parseRuby(
+      "def load\n/(?<id>\\d)#{more}/ =~ row\nrow =~ /(?<id>\\d)/\nend\n",
+    );
+    const method = tree.rootNode.namedChild(0) as RbNode;
+    expect([...localNamesIn(method)]).toEqual([]);
+  });
 });
