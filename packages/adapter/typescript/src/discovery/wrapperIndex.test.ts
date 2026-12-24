@@ -46,7 +46,12 @@ const expressLikePack: PatternPack = {
         importName: "express",
         registrationChain: [],
       },
-      wraps: { method: "use", targetPosition: 0, continuationParam: 2 },
+      wraps: {
+        method: "use",
+        targetPosition: 0,
+        continuationParam: 2,
+        runs: "whereverWritten",
+      },
       requiresImport: ["express"],
     },
     {
@@ -63,6 +68,7 @@ const expressLikePack: PatternPack = {
         continuationParam: 3,
         throwParam: 0,
         arity: 4,
+        runs: "whereverWritten",
       },
       requiresImport: ["express"],
     },
@@ -126,6 +132,7 @@ const honoLikePack: PatternPack = {
         scopePosition: 0,
         targetPosition: 1,
         continuationParam: 1,
+        runs: "whereverWritten",
       },
       requiresImport: ["hono"],
     },
@@ -1252,9 +1259,12 @@ describe("middleware listed on the route itself", () => {
   });
 });
 
+type PathCovers = "everythingBelow" | "whatItMatches";
+
 /** Express's `use(path?, ...fns)`, run in registration order, on an app or a router. */
 function orderedPatterns(
   importName: string,
+  pathCovers: PathCovers,
 ): NonNullable<PatternPack["discovery"]> {
   const match = {
     type: "registrationCall" as const,
@@ -1264,8 +1274,8 @@ function orderedPatterns(
   const use = {
     method: "use",
     targetPosition: 0,
-    variadic: true as const,
-    inStackOrder: true as const,
+    variadic: { pathCovers },
+    runs: "inOrder" as const,
   };
   return [
     {
@@ -1293,10 +1303,12 @@ function orderedPatterns(
   ];
 }
 
-const orderedPack: PatternPack = {
+const orderedPack = (pathCovers: PathCovers): PatternPack => ({
   ...expressLikePack,
-  discovery: [...orderedPatterns("express"), ...orderedPatterns("Router")],
-};
+  discovery: ["express", "Router"].flatMap((name) =>
+    orderedPatterns(name, pathCovers),
+  ),
+});
 
 describe("wrappers in registration order", () => {
   const HANDLER =
@@ -1308,12 +1320,13 @@ describe("wrappers in registration order", () => {
   async function aroundRoute(
     code: string,
     path: string,
+    pathCovers: PathCovers = "everythingBelow",
   ): Promise<Array<Record<string, unknown>>> {
     const project = createTestProject();
     project.createSourceFile("/app.ts", code);
     const adapter = createTypeScriptAdapter({
       project,
-      frameworks: [orderedPack],
+      frameworks: [orderedPack(pathCovers)],
       cacheDir: null,
     });
     const summaries = await adapter.extractAll();
@@ -1395,6 +1408,27 @@ describe("wrappers in registration order", () => {
         { kind: "middleware", line: 4, scope: "/admin/*" },
         { kind: "middleware", line: 4, scope: "/admin/*" },
       ]);
+    },
+  );
+
+  it.each([
+    ["/admin", "/admin", ["/admin"]],
+    ["/admin", "/admin/items", []],
+    ["/admin/*", "/admin/items", ["/admin/*"]],
+  ])(
+    "takes a function on %s for the route at %s by what the path matches, when the pack says so",
+    async (scope, path, expected) => {
+      const wrappers = await aroundRoute(
+        `
+        import express from "express";
+        const app = express();
+        app.use("${scope}", ${MIDDLEWARE});
+        app.get("${path}", ${ROUTE});
+      `,
+        path,
+        "whatItMatches",
+      );
+      expect(wrappers.map((wrapper) => wrapper.scope)).toEqual(expected);
     },
   );
 

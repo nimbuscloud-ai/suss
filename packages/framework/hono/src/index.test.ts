@@ -25,7 +25,7 @@ describe("honoFramework", () => {
     // Two spreads of two call patterns each, plus the loop pattern
     // each spread of httpRouteDiscovery emits, the zod-openapi
     // registration, and one wrapper pattern per app per wrapper shape.
-    expect(pack.discovery).toHaveLength(16);
+    expect(pack.discovery).toHaveLength(13);
     expect(pack.discovery[0]?.requiresImport).toEqual(["hono"]);
   });
 

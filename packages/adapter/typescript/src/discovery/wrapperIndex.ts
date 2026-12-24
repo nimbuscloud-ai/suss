@@ -818,7 +818,7 @@ export function discoverWrapperRegistrations(
               onThrow: wraps.throwParam !== undefined,
               scope,
               place: { call: node, position },
-              inStackOrder: wraps.inStackOrder === true,
+              inStackOrder: wraps.runs === "inOrder",
               pathUnread: registered.pathUnread,
               argument: targetArg,
               listMayChange,
@@ -932,8 +932,8 @@ function registeredArguments(
   routers: ReadonlySet<number>,
   reading: WrapperReading,
 ): RegisteredArguments | null {
-  if (wraps.variadic === true) {
-    return variadicArguments(args, routers, reading);
+  if (wraps.variadic !== undefined) {
+    return variadicArguments(args, wraps.variadic, routers, reading);
   }
   if (args[wraps.targetPosition] === undefined) {
     return null;
@@ -944,13 +944,23 @@ function registeredArguments(
     : { positions: [wraps.targetPosition], scope, pathUnread: false };
 }
 
+/** The pattern of the routes that a path written ahead of the functions covers. */
+const SCOPE_OF_PATH: Record<
+  NonNullable<WrapperMethodRegistration["variadic"]>["pathCovers"],
+  (path: string) => string
+> = {
+  everythingBelow: (path) => joinMountedPath(path, "/*"),
+  whatItMatches: (path) => path,
+};
+
 /**
  * `use(path?, ...handlers)`: a first argument that is not a function or
- * a router is the path, which Express matches as a prefix of the
- * request's. Every argument after it but a router is a registration.
+ * a router is the path. Every argument after it but a router is a
+ * registration.
  */
 function variadicArguments(
   args: readonly Node[],
+  { pathCovers }: NonNullable<WrapperMethodRegistration["variadic"]>,
   routers: ReadonlySet<number>,
   reading: WrapperReading,
 ): RegisteredArguments | null {
@@ -974,7 +984,7 @@ function variadicArguments(
     .filter((position) => position >= start && !routers.has(position));
   return {
     positions,
-    scope: path == null ? undefined : joinMountedPath(path, "/*"),
+    scope: path == null ? undefined : SCOPE_OF_PATH[pathCovers](path),
     pathUnread: path === null,
   };
 }

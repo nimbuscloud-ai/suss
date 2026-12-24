@@ -1151,8 +1151,8 @@
   "missingDirectly": {
     "fastify": ["an error handler"],
     "fastify, require": ["an error handler"],
-    "hono": ["401, with a router", "an error handler, with a router"],
-    "hono, require": ["401, with a router", "an error handler, with a router"],
+    "hono": ["an error handler, with a router"],
+    "hono, require": ["an error handler, with a router"],
     "ts-rest": ["everything"],
     "aws-lambda-python": ["the refusal"],
     "aws-lambda-ruby": ["the refusal"]

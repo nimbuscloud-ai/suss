@@ -1431,6 +1431,23 @@ describe("library env-read markers", () => {
   });
 });
 
+it("doesn't read with a pack that still has an older suss's fields", () => {
+  const wraps = { method: "use", targetPosition: 0, inStackOrder: true };
+  const older = {
+    ...tsRestPack,
+    name: "acme-web",
+    discovery: tsRestPack.discovery.map((one) => ({ ...one, wraps })),
+  } as unknown as PatternPack;
+  expect(() =>
+    createTypeScriptAdapter({
+      project: createFixtureProject(),
+      frameworks: [tsRestPack, older],
+    }),
+  ).toThrow(
+    /^The acme-web pack was written for an older version of suss\..*\n {2}`use`: replace `inStackOrder: true` with `runs: "inOrder"`\.$/,
+  );
+});
+
 describe("createTypeScriptAdapter: ts-rest fixtures", () => {
   it("extracts summaries from fixture handler file", async () => {
     const project = createFixtureProject();
