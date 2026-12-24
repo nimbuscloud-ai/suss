@@ -66,6 +66,7 @@ When suss can't tell what a pipe does, its status is low confidence and the reas
 
 - the options come from code suss can't read
 - a class has only decorators from a package suss doesn't know
+- a class is declared in a `.d.ts` file, where TypeScript writes no decorators
 - a parameter's type is `CreateCat | null` and the tsconfig doesn't say whether `strictNullChecks` is on
 
 ## Guards, filters, middleware and pipes of your own

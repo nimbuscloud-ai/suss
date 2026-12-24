@@ -4043,7 +4043,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     buildWrapperIndex(packsByFile, resolution, mountPrefixes, root),
   );
   const rejectionReader = createRejectionReader(
-    project.getFileSystem(),
+    project,
     sourceFiles,
     resolution,
   );

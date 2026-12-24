@@ -21,7 +21,7 @@ import type {
 } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 
-/** `unsure` for a decorator that may put a rule on a field, and for a class suss has no source for. */
+/** `unsure` for a decorator that may put a rule on a field, for a class suss has no source for, and for one written with `declare`. */
 export type HasRules = "some" | "unsure" | "none";
 
 /** The class a parameter's type gives, by what the code calls it. */
@@ -103,6 +103,8 @@ export class ClassRules {
         )
         .map((decorator) => this.putBy(decorator)),
       ...(base === undefined ? [] : [this.behind(base)]),
+      // TypeScript leaves decorators out of what it declares.
+      ...(cls.isAmbient() ? (["unsure"] as const) : []),
     ]);
     this.known.set(cls, found);
     return found;

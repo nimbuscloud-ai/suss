@@ -72,7 +72,7 @@ export function packageValuesIn(
     if (known.has(name)) {
       return { name, listed: true };
     }
-    versionOf ??= createVersionReader(file.getProject().getFileSystem());
+    versionOf ??= createVersionReader(file.getProject());
     const read = versionOf;
     const { value: declared, reads } = withReadsNoted(() =>
       read(file.getDirectoryPath(), name),

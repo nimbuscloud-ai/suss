@@ -205,7 +205,7 @@ function noteFilesOnTheWay(written: Node): void {
   for (let hop = 0; hop < MAX_ALIAS_HOPS && symbol !== undefined; hop++) {
     for (const declaration of symbol.getDeclarations()) {
       const file = declaration.getSourceFile();
-      if (packageOf(file) === null && !file.isDeclarationFile()) {
+      if (packageOf(file) === null) {
         recordFileDependency(file.getFilePath());
       }
     }
