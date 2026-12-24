@@ -347,6 +347,31 @@ describe("a made body", () => {
     expect(times).toBe(2);
   });
 
+  it("gives an inner body the same variable after the outer one was dropped", () => {
+    let limit: Variable | null = null;
+    const file: MadeBody = bodyOf("file", "a.py", (body) => {
+      limit = body.temporary();
+      return [
+        write(read(limit), text("10")),
+        write(outside("load"), functionOf(load)),
+      ];
+    });
+    const load = bodyOf("function", file, () =>
+      limit === null ? [] : [run(read(limit))],
+    );
+    const writtenAndRead = () =>
+      [file, load].map(({ steps: [first] }) => {
+        const { to, value } = first as { to?: Read; value: Expression };
+        return (to ?? (value as Read)).variable;
+      });
+    const [before] = writtenAndRead();
+    file.drop();
+
+    const [written, readInside] = writtenAndRead();
+    expect(written).toBe(before);
+    expect(readInside).toBe(before);
+  });
+
   it("makes the body around it first when somebody asks for its key", () => {
     const file: MadeBody = bodyOf("file", "a.ts", () => [
       write(outside("load"), functionOf(load)),
