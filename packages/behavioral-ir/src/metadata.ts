@@ -1023,6 +1023,17 @@ export const HttpMetadataSchema = z.object({
     .optional(),
   /** Where a handler that several routes share reads which of them the request matched. */
   requestRoute: RequestRouteReadsSchema.optional(),
+  /**
+   * The methods besides its own that reach this route's handler. A GET
+   * route in Express, Next.js, Flask and Rails also serves HEAD.
+   */
+  alsoServes: z.array(z.string()).optional(),
+  /**
+   * The methods the framework responds to itself at this route's path,
+   * without calling the handler. Flask responds to OPTIONS with the
+   * methods it allows there.
+   */
+  answeredFor: z.array(z.string()).optional(),
   /** Code that implements this declared route, when the manifest says which. */
   implementingHandler: HttpHandlerPointerSchema.optional(),
   /** The range spec ("2XX", "5xx", and so on) this transition's response covers. */

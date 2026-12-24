@@ -15,11 +15,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  callsWith,
   contract,
   edit,
   fastapiAndLambda,
   fixtureCopier,
   missingRoutes,
+  OTHER_METHODS,
   python,
   typescript,
 } from "./__fixtures__/missingRoute.js";
@@ -213,6 +215,56 @@ describe("a FastAPI app whose Lambda client calls a renamed route", () => {
   }, 120_000);
 });
 
+/**
+ * A FastAPI route lists only the methods it declares, and Starlette sends
+ * a 405 for any other: FastAPI's `APIRoute.__init__` sets `self.methods`
+ * from `methods`, and Starlette's `Route.handle` returns 405 when
+ * `scope["method"] not in self.methods`.
+ */
+describe("a client that sends a FastAPI app a method the route doesn't list", () => {
+  const METHOD_CALLS = [
+    "",
+    "",
+    "def is_ready(event, context):",
+    `    return httpx.head(f"{SHOP_API_URL}/orders/{event['id']}/totals").status_code`,
+    "",
+    "",
+    "def allowed(event, context):",
+    `    return httpx.options(f"{SHOP_API_URL}/orders/{event['id']}/totals").status_code`,
+    "",
+  ].join("\n");
+  const main = (app: string): string =>
+    path.join(app, "shop", "app", "main.py");
+
+  it("reports HEAD and OPTIONS, and only HEAD once CORSMiddleware responds to a preflight", async () => {
+    const app = copyOf("missing-route-fastapi", "fastapi-methods");
+    fs.appendFileSync(path.join(app, "sync", "handler.py"), METHOD_CALLS);
+    const failing = async (): Promise<string[]> =>
+      (await fastapiFindings(app))
+        .map((finding) => finding.description)
+        .filter((said) => said !== FASTAPI_RENAMED);
+
+    expect(await failing()).toEqual([
+      "is_ready calls HEAD /orders/{param}/totals, and the service it calls serves that path only for GET. Every HEAD to it fails. Routes nearby: GET /orders/{order_id}/totals.",
+      "allowed calls OPTIONS /orders/{param}/totals, and the service it calls serves that path only for GET. Every OPTIONS to it fails. Routes nearby: GET /orders/{order_id}/totals.",
+    ]);
+
+    fs.appendFileSync(
+      main(app),
+      [
+        "",
+        "from fastapi.middleware.cors import CORSMiddleware",
+        "",
+        'app.add_middleware(CORSMiddleware, allow_origins=["*"])',
+        "",
+      ].join("\n"),
+    );
+    expect(await failing()).toEqual([
+      "is_ready calls HEAD /orders/{param}/totals, and the service it calls serves that path only for GET. Every HEAD to it fails. Routes nearby: GET /orders/{order_id}/totals.",
+    ]);
+  }, 120_000);
+});
+
 const FLASK_RENAMED =
   "loadSummary calls GET /api/orders/{id}/summary, and the service it calls does not serve that path. Every call gets a 404. Routes nearby: GET /api/orders/{order_id}/totals.";
 
@@ -230,6 +282,24 @@ describe("a flask-restx app whose Worker client calls a renamed route", () => {
     expect(findings[0]?.consumer.summary).toBe(
       "src/storefront.ts::loadSummary",
     );
+  }, 120_000);
+
+  it("reports a DELETE to a resource with only a get method, and neither a HEAD nor an OPTIONS", async () => {
+    const app = copyOf("missing-route-flask-restx", "flask-methods");
+    fs.appendFileSync(
+      storefront(app),
+      callsWith(
+        "\${process.env.SHOP_API_URL}/api/orders/\${id}/totals",
+        OTHER_METHODS,
+      ),
+    );
+
+    expect(
+      (await flaskFindings(app)).map((finding) => finding.consumer.summary),
+    ).toEqual([
+      "src/storefront.ts::loadSummary",
+      "src/storefront.ts::sendDELETE",
+    ]);
   }, 120_000);
 
   it("reports nothing once the static folder is served over the path", async () => {
