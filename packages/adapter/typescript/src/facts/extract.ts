@@ -76,12 +76,15 @@ import {
 import { climbSyntax, peelValue, VALUE_WRAPPER_KINDS } from "../walk/unwrap.js";
 import {
   type BodyPropertyWrites,
+  declaresALocal,
   describeWrites,
   type FieldDeclaration,
   isWrittenAgain,
   keepsWhatCallersPass,
+  type LocalDeclaration,
   namedStoresOf,
   notePropertyWrite,
+  readsMayDiffer,
   storesToField,
   valuesOfEachWrite,
   writesToBinding,
@@ -112,9 +115,11 @@ import {
   importEqualsSpecifierOf,
 } from "./moduleLoads.js";
 import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
+import { nameValuesIn } from "./rewrittenNames.js";
 import { specifierTargets } from "./specifierTargets.js";
 
 import type { Database } from "@suss/datalog";
+import type { NameValues } from "@suss/resolution";
 import type {
   BinaryExpression,
   CallExpression,
@@ -122,6 +127,7 @@ import type {
   Decorator,
   ElementAccessExpression,
   ExportDeclaration,
+  Identifier,
   ImportDeclaration,
   JsxAttribute,
   JsxElement,
@@ -161,6 +167,8 @@ export interface NodeTable {
   seenClasses: Set<Node>;
   /** Import declarations whose module keys are already emitted, per store. */
   seenImports: Set<Node>;
+  /** What the locals a file writes more than once have at each read, or null for a file without any. */
+  rewritten: WeakMap<ts.SourceFile, NameValues | null>;
   /**
    * Dotted paths the packs call the process environment. Nothing in
    * this adapter knows which object that is; a pack says so.
@@ -216,6 +224,7 @@ export function createNodeTable(
     seenValues: new Set(),
     seenClasses: new Set(),
     seenImports: new Set(),
+    rewritten: new WeakMap(),
     environmentObjects,
     ...runtime,
     generated,
@@ -226,13 +235,19 @@ export function nodeId(node: Node): string {
   // One string per node, shared by every fact that mentions it, where a
   // fresh one per call kept a copy in each fact.
   const known = idByNode.get(node.compilerNode);
+  return known ?? rawNodeId(node.compilerNode, node.getSourceFile());
+}
+
+/** `nodeId`, for a compiler node of the file. */
+function rawNodeId(raw: ts.Node, file: SourceFile): string {
+  const known = idByNode.get(raw);
   if (known !== undefined) {
     return known;
   }
   // Start alone is ambiguous: a call and its callee, or a declaration
   // and its name, begin at the same offset. The end disambiguates.
-  const id = `${node.getSourceFile().getFilePath()}:${node.getStart()}-${node.getEnd()}`;
-  idByNode.set(node.compilerNode, id);
+  const id = `${file.getFilePath()}:${raw.getStart(file.compilerNode)}-${raw.getEnd()}`;
+  idByNode.set(raw, id);
   return id;
 }
 
@@ -1951,6 +1966,14 @@ function emitReferenceFacts(
       continue;
     }
 
+    if (
+      Node.isIdentifier(reference) &&
+      declaresALocal(declaration) &&
+      stateRewrittenRead(db, table, reference, declaration)
+    ) {
+      continue;
+    }
+
     if (Node.isVariableDeclaration(declaration)) {
       fact(db, "binds", referenceId, declarationId);
       emitBindingValues(db, table, declaration);
@@ -2000,6 +2023,46 @@ function emitReferenceFacts(
       emitFunctionDeclaration(db, table, declaration);
     }
   }
+}
+
+/**
+ * What a local written more than once has where `reference` reads it. The
+ * read binds to that and not to the declaration, which has the values of
+ * every write. False for a local written once, and for a read the walk
+ * doesn't get to.
+ */
+function stateRewrittenRead(
+  db: Database,
+  table: NodeTable,
+  reference: Identifier,
+  declaration: LocalDeclaration,
+): boolean {
+  if (!readsMayDiffer(declaration)) {
+    return false;
+  }
+  const file = reference.getSourceFile();
+  let values = table.rewritten.get(file.compilerNode);
+  if (values === undefined) {
+    values = nameValuesIn(file, {
+      exitCalls: table.exitCalls,
+      keyOf: rawNodeId,
+      stateValue: (value) => emitValue(db, table, value),
+      noteNode: (node) => {
+        const id = nodeId(node);
+        table.byId.set(id, node);
+        return id;
+      },
+    });
+    table.rewritten.set(file.compilerNode, values);
+  }
+
+  const id = nodeId(reference);
+  if (values === null || !values.isKnown(id)) {
+    return false;
+  }
+  values.stateRead(db, id, id);
+  fact(db, "readsName", id, nodeId(declaration));
+  return true;
 }
 
 /**
