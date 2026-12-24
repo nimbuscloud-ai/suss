@@ -301,6 +301,14 @@ Asking from the parameter instead would read every file that reaches
 the parameter's own file. For a service most of the project imports,
 that is most of the project.
 
+A local that starts as the environment and is written again, as in
+`let data = process.env; if (file) { data = { ...data, ...more }; }`,
+has a value of its own at each read. A read in a spread or a condition
+has no facts until a question reaches it, and this question is asked
+once. So the store states every read of such a local before it asks, in
+the files that write the environment and in those whose parameters are
+given it.
+
 The REST client wrappers use the same question. A generated HTTP client
 builds its request out of a parameter, so the path and the verb at the
 library call are holes. The store returns the calls that filled that
