@@ -502,6 +502,39 @@ describe("a function that calls a request function", () => {
   });
 
   it.each([
+    [
+      "what its variable is at that line",
+      ['kind = body["kind"]', 'body = body["data"]'],
+      '{"kind":{"type":"unknown"},"data":{"type":"record","properties":{"items":{"type":"unknown"}}}}',
+    ],
+    [
+      "nothing certain when an `if` may have unwrapped the body",
+      ['kind = body["kind"]', "if is_wrapped:", '    body = body["data"]'],
+      '{"kind":{"type":"unknown"}}',
+    ],
+  ])("reads a body field off %s", async (_title, lines, properties) => {
+    const [unit] = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def load(is_wrapped):",
+        '    body = httpclient.get("/orders").json()',
+        ...lines.map((line) => `    ${line}`),
+        '    return kind, body["items"]',
+      ].join("\n"),
+      httpclient({ body: ["json"] }),
+    );
+    expect(unit?.branches.map((branch) => branch.expectedInput)).toEqual([
+      {
+        type: "record",
+        properties: {
+          json: { type: "record", properties: JSON.parse(properties) },
+        },
+      },
+    ]);
+  });
+
+  it.each([
     ['body["message"]', [["message"]]],
     ['body.get("message")', [["message"]]],
     ['body.get("message", None)', [["message"]]],
