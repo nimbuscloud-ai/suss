@@ -346,6 +346,27 @@ describe("a flask-restx app whose Worker client calls a renamed route", () => {
     expect(await flaskFindings(app)).toEqual([]);
   }, 120_000);
 
+  it("reports the call beside a resource whose namespace has a path it couldn't read, and no call that resource may take", async () => {
+    const app = copyOf("missing-route-flask-restx", "flask-unread-path");
+    edit(
+      shop(app),
+      "from flask_restx import",
+      "from shop_settings import ORDERS_PATH\nfrom flask_restx import",
+    );
+    edit(shop(app), 'path="/orders"', "path=ORDERS_PATH");
+    edit(
+      storefront(app),
+      "/api/orders/\${id}/totals",
+      "/api/v2/orders/\${id}/totals",
+    );
+
+    const findings = await flaskFindings(app);
+    expect(findings.map((finding) => finding.consumer.summary)).toEqual([
+      "src/storefront.ts::loadSummary",
+    ]);
+    expect(findings[0]?.confidence?.level ?? "high").toBe("high");
+  }, 120_000);
+
   it("reports nothing once a not-found handler serves a page", async () => {
     const app = copyOf("missing-route-flask-restx", "flask-not-found");
     fs.appendFileSync(

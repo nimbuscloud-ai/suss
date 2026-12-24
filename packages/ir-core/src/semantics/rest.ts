@@ -275,6 +275,19 @@ export function routePathsMeet(a: string, b: string): boolean {
   return pathsMeet(normalizePath(a), normalizePath(b));
 }
 
+/** The route path that fits every path under a prefix, `/admin/{path*}` for `/admin`. */
+export function pathsUnder(prefix: string): string {
+  const trimmed = prefix.replace(/\/+$/, "");
+  const rooted =
+    trimmed === "" || trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return `${rooted}/{path*}`;
+}
+
+/** The route path that fits every path with this end, `/{path*}/orders` for `/orders`. */
+export function pathsEndingIn(end: string): string {
+  return `/{path*}/${end.replace(/^\/+/, "")}`;
+}
+
 /**
  * The one method and path of a REST boundary, each null when suss
  * couldn't read it. The method is also null for a handler that serves

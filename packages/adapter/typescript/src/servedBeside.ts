@@ -13,7 +13,12 @@ import path from "node:path";
 import picomatch from "picomatch";
 import { Node } from "ts-morph";
 
-import { boundaryKey, restBinding, wrapperIndex } from "@suss/behavioral-ir";
+import {
+  boundaryKey,
+  pathsUnder,
+  restBinding,
+  wrapperIndex,
+} from "@suss/behavioral-ir";
 import {
   type RunReads,
   type ServesInFront,
@@ -758,7 +763,7 @@ function mountEntries(mounts: readonly MountBeside[]): ServedBesideEntry[] {
       mount.methods ?? (mount.by === "static" ? ["GET", "HEAD"] : null);
     return {
       by: mount.by,
-      ...(mount.prefix === null ? {} : { path: everyPathUnder(mount.prefix) }),
+      ...(mount.prefix === null ? {} : { path: pathsUnder(mount.prefix) }),
       ...(methods === null ? {} : { methods: [...methods] }),
       file: mount.file,
       line: mount.line,
@@ -766,11 +771,6 @@ function mountEntries(mounts: readonly MountBeside[]): ServedBesideEntry[] {
       ...(mount.routerUnread === true ? { routerUnread: true } : {}),
     };
   });
-}
-
-/** Every path under a prefix, as a route path the checker reads the way it reads a route's. */
-function everyPathUnder(prefix: string): string {
-  return `${prefix.replace(/\/+$/, "")}/{path*}`;
 }
 
 function firstExisting(

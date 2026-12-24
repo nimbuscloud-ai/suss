@@ -527,6 +527,7 @@ Each finding has its `confidence` and its `causes`, as [the findings catalog](/r
 | `unchecked.runtimeConfig` | environment read the check didn't judge | `{ runtime, reader, variable, reason }` |
 | `unchecked.contracts` | contract document with operations the check didn't compare | `{ document, source, operations, reason, notRead? }` |
 | `unchecked.routes` | REST call suss couldn't compare with the route it goes to | `{ consumer, name, call, reason }` |
+| `unchecked.unreadRoutes` | group of routes suss couldn't read in full that may take the same calls | `{ routes, calls }` |
 | `unchecked.graphqlFields` | GraphQL root field whose resolver suss didn't find, although the service may have one | `{ consumer, name, field, reason }` |
 
 An environment read is listed when it's in a file the runtime loads and its handler's calls don't reach it (`notReached`), or when only a call through a table reaches it (`possibleCall`).
@@ -546,6 +547,13 @@ A REST call is listed when suss couldn't tie it to a service. Without a service,
 A call is listed too when none of the routes suss read takes it, and the project has a server that suss didn't read, such as JavaScript the tsconfig leaves out. The reason says which file that is.
 
 A call is also listed when one handler serves every method, tests `req.method` itself, and suss didn't read a response for the method the call sends. When suss did read one, `check` compares the call with the responses for its method and leaves the others out.
+
+A call that no route takes is listed under `unchecked.unreadRoutes` when a route suss couldn't read in full may take it. Each route is in one group, and a call is under every group whose routes may take it.
+
+| Key | What it is |
+|---|---|
+| `routes` | `{ serves, provider, name, file, line, reason }` for each route. `serves` is what suss knows of the requests it takes: `GET /admin/{path*}` when only the prefix was read, and `GET ?` when nothing of the path was. `provider` is absent for something that isn't a route, such as a rewrite. |
+| `calls` | `{ consumer, name, call }` for each call. |
 
 A GraphQL field is listed when an operation selects it, suss didn't find its resolver, and either the schema declares it or suss couldn't read all of the service's resolvers. The reason gives the schema, or the file and line of the part suss couldn't read.
 

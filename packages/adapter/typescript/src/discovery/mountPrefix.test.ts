@@ -568,6 +568,79 @@ describe("mounts that write their path another way", () => {
   });
 });
 
+describe("what is known of a route whose path suss couldn't read in full", () => {
+  /** For each route of the app that wasn't read in full, the paths it may be served at. */
+  async function fitsFrom(routes: string): Promise<(string[] | null)[]> {
+    const summaries = await extracted({
+      "/app.ts": `
+        import express from "express";
+        declare const settings: { base: string; reports: string };
+        const app = express();
+        ${routes}
+        app.listen(3000);
+      `,
+    });
+    return summaries.flatMap((one) => {
+      const unread = readHttpMetadata(one)?.unreadPath;
+      return unread === undefined ? [] : [unread.fits ?? null];
+    });
+  }
+
+  it.each([
+    ["its router's prefix", `app.use("/admin", users);`, ["/admin/{path*}"]],
+    [
+      "each prefix of a router mounted twice",
+      `app.use("/v1", users); app.use("/v2", users);`,
+      ["/v1/{path*}", "/v2/{path*}"],
+    ],
+    [
+      "nothing when one of its router's prefixes is unread too",
+      `app.use("/admin", users); app.use(settings.base, users);`,
+      null,
+    ],
+  ])("says %s for a path that wasn't read", async (_what, mounts, fits) => {
+    expect(
+      await fitsFrom(`
+        const users = express.Router();
+        users.get(settings.reports, (req, res) => { res.json({}); });
+        ${mounts}
+      `),
+    ).toEqual([fits]);
+  });
+
+  it("says how the path ends when a mount's prefix wasn't read", async () => {
+    expect(
+      await fitsFrom(`
+        const users = express.Router();
+        users.get("/all", (req, res) => { res.json({}); });
+        users.get("/:id", (req, res) => { res.json({}); });
+        app.use(settings.base, users);
+      `),
+    ).toEqual([["/{path*}/all"], ["/{path*}/:id"]]);
+  });
+
+  it("says how the path ends for a router mounted under itself", async () => {
+    expect(
+      await fitsFrom(`
+        const users = express.Router();
+        users.get("/all", (req, res) => { res.json({}); });
+        users.use("/more", users);
+        app.use("/u", users);
+      `),
+    ).toContainEqual(["/{path*}/all"]);
+  });
+
+  it("says nothing of a route whose path was read", async () => {
+    expect(
+      await fitsFrom(`
+        const users = express.Router();
+        users.get("/all", (req, res) => { res.json({}); });
+        app.use("/u", users);
+      `),
+    ).toEqual([]);
+  });
+});
+
 describe("a mount that starts with a package's middleware", () => {
   /** What each package exports, which a project that installed them can see. */
   const TYPES = `

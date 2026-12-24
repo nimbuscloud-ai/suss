@@ -2057,6 +2057,9 @@ function extractFromSourceFile(
       if (unit.uncertainPath !== undefined) {
         raw.uncertainPath = unit.uncertainPath;
       }
+      if (unit.unreadPath !== undefined) {
+        raw.unreadPath = unit.unreadPath;
+      }
       if (unit.mount !== undefined) {
         raw.mount = unit.mount;
       }

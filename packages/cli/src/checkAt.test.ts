@@ -4,7 +4,11 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { restBinding } from "@suss/behavioral-ir";
+import {
+  restBinding,
+  withHttpMetadata,
+  withServedBesideMetadata,
+} from "@suss/behavioral-ir";
 
 import {
   dao,
@@ -136,6 +140,70 @@ describe("suss check --at", () => {
     expect(output).toContain(
       "  web/editionsList.ts::EditionsList ((method unread) /editions): suss could not read the method this call sends (web/editionsList.ts:1), and the routes at its path serve DELETE and GET",
     );
+  });
+
+  it("lists the calls a route suss could not read in full may take, on the route and on each call", () => {
+    const unreadRoute: typeof route = {
+      ...route,
+      identity: {
+        ...route.identity,
+        boundaryBinding: restBinding({
+          transport: "http",
+          recognition: "express",
+          method: "GET",
+          path: null,
+        }),
+      },
+      metadata: withServedBesideMetadata(
+        withHttpMetadata(undefined, {
+          unreadPath: { why: "NO_PATH", fits: ["/editions/{path*}"] },
+        }),
+        { pack: "express", entries: [] },
+      ),
+    };
+    const clientOf = (file: string, called: string): typeof routeClient => ({
+      ...routeClient,
+      location: { ...routeClient.location, file },
+      identity: {
+        ...routeClient.identity,
+        boundaryBinding: restBinding({
+          transport: "http",
+          recognition: "fetch",
+          method: "GET",
+          path: called,
+        }),
+      },
+    });
+    fs.writeFileSync(
+      path.join(dir, "app.json"),
+      JSON.stringify([
+        unreadRoute,
+        clientOf("web/today.ts", "/editions/today"),
+        clientOf("web/drafts.ts", "/editions/drafts"),
+      ]),
+    );
+
+    const atRoute = report("src/editions/routes.ts").output;
+    expect(atRoute).toContain(
+      "GET /editions/{path*} (listEditions at src/editions/routes.ts:10): NO_PATH",
+    );
+    expect(atRoute).toContain(
+      "GET /editions/today, from web/today.ts::EditionsList",
+    );
+    expect(atRoute).toContain("web/drafts.ts::EditionsList");
+
+    const atCall = JSON.parse(report("web/today.ts", { json: true }).output);
+    expect(atCall.unchecked.unreadRoutes).toEqual([
+      {
+        routes: [
+          expect.objectContaining({
+            serves: "GET /editions/{path*}",
+            reason: "NO_PATH",
+          }),
+        ],
+        calls: [expect.objectContaining({ call: "GET /editions/today" })],
+      },
+    ]);
   });
 
   it("says the second unit in a file has nothing wrong with it", () => {
