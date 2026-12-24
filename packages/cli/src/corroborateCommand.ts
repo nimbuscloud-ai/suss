@@ -171,7 +171,7 @@ export async function corroborate(
 
   const typescript = await LANGUAGE_ADAPTERS.typescript();
   const adapter = typescript.createTypeScriptAdapter({
-    ...adapterSourceOf(source, typescript),
+    ...adapterSourceOf(source),
     projectRoot: runRoot,
     frameworks: packs,
     // The sandbox needs the files loaded into the same Project that

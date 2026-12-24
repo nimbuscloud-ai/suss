@@ -137,22 +137,26 @@ describe("extract with kept adapters", () => {
     expect(kept.made).toBe(2);
   }, 60_000);
 
-  it("reads a directory with no tsconfig afresh each run, so an edit shows", async () => {
+  it("reads an edit in a folder with no tsconfig through the adapter the last run left", async () => {
     const root = expressProject();
     fs.rmSync(path.join(root, "tsconfig.json"));
-    const kept = new KeptAdapters();
-    const run = () =>
+    const kept = new CountingKeptAdapters();
+    const run = (extra: { kept?: KeptAdapters; noCache?: boolean }) =>
       extract({
         dir: root,
         frameworks: ["express"],
         output: path.join(root, "out.json"),
-        kept,
+        ...extra,
       });
 
-    await run();
+    await run({ kept });
+    await kept.prepare();
     writeRoute(root, "/invoices");
-    const after = await run();
+    const after = await run({ kept });
+    const fresh = await run({ noCache: true });
 
+    expect(kept.made).toBe(1);
+    expect(routes(after)).toEqual(routes(fresh));
     expect(JSON.stringify(routes(after))).toContain("/invoices");
   }, 60_000);
 

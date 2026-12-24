@@ -16,7 +16,7 @@ import {
   packagesFound,
 } from "@suss/extractor";
 
-import { takesEveryTypesPackage } from "./automaticTypes.js";
+import { automaticTypesOf } from "./automaticTypes.js";
 
 import type { PackageLookups } from "@suss/extractor";
 import type { Project, ts } from "ts-morph";
@@ -44,17 +44,15 @@ export function packageLookupsIn(project: Project): PackageLookups {
       names.add(packageNameIn(specifier));
     }
   }
-  // The compiler adds these to every file, and looks from the tsconfig.
-  const { types = [], configFilePath } = project.getCompilerOptions();
-  from.add(
-    typeof configFilePath === "string"
-      ? path.dirname(configFilePath)
-      : process.cwd(),
-  );
-  for (const name of types.filter(isPackage)) {
+  // The compiler adds these to every file, wherever the file is.
+  const automatic = automaticTypesOf(project);
+  from.add(automatic.from);
+  for (const name of (project.getCompilerOptions().types ?? []).filter(
+    isPackage,
+  )) {
     names.add(packageNameIn(name));
   }
-  if (takesEveryTypesPackage(project)) {
+  if (automatic.takesEvery) {
     names.add("@types/*");
   }
   return { from: [...from].sort(), names: [...names].sort() };

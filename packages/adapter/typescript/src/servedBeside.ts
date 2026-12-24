@@ -943,7 +943,7 @@ function moduleReader(run: ReadableRun): (file: string) => ModuleOps | null {
       return moduleOpsIn(run.project, run.store, file);
     }
     javascript ??= {
-      project: projectWithoutTsconfig(),
+      project: projectWithoutTsconfig(run.root),
       store: ResolutionStore.forPacks(run.frameworks),
     };
     return moduleOpsIn(javascript.project, javascript.store, file);

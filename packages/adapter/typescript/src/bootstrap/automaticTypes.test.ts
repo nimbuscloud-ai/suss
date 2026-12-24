@@ -71,6 +71,25 @@ describe("pinAutomaticTypes", () => {
     expect(project.getCompilerOptions().types).toEqual(["ledger"]);
   });
 
+  it("looks from the folder given for a project with no tsconfig, and leaves out folders that don't exist", () => {
+    write("orders/node_modules/@types/ledger/index.d.ts", "export {};\n");
+    write("bikes/app.js", "");
+    const [orders, bikes] = ["orders", "bikes"].map((name) => {
+      const project = new Project({ skipAddingFilesFromTsConfig: true });
+      pinAutomaticTypes(project, path.join(dir, name));
+      return project.getCompilerOptions();
+    });
+
+    expect(orders?.types).toContain("ledger");
+    expect(orders?.typeRoots).toContain(
+      path.join(dir, "orders/node_modules/@types"),
+    );
+    expect(bikes?.types).not.toContain("ledger");
+    expect(bikes?.typeRoots).not.toContain(
+      path.join(dir, "bikes/node_modules/@types"),
+    );
+  });
+
   it("keeps a types list the tsconfig sets", () => {
     const { project } = projectReferencingMissingTypes();
     project.compilerOptions.set({ types: ["node"] });

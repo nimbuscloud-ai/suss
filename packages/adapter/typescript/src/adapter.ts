@@ -97,6 +97,7 @@ import {
   stampClaimMetadata,
   stampModuleImports,
   stampModules,
+  storedPathsOfFolder,
   storedPathsOfRun,
   type TerminalPattern,
   type UnreadSendPattern,
@@ -149,9 +150,14 @@ import {
   rememberProgramImports,
 } from "./bootstrap/programImports.js";
 import {
+  folderSource,
+  type ProjectSource,
+  tsconfigSource,
+} from "./bootstrap/projectSource.js";
+import {
   emptyLoadedState,
   forgetEarlierRuns,
-  noteRunTsconfig,
+  noteRunRead,
   refreshLoadedProject,
 } from "./bootstrap/refresh.js";
 import {
@@ -164,11 +170,7 @@ import {
   type SourceFileLookup,
 } from "./bootstrap/sourceFileLookup.js";
 import { SOURCE_SUFFIXES } from "./bootstrap/sourceFolders.js";
-import {
-  compilerSettingsText,
-  projectOptionsFor,
-} from "./bootstrap/tsconfigFile.js";
-import { readTsconfig } from "./bootstrap/tsconfigRead.js";
+import { compilerSettingsText } from "./bootstrap/tsconfigFile.js";
 import {
   clientResponseFieldsOfPack,
   clientResponseFieldsThroughWrapper,
@@ -377,7 +379,7 @@ import type {
   ValueRef,
   WrapperReference,
 } from "@suss/behavioral-ir";
-import type { TsconfigRead } from "./bootstrap/tsconfigRead.js";
+import type { ProjectRead } from "./bootstrap/tsconfigRead.js";
 import type { FunctionRoot } from "./conditions.js";
 import type { RolePositions } from "./parameterRoles.js";
 import type { ReachableCandidate } from "./resolve/functionBehind.js";
@@ -386,10 +388,6 @@ import type {
   OriginatesFrom,
 } from "./resolve/invocationEffects.js";
 import type { ResolveCallee } from "./terminals/helperResolution.js";
-
-const raise = (msg: string): never => {
-  throw new Error(msg);
-};
 
 /** A name a destructured parameter binds, and the property of the argument it comes out of. */
 interface BoundName {
@@ -3196,9 +3194,12 @@ function named(
 
 export interface TypeScriptAdapterConfig {
   tsConfigFilePath?: string;
+  /** Absolute. The folder to read when the project has no tsconfig. A run reads every source file in it. */
+  directory?: string;
   /**
    * Absolute. Every id's file path is relative to this directory. When
-   * absent, settled by workspaceRootFor from the tsconfig's directory.
+   * absent, settled by workspaceRootFor from the tsconfig's directory, or
+   * from `directory`.
    */
   projectRoot?: string;
   /** Separates two services in one repository whose file names match. */
@@ -3224,8 +3225,8 @@ export interface TypeScriptAdapterConfig {
   onRunUnread?: (unread: RunUnread) => void;
   /**
    * Absolute. `.suss/cache/` in `walkedDirectory` when set, otherwise
-   * beside the tsconfig, or under `SUSS_CACHE_DIR` when that is set;
-   * `null` turns it off.
+   * beside the tsconfig or in `directory`, or under `SUSS_CACHE_DIR` when
+   * that is set; `null` turns it off.
    */
   cacheDir?: string | null;
   /** The modules the project lists in `suss.json`, with absolute paths. */
@@ -3327,22 +3328,29 @@ interface TsCacheMeta {
 }
 
 /**
- * `.suss/cache/` in the walked directory, or beside the tsconfig when the
+ * `.suss/cache/` in the walked directory, or in the project's own when the
  * run walks all of it. A cache directory keeps only a couple of entries,
  * so packages read one at a time under one tsconfig each need their own.
- * Without a tsconfig there is no directory to keep it in, so a caller that
- * supplies a bare project passes a cache directory or runs without one.
+ * A caller that supplies its own project passes a cache directory or runs
+ * without one.
  */
-function defaultCacheDir(config: TypeScriptAdapterConfig): string | null {
-  if (config.walkedDirectory !== undefined) {
-    return extractionCacheDirFor(config.walkedDirectory);
-  }
+function defaultCacheDir(
+  { walkedDirectory }: TypeScriptAdapterConfig,
+  source: ProjectSource | null,
+): string | null {
+  const directory = walkedDirectory ?? source?.directory;
+  return directory === undefined ? null : extractionCacheDirFor(directory);
+}
 
-  if (config.tsConfigFilePath !== undefined) {
-    return extractionCacheDirFor(path.dirname(config.tsConfigFilePath));
+/** Null for a caller that gives no place to read from, only a project of its own or none. */
+function sourceOf({
+  tsConfigFilePath,
+  directory,
+}: TypeScriptAdapterConfig): ProjectSource | null {
+  if (tsConfigFilePath !== undefined) {
+    return tsconfigSource(tsConfigFilePath);
   }
-
-  return null;
+  return directory === undefined ? null : folderSource(directory);
 }
 
 export function createTypeScriptAdapter(
@@ -3352,11 +3360,8 @@ export function createTypeScriptAdapter(
   // module list becomes a pack, before anything else reads the pack list.
   const modules = settleTypeScriptModules(suppliedConfig.modules);
   const surfacePack = moduleSurfacePack(modules);
-  const anchor =
-    suppliedConfig.projectRoot ??
-    (suppliedConfig.tsConfigFilePath !== undefined
-      ? path.dirname(suppliedConfig.tsConfigFilePath)
-      : undefined);
+  const source = sourceOf(suppliedConfig);
+  const anchor = suppliedConfig.projectRoot ?? source?.directory;
   const platforms = settlePlatforms(
     expandWorkspacePatterns(suppliedConfig.frameworks, anchor),
     anchor,
@@ -3373,9 +3378,7 @@ export function createTypeScriptAdapter(
   // run of the same command measure their ids from the same directory.
   const runRoot =
     config.projectRoot ??
-    (config.tsConfigFilePath !== undefined
-      ? workspaceRootFor(path.dirname(config.tsConfigFilePath))
-      : undefined);
+    (source === null ? undefined : workspaceRootFor(source.directory));
   // Which files are test code is measured from the same directory, so a
   // unit the facts treat as a test's is one pairing leaves out too.
   const prepared = (made: Project): Project => {
@@ -3388,14 +3391,10 @@ export function createTypeScriptAdapter(
   };
 
   const newProject = (): Project => {
-    const made = openProject(
-      config.tsConfigFilePath !== undefined
-        ? {
-            ...projectOptionsFor(config.tsConfigFilePath),
-            skipAddingFilesFromTsConfig: true,
-          }
-        : { skipAddingFilesFromTsConfig: true },
-    );
+    if (source !== null) {
+      return prepared(source.open());
+    }
+    const made = openProject({ skipAddingFilesFromTsConfig: true });
     pinAutomaticTypes(made);
     return prepared(made);
   };
@@ -3408,14 +3407,13 @@ export function createTypeScriptAdapter(
     config.project === undefined
       ? newProject()
       : suppliedProject(config.project);
-  // An adapter that made its project from a tsconfig picks the files it
-  // walks on every run, so a later run on a kept project walks the same
-  // files a fresh process would.
-  const ownsProject =
-    config.tsConfigFilePath !== undefined && config.project === undefined;
+  // An adapter that made its project picks the files it walks on every
+  // run, so a later run on a kept project walks the same files a fresh
+  // process would.
+  const ownSource = config.project === undefined ? source : null;
 
-  // The whole tsconfig include set, which bounds what closure expansion
-  // may lazy-add, so a run never pulls in `node_modules`.
+  // Every file the project lists, which bounds what closure expansion may
+  // lazy-add, so a run never pulls in `node_modules`.
   let projectFileSet: ReadonlySet<string> | undefined;
   // False until a run or loadProgram has loaded the walked files.
   let programLoaded = false;
@@ -3432,7 +3430,7 @@ export function createTypeScriptAdapter(
   const cacheDir = declineWhenRunFromSource(
     config.cacheDir === null
       ? null
-      : (config.cacheDir ?? defaultCacheDir(config)),
+      : (config.cacheDir ?? defaultCacheDir(config, source)),
   );
   const cache: CacheLayer<TsCacheMeta, ScanRecord> = createCacheLayer<
     TsCacheMeta,
@@ -3443,8 +3441,10 @@ export function createTypeScriptAdapter(
   const keyPaths =
     cacheDir === null
       ? undefined
-      : storedPathsOfRun(config.tsConfigFilePath ?? config.walkedDirectory)
-          .paths.keyText;
+      : (source === null
+          ? storedPathsOfRun(config.walkedDirectory)
+          : storedPathsOfFolder(source.directory)
+        ).paths.keyText;
   const packsDigest = `${computeAdapterPacksDigest(
     config.frameworks.map((p) =>
       p.version !== undefined
@@ -3537,20 +3537,28 @@ export function createTypeScriptAdapter(
     return named(composed, config.workspace, runRoot ?? walkedRoot, modules);
   };
 
-  const loadWalkedFiles = async (holder: HoldsProject): Promise<void> => {
-    const tsConfigFilePath =
-      config.tsConfigFilePath ??
-      raise("lazy bootstrap requires tsConfigFilePath");
-    const tsconfig = readTsconfig(tsConfigFilePath);
-    if (noteRunTsconfig(loaded, tsConfigFilePath, tsconfig) !== null) {
+  /** Notes what this run read, and starts over when a kept project can't go on with it. */
+  const settleOn = (
+    holder: HoldsProject,
+    folder: string,
+    listed: ProjectRead,
+  ): void => {
+    if (noteRunRead(loaded, config.tsConfigFilePath, listed) !== null) {
       startOver(holder);
-      noteRunTsconfig(loaded, tsConfigFilePath, tsconfig);
+      noteRunRead(loaded, config.tsConfigFilePath, listed);
     }
-    admitListedFiles(project, tsConfigFilePath, tsconfig);
+    admitListedFiles(project, folder, listed);
+  };
+
+  const loadWalkedFiles = async (
+    holder: HoldsProject,
+    from: ProjectSource,
+  ): Promise<void> => {
+    const listed = from.read();
+    settleOn(holder, from.directory, listed);
     const lazy = await createLazyProject(
-      tsConfigFilePath,
+      listed,
       config.frameworks,
-      tsconfig,
       config.walkedDirectory,
     );
     projectFileSet = lazy.projectFileSet;
@@ -3564,7 +3572,7 @@ export function createTypeScriptAdapter(
     holder: HoldsProject,
     changedPaths: readonly string[],
   ): RefreshReport => {
-    if (!ownsProject || config.tsConfigFilePath === undefined) {
+    if (ownSource === null) {
       return { changed: [], startedOver: null };
     }
     const outcome = refreshLoadedProject(
@@ -3588,11 +3596,11 @@ export function createTypeScriptAdapter(
     },
 
     async loadProgram(): Promise<void> {
-      if (!ownsProject) {
+      if (ownSource === null) {
         return;
       }
       if (!programLoaded) {
-        await loadWalkedFiles(this);
+        await loadWalkedFiles(this, ownSource);
       }
       // The first refresh reads every loaded file to compare it with its
       // parse, which this keeps off the first edit.
@@ -3634,27 +3642,14 @@ export function createTypeScriptAdapter(
 
       // Read before bootstrap so the cache check below can run against
       // it, and a hit costs no parsing.
-      const tsconfig = ownsProject
-        ? timer.time("readTsconfigFileList", () =>
-            readTsconfig(
-              config.tsConfigFilePath ??
-                raise("lazy bootstrap requires tsConfigFilePath"),
-            ),
-          )
-        : null;
-      const tsconfigFileList = tsconfig?.fileNames ?? null;
-      if (
-        tsconfig !== null &&
-        config.tsConfigFilePath !== undefined &&
-        noteRunTsconfig(loaded, config.tsConfigFilePath, tsconfig) !== null
-      ) {
-        startOver(this);
-        noteRunTsconfig(loaded, config.tsConfigFilePath, tsconfig);
+      const listed =
+        ownSource === null
+          ? null
+          : timer.time("readTsconfigFileList", () => ownSource.read());
+      if (listed !== null && ownSource !== null) {
+        settleOn(this, ownSource.directory, listed);
       }
-      if (tsconfig !== null && config.tsConfigFilePath !== undefined) {
-        admitListedFiles(project, config.tsConfigFilePath, tsconfig);
-      }
-      const foldersSkipped = skippedFoldersOf(tsconfig, config);
+      const foldersSkipped = skippedFoldersOf(listed, config);
 
       // Nothing reads the digest or the file list when the run is not
       // caching, and settling either walks the tree for every template
@@ -3665,21 +3660,20 @@ export function createTypeScriptAdapter(
           ? packsDigest
           : timer.time("cache.digest", () => {
               cacheFiles =
-                tsconfigFileList ??
+                listed?.fileNames ??
                 project.getSourceFiles().map((sf) => sf.getFilePath());
               const settings = compilerSettingsText(
-                tsconfig?.options ?? project.getCompilerOptions(),
+                listed?.options ?? project.getCompilerOptions(),
               );
-              const base = `${packsDigest}|ts:${(keyPaths ?? String)(settings)}`;
+              const kind = config.tsConfigFilePath === undefined ? "dir" : "ts";
+              const base = `${packsDigest}|${kind}:${(keyPaths ?? String)(settings)}`;
               return runDigest(base, config.frameworks, cacheFiles, {
                 asStored: keyPaths,
                 tallies,
                 root: runRootOf({ projectRoot: runRoot, files: cacheFiles }),
                 adapterInputs: installedLibraryManifests(
                   config.frameworks,
-                  config.tsConfigFilePath === undefined
-                    ? runRoot
-                    : path.dirname(config.tsConfigFilePath),
+                  source?.directory ?? runRoot,
                 ),
               });
             });
@@ -3692,6 +3686,7 @@ export function createTypeScriptAdapter(
         ...(config.tsConfigFilePath !== undefined
           ? { configPath: config.tsConfigFilePath }
           : {}),
+        ...(source !== null ? { directory: source.directory } : {}),
       };
       const lookup = await timer.timeAsync("cache.lookup", () =>
         cache.lookup(cacheInput),
@@ -3715,11 +3710,11 @@ export function createTypeScriptAdapter(
       // checked against the disk again after them, before anything is read.
       if (
         cacheDir !== null &&
-        tsconfig !== null &&
-        config.tsConfigFilePath !== undefined &&
+        listed !== null &&
+        ownSource !== null &&
         refreshNow(this, []).startedOver !== null
       ) {
-        noteRunTsconfig(loaded, config.tsConfigFilePath, tsconfig);
+        settleOn(this, ownSource.directory, listed);
       }
 
       // A files-changed miss can still reuse per file, when the entry
@@ -3763,15 +3758,9 @@ export function createTypeScriptAdapter(
       }
 
       let candidatePaths: string[] | null = null;
-      if (tsconfig !== null) {
+      if (listed !== null) {
         const lazy = await timer.timeAsync("lazyProjectInit", () =>
-          createLazyProject(
-            config.tsConfigFilePath ??
-              raise("lazy bootstrap requires tsConfigFilePath"),
-            config.frameworks,
-            tsconfig,
-            config.walkedDirectory,
-          ),
+          createLazyProject(listed, config.frameworks, config.walkedDirectory),
         );
         candidatePaths = lazy.candidatePaths;
         projectFileSet = lazy.projectFileSet;
@@ -3853,7 +3842,10 @@ export function createTypeScriptAdapter(
       return finishRun(
         { ...read, unread: withFoldersSkipped(read.unread, foldersSkipped) },
         reading,
-        tsconfigFileList?.length ?? null,
+        // A folder's list isn't one anybody wrote, so the report leaves it out.
+        listed === null || config.tsConfigFilePath === undefined
+          ? null
+          : listed.fileNames.length,
       );
     },
   };
@@ -3861,11 +3853,11 @@ export function createTypeScriptAdapter(
 
 /** The folders a run would have walked if the system had let suss list them. */
 function skippedFoldersOf(
-  tsconfig: TsconfigRead | null,
+  listed: ProjectRead | null,
   { skipFailedFiles, walkedDirectory }: TypeScriptAdapterConfig,
 ): SkippedFile[] {
   const skipped = new SkippedFiles(skipFailedFiles === true);
-  for (const [folder, error] of tsconfig?.refusedFolders ?? []) {
+  for (const [folder, error] of listed?.refusedFolders ?? []) {
     if (
       walkedDirectory === undefined ||
       isSameOrUnder(folder, walkedDirectory)

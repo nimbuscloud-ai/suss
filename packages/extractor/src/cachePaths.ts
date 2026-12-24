@@ -62,6 +62,13 @@ export function storedPathsOfRun(anchor: string | undefined): {
     : { paths: storedPathsFor(checkout.root, given), root: checkout.root };
 }
 
+/** `storedPathsOfRun` for a run given the folder it reads, whose own checkout counts and not that of a repository nested in it. */
+export function storedPathsOfFolder(
+  folder: string,
+): ReturnType<typeof storedPathsOfRun> {
+  return storedPathsOfRun(path.join(folder, "package.json"));
+}
+
 /**
  * Paths stored relative to a checkout whose root resolves to `resolved`
  * and which the run spells `given`. The two differ for a run reached

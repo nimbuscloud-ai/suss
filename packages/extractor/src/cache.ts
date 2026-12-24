@@ -38,7 +38,7 @@ import {
   readStoreIndex,
   writeStoreIndex,
 } from "./cacheIndex.js";
-import { storedPathsOfRun } from "./cachePaths.js";
+import { storedPathsOfFolder, storedPathsOfRun } from "./cachePaths.js";
 import {
   readShard,
   recordReader,
@@ -344,6 +344,8 @@ export interface CacheInput {
    * a project manifest. Not every adapter has one.
    */
   configPath?: string;
+  /** The folder the run reads, for a project with no such file. */
+  directory?: string;
 }
 
 /**
@@ -597,7 +599,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
 /**
  * Where an input's entry is, which checkout's manifest in it is the run's
  * own, and how its paths are stored. The checkout is the one the config
- * file is in, or the first walked file when there is none.
+ * file is in, or the folder the run reads, or the first walked file.
  */
 interface Place {
   entryDir: string;
@@ -610,7 +612,11 @@ interface Place {
 }
 
 function placeOf(cacheDir: string, input: CacheInput): Place {
-  const { paths, root } = storedPathsOfRun(input.configPath ?? input.files[0]);
+  const { configPath, directory, files } = input;
+  const { paths, root } =
+    configPath === undefined && directory !== undefined
+      ? storedPathsOfFolder(directory)
+      : storedPathsOfRun(configPath ?? files[0]);
   const entryDir = entryDirFor(cacheDir, input, paths);
   return {
     entryDir,
@@ -1292,10 +1298,9 @@ function entryDirFor(
   input: CacheInput,
   paths: StoredPaths,
 ): string {
+  const readFrom = input.configPath ?? input.directory ?? "";
   const key = paths.keyText(
-    [SCHEMA_VERSION, input.adapterPacksDigest, input.configPath ?? ""].join(
-      " ",
-    ),
+    [SCHEMA_VERSION, input.adapterPacksDigest, readFrom].join(" "),
   );
   return path.join(cacheDir, `${ENTRY_PREFIX}${shortHash(key)}`);
 }

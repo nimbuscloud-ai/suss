@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isSkippedDirectory, SkippedFiles } from "@suss/extractor";
+import { isGone, isSkippedDirectory } from "@suss/extractor";
 
 export { isSkippedDirectory, SKIP_DIRECTORIES } from "@suss/extractor";
 
@@ -24,10 +24,10 @@ export const SOURCE_SUFFIXES = [
 
 const SOURCE_EXTENSIONS = new Set<string>(SOURCE_SUFFIXES);
 
-/** Every source file under `rootDir`, skipping build output and dependencies. `skipped` gets the folders the system didn't let suss list. */
+/** Every source file under `rootDir`, skipping build output and dependencies. `refused` gets each folder the system didn't let suss list, with its error. */
 export function findSourceFiles(
   rootDir: string,
-  skipped: SkippedFiles = new SkippedFiles(true),
+  refused: Map<string, unknown> = new Map(),
   depth = 0,
 ): string[] {
   // Bounded so the walk cannot dominate the run on a deep tree.
@@ -36,13 +36,13 @@ export function findSourceFiles(
   }
 
   const found: string[] = [];
-  for (const entry of skipped.entriesIn(rootDir)) {
+  for (const entry of entriesIn(rootDir, refused)) {
     if (isSkippedDirectory(entry.name)) {
       continue;
     }
     const full = path.join(rootDir, entry.name);
     if (entry.isDirectory()) {
-      found.push(...findSourceFiles(full, skipped, depth + 1));
+      found.push(...findSourceFiles(full, refused, depth + 1));
     } else if (
       SOURCE_EXTENSIONS.has(path.extname(entry.name)) &&
       !entry.name.endsWith(".d.ts")
@@ -51,6 +51,17 @@ export function findSourceFiles(
     }
   }
   return found;
+}
+
+function entriesIn(folder: string, refused: Map<string, unknown>): fs.Dirent[] {
+  try {
+    return fs.readdirSync(folder, { withFileTypes: true });
+  } catch (error) {
+    if (!isGone(error)) {
+      refused.set(folder, error);
+    }
+    return [];
+  }
 }
 
 /**

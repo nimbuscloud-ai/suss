@@ -41,7 +41,7 @@ import {
   packPathCheck,
   processCodeHasher,
   SkippedFiles,
-  storedPathsOfRun,
+  storedPathsOfFolder,
   tsconfigCheck,
   withFoldersSkipped,
 } from "@suss/extractor";
@@ -213,7 +213,7 @@ function resolvePackFile(specifier: string): string | null {
  * of the repository shares the entry.
  */
 function digest(options: unknown): string {
-  const { paths } = storedPathsOfRun(path.join(process.cwd(), "suss.json"));
+  const { paths } = storedPathsOfFolder(process.cwd());
   return createHash("sha256")
     .update(paths.keyText(canonicalize(options)))
     .digest("hex")
@@ -1136,7 +1136,7 @@ export function cachePlaceOf(
 
 /**
  * The folder an adapter keeps the cache for, or null when it keeps none:
- * for TypeScript without a tsconfig, or with one that isn't there.
+ * for TypeScript with a tsconfig that isn't there.
  */
 function cachedFolderOf(
   language: string,
@@ -1152,7 +1152,7 @@ function cachedFolderOf(
   }
   const source = resolveSource(options);
   return source.kind === "directory"
-    ? null
+    ? source.root
     : (source.walkedDirectory ?? source.root);
 }
 
@@ -1175,28 +1175,15 @@ function cacheSettingFor(place: CachePlace): CacheSetting {
   );
 }
 
-/**
- * The part of the adapter's config that says which files it reads. The
- * adapter reads a tsconfig on every run, and reports the folders it can't
- * list. `skipped` gets the ones the walk here can't list.
- */
+/** The part of the adapter's config that says which files it reads. */
 export function adapterSourceOf(
   source: Source,
-  {
-    createProjectWithoutTsconfig,
-  }: Pick<
-    typeof import("@suss/adapter-typescript"),
-    "createProjectWithoutTsconfig"
-  >,
-  skipped?: SkippedFiles,
 ): Pick<
   TypeScriptAdapterConfig,
-  "tsConfigFilePath" | "walkedDirectory" | "project"
+  "tsConfigFilePath" | "walkedDirectory" | "directory"
 > {
   if (source.kind === "directory") {
-    return {
-      project: createProjectWithoutTsconfig(source.root, skipped).project,
-    };
+    return { directory: source.root };
   }
   return source.walkedDirectory === undefined
     ? { tsConfigFilePath: source.path }
@@ -1336,7 +1323,7 @@ async function runTypeScript(
   const make = (): ReportingAdapter => {
     const reports = clearReports({});
     const adapter = typescript.createTypeScriptAdapter({
-      ...adapterSourceOf(source, typescript, runOptions.foldersSkipped),
+      ...adapterSourceOf(source),
       projectRoot: runRoot,
       frameworks: packs,
       modules,
@@ -1359,17 +1346,15 @@ async function runTypeScript(
     });
     return { adapter, reports };
   };
-  // Only a project made from a tsconfig can be refreshed, so an adapter
-  // reading a bare directory is made again each run.
-  const kept = source.kind === "tsconfig" ? options.kept : undefined;
+  const { kept } = options;
   // Each directory read under one tsconfig keeps its own adapter. The key
   // has everything else that changes what the adapter was built from, and
   // a pack's version stamp covers its code, its config and its stubs.
   const { adapter, reports } =
-    kept === undefined || source.kind !== "tsconfig"
+    kept === undefined
       ? make()
       : kept.keep(
-          `typescript ${source.path} ${source.walkedDirectory ?? source.root}`,
+          `typescript ${JSON.stringify(adapterSourceOf(source))}`,
           JSON.stringify({
             runRoot,
             packs: packs.map((pack) => [pack.name, pack.version]),
