@@ -144,6 +144,23 @@ function unitsIn(
   );
 }
 
+/** The functions read in a run whose packs look for calls and for no units. */
+function namesReadByRecognizersAlone(files: Files): string[] {
+  const sdkPack: PatternPack = {
+    name: "sdk",
+    protocol: "in-process",
+    languages: ["typescript"],
+    discovery: [],
+    terminals: [],
+    inputMapping: { type: "allPositional" },
+    invocationRecognizers: [() => null],
+  };
+  return recognizerOnlyRoots(
+    new Map([[projectWith(files).getSourceFileOrThrow(FILE), [sdkPack]]]),
+    new ResolutionStore(),
+  ).map((root) => root.name);
+}
+
 /** Which spellings a reader misses, or finds more than one unit in. */
 function notOne(
   spellings: Readonly<Record<string, Files>>,
@@ -206,28 +223,54 @@ describe("a unit found by the name its file exports", () => {
   });
 
   it("is read when a pack has only recognizers, however the file that declares it exports it", () => {
-    const sdkPack: PatternPack = {
-      name: "sdk",
-      protocol: "in-process",
-      languages: ["typescript"],
-      discovery: [],
-      terminals: [],
-      inputMapping: { type: "allPositional" },
-      invocationRecognizers: [() => null],
-    };
     const inOneFile = Object.entries({
       ...spellingsOf("handler"),
       ...DEFAULT_SPELLINGS,
     }).filter(([, files]) => Object.keys(files).length === 1);
     const missed = inOneFile.flatMap(([spelling, files]) => {
-      const roots = recognizerOnlyRoots(
-        new Map([[projectWith(files).getSourceFileOrThrow(FILE), [sdkPack]]]),
-        new ResolutionStore(),
-      );
+      const roots = namesReadByRecognizersAlone(files);
       return roots.length === 1 ? [] : [`${spelling}: ${roots.length}`];
     });
 
     expect(missed).toEqual([]);
+  });
+
+  it("keeps the name its function is written with when it's the whole module", () => {
+    const { fileConvention } = readersOf("default");
+    const named = [
+      "export default function run(input) { return input; }",
+      "export default (function run(input) { return input; });",
+      "exports.default = function run(input) { return input; };",
+      "module.exports = function run(input) { return input; };",
+      `const run = ${RUN};\nexport default run;`,
+      `const run = ${RUN};\nmodule.exports = run;`,
+    ];
+
+    const names = named.map((source) => [
+      source,
+      ...namesReadByRecognizersAlone({ [FILE]: source }),
+      ...unitsIn({ [FILE]: source }, fileConvention as never).map(
+        (unit) => unit.name,
+      ),
+    ]);
+
+    expect(names).toEqual(named.map((source) => [source, "run", "run"]));
+  });
+
+  it("goes by its export's name when its function has none, or is exported as a member", () => {
+    const namesOf = (source: string) =>
+      namesReadByRecognizersAlone({ [FILE]: source });
+
+    expect(namesOf(`module.exports = ${RUN};`)).toEqual(["default"]);
+    expect(
+      namesOf("module.exports = function (input) { return input; };"),
+    ).toEqual(["default"]);
+    expect(
+      namesOf("export const list = function run(input) { return input; };"),
+    ).toEqual(["list"]);
+    expect(
+      namesOf("exports.list = function run(input) { return input; };"),
+    ).toEqual(["list"]);
   });
 
   it("ends when two files require each other", () => {
