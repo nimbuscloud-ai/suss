@@ -867,6 +867,40 @@ describe("a method that calls a request method", () => {
   });
 
   it.each([
+    [
+      "what its variable is at that line",
+      ['kind = body["kind"]', 'body = body["data"]'],
+      '{"kind":{"type":"unknown"},"data":{"type":"record","properties":{"items":{"type":"unknown"}}}}',
+    ],
+    [
+      "nothing certain when an `if` may have unwrapped the body",
+      ['kind = body["kind"]', 'body = body["data"] if is_wrapped'],
+      '{"kind":{"type":"unknown"}}',
+    ],
+  ])("reads a body field off %s", async (_title, lines, properties) => {
+    const [unit] = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load(is_wrapped)",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        ...lines.map((line) => `    ${line}`),
+        '    [kind, body["items"]]',
+        "  end",
+        "end",
+      ].join("\n"),
+      requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
+    );
+    expect(unit?.branches.map((branch) => branch.expectedInput)).toEqual([
+      {
+        type: "record",
+        properties: {
+          body: { type: "record", properties: JSON.parse(properties) },
+        },
+      },
+    ]);
+  });
+
+  it.each([
     ['body["message"]', [["message"]]],
     ['body["message"] || body["error"]', [["message", "error"]]],
     ['(body["message"] or body["error"])', [["message", "error"]]],
