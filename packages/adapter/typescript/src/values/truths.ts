@@ -140,11 +140,9 @@ class TruthReader {
   }
 
   private sourcesOf(node: Node): readonly SourceFound[] {
-    return (
-      this.resolution
-        .sourcesOf([node], "wantedSource", Node.isCallExpression)
-        .get(node) ?? []
-    );
+    // This question stops at a call and at an import, which `ofSource` reads.
+    // Following a call here would make the store read all callers of its function.
+    return this.resolution.sourcesOf([node], "wantedInputRead").get(node) ?? [];
   }
 
   private ofSource(source: SourceFound, from: Node): Truths {
@@ -159,9 +157,15 @@ class TruthReader {
         ? this.ofCall(call)
         : this.testOnRequest(call);
     }
-    return node === null || node === from || leaf.path.length > 0
-      ? UNREAD
-      : this.read(node);
+
+    if (node === null || leaf.path.length > 0) {
+      return UNREAD;
+    }
+    const written =
+      leaf.end.is === "import"
+        ? this.resolution.resolveWrittenValue(node)
+        : node;
+    return written === null || written === from ? UNREAD : this.read(written);
   }
 
   private ofCall(call: CallExpression): Truths {
@@ -172,13 +176,13 @@ class TruthReader {
       return given === undefined ? ALWAYS_FALSE : this.read(given);
     }
 
-    if (this.givesItsArgument(callee)) {
-      return given === undefined ? UNREAD : this.read(given);
-    }
-
     const called = this.projectFunction(callee);
     if (called !== null) {
       return this.within(called, call, () => this.ofReturns(called));
+    }
+
+    if (this.givesItsArgument(callee)) {
+      return given === undefined ? UNREAD : this.read(given);
     }
 
     const [tested] = call.getArguments();
