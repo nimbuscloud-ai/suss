@@ -682,6 +682,59 @@ describe("node runtime pack — env-var wiring", () => {
     expect(nodeRuntimePack().version).toBe("0.13.0");
   });
 
+  it("reads the environment off a local that later writes replace, wherever the read is", () => {
+    const sourceFile = makeProject(`
+      export function settings(given) {
+        let data: any = process.env;
+        if (given.file) {
+          data = { ...data, ...parsed(given.file) };
+        }
+        if (data.IN_A_CONDITION) { log("set"); }
+        data = {
+          ...data,
+          ...((data.IN_A_SPREAD || data.IN_AN_OR) && fromUrl(data)),
+          label: \`at \${data.IN_A_TEMPLATE}\`,
+        };
+        return data;
+      }
+      export function replaced() {
+        let data: any = process.env;
+        data = { host: "b" };
+        return data.NOT_THE_ENVIRONMENT;
+      }
+    `);
+    const reads = configReadEffectsOf(recognizeAll(sourceFile));
+    expect(reads.map((read) => read.interaction.name).sort()).toEqual([
+      "IN_AN_OR",
+      "IN_A_CONDITION",
+      "IN_A_SPREAD",
+      "IN_A_TEMPLATE",
+    ]);
+  });
+
+  it("reads the environment off a parameter that a second file replaces for some callers", () => {
+    const settings = makeProject(`
+      export function settings(data) {
+        if (data.FROM_FILE) {
+          data = { ...data, ...parsed(data.FROM_FILE) };
+        }
+        return { ...(data.IN_A_SPREAD && fromUrl(data)) };
+      }
+    `);
+    settings.getProject().createSourceFile(
+      "main.ts",
+      `
+      import { settings } from "./user";
+      export const all = settings(process.env);
+    `,
+    );
+    const reads = configReadEffectsOf(recognizeAll(settings));
+    expect(reads.map((read) => read.interaction.name).sort()).toEqual([
+      "FROM_FILE",
+      "IN_A_SPREAD",
+    ]);
+  });
+
   it("follows a literal through a one-argument helper into a computed read", () => {
     const sourceFile = makeProject(`
       function requireEnv(name: string): string {

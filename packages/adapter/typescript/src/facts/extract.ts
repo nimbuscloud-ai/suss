@@ -2059,22 +2059,7 @@ function stateRewrittenRead(
   if (!readsMayDiffer(declaration)) {
     return false;
   }
-  const file = reference.getSourceFile();
-  let values = table.rewritten.get(file.compilerNode);
-  if (values === undefined) {
-    values = nameValuesIn(file, {
-      exitCalls: table.exitCalls,
-      keyOf: rawNodeId,
-      stateValue: (value) => emitValue(db, table, value),
-      noteNode: (node) => {
-        const id = nodeId(node);
-        table.byId.set(id, node);
-        return id;
-      },
-    });
-    table.rewritten.set(file.compilerNode, values);
-  }
-
+  const values = rewrittenValuesIn(db, table, reference.getSourceFile());
   const id = nodeId(reference);
   if (values === null || !values.isKnown(id)) {
     return false;
@@ -2082,6 +2067,46 @@ function stateRewrittenRead(
   values.stateRead(db, id, id);
   fact(db, "readsName", id, nodeId(declaration));
   return true;
+}
+
+/** What each read of a file's rewritten locals has, worked out the first time the file is asked about. */
+function rewrittenValuesIn(
+  db: Database,
+  table: NodeTable,
+  file: SourceFile,
+): NameValues | null {
+  const known = table.rewritten.get(file.compilerNode);
+  if (known !== undefined) {
+    return known;
+  }
+  const values = nameValuesIn(file, {
+    exitCalls: table.exitCalls,
+    keyOf: rawNodeId,
+    stateValue: (value) => emitValue(db, table, value),
+    noteNode: (node) => {
+      const id = nodeId(node);
+      table.byId.set(id, node);
+      return id;
+    },
+  });
+  table.rewritten.set(file.compilerNode, values);
+  return values;
+}
+
+/**
+ * States every read of a file's rewritten locals, for a question that
+ * needs all of them at once. A read inside a spread or a condition is
+ * stated only when a question reaches it, and the environment is asked
+ * about once, before any reader gets there. False for a file without one.
+ */
+export function stateRewrittenReadsIn(
+  db: Database,
+  table: NodeTable,
+  file: SourceFile,
+): boolean {
+  const values = rewrittenValuesIn(db, table, file);
+  values?.stateReads(db);
+  return values !== null;
 }
 
 /**
