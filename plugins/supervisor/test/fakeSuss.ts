@@ -15,6 +15,10 @@ export interface FakeScript {
   extractMs?: number;
   /** Extract writes nothing and says no pack matched. */
   extractFails?: boolean;
+  /** Extract writes only a note, as when every read fails. */
+  everyReadFails?: boolean;
+  /** Extract writes a note of what it missed beside its summaries. */
+  missedSomething?: boolean;
   /** What `check --since --json` prints. */
   check?: SinceReport;
   /** What `intent check --json` prints. */
@@ -72,6 +76,13 @@ const commands = {
     }
     const dir = args[args.indexOf("--out-dir") + 1];
     fs.mkdirSync(dir, { recursive: true });
+    if (script.missedSomething === true || script.everyReadFails === true) {
+      fs.writeFileSync(path.join(dir, "0-extract.incomplete.json"), JSON.stringify({ unread: [] }));
+    }
+    if (script.everyReadFails === true) {
+      process.stderr.write("0 summaries\\n");
+      return 1;
+    }
     fs.writeFileSync(path.join(dir, "0-extract.json"), "[]");
     return 0;
   },
