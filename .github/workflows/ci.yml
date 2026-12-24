@@ -239,13 +239,9 @@ jobs:
       - name: Documented examples
         run: npm run check:examples
 
-      # These three run the built CLI over fixtures, so they skip when the
-      # guard found that nothing they read has changed since a pass, as the
-      # behaviour job does.
-      - name: Fuzz (fixed seed)
-        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
-        run: npm run check:fuzz
-
+      # This step, the next one and the fuzz step read fixtures or programs
+      # they write, so they skip when the guard found that nothing they read
+      # has changed since a pass, as the behaviour job does.
       - name: Acceptance journeys
         if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
         run: npm run test:acceptance
@@ -273,6 +269,12 @@ jobs:
           ruby-version: "3.4"
           bundler-cache: true
           working-directory: tools/differential/ruby
+
+      # Some of its programs run in Python and Ruby, and under CI a missing
+      # interpreter fails the step.
+      - name: Fuzz (fixed seed)
+        if: steps.prepare.outputs.docs_only != 'true' && needs.guard.outputs.behaved != 'true'
+        run: npm run check:fuzz
 
       - name: Install the clients the client URL check asks
         if: steps.prepare.outputs.docs_only != 'true'

@@ -90,6 +90,17 @@ jobs:
         if: steps.guard.outputs.skip == 'false'
         run: npm run test:tools
 
+      # The fuzz step also runs programs in Python and Ruby.
+      - uses: actions/setup-python@v5
+        if: steps.guard.outputs.skip == 'false'
+        with:
+          python-version: "3.12"
+
+      - uses: ruby/setup-ruby@v1
+        if: steps.guard.outputs.skip == 'false'
+        with:
+          ruby-version: "3.4"
+
       - name: Fuzz (fixed seed)
         if: steps.guard.outputs.skip == 'false'
         run: npm run check:fuzz
