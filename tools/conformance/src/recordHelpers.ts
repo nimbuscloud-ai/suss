@@ -9,6 +9,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -21,8 +22,11 @@ import {
   HELPER_LANGUAGES,
   HTTP_HELPER_CASES,
   kindDir,
+  QUEUE_HELPER_CASES,
   RECORD_HOST,
   RECORD_PORT,
+  RECORD_STAGE,
+  SQS_RECORD_PORT,
   toSnakeCase,
 } from "./helpers.js";
 
@@ -32,11 +36,17 @@ import type {
   HelperLanguage,
   RecordedEnvRead,
   RecordedHttpRequest,
+  RecordedQueueSend,
 } from "./helpers.js";
 
 interface ObservedHttp {
   readonly method: string;
   readonly path: string;
+}
+
+interface ObservedQueue {
+  readonly queue: string;
+  readonly payload: readonly string[];
 }
 
 const TSX_BIN = path.resolve(
@@ -331,6 +341,277 @@ function canonicalEnv(reads: readonly RecordedEnvRead[]): string {
   );
 }
 
+function canonicalQueue(sends: readonly RecordedQueueSend[]): string {
+  return JSON.stringify(
+    [...sends].sort((a, b) =>
+      `${a.caller}|${a.queue}|${(a.payload ?? []).join(",")}`.localeCompare(
+        `${b.caller}|${b.queue}|${(b.payload ?? []).join(",")}`,
+      ),
+    ),
+  );
+}
+
+function startSqsRecorderServer(): Promise<{
+  server: http.Server;
+  take: () => ObservedQueue[];
+}> {
+  const received: ObservedQueue[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      let queueUrl = "";
+      let messageBody = "";
+      if (raw.trimStart().startsWith("{")) {
+        const parsed = JSON.parse(raw) as {
+          QueueUrl?: string;
+          MessageBody?: string;
+        };
+        queueUrl = parsed.QueueUrl ?? "";
+        messageBody = parsed.MessageBody ?? "";
+      } else {
+        const params = new URLSearchParams(raw);
+        queueUrl = params.get("QueueUrl") ?? "";
+        messageBody = params.get("MessageBody") ?? "";
+      }
+      const parsedUrl = new URL(queueUrl);
+      const queue = parsedUrl.pathname.split("/").filter(Boolean).at(-1) ?? "";
+      let payload: string[] = [];
+      try {
+        const parsedBody = JSON.parse(messageBody) as unknown;
+        if (
+          typeof parsedBody === "object" &&
+          parsedBody !== null &&
+          !Array.isArray(parsedBody)
+        ) {
+          payload = Object.keys(parsedBody).sort();
+        }
+      } catch {
+        payload = [];
+      }
+      received.push({ queue, payload });
+      const md5 = crypto
+        .createHash("md5")
+        .update(messageBody, "utf8")
+        .digest("hex");
+      res.writeHead(200, { "content-type": "application/x-amz-json-1.0" });
+      res.end(
+        JSON.stringify({
+          MessageId: "rec-1",
+          MD5OfMessageBody: md5,
+        }),
+      );
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(SQS_RECORD_PORT, RECORD_HOST, () => {
+      resolve({
+        server,
+        take: () => received.splice(0, received.length),
+      });
+    });
+  });
+}
+
+async function ensurePythonWithCelery(scratch: string): Promise<string> {
+  const probe = spawnSync("python3", ["-c", "import celery"], {
+    stdio: "ignore",
+  });
+  if (probe.status === 0) {
+    return "python3";
+  }
+  const venv = path.join(scratch, "py-celery-venv");
+  await runChecked("python3", ["-m", "venv", venv], scratch);
+  const py = path.join(venv, "bin", "python");
+  await runChecked(
+    py,
+    [
+      "-m",
+      "pip",
+      "install",
+      "--quiet",
+      "--disable-pip-version-check",
+      "celery",
+    ],
+    scratch,
+  );
+  return py;
+}
+
+async function ensureRubyEnvWithSidekiq(
+  scratch: string,
+): Promise<NodeJS.ProcessEnv> {
+  const probe = spawnSync("ruby", ["-rsidekiq", "-e", ""], { stdio: "ignore" });
+  if (probe.status === 0) {
+    return {};
+  }
+  const gemHome = path.join(scratch, "rb-sidekiq-gems");
+  fs.mkdirSync(gemHome, { recursive: true });
+  await runChecked(
+    "gem",
+    ["install", "--no-document", "--install-dir", gemHome, "sidekiq"],
+    scratch,
+  );
+  return { GEM_HOME: gemHome, GEM_PATH: gemHome };
+}
+
+async function invokeQueueTypeScript(
+  dir: string,
+  invocation: CallerInvocation,
+): Promise<void> {
+  const argsJson = JSON.stringify(invocation.args ?? []);
+  const mainPath = JSON.stringify(path.join(dir, "main.ts"));
+  const driver = [
+    "(async () => {",
+    `  const mod = await import(${mainPath});`,
+    `  const fn = (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}];`,
+    `  if (typeof fn !== "function") throw new Error("missing export " + ${JSON.stringify(invocation.caller)});`,
+    `  await fn(...${argsJson});`,
+    "})().catch((err) => { console.error(err); process.exit(1); });",
+  ].join("\n");
+  await runChecked(TSX_BIN, ["-e", driver], dir, { STAGE: RECORD_STAGE });
+}
+
+async function invokeQueuePython(
+  pythonBin: string,
+  dir: string,
+  invocation: CallerInvocation,
+): Promise<ObservedQueue[]> {
+  const fnName = toSnakeCase(invocation.caller);
+  const argsJson = JSON.stringify(invocation.args ?? []);
+  const driver = [
+    "import json, sys",
+    "from celery.signals import before_task_publish",
+    `sys.path.insert(0, ${JSON.stringify(dir)})`,
+    "import main",
+    "seen = []",
+    "@before_task_publish.connect",
+    "def on_publish(sender=None, body=None, **extra):",
+    "    kwargs = body[1] if isinstance(body, tuple) and len(body) >= 2 and isinstance(body[1], dict) else {}",
+    '    seen.append({"queue": str(sender), "payload": sorted(kwargs.keys())})',
+    `getattr(main, ${JSON.stringify(fnName)})(*json.loads(${JSON.stringify(argsJson)}))`,
+    "print(json.dumps(seen))",
+  ].join("\n");
+  const out = await runChecked(pythonBin, ["-B", "-c", driver], dir, {
+    PYTHONDONTWRITEBYTECODE: "1",
+    STAGE: RECORD_STAGE,
+  });
+  return JSON.parse(out.trim().split("\n").at(-1) ?? "[]") as ObservedQueue[];
+}
+
+async function invokeQueueRuby(
+  rubyEnv: NodeJS.ProcessEnv,
+  dir: string,
+  invocation: CallerInvocation,
+): Promise<ObservedQueue[]> {
+  const fnName = toSnakeCase(invocation.caller);
+  const argsJson = JSON.stringify(invocation.args ?? []);
+  const driver = [
+    'require "json"',
+    'require "sidekiq/testing"',
+    "Sidekiq::Testing.fake!",
+    "Sidekiq::Queues.clear_all",
+    `require_relative ${JSON.stringify(path.join(dir, "main"))}`,
+    `args = JSON.parse(${JSON.stringify(argsJson)})`,
+    `App.public_send(${JSON.stringify(fnName)}, *args)`,
+    "seen = []",
+    "Sidekiq::Queues.jobs_by_queue.each do |queue_name, jobs|",
+    "  jobs.each do |job|",
+    '    first = job["args"].first',
+    "    keys = first.is_a?(Hash) ? first.keys.map(&:to_s).sort : []",
+    '    seen << { "queue" => queue_name.to_s, "payload" => keys }',
+    "  end",
+    "end",
+    "puts JSON.generate(seen)",
+  ].join("\n");
+  const out = await runChecked("ruby", ["-e", driver], dir, {
+    ...rubyEnv,
+    STAGE: RECORD_STAGE,
+  });
+  return JSON.parse(out.trim().split("\n").at(-1) ?? "[]") as ObservedQueue[];
+}
+
+async function recordQueue(): Promise<void> {
+  const scratch = fs.mkdtempSync(
+    path.join(os.tmpdir(), "suss-record-queue-helpers-"),
+  );
+  const { server, take } = await startSqsRecorderServer();
+  try {
+    const pythonBin = await ensurePythonWithCelery(scratch);
+    const rubyEnv = await ensureRubyEnvWithSidekiq(scratch);
+    const recorded: Record<
+      string,
+      Record<HelperLanguage, RecordedQueueSend[]>
+    > = {};
+
+    for (const spec of QUEUE_HELPER_CASES) {
+      const perLanguage: Record<HelperLanguage, RecordedQueueSend[]> = {
+        typescript: [],
+        python: [],
+        ruby: [],
+      };
+      for (const language of HELPER_LANGUAGES) {
+        const dir = caseDir("queue", spec.name, language);
+        const list: RecordedQueueSend[] = [];
+        for (const invocation of spec.invocations) {
+          let observed: ObservedQueue[];
+          if (language === "typescript") {
+            take();
+            await invokeQueueTypeScript(dir, invocation);
+            observed = take();
+          } else if (language === "python") {
+            observed = await invokeQueuePython(pythonBin, dir, invocation);
+          } else {
+            observed = await invokeQueueRuby(rubyEnv, dir, invocation);
+          }
+          if (observed.length === 0) {
+            throw new Error(
+              `queue/${spec.name} (${language}) caller ${invocation.caller} sent no queue messages.`,
+            );
+          }
+          for (const msg of observed) {
+            list.push({
+              caller: invocation.caller,
+              queue: msg.queue,
+              ...(invocation.recordPayload ? { payload: msg.payload } : {}),
+              ...(invocation.partialSuffix === undefined
+                ? {}
+                : { partialSuffix: invocation.partialSuffix }),
+              ...(invocation.unknown ? { unknown: true as const } : {}),
+              ...(invocation.mayBeUnread ? { mayBeUnread: true as const } : {}),
+            });
+          }
+        }
+        perLanguage[language] = list;
+      }
+
+      const tsKey = canonicalQueue(perLanguage.typescript);
+      for (const language of ["python", "ruby"] as const) {
+        const otherKey = canonicalQueue(perLanguage[language]);
+        if (otherKey !== tsKey) {
+          throw new Error(
+            `queue/${spec.name}: ${language} sent ${otherKey}, expected ${tsKey}`,
+          );
+        }
+      }
+      recorded[spec.name] = perLanguage;
+      process.stderr.write(
+        `  recorded queue/${spec.name.padEnd(20)} ${perLanguage.typescript.map((r) => `${r.caller}:${r.queue}${r.payload ? `[${r.payload.join(",")}]` : ""}`).join(", ")}\n`,
+      );
+    }
+
+    const outFile = path.join(kindDir("queue"), "recorded.json");
+    fs.writeFileSync(outFile, `${JSON.stringify(recorded, null, 2)}\n`);
+    process.stderr.write(`Wrote ${outFile}\n`);
+  } finally {
+    server.close();
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 async function recordHttp(): Promise<void> {
   const scratch = fs.mkdtempSync(
     path.join(os.tmpdir(), "suss-record-http-helpers-"),
@@ -480,5 +761,7 @@ for (const kind of requested) {
     await recordHttp();
   } else if (kind === "env") {
     await recordEnv();
+  } else if (kind === "queue") {
+    await recordQueue();
   }
 }

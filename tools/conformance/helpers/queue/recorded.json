@@ -1,0 +1,433 @@
+{
+  "plain-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ]
+  },
+  "default-param": {
+    "typescript": [
+      {
+        "caller": "defaultOrders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "defaultOrders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "defaultOrders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ]
+  },
+  "object-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ]
+  },
+  "class-method": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ]
+  },
+  "ctor-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ]
+  },
+  "chained-helpers": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ]
+  },
+  "imported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users"
+      }
+    ]
+  },
+  "two-params": {
+    "typescript": [
+      {
+        "caller": "createOrder",
+        "queue": "orders-create"
+      },
+      {
+        "caller": "deleteUser",
+        "queue": "users-delete"
+      }
+    ],
+    "python": [
+      {
+        "caller": "createOrder",
+        "queue": "orders-create"
+      },
+      {
+        "caller": "deleteUser",
+        "queue": "users-delete"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "createOrder",
+        "queue": "orders-create"
+      },
+      {
+        "caller": "deleteUser",
+        "queue": "users-delete"
+      }
+    ]
+  },
+  "body-param": {
+    "typescript": [
+      {
+        "caller": "enqueueOrder",
+        "queue": "orders",
+        "payload": ["orderId", "total"]
+      },
+      {
+        "caller": "enqueueUser",
+        "queue": "users",
+        "payload": ["active", "userId"]
+      }
+    ],
+    "python": [
+      {
+        "caller": "enqueueOrder",
+        "queue": "orders",
+        "payload": ["orderId", "total"]
+      },
+      {
+        "caller": "enqueueUser",
+        "queue": "users",
+        "payload": ["active", "userId"]
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "enqueueOrder",
+        "queue": "orders",
+        "payload": ["orderId", "total"]
+      },
+      {
+        "caller": "enqueueUser",
+        "queue": "users",
+        "payload": ["active", "userId"]
+      }
+    ]
+  },
+  "unknown-arg": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "dynamicSend",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "dynamicSend",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "dynamicSend",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ]
+  },
+  "reassigned-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "app-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "app-users"
+      }
+    ]
+  },
+  "conditional-param": {
+    "typescript": [
+      {
+        "caller": "enqueueItem",
+        "queue": "urgent-orders"
+      },
+      {
+        "caller": "enqueueItem",
+        "queue": "standard-orders"
+      }
+    ],
+    "python": [
+      {
+        "caller": "enqueueItem",
+        "queue": "urgent-orders"
+      },
+      {
+        "caller": "enqueueItem",
+        "queue": "standard-orders"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "enqueueItem",
+        "queue": "urgent-orders"
+      },
+      {
+        "caller": "enqueueItem",
+        "queue": "standard-orders"
+      }
+    ]
+  },
+  "env-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "prod-orders",
+        "partialSuffix": "-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "prod-users",
+        "partialSuffix": "-users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "prod-orders",
+        "partialSuffix": "-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "prod-users",
+        "partialSuffix": "-users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "prod-orders",
+        "partialSuffix": "-orders"
+      },
+      {
+        "caller": "users",
+        "queue": "prod-users",
+        "partialSuffix": "-users"
+      }
+    ]
+  }
+}
