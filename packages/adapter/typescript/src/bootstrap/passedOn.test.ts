@@ -28,6 +28,22 @@ describe("importsPassedOn", () => {
       "a required module exported by name",
       'import orders = require("./orders"); export { orders };',
     ],
+    [
+      "a required module exported where it is required",
+      'export import orders = require("./orders");',
+    ],
+    [
+      "a member of a namespace, given a name and exported",
+      'import * as orders from "./orders"; import get = orders.get; export { get };',
+    ],
+    [
+      "a member of a member of a namespace, exported where it gets its name",
+      'import * as orders from "./orders"; export import get = orders.open.get;',
+    ],
+    [
+      "a member of a namespace, exported from a namespace of the file",
+      'import * as orders from "./orders"; export namespace Shop.Orders { export import get = orders.get; }',
+    ],
     ["an import in an exported constant", `${GET} export const load = get;`],
     ["an import in an exported object", `${GET} export const all = { get };`],
     ["module.exports", 'module.exports = require("./orders");'],
@@ -75,6 +91,10 @@ describe("importsPassedOn", () => {
     ],
     ["a file that exports its own name", "const get = 1; export { get };"],
     ["an import for its side effects", 'import "./orders"; export default 1;'],
+    [
+      "a file that only uses a member it gave a name",
+      'import * as orders from "./orders"; import get = orders.get; export const one = get();',
+    ],
     [
       "a CommonJS file that only uses what it requires",
       'const { get } = require("./orders"); module.exports = { one() { return get(); } };',
