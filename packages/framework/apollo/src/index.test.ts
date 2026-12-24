@@ -253,22 +253,49 @@ describe("apolloFramework — discovery shapes", () => {
     expect(summaries).toEqual([]);
   });
 
-  it("emits nothing when resolvers isn't an object literal (dynamically merged)", async () => {
+  it("follows a resolver object that a function returns", async () => {
+    const summaries = await runInMemory(`
+      import { ApolloServer } from "@apollo/server";
+      function orderQueries(url: string) {
+        return { order: () => fetch(url), orders: () => [] };
+      }
+      const server = new ApolloServer({
+        resolvers: { Query: { ping: () => "pong", ...orderQueries("/orders") } },
+      });
+    `);
+    const resolvers = summaries.filter((s) => s.kind === "resolver");
+    expect(resolvers.map((s) => s.identity.name).sort()).toEqual([
+      "Query.order",
+      "Query.orders",
+      "Query.ping",
+    ]);
+    expect(resolvers.every((s) => s.gaps.length === 0)).toBe(true);
+  });
+
+  it("says that it couldn't read the resolvers a library puts together", async () => {
     const summaries = await runInMemory(`
       import { ApolloServer } from "@apollo/server";
       declare const mergedResolvers: any;
       const server = new ApolloServer({ typeDefs: "", resolvers: mergedResolvers });
     `);
-    expect(summaries).toEqual([]);
+    expect(summaries.map((s) => s.identity.name)).toEqual(["resolvers"]);
+    expect(summaries[0]?.identity.boundaryBinding?.semantics).toEqual({
+      name: "graphql-resolver",
+      typeName: null,
+      fieldName: "",
+    });
+    expect(summaries[0]?.gaps.map((gap) => gap.description)).toContain(
+      "suss couldn't read all the resolvers here, so there may be fields it doesn't list",
+    );
   });
 
-  it("emits nothing when the constructor arg isn't an object literal", async () => {
+  it("says the same when the server's options come from elsewhere", async () => {
     const summaries = await runInMemory(`
       import { ApolloServer } from "@apollo/server";
       declare const config: any;
       const server = new ApolloServer(config);
     `);
-    expect(summaries).toEqual([]);
+    expect(summaries.map((s) => s.identity.name)).toEqual(["resolvers"]);
   });
 
   it("skips top-level type-maps whose inner values aren't functions", async () => {

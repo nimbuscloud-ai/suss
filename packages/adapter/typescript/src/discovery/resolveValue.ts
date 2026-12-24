@@ -35,6 +35,7 @@ import type {
   CallExpression,
   ObjectLiteralElementLike,
   ObjectLiteralExpression,
+  SpreadAssignment,
 } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
@@ -135,17 +136,40 @@ export function propertyFunctionOf(
   return held === null ? null : functionValueOf(held, resolution);
 }
 
-/** The object literal this value is, written out here or named. */
+/**
+ * The object literal this value is: written out here, named, or returned
+ * by the project function the value calls.
+ */
 export function objectLiteralOf(
   value: Node,
   resolution: ResolutionStore | undefined,
 ): ObjectLiteralExpression | null {
-  return literalValueOf(
-    value,
-    resolution,
-    (node): node is ObjectLiteralExpression =>
+  return (
+    literalValueOf(value, resolution, (node): node is ObjectLiteralExpression =>
       Node.isObjectLiteralExpression(node),
+    ) ?? objectReturnedBy(value, resolution)
   );
+}
+
+/** The object literal a call returns, through as many project functions as hand it back. */
+function objectReturnedBy(
+  value: Node,
+  resolution: ResolutionStore | undefined,
+): ObjectLiteralExpression | null {
+  const seen = new Set<Node>();
+  let at: Node = value;
+  while (!seen.has(at)) {
+    seen.add(at);
+    const written = writtenNodeOf(at, resolution);
+    if (written === null) {
+      return null;
+    }
+    if (Node.isObjectLiteralExpression(written)) {
+      return written;
+    }
+    at = written;
+  }
+  return null;
 }
 
 /**
@@ -157,22 +181,31 @@ export function objectLiteralOf(
  * written last, as JavaScript does. A spread is a name in property
  * position, so it is the same question `objectLiteralOf` settles. A
  * spread of something the rules cannot reach an object from contributes
- * nothing, the same as a property whose value nothing resolves. An
- * object that spreads its way back into itself adds nothing the second
- * time.
+ * nothing here, and `unreadSpreadsOf` lists it. An object that spreads
+ * its way back into itself adds nothing the second time.
  */
 export function propertiesOf(
   object: ObjectLiteralExpression,
   resolution: ResolutionStore | undefined,
 ): ObjectLiteralElementLike[] {
   return lastValueWins(
-    propertiesReached(object, resolution, new Set()).map((property) => ({
-      key: propertyNameOf(property),
-      property,
-    })),
+    propertiesReached(object, resolution, new Set())
+      .filter((property) => !Node.isSpreadAssignment(property))
+      .map((property) => ({ key: propertyNameOf(property), property })),
   ).map(({ property }) => property);
 }
 
+/** The spreads `propertiesOf` leaves out of an object, because suss couldn't tell what they spread. */
+export function unreadSpreadsOf(
+  object: ObjectLiteralExpression,
+  resolution: ResolutionStore | undefined,
+): SpreadAssignment[] {
+  return propertiesReached(object, resolution, new Set()).filter(
+    Node.isSpreadAssignment,
+  );
+}
+
+/** Every property written into the object, with a spread left as it is when nothing says what it spreads. */
 function propertiesReached(
   object: ObjectLiteralExpression,
   resolution: ResolutionStore | undefined,
@@ -188,7 +221,9 @@ function propertiesReached(
       return [property];
     }
     const spread = objectLiteralOf(property.getExpression(), resolution);
-    return spread === null ? [] : propertiesReached(spread, resolution, inside);
+    return spread === null
+      ? [property]
+      : propertiesReached(spread, resolution, inside);
   });
 }
 
@@ -197,7 +232,7 @@ function propertiesReached(
  * key, `{ [ROUTE]: handler }`, is the string its expression comes to,
  * and null when that does not settle to one string.
  */
-function propertyKeyOf(
+export function propertyKeyOf(
   property: Node,
   resolution: ResolutionStore | undefined,
 ): string | null {

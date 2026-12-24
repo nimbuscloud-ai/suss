@@ -28,6 +28,7 @@ import {
 import {
   readGraphqlMetadata,
   readSourceDocumentMetadata,
+  summaryIdentifier,
   summaryRef,
 } from "@suss/behavioral-ir";
 import { bindingIs, boundaryKey, gqlIdentityKey } from "@suss/ir-core";
@@ -69,6 +70,26 @@ export interface GraphqlPairingResult {
   findings: Finding[];
   /** Operations left unpaired because suss could not tell which service their client talks to. */
   unchecked: Array<{ summary: BehavioralSummary; reason: string }>;
+  /** Root fields without a resolver in the run that the service may still have. */
+  uncheckedFields: UncheckedField[];
+}
+
+/** A root field an operation selects that suss found no resolver for, and why that doesn't show it is missing. */
+export interface UncheckedField {
+  consumer: string;
+  name: string;
+  /** The root type and the field, as `Query.orders`. */
+  field: string;
+  reason: string;
+}
+
+/** What the run read of the GraphQL services in it. */
+interface Provided {
+  resolvers: Map<string, BehavioralSummary[]>;
+  /** Resolvers whose type or field suss couldn't read. */
+  unread: ResolverSummary[];
+  /** The summaries a schema is written on. */
+  documents: BehavioralSummary[];
 }
 
 export function pairGraphqlOperations(
@@ -76,17 +97,20 @@ export function pairGraphqlOperations(
 ): GraphqlPairingResult {
   const operations = summaries.filter(isGraphqlOperation);
   if (operations.length === 0) {
-    return { pairs: [], findings: [], unchecked: [] };
+    return { pairs: [], findings: [], unchecked: [], uncheckedFields: [] };
   }
-  const resolverIndex = indexResolvers(summaries);
-  const services = servicesInRun(resolverIndex);
+  const provided = providedIn(summaries);
+  const services = servicesInRun(provided);
   const schemas: SchemaLookup = {
     byDocument: schemasByDocument(summaries),
     parsed: new Map<string, SchemaIndex>(),
   };
-  const pairs: SummaryPair[] = [];
-  const findings: Finding[] = [];
-  const unchecked: GraphqlPairingResult["unchecked"] = [];
+  const result: GraphqlPairingResult = {
+    pairs: [],
+    findings: [],
+    unchecked: [],
+    uncheckedFields: [],
+  };
 
   for (const operation of operations) {
     const doc = operationDocFor(operation);
@@ -96,7 +120,7 @@ export function pairGraphqlOperations(
     const meta = readGraphqlMetadata(operation);
     const unresolvedFragments = meta?.unresolvedFragments ?? [];
     if (unresolvedFragments.length > 0) {
-      findings.push(
+      result.findings.push(
         ...danglingSpreadFindings(
           operation,
           unresolvedFragments,
@@ -109,13 +133,24 @@ export function pairGraphqlOperations(
     // the operation against a service it may never reach.
     const unknownService = unknownServiceReason(meta, services);
     if (unknownService !== null) {
-      unchecked.push({ summary: operation, reason: unknownService });
+      result.unchecked.push({ summary: operation, reason: unknownService });
       continue;
     }
-    pairOneOperation(operation, doc, resolverIndex, schemas, pairs, findings);
+    pairOneOperation(operation, doc, provided, schemas, result);
   }
 
-  return { pairs, findings, unchecked };
+  return result;
+}
+
+function providedIn(summaries: readonly BehavioralSummary[]): Provided {
+  const resolvers = summaries.filter(isGraphqlResolver);
+  return {
+    resolvers: indexResolvers(resolvers),
+    unread: resolvers.filter(
+      (one) => boundaryKey(one.identity.boundaryBinding) === null,
+    ),
+    documents: summaries.filter((one) => readSchemaSdl(one) !== null),
+  };
 }
 
 /**
@@ -140,35 +175,30 @@ function unknownServiceReason(
 }
 
 /** Every service a client binding in this run can point at. */
-function servicesInRun(
-  resolverIndex: Map<string, BehavioralSummary[]>,
-): Set<string> {
-  const services = new Set<string>();
-  for (const resolvers of resolverIndex.values()) {
-    for (const resolver of resolvers) {
-      for (const name of serviceNamesOf(resolver)) {
-        services.add(name);
-      }
-    }
-  }
-  return services;
+function servicesInRun(provided: Provided): Set<string> {
+  return new Set(
+    [
+      ...[...provided.resolvers.values()].flat(),
+      ...provided.unread,
+      ...provided.documents,
+    ].flatMap(serviceNamesOf),
+  );
 }
 
-/** A resolver's workspace, and the schema file it was read from. */
-function serviceNamesOf(resolver: BehavioralSummary): string[] {
+/** The workspace of a resolver or a schema, and the schema file it was read from. */
+function serviceNamesOf(provider: BehavioralSummary): string[] {
   return [
-    resolver.location.workspace,
-    readSourceDocumentMetadata(resolver)?.label,
+    provider.location.workspace,
+    readSourceDocumentMetadata(provider)?.label,
   ].filter((name): name is string => name !== undefined);
 }
 
 function pairOneOperation(
   operation: BehavioralSummary,
   doc: OperationDoc,
-  resolverIndex: Map<string, BehavioralSummary[]>,
+  provided: Provided,
   schemas: SchemaLookup,
-  pairs: SummaryPair[],
-  findings: Finding[],
+  { pairs, findings, uncheckedFields }: GraphqlPairingResult,
 ): void {
   for (const selection of doc.rootSelections) {
     // __typename / __schema / __type are served by the GraphQL runtime
@@ -180,10 +210,23 @@ function pairOneOperation(
     const key = gqlIdentityKey(doc.rootTypeName, selection.name);
     const matchingResolvers = scopeToBoundService(
       operation,
-      resolverIndex.get(key) ?? [],
+      provided.resolvers.get(key) ?? [],
     );
     if (matchingResolvers.length === 0) {
-      findings.push(fieldNotImplementedFinding(operation, doc, selection.name));
+      const field = { type: doc.rootTypeName, name: selection.name };
+      const reason = whyItMayExist(operation, field, provided, schemas);
+      if (reason === null) {
+        findings.push(
+          fieldNotImplementedFinding(operation, doc, selection.name),
+        );
+      } else {
+        uncheckedFields.push({
+          consumer: summaryIdentifier(operation),
+          name: operation.identity.name,
+          field: `${field.type}.${field.name}`,
+          reason,
+        });
+      }
       continue;
     }
 
@@ -224,6 +267,51 @@ function pairOneOperation(
       }
     }
   }
+}
+
+/**
+ * Why a root field may exist although no resolver for it was read, or
+ * null when nothing says it does. A server accepts what its schema
+ * declares, whatever suss read of the resolvers. With no schema to ask,
+ * the field may be any of the resolvers suss couldn't read.
+ */
+function whyItMayExist(
+  operation: BehavioralSummary,
+  field: { type: string; name: string },
+  provided: Provided,
+  schemas: SchemaLookup,
+): string | null {
+  const declaring = scopeToBoundService(operation, provided.documents).find(
+    (document) =>
+      resolverSchema(document, schemas)
+        ?.objectTypes.get(field.type)
+        ?.fields.has(field.name),
+  );
+  if (declaring !== undefined) {
+    const label =
+      readSourceDocumentMetadata(declaring)?.label ?? declaring.location.file;
+    return `the schema in ${label} declares it, but suss didn't find its resolver`;
+  }
+
+  const unread = scopeToBoundService(operation, provided.unread).find(
+    (resolver) => {
+      const { typeName, fieldName } =
+        resolver.identity.boundaryBinding.semantics;
+      return (
+        fieldName === "" &&
+        (typeName === null || typeName === field.type) &&
+        resolverSchema(resolver, schemas) === null
+      );
+    },
+  );
+  if (unread === undefined) {
+    return null;
+  }
+
+  const { file, range } = unread.location;
+  const { typeName } = unread.identity.boundaryBinding.semantics;
+  const which = typeName === null ? "resolvers" : `${typeName} resolvers`;
+  return `suss couldn't read all the ${which} at ${file}:${range.start}, and this may be one of them`;
 }
 
 /**
@@ -295,22 +383,21 @@ function isGraphqlOperation(summary: BehavioralSummary): boolean {
   return bindingIs(summary.identity.boundaryBinding, "graphql-operation");
 }
 
+type ResolverSummary = BehavioralSummary & {
+  identity: { boundaryBinding: { semantics: GraphqlResolverSemantics } };
+};
+
 function isGraphqlResolver(
   summary: BehavioralSummary,
-): summary is BehavioralSummary & {
-  identity: { boundaryBinding: { semantics: GraphqlResolverSemantics } };
-} {
+): summary is ResolverSummary {
   return bindingIs(summary.identity.boundaryBinding, "graphql-resolver");
 }
 
 function indexResolvers(
-  summaries: BehavioralSummary[],
+  resolvers: readonly ResolverSummary[],
 ): Map<string, BehavioralSummary[]> {
   const index = new Map<string, BehavioralSummary[]>();
-  for (const summary of summaries) {
-    if (!isGraphqlResolver(summary)) {
-      continue;
-    }
+  for (const summary of resolvers) {
     // `boundaryKey` gives null for a `@Resolver()` class with no type
     // argument, so it is never indexed under "null.fieldName" (#162).
     const key = boundaryKey(summary.identity.boundaryBinding);
@@ -627,24 +714,24 @@ function fieldNotImplementedFinding(
 }
 
 /**
- * Keep only the resolvers from the service the operation's client is
- * bound to, when a per-project config bound one. An unbound consumer
+ * Keep only the resolvers or schemas of the service the operation's client
+ * is bound to, when a per-project config bound one. An unbound consumer
  * keeps every match, ambiguity warning included. A bound service that
  * declares nothing at this key does not serve the field, since the run
  * describes that service; an operation bound to a service the run does
  * not describe never gets this far.
  */
-function scopeToBoundService(
+function scopeToBoundService<Provider extends BehavioralSummary>(
   operation: BehavioralSummary,
-  resolvers: BehavioralSummary[],
-): BehavioralSummary[] {
+  providers: Provider[],
+): Provider[] {
   const workspace = readGraphqlMetadata(operation)?.client?.workspace;
   if (workspace === undefined) {
-    return resolvers;
+    return providers;
   }
 
-  return resolvers.filter((resolver) =>
-    serviceNamesOf(resolver).includes(workspace),
+  return providers.filter((provider) =>
+    serviceNamesOf(provider).includes(workspace),
   );
 }
 

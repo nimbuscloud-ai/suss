@@ -846,6 +846,8 @@ new ApolloServer({
 
 Each inner function becomes one unit with `graphql-resolver(typeName, fieldName)` semantics. Both `new Ctor(cfg)` and `ctor(cfg)` match, since Apollo's standalone server uses `new` and yoga uses a bare call. The Apollo pack declares `mapProperty: "resolvers"`.
 
+The map can be spread together, imported, or returned by a function in the project. A field of `Query`, `Mutation` or `Subscription` whose function suss couldn't find becomes a unit without a body. For a part it couldn't read at all, such as a map a library merges, the unit has no field name, and `suss check` doesn't report a field as unknown because of it.
+
 #### `graphqlHookCall`
 
 ```typescript

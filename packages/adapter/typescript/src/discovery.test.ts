@@ -1594,7 +1594,7 @@ describe("resolverMap discovery, a map assembled across modules", () => {
       [makeResolverMapPattern()],
       new ResolutionStore(),
     );
-    expect(units.map((u) => u.name)).toEqual(["Query.ping"]);
+    expect(units.map((u) => u.name)).toEqual(["Query.ping", "Query resolvers"]);
   });
 
   it("reads the schema off a constant another module exports", () => {
@@ -1806,7 +1806,7 @@ describe("resolverMap discovery", () => {
     expect(units).toEqual([]);
   });
 
-  it("returns nothing when the constructor arg isn't an object literal", () => {
+  it("says the resolvers are unread when the constructor arg isn't an object literal", () => {
     const project = createProject();
     const file = project.createSourceFile(
       "server.ts",
@@ -1821,7 +1821,9 @@ describe("resolverMap discovery", () => {
       [makeResolverMapPattern()],
       new ResolutionStore(),
     );
-    expect(units).toEqual([]);
+    expect(units.map((u) => u.resolverInfo)).toEqual([
+      { typeName: null, fieldName: "" },
+    ]);
   });
 
   it("returns nothing when resolvers is absent from the config", () => {
@@ -1841,7 +1843,7 @@ describe("resolverMap discovery", () => {
     expect(units).toEqual([]);
   });
 
-  it("returns nothing when resolvers can't be traced to an object literal", () => {
+  it("says they are unread when resolvers can't be traced to an object literal", () => {
     const project = createProject();
     const file = project.createSourceFile(
       "server.ts",
@@ -1856,7 +1858,9 @@ describe("resolverMap discovery", () => {
       [makeResolverMapPattern()],
       new ResolutionStore(),
     );
-    expect(units).toEqual([]);
+    expect(units.map((u) => u.resolverInfo)).toEqual([
+      { typeName: null, fieldName: "" },
+    ]);
   });
 
   it("also matches a bare call (`apolloServer({ resolvers: {...} })`), not just `new`", () => {

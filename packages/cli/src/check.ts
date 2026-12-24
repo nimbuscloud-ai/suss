@@ -97,6 +97,7 @@ import type {
   FindingCounts,
   SuppressionRule,
   UncheckedContract,
+  UncheckedField,
   UncheckedRead,
   UncheckedRoute,
 } from "@suss/checker";
@@ -2485,6 +2486,7 @@ function renderDirHuman(
 
   lines.push(...uncheckedReadLines(result.unchecked.runtimeConfig, summaries));
   lines.push(...uncheckedRouteLines(result.unchecked.routes, all));
+  lines.push(...uncheckedFieldLines(result.unchecked.graphqlFields, all));
 
   const testCode = unpairable.filter((u) => u.reason === "testCode").length;
   if (testCode > 0) {
@@ -2515,18 +2517,47 @@ function uncheckedRouteLines(
   unchecked: readonly UncheckedRoute[],
   all: boolean,
 ): string[] {
-  if (unchecked.length === 0) {
+  const one = unchecked.length === 1;
+  return listUnchecked(
+    `${unchecked.length} REST call${one ? " was" : "s were"} not checked against the routes ${one ? "it goes" : "they go"} to:`,
+    unchecked.map((u) => `${u.consumer} (${u.call}): ${u.reason}`),
+    all,
+  );
+}
+
+/**
+ * GraphQL fields that an operation selects and suss didn't find a
+ * resolver for, where something in the run says the service may have one.
+ */
+function uncheckedFieldLines(
+  unchecked: readonly UncheckedField[],
+  all: boolean,
+): string[] {
+  const one = unchecked.length === 1;
+  return listUnchecked(
+    `${unchecked.length} GraphQL field${one ? " was" : "s were"} not checked against ${one ? "its resolver" : "their resolvers"}:`,
+    unchecked.map((u) => `${u.consumer} (${u.field}): ${u.reason}`),
+    all,
+  );
+}
+
+/** A heading and what went unchecked under it, or nothing when all of it was checked. */
+function listUnchecked(
+  heading: string,
+  entries: readonly string[],
+  all: boolean,
+): string[] {
+  if (entries.length === 0) {
     return [];
   }
-  const one = unchecked.length === 1;
-  const shown = all ? unchecked : unchecked.slice(0, DIAGNOSTIC_LIMIT);
+  const shown = all ? entries : entries.slice(0, DIAGNOSTIC_LIMIT);
   return [
     "",
-    `${unchecked.length} REST call${one ? " was" : "s were"} not checked against the routes ${one ? "it goes" : "they go"} to:`,
-    ...shown.map((u) => `  ${u.consumer} (${u.call}): ${u.reason}`),
-    ...(shown.length < unchecked.length
+    heading,
+    ...shown.map((entry) => `  ${entry}`),
+    ...(shown.length < entries.length
       ? [
-          `  ... and ${unchecked.length - shown.length} more. Run the same command with --all to list them.`,
+          `  ... and ${entries.length - shown.length} more. Run the same command with --all to list them.`,
         ]
       : []),
   ];
@@ -2542,21 +2573,12 @@ function unknownServiceLines(
   all: boolean,
 ): string[] {
   const unchecked = unpairable.filter((u) => u.reason === "unknownService");
-  if (unchecked.length === 0) {
-    return [];
-  }
   const one = unchecked.length === 1;
-  const shown = all ? unchecked : unchecked.slice(0, DIAGNOSTIC_LIMIT);
-  return [
-    "",
+  return listUnchecked(
     `${unchecked.length} GraphQL operation${one ? " was" : "s were"} not checked, because suss could not tell which service ${one ? "its" : "their"} client talks to:`,
-    ...shown.map((u) => `  ${u.id}: ${u.detail ?? "no reason recorded"}`),
-    ...(shown.length < unchecked.length
-      ? [
-          `  ... and ${unchecked.length - shown.length} more. Run the same command with --all to list them.`,
-        ]
-      : []),
-  ];
+    unchecked.map((u) => `${u.id}: ${u.detail ?? "no reason recorded"}`),
+    all,
+  );
 }
 
 /** The end of the report: what changed since an earlier run, or every finding. */
