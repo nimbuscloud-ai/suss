@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   evalPredicate,
@@ -2307,7 +2307,8 @@ describe("a file with several call sites", () => {
 
   async function discovered(source: string) {
     const { root, facts } = await factsFor(source);
-    return profileEvaluationAsync(() =>
+    const added = vi.spyOn(facts, "add");
+    const run = await profileEvaluationAsync(() =>
       discoverUnits(root, {
         packs: [PACK],
         filePath: FILE,
@@ -2318,6 +2319,16 @@ describe("a file with several call sites", () => {
         facts,
       }),
     );
+    // Each value a question is about goes in as a row of `wanted`.
+    const asked = added.mock.calls.flatMap(([relation, row]) =>
+      relation === "wanted" ? [String(row[0])] : [],
+    );
+    return { ...run, asked };
+  }
+
+  /** The variables among the keys of asked values. */
+  function namesIn(asked: readonly string[]): string[] {
+    return asked.flatMap((key) => key.split("#").slice(1));
   }
 
   it("asks the rules as many times for six sites as for three", async () => {
@@ -2336,6 +2347,35 @@ describe("a file with several call sites", () => {
     // Two rounds, each of which asks a second time about a key the
     // first round settled on a call.
     expect(three.profile.evaluations).toBeLessThanOrEqual(4);
+  });
+
+  it("asks about the receiver of a request and of no call to a method no pack reads", async () => {
+    const { result, asked } = await discovered(
+      [
+        "class OrderService",
+        "  def close(order, repository, mailer)",
+        "    lines = order.lines",
+        "    total = lines.total",
+        "    invoice = repository.invoice(total)",
+        "    invoice.save",
+        "    mailer.deliver(invoice)",
+        "  end",
+        "  def cancel(order, stock)",
+        "    stock.release(order)",
+        "    order.cancel",
+        "  end",
+        "  def load",
+        '    connection = HttpClient.build(base: "/orders")',
+        '    connection.get("recent")',
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    expect(paths(result)).toEqual(["/orders/recent"]);
+    expect(namesIn(asked)).toEqual(["connection"]);
+    // The other two are what `connection` was written as, and `load`.
+    expect(asked).toHaveLength(3);
   });
 });
 

@@ -249,14 +249,15 @@ function claimsAt(
 }
 
 /**
- * Settles what the receivers of this file's calls were written as,
- * before any request is read. Each question runs the rules again, so
- * asking per call site is slow on a large project, and a receiver's
- * origin is read off what it was written as.
+ * Settles what the receivers of this file's calls to one of `methods`
+ * were written as, before any request is read. Each question runs the
+ * rules again, so asking per call site is slow on a large project, and a
+ * receiver's origin is read off what it was written as.
  */
 export function askClientCallReads(
   root: RbNode,
   facts: Database | undefined,
+  methods: ReadonlySet<string>,
 ): void {
   if (facts === undefined) {
     return;
@@ -266,7 +267,8 @@ export function askClientCallReads(
     // A request in a claimed block is read for the block's own unit.
     for (const call of callsUnder(method, undefined)) {
       const receiver = field(call, "receiver");
-      if (receiver !== null) {
+      const name = field(call, "method");
+      if (receiver !== null && name !== null && methods.has(name.text)) {
         receivers.push(receiver);
       }
     }

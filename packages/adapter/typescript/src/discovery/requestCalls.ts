@@ -14,6 +14,8 @@
 
 import { Node, type SourceFile, SyntaxKind } from "ts-morph";
 
+import { methodsReadBy } from "@suss/recognize";
+
 import { deferredCallOps } from "../resolve/deferredCallOps.js";
 import { opsOverFactsIn } from "../resolve/opsOverFacts.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
@@ -59,7 +61,7 @@ export function requestUnitsIn(
   const placed: Placed[] = [];
   // A method call is looked up by its method before anything else, so a
   // method no table lists needs no ops at all.
-  const listed = new Set(hooks.flatMap((hook) => hook.entries));
+  const listed = methodsReadBy(hooks);
   const admits = (method: string | null): boolean =>
     method === null || listed.has(method);
   forEachCallIn(sourceFile, resolution, admits, (call, ops, order) => {

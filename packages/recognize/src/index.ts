@@ -12,7 +12,12 @@ export {
 } from "./classBody.js";
 export { callbackHandedOver, compile } from "./compile.js";
 export { readSpellingsOf, siteReadOf } from "./compileReads.js";
-export { joinedPath, leftAloneBy, receiverFrom } from "./compileRequests.js";
+export {
+  joinedPath,
+  leftAloneBy,
+  methodsReadBy,
+  receiverFrom,
+} from "./compileRequests.js";
 export { configuredSends } from "./configuredSends.js";
 export { discoverDeclared, discoverEntryObject } from "./discovery.js";
 export { examplesMissing, runExamples } from "./example.js";
