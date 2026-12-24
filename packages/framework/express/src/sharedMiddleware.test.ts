@@ -167,6 +167,29 @@ describe("middleware that several routes share", () => {
     expect(before?.[0]).toMatch(/^requires:response:403:/);
   });
 
+  it("keeps a middleware on its own router when another function's router has the same name", async () => {
+    const summaries = await summariesOf(`
+      function orders() {
+        const router = express.Router();
+        router.use(guard);
+        router.get("/list", done);
+        app.use("/orders", router);
+      }
+      function health() {
+        const router = express.Router();
+        router.get("/ping", done);
+        app.use("/health", router);
+      }
+      orders();
+      health();
+    `);
+
+    expect(statusesByPath(summaries)).toEqual({
+      "/orders/list": [403, 200],
+      "/health/ping": [200],
+    });
+  });
+
   it("reads a one-line factory in app.use", async () => {
     const summaries = await summariesOf(`
       app.use(needs("everyone"));

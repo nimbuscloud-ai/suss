@@ -9,6 +9,7 @@ import {
   discoverMountCalls,
   discoverRegistrationCalls,
   type MountPrefixIndex,
+  type RegistrationSubjects,
   registrationSubjectIdsOf,
   registrationSubjectsOf,
   storeCanFindSubjects,
@@ -1030,6 +1031,14 @@ function splitProject(files: Record<string, string>) {
   };
 }
 
+/** Where the variable with this name gets its app, for a file with one of that name. */
+function siteOf(
+  subjects: RegistrationSubjects,
+  name: string,
+): Node | undefined {
+  return [...subjects].find(([local]) => local.getName() === name)?.[1];
+}
+
 describe("registrationSubjectsOf: an app registered on in another file", () => {
   it("resolves a parameter to the app the one caller passed it", () => {
     const { file, resolution } = splitProject({
@@ -1061,7 +1070,7 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       resolution,
     );
 
-    expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(created));
+    expect(nodeId(siteOf(subjects, "app") as Node)).toBe(nodeId(created));
   });
 
   it("resolves a parameter to an app handed on at the top of a module", () => {
@@ -1091,7 +1100,7 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       resolution,
     );
 
-    expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(created));
+    expect(nodeId(siteOf(subjects, "app") as Node)).toBe(nodeId(created));
   });
 
   it("leaves out a parameter two callers pass two different apps", () => {
@@ -1122,7 +1131,7 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       resolution,
     );
 
-    expect(subjects.has("app")).toBe(false);
+    expect(siteOf(subjects, "app")).toBeUndefined();
   });
 
   it("keeps a parameter one caller passes the same app twice", () => {
@@ -1156,7 +1165,7 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       resolution,
     );
 
-    expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(created));
+    expect(nodeId(siteOf(subjects, "app") as Node)).toBe(nodeId(created));
   });
 
   it("leaves a parameter as its own subject when there is no store", () => {
@@ -1183,7 +1192,28 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       .getParameters()[0] as Node;
     const subjects = registrationSubjectsOf(file("routes.ts"), "hono", "Hono");
 
-    expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(parameter));
+    expect(nodeId(siteOf(subjects, "app") as Node)).toBe(nodeId(parameter));
+  });
+
+  it("takes a parameter's type from the variable its function is assigned to", () => {
+    const { file } = splitProject({
+      "plugins.ts": `
+        import type { Hono } from "hono";
+        type Plugin = (prefix: string, server: Hono) => void;
+        export const underAName: Plugin = (prefix, named) => {};
+        export const inPlace: (server: Hono) => void = (inline) => {};
+        export const withCache: (server: Hono, store: Map<string, string>) => void = (typed, cache) => {};
+        export const untyped = (loose) => {};
+      `,
+    });
+    const subjects = registrationSubjectsOf(file("plugins.ts"), "hono", "Hono");
+    const names = [...subjects.keys()].map((local) => local.getName());
+
+    expect(names.filter((name) => name !== "server")).toEqual([
+      "named",
+      "inline",
+      "typed",
+    ]);
   });
 
   it("finds a router built inside a factory function, not only at the top level", () => {
@@ -1230,7 +1260,7 @@ describe("registrationSubjectsOf: an app registered on in another file", () => {
       resolution,
     );
 
-    expect(nodeId(subjects.get("app") as Node)).toBe(nodeId(created));
+    expect(nodeId(siteOf(subjects, "app") as Node)).toBe(nodeId(created));
   });
 
   it("mounts a sub-router built in another file under the prefix stated there", () => {
