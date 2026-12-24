@@ -852,6 +852,27 @@ describe("what a pack read beside its routes", () => {
     ).toEqual(statement);
   });
 
+  it("validates one statement once for all the routes it's written on", () => {
+    let reads = 0;
+    const counted = {
+      pack: "shop-framework",
+      get entries() {
+        reads += 1;
+        return statement.entries;
+      },
+    };
+
+    const routes = [1, 2, 3].map(() =>
+      summaryWith(withServedBesideMetadata(undefined, counted)),
+    );
+
+    const [first, second, third] = routes.map(readServedBesideMetadata);
+    expect(first).toEqual(statement);
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(reads).toBe(1);
+  });
+
   it("reads nothing when the pack or its entries are missing", () => {
     expect(readServedBesideMetadata(summaryWith(undefined))).toBeUndefined();
     expect(
