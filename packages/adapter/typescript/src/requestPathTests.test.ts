@@ -89,6 +89,217 @@ describe("an outcome that depends on the path a request is for", () => {
     ]);
   });
 
+  it.each([
+    ["a method of it", "path = path.toLowerCase();"],
+    [
+      "a method of it, twice",
+      "path = path.toLowerCase(); path = path.toLowerCase();",
+    ],
+    [
+      "another name in a loop",
+      "let b = path; for (const one of [1, 2]) { b = path.trim(); path = b.trim(); }",
+    ],
+    [
+      "two of its own methods",
+      "path = path.replace(path.slice(1), path.trim());",
+    ],
+    ["+=", `path += "/";`],
+    ["||=", `path ||= "/";`],
+    ["a template", `path = \`"\${path}"\`;`],
+    ["a conditional", `path = path.endsWith("/") ? path.slice(0, -1) : path;`],
+    ["a function of the project", "path = tidy(path);"],
+    ["a function that isn't followed", "path = decodeURIComponent(path);"],
+    ["another name set from it", "let b = path.trim(); path = b; b = path;"],
+    ["a swap", `let b = "x"; [path, b] = [b, path];`],
+    ["a pattern", "({ pathname: path } = request.nextUrl);"],
+    ["a write under a test", "if (signedIn) { path = path.slice(1); }"],
+    ["a loop", `while (path.endsWith("/")) { path = path.slice(0, -1); }`],
+    [
+      "a list it goes through",
+      `for (const one of ["a", "b"]) { path = path.replace(one, ""); }`,
+    ],
+    [
+      "a function written beside it",
+      "const strip = () => { path = path.slice(1); }; strip();",
+    ],
+  ])("reads a path that's set from itself through %s", async (_what, step) => {
+    const body = `let path = request.nextUrl.pathname; ${step} if (path === "/old") { ${REFUSED} }`;
+    expect(await inFront(body, "const tidy = (one) => one.trim();")).toEqual([
+      `401 when path === "/old"`,
+    ]);
+  });
+
+  it.each([
+    [
+      "the URL",
+      "let url = request.nextUrl; url = url.clone();",
+      `url.pathname === "/old"`,
+    ],
+    [
+      "a property of what it was",
+      "let at = request; at = at.nextUrl;",
+      `at.pathname === "/old"`,
+    ],
+    [
+      "a spread of itself",
+      "let at = { path: request.url }; at = { ...at };",
+      `at.path === "/old"`,
+    ],
+    [
+      "a destructured name",
+      "let { pathname } = request.nextUrl; pathname = pathname.trim();",
+      `pathname === "/old"`,
+    ],
+    [
+      "a member",
+      `const at = { path: "" }; at.path += request.url;`,
+      `at.path === "/old"`,
+    ],
+    [
+      "the request",
+      "request = signed(request);",
+      `request.nextUrl.pathname === "/old"`,
+    ],
+    ["a request in a helper", "", "isOld(request)"],
+  ])(
+    "reads the path when the code sets %s again",
+    async (_what, before, test) => {
+      const around = `
+      const signed = (one) => one;
+      const isOld = (one) => { one = signed(one); return one.nextUrl.pathname === "/old"; };
+    `;
+      expect(
+        await inFront(`${before} if (${test}) { ${REFUSED} }`, around),
+      ).toEqual([`401 when ${test}`]);
+    },
+  );
+
+  it("reads a path that's set from itself many times", async () => {
+    const steps = Array.from(
+      { length: 40 },
+      (_, at) => `path = path.replace(path[${at}], path.slice(${at}));`,
+    );
+    const body = `let path = request.nextUrl.pathname; ${steps.join(" ")} if (path === "/old") { ${REFUSED} }`;
+    expect(await inFront(body)).toEqual([`401 when path === "/old"`]);
+  });
+
+  it("goes through a name that's set to many of its own properties", async () => {
+    const steps = Array.from({ length: 60 }, (_, at) => `at = at.next${at};`);
+    const walk = (start: string, last: string) =>
+      `let at = ${start}; while (signedIn) { ${steps.join(" ")} ${last} } if (at.kind === "x") { ${REFUSED} }`;
+    expect(await inFront(walk("request.body", ""))).toEqual(["401"]);
+    expect(
+      await inFront(walk("request", "at = { kind: at.nextUrl.pathname };")),
+    ).toEqual([`401 when at.kind === "x"`]);
+  });
+
+  it.each([
+    ["an if", `if (request.nextUrl.pathname === "/old") { refuse = true; }`],
+    [
+      "an else",
+      `if (request.nextUrl.pathname === "/") { refuse = false; } else { refuse = !signedIn; }`,
+    ],
+    [
+      "a case",
+      `switch (request.nextUrl.pathname) { case "/old": refuse = true; }`,
+    ],
+    [
+      "a continue before it",
+      `for (const one of ["/a"]) { if (!request.url.includes(one)) { continue; } refuse = true; }`,
+    ],
+    [
+      "a return in a callback",
+      `["/a"].forEach((one) => { if (!request.url.includes(one)) { return; } refuse = true; });`,
+    ],
+    ["&&", `request.url.includes("/old") && (refuse = true);`],
+  ])(
+    "covers a flag that's set under a test of the path, with %s",
+    async (_what, step) => {
+      expect(
+        await inFront(`let refuse = false; ${step} if (refuse) { ${REFUSED} }`),
+      ).toEqual(["401 when refuse"]);
+    },
+  );
+
+  it.each([
+    ["a comparison", `const old = request.nextUrl.pathname === "/old";`, "old"],
+    [
+      "a function that's called without the request",
+      `const old = () => request.nextUrl.pathname === "/old";`,
+      "old()",
+    ],
+    [
+      "a part of the path in a loop's head",
+      `let old = false; for (const part of request.url.split("/")) { old = part === "old"; }`,
+      "old",
+    ],
+  ])("follows a name set to %s", async (_what, before, test) => {
+    expect(await inFront(`${before} if (${test}) { ${REFUSED} }`)).toEqual([
+      `401 when ${test}`,
+    ]);
+  });
+
+  it.each([
+    [
+      "a loop that returned",
+      `for (const one of ["/a"]) { if (request.url.includes(one)) { return goOn(); } } ${REFUSED}`,
+      "request.url.includes(one)",
+    ],
+    [
+      "a throw that's caught",
+      `try { if (request.url.includes("a")) { throw new Error("no"); } } catch { ${REFUSED} }`,
+      `request.url.includes("a")`,
+    ],
+    [
+      "a call that throws for some paths",
+      `try { allowed(request.nextUrl.pathname); } catch { ${REFUSED} }`,
+      "allowed(request.nextUrl.pathname)",
+    ],
+    [
+      "a labelled block that was left",
+      `out: { if (request.url.includes("a")) { break out; } ${REFUSED} }`,
+      `request.url.includes("a")`,
+    ],
+  ])("covers what comes after %s", async (_what, body, test) => {
+    const around = `const allowed = (path) => { if (path === "/old") { throw new Error("no"); } };`;
+    const refused = await inFront(body, around);
+    expect(new Set(refused)).toEqual(new Set([`401 when ${test}`]));
+  });
+
+  it("is sure when nothing a name is set to comes from the path", async () => {
+    for (const [before, test] of [
+      [
+        `let host = request.headers.get("host"); host = host.replace("www.", "");`,
+        `host === "a.example"`,
+      ],
+      ["let method = request.method; method = method.trim();", "method"],
+      ["request = { ...request, user: signedIn };", "request.user"],
+      ["let at = request; at = at.nextUrl;", `at.searchParams.get("a")`],
+      [
+        "let at = { path: request.url, on: signedIn }; at = { ...at };",
+        "at.on",
+      ],
+      ["const at = { on: signedIn }; at.path = request.url;", "at.on"],
+      [
+        `let refuse = false; if (request.method === "PUT") { refuse = true; }`,
+        "refuse",
+      ],
+      [
+        `const host = request.headers.get("host"); const starts = (one) => host.startsWith(one);`,
+        `starts("a")`,
+      ],
+      [
+        `for (const one of ["PUT"]) { if (request.method === one) { return goOn(); } }`,
+        "!signedIn",
+      ],
+    ]) {
+      expect([
+        before,
+        await inFront(`${before} if (${test}) { ${REFUSED} }`),
+      ]).toEqual([before, ["401"]]);
+    }
+  });
+
   it("reads the path off a destructured parameter", async () => {
     expect(
       await inFront(
