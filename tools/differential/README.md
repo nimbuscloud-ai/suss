@@ -41,6 +41,7 @@ connected, and the sound-tier property runs against both.
 | `src/jsx/*` | the render boundary: component DSL, TSX transpile + stub `createElement` execution, tree-admissibility judge, its own sound tier / milestone / corpus |
 | `src/python/*` | the Python target: Flask/FastAPI program DSL + generators, extraction through `@suss/adapter-python`, a python3 observer harness, and the route-claim adjudicator |
 | `src/client-urls/*` | the client URL check: the URL each HTTP client pack claims against the URL the library builds (see below) |
+| `src/values-across-calls/*` | programs with several functions in JavaScript, Python and Ruby: the paths suss is sure of against the paths a run sends (see below) |
 | `ruby/`, `node/` | the Ruby and JavaScript clients the client URL check asks, each pinned in its own manifest |
 | `longrun.mjs` | exploratory random-seed sessions (`node longrun.mjs jsx 800 3`) |
 | `fuzzPython.mjs` | the Python differential run (`node fuzzPython.mjs 200 42`); needs python3 with `python/requirements.txt` installed |
@@ -137,3 +138,54 @@ purpose, each with the reason. A case on that list does not fail the
 run. The run exits 1 when any other case disagrees, when a library
 could not be run, or when a known gap no longer reproduces for one of
 its libraries, so a fix also takes its entry off the list.
+
+## Values across calls
+
+```js
+let url = "/a";
+
+function refresh() {
+  url = "/b";
+}
+
+function main() {
+  url = "/c";
+  refresh();
+  fetch(url);
+}
+```
+
+A run sends `/b`. This check writes programs like that one, runs each
+of them 60 times with different random choices, and compares the paths
+the runs sent with the paths suss lists for the same request. suss may
+be in doubt about a path. The check fails when suss is sure and a run
+sent a path that isn't in its list.
+
+The programs share names and objects between functions. They have
+`await`, calls nobody waits for, functions that are stored and run
+later, functions that call themselves, errors halfway through a
+function, and two names for one object. `program.ts` describes a
+program once, and each language has a writer for it, so a mistake found
+in one language is tried in all three.
+
+| File | What is in it |
+|---|---|
+| `generate.ts` | the random programs, one for each seed |
+| `cases.ts` | programs written by hand, each with a path that one of its runs has to send |
+| `found.ts` | the smallest programs that random runs came down to |
+| `knownFailures.ts` | what suss is still wrong about, for each language |
+
+The test fails on a new mistake, and also when a known one is gone, so
+a fix takes its entries off the list. To look for more, pick a language,
+a first seed and a number of programs:
+
+```sh
+cd tools/differential
+npx tsx src/values-across-calls/survey.ts ruby 101 100
+npx tsx src/values-across-calls/survey.ts ruby cases
+```
+
+The first command prints the smallest program behind each mistake. It
+needs Python 3.10 or Ruby 3.1 for programs in those languages, and
+neither needs a library installed. Outside CI, the test skips a language
+whose interpreter is missing.

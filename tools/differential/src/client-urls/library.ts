@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { DEFAULT_RUBY } from "../interpreters.js";
 import { DEFAULT_PYTHON } from "../python/pythonObserve.js";
 import { HOLE_NAME, type Library, type UrlCase } from "./cases.js";
 import { failureOf } from "./failure.js";
@@ -40,7 +41,6 @@ const HARNESS_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const RUBY_GEMFILE = path.join(HARNESS_ROOT, "ruby", "Gemfile");
 const RUBY_PROBE = path.join(HARNESS_ROOT, "ruby", "urlProbe.rb");
 const NODE_ORACLE = path.join(HARNESS_ROOT, "node");
-const DEFAULT_RUBY = process.env.SUSS_FUZZ_RUBY ?? "ruby";
 
 type Runner = "python" | "ruby" | "node";
 
