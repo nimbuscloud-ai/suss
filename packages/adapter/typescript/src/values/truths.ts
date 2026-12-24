@@ -57,7 +57,7 @@ export function truthsOf(
 ): Truths {
   return value === undefined
     ? ALWAYS_FALSE
-    : new TruthReader(func, resolution, givers).read(value);
+    : new TruthReader(func, resolution, givers).readAll(value);
 }
 
 const COMPARISONS: ReadonlySet<SyntaxKind> = new Set([
@@ -78,12 +78,16 @@ class TruthReader {
   private given: ReadonlySet<Node>;
   // One function can be handed the request by one call and an option by the
   // next, so what is known of it is kept by `readAs`, not by the function.
-  /** The functions being read, so one that calls itself adds nothing the second time. */
+  /** The values and functions being read, which one that leads back to itself comes to again. */
   private readonly reading = new Set<string>();
-  /** What a function returns, once all of it was read. */
+  /** What each came to in this pass, so several that ask for one read it once. */
   private readonly known = new Map<string, Truths>();
-  /** The functions still being read that the current one asked again. */
-  private askedAgain = new Set<string>();
+  /** What each has come to in all passes. */
+  private readonly soFar = new Map<string, Truths>();
+  /** The ones that lead back to themselves. */
+  private readonly circular = new Set<string>();
+  /** Whether one of those came to more than it had when it was asked again. */
+  private hasMore = false;
   /** Whether a call gives a part of the request, false while that is being asked. */
   private readonly givesRequest = new Map<string, boolean>();
 
@@ -95,13 +99,51 @@ class TruthReader {
     this.given = new Set(func.getParameters());
   }
 
-  read(value: Node): Truths {
+  /**
+   * Reads the value, and reads it again while something that leads back to
+   * itself comes to more, as `ok` does in `ok = ok && role.on` in a loop.
+   */
+  readAll(value: Node): Truths {
+    const found = this.read(value);
+    if (!this.hasMore) {
+      return found;
+    }
+    this.hasMore = false;
+    this.known.clear();
+    return this.readAll(value);
+  }
+
+  private read(value: Node): Truths {
     const settled = javascriptTruthiness(soundValueOf(value, this.resolution));
     if (settled !== null) {
       return settled ? ALWAYS_TRUE : ALWAYS_FALSE;
     }
     const node = peelValue(value);
-    return this.ofOperator(node) ?? this.ofSources(node);
+    return this.once(
+      `value ${this.readAs(node)}`,
+      () => this.ofOperator(node) ?? this.ofSources(node),
+    );
+  }
+
+  /** Reads it once in a pass. Where it leads back to itself, it is what the passes before came to. */
+  private once(key: string, read: () => Truths): Truths {
+    const known = this.known.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    const before = this.soFar.get(key) ?? NEITHER;
+    if (this.reading.has(key)) {
+      this.circular.add(key);
+      return before;
+    }
+
+    this.reading.add(key);
+    const found = either(before, read());
+    this.reading.delete(key);
+    this.known.set(key, found);
+    this.soFar.set(key, found);
+    this.hasMore ||= this.circular.has(key) && !isSame(found, before);
+    return found;
   }
 
   /** What an expression made of other values comes to, or null for any other expression. */
@@ -212,31 +254,12 @@ class TruthReader {
   }
 
   private ofReturns(func: FunctionRoot): Truths {
-    const key = this.readAs(func);
-    if (this.reading.has(key)) {
-      this.askedAgain.add(key);
-      return NEITHER;
-    }
-    const known = this.known.get(key);
-    if (known !== undefined) {
-      return known;
-    }
-
-    const askedBefore = this.askedAgain;
-    this.askedAgain = new Set();
-    this.reading.add(key);
-    const returned = this.resolution
-      .returnedValuesOf(func)
-      .map((value) => this.read(value))
-      .reduce(either, fallsOffTheEnd(func) ? ALWAYS_FALSE : NEITHER);
-    this.reading.delete(key);
-    this.askedAgain.delete(key);
-    // A function that asked one still being read has part of its answer.
-    if (this.askedAgain.size === 0) {
-      this.known.set(key, returned);
-    }
-    this.askedAgain = new Set([...askedBefore, ...this.askedAgain]);
-    return returned;
+    return this.once(`returned ${this.readAs(func)}`, () =>
+      this.resolution
+        .returnedValuesOf(func)
+        .map((value) => this.read(value))
+        .reduce(either, fallsOffTheEnd(func) ? ALWAYS_FALSE : NEITHER),
+    );
   }
 
   /** Reads inside a function the way this call runs it, by which of its parameters the call hands the request. */
@@ -361,13 +384,16 @@ function asTest(truths: Truths): Truths {
   return truths.unread ? EITHER : truths;
 }
 
-const isAlways = (truths: Truths, sure: Truths): boolean =>
-  !truths.unread &&
-  truths.canBeTrue === sure.canBeTrue &&
-  truths.canBeFalse === sure.canBeFalse;
+function isSame(one: Truths, other: Truths): boolean {
+  return (
+    one.canBeTrue === other.canBeTrue &&
+    one.canBeFalse === other.canBeFalse &&
+    one.unread === other.unread
+  );
+}
 
 function both(left: Truths, right: Truths): Truths {
-  return isAlways(left, ALWAYS_FALSE) || isAlways(right, ALWAYS_FALSE)
+  return isSame(left, ALWAYS_FALSE) || isSame(right, ALWAYS_FALSE)
     ? ALWAYS_FALSE
     : {
         canBeTrue: left.canBeTrue && right.canBeTrue,

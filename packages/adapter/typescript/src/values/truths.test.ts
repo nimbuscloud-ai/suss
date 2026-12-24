@@ -116,6 +116,31 @@ describe("truthsOf", () => {
     ).toBe("true");
   });
 
+  it.each([
+    ["a flag that has to stay true", "ok = ok && user.can(role);", EITHER],
+    ["a flag it turns round", "ok = !ok;", EITHER],
+    ["a flag one role can set", "ok = role.on ? false : ok;", EITHER],
+    ["a flag it leaves as it is", "ok = ok && open;", "true"],
+    ["a flag from a helper", "ok = ok && check(role);", "true or unread"],
+  ])("reads what a loop does to %s", (_title, step, expected) => {
+    expect(
+      truthsIn(`
+        export function lets(user: any) {
+          let ok = true;
+          for (const role of user.roles) { ${step} }
+          return ok;
+        }`),
+    ).toBe(expected);
+  });
+
+  it("reads a function that gives the opposite of what it gives itself", () => {
+    expect(
+      truthsIn(`
+        const odd = (user: any): boolean => user.up ? !odd(user.up) : true;
+        export function lets(user: any) { return odd(user); }`),
+    ).toBe(EITHER);
+  });
+
   it("reads each helper once when several of them ask the same ones", () => {
     const reads = vi.spyOn(ResolutionStore.prototype, "returnedValuesOf");
     const levels = 10;
