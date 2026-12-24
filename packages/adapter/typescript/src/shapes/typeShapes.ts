@@ -24,9 +24,10 @@
 
 import { createHash } from "node:crypto";
 
-import { Node, TypeFormatFlags } from "ts-morph";
+import { ModuleDeclarationKind, Node, TypeFormatFlags } from "ts-morph";
 
 import { MAX_SHAPE_DEPTH } from "@suss/behavioral-ir";
+import { defaultProjectRoot, pathInProject } from "@suss/behavioral-ir/files";
 
 import { recordFileDependency } from "../depTracking.js";
 import { isFunctionValued, recordTypeOrigins } from "../resolve/typeOrigins.js";
@@ -36,6 +37,7 @@ import {
   withMentionsHeld,
   writeNotedDefinitions,
 } from "./definitions.js";
+import { placeInNodeModules } from "./moduleName.js";
 import { isOutsideProject } from "./outsideProject.js";
 import {
   compareMembers,
@@ -506,18 +508,44 @@ function inStableOrder(symbols: TsSymbol[], reader: Node): NamedProperty[] {
 
 /** The earliest, since merged declarations come in the order files were read. */
 function earliestDeclaration(sym: TsSymbol): DeclaredAt | null {
+  if (isOnlyOnSiblings(sym)) {
+    return null;
+  }
   let earliest: DeclaredAt | null = null;
   for (const declaration of sym.getDeclarations()) {
     recordWhatDecides(declaration);
-    const at = {
-      ...declaringFilePlace(declaration.getSourceFile()),
-      start: declaration.getStart(),
-    };
+    const at = placeOf(declaration);
     if (earliest === null || compareAt(at, earliest) < 0) {
       earliest = at;
     }
   }
   return earliest;
+}
+
+/**
+ * Whether the checker gave an object literal's type this property because
+ * another member of the union has it, as `text` in `{ hole } | { text }`.
+ * It makes one such property for each name in the whole program, so the
+ * declaration is in whichever file happened to need the name first.
+ */
+function isOnlyOnSiblings(sym: TsSymbol): boolean {
+  const declaration = sym.getValueDeclaration();
+  if (
+    !sym.isOptional() ||
+    declaration === undefined ||
+    !Node.isObjectLiteralExpression(declaration.getParent())
+  ) {
+    return false;
+  }
+  const type = sym.getTypeAtLocation(declaration);
+  return type.isUndefined() || type.isNever();
+}
+
+function placeOf(declaration: Node): DeclaredAt {
+  return {
+    ...declaringFilePlace(declaration.getSourceFile()),
+    start: declaration.getStart(),
+  };
 }
 
 /**
@@ -547,30 +575,31 @@ function recordWhatDecides(property: Node): void {
   }
 }
 
-const NODE_MODULES = "/node_modules/";
-
 /**
  * A file's place in the order, which has to be the same wherever the
  * checkout and suss's own install are: a `Window` the project augments
  * gets the same member order in a copy under the temp folder. A library
  * file is spelled from inside its package, or by its name when it is in
- * no package. The project's files all share the checkout's folder, so
- * their full paths sort the same way in every copy.
+ * no package. A project file is spelled from its checkout's root, since the
+ * copy `check --base` reads takes sibling packages from the working tree.
  */
-function declaringFilePlace(file: SourceFile): Omit<DeclaredAt, "start"> {
-  const full = file.getFilePath();
-  if (!isOutsideProject(file)) {
-    return { library: false, file: full };
+function declaringFilePlace(file: SourceFile): FilePlace {
+  const known = places.get(file.compilerNode);
+  if (known !== undefined) {
+    return known;
   }
-  const installed = full.lastIndexOf(NODE_MODULES);
-  return {
-    library: true,
-    file:
-      installed === -1
-        ? full.slice(full.lastIndexOf("/") + 1)
-        : full.slice(installed + NODE_MODULES.length),
-  };
+  const full = file.getFilePath();
+  const place = isOutsideProject(file)
+    ? { library: true, file: placeInNodeModules(full) ?? file.getBaseName() }
+    : { library: false, file: pathInProject(full, defaultProjectRoot(full)) };
+  places.set(file.compilerNode, place);
+  return place;
 }
+
+type FilePlace = Omit<DeclaredAt, "start">;
+
+/** One place per file, since finding a checkout's root looks at the disk. */
+const places = new WeakMap<object, FilePlace>();
 
 /** The project's declarations come first, since in a library type it augments those are what a reader looks for. */
 function compareAt(a: DeclaredAt, b: DeclaredAt): number {
@@ -716,10 +745,13 @@ function shortHash(text: string): string {
 function refFromType(type: Type, ctx: ConvertContext): TypeShape {
   const symbol = type.getAliasSymbol() ?? type.getSymbol();
   if (symbol) {
-    const name = symbol.getName();
-    if (name && name !== "__type" && name !== "__object") {
+    const written = symbol.getName();
+    if (written && written !== "__type" && written !== "__object") {
       recordDeclarationsOf(symbol);
       const declaredIn = declaringFileOf(symbol);
+      const name = isModule(symbol)
+        ? stableTypeText(type, ctx.enclosing)
+        : written;
       return declaredIn === null
         ? { type: "ref", name }
         : { type: "ref", name, from: declaredIn };
@@ -748,15 +780,38 @@ function printedTypeName(type: Type, ctx: ConvertContext): string {
   return stableTypeText(type, ctx.enclosing, ctx.enclosing, PRINTED_NAME_FLAGS);
 }
 
-/** The project file declaring this symbol, or null when nothing in the project does. */
+/** A whole module, whose name to the checker is its absolute path in quotes. */
+const isModule = (symbol: TsSymbol): boolean =>
+  symbol.getName().startsWith('"');
+
+/**
+ * The project file declaring this symbol, or null when nothing in the
+ * project does. When several files add to one type, it is the file with the
+ * type itself, before any that adds to it in a `declare module` block.
+ */
 function declaringFileOf(symbol: TsSymbol): string | null {
-  for (const declaration of symbol.getDeclarations()) {
-    const file = declaration.getSourceFile();
-    if (!isOutsideProject(file)) {
-      return file.getFilePath();
-    }
-  }
-  return null;
+  const declarations = symbol
+    .getDeclarations()
+    .filter((declaration) => !isOutsideProject(declaration.getSourceFile()));
+  const [first] =
+    declarations.length < 2
+      ? declarations
+      : declarations.sort(
+          (a, b) =>
+            Number(isInDeclaredModule(a)) - Number(isInDeclaredModule(b)) ||
+            compareAt(placeOf(a), placeOf(b)),
+        );
+  return first?.getSourceFile().getFilePath() ?? null;
+}
+
+function isInDeclaredModule(declaration: Node): boolean {
+  return declaration
+    .getAncestors()
+    .some(
+      (above) =>
+        Node.isModuleDeclaration(above) &&
+        above.getDeclarationKind() !== ModuleDeclarationKind.Namespace,
+    );
 }
 
 function propertyTypeOf(sym: TsSymbol, enclosing: Node): Type | null {

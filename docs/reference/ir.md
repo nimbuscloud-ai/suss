@@ -216,7 +216,7 @@ Location tells you where the code is. Identity tells you what it is, whatever fi
 | `workspace` | The name of the project the file is in, from its `package.json`. |
 | `module` | The module of the application the unit is in, by the name the project's `suss.json` gives it. |
 | `inTests` | True when the unit is test code and `file` doesn't show it, because the file's own project starts below the directory `file` is measured from. |
-| `repository` | The git repository the extract ran in: its folder name, `path` from the repository's top to where `file` is measured from, its remote and the commit. |
+| `repository` | The git repository the extract ran in: its folder name (the main checkout's, for a linked worktree), `path` from the repository's top to where `file` is measured from, its remote and the commit. |
 
 A summary without a source position behind it, such as one read from a contract artifact, has no `span`.
 

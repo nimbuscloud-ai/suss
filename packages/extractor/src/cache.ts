@@ -69,10 +69,9 @@ import type { PackageLookups, PackagesFound } from "./installedPackages.js";
 import type { RunReads } from "./runReads.js";
 import type { RunUnread } from "./runUnread.js";
 
-// 15: the paths each file's imports were not found at, the package.json files
-// they went through, what other files pass into each file, and which bodies
-// each file's units start from.
-const SCHEMA_VERSION = "15";
+// 16: text in the project's own code that is also a placeholder for the
+// checkout's root is stored escaped.
+const SCHEMA_VERSION = "16";
 
 const INDEX = "index.json";
 

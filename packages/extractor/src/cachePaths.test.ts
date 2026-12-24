@@ -99,6 +99,23 @@ describe("storedPathsFor", () => {
     });
   });
 
+  it("reads code that has a placeholder in it back as it was written", () => {
+    const code = {
+      value: "\u0000checkout",
+      others: ["\u0000checkout-as-given", "\u0000checkout-from-source"],
+      sourceText: String.raw`const RESOLVED = "\u0000checkout";`,
+      file: "/work/a/src/x.ts",
+    };
+    const stored = storedPathsFor("/work/a", "/work/a").storedPiece(
+      JSON.stringify(code),
+    );
+
+    expect(readAt("/work/b", stored)).toEqual({
+      ...code,
+      file: "/work/b/src/x.ts",
+    });
+  });
+
   it("reads back a file written one line per element, as the cache writes them", () => {
     const stored = [...documentPieces(value)]
       .map(storedPathsFor("/work/a", "/work/a").storedPiece)

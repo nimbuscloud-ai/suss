@@ -21,6 +21,7 @@ import {
   linkCallsToSummaries,
   readSourceDocumentMetadata,
   summaryIdFromParts,
+  withRewrittenPaths,
   withSourceDocumentMetadata,
 } from "@suss/behavioral-ir";
 import {
@@ -74,7 +75,7 @@ export function nameSummaries(
   args: { workspace: string | null; projectRoot: string | undefined },
 ): void {
   for (const summary of summaries) {
-    spellPathNames(summary, args.projectRoot);
+    spellPathsOfId(summary, args.projectRoot);
     const place = placeInRun(summary.location.file, args);
     if (place.workspace !== null) {
       summary.location.workspace = place.workspace;
@@ -166,11 +167,11 @@ function placeInRun(
 }
 
 /**
- * A name that is a path on disk, such as the file a schema document is
- * named after, is spelled like any other path, so the id built from it
- * is the same on every machine.
+ * A path on disk that an id is built from is spelled like any other path,
+ * so the id is the same on every machine. Such a path is the name of a
+ * schema document, or the module in the boundary of a server action.
  */
-function spellPathNames(
+function spellPathsOfId(
   summary: BehavioralSummary,
   projectRoot: string | undefined,
 ): void {
@@ -179,6 +180,12 @@ function spellPathNames(
   }
   if (path.isAbsolute(summary.identity.name)) {
     summary.identity.name = pathFromRun(summary.identity.name, projectRoot);
+  }
+  const binding = summary.identity.boundaryBinding;
+  if (binding !== null) {
+    summary.identity.boundaryBinding = withRewrittenPaths(binding, (file) =>
+      pathFromRun(file, projectRoot),
+    );
   }
   const label = readSourceDocumentMetadata(summary)?.label;
   if (label !== undefined && path.isAbsolute(label)) {

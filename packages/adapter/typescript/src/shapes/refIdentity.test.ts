@@ -93,6 +93,44 @@ describe("a ref to a project type", () => {
   });
 });
 
+describe("a ref to a type that several files add to", () => {
+  const USE =
+    "import type {} from './added.js';\ndeclare const t: Tree;\nexport const root = t;\n";
+
+  it("gives the same file whichever was read first", () => {
+    const files: [string, string][] = [
+      ["src/size.d.ts", "interface Tree { size: number; child: Tree }\n"],
+      ["src/label.d.ts", "interface Tree { label: string }\n"],
+      ["src/use.ts", USE],
+    ];
+    const from = [files, [...files].reverse()].map((order) => {
+      const project = createTestProject();
+      for (const [file, source] of order) {
+        project.createSourceFile(file, source);
+      }
+      return childRefOf(project, "root").from;
+    });
+
+    expect(from[0]).toContain("src/label.d.ts");
+    expect(from[1]).toBe(from[0]);
+  });
+
+  it("gives the file with the type, not one that adds to it", () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      "src/added.ts",
+      "export {};\ndeclare module './models.js' {\n  interface Tree { note: string }\n}\n",
+    );
+    project.createSourceFile("src/models.ts", treeHolding("label"));
+    project.createSourceFile(
+      "src/use.ts",
+      `import type { Tree } from './models.js';\n${USE}`,
+    );
+
+    expect(childRefOf(project, "root").from).toContain("src/models.ts");
+  });
+});
+
 describe("a ref whose name the compiler printed", () => {
   // The enclosing file has no import for User, so the compiler prints it
   // qualified by the absolute path of its module.
