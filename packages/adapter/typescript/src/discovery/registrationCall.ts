@@ -230,6 +230,22 @@ export function discoverRegistrationCalls(
       resolution,
     );
 
+    if (receiver.kind === "none") {
+      return;
+    }
+
+    // The pack's `bindingExtraction` says whether the call gives a method
+    // and a path. A pack that declares neither, such as a message bus's
+    // `bus.on(event, handler)`, gets a function-call binding.
+    const written = (): OptionsRoute | null =>
+      bindingExtraction === undefined
+        ? null
+        : extractRouteInfoFromBinding(
+            node,
+            methodName,
+            bindingExtraction,
+            resolution,
+          );
     if (receiver.kind === "several") {
       results.push(
         ...declinedRegistration(
@@ -237,13 +253,11 @@ export function discoverRegistrationCalls(
           callee,
           methodName,
           kind,
+          written,
           receiver,
           resolution,
         ),
       );
-      return;
-    }
-    if (receiver.kind === "none") {
       return;
     }
     const subjectNode = receiver.node;
@@ -259,15 +273,14 @@ export function discoverRegistrationCalls(
     }
 
     const registrationSubjectId = nodeId(subjectNode);
-    const written = (): RouteAt | null =>
-      bindingExtraction === undefined
-        ? null
-        : extractRouteInfoFromBinding(
-            node,
-            methodName,
-            bindingExtraction,
-            resolution,
-          );
+    const placed = (route: RouteAt): RoutePlacement[] =>
+      routePlacements(
+        route,
+        subjectNode,
+        callee.getExpression(),
+        mountPrefixes,
+        resolution,
+      );
     const fromOptions =
       routeOptions === undefined
         ? null
@@ -277,14 +290,7 @@ export function discoverRegistrationCalls(
             methodName,
             registrationSubjectId,
             written,
-            placed: (route) =>
-              routePlacements(
-                route,
-                subjectNode,
-                callee.getExpression(),
-                mountPrefixes,
-                resolution,
-              ),
+            placed,
             resolution,
             anonymousLabels,
           });
@@ -307,20 +313,9 @@ export function discoverRegistrationCalls(
       return;
     }
 
-    // The pack's `bindingExtraction` says whether the call gives a method
-    // and a path. A pack that declares neither, such as a message bus's
-    // `bus.on(event, handler)`, gets a function-call binding.
     const routeWritten = written();
     const placements =
-      routeWritten === null
-        ? []
-        : routePlacements(
-            routeWritten,
-            subjectNode,
-            callee.getExpression(),
-            mountPrefixes,
-            resolution,
-          );
+      routeWritten === null ? [] : placementsOf(routeWritten, placed);
     if (handler !== null) {
       const chain =
         routeWrapperPattern === undefined
@@ -361,7 +356,11 @@ export function discoverRegistrationCalls(
     // The caller of this function supplies the handler, so the route is
     // reported with nothing behind it. Any other unread argument may
     // still be followed by a rule, so it is not reported as unreadable.
-    if (lastArg !== undefined && namesAParameter(lastArg)) {
+    if (
+      lastArg !== undefined &&
+      namesAParameter(lastArg) &&
+      passesMoreThanAPath(args, bindingExtraction)
+    ) {
       results.push(
         ...placements.map((placement) => ({
           func: null,
@@ -379,18 +378,28 @@ export function discoverRegistrationCalls(
   return results;
 }
 
+/** Whether a call has an argument after its path. `app.get(name)`, which reads a setting in Express, doesn't. */
+function passesMoreThanAPath(
+  args: readonly Node[],
+  binding: BindingExtraction | undefined,
+): boolean {
+  return (
+    binding?.path.type !== "fromArgument" ||
+    args.length > binding.path.position + 1
+  );
+}
+
 /** The first placement with a path, which an unnamed wrapper on the route is labelled with. */
-function firstPlaced(placements: readonly RoutePlacement[]): RouteAt | null {
-  for (const { routeInfo } of placements) {
-    if (routeInfo?.method != null && routeInfo.path !== null) {
-      return { method: routeInfo.method, path: routeInfo.path };
-    }
-  }
-  return null;
+function firstPlaced(
+  placements: readonly RoutePlacement[],
+): OptionsRoute | null {
+  const placed = placements.find(({ routeInfo }) => routeInfo?.path != null);
+  return placed?.routeInfo ?? null;
 }
 
 interface RouteAt {
-  method: string;
+  /** Null when suss couldn't read it. */
+  method: string | null;
   path: string;
 }
 
@@ -401,8 +410,8 @@ interface OptionsCall {
   methodName: string;
   registrationSubjectId: string;
   /** The route the call states outside its options, if it does. */
-  written: () => RouteAt | null;
-  /** Where that route is served, once for each path its router is mounted at. */
+  written: () => OptionsRoute | null;
+  /** Where a route is served, once for each path its router is mounted at. */
   placed: (route: RouteAt) => RoutePlacement[];
   resolution: ResolutionStore | undefined;
   anonymousLabels: Map<string, number>;
@@ -437,8 +446,7 @@ function unitsFromOptions(
   const read = readRouteOptions(object, options, resolution);
   const handler = handlerArgument ?? read.handler;
   const func = handler === null ? null : functionValueOf(handler, resolution);
-  const routes = statesRoute(options) ? read.routes : [at.written()];
-  const placements = routes.flatMap((route) => placedRoute(route, at.placed));
+  const placements = placementsRead(read, options, at);
   const chain = hookChainOf(call, read, placements[0]?.routeInfo ?? null, at);
   return [
     ...placements.map((placement) => ({
@@ -471,18 +479,46 @@ function registeredAs(
   return handlerArgument === undefined ? "property" : "lastArgument";
 }
 
-/** A route with one half unread keeps the half that was read, with no prefix in front of it. */
+/** Where the routes of a call with options are served, or one placement that says nothing when no route is stated. */
+function placementsRead(
+  read: ReadRouteOptions,
+  options: RouteOptions,
+  at: OptionsCall,
+): RoutePlacement[] {
+  if (statesRoute(options)) {
+    return read.routes.flatMap((route) => placedRoute(route, at.placed));
+  }
+
+  const written = at.written();
+  return written === null ? [{}] : placementsOf(written, at.placed);
+}
+
+/** Where a route is served. One whose path wasn't read keeps its method, and may be under any of its router's mounts. */
 function placedRoute(
-  route: OptionsRoute | null,
+  { method, path }: OptionsRoute,
   placed: OptionsCall["placed"],
 ): RoutePlacement[] {
-  if (route === null) {
-    return [{}];
-  }
-  if (route.method === null || route.path === null) {
-    return [{ routeInfo: route }];
-  }
-  return placed({ method: route.method, path: route.path });
+  return path === null
+    ? [{ routeInfo: { method, path } }]
+    : placed({ method, path });
+}
+
+/** Where a route written in the call is served, with a gap when its method or its path wasn't read. */
+export function placementsOf(
+  route: OptionsRoute,
+  placed: OptionsCall["placed"],
+): RoutePlacement[] {
+  const parts = [
+    ...(route.method === null ? ["method"] : []),
+    ...(route.path === null ? ["path"] : []),
+  ];
+  const placements = placedRoute(route, placed);
+  return parts.length === 0
+    ? placements
+    : placements.map((placement) => ({
+        ...placement,
+        unreadBinding: `suss couldn't read the ${parts.join(" and ")} this route is registered with, so it doesn't pair with anything`,
+      }));
 }
 
 /** What the options and the router's mount each left unread, as one text. */
@@ -639,16 +675,17 @@ function keyAsWritten(property: ObjectLiteralElementLike): string {
 /**
  * The registration whose receiver the store declined, said out loud.
  *
- * No route is claimed, since naming the app the walk happened to see
- * first would put a route somewhere it may not be. The handler is
- * still summarized, so a reader has the code the run left out and a
- * gap on it saying why. The README beside this file has the rest.
+ * The route has no path, since naming the app the walk happened to see
+ * first would put it somewhere it may not be. The handler is still
+ * summarized, so a reader has the code the run left out and a gap on it
+ * saying why. The README beside this file has the rest.
  */
 function declinedRegistration(
   call: CallExpression,
   callee: Node,
   methodName: string,
   kind: string,
+  written: () => OptionsRoute | null,
   receiver: Extract<ResolvedReceiver, { kind: "several" }>,
   resolution: ResolutionStore | undefined,
 ): DiscoveredUnit[] {
@@ -659,12 +696,16 @@ function declinedRegistration(
   if (handler === null) {
     return [];
   }
+  const route = written();
   return [
     {
       func: handler,
       kind,
       name: methodName,
       nameKind: "label",
+      ...(route === null
+        ? {}
+        : { routeInfo: { method: route.method, path: null } }),
       registeredBy: { call, as: "lastArgument" },
       unfollowed: {
         callee: callee.getText(),
@@ -770,7 +811,7 @@ export type RoutePlacement = Pick<
  * circle or there are too many to list.
  */
 export function routePlacements(
-  written: { method: string; path: string },
+  written: RouteAt,
   routerNode: Node | undefined,
   receiver: Node | undefined,
   mountPrefixes: MountPrefixIndex | undefined,
@@ -799,7 +840,7 @@ export function routePlacements(
   if (unread) {
     placed.push({
       routeInfo: { method: written.method, path: null },
-      unreadBinding: `${written.method} ${written.path} is on a router mounted under itself, or in more places than suss lists, so this route has no path and doesn't pair with anything`,
+      unreadBinding: `${routeWhere(written)} is on a router mounted under itself, or in more places than suss lists, so this route has no path and doesn't pair with anything`,
     });
   }
   return placed;
@@ -1695,29 +1736,18 @@ function routerBehind(
 }
 
 /**
- * Read a (method, path) pair from a registration-style call site
- * using the pack's own `bindingExtraction` config. Only fires when
- * both halves of the config target the registration call itself
- * (the HTTP pattern: method comes from `.get` / `.post` / etc., path
- * is the first argument). Returns null when either half points
- * elsewhere (e.g. `fromContract`, `fromFilename`): those shapes
- * need other discovery wiring and don't apply at the registration
- * call site.
- *
- * The point of routing through `bindingExtraction` rather than
- * hardcoding HTTP assumptions is that registrationCall is a generic
- * shape: any pack whose registration looks like
- * `subject.method(arg0, ..., handler)` can use it. Only packs whose
- * `bindingExtraction` says "the method name IS the method and arg N
- * IS the path" should get routed-boundary bindings; everything else
- * stays on the function-call fallback.
+ * The route a registration call states, read where the pack's
+ * `bindingExtraction` says its method and its path are. Null when the
+ * pack says one of them is elsewhere (`fromContract`, `fromFilename`),
+ * since the call registers no route by itself then. A method or a path
+ * suss can't read is null in the route, which is still a route.
  */
 function extractRouteInfoFromBinding(
   call: CallExpression,
   methodName: string,
   binding: BindingExtraction,
   resolution?: ResolutionStore,
-): { method: string; path: string } | null {
+): OptionsRoute | null {
   // Both halves on one argument's properties: the registration passes
   // a route object, `app.openapi(route, handler)`, with the method and
   // path on it. The object usually lives on a
@@ -1734,10 +1764,7 @@ function extractRouteInfoFromBinding(
     }
     const method = stringPropertyOf(arg, binding.method.property, resolution);
     const path = stringPropertyOf(arg, binding.path.property, resolution);
-    if (method === null || path === null) {
-      return null;
-    }
-    return { method: method.toUpperCase(), path };
+    return { method: method?.toUpperCase() ?? null, path };
   }
 
   if (
@@ -1747,25 +1774,30 @@ function extractRouteInfoFromBinding(
     return null;
   }
 
-  let method: string;
-  if (binding.method.position === "methodName") {
-    method = binding.method.nameMap?.[methodName] ?? methodName.toUpperCase();
-  } else {
-    const args = call.getArguments();
-    const arg = args[binding.method.position] as Node | undefined;
-    const literal = arg === undefined ? null : stringValueOf(arg, resolution);
-    if (literal === null) {
-      return null;
-    }
-    method = literal.toUpperCase();
+  const args = call.getArguments();
+  const pathArg = args[binding.path.position] as Node | undefined;
+  if (pathArg === undefined) {
+    return null;
   }
 
-  const pathArg = call.getArguments()[binding.path.position] as
-    | Node
-    | undefined;
-  const path =
-    pathArg === undefined
-      ? undefined
-      : routePatternFromArgument(pathArg, resolution);
-  return path === undefined ? null : { method, path };
+  return {
+    method: methodRegistered(args, methodName, binding.method, resolution),
+    path: routePatternFromArgument(pathArg, resolution) ?? null,
+  };
+}
+
+/** The method a registration is for, from the name of the method it calls or from one of its arguments. */
+function methodRegistered(
+  args: readonly Node[],
+  methodName: string,
+  from: Extract<BindingExtraction["method"], { type: "fromRegistration" }>,
+  resolution: ResolutionStore | undefined,
+): string | null {
+  if (from.position === "methodName") {
+    return from.nameMap?.[methodName] ?? methodName.toUpperCase();
+  }
+
+  const arg = args[from.position];
+  const written = arg === undefined ? null : stringValueOf(arg, resolution);
+  return written?.toUpperCase() ?? null;
 }

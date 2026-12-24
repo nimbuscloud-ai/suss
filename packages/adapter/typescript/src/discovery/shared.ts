@@ -381,9 +381,7 @@ export function unitDedupKey(unit: DiscoveredUnit): string {
       : `${at.getSourceFile().getFilePath()}:${at.getStart()}-${at.getEnd()}`,
     unit.kind,
     exportIdentityOf(unit),
-    unit.routeInfo === undefined
-      ? ""
-      : `${unit.routeInfo.method} ${unit.routeInfo.path}`,
+    routeIdentityOf(unit),
     unit.resolverInfo === undefined
       ? ""
       : `${unit.resolverInfo.typeName}.${unit.resolverInfo.fieldName}`,
@@ -404,6 +402,21 @@ export function unitDedupKey(unit: DiscoveredUnit): string {
       : requestKey(unit.callSite.request),
   ];
   return parts.join("-");
+}
+
+/** Two routes without a path that share a handler are told apart by the router each is on. */
+function routeIdentityOf({
+  routeInfo,
+  registrationSubjectId,
+}: DiscoveredUnit): string {
+  if (routeInfo === undefined) {
+    return "";
+  }
+
+  const route = `${routeInfo.method} ${routeInfo.path}`;
+  return routeInfo.path === null
+    ? `${route} ${registrationSubjectId ?? ""}`
+    : route;
 }
 
 /** One function exported under two names is two boundaries, so each name keeps its unit. */

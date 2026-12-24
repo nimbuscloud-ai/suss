@@ -98,9 +98,18 @@ describe("point suss at a directory holding several projects", () => {
     expect(run.stderr).toContain("suss extract -p job/tsconfig.json");
   });
 
-  it("loses the routes, which is what the notice is about", () => {
+  it("loses each route's method and path, which is what the notice is about", () => {
     expect(run.status).toBe(0);
-    expect(routesIn(file)).toEqual([]);
+    expect(routesIn(file)).toEqual(["null null", "null null"]);
+    expect(
+      readSummaries(file).flatMap(({ gaps }) =>
+        gaps.map((gap) => gap.description),
+      ),
+    ).toContainEqual(
+      expect.stringContaining(
+        "suss couldn't read the method and path this route is registered with",
+      ),
+    );
   });
 });
 

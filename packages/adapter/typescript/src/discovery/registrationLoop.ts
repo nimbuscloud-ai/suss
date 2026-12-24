@@ -1,27 +1,22 @@
-// registrationLoop.ts (discovery handler): expand a `for-of` loop
-// over a literal array of route specs into N virtual registrations.
-//
-// Recognized shape:
-//
-//   const routes = [
-//     { method: "get", path: "/users", handler: getUsers },
-//     ...
-//   ];
-//   for (const r of routes) app[r.method](r.path, r.handler);
-//
-// The iterable and each element's handler are asked of the fact
-// layer, so an array of routes shared between modules reads the same
-// as one written above the loop. Each element must be an object
-// whose `method` and `path` settle to strings, written out, as a
-// shorthand property, or brought in by a spread.
-//
-// Body filter: the loop body must reference the loop variable in
-// at least one CallExpression. Filters out unrelated loops without
-// requiring the body's exact shape.
+/**
+ * registrationLoop.ts (discovery handler): expand a `for-of` loop over a
+ * literal array of route specs into one registration for each element.
+ *
+ *   const routes = [{ method: "get", path: "/users", handler: getUsers }];
+ *   for (const r of routes) app[r.method](r.path, r.handler);
+ *
+ * The iterable and each element's handler are asked of the fact layer,
+ * so the array can be in another module. An element that lacks one of the
+ * three keys is left out. A method or a path suss can't read is a gap.
+ *
+ * The loop body must use the loop variable in a call, which leaves out
+ * unrelated loops without requiring the body's exact shape.
+ */
 
 import { type ForOfStatement, Node, type SourceFile } from "ts-morph";
 
 import {
+  placementsOf,
   registrationSubjectsOf,
   storeCanFindSubjects,
   subjectNodeFor,
@@ -43,6 +38,7 @@ import type { FunctionRoot } from "../conditions.js";
 import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { RegistrationSubjects } from "./registrationCall.js";
+import type { OptionsRoute } from "./routeOptions.js";
 import type { DiscoveredUnit } from "./shared.js";
 
 type LoopMatch = Extract<
@@ -155,12 +151,16 @@ function tryExpandLoop(
     if (route === null) {
       continue;
     }
-    out.push({
-      func: route.handler,
-      kind,
-      name: route.handlerName,
-      routeInfo: { method: route.method.toUpperCase(), path: route.path },
-    });
+    out.push(
+      ...placementsOf(route, (routeInfo) => [{ routeInfo }]).map(
+        (placement) => ({
+          func: route.handler,
+          kind,
+          name: route.handlerName,
+          ...placement,
+        }),
+      ),
+    );
   }
   return out.length > 0 ? out : null;
 }
@@ -244,31 +244,21 @@ function readRouteSpec(
   element: ObjectLiteralExpression,
   shape: LoopMatch["elementShape"],
   resolution: ResolutionStore | undefined,
-): {
-  method: string;
-  path: string;
-  handler: FunctionRoot;
-  handlerName: string;
-} | null {
-  const method = stringUnder(element, shape.methodKey, resolution);
-  const path = stringUnder(element, shape.pathKey, resolution);
+): (OptionsRoute & { handler: FunctionRoot; handlerName: string }) | null {
+  const method = propertyOf(element, shape.methodKey, resolution);
+  const path = propertyOf(element, shape.pathKey, resolution);
   const handler = propertyNamed(element, shape.handlerKey, resolution);
   const func =
     handler === null ? null : propertyFunctionOf(handler, resolution);
   if (method === null || path === null || handler === null || func === null) {
     return null;
   }
-  return { method, path, handler: func, handlerName: handlerName(handler) };
-}
-
-/** The string an element sets one of its keys to, written out, shorthand or spread in. */
-function stringUnder(
-  element: ObjectLiteralExpression,
-  key: string,
-  resolution: ResolutionStore | undefined,
-): string | null {
-  const value = propertyOf(element, key, resolution);
-  return value === null ? null : stringValueOf(value, resolution);
+  return {
+    method: stringValueOf(method, resolution)?.toUpperCase() ?? null,
+    path: stringValueOf(path, resolution),
+    handler: func,
+    handlerName: handlerName(handler),
+  };
 }
 
 /**
