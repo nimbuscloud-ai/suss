@@ -39,10 +39,11 @@ export interface BesideCall {
  * What the entries do with a call that has this method and path. A null
  * method is one suss couldn't read, which may be any.
  *
- * Two kinds of entry leave a doubt and don't serve the call. A rule with
- * `mayNotServe` covers the path and depends on something suss can't
- * tell. A `wrapper` is a function the config goes through that suss
- * couldn't read, and those usually add a build step and no route.
+ * Three kinds of entry leave a doubt and don't serve the call. A rule
+ * with `mayNotServe` covers the path and depends on something suss can't
+ * tell. One with `unreadPath` may be for another path. A `wrapper` is a
+ * function the config goes through that suss couldn't read, and those
+ * usually add a build step and no route.
  */
 export function besideCall(
   { pack, entries }: ServedBesideMetadata,
@@ -66,7 +67,7 @@ export function besideCall(
 }
 
 function doubtAbout(entry: ServedBesideEntry, pack: string): string | null {
-  const { by, file, line, written, mayNotServe } = entry;
+  const { by, file, line, written, mayNotServe, unreadPath } = entry;
   if (by === "wrapper") {
     return unreadClause({
       kind: "servedBeside",
@@ -79,11 +80,12 @@ function doubtAbout(entry: ServedBesideEntry, pack: string): string | null {
       ...(written === undefined ? {} : { written }),
     });
   }
-  if (mayNotServe === undefined) {
+  const whys = [unreadPath?.why ?? [], mayNotServe ?? []].flat();
+  if (whys.length === 0) {
     return null;
   }
   const code = written === undefined ? "" : ` \`${written}\``;
-  return `the ${by}${code} at ${file}:${line} may serve this call: ${mayNotServe}`;
+  return `the ${by}${code} at ${file}:${line} may serve this call: ${whys.join(", and ")}`;
 }
 
 /** Whether the entry's methods and requests include this call. */
