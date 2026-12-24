@@ -157,3 +157,86 @@ describe("a field of an Apollo server that isn't written in its map", () => {
     expect(await fieldsUncheckedAt("gql:Query.exhibits")).toEqual([]);
   });
 });
+
+describe("a server whose resolver map is loaded with require", () => {
+  /** What check reports and leaves unchecked for a client that selects `pet` and `owners`. */
+  async function checkedWith(resolvers: string): Promise<{
+    findings: string[];
+    unchecked: string[];
+  }> {
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { allowJs: true, jsx: "react-jsx" },
+        include: ["src"],
+      }),
+    );
+    write("src/schema.js", "exports.loadSchema = () => process.env.SCHEMA;");
+    write(
+      "src/server.js",
+      `const { ApolloServer } = require("@apollo/server");
+       const { loadSchema } = require("./schema");
+       const { resolvers } = require("./resolvers");
+       const server = new ApolloServer({ typeDefs: loadSchema(), resolvers });
+       module.exports = { server };`,
+    );
+    write("src/resolvers.js", resolvers);
+    write(
+      "src/client.tsx",
+      `import { gql, useQuery } from "@apollo/client";
+       const PETS = gql\`query Pets($id: ID!) { pet(id: $id) { name } owners { name } }\`;
+       export function usePets(id: string) {
+         return useQuery(PETS, { variables: { id } }).data;
+       }`,
+    );
+    await suss(
+      "extract",
+      ...["-f", "apollo", "-f", "apollo-client"],
+      ...["-o", "out/code.json"],
+    );
+    const report = JSON.parse(await suss("check", "--dir", "out", "--json"));
+    return {
+      findings: report.findings.map(
+        ({ kind, description }: { kind: string; description: string }) =>
+          `${kind} ${/"(Query\.\w+)"/.exec(description)?.[1]}`,
+      ),
+      unchecked: report.unchecked.graphqlFields.map(
+        ({ field }: { field: string }) => field,
+      ),
+    };
+  }
+
+  const PET = "const findPet = (_, { id }, { db }) => db.pets.find(id);\n";
+
+  it("reports a field without a resolver", async () => {
+    expect(
+      await checkedWith(
+        `${PET}const resolvers = { Query: { pet: findPet } };
+         module.exports = { resolvers };`,
+      ),
+    ).toEqual({
+      findings: ["boundaryFieldUnknown Query.owners"],
+      unchecked: [],
+    });
+  });
+
+  it("doesn't report a field that the file adds later", async () => {
+    expect(
+      await checkedWith(
+        `${PET}const resolvers = { Query: { pet: findPet } };
+         resolvers.Query.owners = () => [];
+         module.exports = { resolvers };`,
+      ),
+    ).toEqual({ findings: [], unchecked: [] });
+  });
+
+  it("lists a field that a library's map may have as unchecked", async () => {
+    expect(
+      await checkedWith(
+        `${PET}const { fields } = require("museum-fields");
+         const resolvers = { Query: { pet: findPet, ...fields } };
+         module.exports = { resolvers };`,
+      ),
+    ).toEqual({ findings: [], unchecked: ["Query.owners"] });
+  });
+});
