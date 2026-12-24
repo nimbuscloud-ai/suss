@@ -50,6 +50,7 @@ import {
   parameterNameAndType,
   restParameterName,
   runsInline,
+  scopeOfName,
   splatPatternOf,
   stringContentValue,
   stringLiteralValue,
@@ -143,7 +144,8 @@ export function readKey(
     return nodeId(filePath, node);
   }
   return (
-    loopVariableKey(filePath, node) ?? nameKeyIn(filePath, enclosing, node.text)
+    loopVariableKey(filePath, node) ??
+    nameKeyIn(filePath, scopeOfName(node, enclosing), node.text)
   );
 }
 
@@ -2670,11 +2672,7 @@ const readingsByTree: RememberedByTree<ScopeReading> = new WeakMap();
 
 /** The function whose scope a name read here belongs to, or null for the module's. */
 export function functionBinding(name: PyNode): PyNode | null {
-  for (
-    let fn = enclosingFunction(name);
-    fn !== null;
-    fn = enclosingFunction(fn)
-  ) {
+  for (let fn = scopeOfName(name); fn !== null; fn = scopeOfName(fn)) {
     const reading = scopeReadingOf(fn);
     if (reading.globals.has(name.text)) {
       return null;
