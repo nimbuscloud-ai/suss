@@ -9,6 +9,8 @@
  * the findings, which say which copy of the client they came from.
  */
 
+import path from "node:path";
+
 import {
   BOUNDARY_ROLE,
   boundaryInputReads,
@@ -21,7 +23,6 @@ import {
   summaryRef,
 } from "@suss/behavioral-ir";
 import { summaryWithDefinitionsInlined } from "@suss/checker";
-import { normalizePath } from "@suss/ir-core";
 
 import { sortedSet } from "./rows.js";
 
@@ -44,6 +45,7 @@ import type {
   ConformanceRow,
   EnvRow,
   FindingRow,
+  OperationRow,
   ResolverOutcome,
   ResolverRow,
   RouteRow,
@@ -68,6 +70,56 @@ interface RestRoute {
 
 const PATH_PARAMETER = /\{([^}?+*]+)[?+*]?\}/g;
 
+function closingParen(path: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < path.length; i += 1) {
+    if (path[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (path[i] === "(") {
+      depth += 1;
+    } else if (path[i] === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+function preserveCasePath(path: string): string {
+  let stripped = path;
+  if (stripped.includes("(")) {
+    let out = "";
+    let i = 0;
+    while (i < stripped.length) {
+      const match = /^:[a-zA-Z_]\w*\(/.exec(stripped.slice(i));
+      if (match === null) {
+        out += stripped[i];
+        i += 1;
+        continue;
+      }
+      const open = i + match[0].length - 1;
+      const close = closingParen(stripped, open);
+      if (close === -1) {
+        out += stripped.slice(i);
+        break;
+      }
+      out += stripped.slice(i, open);
+      i = close + 1;
+    }
+    stripped = out;
+  }
+
+  let normalized = stripped.replace(/:([a-zA-Z_]\w*)([?+*]?)/g, "{$1$2}");
+  if (normalized.length > 1 && normalized.endsWith("/")) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
+}
+
 function restRouteOf(
   binding: BoundaryBinding | null | undefined,
 ): RestRoute | null {
@@ -85,7 +137,7 @@ function restRouteOf(
     return null;
   }
 
-  const normalized = normalizePath(path);
+  const normalized = preserveCasePath(path);
   return {
     method,
     path: normalized.replace(PATH_PARAMETER, "{}"),
@@ -567,6 +619,10 @@ function shapeOutcomes(shape: TypeShape | null): ResolverOutcome[] {
     return ["null"];
   }
 
+  if (shape.type === "unknown") {
+    return ["unread"];
+  }
+
   if (shape.type === "union") {
     return shape.variants.flatMap(shapeOutcomes);
   }
@@ -593,7 +649,23 @@ function resolverOutcomes(summary: BehavioralSummary): ResolverOutcome[] {
   );
 }
 
-/** The GraphQL resolvers suss read, with their arguments and outcomes. */
+function resolverErrors(summary: BehavioralSummary): string[] {
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  return sortedSet(
+    spelledOut.transitions.flatMap((transition): string[] => {
+      if (
+        transition.output.type !== "throw" ||
+        readWrapperMetadata(transition)?.caught === true
+      ) {
+        return [];
+      }
+
+      return [transition.output.message ?? "unread"];
+    }),
+  );
+}
+
+/** The GraphQL resolvers suss read, with their arguments, outcomes, and error messages. */
 export function resolverRows(
   summaries: readonly BehavioralSummary[],
 ): ResolverRow[] {
@@ -607,6 +679,7 @@ export function resolverRows(
       return [];
     }
 
+    const errors = resolverErrors(summary);
     return [
       {
         kind: "resolver",
@@ -614,17 +687,131 @@ export function resolverRows(
         field: semantics.fieldName === "" ? "unread" : semantics.fieldName,
         args: resolverArgs(summary),
         outcomes: resolverOutcomes(summary),
+        errors,
       },
     ];
   });
   return merged(
     rows,
     (row) => `${row.type}.${row.field}`,
-    (a, b) => ({
-      ...a,
-      args: sortedSet([...a.args, ...b.args]),
-      outcomes: sortedSet([...(a.outcomes ?? []), ...(b.outcomes ?? [])]),
-    }),
+    (a, b) => {
+      const errors = sortedSet([...(a.errors ?? []), ...(b.errors ?? [])]);
+      return {
+        ...a,
+        args: sortedSet([...a.args, ...b.args]),
+        outcomes: sortedSet([...(a.outcomes ?? []), ...(b.outcomes ?? [])]),
+        errors,
+      };
+    },
+  );
+}
+
+const OPERATION_ROOT_TYPE: Record<string, string> = {
+  query: "Query",
+  mutation: "Mutation",
+  subscription: "Subscription",
+};
+
+/** Top-level field names selected inside a GraphQL operation document. */
+export function rootFieldsOfDocument(document: string): string[] {
+  const cleaned = document
+    .replace(/#[^\n]*/g, "")
+    .replace(/"(?:\\.|[^"\\])*"/g, '""');
+  const open = cleaned.indexOf("{");
+  if (open === -1) {
+    return [];
+  }
+
+  const fields: string[] = [];
+  let depth = 0;
+  let parenDepth = 0;
+  let token = "";
+  let skipNextName = false;
+  let expectAliasTarget = false;
+
+  const flush = (nextChar: string) => {
+    if (token === "") {
+      return;
+    }
+    const word = token;
+    token = "";
+    if (depth !== 1 || parenDepth > 0) {
+      return;
+    }
+    if (word === "on" || word === "...") {
+      skipNextName = true;
+      return;
+    }
+    if (skipNextName) {
+      skipNextName = false;
+      return;
+    }
+    if (nextChar === ":") {
+      expectAliasTarget = true;
+      return;
+    }
+    if (expectAliasTarget) {
+      expectAliasTarget = false;
+      fields.push(word);
+      return;
+    }
+    fields.push(word);
+  };
+
+  for (let i = open; i < cleaned.length; i += 1) {
+    const ch = cleaned[i] ?? "";
+    if (/[A-Za-z0-9_]/.test(ch)) {
+      token += ch;
+      continue;
+    }
+    flush(ch);
+    if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        break;
+      }
+    } else if (ch === "(") {
+      parenDepth += 1;
+    } else if (ch === ")") {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if (ch === "@") {
+      skipNextName = true;
+    }
+  }
+  return sortedSet(fields);
+}
+
+/** The root GraphQL fields suss read a client operation selecting. */
+export function graphqlOperationRows(
+  summaries: readonly BehavioralSummary[],
+): OperationRow[] {
+  const rows = summaries.flatMap((summary): OperationRow[] => {
+    const semantics = summary.identity.boundaryBinding?.semantics;
+    if (
+      semantics?.name !== "graphql-operation" ||
+      inMismatchClient(summary.location.file)
+    ) {
+      return [];
+    }
+
+    const type = OPERATION_ROOT_TYPE[semantics.operationType] ?? "unread";
+    const document = readGraphqlMetadata(summary)?.document;
+    if (document === undefined) {
+      return [];
+    }
+
+    return rootFieldsOfDocument(document).map((field) => ({
+      kind: "operation",
+      type,
+      field,
+    }));
+  });
+  return merged(
+    rows,
+    (row) => `${row.type}.${row.field}`,
+    (first) => first,
   );
 }
 
@@ -717,10 +904,24 @@ function workerReceives(summary: BehavioralSummary, bus: string): string[] {
   const params = spelledOut.inputs.filter(
     (input) => input.type === "parameter",
   );
+  const reads = summary.inputReads ?? [];
   if (bus === "bullmq") {
     const job = params.find((input) => input.role === "job");
+    if (job === undefined) {
+      return [];
+    }
+    const fromReads = reads.flatMap((read) =>
+      read.input === job.name &&
+      read.path[0] === "data" &&
+      read.path[1] !== undefined
+        ? [read.path[1]]
+        : [],
+    );
+    if (fromReads.length > 0) {
+      return sortedSet(fromReads);
+    }
     const data =
-      job?.shape?.type === "record" ? job.shape.properties.data : null;
+      job.shape?.type === "record" ? job.shape.properties.data : null;
     return data?.type === "record"
       ? sortedSet(Object.keys(data.properties))
       : [];
@@ -728,7 +929,18 @@ function workerReceives(summary: BehavioralSummary, bus: string): string[] {
 
   if (bus === "nats" || bus === "kafka") {
     const message = params.find((input) => input.role === "message");
-    return message?.shape?.type === "record"
+    if (message === undefined) {
+      return [];
+    }
+    const fromReads = reads.flatMap((read) =>
+      read.input === message.name && read.path[0] !== undefined
+        ? [read.path[0]]
+        : [],
+    );
+    if (fromReads.length > 0) {
+      return sortedSet(fromReads);
+    }
+    return message.shape?.type === "record"
       ? sortedSet(Object.keys(message.shape.properties))
       : [];
   }
@@ -736,7 +948,7 @@ function workerReceives(summary: BehavioralSummary, bus: string): string[] {
   return sortedSet(params.map((_, index) => `$${index}`));
 }
 
-/** The message-bus consumers suss read, with the payload keys or positional slots they receive. */
+/** The message-bus consumers suss read, with the handler name and payload fields read. */
 export function workerRows(
   summaries: readonly BehavioralSummary[],
 ): WorkerRow[] {
@@ -753,7 +965,12 @@ export function workerRows(
     return [
       {
         kind: "worker",
+        messageBus: semantics.messageBus,
         channel: semantics.channel ?? "unread",
+        handler:
+          summary.identity.nameKind === "label"
+            ? path.basename(summary.location.file)
+            : unitName(summary.identity.name),
         receives: workerReceives(summary, semantics.messageBus),
       },
     ];
@@ -862,11 +1079,41 @@ function summariesByRef(
   return byRef;
 }
 
+function findingField(
+  finding: Finding,
+  byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
+): string | undefined {
+  const explicit = finding.consumer.field ?? finding.provider.field;
+  if (explicit !== undefined && explicit !== "") {
+    return explicit;
+  }
+
+  const missing = sortedSet(fieldsMissing(finding, byRef));
+  if (missing.length > 0) {
+    return missing.join(", ");
+  }
+
+  if (
+    finding.kind === "boundaryFieldUnknown" &&
+    finding.boundary.semantics.name === "graphql-operation"
+  ) {
+    const stripped = finding.provider.summary.replace(
+      / \((?:unresolved|undeclared)\)$/,
+      "",
+    );
+    if (stripped !== finding.provider.summary) {
+      return stripped;
+    }
+  }
+
+  return undefined;
+}
+
 function findingRow(
   finding: Finding,
   byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
 ): FindingRow {
-  const missing = sortedSet(fieldsMissing(finding, byRef));
+  const field = findingField(finding, byRef);
   return {
     kind: "finding",
     from: inMismatchClient(finding.consumer.location.file)
@@ -875,7 +1122,7 @@ function findingRow(
     finding: finding.kind,
     boundary: boundaryLabel(finding.boundary),
     severity: finding.severity,
-    ...(missing.length === 0 ? {} : { field: missing.join(", ") }),
+    ...(field === undefined ? {} : { field }),
   };
 }
 
@@ -888,8 +1135,8 @@ export function findingRows(
 }
 
 /**
- * The same rows with the client function and the statuses each finding
- * is about. Two findings of one kind on one route would otherwise have
+ * The same rows with the client function, confidence, and the statuses each
+ * finding is about. Two findings of one kind on one route would otherwise have
  * the same key, and the comparison would only see one of them. A branch
  * that tests two statuses gets a finding for each, and one row for both.
  */
@@ -903,6 +1150,7 @@ export function findingRowsByUnit(
     const statuses = statusesAbout(finding, byRef, served);
     return {
       ...findingRow(finding, byRef),
+      confidence: finding.confidence?.level ?? "high",
       unit: unitName(finding.consumer.summary),
       ...(statuses.length === 0 ? {} : { statuses }),
     };

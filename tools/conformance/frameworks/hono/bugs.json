@@ -52,6 +52,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /members/notes",
         "severity": "warning",
+        "confidence": "low",
         "unit": "loadNotes",
         "statuses": [401]
       },
@@ -64,6 +65,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /studio/guests",
         "severity": "warning",
+        "confidence": "low",
         "unit": "countGuests",
         "statuses": [401]
       },

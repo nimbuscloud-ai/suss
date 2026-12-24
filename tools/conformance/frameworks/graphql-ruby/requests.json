@@ -54,6 +54,12 @@
       "field": "Mutation.reservePass",
       "headers": { "x-staff-token": "curator-secret" },
       "query": "mutation ($exhibitId: ID!, $visitor: String!) { reservePass(exhibitId: $exhibitId, visitor: $visitor) { pass { id } } }",
+      "variables": { "exhibitId": "ex-1", "visitor": "" }
+    },
+    {
+      "field": "Mutation.reservePass",
+      "headers": { "x-staff-token": "curator-secret" },
+      "query": "mutation ($exhibitId: ID!, $visitor: String!) { reservePass(exhibitId: $exhibitId, visitor: $visitor) { pass { id } } }",
       "variables": { "exhibitId": "ex-1", "visitor": "Sam" }
     },
     {

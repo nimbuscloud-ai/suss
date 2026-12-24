@@ -7,7 +7,7 @@
         "path": "/museum.v1.ExhibitService/GetExhibit"
       },
       "missing": true,
-      "bug": "@suss/framework-connect is a placeholder without patterns because gRPC was put off, so the missing Connect routes and typed client calls are expected in 0.42.4. router.service(ExhibitService, exhibitHandlers) serves POST /museum.v1.ExhibitService/GetExhibit with 200 and 404, and suss doesn't find any Connect routes."
+      "bug": "@suss/framework-connect is a placeholder without patterns because gRPC was put off, so the missing Connect routes and typed client calls are expected. router.service(ExhibitService, exhibitHandlers) serves POST /museum.v1.ExhibitService/GetExhibit with 200 and 404, and suss doesn't find any Connect routes."
     },
     {
       "row": {
@@ -89,24 +89,6 @@
       },
       "missing": true,
       "bug": "exhibits.archiveExhibit sends a POST request to /museum.v1.ExhibitService/ArchiveExhibit through the typed Connect client. suss doesn't read the call."
-    },
-    {
-      "row": {
-        "kind": "call",
-        "method": "GET",
-        "path": "/museum.v1.ExhibitService/GetExhibit"
-      },
-      "missing": true,
-      "bug": "Connect procedure paths are case-sensitive, so a call that differs from the route only in case gets a 404 from Connect. suss lowercases both sides of a pair to /museum.v1.exhibitservice/getexhibit and reports nothing when the cases differ."
-    },
-    {
-      "row": {
-        "kind": "call",
-        "method": "POST",
-        "path": "/rpc/museum.v1.TicketDeskService/CheckDesk"
-      },
-      "missing": true,
-      "bug": "Connect procedure paths under requestPathPrefix are case-sensitive too, so a call that differs from the route only in case gets a 404 from Connect. suss lowercases both sides of a pair to /rpc/museum.v1.ticketdeskservice/checkdesk and reports nothing when the cases differ."
     }
   ]
 }

@@ -12,19 +12,22 @@
       "type": "Exhibit",
       "field": "gallery",
       "args": ["floor"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": ["Gallery closed for restoration"]
     },
     {
       "type": "Mutation",
       "field": "archiveExhibit",
       "args": ["id"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": ["Staff token required"]
     },
     {
       "type": "Mutation",
       "field": "reservePass",
       "args": ["input"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": ["Pass already reserved", "Visitor is required"]
     },
     {
       "type": "Query",
@@ -36,13 +39,15 @@
       "type": "Query",
       "field": "deskHours",
       "args": ["desk"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": ["Desk is closed"]
     },
     {
       "type": "Query",
       "field": "exhibit",
       "args": ["id"],
-      "outcomes": ["error", "null", "value"]
+      "outcomes": ["error", "null", "value"],
+      "errors": ["Exhibit id is required"]
     },
     {
       "type": "Query",

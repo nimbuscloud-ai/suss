@@ -35,9 +35,29 @@
     }
   ],
   "workers": [
-    { "channel": "museum.archive_exhibit", "receives": ["$0"] },
-    { "channel": "museum.audit_pass", "receives": ["$0"] },
-    { "channel": "museum.tasks.send_notice", "receives": ["$0", "$1"] },
-    { "channel": "passes#museum.issue_pass", "receives": ["$0", "$1"] }
+    {
+      "messageBus": "celery",
+      "channel": "museum.archive_exhibit",
+      "handler": "ArchiveExhibitTask",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "museum.audit_pass",
+      "handler": "auditPass",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "museum.tasks.send_notice",
+      "handler": "sendNotice",
+      "receives": ["$0", "$1"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "passes#museum.issue_pass",
+      "handler": "issuePass",
+      "receives": ["$0", "$1"]
+    }
   ]
 }

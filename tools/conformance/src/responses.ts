@@ -98,7 +98,12 @@ interface RunningRedis {
   stop: () => Promise<void>;
 }
 
-async function startRedis(appName: string): Promise<RunningRedis> {
+const STOP_TIMEOUT_MS = 3_000;
+
+async function startRedis(
+  appName: string,
+  onStart: (cleanup: () => Promise<void>) => void,
+): Promise<RunningRedis> {
   const { binary, version } = findRedisServer(appName);
   const port = await freePort();
   const dir = runDirectory(path.join(os.tmpdir(), "suss-redis"), appName);
@@ -121,10 +126,16 @@ async function startRedis(appName: string): Promise<RunningRedis> {
       detached: true,
     },
   );
+  let cleaned = false;
   const cleanup = async () => {
+    if (cleaned) {
+      return;
+    }
+    cleaned = true;
     await stop(child);
     removeRunDirectory(dir);
   };
+  onStart(cleanup);
   try {
     await waitUntilOpen(child, port);
     return { port, version, stop: cleanup };
@@ -182,15 +193,33 @@ async function waitUntilOpen(child: ChildProcess, port: number): Promise<void> {
   throw new Error(`The app did not listen on ${port} in time.`);
 }
 
-/** Stops the app and what it started, which share the process group the script made for them. */
+/** Stops the app and what it started, escalating to SIGKILL after a time limit. */
 async function stop(child: ChildProcess): Promise<void> {
   if (child.pid === undefined || hasEnded(child)) {
     return;
   }
 
-  const exited = new Promise((resolve) => child.once("exit", resolve));
-  process.kill(-child.pid, "SIGTERM");
-  await exited;
+  const pid = child.pid;
+  const exited = new Promise<void>((resolve) => {
+    child.once("exit", () => resolve());
+  });
+  try {
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    return;
+  }
+  const timedOut = await Promise.race([
+    exited.then(() => false),
+    sleep(STOP_TIMEOUT_MS).then(() => true),
+  ]);
+  if (timedOut && !hasEnded(child)) {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      return;
+    }
+    await exited;
+  }
 }
 
 function routeOf(request: RouteRequest): { method: string; path: string } {
@@ -313,20 +342,31 @@ function sameGraphqlPath(
   );
 }
 
+export interface ProbeOutcome {
+  outcome: ResolverOutcome;
+  error?: string;
+}
+
 /**
- * Classifies one GraphQL probe response at `targetPath`. For a non-null
- * field, `null` at an ancestor in `data` with an error at `targetPath`
- * counts as `"error"` for that field.
+ * Classifies one GraphQL probe response at `targetPath` and returns the
+ * matching error message when it failed. For a non-null field, `null` at
+ * an ancestor in `data` with an error at `targetPath` counts as `"error"`.
  */
-export function outcomeAtPath(
+export function probeOutcomeAtPath(
   envelope: GraphqlEnvelope,
   field: string,
   targetPath: ReadonlyArray<string | number>,
-): ResolverOutcome {
-  if (
-    (envelope.errors ?? []).some((err) => sameGraphqlPath(err.path, targetPath))
-  ) {
-    return "error";
+): ProbeOutcome {
+  const matchedError = (envelope.errors ?? []).find((err) =>
+    sameGraphqlPath(err.path, targetPath),
+  );
+  if (matchedError !== undefined) {
+    return {
+      outcome: "error",
+      ...(matchedError.message === undefined
+        ? {}
+        : { error: matchedError.message }),
+    };
   }
 
   if (envelope.data === null || envelope.data === undefined) {
@@ -363,7 +403,15 @@ export function outcomeAtPath(
     );
   }
 
-  return leaf === null ? "null" : "value";
+  return { outcome: leaf === null ? "null" : "value" };
+}
+
+export function outcomeAtPath(
+  envelope: GraphqlEnvelope,
+  field: string,
+  targetPath: ReadonlyArray<string | number>,
+): ResolverOutcome {
+  return probeOutcomeAtPath(envelope, field, targetPath).outcome;
 }
 
 async function postGraphql(
@@ -463,6 +511,7 @@ async function sendAllGraphql(
     ownResolvers,
   );
   const outcomesByField = new Map<string, ResolverOutcome[]>();
+  const errorsByField = new Map<string, string[]>();
 
   for (const request of app.requests) {
     if (!isGraphqlRequest(request)) {
@@ -489,19 +538,31 @@ async function sendAllGraphql(
       },
       request.headers,
     );
-    const outcome = outcomeAtPath(envelope, request.field, targetPath);
+    const { outcome, error } = probeOutcomeAtPath(
+      envelope,
+      request.field,
+      targetPath,
+    );
     const earlier = outcomesByField.get(request.field) ?? [];
     outcomesByField.set(request.field, sortedSet([...earlier, outcome]));
-    console.log(`${request.field}  ${JSON.stringify(targetPath)}  ${outcome}`);
+    if (error !== undefined) {
+      const earlierErrors = errorsByField.get(request.field) ?? [];
+      errorsByField.set(request.field, sortedSet([...earlierErrors, error]));
+    }
+    console.log(
+      `${request.field}  ${JSON.stringify(targetPath)}  ${outcome}${error === undefined ? "" : ` (${error})`}`,
+    );
   }
 
   return [...schemaFields.entries()]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([key, meta]) => {
       const outcomes = outcomesByField.get(key);
+      const errors = errorsByField.get(key);
       return {
         ...meta,
         ...(outcomes === undefined ? {} : { outcomes }),
+        ...(errors === undefined ? {} : { errors }),
       };
     });
 }
@@ -538,7 +599,9 @@ async function sendAllQueue(
   const byWorker = new Map<string, WorkerResponses>();
   for (const worker of initial.workers) {
     byWorker.set(worker.channel, {
+      messageBus: worker.messageBus,
       channel: worker.channel,
+      handler: worker.handler,
       receives: sortedSet(worker.receives),
     });
   }
@@ -590,7 +653,9 @@ async function sendAllQueue(
     for (const delivered of result.delivered ?? []) {
       const earlier = byWorker.get(delivered.channel);
       byWorker.set(delivered.channel, {
+        messageBus: delivered.messageBus || earlier?.messageBus || "",
         channel: delivered.channel,
+        handler: delivered.handler || earlier?.handler || "",
         receives: sortedSet([
           ...(earlier?.receives ?? []),
           ...delivered.receives,
@@ -618,31 +683,51 @@ function inPathOrder(routes: readonly RouteResponses[]): RouteResponses[] {
   return [...routes].sort((a, b) => (key(a) < key(b) ? -1 : 1));
 }
 
-async function responsesOf(app: FrameworkApp, dir: string): Promise<Responses> {
+export async function responsesOf(
+  app: FrameworkApp,
+  dir: string,
+): Promise<Responses> {
   const installer = INSTALLERS[app.config.install];
   installer.install(dir);
-  const redis =
-    app.config.redis === true ? await startRedis(app.name) : undefined;
-  const port = await freePort();
-  const [command = "", ...args] = app.config.start;
-  const child = spawn(command, args, {
-    cwd: dir,
-    env: appEnvironment(app, port, redis?.port),
-    stdio: ["ignore", "inherit", "inherit"],
-    detached: true,
-  });
-  // A terminal's Ctrl-C doesn't reach the app, which is in a group of its
-  // own. Stopping the app fails the request in progress, and the script
-  // then cleans up and exits as it does after any error.
+  let child: ChildProcess | undefined;
+  let stopRedis: (() => Promise<void>) | undefined;
+  let aborted = false;
+  // Register before starting Redis or the app so Ctrl-C during startup still cleans up.
   const interrupted = () => {
-    void stop(child);
-    if (redis !== undefined) {
-      void redis.stop();
+    aborted = true;
+    if (child !== undefined) {
+      void stop(child);
+    }
+    if (stopRedis !== undefined) {
+      void stopRedis();
     }
   };
   process.once("SIGINT", interrupted);
   process.once("SIGTERM", interrupted);
   try {
+    const redis =
+      app.config.redis === true
+        ? await startRedis(app.name, (cleanup) => {
+            stopRedis = cleanup;
+            if (aborted) {
+              void cleanup();
+            }
+          })
+        : undefined;
+    if (aborted) {
+      throw new Error("Recording interrupted.");
+    }
+    const port = await freePort();
+    const [command = "", ...args] = app.config.start;
+    child = spawn(command, args, {
+      cwd: dir,
+      env: appEnvironment(app, port, redis?.port),
+      stdio: ["ignore", "inherit", "inherit"],
+      detached: true,
+    });
+    if (aborted) {
+      throw new Error("Recording interrupted.");
+    }
     await waitUntilOpen(child, port);
     const packages = Object.fromEntries(
       app.config.packages.map((name) => [name, installer.installed(dir, name)]),
@@ -674,9 +759,11 @@ async function responsesOf(app: FrameworkApp, dir: string): Promise<Responses> {
   } finally {
     process.off("SIGINT", interrupted);
     process.off("SIGTERM", interrupted);
-    await stop(child);
-    if (redis !== undefined) {
-      await redis.stop();
+    if (child !== undefined) {
+      await stop(child);
+    }
+    if (stopRedis !== undefined) {
+      await stopRedis();
     }
   }
 }

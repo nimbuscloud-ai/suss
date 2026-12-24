@@ -30,8 +30,23 @@
     }
   ],
   "workers": [
-    { "channel": "ExhibitAuditJob", "receives": ["$0"] },
-    { "channel": "archive#ArchiveExhibitJob", "receives": ["$0"] },
-    { "channel": "mailers#PassReceiptJob", "receives": ["$0", "$1"] }
+    {
+      "messageBus": "sidekiq",
+      "channel": "ExhibitAuditJob",
+      "handler": "perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "archive#ArchiveExhibitJob",
+      "handler": "perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "mailers#PassReceiptJob",
+      "handler": "perform",
+      "receives": ["$0", "$1"]
+    }
   ]
 }

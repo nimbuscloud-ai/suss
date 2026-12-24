@@ -10,7 +10,6 @@ from celery.signals import before_task_publish, task_prerun
 from museum import api, tasks
 from museum.worker import celery_app
 
-CONSUMED_QUEUES = {"default", "passes"}
 LOCK = threading.Lock()
 CURRENT_PRODUCER = ""
 CURRENT_SENDS: list[dict] = []
@@ -54,10 +53,13 @@ def on_publish(sender=None, body=None, routing_key=None, **kwargs):
 @task_prerun.connect
 def on_prerun(task=None, args=None, kwargs=None, **extra):
     queue = getattr(task.request, "delivery_info", {}).get("routing_key") or getattr(task, "queue", None)
+    handler = to_camel(task.run.__name__ if task.run.__name__ != "run" else type(task).__name__)
     with LOCK:
         DELIVERED.append(
             {
+                "messageBus": "celery",
                 "channel": channel_for(task.name, queue),
+                "handler": handler,
                 "receives": payload_slots(args, kwargs),
             }
         )
@@ -71,9 +73,12 @@ def registered_workers() -> list[dict]:
         queue = getattr(task, "queue", None)
         sig = inspect.signature(task.run)
         params = [p for p in sig.parameters.values() if p.name != "self"]
+        handler = to_camel(task.run.__name__ if task.run.__name__ != "run" else type(task).__name__)
         workers.append(
             {
+                "messageBus": "celery",
                 "channel": channel_for(name, queue),
+                "handler": handler,
                 "receives": [f"${i}" for i in range(len(params))],
             }
         )

@@ -12,7 +12,8 @@
       "type": "Exhibit",
       "field": "gallery",
       "args": ["floor"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": ["Gallery closed for restoration"]
     },
     {
       "type": "Exhibit",
@@ -24,25 +25,33 @@
       "type": "Mutation",
       "field": "cancelPass",
       "args": ["input"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": ["Pass not found"]
     },
     {
       "type": "Mutation",
       "field": "reservePass",
       "args": ["exhibitId", "visitor"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": [
+        "Pass already reserved",
+        "Unauthorized access to reservePass",
+        "Visitor is required"
+      ]
     },
     {
       "type": "Query",
       "field": "deskHours",
       "args": ["desk"],
-      "outcomes": ["error", "value"]
+      "outcomes": ["error", "value"],
+      "errors": ["Desk is closed"]
     },
     {
       "type": "Query",
       "field": "exhibit",
       "args": ["exhibitId"],
-      "outcomes": ["error", "null", "value"]
+      "outcomes": ["error", "null", "value"],
+      "errors": ["Exhibit id is required"]
     },
     {
       "type": "Query",

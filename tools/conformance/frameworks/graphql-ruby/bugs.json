@@ -10,9 +10,27 @@
         "outcomes": ["null"]
       },
       "removes": {
-        "outcomes": ["error"]
+        "outcomes": ["error"],
+        "errors": ["Pass not found"]
       },
-      "bug": "graphql-ruby treats a returned subclass of GraphQL::ExecutionError (PassRejectedError) as an error response in errors[]. suss only recognizes GraphQL::ExecutionError directly and fills the unknown return from the nullable field type, producing null and value without error."
+      "bug": "graphql-ruby treats a returned subclass of GraphQL::ExecutionError (PassRejectedError) as an error response in errors[] with message Pass not found. suss only recognizes GraphQL::ExecutionError directly and fills the unknown return from the nullable field type, producing null and value without error."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Mutation",
+        "field": "reservePass"
+      },
+      "adds": {
+        "errors": ["unread"]
+      },
+      "removes": {
+        "errors": [
+          "Pass already reserved",
+          "Unauthorized access to reservePass"
+        ]
+      },
+      "bug": "graphql-ruby returns Pass already reserved raised in Museum::Store.reserve_pass and synthesizes Unauthorized access to reservePass when authorized? returns false. suss misses the helper raise and records an unread throw message for authorized? returning false."
     },
     {
       "row": {
@@ -22,9 +40,10 @@
       },
       "removes": {
         "args": ["desk"],
-        "outcomes": ["error"]
+        "outcomes": ["error"],
+        "errors": ["Desk is closed"]
       },
-      "bug": "graphql-ruby accepts inline argument declarations inside field blocks and turns a GraphQL::ExecutionError raised inside DeskSchedule.hours_for into errors[]. suss doesn't read arguments declared in inline field blocks and doesn't propagate helper raises onto the field."
+      "bug": "graphql-ruby accepts inline argument declarations inside field blocks and turns Desk is closed raised inside DeskSchedule.hours_for into errors[]. suss doesn't read arguments declared in inline field blocks and doesn't propagate helper raises onto the field."
     },
     {
       "row": {

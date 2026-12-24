@@ -9,7 +9,7 @@
       "instead": {
         "channel": "PassReceiptJob"
       },
-      "bug": "Sidekiq pushes PassReceiptJob.set(queue: \"urgent\").perform_async(...) onto the urgent Redis queue, which a worker draining mailers, default, and archive never runs. suss ignores the queue override inside set(...) and records channel PassReceiptJob, pairing it with mailers#PassReceiptJob."
+      "bug": "Sidekiq pushes PassReceiptJob.set(queue: \"urgent\").perform_async(...) onto the urgent Redis queue. suss doesn't read the queue override inside set(...) and records channel PassReceiptJob."
     },
     {
       "row": {
@@ -20,28 +20,6 @@
         "channel": "ArchiveExhibitJob"
       },
       "bug": "Sidekiq inherits sidekiq_options queue: \"archive\" from BaseMuseumJob onto ArchiveExhibitJob. suss only reads sidekiq_options declared directly in the subclass body, binding the worker to ArchiveExhibitJob without the archive queue."
-    },
-    {
-      "row": {
-        "kind": "send",
-        "producer": "enqueueArchive",
-        "channel": "archive#ArchiveExhibitJob"
-      },
-      "instead": {
-        "channel": "ArchiveExhibitJob"
-      },
-      "bug": "Sidekiq pushes ArchiveExhibitJob.perform_async(...) onto the archive queue inherited from BaseMuseumJob. suss records sends under the bare class name ArchiveExhibitJob without a queue prefix."
-    },
-    {
-      "row": {
-        "kind": "send",
-        "producer": "enqueueReceipt",
-        "channel": "mailers#PassReceiptJob"
-      },
-      "instead": {
-        "channel": "PassReceiptJob"
-      },
-      "bug": "Sidekiq pushes PassReceiptJob.perform_async(...) onto the mailers queue declared by sidekiq_options. suss records sends under the bare class name PassReceiptJob without the queue prefix."
     },
     {
       "row": {

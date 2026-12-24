@@ -7,6 +7,7 @@
         "finding": "messageBusConsumerOrphan",
         "boundary": "{\"name\":\"message-bus\",\"messageBus\":\"nats\",\"channel\":\"pass.issued\"}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "handlePassIssued"
       },
       "bug": "emitPassIssued sends pass.issued via ClientProxy.emit and NestJS delivers it to handlePassIssued. Because suss doesn't read ClientProxy sends, check reports a false messageBusConsumerOrphan warning on handlePassIssued."
@@ -18,6 +19,7 @@
         "finding": "messageBusConsumerOrphan",
         "boundary": "{\"name\":\"message-bus\",\"messageBus\":\"nats\",\"channel\":\"pass.find\"}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "findPass"
       },
       "bug": "requestFindPass sends pass.find via ClientProxy.send and NestJS delivers it to findPass. Because suss doesn't read ClientProxy sends, check reports a false messageBusConsumerOrphan warning on findPass."
@@ -28,20 +30,9 @@
         "channel": "{\"cmd\":\"archive_exhibit\"}"
       },
       "instead": {
-        "channel": "unread",
-        "receives": []
+        "channel": "unread"
       },
-      "bug": "NestJS matches object-form @MessagePattern({ cmd: \"archive_exhibit\" }) and delivers exhibitId in @Payload(). suss leaves object-form patterns with a null channel and doesn't record @Payload() fields."
-    },
-    {
-      "row": {
-        "kind": "worker",
-        "channel": "pass.issued"
-      },
-      "removes": {
-        "receives": ["passId", "visitor"]
-      },
-      "bug": "NestJS delivers passId and visitor to @Payload() on handlePassIssued. suss maps @Payload() to the message parameter role without recording the payload fields."
+      "bug": "NestJS matches object-form @MessagePattern({ cmd: \"archive_exhibit\" }) against the serialized pattern. suss leaves object-form patterns with a null channel."
     },
     {
       "row": {

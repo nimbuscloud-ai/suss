@@ -57,7 +57,9 @@ class RecordServerMiddleware
     result = yield
     LOCK.synchronize do
       CURRENT[:delivered] << {
+        messageBus: "sidekiq",
         channel: channel_for(queue, job["class"]),
+        handler: "perform",
         receives: slots_for(job["args"])
       }
     end
@@ -90,7 +92,9 @@ def declared_workers
     queue = klass.get_sidekiq_options["queue"]
     arity = klass.instance_method(:perform).parameters.length
     {
+      messageBus: "sidekiq",
       channel: channel_for(queue, klass.name),
+      handler: "perform",
       receives: arity.times.map { |i| "$#{i}" }
     }
   end
@@ -111,12 +115,8 @@ server = WEBrick::HTTPServer.new(
   Logger: WEBrick::Log.new(File::NULL)
 )
 
-shutdown = proc do
-  server.shutdown
-  embedded.stop
-end
-trap("TERM", &shutdown)
-trap("INT", &shutdown)
+trap("TERM") { server.shutdown }
+trap("INT") { server.shutdown }
 
 server.mount_proc "/__suss_workers" do |_req, res|
   res["content-type"] = "application/json"
@@ -150,4 +150,8 @@ server.mount_proc "/__suss_trigger" do |req, res|
   res.body = JSON.generate({ sends: sends, delivered: delivered })
 end
 
-server.start
+begin
+  server.start
+ensure
+  embedded.stop
+end

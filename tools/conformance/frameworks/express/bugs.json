@@ -49,6 +49,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /export",
         "severity": "warning",
+        "confidence": "high",
         "unit": "exportRows",
         "statuses": [500]
       },
@@ -61,6 +62,7 @@
         "finding": "unhandledProviderCase",
         "boundary": "GET /books/{}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "canReadBook",
         "statuses": [403]
       },
@@ -73,6 +75,7 @@
         "finding": "unhandledProviderCase",
         "boundary": "GET /books/{}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "canReadBook",
         "statuses": [404]
       },

@@ -25,8 +25,23 @@
     }
   ],
   "workers": [
-    { "channel": "pass.find", "receives": ["passId"] },
-    { "channel": "pass.issued", "receives": ["passId", "visitor"] },
-    { "channel": "{\"cmd\":\"archive_exhibit\"}", "receives": ["exhibitId"] }
+    {
+      "messageBus": "nats",
+      "channel": "pass.find",
+      "handler": "findPass",
+      "receives": ["passId"]
+    },
+    {
+      "messageBus": "nats",
+      "channel": "pass.issued",
+      "handler": "handlePassIssued",
+      "receives": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "nats",
+      "channel": "{\"cmd\":\"archive_exhibit\"}",
+      "handler": "archiveExhibit",
+      "receives": ["exhibitId"]
+    }
   ]
 }

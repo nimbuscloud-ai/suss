@@ -27,6 +27,7 @@ import { INSTALLERS } from "./installers.js";
 import {
   clientCalls,
   findingRowsByUnit,
+  graphqlOperationRows,
   resolverRows,
   sendRows,
   servedRows,
@@ -65,6 +66,7 @@ function describeApp(app: FrameworkApp): void {
         ...servedRows(summaries),
         ...calledRows(app, clientCalls(summaries)),
         ...resolverRows(summaries),
+        ...graphqlOperationRows(summaries),
         ...sendRows(summaries),
         ...workerRows(summaries),
         ...findingRowsByUnit(check.findings, summaries),

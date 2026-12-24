@@ -41,8 +41,23 @@
     }
   ],
   "workers": [
-    { "channel": "digests", "receives": ["wing"] },
-    { "channel": "receipts", "receives": ["passId", "visitor"] },
-    { "channel": "scans", "receives": ["exhibitId"] }
+    {
+      "messageBus": "bullmq",
+      "channel": "digests",
+      "handler": "workers.ts",
+      "receives": ["wing"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "receipts",
+      "handler": "processors.ts",
+      "receives": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "scans",
+      "handler": "scan-processor.mjs",
+      "receives": ["exhibitId"]
+    }
   ]
 }

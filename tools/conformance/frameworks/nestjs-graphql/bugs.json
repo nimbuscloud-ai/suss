@@ -7,6 +7,8 @@
         "finding": "boundaryFieldUnknown",
         "boundary": "{\"name\":\"graphql-operation\",\"operationName\":\"GetDeskHours\",\"operationType\":\"query\"}",
         "severity": "warning",
+        "confidence": "high",
+        "field": "Query.deskHours",
         "unit": "getDeskHours"
       },
       "bug": "NestJS GraphQL inherits @Query() deskHours from abstract BaseCatalogResolver onto DeskResolver, so GetDeskHours selects a valid root field. Because suss doesn't inherit resolver methods from undecorated base classes, check reports boundaryFieldUnknown on GetDeskHours."
@@ -28,9 +30,10 @@
       },
       "removes": {
         "args": ["id"],
-        "outcomes": ["error"]
+        "outcomes": ["error"],
+        "errors": ["Staff token required"]
       },
-      "bug": "NestJS GraphQL runs @UseGuards(StaffGuard) before archiveExhibit (returning an error when the staff token is missing) and binds @Args(\"id\") to the id argument. suss neither composes @UseGuards onto GraphQL resolvers nor records argument names from @Args(\"id\")."
+      "bug": "NestJS GraphQL runs @UseGuards(StaffGuard) before archiveExhibit (returning Staff token required when the staff token is missing) and binds @Args(\"id\") to the id argument. suss neither composes @UseGuards onto GraphQL resolvers nor records argument names from @Args(\"id\")."
     },
     {
       "row": {
@@ -39,9 +42,10 @@
         "field": "reservePass"
       },
       "removes": {
-        "args": ["input"]
+        "args": ["input"],
+        "errors": ["Pass already reserved"]
       },
-      "bug": "NestJS GraphQL exposes @Args(\"input\") as the input argument on Mutation.reservePass. suss maps @Args to the generic args parameter role without recording the argument name or shape."
+      "bug": "NestJS GraphQL exposes @Args(\"input\") as input and returns Pass already reserved thrown by StoreService.reservePass in errors[]. suss doesn't record @Args names and misses errors thrown inside helper methods."
     },
     {
       "row": {

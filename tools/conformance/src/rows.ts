@@ -9,7 +9,7 @@
 
 export type Status = number | "unread";
 
-export type ResolverOutcome = "error" | "null" | "value";
+export type ResolverOutcome = "error" | "null" | "unread" | "value";
 
 export interface RouteRow {
   kind: "route";
@@ -51,7 +51,6 @@ export interface CallRow {
   path: string;
 }
 
-/** One GraphQL field with a resolver of its own, its arguments, and the outcomes it produces. */
 export interface ResolverRow {
   kind: "resolver";
   type: string;
@@ -59,9 +58,17 @@ export interface ResolverRow {
   args: string[];
   /** Left out when no probe request covered this field. */
   outcomes?: ResolverOutcome[];
+  /** Error messages thrown by the resolver, left out when no error occurred or when unprobed. */
+  errors?: string[];
 }
 
-/** One background job or message send a producer makes. */
+/** A root GraphQL field that suss reads at least one client operation selecting. */
+export interface OperationRow {
+  kind: "operation";
+  type: string;
+  field: string;
+}
+
 export interface SendRow {
   kind: "send";
   producer: string;
@@ -72,11 +79,12 @@ export interface SendRow {
   payload: string[];
 }
 
-/** One background worker or message consumer on a channel. */
 export interface WorkerRow {
   kind: "worker";
+  messageBus: string;
   channel: string;
-  /** Payload field names, or `$0`, `$1` for positional arguments, that arrive in the handler. */
+  handler: string;
+  /** Payload field names, or `$0`, `$1` for positional arguments. */
   receives: string[];
 }
 
@@ -102,6 +110,7 @@ export interface FindingRow {
   finding: string;
   boundary: string;
   severity: string;
+  confidence?: string;
   field?: string;
   /** The client function, in a framework app, where several functions can call one route. */
   unit?: string;
@@ -122,6 +131,7 @@ export type ConformanceRow =
   | ClientRow
   | CallRow
   | ResolverRow
+  | OperationRow
   | SendRow
   | WorkerRow
   | StoreRow
@@ -154,6 +164,7 @@ const KEY_OF: KeyOf = {
   client: (row) => `client ${row.unit} ${row.method} ${row.path}`,
   call: (row) => `call ${row.method} ${row.path}`,
   resolver: (row) => `resolver ${row.type}.${row.field}`,
+  operation: (row) => `operation ${row.type}.${row.field}`,
   send: (row) =>
     `send ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
   worker: (row) => `worker ${row.channel}`,

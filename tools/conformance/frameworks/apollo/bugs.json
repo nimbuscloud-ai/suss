@@ -7,6 +7,8 @@
         "finding": "boundaryFieldUnknown",
         "boundary": "{\"name\":\"graphql-operation\",\"operationName\":\"GetDeskHours\",\"operationType\":\"query\"}",
         "severity": "warning",
+        "confidence": "high",
+        "field": "Query.deskHours",
         "unit": "getDeskHours"
       },
       "bug": "Apollo Server registers Query.deskHours from the object returned by buildDeskQueries(), so GetDeskHours selects a valid root field. Because suss doesn't follow buildDeskQueries(), check reports boundaryFieldUnknown on GetDeskHours."
@@ -28,6 +30,17 @@
       },
       "missing": true,
       "bug": "Apollo Server registers object-form subscription resolvers with subscribe and resolve functions on Subscription. suss skips non-function field properties in the resolvers map."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Mutation",
+        "field": "reservePass"
+      },
+      "removes": {
+        "errors": ["Pass already reserved", "Staff token required"]
+      },
+      "bug": "Apollo Server returns errors thrown by helper functions requireStaff (Staff token required) and store.reservePass (Pass already reserved) in errors[]. suss only records the inline Visitor is required throw and misses errors thrown inside helper calls."
     }
   ]
 }
