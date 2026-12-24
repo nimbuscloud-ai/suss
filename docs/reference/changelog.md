@@ -7,6 +7,72 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.42.5 (2026-12-24)
+
+0.42.5 fixes a severe slowdown in 0.42.4. If you installed 0.42.4, please upgrade.
+
+### The slowdown
+
+0.42.4 could take minutes on code where many places call one helper that returns its argument:
+
+```js
+function withDefaults(options = {}) {
+  options.timeout ??= 1000;
+  return options;
+}
+
+options = withDefaults(options); // in 25 places or more
+```
+
+These are processor seconds for one small file, on an M2 Max Mac:
+
+| Callers | Language | 0.42.3 | 0.42.4 | 0.42.5 |
+|---|---|---|---|---|
+| 25 | JavaScript | 1.9 | 6.0 | 1.8 |
+| 50 | JavaScript | 2.3 | 82.5 | 2.7 |
+| 50 | Python | 1.3 | 30.4 | 1.2 |
+| 50 | Ruby | 1.1 | 15.4 | 1.0 |
+| 200 | JavaScript | 11.3 | not run | 13.8 |
+
+A JavaScript app with 111 such calls went from 176.6 to 18.5 seconds. With 100 callers or more, JavaScript still takes a quarter to a half longer than in 0.42.3. The output of 0.42.4 was right, it only took too long ([#1930](https://github.com/nimbuscloud-ai/suss/pull/1930)).
+
+### Faster runs without a tsconfig
+
+suss now keeps a cache for projects without a `tsconfig.json`, which includes most JavaScript projects. With nothing changed, a run on a large Express app takes 1.1 seconds instead of 21.5 on an M2 Max Mac. After an edit, suss reads only the files the edit can affect ([#1920](https://github.com/nimbuscloud-ai/suss/pull/1920)).
+
+### Hono middleware runs in the right order
+
+```ts
+app.get("/health", health);
+app.use("*", logRequest, requireUser); // requireUser sends a 401
+app.route("/orders", orders);
+```
+
+In Hono, the middleware here runs for `/orders` and not for `/health`, because `/health` is registered first. suss had it the other way round, and it read only the first function in a `use`. Routes now have the statuses Hono sends, so `suss check` can report different findings for a Hono app ([#1924](https://github.com/nimbuscloud-ai/suss/pull/1924)).
+
+### Fewer wrong findings
+
+- **A client that handles a 5xx is right to do so.** suss called that branch dead when no path of the route sends a 500 or more. It doesn't any more, in any framework ([#1916](https://github.com/nimbuscloud-ai/suss/pull/1916)).
+- **Defaults in Python and Ruby clients.** With `body.get("data", body)` or `body.fetch("data", body)`, suss said that the response must have a `data` field. It follows the default now ([#1926](https://github.com/nimbuscloud-ai/suss/pull/1926)).
+
+### If you wrote a pack
+
+A `wraps` entry has a new field, `runs`, that says in which order the framework runs its middleware. We recommend it for every wrapper. Packs that use the fields from 0.42.4 keep working ([#1929](https://github.com/nimbuscloud-ai/suss/pull/1929)).
+
+### Known limits
+
+The limits listed under 0.42.4 still apply, except the one about projects without a `tsconfig.json`. A resolver map that an Apollo server loads with `require` can also be reported as partly unread.
+
+The first run after the upgrade reads everything again, because suss doesn't use a cache that an earlier version wrote.
+
+### Upgrade
+
+```sh
+npm install -D @suss/cli@0.42.5
+```
+
+Or run `npx @suss/cli@0.42.5`. If you use the MCP server, `@suss/mcp` has the same version. If you pin the GitHub action to a release, move it to `@v0.42.5`.
+
 ## 0.42.4 (2026-12-24)
 
 0.42.4 finds many of the routes and statuses that suss missed in NestJS, Fastify, Next.js, Rails and Flask-RESTX. It also fixes cases where suss gave an outdated result, or no result at all because of one file.
