@@ -59,7 +59,7 @@ Three layers do the work.
 
   <rect class="box" x="60" y="220" width="540" height="86" rx="6" />
   <text class="label" x="330" y="242" text-anchor="middle">2. One rule set joins the facts into a value graph</text>
-  <text class="note" x="330" y="260" text-anchor="middle">318 rules. 20 of them derive stepsTo(x, y, kind): one hop from a value to a value.</text>
+  <text class="note" x="330" y="260" text-anchor="middle">Some of the rules derive stepsTo(x, y, kind): one hop from a value to a value.</text>
   <text class="note" x="330" y="277" text-anchor="middle">reaches is the transitive closure of those hops, and it records</text>
   <text class="note" x="330" y="294" text-anchor="middle">the strongest kind of step the walk took.</text>
 
@@ -87,7 +87,7 @@ Three layers do the work.
   <text class="note" x="535" y="450" text-anchor="middle">the same stop, for a</text>
   <text class="note" x="535" y="466" text-anchor="middle">walk that ran a call</text>
 
-  <text class="note" x="330" y="498" text-anchor="middle">and comesFrom, objectOf, resolves: 161 question rules feeding 100 answer relations</text>
+  <text class="note" x="330" y="498" text-anchor="middle">and comesFrom, objectOf and resolves, each with its own place to stop the walk</text>
 </svg>
 
 ## Layer 1: facts from the adapter
@@ -164,11 +164,11 @@ What `__enter__` returns depends on the library. The pack declares `entersAsSelf
 
 ## Layer 2: the value graph
 
-`RESOLUTION_RULES` in `packages/resolution/src/index.ts` is 318 rules. 20 of them derive `stepsTo(x, y, kind)`, which says the value `x` leads to the value `y` in one hop.
+The rules are in `RESOLUTION_RULES` in `packages/resolution/src/index.ts`. Some of them derive `stepsTo(x, y, kind)`, which says the value `x` leads to the value `y` in one hop.
 
-Two of them, for an argument and a property read, are written as `stepsTo` directly. The other eighteen are written as `hop`, and each gets a `stepsTo` twin, since a walk under a receiver context reads `hop`.
+The ones for an argument and a property read are written as `stepsTo` directly. The others are written as `hop`, and each gets a `stepsTo` twin, since a walk under a receiver context reads `hop`.
 
-An adapter can add more hops, each with its twin, and those aren't among the 318. The Ruby adapter adds one, for `Const.new`.
+An adapter can add hops of its own, each with its twin. The Ruby adapter adds one, for `Const.new`.
 
 ```ts
 rule("nameHop", [v("x"), v("y")], [lit("binds", v("x"), v("y"))], "alias"),
@@ -274,9 +274,9 @@ The closure by itself has no answer in it. A question is `reaches` plus a condit
 
 `resolves` is the one `suss ask why` proves.
 
-At the bottom of the same file, `RESOLUTION_QUESTIONS` turns each of those into an answer keyed by the value somebody asked about. It's 161 question rules feeding 100 answer relations.
+At the bottom of the same file, `RESOLUTION_QUESTIONS` turns each of those into an answer keyed by the value somebody asked about.
 
-They're written as rules rather than as loops in the caller, because `deriveOnDemand` reads them to work out how far to follow each chain.
+The questions are written as rules rather than as loops in the caller, because `deriveOnDemand` reads them to work out how far to follow each chain.
 
 ## A worked value graph: the Prisma singleton
 
