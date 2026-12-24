@@ -27,9 +27,6 @@ export interface LiteralStep {
   combinedSlots: readonly number[];
   /** Filled from `combinedSlots` right before each lookup. */
   combinedValues: Atom[];
-  /** The first column a bound variable fixes, or -1. A read is noted there before any constant's column. */
-  noteColumn: number;
-  noteSlot: number;
   /** Columns a match has to agree with already, and the slot each is compared to. */
   checkColumns: readonly number[];
   checkSlots: readonly number[];
@@ -317,8 +314,6 @@ function literalStep(
     combinedMask: 0,
     combinedSlots: [] as number[],
     combinedValues: [] as Atom[],
-    noteColumn: -1,
-    noteSlot: -1,
     checkColumns: [] as number[],
     checkSlots: [] as number[],
     writeColumns: [] as number[],
@@ -344,10 +339,6 @@ function literalStep(
     if (column < 31) {
       step.combinedMask |= 1 << column;
       step.combinedSlots.push(slot);
-    }
-    if (step.noteColumn === -1 && literal.terms[column]?.type === "variable") {
-      step.noteColumn = column;
-      step.noteSlot = slot;
     }
   });
   return step;

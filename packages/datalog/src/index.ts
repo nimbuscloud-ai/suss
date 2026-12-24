@@ -35,7 +35,6 @@ import {
   chargeRule,
   isProfiling,
 } from "./profile.js";
-import { noteIn, type ReadLog } from "./reads.js";
 import {
   addToBucket,
   addToCombined,
@@ -76,7 +75,6 @@ export {
   type QuestionTally,
   type RuleCost,
 } from "./profile.js";
-export { noteReads, type ReadsNoted } from "./reads.js";
 export { tupleKey, tupleKeyParts } from "./tupleKey.js";
 export {
   type Proof,
@@ -189,9 +187,6 @@ export class Database {
   /** @internal Nesting depth of active evaluate() calls on this database. */
   derivingDepth = 0;
 
-  /** @internal Where reads are noted while `noteReads` runs. */
-  readLog: ReadLog | null = null;
-
   /** Which rows led to which, for a caller that keeps the rows of many questions. */
   leadNotes: LeadNotes | null = null;
 
@@ -214,7 +209,6 @@ export class Database {
       tuples: [],
       columns: [],
       combined: new Map(),
-      removed: 0,
     };
     this.relations.push(created);
     this.store.set(name, created);
@@ -303,7 +297,6 @@ export class Database {
 
   /** The tag stored for this fact, or undefined when there is none. */
   tagOf(relationName: string, tuple: Tuple): unknown {
-    this.noteTupleRead(relationName, tuple);
     const relation = this.store.get(relationName);
     if (relation === undefined) {
       return undefined;
@@ -313,22 +306,10 @@ export class Database {
   }
 
   has(relationName: string, tuple: Tuple): boolean {
-    this.noteTupleRead(relationName, tuple);
     return this.store.get(relationName)?.index.find(tuple) !== undefined;
   }
 
-  /** A fact matching the whole tuple agrees on its first column, so that lookup is enough to note. */
-  private noteTupleRead(relationName: string, tuple: Tuple): void {
-    const first = tuple[0];
-    if (first === undefined) {
-      this.readLog?.readWhole(relationName);
-      return;
-    }
-    this.readLog?.lookedUp(relationName, 0, first);
-  }
-
   facts(relationName: string): readonly Tuple[] {
-    this.readLog?.readWhole(relationName);
     return this.store.get(relationName)?.tuples ?? [];
   }
 
@@ -342,7 +323,6 @@ export class Database {
    * gets an index.
    */
   lookup(relationName: string, column: number, value: Atom): readonly Tuple[] {
-    this.readLog?.lookedUp(relationName, column, value);
     const relation = this.store.get(relationName);
     return relation === undefined ? [] : bucketIn(relation, column, value);
   }
@@ -380,10 +360,8 @@ export class Database {
     for (const key of going) {
       index.remove(key);
     }
-    relation.removed += going.size;
-    // `clearRelations` empties relations after every question. When
-    // nothing is left, reset the list instead of filtering every tuple
-    // out of it.
+    // When nothing is left, reset the list instead of filtering every
+    // tuple out of it.
     if (index.size === 0) {
       relation.tuples = [];
       index.clear();
@@ -426,7 +404,6 @@ export class Database {
       return 0;
     }
     const removed = relation.tuples.length;
-    relation.removed += removed;
     relation.tuples = [];
     relation.index.clear();
     relation.columns.length = 0;
@@ -436,20 +413,13 @@ export class Database {
   }
 
   size(relationName: string): number {
-    this.readLog?.readWhole(relationName);
-    return sizeOf(this, relationName);
+    return this.store.get(relationName)?.tuples.length ?? 0;
   }
 
   relationNames(): string[] {
     return [...this.store.keys()];
   }
 }
-
-// The engine's own bookkeeping, such as which facts are new since the
-// last run, reads relations through these, so `noteReads` lists only
-// what a join looked up.
-const sizeOf = (db: Database, relation: string): number =>
-  db.relationOf(relation)?.tuples.length ?? 0;
 
 // ---------------------------------------------------------------------------
 // Tag algebra
@@ -838,7 +808,6 @@ function evaluateRule(
       const byValue = newFactsByColumn(rows, start.column, budget);
       const reading = plan.start.literals[start.index] as LiteralStep;
       const after = followingStep(plan, plan.start, start.index);
-      noteSharedLookups(db, plan, start, rows);
       const startSource = start.source;
       for (let i = 0; i < startSource.length; i++) {
         budget.examined++;
@@ -1036,7 +1005,6 @@ function nextLiteral(
       values,
     );
     if (fewestRows === 0) {
-      noteLookup(db, plan.rule.body[index], reading, values);
       return -1;
     }
     if (pick === -1 || fewestRows < fewest) {
@@ -1046,11 +1014,9 @@ function nextLiteral(
     }
   }
   if (pick !== -1) {
-    const reading = at.literals[pick] as LiteralStep;
-    noteLookup(db, plan.rule.body[pick], reading, values);
     nextSource = narrowedFurther(
       relations[pick] as Relation,
-      reading,
+      at.literals[pick] as LiteralStep,
       pickColumn,
       fewest,
       values,
@@ -1063,79 +1029,6 @@ function nextLiteral(
   }
   // Only negated literals with a variable nothing binds are left.
   throw unboundNegated(plan, at);
-}
-
-/**
- * Note, while `noteReads` runs, the lookup the join made for a literal
- * with a fixed column. A fact that would join there agrees with every
- * fixed column, so noting one is enough. The first column a variable
- * fixed is noted before any written as a constant, since a constant
- * such as a node's kind is shared by facts from every file.
- */
-function noteLookup(
-  db: Database,
-  literal: Literal,
-  reading: LiteralStep,
-  values: readonly (Atom | undefined)[],
-): void {
-  const reads = db.readLog?.readsOf(literal.relation) ?? null;
-  if (reads === null) {
-    return;
-  }
-  if (reading.noteColumn !== -1) {
-    noteIn(reads, reading.noteColumn, values[reading.noteSlot] as Atom);
-    return;
-  }
-  const column = fewestFactsUnderConstant(db, literal);
-  const term = literal.terms[column];
-  if (term?.type === "constant") {
-    noteIn(reads, column, term.value);
-  }
-}
-
-/** Of the columns a literal writes a constant in, the one with the fewest facts under it. */
-function fewestFactsUnderConstant(db: Database, literal: Literal): number {
-  const relation = db.relationOf(literal.relation);
-  let best = -1;
-  let bestFacts = Number.POSITIVE_INFINITY;
-  for (let column = 0; column < literal.terms.length; column++) {
-    const term = literal.terms[column] as Term;
-    if (term.type !== "constant") {
-      continue;
-    }
-    const facts =
-      relation === undefined ? 0 : bucketSize(relation, column, term.value);
-    if (facts < bestFacts) {
-      best = column;
-      bestFacts = facts;
-    }
-  }
-  return best;
-}
-
-/**
- * Note the lookups a join reading `first` before a round's new facts
- * would otherwise have made, one per new fact. A fact in `first` that
- * arrives later would join one of them on the variable they share.
- */
-function noteSharedLookups(
-  db: Database,
-  plan: JoinPlan,
-  start: SmallerStart,
-  rows: readonly Tuple[],
-): void {
-  const reads =
-    db.readLog?.readsOf(plan.rule.body[start.index].relation) ?? null;
-  if (reads === null) {
-    return;
-  }
-  const column = plan.termSlots[start.index].indexOf(start.slot);
-  for (const row of rows) {
-    const value = row[start.column];
-    if (value !== undefined) {
-      noteIn(reads, column, value);
-    }
-  }
 }
 
 /** How many rows the column `narrowestFixed` picked has, or 0 when one of the columns is empty. */
@@ -1714,8 +1607,6 @@ const EMPTY_SEED: Map<string, readonly Tuple[]> = new Map();
  * positive literal, so one of them being empty means there is nothing to
  * find, and a rule set has rules for code patterns a given project never uses.
  * A relation that fills up later gets the rule run in a later round.
- * Any fact in the empty relation could change that, so the read is the
- * whole relation.
  */
 function couldProduce(db: Database, plan: JoinPlan): boolean {
   const positives = plan.positives;
@@ -1724,7 +1615,6 @@ function couldProduce(db: Database, plan: JoinPlan): boolean {
     for (let k = 0; k < positives.length; k++) {
       const rel = cached[positives[k] as number] as Relation;
       if (rel.tuples.length === 0) {
-        db.readLog?.readWhole(rel.name);
         return false;
       }
     }
@@ -1735,7 +1625,6 @@ function couldProduce(db: Database, plan: JoinPlan): boolean {
     const literal = body[positives[k] as number] as Literal;
     const rel = db.relationOf(literal.relation);
     if (rel === undefined || rel.tuples.length === 0) {
-      db.readLog?.readWhole(literal.relation);
       return false;
     }
   }
@@ -1887,7 +1776,7 @@ function runRules<Tag>(
       }
       const r = plan.rule;
       const startedAt = performance.now();
-      const before = sizeOf(db, r.head.relation);
+      const before = db.size(r.head.relation);
       const readBefore = budget.examined;
       deriveInto(plan, seed, deltaIndex, seedRows);
       chargeRule(
@@ -1895,7 +1784,7 @@ function runRules<Tag>(
         r.head.relation,
         r.body.map(literalName),
         performance.now() - startedAt,
-        sizeOf(db, r.head.relation) - before,
+        db.size(r.head.relation) - before,
         budget.examined - readBefore,
       );
     };
