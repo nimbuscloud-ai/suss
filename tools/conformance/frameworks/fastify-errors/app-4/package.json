@@ -1,0 +1,17 @@
+{
+  "name": "fastify-errors",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "@fastify/sensible": "5.6.0",
+    "fastify": "4.29.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

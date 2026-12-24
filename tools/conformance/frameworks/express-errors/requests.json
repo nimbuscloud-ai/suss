@@ -1,0 +1,95 @@
+{
+  "requests": [
+    { "route": "GET /statuses/before-next", "url": "/statuses/before-next" },
+    { "route": "GET /statuses/replaced", "url": "/statuses/replaced" },
+    { "route": "GET /statuses/redirect", "url": "/statuses/redirect" },
+    {
+      "route": "GET /statuses/redirect-code",
+      "url": "/statuses/redirect-code"
+    },
+
+    { "route": "GET /passed-on/error", "url": "/passed-on/error" },
+    { "route": "GET /passed-on/error", "url": "/passed-on/error?fail=1" },
+    { "route": "GET /passed-on/own-status", "url": "/passed-on/own-status" },
+    {
+      "route": "GET /passed-on/own-status",
+      "url": "/passed-on/own-status?fail=1"
+    },
+    { "route": "GET /passed-on/caught", "url": "/passed-on/caught?id=1" },
+    { "route": "GET /passed-on/caught", "url": "/passed-on/caught?id=2" },
+    { "route": "GET /passed-on/helper", "url": "/passed-on/helper?id=1" },
+    { "route": "GET /passed-on/helper", "url": "/passed-on/helper?id=2" },
+    { "route": "GET /passed-on/callback", "url": "/passed-on/callback?id=1" },
+    { "route": "GET /passed-on/callback", "url": "/passed-on/callback?id=2" },
+    {
+      "route": "GET /passed-on/after-response",
+      "url": "/passed-on/after-response"
+    },
+    {
+      "route": "GET /passed-on/after-response",
+      "url": "/passed-on/after-response?fail=1"
+    },
+    { "route": "GET /passed-on/no-error", "url": "/passed-on/no-error" },
+
+    { "route": "GET /raised/package", "url": "/raised/package" },
+    { "route": "GET /raised/package", "url": "/raised/package?fail=1" },
+    { "route": "GET /raised/changed", "url": "/raised/changed" },
+    { "route": "GET /raised/changed", "url": "/raised/changed?fail=1" },
+    { "route": "GET /raised/not-raised", "url": "/raised/not-raised" },
+    { "route": "GET /raised/table", "url": "/raised/table" },
+    { "route": "GET /raised/table", "url": "/raised/table?kind=missing" },
+    { "route": "GET /raised/table", "url": "/raised/table?kind=gone" },
+    { "route": "GET /raised/argument", "url": "/raised/argument" },
+    { "route": "GET /raised/argument", "url": "/raised/argument?fail=1" },
+    { "route": "GET /raised/unknown", "url": "/raised/unknown" },
+    { "route": "GET /raised/unknown", "url": "/raised/unknown?fail=1" },
+    { "route": "GET /raised/rejected", "url": "/raised/rejected?id=1" },
+    {
+      "route": "GET /raised/rejected",
+      "url": "/raised/rejected?id=2",
+      "versions": ["5"]
+    },
+
+    { "route": "GET /base-first/sold-out", "url": "/base-first/sold-out" },
+    {
+      "route": "GET /base-first/sold-out",
+      "url": "/base-first/sold-out?fail=1"
+    },
+    {
+      "route": "GET /subclass-first/sold-out",
+      "url": "/subclass-first/sold-out"
+    },
+    {
+      "route": "GET /subclass-first/sold-out",
+      "url": "/subclass-first/sold-out?fail=1"
+    },
+    {
+      "route": "GET /subclass-first/conflict",
+      "url": "/subclass-first/conflict"
+    },
+    {
+      "route": "GET /subclass-first/conflict",
+      "url": "/subclass-first/conflict?fail=1"
+    },
+    { "route": "GET /passes-on/other", "url": "/passes-on/other" },
+    { "route": "GET /passes-on/other", "url": "/passes-on/other?fail=1" },
+    { "route": "GET /again/order", "url": "/again/order" },
+    { "route": "GET /again/order", "url": "/again/order?fail=1" },
+    { "route": "GET /reads/http", "url": "/reads/http" },
+    { "route": "GET /reads/http", "url": "/reads/http?fail=1" },
+    { "route": "GET /reads/plain", "url": "/reads/plain" },
+    { "route": "GET /reads/plain", "url": "/reads/plain?fail=1" },
+    { "route": "GET /writes/order", "url": "/writes/order" },
+    { "route": "GET /writes/order", "url": "/writes/order?fail=1" },
+    { "route": "GET /guarded/order", "url": "/guarded/order" },
+    {
+      "route": "GET /guarded/order",
+      "url": "/guarded/order",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /shop/order", "url": "/shop/order" },
+    { "route": "GET /shop/order", "url": "/shop/order?fail=1" },
+    { "route": "GET /stock/order", "url": "/stock/order" },
+    { "route": "GET /stock/order", "url": "/stock/order?fail=1" }
+  ]
+}

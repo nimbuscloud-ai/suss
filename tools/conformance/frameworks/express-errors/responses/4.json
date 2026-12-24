@@ -1,0 +1,50 @@
+{
+  "packages": { "express": "4.22.3", "http-errors": "2.0.1" },
+  "routes": [
+    { "method": "GET", "path": "/again/order", "statuses": [200, 503] },
+    { "method": "GET", "path": "/base-first/sold-out", "statuses": [200, 409] },
+    { "method": "GET", "path": "/guarded/order", "statuses": [200, 401] },
+    {
+      "method": "GET",
+      "path": "/passed-on/after-response",
+      "statuses": [200, 400]
+    },
+    { "method": "GET", "path": "/passed-on/callback", "statuses": [200, 404] },
+    { "method": "GET", "path": "/passed-on/caught", "statuses": [200, 404] },
+    { "method": "GET", "path": "/passed-on/error", "statuses": [200, 500] },
+    { "method": "GET", "path": "/passed-on/helper", "statuses": [200, 404] },
+    { "method": "GET", "path": "/passed-on/no-error", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/passed-on/own-status",
+      "statuses": [200, 404]
+    },
+    { "method": "GET", "path": "/passes-on/other", "statuses": [200, 404] },
+    { "method": "GET", "path": "/raised/argument", "statuses": [200, 410] },
+    { "method": "GET", "path": "/raised/changed", "statuses": [200, 409] },
+    { "method": "GET", "path": "/raised/not-raised", "statuses": [200] },
+    { "method": "GET", "path": "/raised/package", "statuses": [200, 404] },
+    { "method": "GET", "path": "/raised/rejected", "statuses": [200] },
+    { "method": "GET", "path": "/raised/table", "statuses": [200, 404, 410] },
+    { "method": "GET", "path": "/raised/unknown", "statuses": [200, 410] },
+    { "method": "GET", "path": "/reads/http", "statuses": [200, 404] },
+    { "method": "GET", "path": "/reads/plain", "statuses": [200, 500] },
+    { "method": "GET", "path": "/shop/order", "statuses": [200, 502] },
+    { "method": "GET", "path": "/statuses/before-next", "statuses": [202] },
+    { "method": "GET", "path": "/statuses/redirect", "statuses": [302] },
+    { "method": "GET", "path": "/statuses/redirect-code", "statuses": [303] },
+    { "method": "GET", "path": "/statuses/replaced", "statuses": [201] },
+    { "method": "GET", "path": "/stock/order", "statuses": [200, 500] },
+    {
+      "method": "GET",
+      "path": "/subclass-first/conflict",
+      "statuses": [200, 409]
+    },
+    {
+      "method": "GET",
+      "path": "/subclass-first/sold-out",
+      "statuses": [200, 410]
+    },
+    { "method": "GET", "path": "/writes/order", "statuses": [200, 422] }
+  ]
+}
