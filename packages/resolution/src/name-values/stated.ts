@@ -22,6 +22,13 @@ export interface WrittenPoint
   readonly isStated: boolean;
 }
 
+const WITHOUT_SOURCE = /:(\d+-\d+=|join\d+)$/;
+
+/** Whether a key is a join or a `keyOfWrite`, which have no expression in the source. */
+export function hasNoSource(key: string): boolean {
+  return WITHOUT_SOURCE.test(key);
+}
+
 /** What an adapter says about the writes of one body, by the key each write has in the walk. */
 export interface WrittenPoints {
   describe(write: Point): WrittenPoint;
