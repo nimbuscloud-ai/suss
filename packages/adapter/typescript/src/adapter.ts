@@ -198,7 +198,11 @@ import {
   helpersUnmatchedIn,
   type PackTally,
 } from "./diagnostics.js";
-import { routePathFromFile } from "./discovery/filenameRoute.js";
+import { takesFile } from "./discovery/fileConvention.js";
+import {
+  routePathFromFile,
+  routingDirectoryOf,
+} from "./discovery/filenameRoute.js";
 import { addFilesGivenRoutables } from "./discovery/filesGivenRoutables.js";
 import { clientChosenAt } from "./discovery/graphqlCallClient.js";
 import { stampGraphqlClientRefs } from "./discovery/graphqlClientConstruction.js";
@@ -1639,11 +1643,12 @@ function fileRouteBinding(
   unit: DiscoveredUnit,
   binding: BindingExtraction,
   pack: PatternPack,
+  runRoot: string | undefined,
 ): BoundaryBinding | null {
   if (binding.path.type !== "fromFilename") {
     return null;
   }
-  const routePath = routePathFromFile(filePath, binding.path);
+  const routePath = routePathFromFile(filePath, binding.path, runRoot);
   if (routePath === null) {
     return null;
   }
@@ -1825,6 +1830,19 @@ interface ClaimedUnit {
   file: string;
 }
 
+/** A pack's patterns, without the ones for files in another place of the project. */
+function patternsForFile(
+  pack: PatternPack,
+  file: string,
+  runRoot: string | undefined,
+): PatternPack["discovery"] {
+  return pack.discovery.filter(
+    ({ match }) =>
+      match.type !== "fileConvention" ||
+      takesFile(match.filePattern, file, runRoot),
+  );
+}
+
 /**
  * The units a pack's discovery patterns find in one file. When reading
  * the file throws, the file gives no units and the failure goes on the
@@ -1891,6 +1909,7 @@ function extractFromSourceFile(
   rejectionReader?: RejectionReader,
   callsFound?: CallsFound,
   fileMiddleware?: FileMiddlewareReader,
+  runRoot?: string,
 ): BehavioralSummary[] {
   const summaries: BehavioralSummary[] = [];
   const recognizers = bodyRecognizersOf(frameworks, tallies, projectHelpers);
@@ -1912,13 +1931,13 @@ function extractFromSourceFile(
       gatedIn.push(tally);
     }
 
-    const contributed = projectHelpers?.patternsFor(pack.name) ?? [];
     const units = discoverUnitsOrReport(
       sourceFile,
       pack,
-      contributed.length === 0
-        ? pack.discovery
-        : [...pack.discovery, ...contributed],
+      [
+        ...patternsForFile(pack, sourceFile.getFilePath(), runRoot),
+        ...(projectHelpers?.patternsFor(pack.name) ?? []),
+      ],
       tally,
       resolution,
       mountPrefixes,
@@ -2016,6 +2035,7 @@ function extractFromSourceFile(
         matchedPattern?.bindingExtraction,
         pack,
         fileMiddleware,
+        runRoot,
       );
       stampWrappers(raw, unit, wrappers, inFront?.references);
       const rejections = rejectionReader?.reachOf(unit, pack);
@@ -2104,6 +2124,7 @@ function extractFromSourceFile(
           unit,
           matchedPattern.bindingExtraction,
           pack,
+          runRoot,
         );
         if (binding !== null) {
           raw.boundaryBinding = binding;
@@ -2306,16 +2327,18 @@ function fileMiddlewareOn(
   binding: BindingExtraction | undefined,
   pack: PatternPack,
   reader: FileMiddlewareReader | undefined,
+  runRoot: string | undefined,
 ): InFrontOfRoute | null {
   if (binding?.path.type !== "fromFilename" || unit.routeFile === undefined) {
     return null;
   }
   const { root } = binding.path;
   const file = unit.routeFile.getFilePath();
-  const served = routePathFromFile(file, binding.path);
-  return served === null
+  const directory = routingDirectoryOf(file, root, runRoot);
+  const served = routePathFromFile(file, binding.path, runRoot);
+  return directory === null || served === null
     ? null
-    : (reader?.inFrontOf({ file, root, path: served }, pack) ?? null);
+    : (reader?.inFrontOf({ directory, root, path: served }, pack) ?? null);
 }
 
 /** For each framework that sends a status off a thrown value's fields, those fields, by the pack's name. */
@@ -4179,6 +4202,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
             rejectionReader,
             callsFound,
             fileMiddleware,
+            reading.runRoot,
           );
         });
         for (const summary of walked) {
