@@ -6,6 +6,13 @@ import { fixture, readSummaries, runSuss, workspace } from "../harness.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
+/** An error in middleware gets past every handler but one for Exception. */
+const RATE_LIMIT = {
+  file: "tenants_api/main.py",
+  name: "rate_limit",
+  outsideErrorHandlers: { exceptFor: ["builtins.Exception"] },
+};
+
 /**
  * The Python counterpart of the wrapped-routes journey. A FastAPI
  * service returns 429 from middleware, 401 and 403 from dependencies
@@ -51,7 +58,7 @@ describe("read a FastAPI service whose statuses come from around the handler", (
       routeFor(summaries, "POST", "/v1/tenants").metadata?.wrappers,
     ).toEqual({
       applied: [
-        { file: "tenants_api/main.py", name: "rate_limit" },
+        RATE_LIMIT,
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         { file: "tenants_api/dependencies.py", name: "require_admin" },
@@ -67,7 +74,7 @@ describe("read a FastAPI service whose statuses come from around the handler", (
     });
     expect(routeFor(summaries, "GET", "/health").metadata?.wrappers).toEqual({
       applied: [
-        { file: "tenants_api/main.py", name: "rate_limit" },
+        RATE_LIMIT,
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         {
           file: "tenants_api/main.py",
@@ -87,7 +94,7 @@ describe("read a FastAPI service whose statuses come from around the handler", (
     const audit = routeFor(summaries, "GET", "/v1/tenants/{tenant_id}/audit");
     expect(audit.metadata?.wrappers).toEqual({
       applied: [
-        { file: "tenants_api/main.py", name: "rate_limit" },
+        RATE_LIMIT,
         { file: "tenants_api/dependencies.py", name: "require_caller" },
         { file: "tenants_api/dependencies.py", name: "require_tenant_header" },
         {
