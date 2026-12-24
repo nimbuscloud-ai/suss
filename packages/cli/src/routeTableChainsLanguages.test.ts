@@ -4,9 +4,6 @@
  * same app in TypeScript, Python and Ruby. The tables list no modules,
  * so a call matches by the word it is written with, as Ruby needs. A
  * route on a mounted router comes out once, under the mount's path.
- *
- * A router a branch adds a mount to is read in Python and Ruby alone,
- * since the TypeScript adapter settles no `let` assigned twice.
  */
 
 import fs from "node:fs";
@@ -175,6 +172,22 @@ app = base
   .fallback(missing)
 with_admin = app.nest("/admin", admin()).merge(extra()).with_state(state)
 serve(listener, with_admin)
+`;
+
+const BRANCH_TYPESCRIPT = `
+function api(flag) {
+  let r = router().route("/a", get(first));
+  if (flag) {
+    r = r.nest("/b", inner());
+  }
+  return r;
+}
+
+function inner() {
+  return router().route("/x", get(second));
+}
+
+const app = router().nest("/v1", api(true));
 `;
 
 const BRANCH_PYTHON = `
@@ -385,8 +398,11 @@ describe("a route table written as a chain of calls, read from three languages",
     ]);
   });
 
-  it("serves the routes a branch adds to a router kept in a name, beside the ones before it, in Python and Ruby", async () => {
+  it("serves the routes a branch adds to a router kept in a name, beside the ones before it", async () => {
     const expected = ["GET /v1/a first", "GET /v1/b/x second"];
+    expect(
+      said(composed(typescriptModule(BRANCH_TYPESCRIPT), CHAINS).outcomes),
+    ).toEqual(expected);
     expect(
       said(composed(await pythonModule(BRANCH_PYTHON), CHAINS).outcomes),
     ).toEqual(expected);

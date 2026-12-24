@@ -72,6 +72,7 @@ import {
   writtenStepOf,
   writtenValueOf,
   writtenValuesByKey,
+  writtenValuesOf,
   writtenValueUnder,
 } from "@suss/resolution";
 
@@ -913,6 +914,21 @@ export class ResolutionStore {
    */
   resolveWrittenValues(values: readonly Node[]): Map<Node, Node | null> {
     return this.writtenAnswers(values, "written");
+  }
+
+  /** Every expression a value can be written as, where `resolveWrittenValue` gives null for more than one. */
+  resolveEachWritten(value: Node): Node[] {
+    const target = factKeyOf(value);
+    const key = nodeId(target);
+    return this.remembered(`eachWritten|${key}`, () =>
+      this.askAbout(target, "wantedWritten", () => {
+        this.derive();
+        const ask = this.askingFurther("wantedWritten");
+        return writtenValuesOf(this.db, key, ask)
+          .filter(this.mayBeWrittenAs(target))
+          .flatMap((one) => this.table.byId.get(one) ?? []);
+      }),
+    );
   }
 
   /**
