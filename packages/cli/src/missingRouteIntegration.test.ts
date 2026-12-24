@@ -48,8 +48,8 @@ describe("a Next.js app whose client calls a renamed route", () => {
     const app = copyOf("missing-route-nextjs", "next-rewrite");
     edit(
       path.join(app, "next.config.ts"),
-      'source: "/legacy/:path*",',
-      'source: "/api/orders/:id/summary",',
+      "return [",
+      'return [{ source: "/api/orders/:id/summary", destination: "/orders" },',
     );
 
     expect(await nextjsFindings(app)).toEqual([]);
@@ -120,15 +120,29 @@ describe("a Next.js app whose client calls a renamed route", () => {
     expect(findings.map((f) => f.description)).toEqual([RENAMED]);
   }, 120_000);
 
-  it("reads a config the program leaves out, past a spread in webpack, with a redirect a host decides", async () => {
+  it("reads a config the program leaves out, and doubts the call that a redirect for one host may serve", async () => {
     const app = copyOf("missing-route-nextjs", "next-config-js");
+    fs.rmSync(path.join(app, "middleware.ts"));
     fs.rmSync(path.join(app, "next.config.ts"));
     fs.writeFileSync(path.join(app, "next.config.mjs"), CONFIG_MODULE);
     fs.appendFileSync(path.join(app, "lib", "panel.ts"), DOCS_CALL);
 
     const findings = await nextjsFindings(app);
 
-    expect(findings.map((f) => f.description)).toEqual([RENAMED]);
+    expect(
+      findings.map(({ consumer, confidence }) => [
+        consumer.summary,
+        confidence?.level,
+        ...(confidence?.reasons ?? []),
+      ]),
+    ).toEqual([
+      ["lib/panel.ts::loadSummary", "high"],
+      [
+        "lib/panel.ts::openDocs",
+        "low",
+        "the redirect `/docs/:path*` at next.config.mjs:13 may serve this call: it asks for more than the path, such as a host or a header",
+      ],
+    ]);
   }, 120_000);
 });
 
