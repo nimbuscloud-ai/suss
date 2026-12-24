@@ -11,12 +11,75 @@ import { describe, expect, it } from "vitest";
 import { compare, isFailure, RUNS } from "./compare.js";
 import { fixedPrograms } from "./fixed.js";
 import { randomProgram } from "./generate.js";
-import { KNOWN_FAILURES, RANDOM_PROGRAMS } from "./knownFailures.js";
+import {
+  FAILURE_CAUSES,
+  KNOWN_FAILURES,
+  RANDOM_PROGRAMS,
+} from "./knownFailures.js";
 import { isInstalled, LANGUAGES, type LanguageName } from "./languages.js";
 import { failureReport } from "./report.js";
 
 /** Below this, a comparison that finds nothing wrong hasn't compared much. */
 const SMALLEST_RIGHT_SHARE = 0.3;
+
+describe("known failure causes", () => {
+  it("gives each cause one valid small program and lists no duplicates", () => {
+    const validTitles = new Set(
+      fixedPrograms("javascript").map(({ title }) => title),
+    );
+    const ids = new Set<string>();
+    const seenCases = new Map<LanguageName, Set<string>>();
+    const seenSeeds = new Map<LanguageName, Set<number>>();
+
+    for (const cause of FAILURE_CAUSES) {
+      expect(ids.has(cause.id), `duplicate cause id: ${cause.id}`).toBe(false);
+      ids.add(cause.id);
+      expect(
+        validTitles.has(cause.example),
+        `unknown example program for ${cause.id}: ${cause.example}`,
+      ).toBe(true);
+
+      let exampleListed = false;
+      for (const [lang, entry] of Object.entries(cause.byLanguage)) {
+        const language = lang as LanguageName;
+        const cases = seenCases.get(language) ?? new Set<string>();
+        seenCases.set(language, cases);
+        const seeds = seenSeeds.get(language) ?? new Set<number>();
+        seenSeeds.set(language, seeds);
+
+        for (const title of entry?.cases ?? []) {
+          expect(
+            validTitles.has(title),
+            `unknown case in ${cause.id}/${language}: ${title}`,
+          ).toBe(true);
+          expect(
+            cases.has(title),
+            `duplicate case for ${language}: ${title}`,
+          ).toBe(false);
+          cases.add(title);
+          if (title === cause.example) {
+            exampleListed = true;
+          }
+        }
+
+        for (const seed of entry?.seeds ?? []) {
+          expect(seed).toBeGreaterThanOrEqual(1);
+          expect(seed).toBeLessThanOrEqual(RANDOM_PROGRAMS);
+          expect(
+            seeds.has(seed),
+            `duplicate seed for ${language}: ${seed}`,
+          ).toBe(false);
+          seeds.add(seed);
+        }
+      }
+
+      expect(
+        exampleListed,
+        `example for ${cause.id} is not listed in its failing cases: ${cause.example}`,
+      ).toBe(true);
+    }
+  });
+});
 
 describe.each(Object.entries(LANGUAGES))(
   "values across calls in %s",
