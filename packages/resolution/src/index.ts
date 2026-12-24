@@ -113,6 +113,7 @@ export {
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";
+export { ORDER_RULES, type Sureness } from "./order.js";
 export {
   type AssociationConstructor,
   addPackWords,
