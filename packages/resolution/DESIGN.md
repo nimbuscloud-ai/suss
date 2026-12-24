@@ -172,7 +172,14 @@ Names:
 
 ```
 binds(x, y)                 the name x is declared as y, or x is a
-                            reference to the declaration y
+                            reference to the declaration y. A read of a
+                            name written more than once binds to the
+                            value it has there, or to the join of the
+                            writes that may have given it one
+readsName(r, x)             the read r of a name written more than once
+                            is a read of x. No rule follows it, since r
+                            binds to one of x's values.
+                            declarationKeysOf reads it (TypeScript)
 endsHolding(x, y)           the name x is written more than once and
                             is left with y once the writes have run.
                             valueLeftByWrites picks y
@@ -988,6 +995,63 @@ overrides both the class's own member and whatever the class inherits.
 Two cases keep both methods. A class with two bases that each write the
 method, where Python's method order would pick the first, and a Ruby
 class whose included modules both write it.
+
+## What a name has at each read
+
+```ts
+let url = base;
+if (isTest) {
+  url = mock;
+}
+fetch(url); // base or mock
+url = other;
+log(url); // other
+```
+
+A name written more than once has a different value in different places,
+so each read of it is a key of its own. The code in `name-values/` walks
+a body once and says where each read got its value. That is one write, or
+a join, which is the point where paths that wrote different values meet.
+
+```
+binds(fetch's url, join)    mayHold(join, base)
+binds(log's url, other)     mayHold(join, mock)
+                            writesAllStated(join)
+```
+
+A join can lead to another join, so a long body with many branches has
+about as many rows as it has writes and branches. Joins that lead to
+each other, as the ones of nested loops do, become one, and following
+`mayHold` from a join always ends. When every write behind a join builds
+the same thing, the read binds to the last of them.
+
+An adapter supplies a table from its node types to a `Flow`, which says
+how a construct runs: which parts come first, which may be skipped,
+which go round, and where it leaves. A statement the table doesn't have
+counts as one that may run any part of itself, so nothing written before
+it is hidden. The walk lowers a body through the table into the few
+statements in `statements.ts` and goes through them in order, with one
+point for each name.
+
+- At the top of a loop a name has a join of what it had before the loop
+  and what the end of a round leaves in it.
+- A `catch` starts with a join of every value a name had in the `try`,
+  since a call anywhere in there may throw. What a `finally` leaves alone
+  has the value from the way into it.
+- A function can run at any time once it exists. It starts with what a
+  name had where the function was made and with every write after that.
+  What it writes to a name from outside can land after any other write,
+  so each later read of the name lists it. A function with a name exists
+  from the first statement of its scope that mentions the name, since
+  nothing can call it sooner. In Python and Ruby a `try` or a loop isn't
+  a scope, and code after it can call a function made in it. Such a
+  function exists from where it is written.
+
+Two methods check the walk. `reachingWrites.ts` works out the same
+answer with sets of writes, which costs too much to run on a project,
+and the tests compare the two on random programs. Each adapter that has
+a table also writes random programs in its language, runs them, and
+checks that every value a read got is on the walk's list.
 
 ## What an instance reads
 
@@ -3284,20 +3348,17 @@ stays unresolved on purpose.
 **An element of an array.** No fact records what an array contains, so
 `all[0]` has nothing to step to.
 
-**Which write a read sees, once control flow decides it.** A name
-written twice in a module's own statement list does resolve. Those
-statements run once each, top to bottom, so anything importing the name
-gets the last write, and the adapter records that with `endsHolding`. A
-write inside a branch, a loop or a function body is different. For those
-the adapter records `mayHold` once per write, and the rules step the
-name to every one of them. A caller that can use several values gets
-them all, and a caller that needs one value gets none. Which write a
-particular read sees is still unanswered.
-
-Answering that in general is reaching definitions, computed per use
-instead of per name. It needs facts about which statement follows which
-and which branch each statement is in, and no adapter emits any of those
-today.
+**Which write a read sees, outside TypeScript.** TypeScript states what
+a name has at each read, as described under "What a name has at each
+read". The other languages have one answer for a whole name, and so does
+a TypeScript declaration another module imports. A name written twice in
+a module's own statement list does resolve that way. Those statements
+run once each, top to bottom, so anything importing the name gets the
+last write, and the adapter records that with `endsHolding`. A write
+inside a branch, a loop or a function body is different. For those the
+adapter records `mayHold` once per write, and the rules step the name to
+every one of them. A caller that can use several values gets them all,
+and a caller that needs one value gets none.
 
 The adapter picks the write, instead of a rule, because of cost.
 Ordering writes inside the rules means asking which writes have no later

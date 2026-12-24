@@ -90,6 +90,22 @@ export {
   type SlashBefore,
 } from "./mount.js";
 export {
+  type Case,
+  type Flow,
+  type InlineFlow,
+  type Language,
+  type Part,
+  type Parts,
+  statementsOf,
+} from "./name-values/flow.js";
+export { type NamePoints, pointsOf } from "./name-values/points.js";
+export {
+  NameValues,
+  type WrittenPoint,
+  type WrittenPoints,
+} from "./name-values/stated.js";
+export { declarationKeysOf } from "./nameDeclaration.js";
+export {
   type ChainReads,
   type NameReads,
   type OrderedWrite,

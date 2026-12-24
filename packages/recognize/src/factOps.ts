@@ -19,6 +19,7 @@ import {
   bySourceOrder,
   classMemberName,
   classMemberOf,
+  declarationKeysOf,
   fileOfKey,
   inSourceOrder,
   spanOfKey,
@@ -1695,7 +1696,7 @@ function memberDeclaration(
 /**
  * Where the value at `key` is declared, for an adapter that states every
  * fact up front: through `imports` to what the module exports, or else the
- * `exportsAs` row of the value or what it `binds` to in its own file.
+ * `exportsAs` row of the value or of its declaration in its own file.
  */
 function declarationInFacts(
   key: string,
@@ -1710,10 +1711,7 @@ function declarationInFacts(
   if (imported.length > 0) {
     return importedDeclaration(imported, source, seen);
   }
-  for (const declared of [
-    key,
-    ...source.db.lookup("binds", 0, key).map((row) => String(row[1])),
-  ]) {
+  for (const declared of [key, ...declarationKeysOf(source.db, key)]) {
     const [row] = source.db.lookup("exportsAs", 2, declared);
     if (row !== undefined) {
       return { file: String(row[0]), name: String(row[1]) };
