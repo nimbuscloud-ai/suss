@@ -2289,6 +2289,33 @@ describe("the calls a body writes as statements, and the pairs a call passes", (
   });
 });
 
+describe("a name that a match or a nested parameter writes", () => {
+  it.each([
+    { write: "row => { id: }" },
+    { write: "row in [id, *]" },
+    { write: "/(?<id>\\d+)/ =~ row" },
+    { write: "case row\n  in { id: Integer => id } then 1\n  end" },
+  ])("is a local with an unknown value, for $write", async ({ write }) => {
+    const source = `def load(row)\n  ${write}\n  id\nend\n`;
+    const db = await factsFor(source);
+    const load = rows(db, "func")[0]?.[0];
+    expect(rows(db, "returnsValue")).toEqual([[load, `${load}#id`]]);
+    expect(rows(db, "writesUnstated")).toEqual([[`${load}#id`]]);
+  });
+
+  it("belongs to the block that takes its element apart", async () => {
+    const source = "name = 1\nrows.each { |(name, kind), at| kind }\n";
+    const db = await factsFor(source);
+    const block = keyOf(source, "{ |(name, kind), at| kind }");
+    expect(rows(db, "binds")).toContainEqual(["#name", keyOf(source, "1")]);
+    expect(rows(db, "writesUnstated")).toEqual([
+      [`${block}#name`],
+      [`${block}#kind`],
+      [`${block}#at`],
+    ]);
+  });
+});
+
 describe("a name an arrow lambda writes", () => {
   /** The writes to `found` in the scope around the lambda, and in the lambda itself. */
   async function writesToFound(lines: readonly string[]) {
