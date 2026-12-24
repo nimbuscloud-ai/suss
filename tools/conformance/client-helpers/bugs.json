@@ -1,0 +1,220 @@
+{
+  "bugs": [
+    {
+      "case": "plain-param",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is low confidence; users GET /users is low confidence"
+    },
+    {
+      "case": "plain-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "plain-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "default-param",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load"
+    },
+    {
+      "case": "default-param",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "default-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "object-param",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is low confidence; users GET /users is low confidence"
+    },
+    {
+      "case": "object-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "object-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is low confidence; users GET /users is low confidence"
+    },
+    {
+      "case": "class-method",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "ctor-base-url",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /v1/orders missing; users GET /v1/users missing"
+    },
+    {
+      "case": "ctor-base-url",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /v1/orders missing; users GET /v1/users missing"
+    },
+    {
+      "case": "ctor-base-url",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /v1/orders missing; users GET /v1/users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /api/orders missing; users GET /api/users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /api/orders missing; users GET /api/users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /api/orders missing; users GET /api/users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is low confidence; users GET /users is low confidence"
+    },
+    {
+      "case": "imported-helper",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "two-params-path",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "order GET /orders/42 is low confidence; user GET /users/7 is low confidence"
+    },
+    {
+      "case": "two-params-path",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "order GET /orders/42 missing; user GET /users/7 missing"
+    },
+    {
+      "case": "two-params-path",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "order GET /orders/42 missing; user GET /users/7 missing"
+    },
+    {
+      "case": "method-param",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "createOrder POST /orders is low confidence; deleteOrder DELETE /orders/1 is low confidence"
+    },
+    {
+      "case": "method-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "method-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /api/orders missing; users GET /api/users missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /api/orders missing; users GET /api/users missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /api/orders missing; users GET /api/users missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "loadItem GET /orders missing; loadItem GET /invoices missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "loadItem GET /orders missing; loadItem GET /invoices missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "loadItem GET /orders missing; loadItem GET /invoices missing"
+    }
+  ]
+}

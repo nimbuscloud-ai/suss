@@ -141,3 +141,9 @@ The apps are shared out over the `src/frameworks<number>.test.ts` files, which V
 ## Adding an app
 
 Write `apps/<app>/` with a copy per language, `expect.json`, and `known.json` and `bugs.json` if it needs them. The suite reads every directory under `apps/`.
+
+## Client helpers
+
+`client-helpers/` has 12 small client-only cases across TypeScript (`fetch`), Python (`httpx`), and Ruby (`faraday`) for a project's own HTTP helpers: a plain parameter, a defaulted parameter, an object/dict/hash parameter, a client class method, a constructor base URL with a method path, two chained helpers, an imported helper, a path built from two parameters, an HTTP method parameter, an unknown argument alongside a literal caller, a reassigned parameter, and a conditional parameter.
+
+`recorded.json` holds the `(caller, method, path)` requests observed by running each program against a local HTTP server via `npm run -w @suss/conformance client-helpers:record`. `src/clientHelpers.test.ts` extracts the plain files without executing user code, verifies `suss ask` caller attribution, grades each `(case, language)` as `right`, `in doubt`, `missing`, or `wrong`, and checks against `client-helpers/bugs.json`.
