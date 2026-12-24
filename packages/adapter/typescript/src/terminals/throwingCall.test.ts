@@ -68,11 +68,11 @@ const LIBRARY = {
   "guard.ts": "export declare function allowed(): boolean;",
 };
 
-async function transitionsOf(
+async function summaryOf(
   name: string,
   files: Record<string, string>,
   framework: PatternPack = pack(),
-): Promise<Transition[]> {
+): Promise<BehavioralSummary | undefined> {
   const project = createTestProject();
   for (const [file, source] of Object.entries({ ...LIBRARY, ...files })) {
     project.createSourceFile(file, source);
@@ -82,7 +82,15 @@ async function transitionsOf(
     frameworks: [framework],
     cacheDir: null,
   }).extractAll();
-  return summaries.find((one) => one.identity.name === name)?.transitions ?? [];
+  return summaries.find((one) => one.identity.name === name);
+}
+
+async function transitionsOf(
+  name: string,
+  files: Record<string, string>,
+  framework: PatternPack = pack(),
+): Promise<Transition[]> {
+  return (await summaryOf(name, files, framework))?.transitions ?? [];
 }
 
 function ending({ output }: Transition): string {
@@ -118,6 +126,31 @@ describe("a call that throws", () => {
     expect(transitions.map(({ conditions }) => conditions.length)).toEqual([
       1, 1,
     ]);
+  });
+
+  it.each([
+    [
+      "in a block",
+      `export function Page() {
+        if (!allowed()) { return stop(); }
+        return "ok";
+      }`,
+    ],
+    ["awaited", "export async function Page() { return await stop(); }"],
+    ["from an arrow", "export const Page = () => stop();"],
+  ])("doesn't leave a return suss can't read %s", async (_how, body) => {
+    const summary = await summaryOf("Page", {
+      "page.ts": `
+        import { stop } from "halt/now";
+        import { allowed } from "./guard";
+        ${body}
+      `,
+    });
+    expect(summary?.transitions.map(ending)).toContain("throw");
+    expect(summary?.gaps.map(({ type }) => type)).not.toContain(
+      "unreadOutcome",
+    );
+    expect(summary?.confidence.level).toBe("high");
   });
 
   it.each([

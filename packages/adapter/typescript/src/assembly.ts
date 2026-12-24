@@ -302,8 +302,12 @@ export function countUnmatchedReturns(
     return 0;
   }
   const matched = new Set(terminals.map(({ node }) => node));
+  // A returned call can be the terminal itself, as in `return notFound()`,
+  // and then no terminal has the return statement as its source.
   const isRead = (value: Node): boolean =>
-    handOffs.has(value) || wasMatchedEarlier(value, matched, resolution);
+    matched.has(value) ||
+    handOffs.has(value) ||
+    wasMatchedEarlier(value, matched, resolution);
 
   const claimed = new Set<Node>();
   for (const { source } of terminals) {
@@ -315,7 +319,7 @@ export function countUnmatchedReturns(
   // A concise arrow has no return statement to look for, so the body
   // expression itself is the one thing a terminal either matched or not.
   if (Node.isArrowFunction(func) && Node.isExpression(body)) {
-    return claimed.has(body) ? 0 : 1;
+    return claimed.has(body) || isRead(peelValue(body)) ? 0 : 1;
   }
 
   let unmatched = 0;
