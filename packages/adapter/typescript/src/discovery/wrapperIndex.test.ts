@@ -1320,13 +1320,13 @@ describe("wrappers in registration order", () => {
   async function aroundRoute(
     code: string,
     path: string,
-    pathCovers: PathCovers = "everythingBelow",
+    pack: PatternPack = orderedPack("everythingBelow"),
   ): Promise<Array<Record<string, unknown>>> {
     const project = createTestProject();
     project.createSourceFile("/app.ts", code);
     const adapter = createTypeScriptAdapter({
       project,
-      frameworks: [orderedPack(pathCovers)],
+      frameworks: [pack],
       cacheDir: null,
     });
     const summaries = await adapter.extractAll();
@@ -1426,9 +1426,59 @@ describe("wrappers in registration order", () => {
         app.get("${path}", ${ROUTE});
       `,
         path,
-        "whatItMatches",
+        orderedPack("whatItMatches"),
       );
       expect(wrappers.map((wrapper) => wrapper.scope)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [
+      "in order and with any number of functions",
+      "/admin",
+      { variadic: true, inStackOrder: true, targetPosition: 0 } as const,
+      [{ kind: "middleware", line: 4, scope: "/admin/*" }],
+    ],
+    [
+      "in order",
+      "/admin/*",
+      { inStackOrder: true, scopePosition: 0, targetPosition: 1 } as const,
+      [{ kind: "middleware", line: 4, scope: "/admin/*" }],
+    ],
+    [
+      "wherever they're written",
+      "/admin/*",
+      { scopePosition: 0, targetPosition: 1 } as const,
+      [
+        { kind: "middleware", line: 4, scope: "/admin/*" },
+        { kind: "middleware", line: 6, scope: "/admin/*" },
+      ],
+    ],
+  ])(
+    "reads a 0.42.4 pack that registers functions %s",
+    async (_how, path, older, expected) => {
+      const pack = orderedPack("everythingBelow");
+      const wraps = { method: "use", continuationParam: 2, ...older };
+      const wrappers = await aroundRoute(
+        `
+        import express from "express";
+        const app = express();
+        app.use("${path}", ${MIDDLEWARE});
+        app.get("/admin/items", ${ROUTE});
+        app.use("${path}", ${MIDDLEWARE});
+      `,
+        "/admin/items",
+        {
+          ...pack,
+          discovery: pack.discovery.flatMap((one) => {
+            if (one.wraps === undefined) {
+              return [one];
+            }
+            return "arity" in one.wraps ? [] : [{ ...one, wraps }];
+          }),
+        },
+      );
+      expect(wrappers).toEqual(expected);
     },
   );
 

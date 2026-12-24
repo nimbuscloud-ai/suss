@@ -37,7 +37,6 @@ import {
   formatPackHealth,
   javascriptLeftOutCheck,
   NOTHING_UNREAD,
-  olderPackFields,
   packConfigCheck,
   packPathCheck,
   processCodeHasher,
@@ -921,17 +920,11 @@ export async function resolveFramework(
 ): Promise<PatternPack> {
   const loaded = await loadPackFactory(spec, projectRoot);
   assertPackLanguage(loaded.name, "typescript");
-  const pack = instantiatePack<PatternPack>(
+  return instantiatePack<PatternPack>(
     withTestFiles(withStubbedOptions(loaded, stubOverlay), testFiles),
     loaded.specifier,
     loaded.name,
   );
-  const older = olderPackFields(pack);
-  if (older !== null) {
-    throw new UsageError(older);
-  }
-
-  return pack;
 }
 
 /**

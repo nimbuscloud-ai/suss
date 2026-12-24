@@ -1257,9 +1257,10 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
    *
    * A path written first narrows them. In Express it covers everything
    * under it too. In Hono it covers the routes it matches, and `/orders/*`
-   * covers the ones under `/orders`.
+   * covers the ones under `/orders`. `true`, which packs before 0.42.5
+   * have, means `everythingBelow`.
    */
-  variadic?: { pathCovers: "everythingBelow" | "whatItMatches" };
+  variadic?: true | { pathCovers: "everythingBelow" | "whatItMatches" };
   /**
    * Whether the line a wrapper is registered on decides which routes it
    * runs for. With `inOrder`, as in Express, one that runs on the
@@ -1268,9 +1269,11 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
    * or, past the call that mounts it, on a parent. With
    * `whereverWritten`, it runs for every route on the routable. Check it
    * against the running framework, with a route before the wrapper and one
-   * after it.
+   * after it. Without it, suss takes the wrapper to be `whereverWritten`.
    */
-  runs: "inOrder" | "whereverWritten";
+  runs?: "inOrder" | "whereverWritten";
+  /** What packs before 0.42.5 have for `runs: "inOrder"`. */
+  inStackOrder?: true;
   /**
    * Set when the call says which event the function runs on. The event
    * decides how the function is read, and the function runs for every

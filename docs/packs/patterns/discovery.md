@@ -103,7 +103,7 @@ Set `slashBefore` to what the framework does with a path written without a slash
 
 ```typescript
 wraps?:
-  | { method: string; targetPosition: number; runs: "inOrder" | "whereverWritten"; ... }
+  | { method: string; targetPosition: number; runs?: "inOrder" | "whereverWritten"; ... }
   | { constructorOption: string; targetPosition: number; ... }
 ```
 
@@ -122,7 +122,7 @@ Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, 
 | `throwParam` | The parameter that receives what the wrapped unit threw. A wrapper that declares one runs only on the throwing path. | unset |
 | `resultParam` | The parameter that receives a value the framework worked out first, such as the outcome of validating a request. | unset |
 | `variadic` | The method takes an optional path and then any number of functions, as `use(path?, ...fns)` does in Express and Hono. Each function is a wrapper, and a path written first narrows them. `pathCovers` is `"everythingBelow"` when `/orders` covers `/orders/{id}` too, as in Express, and `"whatItMatches"` when it doesn't, as in Hono. | unset |
-| `runs` | `"inOrder"` when the framework runs wrappers and routes in the order they were registered, and `"whereverWritten"` when a wrapper covers every route on the routable. See below. | required with `method` |
+| `runs` | `"inOrder"` when the framework runs wrappers and routes in the order they were registered, and `"whereverWritten"` when a wrapper covers every route on the routable. Set it on every wrapper with a `method`, because a wrong order gives routes the wrong statuses. See below. | `"whereverWritten"` |
 | `events` | The call says which event the function runs on, as Fastify's `addHook("preHandler", fn)` does. `eventPosition` is the argument with the event, and `hooks` is the same list that `routeOptions` takes. The function runs for every route on the routable and on what it mounts, wherever the call is written. When suss can't read the event or the function, each of those routes gets a gap, and suss lists the call under `Not read`. | unset |
 
 ```ts
@@ -142,6 +142,8 @@ app.use(notFound);           // runs for no route above
 ```
 
 Fastify's hooks and Hono's `onError` are `"whereverWritten"`. To find out which one a framework needs, run it with one route before the wrapper and one after it.
+
+A pack written for 0.42.4 or older still works. suss reads `inStackOrder: true` as `runs: "inOrder"`, and `variadic: true` as `variadic: { pathCovers: "everythingBelow" }`.
 
 When the wrapper and the route are registered in different functions, suss follows the calls that lead to each until two of them are in one function, and compares those. A route registered inside `registerRoutes(app)` comes where that call is. When no two calls meet, the wrapper still applies, and what it sends gets low confidence.
 

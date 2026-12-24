@@ -264,8 +264,6 @@ When it loads the pack, the CLI checks each listed path and reports any that doe
 
 A pack works as soon as the CLI can import it. `-f @acme/suss-pack-itty-router` imports the package as written. A pack published under your own scope, or linked into `node_modules`, runs without further setup. To run it every time, list its package name under `packs` in `suss.json`, which [doesn't take a path](/reference/cli/extract#custom-packs).
 
-A newer suss can rename a field that your published pack still has under its old name. For the fields of `wraps`, suss checks this when it loads the pack. It stops before it reads any code and lists each entry to change.
-
 suss imports your pack only in a run that reads the pack's language, and that run loads the language's adapter as well. Importing the adapter or `ts-morph` at the top of the pack therefore adds nothing to the run. For any other large library, such as a parser that one hook uses, load it inside the hook. A hook is synchronous, so use `createRequire`:
 
 ```ts
