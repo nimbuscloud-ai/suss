@@ -711,4 +711,38 @@ describe("where an app the pack builds goes", () => {
 
     expect(unread(entries)).toEqual([]);
   });
+
+  it("follows the app into a function taken out of an object, and says what it meets there", async () => {
+    const entries = await statedFor(
+      {
+        "src/server.ts": `
+          import express from "express";
+          import { helpers } from "./helpers";
+
+          const { addHealth, addDocs } = helpers;
+          const app = express();
+          app.get("/orders", (req, res) => res.json({}));
+          addHealth(app);
+          addDocs(app);
+        `,
+        "src/helpers.ts": `
+          import type { Express } from "express";
+          import { mountDocs } from "docs-kit";
+
+          function addHealth(server: Express) {
+            server.get("/health", (req, res) => res.json({ ok: true }));
+          }
+
+          function addDocs(server: Express) {
+            mountDocs(server);
+          }
+
+          export const helpers = { addHealth, addDocs };
+        `,
+      },
+      withRunner,
+    );
+
+    expect(unread(entries)).toEqual([["mountDocs", null]]);
+  });
 });
