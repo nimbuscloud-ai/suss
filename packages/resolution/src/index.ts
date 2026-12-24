@@ -794,6 +794,20 @@ const STATED_RULES = [
     "declared import finder",
   ),
 
+  // A conditional is one of the class an arm of it is one of. An arm that
+  // comes to no class, like the missing `else` of Ruby's `find(id) if id`,
+  // makes no claim, the way a branch of a fallback doesn't.
+  rule(
+    "hop",
+    [v("x"), v("cls"), INSTANCE_STEP],
+    [
+      lit("conditionalBranch", v("x"), v("b")),
+      lit("reaches", v("b"), v("cls"), INSTANCE_STEP),
+      lit("objectValue", v("cls")),
+    ],
+    "instance in one arm",
+  ),
+
   // A block opened over a library's own constructor. The pack says
   // entering one gives back the object it built, so the name the block
   // opens is that call.
