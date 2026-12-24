@@ -21,7 +21,11 @@ import {
   spelled,
 } from "@suss/recognize";
 
-import { forEachDescendantOfKinds, skipsNothing } from "../walk/rawDescent.js";
+import { localsNamed } from "../facts/localReads.js";
+import {
+  forEachDescendantOfKinds,
+  isTypeOnlySyntax,
+} from "../walk/rawDescent.js";
 import { resolvedModuleFile } from "./importScan.js";
 import { clientUnitName, forEachCallIn, methodNameOf } from "./requestCalls.js";
 import { resolveImportedLocalName } from "./resolveImport.js";
@@ -30,6 +34,7 @@ import { findEnclosingFunction } from "./shared.js";
 
 import type { DiscoveryPattern, ReceiverOrigin } from "@suss/extractor";
 import type { CallExpression, NewExpression } from "ts-morph";
+import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { DiscoveredUnit } from "./shared.js";
 
@@ -117,8 +122,12 @@ export function clientReceiverCheckFor(
     match.importModule,
     match.importName,
   );
-  const constructedHere = new Set<string>();
-  const initializedBy = new Map<CallExpression | NewExpression, string>();
+  // By declaration, since another function's variable can have the same name.
+  const constructedHere = new Set<LocalDeclaration>();
+  const initializedBy = new Map<
+    CallExpression | NewExpression,
+    LocalDeclaration
+  >();
   // One walk at any depth: a client built inside a hook body, handed in
   // through a parameter, or known only by its type annotation is still
   // this pack's client, and a scan of the top level misses all three.
@@ -129,10 +138,10 @@ export function clientReceiverCheckFor(
         init !== undefined &&
         (Node.isCallExpression(init) || Node.isNewExpression(init))
       ) {
-        initializedBy.set(init, node.getName());
+        initializedBy.set(init, node);
       }
       if (localName !== null && typedAsClient(node.getTypeNode(), localName)) {
-        constructedHere.add(node.getName());
+        constructedHere.add(node);
       }
       return false;
     }
@@ -141,28 +150,24 @@ export function clientReceiverCheckFor(
       localName !== null &&
       typedAsClient(node.getTypeNode(), localName)
     ) {
-      const written = node.getNameNode();
-      if (Node.isIdentifier(written)) {
-        constructedHere.add(written.getText());
-      }
+      constructedHere.add(node);
     }
     return false;
   };
-  // A parameter in a type signature can be typed as the client, so types are walked.
-  forEachDescendantOfKinds(sourceFile, BINDING_KINDS, visit, skipsNothing);
+  forEachDescendantOfKinds(sourceFile, BINDING_KINDS, visit, isTypeOnlySyntax);
   const creating = creationCallsAmong(
     [...initializedBy.keys()],
     match,
     resolution,
   );
-  for (const [init, name] of initializedBy) {
+  for (const [init, declaration] of initializedBy) {
     if (creating.has(init)) {
-      constructedHere.add(name);
+      constructedHere.add(declaration);
     }
   }
   return (subject) =>
     isClientImport(subject, match, resolution, true) ||
-    (Node.isIdentifier(subject) && constructedHere.has(subject.getText())) ||
+    localsNamed(subject, constructedHere).length > 0 ||
     clientConstructionCall(subject, match, resolution) !== null;
 }
 

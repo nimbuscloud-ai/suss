@@ -7,7 +7,7 @@ import { entryNamed } from "./localReads.js";
 
 import type { LocalDeclaration } from "./assignments.js";
 
-/** What `entryNamed` gives for each `use(r)` in the file, from a table with what every local starts as. */
+/** What `entryNamed` gives for each `use(r)` in the file, from a table with what every local starts as, or its line. */
 function entriesUsed(code: string, allowJs: boolean): (string | undefined)[] {
   const project = new Project({
     useInMemoryFileSystem: true,
@@ -17,7 +17,8 @@ function entriesUsed(code: string, allowJs: boolean): (string | undefined)[] {
   const table = new Map<LocalDeclaration, string>();
   file.forEachDescendant((node) => {
     if (Node.isVariableDeclaration(node)) {
-      table.set(node, node.getInitializer()?.getText() ?? "");
+      const starts = node.getInitializer()?.getText();
+      table.set(node, starts ?? `line ${node.getStartLineNumber()}`);
     }
 
     if (Node.isParameterDeclaration(node)) {
@@ -68,6 +69,21 @@ describe.each([
       '"var"',
       '"module"',
     ]);
+  });
+
+  it("tells the variables of two loops in one function apart", () => {
+    const code = `
+      function all(first, second) {
+        for (const r of first) {
+          use(r);
+        }
+        for (const r of second) {
+          use(r);
+        }
+      }
+    `;
+
+    expect(entriesUsed(code, allowJs)).toEqual(["line 3", "line 6"]);
   });
 
   it.each([

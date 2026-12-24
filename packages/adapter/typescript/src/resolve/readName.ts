@@ -11,10 +11,13 @@ import { Node, SyntaxKind } from "ts-morph";
 import { patternHole, referenceName } from "@suss/behavioral-ir";
 
 import { onlyValueOf } from "../facts/assignments.js";
+import { entryNamed } from "../facts/localReads.js";
 import { isFallback } from "../walk/fallback.js";
 import { climbSyntax, peelParens } from "../walk/unwrap.js";
 
 import type { Reference } from "@suss/behavioral-ir";
+import type { ParameterDeclaration } from "ts-morph";
+import type { LocalDeclaration } from "../facts/assignments.js";
 
 /** How far this follows a helper that calls a helper. */
 const MAX_HELPER_HOPS = 2;
@@ -109,17 +112,20 @@ export function isParameter(identifier: Node): boolean {
  */
 interface Bound {
   node: Node;
-  scope: Map<string, Bound[]>;
+  scope: Bindings;
 }
+
+/**
+ * What each parameter of the helper being read was called with. A rest
+ * parameter takes every argument from its position on, so a binding is
+ * a list. A module constant the helper reads can be built from a variable
+ * with a parameter's name, so the key is the parameter's declaration.
+ */
+type Bindings = ReadonlyMap<LocalDeclaration, Bound[]>;
 
 interface Context {
   resolve: (value: Node) => Node | null;
-  /**
-   * What each parameter of the helper being read was called with. A
-   * rest parameter takes every argument from its position on, so a
-   * binding is a list.
-   */
-  bindings: Map<string, Bound[]>;
+  bindings: Bindings;
   hops: number;
   seen: Set<Node>;
   /**
@@ -292,10 +298,7 @@ function elementsOf(subject: Node, ctx: Context): Bound[] | null {
     }
     return null;
   }
-  if (!Node.isIdentifier(subject)) {
-    return null;
-  }
-  const bound = ctx.bindings.get(subject.getText());
+  const bound = entryNamed(subject, ctx.bindings);
   if (bound === undefined) {
     return null;
   }
@@ -305,13 +308,8 @@ function elementsOf(subject: Node, ctx: Context): Bound[] | null {
     : bound;
 }
 
-interface Parameter {
-  name: string;
-  rest: boolean;
-}
-
 interface Helper {
-  parameters: Parameter[];
+  parameters: ParameterDeclaration[];
   returned: Node;
 }
 
@@ -321,10 +319,7 @@ function singleReturnBody(callee: Node, ctx: Context): Helper | null {
   if (declaration === null) {
     return null;
   }
-  const parameters = declaration.getParameters().map((parameter) => ({
-    name: parameter.getName(),
-    rest: parameter.isRestParameter(),
-  }));
+  const parameters = declaration.getParameters();
   const body = declaration.getBody();
   if (body === undefined) {
     return null;
@@ -349,7 +344,7 @@ function singleReturnBody(callee: Node, ctx: Context): Helper | null {
 }
 
 type Callable = {
-  getParameters(): Array<{ getName(): string; isRestParameter(): boolean }>;
+  getParameters(): ParameterDeclaration[];
   getBody(): Node | undefined;
 };
 
@@ -402,18 +397,18 @@ function asCallable(declaration: Node): Callable | null {
 
 /** Each parameter to the arguments the call passed for it. */
 function bind(
-  parameters: Parameter[],
+  parameters: ParameterDeclaration[],
   args: Node[],
-  scope: Map<string, Bound[]>,
-): Map<string, Bound[]> {
-  const bindings = new Map<string, Bound[]>();
+  scope: Bindings,
+): Bindings {
+  const bindings = new Map<LocalDeclaration, Bound[]>();
   parameters.forEach((parameter, index) => {
-    const passed = parameter.rest
+    const passed = parameter.isRestParameter()
       ? args.slice(index)
       : args.slice(index, index + 1);
     if (passed.length > 0) {
       bindings.set(
-        parameter.name,
+        parameter,
         passed.map((node) => ({ node, scope })),
       );
     }
@@ -428,9 +423,7 @@ function here(node: Node, ctx: Context): Bound {
 
 /** The single argument an identifier is bound to, if it is bound once. */
 function boundOnce(expr: Node, ctx: Context): Bound | null {
-  const bound = Node.isIdentifier(expr)
-    ? ctx.bindings.get(expr.getText())
-    : undefined;
+  const bound = entryNamed(expr, ctx.bindings);
   return bound !== undefined && bound.length === 1 ? (bound[0] as Bound) : null;
 }
 

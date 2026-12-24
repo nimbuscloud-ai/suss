@@ -201,6 +201,40 @@ describe("a method that calls Faraday", () => {
     });
   });
 
+  it("keeps each method's own connection when their variables have one name", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        "  def orders",
+        '    conn = Faraday.new(url: "https://api.example.com/v1/")',
+        '    conn.get("orders")',
+        "  end",
+        "",
+        "  def users",
+        '    conn = Faraday.new(url: "https://api.example.com/v2/")',
+        '    conn.get("users")',
+        "  end",
+        "",
+        "  def cached(conn)",
+        '    conn.get("not-a-request")',
+        "  end",
+        "end",
+      ].join("\n"),
+    );
+
+    const paths = units.map((unit) => {
+      const semantics = unit.boundaryBinding?.semantics;
+      return [
+        unit.identity.name,
+        semantics?.name === "rest" ? semantics.path : null,
+      ];
+    });
+    expect(paths).toEqual([
+      ["orders", "/v1/orders"],
+      ["users", "/v2/users"],
+    ]);
+  });
+
   it("says nothing about a call on something else entirely", async () => {
     const units = await unitsIn(
       [

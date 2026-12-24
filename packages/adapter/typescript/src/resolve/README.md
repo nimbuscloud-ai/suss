@@ -212,6 +212,8 @@ An expression this cannot name at all still gives null, since a reference has to
 
 A hole inside a longer name works differently and keeps its short name: `` `${stage}-orders` `` reads as `{stage}-orders`. That hole labels the part a deployment fills in. It does not point at someone to ask, and a name with fixed text around it pairs on the fixed text.
 
+An argument goes to the parameter the call passed it for, by the parameter's declaration. A constant the helper reads can be built from a module variable that has the same name as the parameter, and that one keeps its own value.
+
 Following a helper stops after two hops. It also stops at a body that does more than return one expression, because a name that depends on a branch has no single value.
 
 ## Gotchas
