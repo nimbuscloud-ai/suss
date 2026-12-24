@@ -220,7 +220,7 @@ const MOUNTING_PACK: PatternPack = {
             method: "use",
             targetPosition: 0,
             continuationParam: 2,
-            variadic: true,
+            variadic: { pathCovers: "everythingBelow" },
             runs: "inOrder",
           },
         },

@@ -1251,12 +1251,15 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
   arity?: number;
   /**
    * The call takes an optional path and then any number of functions,
-   * as Express's `use(path?, ...handlers)` does. Every function among
-   * the arguments is registered, in order, and a path written first
-   * narrows them the way `scopePosition` does. A router among them is a
+   * as `use(path?, ...handlers)` does in Express and Hono. Every function
+   * among the arguments is registered, in order. A router among them is a
    * mount, which `DiscoveryPattern.mount` reads.
+   *
+   * A path written first narrows them. In Express it covers everything
+   * under it too. In Hono it covers the routes it matches, and `/orders/*`
+   * covers the ones under `/orders`.
    */
-  variadic?: true;
+  variadic?: { pathCovers: "everythingBelow" | "whatItMatches" };
   /**
    * Whether the line a wrapper is registered on decides which routes it
    * runs for. With `inOrder`, as in Express, one that runs on the

@@ -121,7 +121,7 @@ Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, 
 | `continuationParam` | The parameter the wrapper calls to hand control on. | unset, for a wrapper that always responds |
 | `throwParam` | The parameter that receives what the wrapped unit threw. A wrapper that declares one runs only on the throwing path. | unset |
 | `resultParam` | The parameter that receives a value the framework worked out first, such as the outcome of validating a request. | unset |
-| `variadic` | The method takes an optional path and then any number of functions, as Express's `use(path?, ...fns)` does. Each function is a wrapper, and a path written first narrows them. | unset |
+| `variadic` | The method takes an optional path and then any number of functions, as `use(path?, ...fns)` does in Express and Hono. Each function is a wrapper, and a path written first narrows them. `pathCovers` is `"everythingBelow"` when `/orders` covers `/orders/{id}` too, as in Express, and `"whatItMatches"` when it doesn't, as in Hono. | unset |
 | `runs` | `"inOrder"` when the framework runs wrappers and routes in the order they were registered, and `"whereverWritten"` when a wrapper covers every route on the routable. See below. | required with `method` |
 | `events` | The call says which event the function runs on, as Fastify's `addHook("preHandler", fn)` does. `eventPosition` is the argument with the event, and `hooks` is the same list that `routeOptions` takes. The function runs for every route on the routable and on what it mounts, wherever the call is written. When suss can't read the event or the function, each of those routes gets a gap, and suss lists the call under `Not read`. | unset |
 
