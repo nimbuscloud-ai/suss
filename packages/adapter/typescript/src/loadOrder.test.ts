@@ -181,6 +181,33 @@ describe("a function with no name of its own", () => {
   });
 });
 
+describe("the second function with a name in its file", () => {
+  it("keeps its number when something starts to call the first", async () => {
+    const [file, openStore] = STORE;
+    const stores: [string, string] = [
+      file,
+      `${openStore.replace("openStore", "openShelf")}\n${openStore}`,
+    ];
+    const orders = pageFinding("orders", "store");
+    const [page, source] = pageFinding("about", "shelf");
+    const about: [string, string] = [
+      page,
+      source.replaceAll("openStore", "openShelf"),
+    ];
+    const findsIn = async (files: Array<[string, string]>) =>
+      (JSON.parse(await summariesFrom(files)) as BehavioralSummary[])
+        .filter((one) => one.identity.name === "find")
+        .map((one) => [one.identity.id, one.location.range.start]);
+
+    const second = ["src::store.ts::find@2", 5];
+    expect(await findsIn([stores, orders])).toEqual([second]);
+    expect(await findsIn([about, stores, orders])).toEqual([
+      ["src::store.ts::find", 2],
+      second,
+    ]);
+  });
+});
+
 // The menu's only caller is a function nothing exports, run from a block
 // at the top of its file. The comment is what sends the listener pack
 // through the module's calls, though it does not find a listener there.

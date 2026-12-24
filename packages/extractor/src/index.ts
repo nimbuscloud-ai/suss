@@ -732,6 +732,8 @@ export interface RawCodeStructure {
     range: { start: number; end: number };
     /** Character offsets of the unit, when a source position backs it. */
     span?: { start: number; end: number };
+    /** See `location.ordinal` on a summary. */
+    ordinal?: number;
     exportName: string | null;
     exportPath: string[] | null;
   };
@@ -1183,6 +1185,9 @@ export function assembleSummary(
       file: raw.identity.file,
       range: raw.identity.range,
       ...(raw.identity.span !== undefined ? { span: raw.identity.span } : {}),
+      ...(raw.identity.ordinal !== undefined
+        ? { ordinal: raw.identity.ordinal }
+        : {}),
       exportName: raw.identity.exportName,
     },
     identity: {

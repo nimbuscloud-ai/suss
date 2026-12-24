@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import { createTestProject } from "@suss/test-project";
 
 import { isFunctionRoot } from "../discovery/shared.js";
-import { writtenNameOf } from "./writtenName.js";
+import { ordinalOf, writtenNameOf } from "./writtenName.js";
 
-/** What the innermost function around the text `"here"` goes by. */
-function nameHere(source: string, file = "/probe.ts"): string {
+import type { FunctionRoot } from "../conditions.js";
+
+/** The innermost function around the text `"here"`. */
+function functionHere(source: string, file = "/probe.ts"): FunctionRoot {
   const mark = createTestProject()
     .createSourceFile(file, source)
     .getDescendantsOfKind(SyntaxKind.StringLiteral)
@@ -16,8 +18,11 @@ function nameHere(source: string, file = "/probe.ts"): string {
   if (func === undefined) {
     throw new Error("expected a function around the mark");
   }
-  return writtenNameOf(func);
+  return func;
 }
+
+const nameHere = (source: string, file?: string): string =>
+  writtenNameOf(functionHere(source, file));
 
 describe("writtenNameOf", () => {
   it.each([
@@ -120,5 +125,41 @@ describe("writtenNameOf", () => {
     ["handlers[kind] = () => 'here';", "<anon>"],
   ])("says where a function with no name is in %s", (source, name) => {
     expect(nameHere(source)).toBe(name);
+  });
+});
+
+describe("ordinalOf", () => {
+  const ordinalHere = (source: string, name = "find"): number | undefined =>
+    ordinalOf(functionHere(source), name).ordinal;
+
+  it.each([
+    ["class A { find() {} } class B { find() { return 'here'; } }", 2],
+    ["const a = { b: { find() {} } }; api.find = () => 'here';", 2],
+    [
+      "function a() { function find() {} } let find = () => {}; let c = { find() { return 'here'; } };",
+      3,
+    ],
+  ])("counts every function with the name before it in %s", (source, at) => {
+    expect(ordinalHere(source)).toBe(at);
+  });
+
+  it.each([
+    ["the first", "const find = () => 'here'; class A { find() {} }"],
+    [
+      "one after its overloads",
+      "function find(a: string): string; function find(a: any) { return 'here'; }",
+    ],
+    [
+      "one beside a value of that name",
+      "let a = { find: 1 }; const find = () => 'here';",
+    ],
+  ])("is absent for %s", (_which, source) => {
+    expect(ordinalHere(source)).toBeUndefined();
+  });
+
+  it("is absent when the unit has another name than the function", () => {
+    const source =
+      "const find = () => {}; class A { find() { return 'here'; } }";
+    expect(ordinalHere(source, "GET /orders")).toBeUndefined();
   });
 });

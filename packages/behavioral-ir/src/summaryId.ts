@@ -32,13 +32,30 @@ export interface SummaryIdParts {
  * alone, so a keyed sibling added beside it leaves its id as it was. A
  * summary named by a label, such as an Express handler named `get`,
  * always has its boundary in its id when it has one, because otherwise a
- * second route in the file would rename the first. The adapters run this
+ * second route in the file would rename the first. A function with an
+ * `ordinal` never waits for a collision, because a call in some other
+ * file would then change its id by adding a summary. The adapters run this
  * after assigning ids, and the parse boundary runs it over a backfilled
  * v1 artifact.
  */
 export function disambiguateSummaryIds(summaries: BehavioralSummary[]): void {
+  numberByOrdinal(summaries);
   extendWithBoundary(summaries);
   numberInFileOrder(summaries);
+}
+
+/** The place among the functions with its name, for each one whose boundary has no key to tell it apart. */
+function numberByOrdinal(summaries: BehavioralSummary[]): void {
+  for (const { identity, location } of summaries) {
+    const binding = identity.boundaryBinding;
+    if (
+      identity.id !== undefined &&
+      location.ordinal !== undefined &&
+      (binding === null || boundaryKey(binding) === null)
+    ) {
+      identity.id = `${identity.id}@${location.ordinal}`;
+    }
+  }
 }
 
 /** The ids still shared, numbered by where each summary starts in its file. */
@@ -62,10 +79,15 @@ function numberInFileOrder(summaries: BehavioralSummary[]): void {
       continue;
     }
     const ordered = [...group].sort((a, b) => startOf(a) - startOf(b));
-    for (const [at, summary] of ordered.entries()) {
-      if (at > 0) {
-        summary.identity.id = `${summary.identity.id}@${at + 1}`;
+    let number = 2;
+    for (const summary of ordered.slice(1)) {
+      const { id } = summary.identity;
+      // A function with this ordinal may have the number already.
+      while (sharing.has(`${id}@${number}`)) {
+        number += 1;
       }
+      summary.identity.id = `${id}@${number}`;
+      number += 1;
     }
   }
 }
@@ -89,7 +111,8 @@ function extendWithBoundary(summaries: BehavioralSummary[]): void {
     if (id === undefined || key === null) {
       continue;
     }
-    const shared = (claimed.get(id) ?? 0) > 1;
+    const shared =
+      (claimed.get(id) ?? 0) > 1 || summary.location.ordinal !== undefined;
     if (shared || summary.identity.nameKind === "label") {
       summary.identity.id = `${id}#${key}`;
     }

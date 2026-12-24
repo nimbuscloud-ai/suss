@@ -12,11 +12,17 @@
 
 import { Node, SyntaxKind } from "ts-morph";
 
-import { isFunctionRoot } from "../discovery/shared.js";
+import { FUNCTION_ROOT_KINDS, isFunctionRoot } from "../discovery/shared.js";
+import { createPerFileCache } from "../perFileCache.js";
 import { keyNameOf, memberNameOf } from "./propertyName.js";
+import { forEachDescendantOfKinds } from "./rawDescent.js";
 import { climbSyntax } from "./unwrap.js";
 
-import type { BinaryExpression, PropertyAssignment } from "ts-morph";
+import type {
+  BinaryExpression,
+  PropertyAssignment,
+  SourceFile,
+} from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 
 const NO_NAME = "<anon>";
@@ -53,6 +59,41 @@ function nameSetTo(value: Node): string | null {
     ? keyNameOf(holder.getNameNode())
     : nameGivenBy(holder);
   return name === DEFAULT_EXPORT ? null : name;
+}
+
+const startsByFile = createPerFileCache<ReadonlyMap<string, number[]>>();
+
+/**
+ * Which of the file's functions with this name `func` is, from the second on.
+ * Empty for the first, and for a function that a pack gave another name.
+ */
+export function ordinalOf(
+  func: FunctionRoot,
+  name: string,
+): { ordinal?: number } {
+  const file = func.getSourceFile();
+  let starts = startsByFile.get(file);
+  if (starts === undefined) {
+    starts = startsByName(file);
+    startsByFile.set(file, starts);
+  }
+  const at = starts.get(name)?.indexOf(func.getStart()) ?? -1;
+  return at > 0 ? { ordinal: at + 1 } : {};
+}
+
+/** Where each function with a body starts, by its name and in the order of the file. */
+function startsByName(file: SourceFile): Map<string, number[]> {
+  const starts = new Map<string, number[]>();
+  forEachDescendantOfKinds(file, FUNCTION_ROOT_KINDS, (node) => {
+    if (isFunctionRoot(node) && node.getBody() !== undefined) {
+      const name = writtenNameOf(node);
+      const sharing = starts.get(name) ?? [];
+      sharing.push(node.getStart());
+      starts.set(name, sharing);
+    }
+    return false;
+  });
+  return starts;
 }
 
 function classNameOf(owner: Node): string {

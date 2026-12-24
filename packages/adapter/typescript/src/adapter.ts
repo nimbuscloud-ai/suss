@@ -356,6 +356,7 @@ import {
   forEachDescendantOfKinds,
   statementsOfKind,
 } from "./walk/rawDescent.js";
+import { ordinalOf } from "./walk/writtenName.js";
 import {
   expandWorkspacePatterns,
   workspaceExpansionStamp,
@@ -1433,6 +1434,7 @@ function readCodeStructure(
         end: endLineOf(func),
       },
       span: { start: func.getStart(), end: func.getEnd() },
+      ...(unit.nameKind === "label" ? {} : ordinalOf(func, name)),
       exportName: name,
       exportPath: [name],
     },

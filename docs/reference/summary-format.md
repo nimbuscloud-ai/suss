@@ -72,7 +72,7 @@ On a 6,000-file frontend this took the file from 653 MB to 52 MB.
 |---|---|---|
 | `schemaVersion` | number, optional | The format version. Absent means 1. |
 | `kind` | `CodeUnitKind` | What sort of unit this is: a handler, a client, a component, and twelve more. |
-| `location` | `SourceLocation` | File, line range, character span, export name, workspace, the module when `suss.json` lists modules, and `repository`, the git repository and commit the extract ran in. |
+| `location` | `SourceLocation` | File, line range, character span, export name, `ordinal` (see [The id](#the-id)), workspace, the module when `suss.json` lists modules, and `repository`, the git repository and commit the extract ran in. |
 | `identity` | `CodeUnitIdentity` | The name, the export path, the boundary binding, the deployed unit. |
 | `bindingFrom` | object, optional | Where the binding's method and host came from, for a client that takes one from its parameters. |
 | `inputs` | `Input[]` | How values reach the unit, one per parameter, injection, hook return or closure. |
@@ -146,6 +146,8 @@ The `id` is the workspace, the file and the name. `nameKind` is `label`, because
 A callback a pack claims inside that handler, such as the timer `get.setTimeout#0`, is named by a label too. Its id ends with its handler's boundary, because it doesn't have a boundary key.
 
 Any other summary gets the boundary only when another summary in the run would have the same id and its boundary has a key. A later one in the same file that still matches gets `@2`, `@3`.
+
+`location.ordinal` is 2 for the second TypeScript function with the unit's name in the file. The first of them doesn't have to be in the run. Such a unit always ends in its boundary or in that number, such as `find@2`, and a new call to the first function doesn't change it.
 
 ### Parameters
 
