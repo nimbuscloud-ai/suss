@@ -1,0 +1,69 @@
+{
+  "packages": { "celery": "5.7.0" },
+  "broker": "memory://",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "celery",
+      "producer": "enqueueArchive",
+      "channel": "museum.archive_exhibit",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueueAudit",
+      "channel": "museum.audit_pass",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueueNotice",
+      "channel": "museum.tasks.send_notice",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueuePass",
+      "channel": "passes#museum.issue_pass",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueuePriority",
+      "channel": "priority#museum.issue_pass",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueueSignature",
+      "channel": "passes#museum.issue_pass",
+      "payload": ["$0", "$1"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "celery",
+      "channel": "museum.archive_exhibit",
+      "handler": "ArchiveExhibitTask",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "museum.audit_pass",
+      "handler": "auditPass",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "museum.tasks.send_notice",
+      "handler": "sendNotice",
+      "receives": ["$0", "$1"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "passes#museum.issue_pass",
+      "handler": "issuePass",
+      "receives": ["$0", "$1"]
+    }
+  ]
+}

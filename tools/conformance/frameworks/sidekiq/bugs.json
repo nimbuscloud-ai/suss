@@ -1,0 +1,34 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueUrgent",
+        "channel": "urgent#PassReceiptJob"
+      },
+      "instead": {
+        "channel": "PassReceiptJob"
+      },
+      "bug": "Sidekiq pushes PassReceiptJob.set(queue: \"urgent\").perform_async(...) onto the urgent Redis queue. suss doesn't read the queue override inside set(...) and records channel PassReceiptJob. A fix that records urgent#PassReceiptJob also has to keep the send paired with its worker."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "archive#ArchiveExhibitJob"
+      },
+      "instead": {
+        "channel": "ArchiveExhibitJob"
+      },
+      "bug": "Sidekiq inherits sidekiq_options queue: \"archive\" from BaseMuseumJob onto ArchiveExhibitJob. suss only reads sidekiq_options declared directly in the subclass body, binding the worker to ArchiveExhibitJob without the archive queue."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueBulk",
+        "channel": "ExhibitAuditJob"
+      },
+      "missing": true,
+      "bug": "Sidekiq pushes ExhibitAuditJob.perform_bulk([[exhibit_id]]) onto the default queue. suss doesn't read perform_bulk enqueues."
+    }
+  ]
+}

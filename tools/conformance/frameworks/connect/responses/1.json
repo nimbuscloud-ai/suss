@@ -1,0 +1,38 @@
+{
+  "packages": {
+    "@connectrpc/connect": "1.7.0",
+    "@connectrpc/connect-node": "1.7.0"
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/museum.v1.ExhibitService/ArchiveExhibit",
+      "statuses": [501]
+    },
+    {
+      "method": "GET",
+      "path": "/museum.v1.ExhibitService/GetExhibit",
+      "statuses": [200, 404]
+    },
+    {
+      "method": "POST",
+      "path": "/museum.v1.ExhibitService/GetExhibit",
+      "statuses": [200, 404]
+    },
+    {
+      "method": "POST",
+      "path": "/museum.v1.ExhibitService/ListExhibits",
+      "statuses": [200]
+    },
+    {
+      "method": "POST",
+      "path": "/museum.v1.ExhibitService/ReservePass",
+      "statuses": [200, 400, 401, 403, 409]
+    },
+    {
+      "method": "POST",
+      "path": "/rpc/museum.v1.TicketDeskService/CheckDesk",
+      "statuses": [200, 401, 500]
+    }
+  ]
+}

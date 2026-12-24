@@ -59,6 +59,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /api/exhibits/archive",
         "severity": "warning",
+        "confidence": "low",
         "unit": "openArchive",
         "statuses": [410]
       },
@@ -71,6 +72,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /api/exhibits/storage",
         "severity": "warning",
+        "confidence": "high",
         "unit": "openStorage",
         "statuses": [451]
       },
@@ -83,6 +85,7 @@
         "finding": "unhandledProviderCase",
         "boundary": "GET /api/exhibits/storage",
         "severity": "warning",
+        "confidence": "high",
         "unit": "openStorage",
         "statuses": [403]
       },
@@ -95,6 +98,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /api/exhibits/{}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "loadExhibit",
         "statuses": [400]
       },
@@ -107,6 +111,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "POST /api/exhibits",
         "severity": "warning",
+        "confidence": "high",
         "unit": "addExhibit",
         "statuses": [400]
       },
@@ -119,6 +124,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "PUT /api/exhibits/{}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "renameExhibit",
         "statuses": [401, 403]
       },
@@ -131,6 +137,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /api/tours",
         "severity": "warning",
+        "confidence": "high",
         "unit": "listTours",
         "statuses": [503]
       },

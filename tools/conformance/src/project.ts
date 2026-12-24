@@ -9,11 +9,23 @@
  * the findings, which say which copy of the client they came from.
  */
 
+import path from "node:path";
+
+import {
+  type DocumentNode,
+  type FragmentDefinitionNode,
+  Kind,
+  parse,
+  type SelectionSetNode,
+} from "graphql";
+
 import {
   BOUNDARY_ROLE,
   boundaryInputReads,
+  readGraphqlMetadata,
   readHttpMetadata,
   readRequestSpellingMetadata,
+  readWrapperMetadata,
   refEndsInMember,
   statusMembersOf,
   summaryRef,
@@ -42,9 +54,14 @@ import type {
   ConformanceRow,
   EnvRow,
   FindingRow,
+  OperationRow,
+  ResolverOutcome,
+  ResolverRow,
   RouteRow,
+  SendRow,
   Status,
   StoreRow,
+  WorkerRow,
 } from "./rows.js";
 import type { AskJson } from "./suss.js";
 
@@ -79,7 +96,7 @@ function restRouteOf(
     return null;
   }
 
-  const normalized = normalizePath(path);
+  const normalized = normalizePath(path, { lowercase: false });
   return {
     method,
     path: normalized.replace(PATH_PARAMETER, "{}"),
@@ -518,6 +535,404 @@ export function clientCalls(
   });
 }
 
+const ROOT_GRAPHQL_TYPES = new Set(["Query", "Mutation", "Subscription"]);
+
+/**
+ * graphql-ruby declares object types in Ruby classes, so every `field` call
+ * produces a resolver summary even when no method backs it and graphql-ruby
+ * reads the attribute off the parent value. Those have no transitions and
+ * carry the extractor's absent-body reason.
+ */
+function isPassiveObjectField(
+  summary: BehavioralSummary,
+  typeName: string | null,
+): boolean {
+  return (
+    typeName !== null &&
+    !ROOT_GRAPHQL_TYPES.has(typeName) &&
+    summary.transitions.length === 0 &&
+    summary.confidence.reason === "it is a declaration without a body to read"
+  );
+}
+
+function resolverArgs(summary: BehavioralSummary): string[] {
+  const contract = readGraphqlMetadata(summary)?.declaredContract;
+  if (contract !== undefined) {
+    return sortedSet(contract.args.map((arg) => arg.name));
+  }
+
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  return sortedSet(
+    spelledOut.inputs.flatMap((input) =>
+      input.type === "parameter" &&
+      input.role === "args" &&
+      input.shape?.type === "record"
+        ? Object.keys(input.shape.properties)
+        : [],
+    ),
+  );
+}
+
+function shapeOutcomes(shape: TypeShape | null): ResolverOutcome[] {
+  if (shape === null || shape.type === "null" || shape.type === "undefined") {
+    return ["null"];
+  }
+
+  if (shape.type === "unknown") {
+    return ["unread"];
+  }
+
+  if (shape.type === "union") {
+    return shape.variants.flatMap(shapeOutcomes);
+  }
+
+  return ["value"];
+}
+
+function resolverOutcomes(summary: BehavioralSummary): ResolverOutcome[] {
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  return sortedSet(
+    spelledOut.transitions.flatMap((transition): ResolverOutcome[] => {
+      if (transition.output.type === "throw") {
+        return readWrapperMetadata(transition)?.caught === true
+          ? []
+          : ["error"];
+      }
+
+      if (transition.output.type === "return") {
+        return shapeOutcomes(transition.output.value);
+      }
+
+      return [];
+    }),
+  );
+}
+
+function resolverErrors(summary: BehavioralSummary): string[] {
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  return sortedSet(
+    spelledOut.transitions.flatMap((transition): string[] => {
+      if (
+        transition.output.type !== "throw" ||
+        readWrapperMetadata(transition)?.caught === true
+      ) {
+        return [];
+      }
+
+      return [transition.output.message ?? "unread"];
+    }),
+  );
+}
+
+/** The GraphQL resolvers suss read, with their arguments, outcomes, and error messages. */
+export function resolverRows(
+  summaries: readonly BehavioralSummary[],
+): ResolverRow[] {
+  const rows = summaries.flatMap((summary): ResolverRow[] => {
+    const semantics = summary.identity.boundaryBinding?.semantics;
+    if (
+      summary.kind !== "resolver" ||
+      semantics?.name !== "graphql-resolver" ||
+      isPassiveObjectField(summary, semantics.typeName)
+    ) {
+      return [];
+    }
+
+    const errors = resolverErrors(summary);
+    return [
+      {
+        kind: "resolver",
+        type: semantics.typeName ?? "unread",
+        field: semantics.fieldName === "" ? "unread" : semantics.fieldName,
+        args: resolverArgs(summary),
+        outcomes: resolverOutcomes(summary),
+        errors,
+      },
+    ];
+  });
+  return merged(
+    rows,
+    (row) => `${row.type}.${row.field}`,
+    (a, b) => {
+      const errors = sortedSet([...(a.errors ?? []), ...(b.errors ?? [])]);
+      return {
+        ...a,
+        args: sortedSet([...a.args, ...b.args]),
+        outcomes: sortedSet([...(a.outcomes ?? []), ...(b.outcomes ?? [])]),
+        errors,
+      };
+    },
+  );
+}
+
+const OPERATION_ROOT_TYPE: Record<string, string> = {
+  query: "Query",
+  mutation: "Mutation",
+  subscription: "Subscription",
+};
+
+function collectRootFields(
+  selectionSet: SelectionSetNode,
+  fragments: ReadonlyMap<string, FragmentDefinitionNode>,
+  visited: ReadonlySet<string>,
+  fields: string[],
+): void {
+  for (const selection of selectionSet.selections) {
+    if (selection.kind === Kind.FIELD) {
+      fields.push(selection.name.value);
+    } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+      collectRootFields(selection.selectionSet, fragments, visited, fields);
+    } else if (selection.kind === Kind.FRAGMENT_SPREAD) {
+      const name = selection.name.value;
+      if (visited.has(name)) {
+        continue;
+      }
+      const fragment = fragments.get(name);
+      if (fragment === undefined) {
+        continue;
+      }
+      const nextVisited = new Set(visited);
+      nextVisited.add(name);
+      collectRootFields(fragment.selectionSet, fragments, nextVisited, fields);
+    }
+  }
+}
+
+/** Top-level field names selected inside a GraphQL operation document. */
+export function rootFieldsOfDocument(document: string): string[] {
+  let ast: DocumentNode;
+  try {
+    ast = parse(document, { noLocation: true });
+  } catch {
+    return [];
+  }
+
+  const fragments = new Map<string, FragmentDefinitionNode>();
+  for (const definition of ast.definitions) {
+    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+      fragments.set(definition.name.value, definition);
+    }
+  }
+
+  const fields: string[] = [];
+  for (const definition of ast.definitions) {
+    if (definition.kind === Kind.OPERATION_DEFINITION) {
+      collectRootFields(definition.selectionSet, fragments, new Set(), fields);
+      break;
+    }
+  }
+  return sortedSet(fields);
+}
+
+/** The root GraphQL fields suss read a client operation selecting. */
+export function graphqlOperationRows(
+  summaries: readonly BehavioralSummary[],
+): OperationRow[] {
+  const rows = summaries.flatMap((summary): OperationRow[] => {
+    const semantics = summary.identity.boundaryBinding?.semantics;
+    if (
+      semantics?.name !== "graphql-operation" ||
+      inMismatchClient(summary.location.file)
+    ) {
+      return [];
+    }
+
+    const type = OPERATION_ROOT_TYPE[semantics.operationType] ?? "unread";
+    const document = readGraphqlMetadata(summary)?.document;
+    if (document === undefined) {
+      return [];
+    }
+
+    return rootFieldsOfDocument(document).map((field) => ({
+      kind: "operation",
+      type,
+      field,
+    }));
+  });
+  return merged(
+    rows,
+    (row) => `${row.type}.${row.field}`,
+    (first) => first,
+  );
+}
+
+function isObjectBody(
+  body: unknown,
+): body is { kind: "object"; fields: Record<string, unknown> } {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { kind?: unknown }).kind === "object" &&
+    typeof (body as { fields?: unknown }).fields === "object" &&
+    (body as { fields?: unknown }).fields !== null
+  );
+}
+
+function isArrayBody(
+  body: unknown,
+): body is { kind: "array"; items: readonly unknown[] } {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { kind?: unknown }).kind === "array" &&
+    Array.isArray((body as { items?: unknown }).items)
+  );
+}
+
+/**
+ * Field names or positional slots (`$0`, `$1`) from a `message-send` body.
+ * Celery pairs positional args and kwargs as `[array, object]`.
+ */
+export function payloadKeysOf(body: unknown): string[] {
+  if (isObjectBody(body)) {
+    return sortedSet(Object.keys(body.fields));
+  }
+
+  if (isArrayBody(body)) {
+    const [first, second] = body.items;
+    if (body.items.length === 2 && isArrayBody(first) && isObjectBody(second)) {
+      return sortedSet([
+        ...first.items.map((_, index) => `$${index}`),
+        ...Object.keys(second.fields),
+      ]);
+    }
+
+    return sortedSet(body.items.map((_, index) => `$${index}`));
+  }
+
+  return [];
+}
+
+/** The message-bus sends suss read across all units outside the mismatch client. */
+export function sendRows(summaries: readonly BehavioralSummary[]): SendRow[] {
+  const rows = summaries.flatMap((summary): SendRow[] => {
+    if (inMismatchClient(summary.location.file)) {
+      return [];
+    }
+
+    const producer = unitName(summary.identity.name);
+    return effectsOf(summary).flatMap((effect): SendRow[] => {
+      if (
+        effect.type !== "interaction" ||
+        effect.interaction.class !== "message-send" ||
+        effect.binding.semantics.name !== "message-bus"
+      ) {
+        return [];
+      }
+
+      const job = effect.interaction.routingKey;
+      return [
+        {
+          kind: "send",
+          messageBus: effect.binding.semantics.messageBus,
+          producer,
+          channel: effect.binding.semantics.channel ?? "unread",
+          ...(job !== undefined && job !== "" ? { job } : {}),
+          payload: payloadKeysOf(effect.interaction.body),
+        },
+      ];
+    });
+  });
+
+  return merged(
+    rows,
+    (row) =>
+      `${row.messageBus}|${row.producer}|${row.channel}|${row.job ?? ""}`,
+    (a, b) => ({ ...a, payload: sortedSet([...a.payload, ...b.payload]) }),
+  );
+}
+
+function workerReceives(summary: BehavioralSummary, bus: string): string[] {
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  const params = spelledOut.inputs.filter(
+    (input) => input.type === "parameter",
+  );
+  const reads = summary.inputReads ?? [];
+  if (bus === "bullmq") {
+    const job = params.find((input) => input.role === "job");
+    if (job === undefined) {
+      return [];
+    }
+    const fromReads = reads.flatMap((read) =>
+      read.input === job.name &&
+      read.path[0] === "data" &&
+      read.path[1] !== undefined
+        ? [read.path[1]]
+        : [],
+    );
+    if (fromReads.length > 0) {
+      return sortedSet(fromReads);
+    }
+    const data =
+      job.shape?.type === "record" ? job.shape.properties.data : null;
+    return data?.type === "record"
+      ? sortedSet(Object.keys(data.properties))
+      : [];
+  }
+
+  if (bus === "nats" || bus === "kafka") {
+    const message = params.find((input) => input.role === "message");
+    if (message === undefined) {
+      return [];
+    }
+    const fromReads = reads.flatMap((read) =>
+      read.input === message.name && read.path[0] !== undefined
+        ? [read.path[0]]
+        : [],
+    );
+    if (fromReads.length > 0) {
+      return sortedSet(fromReads);
+    }
+    return message.shape?.type === "record"
+      ? sortedSet(Object.keys(message.shape.properties))
+      : [];
+  }
+
+  return sortedSet(params.map((_, index) => `$${index}`));
+}
+
+function workerHandler(summary: BehavioralSummary): string {
+  if (summary.identity.nameKind === "label") {
+    return path.basename(summary.location.file);
+  }
+  if (summary.identity.name.includes("#")) {
+    return summary.identity.name;
+  }
+  return unitName(summary.identity.name);
+}
+
+/** The message-bus consumers suss read, with the handler name and payload fields read. */
+export function workerRows(
+  summaries: readonly BehavioralSummary[],
+): WorkerRow[] {
+  const rows = summaries.flatMap((summary): WorkerRow[] => {
+    const semantics = summary.identity.boundaryBinding?.semantics;
+    if (
+      summary.kind !== "consumer" ||
+      semantics?.name !== "message-bus" ||
+      inMismatchClient(summary.location.file)
+    ) {
+      return [];
+    }
+
+    return [
+      {
+        kind: "worker",
+        messageBus: semantics.messageBus,
+        channel: semantics.channel ?? "unread",
+        handler: workerHandler(summary),
+        receives: workerReceives(summary, semantics.messageBus),
+      },
+    ];
+  });
+
+  return merged(
+    rows,
+    (row) => `${row.messageBus}|${row.channel}|${row.handler}`,
+    (a, b) => ({ ...a, receives: sortedSet([...a.receives, ...b.receives]) }),
+  );
+}
+
 function boundaryLabel(binding: BoundaryBinding): string {
   const route = restRouteOf(binding);
   return route === null
@@ -614,11 +1029,41 @@ function summariesByRef(
   return byRef;
 }
 
+function findingField(
+  finding: Finding,
+  byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
+): string | undefined {
+  const explicit = finding.consumer.field ?? finding.provider.field;
+  if (explicit !== undefined && explicit !== "") {
+    return explicit;
+  }
+
+  const missing = sortedSet(fieldsMissing(finding, byRef));
+  if (missing.length > 0) {
+    return missing.join(", ");
+  }
+
+  if (
+    finding.kind === "boundaryFieldUnknown" &&
+    finding.boundary.semantics.name === "graphql-operation"
+  ) {
+    const stripped = finding.provider.summary.replace(
+      / \((?:unresolved|undeclared)\)$/,
+      "",
+    );
+    if (stripped !== finding.provider.summary) {
+      return stripped;
+    }
+  }
+
+  return undefined;
+}
+
 function findingRow(
   finding: Finding,
   byRef: ReadonlyMap<string, readonly BehavioralSummary[]>,
 ): FindingRow {
-  const missing = sortedSet(fieldsMissing(finding, byRef));
+  const field = findingField(finding, byRef);
   return {
     kind: "finding",
     from: inMismatchClient(finding.consumer.location.file)
@@ -627,7 +1072,7 @@ function findingRow(
     finding: finding.kind,
     boundary: boundaryLabel(finding.boundary),
     severity: finding.severity,
-    ...(missing.length === 0 ? {} : { field: missing.join(", ") }),
+    ...(field === undefined ? {} : { field }),
   };
 }
 
@@ -640,8 +1085,8 @@ export function findingRows(
 }
 
 /**
- * The same rows with the client function and the statuses each finding
- * is about. Two findings of one kind on one route would otherwise have
+ * The same rows with the client function, confidence, and the statuses each
+ * finding is about. Two findings of one kind on one route would otherwise have
  * the same key, and the comparison would only see one of them. A branch
  * that tests two statuses gets a finding for each, and one row for both.
  */
@@ -655,6 +1100,7 @@ export function findingRowsByUnit(
     const statuses = statusesAbout(finding, byRef, served);
     return {
       ...findingRow(finding, byRef),
+      confidence: finding.confidence?.level ?? "high",
       unit: unitName(finding.consumer.summary),
       ...(statuses.length === 0 ? {} : { statuses }),
     };

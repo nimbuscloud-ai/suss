@@ -1,0 +1,57 @@
+{
+  "packages": { "sidekiq": "7.3.10" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueArchive",
+      "channel": "archive#ArchiveExhibitJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueBulk",
+      "channel": "ExhibitAuditJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueDelayed",
+      "channel": "ExhibitAuditJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueReceipt",
+      "channel": "mailers#PassReceiptJob",
+      "payload": ["$0", "$1"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueUrgent",
+      "channel": "urgent#PassReceiptJob",
+      "payload": ["$0", "$1"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "sidekiq",
+      "channel": "ExhibitAuditJob",
+      "handler": "ExhibitAuditJob#perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "archive#ArchiveExhibitJob",
+      "handler": "ArchiveExhibitJob#perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "mailers#PassReceiptJob",
+      "handler": "PassReceiptJob#perform",
+      "receives": ["$0", "$1"]
+    }
+  ]
+}

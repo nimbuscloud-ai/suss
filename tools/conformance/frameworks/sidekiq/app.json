@@ -1,0 +1,10 @@
+{
+  "protocol": "queue",
+  "lang": "ruby",
+  "packs": ["rails", "sidekiq"],
+  "redis": true,
+  "install": "bundler",
+  "start": ["bundle", "exec", "ruby", "serve.rb"],
+  "packages": ["sidekiq"],
+  "versions": ["7", "8"]
+}

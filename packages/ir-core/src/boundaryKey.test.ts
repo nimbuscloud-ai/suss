@@ -80,6 +80,14 @@ describe("normalizePath", () => {
     expect(normalizePath("/files/(Raw)/:id")).toBe("/files/(raw)/{id}");
     expect(normalizePath("/files/:id(\\d+")).toBe("/files/{id}(\\d+");
   });
+  it("keeps static-segment case when lowercase is false", () => {
+    expect(
+      normalizePath("/museum.v1.MuseumService/GetOrder", { lowercase: false }),
+    ).toBe("/museum.v1.MuseumService/GetOrder");
+    expect(normalizePath("/Users/:id/", { lowercase: false })).toBe(
+      "/Users/{id}",
+    );
+  });
 });
 
 describe("boundaryKey", () => {

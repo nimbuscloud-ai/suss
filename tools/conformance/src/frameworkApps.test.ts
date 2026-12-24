@@ -9,14 +9,24 @@ import {
   copySource,
   expectedRun,
   frameworkProblems,
+  frameworkRowsFor,
   pathFits,
   readFrameworkApp,
   routesOutOfStep,
 } from "./frameworkApps.js";
+import { rootFieldsOfDocument } from "./project.js";
+import { outcomeAtPath, probeOutcomeAtPath } from "./responses.js";
 import { removeRunDirectory, runDirectory } from "./suss.js";
 
 import type { FrameworkApp, FrameworkBug } from "./frameworkApps.js";
-import type { FindingRow, RouteRow } from "./rows.js";
+import type {
+  FindingRow,
+  OperationRow,
+  ResolverRow,
+  RouteRow,
+  SendRow,
+  WorkerRow,
+} from "./rows.js";
 
 const WIDGET: RouteRow = {
   kind: "route",
@@ -232,5 +242,458 @@ describe("routesOutOfStep", () => {
 
     expect(routesOutOfStep(app())).toEqual([]);
     expect(routesOutOfStep(requested)).toEqual(["POST /widgets"]);
+  });
+
+  it("flags an unprobed non-Subscription GraphQL resolver as out of step, while allowing unprobed Subscription resolvers", () => {
+    const graphqlApp: FrameworkApp = {
+      name: "museum-gql",
+      version: "1",
+      dir: "/nowhere/museum-gql",
+      config: {
+        protocol: "graphql",
+        lang: "typescript",
+        packs: ["apollo", "apollo-client"],
+        install: "npm",
+        start: [],
+        packages: ["@apollo/server"],
+        versions: ["1"],
+      },
+      requests: [
+        { field: "Query.exhibit", query: '{ exhibit(id: "1") { id } }' },
+      ],
+      responses: {
+        packages: { "@apollo/server": "5.0.0" },
+        routes: [],
+        resolvers: [
+          {
+            type: "Query",
+            field: "exhibit",
+            args: ["id"],
+            outcomes: ["null", "value"],
+          },
+          {
+            type: "Subscription",
+            field: "exhibitUpdated",
+            args: ["wing"],
+          },
+        ],
+      },
+      bugs: [],
+    };
+    const actual: ResolverRow[] = [
+      {
+        kind: "resolver",
+        type: "Query",
+        field: "exhibit",
+        args: ["id"],
+        outcomes: ["null", "value"],
+        errors: [],
+      },
+      {
+        kind: "resolver",
+        type: "Subscription",
+        field: "exhibitUpdated",
+        args: ["wing"],
+        outcomes: ["value"],
+      },
+    ];
+
+    expect(frameworkRowsFor(graphqlApp)).toEqual([
+      "resolver",
+      "operation",
+      "finding",
+    ]);
+    expect(expectedRun(graphqlApp)).toEqual([]);
+    expect(routesOutOfStep(graphqlApp)).toEqual([]);
+    expect(frameworkProblems(graphqlApp, "resolver", actual)).toEqual([]);
+
+    const ops: OperationRow[] = [
+      { kind: "operation", type: "Query", field: "exhibit" },
+    ];
+    expect(frameworkProblems(graphqlApp, "operation", ops)).toEqual([]);
+    expect(frameworkProblems(graphqlApp, "operation", [])).toEqual([
+      'missing  operation Query.exhibit: { "field": "exhibit", "type": "Query" }',
+    ]);
+
+    const missingProbe: FrameworkApp = {
+      ...graphqlApp,
+      responses: {
+        ...graphqlApp.responses,
+        resolvers: [
+          ...(graphqlApp.responses.resolvers ?? []),
+          { type: "Exhibit", field: "gallery", args: [] },
+        ],
+      },
+    };
+    expect(routesOutOfStep(missingProbe)).toEqual(["Exhibit.gallery"]);
+  });
+});
+
+describe("outcomeAtPath and probeOutcomeAtPath", () => {
+  it("treats null at a parent with an error at a non-null child's path as error with its message", () => {
+    expect(
+      probeOutcomeAtPath(
+        {
+          data: { exhibit: null },
+          errors: [{ message: "Gallery closed", path: ["exhibit", "gallery"] }],
+        },
+        "Exhibit.gallery",
+        ["exhibit", "gallery"],
+      ),
+    ).toEqual({ outcome: "error", error: "Gallery closed" });
+    expect(
+      outcomeAtPath(
+        {
+          data: { exhibit: null },
+          errors: [{ message: "Gallery closed", path: ["exhibit", "gallery"] }],
+        },
+        "Exhibit.gallery",
+        ["exhibit", "gallery"],
+      ),
+    ).toBe("error");
+    expect(
+      outcomeAtPath({ data: { exhibit: null } }, "Query.exhibit", ["exhibit"]),
+    ).toBe("null");
+    expect(
+      outcomeAtPath({ data: { exhibit: { id: "1" } } }, "Query.exhibit", [
+        "exhibit",
+      ]),
+    ).toBe("value");
+  });
+});
+
+describe("rootFieldsOfDocument", () => {
+  it("extracts top-level root fields while skipping nested selections, aliases, and directives", () => {
+    expect(
+      rootFieldsOfDocument(`
+        # comment
+        query GetMuseum($id: ID!) {
+          first: exhibit(id: $id) @include(if: true) {
+            id
+            curator { name }
+          }
+          deskHours(desk: "north")
+        }
+      `),
+    ).toEqual(["deskHours", "exhibit"]);
+  });
+
+  it("expands named fragment spreads and inline fragments without treating fragment names as fields", () => {
+    expect(
+      rootFieldsOfDocument(`
+        query Home {
+          ...HomeFields
+          ... on Query {
+            exhibits { id }
+          }
+        }
+        fragment HomeFields on Query {
+          deskHours
+        }
+      `),
+    ).toEqual(["deskHours", "exhibits"]);
+  });
+  it("reads only the first operation in a document with multiple operations", () => {
+    expect(
+      rootFieldsOfDocument(`
+        query First {
+          exhibit(id: "1") { id }
+        }
+        mutation Second {
+          reservePass(id: "1") { id }
+        }
+      `),
+    ).toEqual(["exhibit"]);
+  });
+});
+
+describe("expectedFindings", () => {
+  it("passes when check reports an expected finding listed on the app", () => {
+    const withExpected: FrameworkApp = {
+      ...app(),
+      config: {
+        ...app().config,
+        expectedFindings: [DEAD_BRANCH],
+      },
+    };
+    expect(frameworkProblems(withExpected, "finding", [DEAD_BRANCH])).toEqual(
+      [],
+    );
+    expect(frameworkProblems(withExpected, "finding", [])).toHaveLength(1);
+  });
+});
+
+describe("queue framework apps", () => {
+  const queueApp: FrameworkApp = {
+    name: "museum-queue",
+    version: "1",
+    dir: "/nowhere/museum-queue",
+    config: {
+      protocol: "queue",
+      lang: "typescript",
+      packs: ["node", "bullmq"],
+      install: "npm",
+      start: [],
+      packages: ["bullmq"],
+      versions: ["1"],
+      redis: true,
+    },
+    requests: [{ producer: "queueReceipt", args: ["pass-1"] }],
+    responses: {
+      packages: { bullmq: "6.9.1" },
+      broker: "redis 8.12.2",
+      routes: [],
+      sends: [
+        {
+          messageBus: "bullmq",
+          producer: "queueReceipt",
+          channel: "receipts",
+          job: "receipt",
+          payload: ["passId", "visitor"],
+        },
+      ],
+      workers: [
+        {
+          messageBus: "bullmq",
+          channel: "receipts",
+          handler: "processReceipt",
+          receives: ["passId", "visitor"],
+        },
+      ],
+    },
+    bugs: [],
+  };
+
+  it("compares send and worker rows exactly, catching wrong receives, wrong messageBus, swapped handlers, and extra workers on the same channel", () => {
+    const sends: SendRow[] = [
+      {
+        kind: "send",
+        messageBus: "bullmq",
+        producer: "queueReceipt",
+        channel: "receipts",
+        job: "receipt",
+        payload: ["passId", "visitor"],
+      },
+    ];
+    const exactWorker: WorkerRow[] = [
+      {
+        kind: "worker",
+        messageBus: "bullmq",
+        channel: "receipts",
+        handler: "processReceipt",
+        receives: ["passId", "visitor"],
+      },
+    ];
+
+    expect(frameworkRowsFor(queueApp)).toEqual(["send", "worker", "finding"]);
+    expect(expectedRun(queueApp)).toEqual([]);
+    expect(routesOutOfStep(queueApp)).toEqual([]);
+    expect(frameworkProblems(queueApp, "send", sends)).toEqual([]);
+    expect(frameworkProblems(queueApp, "worker", exactWorker)).toEqual([]);
+
+    // Wrong messageBus on a send fails (missing expected bus + extra wrong bus).
+    const wrongBusSend: SendRow[] = [{ ...sends[0], messageBus: "nats" }];
+    expect(frameworkProblems(queueApp, "send", wrongBusSend)).toHaveLength(2);
+
+    // Reading a strict subset (or wrong field) on a worker fails.
+    const subsetWorker: WorkerRow[] = [
+      { ...exactWorker[0], receives: ["visitor"] },
+    ];
+    expect(frameworkProblems(queueApp, "worker", subsetWorker)).toHaveLength(1);
+
+    // Swapping handlers fails.
+    const swappedHandler: WorkerRow[] = [
+      { ...exactWorker[0], handler: "processDigest" },
+    ];
+    expect(frameworkProblems(queueApp, "worker", swappedHandler)).toHaveLength(
+      2,
+    );
+
+    // A second worker on the same channel is reported as extra instead of merged away.
+    const duplicateChannelWorker: WorkerRow[] = [
+      exactWorker[0],
+      {
+        kind: "worker",
+        messageBus: "bullmq",
+        channel: "receipts",
+        handler: "secondWorker",
+        receives: ["passId", "visitor"],
+      },
+    ];
+    expect(
+      frameworkProblems(queueApp, "worker", duplicateChannelWorker),
+    ).toHaveLength(1);
+  });
+
+  it("compares Sidekiq workers by class#perform and exact positional receives", () => {
+    const sidekiqApp: FrameworkApp = {
+      ...queueApp,
+      responses: {
+        packages: { sidekiq: "8.1.8" },
+        routes: [],
+        sends: [
+          {
+            messageBus: "sidekiq",
+            producer: "enqueueReceipt",
+            channel: "mailers#PassReceiptJob",
+            payload: ["$0", "$1"],
+          },
+          {
+            messageBus: "sidekiq",
+            producer: "enqueueUrgent",
+            channel: "urgent#PassReceiptJob",
+            payload: ["$0", "$1"],
+          },
+        ],
+        workers: [
+          {
+            messageBus: "sidekiq",
+            channel: "mailers#PassReceiptJob",
+            handler: "PassReceiptJob#perform",
+            receives: ["$0", "$1"],
+          },
+          {
+            messageBus: "sidekiq",
+            channel: "ExhibitAuditJob",
+            handler: "ExhibitAuditJob#perform",
+            receives: ["$0"],
+          },
+          {
+            messageBus: "sidekiq",
+            channel: "archive#ArchiveExhibitJob",
+            handler: "ArchiveExhibitJob#perform",
+            receives: ["$0"],
+          },
+        ],
+      },
+    };
+    const actualSends: SendRow[] = [
+      {
+        kind: "send",
+        messageBus: "sidekiq",
+        producer: "enqueueReceipt",
+        channel: "PassReceiptJob",
+        payload: ["$0", "$1"],
+      },
+      {
+        kind: "send",
+        messageBus: "sidekiq",
+        producer: "enqueueUrgent",
+        channel: "urgent#PassReceiptJob",
+        payload: ["$0", "$1"],
+      },
+    ];
+    expect(frameworkProblems(sidekiqApp, "send", actualSends)).toEqual([]);
+
+    // Dropping one parameter from PassReceiptJob#perform fails.
+    const missingParam: WorkerRow[] = [
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "ExhibitAuditJob",
+        handler: "ExhibitAuditJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "archive#ArchiveExhibitJob",
+        handler: "ArchiveExhibitJob#perform",
+        receives: ["$0"],
+      },
+    ];
+    expect(frameworkProblems(sidekiqApp, "worker", missingParam)).toHaveLength(
+      1,
+    );
+
+    // Swapping ExhibitAuditJob and ArchiveExhibitJob handlers fails.
+    const swappedJobs: WorkerRow[] = [
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0", "$1"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "ExhibitAuditJob",
+        handler: "ArchiveExhibitJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "archive#ArchiveExhibitJob",
+        handler: "ExhibitAuditJob#perform",
+        receives: ["$0"],
+      },
+    ];
+    expect(frameworkProblems(sidekiqApp, "worker", swappedJobs)).toHaveLength(
+      4,
+    );
+
+    // Recording an extra worker on a second message bus fails.
+    const extraBusWorker: WorkerRow[] = [
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0", "$1"],
+      },
+      {
+        kind: "worker",
+        messageBus: "bullmq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0", "$1"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "ExhibitAuditJob",
+        handler: "ExhibitAuditJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "archive#ArchiveExhibitJob",
+        handler: "ArchiveExhibitJob#perform",
+        receives: ["$0"],
+      },
+    ];
+    expect(
+      frameworkProblems(sidekiqApp, "worker", extraBusWorker),
+    ).toHaveLength(1);
+  });
+
+  it("expects nothingPaired when every send targets a different queue than the worker", () => {
+    const mismatched: FrameworkApp = {
+      ...queueApp,
+      responses: {
+        ...queueApp.responses,
+        sends: [
+          {
+            messageBus: "bullmq",
+            producer: "queueReceipt",
+            channel: "wrong-queue",
+            job: "receipt",
+            payload: ["passId"],
+          },
+        ],
+      },
+    };
+
+    expect(expectedRun(mismatched)).toEqual(["nothingPaired"]);
   });
 });

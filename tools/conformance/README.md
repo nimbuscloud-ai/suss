@@ -2,7 +2,7 @@
 
 Each small app is written once per language, and every adapter has to describe its copy the same way: the same routes and statuses, the same client calls, the same store accesses and environment reads, the same findings from `check`, and the same answers from `suss ask`. A new adapter passes when `check` finds the same planted bug in its copy that it finds in the others.
 
-A second set of apps, one per web framework, is compared with [what each framework sends](#the-framework-apps).
+A second set of apps, one per HTTP framework, GraphQL server, or job queue, is compared with [what each framework does when it runs](#the-framework-apps).
 
 ```bash
 npm run test:conformance
@@ -118,6 +118,10 @@ Run it after changing an app or its requests, and after adding a version. For ea
 npm and pip don't run any code from the packages they install. Bundler compiles the gems that are partly written in C. The Python apps need `python3` on the `PATH`, and the Rails app needs `bundle` from the Ruby in its `.ruby-version`.
 
 React Router in data mode runs in a browser, and API Gateway is a service, so those two apps have a `serve` file beside their source. It starts a small server that gives each request to the app the way the browser or the service would.
+
+GraphQL server apps (`"protocol": "graphql"` in `app.json`) expose `GET /__suss_resolvers` from their running schema (`field.resolve` in Apollo, `ResolversExplorerService` in NestJS, and methods or wired resolvers on the type classes in `graphql-ruby`) alongside their `/graphql` endpoint. `responses` reads the fields and arguments from introspection, filters to those resolvers, runs every probe in `requests.json`, and records `"value"`, `"null"`, and `"error"` outcomes (counting `null` at a parent with an error at a non-null field's path as `"error"` for that field) together with the error messages in `errors[]`. Subscription resolvers are listed from the schema without recorded outcomes because probes run over HTTP.
+
+Job queue apps (`"protocol": "queue"` in `app.json`) expose `GET /__suss_workers` and `POST /__suss_trigger` beside their producers and workers. Apps with `"redis": true` (`sidekiq` and `bullmq`) start a temporary `redis-server` on a free local port with persistence disabled (`--save "" --appendonly no`) and stop it when recording finishes, fails, or is interrupted. The recorded Redis responses were captured with Redis `8.12.2`; running the comparison tests never starts Redis.
 
 ### Adding a framework
 

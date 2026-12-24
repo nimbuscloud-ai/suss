@@ -118,7 +118,11 @@
   },
   "overrides": [
     {
-      "includes": ["tools/conformance/frameworks/nestjs/**"],
+      "includes": [
+        "tools/conformance/frameworks/nestjs/**",
+        "tools/conformance/frameworks/nestjs-graphql/**",
+        "tools/conformance/frameworks/nestjs-microservices/**"
+      ],
       "javascript": {
         "parser": {
           "unsafeParameterDecoratorsEnabled": true

@@ -1,0 +1,8 @@
+{
+  "requests": [
+    { "producer": "emitPassIssued", "args": ["pass-1", "Rin"] },
+    { "producer": "requestFindPass", "args": ["pass-1"] },
+    { "producer": "requestArchiveExhibit", "args": ["ex-1"] },
+    { "producer": "emitPriorityPass", "args": ["pass-2"] }
+  ]
+}

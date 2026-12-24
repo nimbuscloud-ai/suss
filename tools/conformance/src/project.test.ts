@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { inMismatchClient, unitName, valueWords } from "./project.js";
+import {
+  inMismatchClient,
+  unitName,
+  valueWords,
+  workerRows,
+} from "./project.js";
 
-import type { TypeShape } from "@suss/behavioral-ir";
+import type { BehavioralSummary, TypeShape } from "@suss/behavioral-ir";
 
 describe("unitName", () => {
   it.each([
@@ -49,5 +54,71 @@ describe("inMismatchClient", () => {
     ["server.py", false],
   ])("says %s is in the mismatch client: %s", (file, inside) => {
     expect(inMismatchClient(file)).toBe(inside);
+  });
+});
+
+describe("workerRows", () => {
+  function consumerSummary(
+    name: string,
+    channel: string,
+    messageBus: "sidekiq" | "bullmq" | "nats",
+  ): BehavioralSummary {
+    return {
+      kind: "consumer",
+      identity: {
+        name,
+        exportPath: null,
+        boundaryBinding: {
+          transport: "async",
+          recognition: messageBus,
+          semantics: {
+            name: "message-bus",
+            messageBus,
+            channel,
+          },
+        },
+      },
+      location: {
+        file: "app/jobs/job.rb",
+        range: { start: 0, end: 0 },
+        exportName: null,
+      },
+      inputs: [
+        {
+          name: "id",
+          type: "parameter",
+          position: 0,
+          role: null,
+          shape: { type: "text" },
+        },
+      ],
+      transitions: [],
+      gaps: [],
+      confidence: { source: "inferred_static", level: "high" },
+    };
+  }
+
+  it("keeps the class name on Sidekiq #perform workers and keeps two workers on the same channel", () => {
+    const rows = workerRows([
+      consumerSummary("ExhibitAuditJob#perform", "shared", "sidekiq"),
+      consumerSummary("ArchiveExhibitJob#perform", "shared", "sidekiq"),
+    ]);
+
+    expect(rows).toEqual([
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "shared",
+        handler: "ExhibitAuditJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "shared",
+        handler: "ArchiveExhibitJob#perform",
+        receives: ["$0"],
+      },
+    ]);
   });
 });

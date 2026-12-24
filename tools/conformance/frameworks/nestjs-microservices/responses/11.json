@@ -1,0 +1,51 @@
+{
+  "packages": { "@nestjs/microservices": "11.2.15", "@nestjs/core": "11.2.15" },
+  "broker": "nestjs-tcp (pattern and payload delivery only; broker queue names not checked)",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "nats",
+      "producer": "emitPassIssued",
+      "channel": "pass.issued",
+      "payload": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "nats",
+      "producer": "emitPriorityPass",
+      "channel": "pass.priority",
+      "payload": ["passId"]
+    },
+    {
+      "messageBus": "nats",
+      "producer": "requestArchiveExhibit",
+      "channel": "{\"cmd\":\"archive_exhibit\"}",
+      "payload": ["exhibitId"]
+    },
+    {
+      "messageBus": "nats",
+      "producer": "requestFindPass",
+      "channel": "pass.find",
+      "payload": ["passId"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "nats",
+      "channel": "pass.find",
+      "handler": "findPass",
+      "receives": ["passId"]
+    },
+    {
+      "messageBus": "nats",
+      "channel": "pass.issued",
+      "handler": "handlePassIssued",
+      "receives": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "nats",
+      "channel": "{\"cmd\":\"archive_exhibit\"}",
+      "handler": "archiveExhibit",
+      "receives": ["exhibitId"]
+    }
+  ]
+}

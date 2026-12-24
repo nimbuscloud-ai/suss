@@ -1,0 +1,14 @@
+{
+  "name": "museum-bullmq",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "bullmq": "5.81.6",
+    "ioredis": "5.11.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3"
+  }
+}

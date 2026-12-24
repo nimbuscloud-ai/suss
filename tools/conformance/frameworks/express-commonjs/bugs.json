@@ -17,6 +17,7 @@
         "finding": "restMethodOnUnknownPath",
         "boundary": "GET /seeds",
         "severity": "error",
+        "confidence": "high",
         "unit": "listSeeds"
       },
       "bug": "GET /seeds is missing, so the client is said to call a path that only takes POST."
@@ -28,6 +29,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /price-lists/{}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "priceList",
         "statuses": [500]
       },

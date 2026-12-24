@@ -1,0 +1,78 @@
+{
+  "requests": [
+    {
+      "route": "GET /museum.v1.ExhibitService/GetExhibit",
+      "url": "/museum.v1.ExhibitService/GetExhibit?connect=v1&encoding=json&message=%7B%22id%22%3A%22e1%22%7D"
+    },
+    {
+      "route": "GET /museum.v1.ExhibitService/GetExhibit",
+      "url": "/museum.v1.ExhibitService/GetExhibit?connect=v1&encoding=json&message=%7B%22id%22%3A%22e9%22%7D"
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/GetExhibit",
+      "url": "/museum.v1.ExhibitService/GetExhibit",
+      "body": { "id": "e1" }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/GetExhibit",
+      "url": "/museum.v1.ExhibitService/GetExhibit",
+      "body": { "id": "e9" }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/ListExhibits",
+      "url": "/museum.v1.ExhibitService/ListExhibits",
+      "body": { "wing": "north" }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/ReservePass",
+      "url": "/museum.v1.ExhibitService/ReservePass",
+      "body": { "exhibitId": "e1", "visitors": 2 }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/ReservePass",
+      "url": "/museum.v1.ExhibitService/ReservePass",
+      "headers": { "authorization": "visitor" },
+      "body": { "exhibitId": "e1", "visitors": 2 }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/ReservePass",
+      "url": "/museum.v1.ExhibitService/ReservePass",
+      "headers": { "authorization": "curator" },
+      "body": { "exhibitId": "e1", "visitors": 0 }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/ReservePass",
+      "url": "/museum.v1.ExhibitService/ReservePass",
+      "headers": { "authorization": "curator" },
+      "body": { "exhibitId": "closed", "visitors": 2 }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/ReservePass",
+      "url": "/museum.v1.ExhibitService/ReservePass",
+      "headers": { "authorization": "curator" },
+      "body": { "exhibitId": "e1", "visitors": 2 }
+    },
+    {
+      "route": "POST /museum.v1.ExhibitService/ArchiveExhibit",
+      "url": "/museum.v1.ExhibitService/ArchiveExhibit",
+      "body": { "id": "e1" }
+    },
+    {
+      "route": "POST /rpc/museum.v1.TicketDeskService/CheckDesk",
+      "url": "/rpc/museum.v1.TicketDeskService/CheckDesk",
+      "body": { "wing": "east" }
+    },
+    {
+      "route": "POST /rpc/museum.v1.TicketDeskService/CheckDesk",
+      "url": "/rpc/museum.v1.TicketDeskService/CheckDesk",
+      "headers": { "x-desk-token": "staff" },
+      "body": { "wing": "east" }
+    },
+    {
+      "route": "POST /rpc/museum.v1.TicketDeskService/CheckDesk",
+      "url": "/rpc/museum.v1.TicketDeskService/CheckDesk",
+      "headers": { "x-desk-token": "staff" },
+      "body": { "wing": "west" }
+    }
+  ]
+}

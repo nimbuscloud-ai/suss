@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["connect", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/server.ts"],
+  "packages": ["@connectrpc/connect", "@connectrpc/connect-node"],
+  "versions": ["1", "2"]
+}

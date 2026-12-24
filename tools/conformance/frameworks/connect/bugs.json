@@ -1,0 +1,94 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/GetExhibit"
+      },
+      "missing": true,
+      "bug": "@suss/framework-connect is a placeholder without patterns because gRPC was put off, so the missing Connect routes and typed client calls are expected. router.service(ExhibitService, exhibitHandlers) serves POST /museum.v1.ExhibitService/GetExhibit with 200 and 404, and suss doesn't find any Connect routes."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/museum.v1.ExhibitService/GetExhibit"
+      },
+      "missing": true,
+      "bug": "An RPC marked NoSideEffects also serves Connect HTTP GET requests with query parameters. suss doesn't discover the GET route."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/ListExhibits"
+      },
+      "missing": true,
+      "bug": "router.service registers ListExhibits from the exhibitHandlers object imported from another file. suss doesn't find the route."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/ReservePass"
+      },
+      "missing": true,
+      "bug": "ReservePass throws ConnectError with Unauthenticated, PermissionDenied, InvalidArgument and AlreadyExists, which Connect sends as HTTP 401, 403, 400 and 409. suss neither finds the route nor maps ConnectError codes to HTTP statuses."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/ArchiveExhibit"
+      },
+      "missing": true,
+      "bug": "When an implementation passed to router.service omits a method declared on the service, Connect registers a default handler that sends HTTP 501 for Code.Unimplemented. suss doesn't emit unimplemented RPC routes from the service descriptor."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "POST",
+        "path": "/rpc/museum.v1.TicketDeskService/CheckDesk"
+      },
+      "missing": true,
+      "bug": "router.rpc registers a single RPC method, and connectNodeAdapter with requestPathPrefix and interceptors prepends /rpc, sends 401 from the interceptor, and sends 500 on an uncaught Error. suss doesn't read router.rpc, requestPathPrefix or Connect interceptors."
+    },
+    {
+      "row": {
+        "kind": "call",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/GetExhibit"
+      },
+      "missing": true,
+      "bug": "createClient and createPromiseClient build a typed client whose method calls send POST requests to /<package>.<Service>/<Method>. The connect pack has no consumer patterns yet, so suss doesn't read any Connect client calls."
+    },
+    {
+      "row": {
+        "kind": "call",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/ListExhibits"
+      },
+      "missing": true,
+      "bug": "exhibits.listExhibits sends a POST request to /museum.v1.ExhibitService/ListExhibits through the typed Connect client. suss doesn't read the call."
+    },
+    {
+      "row": {
+        "kind": "call",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/ReservePass"
+      },
+      "missing": true,
+      "bug": "exhibits.reservePass sends a POST request to /museum.v1.ExhibitService/ReservePass through the typed Connect client. suss doesn't read the call."
+    },
+    {
+      "row": {
+        "kind": "call",
+        "method": "POST",
+        "path": "/museum.v1.ExhibitService/ArchiveExhibit"
+      },
+      "missing": true,
+      "bug": "exhibits.archiveExhibit sends a POST request to /museum.v1.ExhibitService/ArchiveExhibit through the typed Connect client. suss doesn't read the call."
+    }
+  ]
+}

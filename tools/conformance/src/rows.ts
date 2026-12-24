@@ -9,6 +9,8 @@
 
 export type Status = number | "unread";
 
+export type ResolverOutcome = "error" | "null" | "unread" | "value";
+
 export interface RouteRow {
   kind: "route";
   method: string;
@@ -49,6 +51,44 @@ export interface CallRow {
   path: string;
 }
 
+export interface ResolverRow {
+  kind: "resolver";
+  type: string;
+  field: string;
+  args: string[];
+  /** Left out when no probe request covered this field. */
+  outcomes?: ResolverOutcome[];
+  /** Error messages thrown by the resolver, left out when no error occurred or when unprobed. */
+  errors?: string[];
+}
+
+/** A root GraphQL field that suss reads at least one client operation selecting. */
+export interface OperationRow {
+  kind: "operation";
+  type: string;
+  field: string;
+}
+
+export interface SendRow {
+  kind: "send";
+  messageBus: string;
+  producer: string;
+  channel: string;
+  /** Routing key or job name when distinct from the channel. */
+  job?: string;
+  /** Payload field names, or `$0`, `$1` for positional arguments. */
+  payload: string[];
+}
+
+export interface WorkerRow {
+  kind: "worker";
+  messageBus: string;
+  channel: string;
+  handler: string;
+  /** Payload field names, or `$0`, `$1` for positional arguments. */
+  receives: string[];
+}
+
 export interface StoreRow {
   kind: "store";
   system: string;
@@ -71,6 +111,7 @@ export interface FindingRow {
   finding: string;
   boundary: string;
   severity: string;
+  confidence?: string;
   field?: string;
   /** The client function, in a framework app, where several functions can call one route. */
   unit?: string;
@@ -90,6 +131,10 @@ export type ConformanceRow =
   | BodyRow
   | ClientRow
   | CallRow
+  | ResolverRow
+  | OperationRow
+  | SendRow
+  | WorkerRow
   | StoreRow
   | EnvRow
   | FindingRow
@@ -119,6 +164,11 @@ const KEY_OF: KeyOf = {
   body: (row) => `body ${row.method} ${row.path} ${row.field}`,
   client: (row) => `client ${row.unit} ${row.method} ${row.path}`,
   call: (row) => `call ${row.method} ${row.path}`,
+  resolver: (row) => `resolver ${row.type}.${row.field}`,
+  operation: (row) => `operation ${row.type}.${row.field}`,
+  send: (row) =>
+    `send ${row.messageBus} ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
+  worker: (row) => `worker ${row.messageBus} ${row.channel} ${row.handler}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,

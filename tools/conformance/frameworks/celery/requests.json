@@ -1,0 +1,10 @@
+{
+  "requests": [
+    { "producer": "enqueuePass", "args": ["pass-1", "Rin"] },
+    { "producer": "enqueuePriority", "args": ["pass-2", "Rin"] },
+    { "producer": "enqueueNotice", "args": ["pass-1", "email"] },
+    { "producer": "enqueueAudit", "args": ["pass-1"] },
+    { "producer": "enqueueSignature", "args": ["pass-3", "Ada"] },
+    { "producer": "enqueueArchive", "args": ["ex-1"] }
+  ]
+}

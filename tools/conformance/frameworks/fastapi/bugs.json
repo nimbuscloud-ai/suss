@@ -52,6 +52,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /tides",
         "severity": "warning",
+        "confidence": "low",
         "unit": "tides",
         "statuses": [500]
       },

@@ -1,0 +1,60 @@
+{
+  "packages": { "@nestjs/graphql": "14.3.0", "@nestjs/core": "12.7.6" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Exhibit",
+      "field": "curator",
+      "args": [],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Exhibit",
+      "field": "gallery",
+      "args": ["floor"],
+      "outcomes": ["error", "value"],
+      "errors": ["Gallery closed for restoration"]
+    },
+    {
+      "type": "Mutation",
+      "field": "archiveExhibit",
+      "args": ["id"],
+      "outcomes": ["error", "value"],
+      "errors": ["Staff token required"]
+    },
+    {
+      "type": "Mutation",
+      "field": "reservePass",
+      "args": ["input"],
+      "outcomes": ["error", "value"],
+      "errors": ["Pass already reserved", "Visitor is required"]
+    },
+    {
+      "type": "Query",
+      "field": "curatorNote",
+      "args": ["exhibitId"],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "deskHours",
+      "args": ["desk"],
+      "outcomes": ["error", "value"],
+      "errors": ["Desk is closed"]
+    },
+    {
+      "type": "Query",
+      "field": "exhibit",
+      "args": ["id"],
+      "outcomes": ["error", "null", "value"],
+      "errors": ["Exhibit id is required"]
+    },
+    {
+      "type": "Query",
+      "field": "exhibits",
+      "args": ["wing"],
+      "outcomes": ["value"]
+    },
+    { "type": "Subscription", "field": "exhibitUpdated", "args": ["wing"] }
+  ]
+}

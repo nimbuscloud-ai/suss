@@ -1,0 +1,9 @@
+{
+  "requests": [
+    { "producer": "queueReceipt", "args": ["pass-1", "Rin"] },
+    { "producer": "queueBulkDigests", "args": ["west"] },
+    { "producer": "queueWrongBucket", "args": ["pass-2", "Sam"] },
+    { "producer": "queueScan", "args": ["ex-1"] },
+    { "producer": "queueFlow", "args": ["east", "pass-3", "Ada"] }
+  ]
+}

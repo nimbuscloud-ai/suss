@@ -1,0 +1,84 @@
+{
+  "bugs": [
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "messageBusConsumerOrphan",
+        "boundary": "{\"name\":\"message-bus\",\"messageBus\":\"nats\",\"channel\":\"pass.issued\"}",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "handlePassIssued"
+      },
+      "bug": "emitPassIssued sends pass.issued via ClientProxy.emit and NestJS delivers it to handlePassIssued. Because suss doesn't read ClientProxy sends, check reports a false messageBusConsumerOrphan warning on handlePassIssued."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "messageBusConsumerOrphan",
+        "boundary": "{\"name\":\"message-bus\",\"messageBus\":\"nats\",\"channel\":\"pass.find\"}",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "findPass"
+      },
+      "bug": "requestFindPass sends pass.find via ClientProxy.send and NestJS delivers it to findPass. Because suss doesn't read ClientProxy sends, check reports a false messageBusConsumerOrphan warning on findPass."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "{\"cmd\":\"archive_exhibit\"}"
+      },
+      "instead": {
+        "channel": "unread"
+      },
+      "bug": "NestJS matches object-form @MessagePattern({ cmd: \"archive_exhibit\" }) against the serialized pattern. suss leaves object-form patterns with a null channel."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "pass.find"
+      },
+      "removes": {
+        "receives": ["passId"]
+      },
+      "bug": "NestJS extracts passId via @Payload(\"passId\") on findPass. suss maps @Payload(\"passId\") to the message role without narrowing to passId."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "emitPassIssued",
+        "channel": "pass.issued"
+      },
+      "missing": true,
+      "bug": "ClientProxy.emit(\"pass.issued\", { passId, visitor }) emits an event handled by PassesController.handlePassIssued. suss doesn't read ClientProxy.emit sends."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "requestFindPass",
+        "channel": "pass.find"
+      },
+      "missing": true,
+      "bug": "ClientProxy.send(\"pass.find\", { passId }) sends a request-reply message handled by PassesController.findPass. suss doesn't read ClientProxy.send calls."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "requestArchiveExhibit",
+        "channel": "{\"cmd\":\"archive_exhibit\"}"
+      },
+      "missing": true,
+      "bug": "ClientProxy.send({ cmd: \"archive_exhibit\" }, { exhibitId }) sends an object-pattern message handled by PassesController.archiveExhibit. suss doesn't read ClientProxy.send calls."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "emitPriorityPass",
+        "channel": "pass.priority"
+      },
+      "missing": true,
+      "bug": "ClientProxy.emit(\"pass.priority\", { passId }) sends to a pattern with no matching handler on the microservice. suss doesn't read ClientProxy.emit calls, so it misses the unmatched send."
+    }
+  ]
+}

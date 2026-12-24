@@ -1,0 +1,106 @@
+{
+  "bugs": [
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "boundaryFieldUnknown",
+        "boundary": "{\"name\":\"graphql-operation\",\"operationName\":\"GetDeskHours\",\"operationType\":\"query\"}",
+        "severity": "warning",
+        "confidence": "high",
+        "field": "Query.deskHours",
+        "unit": "getDeskHours"
+      },
+      "bug": "NestJS GraphQL inherits @Query() deskHours from abstract BaseCatalogResolver onto DeskResolver, so GetDeskHours selects a valid root field. Because suss doesn't inherit resolver methods from undecorated base classes, check reports boundaryFieldUnknown on GetDeskHours."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "deskHours"
+      },
+      "missing": true,
+      "bug": "NestJS GraphQL registers @Query() methods inherited from an abstract base class onto the @Resolver() subclass. suss doesn't discover resolver methods declared on an abstract base class without @Resolver()."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Mutation",
+        "field": "archiveExhibit"
+      },
+      "removes": {
+        "args": ["id"],
+        "outcomes": ["error"],
+        "errors": ["Staff token required"]
+      },
+      "bug": "NestJS GraphQL runs @UseGuards(StaffGuard) before archiveExhibit (returning Staff token required when the staff token is missing) and binds @Args(\"id\") to the id argument. suss neither composes @UseGuards onto GraphQL resolvers nor records argument names from @Args(\"id\")."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Mutation",
+        "field": "reservePass"
+      },
+      "removes": {
+        "args": ["input"],
+        "errors": ["Pass already reserved"]
+      },
+      "bug": "NestJS GraphQL exposes @Args(\"input\") as input and returns Pass already reserved thrown by StoreService.createPass in errors[]. suss doesn't record @Args names and misses errors thrown inside helper methods."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "exhibits"
+      },
+      "removes": {
+        "args": ["wing"]
+      },
+      "bug": "NestJS GraphQL exposes @ArgsType() ListExhibitsArgs fields as arguments on Query.exhibits. suss maps @Args() to the generic args role without recording its fields on the resolver summary."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "exhibit"
+      },
+      "removes": {
+        "args": ["id"]
+      },
+      "bug": "NestJS GraphQL exposes @Args(\"id\") as the id argument on Query.exhibit. suss doesn't record individual argument names from @Args(\"id\")."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "curatorNote"
+      },
+      "removes": {
+        "args": ["exhibitId"]
+      },
+      "bug": "NestJS GraphQL exposes @Args(\"exhibitId\") as the exhibitId argument on Query.curatorNote. suss doesn't record individual argument names from @Args(\"exhibitId\")."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Exhibit",
+        "field": "gallery"
+      },
+      "removes": {
+        "args": ["floor"]
+      },
+      "bug": "NestJS GraphQL exposes @Args(\"floor\") as the floor argument on Exhibit.gallery. suss doesn't record individual argument names from @Args(\"floor\")."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Subscription",
+        "field": "exhibitUpdated"
+      },
+      "removes": {
+        "args": ["wing"]
+      },
+      "bug": "NestJS GraphQL exposes @Args(\"wing\") as the wing argument on Subscription.exhibitUpdated. suss doesn't record individual argument names from @Args(\"wing\")."
+    }
+  ]
+}

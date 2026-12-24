@@ -1,0 +1,69 @@
+{
+  "packages": { "bullmq": "6.9.1" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "bullmq",
+      "producer": "queueBulkDigests",
+      "channel": "digests",
+      "job": "daily",
+      "payload": ["wing"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueFlow",
+      "channel": "digests",
+      "job": "daily",
+      "payload": ["wing"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueFlow",
+      "channel": "receipts",
+      "job": "issue",
+      "payload": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueReceipt",
+      "channel": "receipts",
+      "job": "issue",
+      "payload": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueScan",
+      "channel": "scans",
+      "job": "scan",
+      "payload": ["exhibitId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueWrongBucket",
+      "channel": "priority-receipts",
+      "job": "issue",
+      "payload": ["passId", "visitor"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "bullmq",
+      "channel": "digests",
+      "handler": "workers.ts",
+      "receives": ["wing"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "receipts",
+      "handler": "processors.ts",
+      "receives": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "scans",
+      "handler": "scan-processor.mjs",
+      "receives": ["exhibitId"]
+    }
+  ]
+}
