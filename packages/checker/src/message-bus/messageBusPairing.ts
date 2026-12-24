@@ -30,7 +30,7 @@ import {
   MESSAGE_BUS_TRAITS,
 } from "@suss/ir-core";
 
-import { allMarkedLow } from "../contract/partlyRead.js";
+import { markedLowForEach } from "../confidence.js";
 import {
   buildInteractionIndex,
   type InteractionIndex,
@@ -53,12 +53,21 @@ import {
   pairingOwners,
   parseChannel,
 } from "./channelPairing.js";
+import { type ChannelWildcards, wildcardMatch } from "./channelWildcards.js";
 import {
   type EventPattern,
   type PatternMatch,
   patternMatch,
   sentEventOf,
 } from "./eventPatternMatch.js";
+import {
+  busesOf,
+  noConsumerReadReason,
+  noSenderReadReason,
+  unreadByBus,
+  unreadConsumerReason,
+  unreadSenderReason,
+} from "./unreadChannels.js";
 import {
   mayBeSentToReason,
   type UnresolvedSend,
@@ -178,6 +187,41 @@ export function checkMessageBus(
   }
 
   const unresolvedSends: UnresolvedSend[] = [];
+  const unreadSenders = unreadByBus(
+    producers.map((p) => ({
+      unit: p.summary.identity.name,
+      binding: p.effect.binding,
+    })),
+  );
+  // A rule's pattern says which sends it takes, so a rule that has one
+  // was read even without a channel.
+  const unreadConsumers = unreadByBus(
+    consumers
+      .filter((c) => !isWire(c) && patternOf(c) === undefined)
+      .map(({ identity }) => ({
+        unit: identity.name,
+        binding: identity.boundaryBinding,
+      })),
+  );
+  // A delivery the template declares sends without any code, and a
+  // schedule runs its function without a message. Neither one shows that
+  // the run read that side of the bus.
+  const busesSentOn = busesOf(
+    producers.filter((p) => !isWire(p.summary)).map((p) => p.effect.binding),
+  );
+  const busesReceivedOn = busesOf(
+    messageBusSummaries
+      .filter((s) => readPatternResolution(s) !== "schedule")
+      .map((s) => s.identity.boundaryBinding),
+  );
+  // A declared queue says where a send can go, and it doesn't say who
+  // takes the messages off, so an unused queue needs a consumer.
+  const busesConsumedOn = busesOf(
+    [...allConsumers, ...codeReceivers]
+      .filter((c) => !isWire(c) && readPatternResolution(c) !== "schedule")
+      .map((c) => c.identity.boundaryBinding),
+  );
+
   // A handler bound to the subject counts as a declaration, so a
   // producer sending to it pairs even when no queue in scope has that
   // name.
@@ -191,7 +235,7 @@ export function checkMessageBus(
       continue;
     }
     const byPattern = patternDeclarers
-      .map((declarer) => ({ declarer, match: sendMatches(declarer, p) }))
+      .map((declarer) => ({ declarer, match: sendMatches(declarer.takes, p) }))
       .filter((hit) => hit.match !== null);
     const declarers = [
       ...pairingOwners(declaredChannels, ch),
@@ -201,7 +245,7 @@ export function checkMessageBus(
     ];
     // A template's wire and a job sent by name are never orphan producers
     // (see the README).
-    if (declarers.length === 0 && byPattern.length === 0) {
+    if (declarers.length === 0) {
       if (
         isWire(p.summary) ||
         MESSAGE_BUS_TRAITS[semantics.messageBus].jobQueue
@@ -216,10 +260,24 @@ export function checkMessageBus(
           sender: p.summary.identity.name,
         });
       }
+
+      // A possible match is enough to not report the send, but its
+      // channel can still be another one the run declares.
+      if (byPattern.length > 0) {
+        continue;
+      }
       const orphan = makeOrphanProducerFinding(p, semantics, ch, {
         onlySubscriberDisabled: hasPair(disabledChannels, ch),
       });
-      findings.push(...allMarkedLow([orphan], unresolved));
+      findings.push(
+        // When nothing on the bus was read, a channel suss couldn't settle
+        // can't be one the run declares, so that reason isn't given.
+        markedLowForEach(orphan, [
+          noConsumerReadReason(busesReceivedOn, semantics.messageBus) ??
+            unresolved,
+          unreadConsumerReason(unreadConsumers, semantics.messageBus),
+        ]),
+      );
       continue;
     }
     recordCompared(compared, semantics.messageBus, ch, declarers, [
@@ -249,29 +307,14 @@ export function checkMessageBus(
       continue;
     }
     findings.push(
-      ...allMarkedLow(
-        [makeOrphanConsumerFinding(c, semantics)],
+      markedLowForEach(makeOrphanConsumerFinding(c, semantics), [
+        noSenderReadReason(busesSentOn, semantics.messageBus),
         mayBeSentToReason(unresolvedSends, semantics),
-      ),
+        unreadSenderReason(unreadSenders, semantics.messageBus),
+      ]),
     );
   }
 
-  // A send whose queue the code only works out at runtime could reach
-  // any queue on its own bus, so the unused finding says how many of
-  // those sends there were.
-  const unnamedSendsByBus = new Map<string, number>();
-  for (const p of producers) {
-    const sendSemantics = p.effect.binding.semantics;
-    if (
-      sendSemantics.name === "message-bus" &&
-      sendSemantics.channel === null
-    ) {
-      unnamedSendsByBus.set(
-        sendSemantics.messageBus,
-        (unnamedSendsByBus.get(sendSemantics.messageBus) ?? 0) + 1,
-      );
-    }
-  }
   for (const p of queueProviders) {
     const semantics = p.identity.boundaryBinding?.semantics;
     if (semantics?.name !== "message-bus" || semantics.channel === null) {
@@ -305,10 +348,16 @@ export function checkMessageBus(
     const unused = makeUnusedQueueFinding(
       p,
       semantics,
-      unnamedSendsByBus.get(semantics.messageBus) ?? 0,
+      unreadSenders.get(semantics.messageBus)?.length ?? 0,
     );
     findings.push(
-      ...allMarkedLow([unused], mayBeSentToReason(unresolvedSends, semantics)),
+      markedLowForEach(unused, [
+        noSenderReadReason(busesSentOn, semantics.messageBus),
+        noConsumerReadReason(busesConsumedOn, semantics.messageBus),
+        mayBeSentToReason(unresolvedSends, semantics),
+        unreadSenderReason(unreadSenders, semantics.messageBus),
+        unreadConsumerReason(unreadConsumers, semantics.messageBus),
+      ]),
     );
   }
 
@@ -509,11 +558,46 @@ function patternOf(s: BehavioralSummary): EventPattern | undefined {
   return readMessageBusMetadata(s)?.eventPattern;
 }
 
-/** A rule's summary, which a send reaches by matching its pattern. */
-interface PatternDeclarer {
-  owner: string;
+/** What an EventBridge rule takes: the events on its bus that the pattern lets through. */
+interface RuleTakes {
   bus: string | null;
   pattern: EventPattern;
+}
+
+/** What a handler takes whose channel has a wildcard. */
+interface SubscriptionTakes {
+  messageBus: MessageBusSemantics["messageBus"];
+  channel: string;
+  wildcards: ChannelWildcards;
+}
+
+/** A summary that takes the sends a pattern matches, where others take the ones to their channel. */
+interface PatternDeclarer {
+  owner: string;
+  takes: RuleTakes | SubscriptionTakes;
+}
+
+/** Null for a summary that takes only the sends to its own channel. */
+function takenByPattern(s: BehavioralSummary): PatternDeclarer["takes"] | null {
+  const own = s.identity.boundaryBinding?.semantics;
+  if (own?.name !== "message-bus" || own.channel === null) {
+    return null;
+  }
+  const { channel, messageBus } = own;
+  const { eventPattern: pattern, wildcards } = readMessageBusMetadata(s) ?? {};
+  if (pattern !== undefined) {
+    return { bus: parseChannel(channel).bus, pattern };
+  }
+
+  return wildcards === undefined ? null : { messageBus, channel, wildcards };
+}
+
+/** How a send reaches a summary that matches by a pattern, or null when it doesn't. */
+function sendMatches(
+  takes: PatternDeclarer["takes"],
+  p: ProducerRecord,
+): PatternMatch | null {
+  return "pattern" in takes ? ruleMatch(takes, p) : subscriptionMatch(takes, p);
 }
 
 /** Its own channel, and the queue it drains when it took a subject's channel. */
@@ -524,8 +608,9 @@ function drainedChannels(s: BehavioralSummary): string[] {
 }
 
 /**
- * Adds a summary to what sends can reach. A rule's summary goes on the
- * pattern list, and only the queue it drains, if any, is a channel.
+ * Adds a summary to what sends can reach. One that matches by a pattern
+ * goes on the pattern list, and only the queue it drains, if any, is a
+ * channel.
  */
 function declare(
   s: BehavioralSummary,
@@ -533,26 +618,40 @@ function declare(
   patterns: PatternDeclarer[],
 ): void {
   const owner = summaryIdentifier(s);
-  const pattern = patternOf(s);
-  const ch = channelOf(s);
-  if (pattern === undefined || ch === null) {
+  const takes = takenByPattern(s);
+  if (takes === null) {
     for (const drained of drainedChannels(s)) {
       addChannel(channels, drained, owner);
     }
     return;
   }
-  patterns.push({ owner, bus: parseChannel(ch).bus, pattern });
+  patterns.push({ owner, takes });
   const queue = consumedQueueOf(s);
   if (queue !== null) {
     addChannel(channels, queue, owner);
   }
 }
 
-/** How a send reaches a rule, or null when it does not. Only EventBridge sends do. */
-function sendMatches(
-  declarer: { bus: string | null; pattern: EventPattern },
+/** How a send reaches a handler whose channel has a wildcard, or null when it does not. */
+function subscriptionMatch(
+  handler: SubscriptionTakes,
   p: ProducerRecord,
 ): PatternMatch | null {
+  const sem = p.effect.binding.semantics;
+  const sent = effectiveChannel(p);
+  if (
+    sem.name !== "message-bus" ||
+    sem.messageBus !== handler.messageBus ||
+    sent === null
+  ) {
+    return null;
+  }
+
+  return wildcardMatch(handler.channel, handler.wildcards, sent);
+}
+
+/** How a send reaches a rule, or null when it does not. Only EventBridge sends do. */
+function ruleMatch(rule: RuleTakes, p: ProducerRecord): PatternMatch | null {
   const sem = p.effect.binding.semantics;
   const ch = effectiveChannel(p);
   if (sem.name !== "message-bus" || sem.messageBus !== "eventbridge") {
@@ -563,8 +662,8 @@ function sendMatches(
   }
 
   return patternMatch(
-    declarer.pattern,
-    declarer.bus,
+    rule.pattern,
+    rule.bus,
     sentEventOf(ch, p.effect.interaction.routingKey),
   );
 }
@@ -585,16 +684,15 @@ function isProducedTo(
   if (queue !== null && hasPair(producerChannels, queue)) {
     return true;
   }
-  const pattern = patternOf(s);
-  if (pattern === undefined) {
+  const takes = takenByPattern(s);
+  if (takes === null) {
     return hasPair(producerChannels, channel);
   }
-  if (pattern.emittedByAws === true) {
+  if ("pattern" in takes && takes.pattern.emittedByAws === true) {
     return true;
   }
-  const declarer = { bus: parseChannel(channel).bus, pattern };
 
-  return producers.some((p) => sendMatches(declarer, p) !== null);
+  return producers.some((p) => sendMatches(takes, p) !== null);
 }
 
 /**
@@ -1027,8 +1125,8 @@ function parameterReceive(summary: BehavioralSummary): ReceiveRecord | null {
 }
 
 /**
- * Every body sent to this channel, opaque ones included. A rule's
- * consumer takes the bodies of every send its pattern may match, and is
+ * Every body sent to this channel, opaque ones included. A consumer with
+ * a pattern takes the bodies of every send the pattern may match, and is
  * compared only when at least one send matches it for certain.
  */
 function suppliedBodies(
@@ -1036,13 +1134,13 @@ function suppliedBodies(
   producers: ProducerRecord[],
   channel: string,
 ): unknown[] | null {
-  const pattern = patternOf(consumer);
+  const takes = takenByPattern(consumer);
   const matches = producers.map((producer) =>
-    pattern === undefined
+    takes === null
       ? channelMatch(producer, channel)
-      : sendMatches({ bus: parseChannel(channel).bus, pattern }, producer),
+      : sendMatches(takes, producer),
   );
-  if (pattern !== undefined && !matches.includes("certain")) {
+  if (takes !== null && !matches.includes("certain")) {
     return null;
   }
   const out: unknown[] = [];

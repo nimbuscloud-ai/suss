@@ -70,13 +70,19 @@ The queue may be declared in a stack suss didn't read. Without the provider side
 
 **Fix:** add the contract source that declares the queue, or suppress.
 
-When the code reads the queue's URL from a variable, and nothing in the run sets that variable for the code, the finding has low confidence. The variable may be a queue you do declare. A template that sets it with `!Ref` settles it.
-
 An EventBridge send reaches a rule when the rule's pattern lets it through. So a send whose literal `Source` the pattern doesn't list is an orphan even when a rule routes its detail-type.
 
 A send whose source isn't a literal, or a rule that filters with a prefix, may match, and then suss doesn't report a finding.
 
+A handler whose channel has a wildcard, such as NestJS's `@MessagePattern("math.*")`, receives every send that the wildcard matches. When suss can't tell which broker the project uses, a send that would match on one of them isn't reported.
+
 A background job is never reported here. A job sent by its name, such as Celery's `send_task`, usually runs in another service, and one sent through its code always has that code in the run.
+
+The finding has low confidence in three cases, and the reason says which one it is:
+
+- The run didn't read a consumer or a declared channel on that bus. That happens in a service that only sends, such as an API gateway, when the handlers are in another repository.
+- The code reads the queue's URL from a variable, and nothing in the run sets that variable for the code. It may be a queue you do declare. A template that sets it with `!Ref` settles it.
+- A consumer on the same bus has a channel suss couldn't read, such as NestJS's `@MessagePattern({ cmd: "find" })`. That consumer may be the one that takes the message.
 
 ### `messageBusConsumerOrphan`
 
@@ -102,6 +108,11 @@ A background job on ActiveJob, Sidekiq, Celery or BullMQ never gets this finding
 
 A job is also often enqueued by another service, or through code suss can't follow to the queue. So a job that the run's code never enqueues may still run.
 
+The finding has low confidence in two cases, and the reason says which one it is:
+
+- The run didn't read any code that sends on that bus. The senders may all be in another repository, or use a library suss doesn't read.
+- Code sends to a channel on the same bus that suss couldn't read, such as `client.emit(this.topic, order)` or a queue URL in a variable that nothing sets. That send may be the missing one.
+
 ### `messageBusUnused`
 
 **Severity:** warning.
@@ -111,6 +122,7 @@ A queue or a topic is declared in infrastructure and neither produced to nor con
 ```
 [WARNING] messageBusUnused
   aws_sqs channel "LeftoverQueue" is declared in infrastructure, but this run has no code that sends to it or receives from it. It is often left over from a feature that was removed.
+  confidence: low, because this run didn't read any code that sends on aws_sqs, so it may have missed the sender
   boundary: cloudformation (aws_sqs)
 ```
 
@@ -123,6 +135,11 @@ It doesn't break anything at runtime. Whether to remove it is a judgement.
 A queue that another queue redrives into, that a rule or a subscription delivers to, or that a function uses as its dead-letter queue or destination has a producer and isn't reported.
 
 A rule's channel isn't reported when the rule has any target, even one suss doesn't read, such as a state machine.
+
+The finding has high confidence only when the run read a sender and a consumer on that bus. It's low in two cases, and the reasons say which:
+
+- The run didn't read one of the two sides, as in the example above. A repository that has only the templates gets a reason for each side, because the code that uses the queues is somewhere else.
+- A send or a consumer on the same bus has a channel suss couldn't read. Either one may use this channel.
 
 ### `messageBusConsumerDisabled`
 

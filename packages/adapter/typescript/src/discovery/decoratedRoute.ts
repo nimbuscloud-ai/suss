@@ -370,14 +370,11 @@ export function discoverDecoratedRoutes(
           func: handler.func,
           kind,
           name: `${className}.${handler.name}`,
-          channelInfo: {
-            messageBus: binding.messageBus,
-            channel: declaredChannelOf(
-              binding.channel,
-              { decorator: handler.decorator },
-              resolution,
-            ),
-          },
+          ...declaredChannelOf(
+            binding,
+            { decorator: handler.decorator },
+            resolution,
+          ),
         });
         continue;
       }

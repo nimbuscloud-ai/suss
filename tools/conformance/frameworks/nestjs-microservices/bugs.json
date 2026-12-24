@@ -1,30 +1,6 @@
 {
   "bugs": [
     {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "messageBusConsumerOrphan",
-        "boundary": "{\"name\":\"message-bus\",\"messageBus\":\"nats\",\"channel\":\"pass.issued\"}",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "handlePassIssued"
-      },
-      "bug": "emitPassIssued sends pass.issued via ClientProxy.emit and NestJS delivers it to handlePassIssued. Because suss doesn't read ClientProxy sends, check reports a false messageBusConsumerOrphan warning on handlePassIssued."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "messageBusConsumerOrphan",
-        "boundary": "{\"name\":\"message-bus\",\"messageBus\":\"nats\",\"channel\":\"pass.find\"}",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "findPass"
-      },
-      "bug": "requestFindPass sends pass.find via ClientProxy.send and NestJS delivers it to findPass. Because suss doesn't read ClientProxy sends, check reports a false messageBusConsumerOrphan warning on findPass."
-    },
-    {
       "row": {
         "kind": "worker",
         "channel": "{\"cmd\":\"archive_exhibit\"}"
@@ -47,38 +23,24 @@
     {
       "row": {
         "kind": "send",
-        "producer": "emitPassIssued",
-        "channel": "pass.issued"
-      },
-      "missing": true,
-      "bug": "ClientProxy.emit(\"pass.issued\", { passId, visitor }) emits an event handled by PassesController.handlePassIssued. suss doesn't read ClientProxy.emit sends."
-    },
-    {
-      "row": {
-        "kind": "send",
-        "producer": "requestFindPass",
-        "channel": "pass.find"
-      },
-      "missing": true,
-      "bug": "ClientProxy.send(\"pass.find\", { passId }) sends a request-reply message handled by PassesController.findPass. suss doesn't read ClientProxy.send calls."
-    },
-    {
-      "row": {
-        "kind": "send",
         "producer": "requestArchiveExhibit",
         "channel": "{\"cmd\":\"archive_exhibit\"}"
       },
-      "missing": true,
-      "bug": "ClientProxy.send({ cmd: \"archive_exhibit\" }, { exhibitId }) sends an object-pattern message handled by PassesController.archiveExhibit. suss doesn't read ClientProxy.send calls."
+      "instead": {
+        "channel": "unread"
+      },
+      "bug": "ClientProxy.send({ cmd: \"archive_exhibit\" }, { exhibitId }) sends to the serialized pattern. suss reads the send and leaves an object-form pattern with a null channel."
     },
     {
       "row": {
-        "kind": "send",
-        "producer": "emitPriorityPass",
-        "channel": "pass.priority"
+        "kind": "finding",
+        "finding": "messageBusProducerOrphan",
+        "unit": "emitPriorityPass"
       },
-      "missing": true,
-      "bug": "ClientProxy.emit(\"pass.priority\", { passId }) sends to a pattern with no matching handler on the microservice. suss doesn't read ClientProxy.emit calls, so it misses the unmatched send."
+      "instead": {
+        "confidence": "low"
+      },
+      "bug": "No handler takes pass.priority, so the warning is right. It has low confidence because suss didn't read the object-form pattern of archiveExhibit, which could be the handler."
     }
   ]
 }

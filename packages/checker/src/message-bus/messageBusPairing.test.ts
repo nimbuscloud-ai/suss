@@ -24,7 +24,8 @@ function emptyTransition(id: string, effects: Effect[] = []) {
 
 function consumerSummary(opts: {
   name: string;
-  channel: string;
+  /** Null is a handler whose channel suss couldn't read. */
+  channel: string | null;
   codeScopePath: string;
   /** The template's `Handler` module, joined under the code scope. */
   entry?: string;
@@ -1930,6 +1931,333 @@ describe("sends whose queue the code names at runtime, recorded with a null chan
   });
 });
 
+describe("a missing side the run may not have read", () => {
+  const sendTo = (
+    name: string,
+    channel: string | null,
+    messageBus: MessageBusTechnology = "nats",
+  ) =>
+    producerSummary({
+      name,
+      filePath: "src/orders.service.ts",
+      channel,
+      messageBus,
+    });
+  const receiveFrom = (
+    name: string,
+    channel: string | null,
+    messageBus: MessageBusTechnology = "nats",
+  ) =>
+    consumerSummary({
+      name,
+      channel,
+      codeScopePath: "src/orders/",
+      messageBus,
+    });
+  const found = (summaries: BehavioralSummary[]) =>
+    checkMessageBus(summaries).map(({ kind, confidence }) => ({
+      kind,
+      confidence: confidence ?? "high",
+    }));
+
+  const lowBecause = (...reasons: string[]) => ({ level: "low", reasons });
+
+  it("lowers a consumer orphan for a send with no channel on the same bus", () => {
+    expect(
+      found([receiveFrom("onPlaced", "order.placed"), sendTo("publish", null)]),
+    ).toEqual([
+      {
+        kind: "messageBusConsumerOrphan",
+        confidence: lowBecause(
+          "publish sends on nats to a channel suss couldn't read, so it may be this one",
+        ),
+      },
+    ]);
+  });
+
+  it("lowers a producer orphan for a consumer with no channel on the same bus", () => {
+    expect(
+      found([sendTo("find", "orders.find"), receiveFrom("onAny", null)]),
+    ).toEqual([
+      {
+        kind: "messageBusProducerOrphan",
+        confidence: lowBecause(
+          "onAny receives on nats from a channel suss couldn't read, so it may be this one",
+        ),
+      },
+    ]);
+  });
+
+  describe.each(["nats", "aws_sqs"] as const)("on %s", (bus) => {
+    it("lowers a producer orphan when the run read nothing that receives there", () => {
+      expect(
+        found([
+          sendTo("place", "orders", bus),
+          receiveFrom("onAudit", "audit", "kafka"),
+        ]),
+      ).toContainEqual({
+        kind: "messageBusProducerOrphan",
+        confidence: lowBecause(
+          `this run didn't read anything that receives on ${bus}, so it may have missed the consumer`,
+        ),
+      });
+    });
+
+    it("lowers a consumer orphan when the run read no code that sends there", () => {
+      expect(
+        found([
+          receiveFrom("onPlaced", "orders", bus),
+          sendTo("audit", "audit", "kafka"),
+        ]),
+      ).toContainEqual({
+        kind: "messageBusConsumerOrphan",
+        confidence: lowBecause(
+          `this run didn't read any code that sends on ${bus}, so it may have missed the sender`,
+        ),
+      });
+    });
+
+    it("leaves both orphans high for a misspelled channel", () => {
+      expect(
+        found([
+          sendTo("place", "ordrs", bus),
+          receiveFrom("onPlaced", "orders", bus),
+        ]),
+      ).toEqual([
+        { kind: "messageBusProducerOrphan", confidence: "high" },
+        { kind: "messageBusConsumerOrphan", confidence: "high" },
+      ]);
+    });
+  });
+
+  describe("a handler whose channel has a wildcard", () => {
+    const subscribe = (
+      name: string,
+      channel: string,
+      transport: { transportUnknown?: true } = {},
+    ): BehavioralSummary => ({
+      ...receiveFrom(name, channel),
+      metadata: {
+        messageBus: {
+          wildcards: {
+            rules: [{ separator: ".", matches: { "*": "word" } }],
+            ...transport,
+          },
+        },
+      },
+    });
+
+    it("pairs with a send that the wildcard matches", () => {
+      const compared: ComparedPair[] = [];
+      const findings = checkMessageBus(
+        [subscribe("onMath", "math.*"), sendTo("add", "math.sum")],
+        undefined,
+        compared,
+      );
+
+      expect(findings).toEqual([]);
+      expect(compared).toHaveLength(1);
+    });
+
+    it("reports neither side, and compares nothing, when the transport is unknown", () => {
+      const compared: ComparedPair[] = [];
+      const findings = checkMessageBus(
+        [
+          subscribe("onMath", "math.*", { transportUnknown: true }),
+          sendTo("add", "math.sum"),
+        ],
+        undefined,
+        compared,
+      );
+
+      expect(findings).toEqual([]);
+      expect(compared).toEqual([]);
+    });
+
+    it("reports both sides at high confidence when the wildcard doesn't match", () => {
+      expect(
+        found([
+          subscribe("onMath", "math.*", { transportUnknown: true }),
+          sendTo("add", "maths.sum"),
+        ]),
+      ).toEqual([
+        { kind: "messageBusProducerOrphan", confidence: "high" },
+        { kind: "messageBusConsumerOrphan", confidence: "high" },
+      ]);
+    });
+
+    it("doesn't match a send on another bus", () => {
+      expect(
+        found([
+          subscribe("onMath", "math.*"),
+          sendTo("add", "math.sum", "kafka"),
+        ]).map(({ kind }) => kind),
+      ).toEqual(["messageBusProducerOrphan", "messageBusConsumerOrphan"]);
+    });
+
+    it("still lowers another handler that a send read in part may be for", () => {
+      expect(
+        found([
+          subscribe("onOrder", "orders.*"),
+          receiveFrom("onAudit", "audit"),
+          sendTo("place", "orders.{id}"),
+        ]),
+      ).toEqual([
+        {
+          kind: "messageBusConsumerOrphan",
+          confidence: lowBecause(
+            'place sends to "orders.{id}", and suss couldn\'t tell which channel that is, so it may be this one',
+          ),
+        },
+      ]);
+    });
+  });
+
+  it("leaves a producer orphan high when a template declares another queue on the bus", () => {
+    expect(
+      found([
+        queueProvider("OrdersQueue"),
+        sendTo("place", "OrdersQueue", "aws_sqs"),
+        sendTo("audit", "AuditQueue", "aws_sqs"),
+      ]),
+    ).toEqual([{ kind: "messageBusProducerOrphan", confidence: "high" }]);
+  });
+
+  it("doesn't count a delivery the template declares as code that sends", () => {
+    expect(
+      found([
+        deliveryWire("OrdersQueue.RedrivePolicy", "OrdersDlq"),
+        receiveFrom("onPlaced", "OrdersQueue", "aws_sqs"),
+      ]),
+    ).toEqual([
+      {
+        kind: "messageBusConsumerOrphan",
+        confidence: lowBecause(
+          "this run didn't read any code that sends on aws_sqs, so it may have missed the sender",
+        ),
+      },
+    ]);
+  });
+
+  it("doesn't count a schedule as something that receives events", () => {
+    expect(
+      found([
+        sendTo("place", "default#OrderPlaced", "eventbridge"),
+        eventBridgeConsumer({
+          name: "Digest.Daily",
+          channel: "schedule:Digest.Daily",
+          patternResolution: "schedule",
+        }),
+      ]),
+    ).toEqual([
+      {
+        kind: "messageBusProducerOrphan",
+        confidence: lowBecause(
+          "this run didn't read anything that receives on eventbridge, so it may have missed the consumer",
+        ),
+      },
+    ]);
+  });
+
+  describe("an unused queue", () => {
+    const NO_SENDER =
+      "this run didn't read any code that sends on aws_sqs, so it may have missed the sender";
+    const NO_CONSUMER =
+      "this run didn't read anything that receives on aws_sqs, so it may have missed the consumer";
+    const confidenceOfUnused = (...others: BehavioralSummary[]) =>
+      checkAll([
+        queueProvider("LeftoverQueue"),
+        queueProvider("OrdersQueue"),
+        ...others,
+      ])
+        .findings.filter(
+          ({ kind, description }) =>
+            kind === "messageBusUnused" &&
+            description.includes("LeftoverQueue"),
+        )
+        .map(({ confidence }) => confidence);
+
+    it("has low confidence with both reasons when the run read only templates", () => {
+      expect(confidenceOfUnused()).toEqual([
+        lowBecause(NO_SENDER, NO_CONSUMER),
+      ]);
+    });
+
+    it("has low confidence when the run read only the senders", () => {
+      expect(
+        confidenceOfUnused(sendTo("place", "OrdersQueue", "aws_sqs")),
+      ).toEqual([lowBecause(NO_CONSUMER)]);
+    });
+
+    it("has low confidence when the run read only the consumers", () => {
+      expect(
+        confidenceOfUnused(receiveFrom("onPlaced", "OrdersQueue", "aws_sqs")),
+      ).toEqual([lowBecause(NO_SENDER)]);
+    });
+
+    it("has high confidence when the run read both sides of the bus", () => {
+      expect(
+        confidenceOfUnused(
+          sendTo("place", "OrdersQueue", "aws_sqs"),
+          receiveFrom("onPlaced", "OrdersQueue", "aws_sqs"),
+        ),
+      ).toEqual([{ level: "high", reasons: [] }]);
+    });
+
+    it("doesn't count a delivery the template declares for either side", () => {
+      expect(
+        confidenceOfUnused(
+          deliveryWire("OrdersQueue.RedrivePolicy", "OrdersDlq"),
+        ),
+      ).toEqual([lowBecause(NO_SENDER, NO_CONSUMER)]);
+    });
+  });
+
+  it("leaves both orphans high for a channel unread on another bus", () => {
+    expect(
+      found([
+        receiveFrom("onPlaced", "order.placed"),
+        sendTo("find", "orders.find"),
+        sendTo("publish", null, "kafka"),
+        receiveFrom("onAny", null, "kafka"),
+      ]),
+    ).toEqual([
+      { kind: "messageBusProducerOrphan", confidence: "high" },
+      { kind: "messageBusConsumerOrphan", confidence: "high" },
+    ]);
+  });
+
+  it("leaves both orphans high when each side's channels were read", () => {
+    expect(
+      found([
+        receiveFrom("onArchive", "orders.archive"),
+        sendTo("find", "orders.fnd"),
+      ]),
+    ).toEqual([
+      { kind: "messageBusProducerOrphan", confidence: "high" },
+      { kind: "messageBusConsumerOrphan", confidence: "high" },
+    ]);
+  });
+
+  it("lowers an unused queue with a reason for each side that wasn't read", () => {
+    expect(
+      found([
+        queueProvider("OrdersQueue"),
+        sendTo("publish", null, "aws_sqs"),
+        receiveFrom("onAny", null, "aws_sqs"),
+      ]),
+    ).toEqual([
+      {
+        kind: "messageBusUnused",
+        confidence: lowBecause(
+          "publish sends on aws_sqs to a channel suss couldn't read, so it may be this one",
+          "onAny receives on aws_sqs from a channel suss couldn't read, so it may be this one",
+        ),
+      },
+    ]);
+  });
+});
+
 function handlerSummary(name: string, channel: string): BehavioralSummary {
   return {
     kind: "handler",
@@ -2554,11 +2882,27 @@ describe("checkMessageBus, a background job", () => {
       ]);
     });
 
+    it("gives only the reason that nothing on the bus was read, when the run declares no queue it could be", () => {
+      expect(doubts([send("{ORDERS_QUEUE_URL}")])).toEqual([
+        [
+          "messageBusProducerOrphan",
+          "low",
+          "this run didn't read anything that receives on aws_sqs, so it may have missed the consumer",
+        ],
+      ]);
+    });
+
     it("doesn't doubt a consumer on another bus, or one beside a send that gives its queue", () => {
       const subscriber = consumerSummary({
         name: "Alerts.Topic",
         channel: "AlertsTopic",
         codeScopePath: "src/",
+        messageBus: "aws.sns",
+      });
+      const publisher = producerSummary({
+        name: "publishAudit",
+        filePath: "src/audit.ts",
+        channel: "AuditTopic",
         messageBus: "aws.sns",
       });
       const drained = consumerSummary({
@@ -2567,10 +2911,9 @@ describe("checkMessageBus, a background job", () => {
         codeScopePath: "src/",
       });
 
-      expect(doubts([send("{ORDERS_QUEUE_URL}"), subscriber])).toContainEqual([
-        "messageBusConsumerOrphan",
-        undefined,
-      ]);
+      expect(
+        doubts([send("{ORDERS_QUEUE_URL}"), publisher, subscriber]),
+      ).toContainEqual(["messageBusConsumerOrphan", undefined]);
       expect(doubts([send("AuditQueue"), drained])).toEqual([
         ["messageBusProducerOrphan", undefined],
         ["messageBusConsumerOrphan", undefined],

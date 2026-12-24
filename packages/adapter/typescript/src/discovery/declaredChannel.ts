@@ -9,11 +9,14 @@
 
 import { Node } from "ts-morph";
 
+import { withMessageBusMetadata } from "@suss/behavioral-ir";
+
 import { stringValueOf } from "./resolveValue.js";
 
-import type { ChannelSource } from "@suss/extractor";
+import type { ChannelSource, DeclaredBinding } from "@suss/extractor";
 import type { CallExpression, NewExpression } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+import type { DiscoveredUnit } from "./shared.js";
 
 /** What a match found the handler through. */
 export interface HandlerSite {
@@ -45,13 +48,42 @@ const CHANNEL_FROM: { [TFrom in ChannelSource["from"]]: Reader<TFrom> } = {
       : settledChannel(site.call.getArguments()[source.position], resolution),
 };
 
+/** The channel a unit gets, and the metadata that says how to read a wildcard in it. */
 export function declaredChannelOf(
-  source: ChannelSource,
+  binding: DeclaredBinding,
   site: HandlerSite,
   resolution: ResolutionStore | undefined,
-): string | null {
+): Required<Pick<DiscoveredUnit, "channelInfo">> &
+  Pick<DiscoveredUnit, "metadata"> {
+  const { channel: source, messageBus, wildcards } = binding;
   const read = CHANNEL_FROM[source.from] as Reader<ChannelSource["from"]>;
-  return read(source, site, resolution);
+  const channel = read(source, site, resolution);
+  const channelInfo = { messageBus, channel };
+  if (
+    channel === null ||
+    wildcards === undefined ||
+    !wildcards.rules.some((rule) => hasWildcard(channel, rule))
+  ) {
+    return { channelInfo };
+  }
+
+  return {
+    channelInfo,
+    metadata: withMessageBusMetadata(undefined, { wildcards }),
+  };
+}
+
+type WildcardRule = NonNullable<DeclaredBinding["wildcards"]>["rules"][number];
+
+function hasWildcard(
+  channel: string,
+  { separator, matches, sharedPrefix }: WildcardRule,
+): boolean {
+  const words = channel.split(separator);
+  return (
+    words[0] === sharedPrefix ||
+    words.some((word) => Object.hasOwn(matches, word))
+  );
 }
 
 function settledChannel(

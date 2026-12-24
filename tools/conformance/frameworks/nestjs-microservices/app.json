@@ -6,5 +6,16 @@
   "install": "npm",
   "start": ["npm", "run", "start"],
   "packages": ["@nestjs/microservices", "@nestjs/core"],
-  "versions": ["11", "12"]
+  "versions": ["11", "12"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "messageBusProducerOrphan",
+      "boundary": "{\"name\":\"message-bus\",\"messageBus\":\"nats\",\"channel\":\"pass.priority\"}",
+      "severity": "warning",
+      "confidence": "high",
+      "unit": "emitPriorityPass"
+    }
+  ]
 }

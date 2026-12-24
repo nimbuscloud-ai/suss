@@ -36,18 +36,27 @@ export const PACK_SAMPLES: Readonly<Record<string, PackSample>> = {
     library: {
       "@nestjs/common":
         "export declare function Controller(prefix?: string): ClassDecorator;",
-      "@nestjs/microservices":
-        "export declare function EventPattern(pattern?: string): MethodDecorator;",
+      "@nestjs/microservices": `
+        export declare function EventPattern(pattern?: string): MethodDecorator;
+        export declare abstract class ClientProxy {
+          emit(pattern: any, data: unknown): Promise<unknown>;
+        }
+      `,
     },
     files: {
       "orders.controller.ts": `
         import { Controller } from "@nestjs/common";
-        import { EventPattern } from "@nestjs/microservices";
+        import { ClientProxy, EventPattern } from "@nestjs/microservices";
 
         @Controller()
         export class OrdersController {
+          constructor(private readonly client: ClientProxy) {}
+
           @EventPattern("order.placed")
-          async placed(data: { id: string }) { return data.id; }
+          async placed(data: { id: string }) {
+            this.client.emit("order.recorded", { id: data.id });
+            return data.id;
+          }
         }
       `,
     },
