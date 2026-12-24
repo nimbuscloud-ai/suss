@@ -604,8 +604,8 @@ export interface ValueOps {
   /**
    * Each call a name or a field may have been written as, when it is
    * written as more than one, such as a name assigned twice, where
-   * `asCall` with `follow` gives none. Empty where the adapter does not
-   * say.
+   * `asCall` with `follow` gives none, or a call to a function that returns
+   * more than one. Empty where the adapter does not say.
    */
   asCalls?(): readonly CallOps[];
   /** Whether the source writes the language's literal for no value here: `None`, `nil`, `null` or `undefined`. */

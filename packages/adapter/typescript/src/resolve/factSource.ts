@@ -156,6 +156,10 @@ export function factSourceFor(
       at(key, ops, (node) => noteValueNode(withNode(ops, node), node)),
     read: (key) => at(key, undefined, access.state),
     writtenAs: (key) => at(key, null, (node) => keyOf(resolve(node))),
+    writtenAsEach: (key) =>
+      at(key, [], (node) =>
+        store.resolveEachWritten(node).map((one) => nodeId(peelValue(one))),
+      ),
     propertyWritesOf: (path) => store.watchedWritesThrough(path),
     anchorCalls: (key, origin) =>
       at(key, [], (node) =>
