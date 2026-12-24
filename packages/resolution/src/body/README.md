@@ -17,6 +17,7 @@ In the listings below, `t1` and `t2` are variables that nobody wrote. A step mar
 
 - **A number counts what comes before it in the same body.** What's in an inner body doesn't count, so an edit in one function changes no key in another one. A comment or a new line changes no key at all.
 - **A function is named after what it's written to, passed to or returned from.** In `app.get("/users", wrap(handler))` a function in place of `handler` is `app.get("/users").wrap`. Of a chain of calls only the last one counts.
+- **Anything but a word is quoted.** `rows["a>b"] = function` is `rows."a>b"`. Without the quotes it would have the key of a function `b` in `rows.a`, and their facts would be mixed up.
 - **Offsets into the file are only there to print lines.** `FilePlaces` has them by key, and it stays when the steps are dropped. No fact contains one.
 
 ## Making a body
@@ -24,7 +25,7 @@ In the listings below, `t1` and `t2` are variables that nobody wrote. A step mar
 An adapter makes a `MadeBody` for each function, class and file.
 
 1. **It first finds out who declares each name.** That's one pass over a file. It calls `declare` for each variable, in the order of the source, and gives a function value its `reads` and `writes`: the variables of the bodies around it that it uses, or that a function in it uses. So "does any function write this variable?" needs no steps of an inner body.
-2. **`contents` makes the steps,** when somebody reads them for the first time. It writes 0 for every number, and the shared code counts. Every step and expression is an object of its own, since one that is in two places would get two numbers.
+2. **`contents` makes the steps,** when somebody reads them for the first time. It writes `NOT_COUNTED` for every number, and the shared code counts. Every step and expression is an object of its own, made by that call of `contents`. One that is in two places throws, and so does a function that is a value twice.
 3. **`drop` lets go of the steps** once the facts of the body are stated. When somebody reads them again, `contents` runs again and every key comes out the same.
 
 ## A `try`, and a branch inside an expression

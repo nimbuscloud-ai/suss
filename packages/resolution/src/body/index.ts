@@ -3,7 +3,13 @@
  * class and a file into, and what reads it.
  */
 
-export { counted, keyOfPlace, keyOfVariable } from "./body.js";
+export {
+  counted,
+  inKey,
+  keyOfPlace,
+  keyOfVariable,
+  NOT_COUNTED,
+} from "./body.js";
 export {
   type BodyOptions,
   type Contents,

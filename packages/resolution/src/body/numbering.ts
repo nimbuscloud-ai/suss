@@ -6,7 +6,7 @@
  * the name it's given, passed or returned under, for the same reason.
  */
 
-import { counted } from "./body.js";
+import { counted, inKey, NOT_COUNTED } from "./body.js";
 import { visitExpression, visitStep, visitTarget, visitTest } from "./visit.js";
 
 import type {
@@ -130,7 +130,7 @@ class Numbering implements Visitor {
       if (typeof key !== "string") {
         this.expression(key);
       }
-      this.under(joined(this.called, textOf(key) ?? ""), () =>
+      this.under(joined(this.called, shortened(textOf(key))), () =>
         this.expression(value),
       );
     }
@@ -153,6 +153,11 @@ class Numbering implements Visitor {
 
   private count(place: Place): void {
     const { startsAt, places } = this;
+    if (place.number !== NOT_COUNTED) {
+      throw new Error(
+        `Something from ${place.start} to ${place.end} is in two places of a body, or has a number of its own. Its key starts with ${this.prefix}`,
+      );
+    }
     (place as { number: number }).number = places.length / 2;
     places.push(place.start - startsAt, place.end - startsAt);
   }
@@ -188,17 +193,17 @@ function nameOfTarget(target: Target): string {
 /** `orders.list` for a name and its members. Of a chain of calls only the last one counts, so that a new link changes one name. */
 function nameOf(expression: Expression): string {
   if (expression.kind === "read") {
-    return expression.variable.name ?? "";
+    return shortened(expression.variable.name);
   }
 
   if (expression.kind === "member") {
-    return joined(nameOfObject(expression.object), expression.name);
+    return joined(nameOfObject(expression.object), shortened(expression.name));
   }
 
   if (expression.kind === "element") {
     return joined(
       nameOfObject(expression.object),
-      textOf(expression.index) ?? "",
+      shortened(textOf(expression.index)),
     );
   }
   return expression.kind === "super" ? "super" : "";
@@ -210,7 +215,8 @@ function nameOfObject(object: Expression): string {
     return nameOf(read);
   }
   const { callee } = read;
-  const last = callee.kind === "member" ? callee.name : nameOf(callee);
+  const last =
+    callee.kind === "member" ? shortened(callee.name) : nameOf(callee);
   return `${last}${firstTextOf(read)}`;
 }
 
@@ -220,6 +226,11 @@ function nameOfCall(call: Call): string {
 }
 
 const LONGEST_TEXT = 80;
+
+/** Two names that only differ after the cut are the same here, and are counted. */
+function shortened(name: string | null): string {
+  return name === null ? "" : inKey(name.slice(0, LONGEST_TEXT));
+}
 
 /** The first argument of a call when it's a plain text, since that says which route, test or event a callback is for. */
 function firstTextOf({ args: [first] }: Call): string {
