@@ -4,7 +4,7 @@
  * line of the program wrote what the caller passes.
  */
 
-import { nodeId, parsePython, rewrittenNamesOf } from "@suss/adapter-python";
+import { parsePython, rewrittenNamesOf } from "@suss/adapter-python";
 import {
   parseRuby,
   nodeId as rubyNodeId,
@@ -64,8 +64,8 @@ export async function pythonLinesListed(source: string): Promise<LinesSeen> {
   if (rewritten === null) {
     return new Map();
   }
-  const parameters = [...rewritten.names.values()].flatMap(({ parameter }) =>
-    parameter === null ? [] : [nodeId(PYTHON_FILE, parameter)],
+  const parameters = [...rewritten.names.values()].flatMap(
+    ({ key, isParameter }) => (isParameter ? [key] : []),
   );
   return linesListed(source, {
     points: rewritten.points,

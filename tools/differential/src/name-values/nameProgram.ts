@@ -29,6 +29,8 @@ export interface NameLanguage {
   readonly makers: readonly Maker[];
   /** Writes the program around its statements: the first write of each name, and a read of each at the end. */
   readonly frame: (program: NameProgram) => void;
+  /** Programs with syntax that the random ones don't use. */
+  readonly fixed: readonly string[];
   /** The program that runs a folder of the others, and prints the lines each read got. */
   readonly runner: string;
   readonly command: string;
