@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { keyOfPlace, keyOfVariable } from "./body.js";
+import { keyOfPlace, keyOfVariable, NOT_COUNTED } from "./body.js";
 import { MadeBody } from "./madeBody.js";
 
 import type {
@@ -20,7 +20,7 @@ import type {
 } from "./body.js";
 import type { Contents } from "./madeBody.js";
 
-const AT = { number: 0, start: 0, end: 0 } as const;
+const AT = { number: NOT_COUNTED, start: 0, end: 0 } as const;
 const WRITTEN = { ...AT, isWritten: true } as const;
 
 const text = (value: string, at = AT): Literal => ({
@@ -368,10 +368,115 @@ describe("a made body", () => {
     const file = bodyOf("file", "a.ts", () => []);
 
     expect(
-      [file.declare("url"), file.declare("url"), file.declare("id")].map(
-        keyOfVariable,
+      ["url", "url", "id", "url~1", "", "@@count", "empty?"].map((name) =>
+        keyOfVariable(file.declare(name)),
       ),
-    ).toEqual(["a.ts#/url", "a.ts#/url~1", "a.ts#/id"]);
+    ).toEqual([
+      "a.ts#/url",
+      "a.ts#/url~1",
+      "a.ts#/id",
+      'a.ts#/"url~1"',
+      'a.ts#/""',
+      "a.ts#/@@count",
+      "a.ts#/empty?",
+    ]);
+  });
+
+  it("says so when one expression is in two places", () => {
+    const twice = { ...text("a"), start: 3, end: 6 };
+    const file = bodyOf("file", "a.ts", () => [run(twice), run(twice)]);
+
+    expect(() => file.steps).toThrow(
+      "Something from 3 to 6 is in two places of a body",
+    );
+  });
+
+  it("says so when one function is a value twice, or in another body than the one it's written in", () => {
+    const twice: MadeBody = bodyOf("file", "a.ts", () => [
+      write(outside("load"), functionOf(load)),
+      write(outside("send"), functionOf(load)),
+    ]);
+    const load = bodyOf("function", twice, () => []);
+    const elsewhere = bodyOf("file", "b.ts", () => [run(functionOf(load))]);
+
+    expect(() => twice.steps).toThrow(
+      "The function at 0 can't be a.ts#send: it's a.ts#load in a.ts#",
+    );
+    expect(() => elsewhere.steps).toThrow("can't be b.ts#function");
+  });
+});
+
+/** Texts that look like a part of a key, beside words. */
+const NAMES = [
+  ...["a", "b", "a>b", "a.b", "a~1", "a~1>b", 'a"', 'a">b', '"a"', "a/b"],
+  ...["", ">", ".", "~1", 'a("b")', "a:1", "#", "a#b", "a\nb"],
+];
+
+describe("two functions in one file", () => {
+  /** A function on `rows` for each name, with one for each name in it. */
+  const everyName = (): MadeBody =>
+    bodyOf("file", "a.ts", (file) =>
+      NAMES.flatMap((name) => {
+        const inner = () =>
+          bodyOf("function", file, (body) =>
+            NAMES.map((one) =>
+              write(
+                outside(one),
+                functionOf(bodyOf("function", body, () => [])),
+              ),
+            ),
+          );
+        const index = { ...AT, kind: "element", index: text(name) } as const;
+        return [
+          write({ ...index, object: outside("rows") }, functionOf(inner())),
+          write(outside(name), functionOf(inner())),
+          run(call(outside(name), text(name), functionOf(inner()))),
+        ];
+      }),
+    );
+
+  it("have different keys, whatever texts they're written under", () => {
+    const keys = innerBodies(everyName()).flatMap((body) => [
+      body.key,
+      ...innerBodies(body).map(({ key }) => key),
+    ]);
+
+    expect(keys).toHaveLength(NAMES.length * 3 * (NAMES.length + 1));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("have different keys when one has the other's path as its name", () => {
+    const file = bodyOf("file", "a.ts", (body) => {
+      const rows = (index: string, inner: MadeBody) =>
+        write(
+          {
+            ...AT,
+            kind: "element",
+            object: outside("rows"),
+            index: text(index),
+          },
+          functionOf(inner),
+        );
+      return [
+        rows(
+          "a>b",
+          bodyOf("function", body, () => []),
+        ),
+        rows(
+          "a",
+          bodyOf("function", body, (a) => [
+            write(outside("b"), functionOf(bodyOf("function", a, () => []))),
+          ]),
+        ),
+      ];
+    });
+
+    expect([...writtenDown(file).keys()]).toEqual([
+      "a.ts#",
+      'a.ts#rows."a>b"',
+      "a.ts#rows.a",
+      "a.ts#rows.a>b",
+    ]);
   });
 });
 

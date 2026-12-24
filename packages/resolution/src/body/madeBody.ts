@@ -131,12 +131,25 @@ export class MadeBody implements Body {
       this.startsAt,
       numberParts(this, made, (inner, innerKey) => {
         if (inner instanceof MadeBody) {
-          inner.ownKey = innerKey;
+          inner.isKnownAs(innerKey, this);
         }
       }),
     );
     this.made = made;
     return made;
+  }
+
+  /** Throws for a body that is a value twice, or in another body than the one around it, since the order of the reads would then decide its key. */
+  private isKnownAs(key: string, usedIn: MadeBody): void {
+    if (
+      this.around !== usedIn ||
+      (this.ownKey !== null && this.ownKey !== key)
+    ) {
+      throw new Error(
+        `The ${this.kind} at ${this.startsAt} can't be ${key}: it's ${this.ownKey ?? "a value"} in ${this.around?.key}`,
+      );
+    }
+    this.ownKey = key;
   }
 }
 

@@ -9,12 +9,15 @@
  * the statement. The README beside this file has examples.
  */
 
+/** The number an adapter gives everything, until shared code counts. */
+export const NOT_COUNTED = -1;
+
 /** Every step, every expression and every part of one has a number and a place. */
 export interface Place {
   /**
    * Its number in the body, in the order the body runs. The adapter writes
-   * 0, and shared code counts. What's in an inner body doesn't count, so an
-   * edit there or a comment changes no number.
+   * `NOT_COUNTED`, and shared code counts. What's in an inner body doesn't
+   * count, so an edit there or a comment changes no number.
    */
   readonly number: number;
   /** Where it's written, as offsets into the file, to print lines and text. No fact may contain them. */
@@ -42,7 +45,18 @@ export function keyOfVariable({
     return null;
   }
   const around = declaredBy === "outside" ? "" : declaredBy.key;
-  return `${around}/${counted(name ?? "", nth)}`;
+  return `${around}/${counted(name === null ? "" : inKey(name), nth)}`;
+}
+
+/** A word in one of the languages, with what Ruby and a private field put around it. */
+const WORD = /^(?:#|@{1,2})?[\p{ID_Start}_$][\p{ID_Continue}$]*[?!=]?$/u;
+
+/**
+ * How a name from the source is written in a key. Anything but a word is
+ * quoted, since `rows["a>b"]` would otherwise get the key of a `b` in `rows.a`.
+ */
+export function inKey(name: string): string {
+  return WORD.test(name) ? name : JSON.stringify(name);
 }
 
 /** The name, with `~1` for the second one of it. */
