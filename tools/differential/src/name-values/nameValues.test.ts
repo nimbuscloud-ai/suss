@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { rubyLinesListed } from "./listedLines.js";
+import { pythonLinesListed, rubyLinesListed } from "./listedLines.js";
 import {
   canRun,
   type LinesSeen,
@@ -16,6 +16,7 @@ import {
   type NameLanguage,
   randomNameProgram,
 } from "./nameProgram.js";
+import { pythonNames } from "./pythonNames.js";
 import { rubyNames } from "./rubyNames.js";
 
 const SEED = (Number(process.env.SUSS_FUZZ_SEED) || 20261224) % 1_000_000;
@@ -29,6 +30,11 @@ interface Subject {
 }
 
 const SUBJECTS: Record<string, Subject> = {
+  python: {
+    language: pythonNames,
+    probe: ["-c", "import sys; sys.exit(sys.version_info < (3, 10))"],
+    listed: pythonLinesListed,
+  },
   ruby: {
     language: rubyNames,
     probe: [

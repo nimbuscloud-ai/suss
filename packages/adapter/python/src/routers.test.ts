@@ -552,7 +552,7 @@ describe("router prefix composition: abstentions", () => {
     expect(pings.map((u) => u.mount?.prefix).sort()).toEqual(["/v1", "/v2"]);
   });
 
-  it("abstains when the router's name is reassigned to a second construction", async () => {
+  it("says nothing mounts a router whose name has a second one by the time of the mount", async () => {
     const reason = await abstained(
       [
         "from fastapi import FastAPI, APIRouter",
@@ -567,6 +567,33 @@ describe("router prefix composition: abstentions", () => {
         "",
         "",
         'router = APIRouter(prefix="/second")',
+        "",
+        'app.include_router(router, prefix="/api")',
+        "",
+      ].join("\n"),
+      "read_x",
+    );
+    expect(reason).toContain(
+      "is never mounted through a single variable binding",
+    );
+  });
+
+  it("abstains when each branch gives the router's name another construction", async () => {
+    const reason = await abstained(
+      [
+        "from fastapi import FastAPI, APIRouter",
+        "",
+        "app = FastAPI()",
+        "if beta:",
+        '    router = APIRouter(prefix="/first")',
+        "else:",
+        '    router = APIRouter(prefix="/second")',
+        "",
+        "",
+        '@router.get("/x")',
+        "def read_x():",
+        "    pass",
+        "",
         "",
         'app.include_router(router, prefix="/api")',
         "",

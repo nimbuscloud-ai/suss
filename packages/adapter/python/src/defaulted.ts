@@ -18,7 +18,7 @@ import {
   fields,
   stringLiteralValue,
 } from "./ast.js";
-import { readKey } from "./facts/values.js";
+import { functionBinding, sharedNameKey } from "./facts/values.js";
 import {
   environmentReadAt,
   spellsEnvironment,
@@ -640,8 +640,9 @@ function localNamedBy(read: PyNode): Local | null {
   if (name === null || name.type !== "identifier" || scope === null) {
     return null;
   }
-  const key = bindingKeyOf(name);
-  return key === readKey("", name, null) ? null : { name, scope, key };
+  return functionBinding(name) === null
+    ? null
+    : { name, scope, key: bindingKeyOf(name) };
 }
 
 /**
@@ -649,7 +650,7 @@ function localNamedBy(read: PyNode): Local | null {
  * only prefixes the key, and every key compared here comes from one file.
  */
 function bindingKeyOf(name: PyNode): string {
-  return readKey("", name, enclosingFunction(name));
+  return sharedNameKey("", name);
 }
 
 function refersTo(identifier: PyNode, local: Local): boolean {

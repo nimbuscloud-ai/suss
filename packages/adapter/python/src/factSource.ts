@@ -622,7 +622,8 @@ function droppedInItsFunction(
 ): boolean {
   const names = db.lookup("binds", 1, call).map((row) => String(row[0]));
   const [local] = names;
-  if (names.length !== 1 || local === undefined) {
+  // A key without a `#` is one read of a name that is written again.
+  if (names.length !== 1 || local === undefined || !local.includes("#")) {
     return false;
   }
   const scope = local.slice(0, local.lastIndexOf("#"));
@@ -678,7 +679,8 @@ function nameIn(key: string): string {
  */
 export function fileWriting(key: string): string {
   const scope = key.includes("#") ? key.slice(0, key.lastIndexOf("#")) : key;
-  return /:\d+-\d+$/.test(scope)
+  // A rewritten name has its value from `file:start-end=` or `file:join4`.
+  return /:(\d+-\d+=?|join\d+)$/.test(scope)
     ? scope.slice(0, scope.lastIndexOf(":"))
     : scope;
 }

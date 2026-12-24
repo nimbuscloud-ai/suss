@@ -702,7 +702,7 @@ describe("a function that calls a request function", () => {
     }
   });
 
-  it("puts a read of a reused name on no request but the one it can only have held", async () => {
+  it("puts a read of a reused name on the request it has there", async () => {
     const units = await unitsIn(
       [
         "import httpclient",
@@ -727,9 +727,7 @@ describe("a function that calls a request function", () => {
       );
       return `${path}: ${read.join(",")}`;
     });
-    // The first read comes before the second request is written. The
-    // last could be either response to the walk, so it goes on neither.
-    expect(fields).toEqual(["/invoices: payer_name", "/receipts: "]);
+    expect(fields).toEqual(["/invoices: payer_name", "/receipts: total"]);
   });
 
   it("reads whether one call follows redirects off the pack's keyword", async () => {
@@ -1506,6 +1504,19 @@ describe("the ways a caller tests a status", () => {
     ).toEqual(MISSING_ONLY);
   });
 
+  it("reads a copied status after the response's name is given something else", async () => {
+    expect(
+      await paths(
+        GET,
+        "status = r.status_code",
+        "r = other.send()",
+        "if status == 404:",
+        "    return None",
+        "return 1",
+      ),
+    ).toEqual(MISSING_ONLY);
+  });
+
   it("leaves a local that two statements set unread", async () => {
     const all = "return 200 302 404 500";
 
@@ -1653,10 +1664,6 @@ describe("the ways a caller tests a status", () => {
     [
       "something other than the response",
       [GET, "status = other.status_code", "other.reload()"],
-    ],
-    [
-      "a response the function sends again",
-      [GET, "status = r.status_code", "r = other.send()"],
     ],
     [
       "a status the function sets",
