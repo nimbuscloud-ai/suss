@@ -48,6 +48,18 @@ function spellingsOf(name: string): Readonly<Record<string, Files>> {
     "Object.assign(module.exports, { x })": {
       [FILE]: `const ${name} = ${RUN};\nObject.assign(module.exports, { ${name} });`,
     },
+    "const h = module.exports; h.x =": {
+      [FILE]: `const h = module.exports;\nh.${name} = ${RUN};`,
+    },
+    "const h = exports = module.exports = {}; h.x =": {
+      [FILE]: `const h = exports = module.exports = {};\nh.${name} = ${RUN};`,
+    },
+    "an object that's filled, then exported": {
+      [FILE]: `const h = {};\nh.${name} = ${RUN};\nmodule.exports = h;`,
+    },
+    "Object.assign(h, { x })": {
+      [FILE]: `const h = module.exports;\nconst ${name} = ${RUN};\nObject.assign(h, { ${name} });`,
+    },
     "module.exports = Object.assign({}, { x })": {
       [FILE]: `module.exports = Object.assign({}, { ${name}: ${RUN} });`,
     },
@@ -212,6 +224,9 @@ describe("a unit found by the name its file exports", () => {
     const lost: Readonly<Record<string, Files>> = {
       replaced: {
         [FILE]: `exports.handler = ${RUN};\nmodule.exports = { other: ${RUN} };`,
+      },
+      "on an object that was replaced": {
+        [FILE]: `const h = module.exports;\nmodule.exports = {};\nh.handler = ${RUN};\nObject.assign(h, { handler: ${RUN} });`,
       },
       "in a condition": {
         [FILE]: `if (process.env.FAST) { exports.handler = ${RUN}; } else { exports.handler = (x) => [x]; }`,
