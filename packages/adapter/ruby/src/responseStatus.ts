@@ -21,6 +21,7 @@ import {
   MAX_HELPER_PATHS,
   onHelperNamesAsText,
   reachingEnd,
+  sharedGatingConditions,
   skippedBy,
   splitAtHandOffs,
   unreadableReading,
@@ -45,7 +46,7 @@ import { claimedIn, claimingMethodOf } from "./claims.js";
 import { RUBY_EXCEPTIONS } from "./exceptionClasses.js";
 import { isBareMethodCall, localNamesIn } from "./paths/bareCalls.js";
 import { effectSitesIn, methodBody } from "./paths/effects.js";
-import { lowerRubyBody } from "./paths/lowering.js";
+import { lowerRubyBody, outsideStatements } from "./paths/lowering.js";
 import {
   type GuardInputs,
   operandsOf,
@@ -180,6 +181,8 @@ interface Responders {
   byName: ReadonlyMap<string, RbStatusCall>;
   locals: ReadonlySet<string>;
   helper: RespondingHelper | undefined;
+  /** What the library sends for a declared call that responds only when its check fails. */
+  check: (call: RbNode, declaration: RbStatusCall) => HelperResponse;
 }
 
 /** A call that sends the response: one the pack declares, or a project helper that always responds. */
@@ -192,7 +195,7 @@ function responderOf(
   responders: Responders,
 ): Responder | undefined {
   const declaration = declarationOf(node, responders.byName, responders.locals);
-  if (declaration !== undefined) {
+  if (declaration !== undefined && declaration.checksTheRequest !== true) {
     return { kind: "declared", declaration };
   }
   const helper = helperResponseAt(node, responders);
@@ -206,9 +209,14 @@ function helperResponseAt(
   responders: Responders,
 ): HelperResponse | null {
   const name = receiverlessName(node, responders.locals);
-  return name === null || responders.helper === undefined
-    ? null
-    : responders.helper(name, node);
+  if (name === null) {
+    return null;
+  }
+  const declaration = responders.byName.get(name);
+  if (declaration?.checksTheRequest === true) {
+    return responders.check(node, declaration);
+  }
+  return responders.helper?.(name, node) ?? null;
 }
 
 /** The calls in a body to a helper that responds on some of its paths, with those paths. */
@@ -734,6 +742,40 @@ function branchOf(
   );
 }
 
+/**
+ * The two paths through a check the library makes itself: a request that
+ * fails it gets the library's response, and any other goes on. The
+ * condition is the name of the call alone, since its arguments can
+ * contain a password.
+ */
+export function checkedByLibrary(
+  call: RbNode,
+  name: string,
+  reading: Reading<number>,
+  pattern: ControllerActions,
+): RawBranch[] {
+  const location = rangeOf(call);
+  const checked = (polarity: RawCondition["polarity"]): RawCondition => ({
+    sourceText: name,
+    structured: null,
+    polarity,
+    source: "earlyReturn",
+    testedByFramework: true,
+  });
+  return [
+    branchOf(
+      { conditions: [checked("negative")], reading, location },
+      pattern,
+      NO_EFFECTS,
+      {},
+    ),
+    handsOnBranch(
+      { conditions: [checked("positive")], reading, location },
+      NO_EFFECTS,
+    ),
+  ];
+}
+
 /** A path through a filter that wrote no response: the request goes on to whatever the filter wraps. */
 function handsOnBranch(outcome: Outcome, body: PlacedBodyEffects): RawBranch {
   return withEffectsThatRun(
@@ -813,7 +855,7 @@ export function returnPathBranches(
   // The lowering already knows a raise leaves the method, so only an
   // exit call is passed as one that ends it.
   const enumerated = enumerateWithCalls({
-    body,
+    body: outsideStatements(body),
     own: terminals,
     calls: reached.map((one) => one.call),
     lower: (asked) =>
@@ -1001,6 +1043,20 @@ export function responseBranches(
     byName: declarationsByName(declarations),
     locals: localNamesIn(method),
     helper: options.respondingHelper,
+    check: (call, declaration) => ({
+      kind: "sometimes",
+      branches: checkedByLibrary(
+        call,
+        declaration.name,
+        readingOfCall(
+          call,
+          declaration,
+          pattern.statusCodeNames ?? {},
+          options,
+        ),
+        pattern,
+      ),
+    }),
   };
   const claimed = claimedIn(method, options.facts);
   const responses = collectResponseCalls(body, responders, []);
@@ -1020,7 +1076,7 @@ export function responseBranches(
     { names: statusNames, facts: options.facts },
   );
   const enumerated = enumerateWithCalls({
-    body,
+    body: outsideStatements(body),
     own: [...responses, ...returns, ...raises],
     asked: [...returns, ...raises],
     calls: handOffs.map(({ call }) => call),
@@ -1156,12 +1212,19 @@ export function responseBranches(
   const own = outcomes.map((outcome) =>
     branchOf(outcome, pattern, NO_EFFECTS, options),
   );
-  const reaching = handOffs.flatMap(({ site }, index) => {
+  const pathsTo = (key: RbNode | undefined) =>
+    key === undefined ? [] : (enumerated.byTerminal.get(key) ?? []);
+  // This walk splits a ternary or an `or` that has a response in one arm,
+  // so it knows the test a helper in the other arm runs under.
+  const sites = handOffs.map(({ site }, index) => ({
+    ...site,
+    preconditions: sharedGatingConditions(pathsTo(enumerated.keys[index])),
+  }));
+  const reaching = sites.flatMap((site, index) => {
     const key = enumerated.keys[index];
     const loopAround =
       key === undefined ? undefined : enumerated.placement.get(key)?.loopAround;
-    const paths =
-      key === undefined ? [] : (enumerated.byTerminal.get(key) ?? []);
+    const paths = pathsTo(key);
     const caught =
       key === undefined ? [] : (enumerated.caughtThrows.get(key) ?? []);
     return paths.map(
@@ -1176,10 +1239,9 @@ export function responseBranches(
     );
   });
   return [
-    ...splitAtHandOffs(
-      [...own, ...reaching],
-      handOffs.map(({ site }) => site),
-    ).map((branch) => withEffectsThatRun(branch, placed)),
+    ...splitAtHandOffs([...own, ...reaching], sites).map((branch) =>
+      withEffectsThatRun(branch, placed),
+    ),
     ...raised,
   ];
 }

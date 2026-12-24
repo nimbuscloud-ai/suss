@@ -3,6 +3,16 @@
 
 import type { ControllerActions, RubyPack } from "../pack.js";
 
+/** `before_action`, with the options it and its skip take. */
+export const BEFORE_ACTION: NonNullable<ControllerActions["filters"]>[number] =
+  {
+    name: "before_action",
+    methodFrom: "argument",
+    skippedBy: "skip_before_action",
+    actionKeywords: { include: "only", exclude: "except" },
+    conditionKeywords: { holds: "if", fails: "unless" },
+  };
+
 export function controllerActionsPattern(
   overrides: Partial<ControllerActions> = {},
 ): ControllerActions {

@@ -10,6 +10,17 @@
 
 export const RECEIVER_RETURNS: readonly string[] = ["freeze", "dup", "tap"];
 
+/** Methods that give a list with every name of the list they are called on, however else they change it. */
+export const KEEPS_ELEMENTS: ReadonlySet<string> = new Set([
+  "flatten",
+  "compact",
+  "uniq",
+  "freeze",
+  "dup",
+  "sort",
+  "reverse",
+]);
+
 /**
  * `tap` runs its block on the receiver before it hands the receiver back,
  * so `report.tap(&:read!)` calls `read!` on `report`.
@@ -137,6 +148,12 @@ export const SENDING_METHODS: ReadonlySet<string> = new Set([
   "send",
   "public_send",
   "__send__",
+]);
+
+/** The methods that define a method with the block they are given, so the block runs each time that method is called. */
+export const METHOD_DEFINERS: ReadonlySet<string> = new Set([
+  "define_method",
+  "define_singleton_method",
 ]);
 
 /** Kernel's method that hands back, as an object, the method whose name it is given. */

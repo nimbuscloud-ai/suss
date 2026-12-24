@@ -10,10 +10,9 @@
  * how `Setting` is used means the class its code calls.
  */
 
-import { bindingIs } from "@suss/behavioral-ir";
+import { bindingIs, formatCondition } from "@suss/behavioral-ir";
 import { classNameOf, constructUsage, functionOf } from "@suss/checker";
 
-import { formatCondition } from "./inspect.js";
 import { functionsSpelled } from "./reachTarget.js";
 import { sentenceList } from "./sentenceList.js";
 import { resolveTarget } from "./target.js";

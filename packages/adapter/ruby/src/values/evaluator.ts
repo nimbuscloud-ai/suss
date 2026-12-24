@@ -266,6 +266,30 @@ export function writtenNodesOf(
   });
 }
 
+/**
+ * The lambda, block or method that `node` evaluates to, however many
+ * names it went through on the way. Null when the facts settle on none
+ * or on more than one, and for a database with no project bound.
+ */
+export function functionBehind(
+  node: RbNode,
+  db: Database | undefined,
+): RbNode | null {
+  const roots = db === undefined ? undefined : rootsByDb.get(db);
+  const file = filesByTree.get(node.tree);
+  if (db === undefined || roots === undefined || file === undefined) {
+    return null;
+  }
+  const key = readKey(file, node, enclosingDefinition(node));
+  resolveValues(db, [key]);
+  const settled = settledFunction(db, key);
+  if (settled === null) {
+    return null;
+  }
+  noteKeyRead(db, settled);
+  return rubyNodeOfKey(roots, settled);
+}
+
 /** How many conditionals deep `possibleValueNodes` follows, each one through what its arms are written as. */
 const ARMS_DEPTH = 4;
 

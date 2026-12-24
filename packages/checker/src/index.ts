@@ -31,6 +31,7 @@ import { buildInteractionIndex } from "./interactions/dispatcher.js";
 import { checkMessageBus } from "./message-bus/messageBusPairing.js";
 import { methodUnreadAt } from "./methodUnread.js";
 import { checkMetric } from "./metric/metricPairing.js";
+import { withOnlyWhen } from "./onlyWhen.js";
 import { pairBoundaries } from "./pairing/boundaryPairs.js";
 import { servingFunction } from "./pairing/pairing.js";
 import { checkSemanticBridging } from "./pairing/semanticBridging.js";
@@ -495,16 +496,18 @@ function routesTieDescription(
 
 /**
  * The findings of a run as every surface reads them: each with its
- * confidence, including the low confidence of either side it cites, and
- * with the causes only the whole run can tell. `checkAll` returns its
- * findings this way. A caller that runs `checkPair` itself passes them
- * through here with the summaries it compared.
+ * confidence, including the low confidence of either side it cites, with
+ * the condition on the outcome it cites, and with the causes only the
+ * whole run can tell. `checkAll` returns its findings this way. A caller
+ * that runs `checkPair` itself passes them through here with the
+ * summaries it compared.
  */
 export function settleFindings(
   findings: readonly Finding[],
   summaries: readonly BehavioralSummary[],
 ): Finding[] {
-  return withRunCauses(withSideConfidence(findings, summaries), summaries);
+  const settled = withSideConfidence(findings, summaries);
+  return withRunCauses(withOnlyWhen(settled, summaries), summaries);
 }
 
 /**

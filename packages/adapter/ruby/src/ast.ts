@@ -259,6 +259,9 @@ const definitionsAround = new EnclosingNodes<RbNode>(
 export const INCLUDE_CALL = "include";
 export const PREPEND_CALL = "prepend";
 
+/** The call that gives a class a module's methods as class methods. */
+export const EXTEND_CALL = "extend";
+
 /** A call's arguments are values passed in, so the statement walk skips them. */
 const ARGUMENT_LIST_TYPE = "argument_list";
 
@@ -273,6 +276,8 @@ export interface BodyBlockKind {
   readonly definesClassMethods: boolean;
   /** Whether the block is the body of a module the call makes, so a module-only block counts inside it in a class too. */
   readonly moduleBody: boolean;
+  /** Whether the call adds the options it's given to every call in its block. */
+  readonly passesItsOptions: boolean;
 }
 
 /**
@@ -364,6 +369,18 @@ export function bodyBlockCalls(
 function blockBodyOf(call: RbNode): RbNode | null {
   const block = field(call, "block");
   return block === null ? null : field(block, "body");
+}
+
+/** The statements written in a block, a lambda or a method, without the comments between them. */
+export function statementsWritten(code: RbNode): RbNode[] {
+  const body = field(code, "body");
+  if (body === null) {
+    return [];
+  }
+  // An endless method's body is its one expression.
+  return code.type === "method" && body.type !== "body_statement"
+    ? [body]
+    : children(body).filter((child) => child.type !== "comment");
 }
 
 /**
@@ -772,7 +789,7 @@ function extendsItself(stmt: RbNode): boolean {
   if (
     stmt.type !== "call" ||
     field(stmt, "receiver") !== null ||
-    field(stmt, "method")?.text !== "extend"
+    field(stmt, "method")?.text !== EXTEND_CALL
   ) {
     return false;
   }
@@ -845,6 +862,25 @@ function enclosingClassScope(node: RbNode): RbNode | null {
     current = current.parent;
   }
   return null;
+}
+
+/**
+ * The method a call on `self` runs, with or without the receiver
+ * written, or null for any other node. A bare name counts, since Ruby
+ * runs a method that way when no variable has the name.
+ */
+export function receiverlessCallName(node: RbNode): string | null {
+  if (node.type === "identifier") {
+    return node.text;
+  }
+  if (node.type !== "call") {
+    return null;
+  }
+  const receiver = field(node, "receiver");
+  if (receiver !== null && receiver.type !== "self") {
+    return null;
+  }
+  return field(node, "method")?.text ?? null;
 }
 
 /**

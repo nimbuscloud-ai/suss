@@ -11,12 +11,13 @@
 import {
   bindingIs,
   boundaryKey,
+  formatCondition,
   readGraphqlMetadata,
   readWrapperMetadata,
 } from "@suss/behavioral-ir";
 import { withChildShapes, withDefinitionsInlined } from "@suss/ir-core";
 
-import { formatBodyShape, formatCondition } from "../inspect.js";
+import { formatBodyShape } from "../inspect.js";
 import { repositoryKeyOf, type UnitTable } from "./mapUnits.js";
 
 import type {

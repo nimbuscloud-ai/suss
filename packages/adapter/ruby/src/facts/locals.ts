@@ -326,7 +326,8 @@ const FIRST_OPERAND: Record<string, string> = {
   binary: "left",
 };
 
-function runsSometimes(node: RbNode, parent: RbNode): boolean {
+/** Whether `parent` runs only some of its parts, and `node` is one it may leave out. */
+export function runsSometimes(node: RbNode, parent: RbNode): boolean {
   const first = FIRST_OPERAND[parent.type];
   return (
     ARM_TYPES.has(node.type) ||

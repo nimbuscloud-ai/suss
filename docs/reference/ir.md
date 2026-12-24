@@ -111,6 +111,10 @@ The unit then lists the function's parameters under `inputs`. [Summary format](/
 
 Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadata.http.*`, GraphQL under `metadata.graphql.*`. Semantics-neutral keys such as `metadata.derivedFromWrapper` stay at the top level. A tool that doesn't need any of it can ignore the field.
 
+`metadata.wrappers.applied` lists the middleware, filters and error handlers around a route, outermost first. Each entry has the `file` and `name` of the wrapper's own summary.
+
+An entry's `conditions` are the predicates that its registration tests on each request, as `before_action :check, if: :signed_in?` does. The wrapper runs when all of them are true, and its outcomes on the route start with them. `mayNotRun` gives the reason when suss can't tell whether the wrapper is on the route at all.
+
 `metadata.unsettledKeys` lists the keys of a summary's bodies that suss couldn't settle, such as a pydantic model's keys under an alias generator the project wrote:
 
 ```typescript
@@ -1019,6 +1023,7 @@ interface FindingSide {
   transitionId?: string;   // set when the finding is about one branch
   transitionIds?: string[]; // set when several branches give one finding; transitionId is the first
   field?: string;          // the field the finding is about, as this side's code spells it
+  onlyWhen?: string;       // the condition the filter or middleware behind the cited outcome is registered under
   location: SourceLocation;
 }
 
