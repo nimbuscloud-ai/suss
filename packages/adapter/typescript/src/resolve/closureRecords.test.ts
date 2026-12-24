@@ -277,7 +277,7 @@ describe("a summary the cache serves", () => {
 describe("a scan record", () => {
   const target = { file: "/orders.ts", span: { start: 0, end: 38 } };
   const findings: ScanFindings = {
-    calls: [{ key: "/orders.ts:0-38", name: "load" }],
+    calls: [{ key: "/orders.ts:0-38" }],
     stops: [{ callee: "this.rows.remove", reason: "noDeclaration" }],
     targets: new Map([["load", target]]),
     argTargets: new Map([["retry", new Map([[0, target]])]]),
@@ -299,7 +299,7 @@ describe("a scan record", () => {
       deps: ["/orders.ts"],
       data: JSON.parse(JSON.stringify(record)),
     });
-    expect(found?.calls).toEqual([{ key: "/orders.ts:0-38", name: "load" }]);
+    expect(found?.calls).toEqual([{ key: "/orders.ts:0-38" }]);
     expect(found?.stops).toEqual(findings.stops);
     expect(found?.targets.get("load")).toEqual(target);
     expect(found?.argTargets.get("retry")?.get(0)).toEqual(target);
@@ -317,7 +317,7 @@ describe("a scan record", () => {
       key: "/entry.ts:33-75",
       file: "/entry.ts",
       deps: [],
-      data: { calls: [[1, 0, 38, "load"]] },
+      data: { calls: [[1, 0, 38]] },
     });
     expect(found).toBeNull();
   });

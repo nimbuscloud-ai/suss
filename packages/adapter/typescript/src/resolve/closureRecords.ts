@@ -30,7 +30,6 @@ import type { TsSubclass } from "./receiverClass.js";
 export interface ScanFindings {
   calls: ReadonlyArray<{
     key: string;
-    name: string;
     func?: FunctionRoot;
     receiverClass?: TsSubclass | undefined;
   }>;
@@ -66,8 +65,8 @@ export interface ScanRecord {
    * Null when the walk started at this body.
    */
   from?: string | null;
-  /** Each function the body reaches, with the name it was reached by. */
-  calls: Array<[...StoredPlace, string]>;
+  /** Each function the body reaches. */
+  calls: StoredPlace[];
   stops?: UnfollowedCall[];
   targets?: Array<[string, ...StoredPlace]>;
   argTargets?: Array<[string, Array<[number, ...StoredPlace]>]>;
@@ -175,13 +174,13 @@ export function fromScanRecord(
     return null;
   }
 
-  const calls: Array<{ key: string; name: string }> = [];
-  for (const [file, start, end, name] of record.calls) {
-    const place = placeOf([file, start, end]);
+  const calls: Array<{ key: string }> = [];
+  for (const stored of record.calls) {
+    const place = placeOf(stored);
     if (place === null) {
       return null;
     }
-    calls.push({ key: offsetKeyFor(place.file, place.span), name });
+    calls.push({ key: offsetKeyFor(place.file, place.span) });
   }
 
   const targets = new Map<string, DeclaredAt>();
@@ -356,12 +355,7 @@ export function toScanRecord(
     return [file, place.span.start, place.span.end];
   };
 
-  const calls = findings.calls.map(
-    ({ key, name }): [...StoredPlace, string] => [
-      ...placeOf(placeOfKey(key)),
-      name,
-    ],
-  );
+  const calls = findings.calls.map(({ key }) => placeOf(placeOfKey(key)));
   const targets = [...findings.targets].map(
     ([callee, place]): [string, ...StoredPlace] => [callee, ...placeOf(place)],
   );

@@ -359,7 +359,7 @@ function resolveCalleeSummary(
     return null;
   }
   for (const decl of symbol.getDeclarations()) {
-    const resolved = resolveDecl(decl, callee.getText());
+    const resolved = resolveDecl(decl);
     if (resolved === null) {
       continue;
     }

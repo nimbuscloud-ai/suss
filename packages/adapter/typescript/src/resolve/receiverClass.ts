@@ -184,7 +184,7 @@ function memberOn(
 ): ReachableCandidate | null {
   const member = typeOf(cls, form).getProperty(name);
   const found =
-    member === undefined ? null : functionAmong(member.getDeclarations(), name);
+    member === undefined ? null : functionAmong(member.getDeclarations());
   return found === null ? null : runningOn(found, cls);
 }
 

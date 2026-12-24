@@ -55,8 +55,6 @@ import {
   recordReads,
   withDependencySink,
 } from "../depTracking.js";
-import { functionNameOrAnon } from "../discovery/graphqlShared.js";
-import { resolveDefaultExportName } from "../discovery/namedExport.js";
 import { functionValuesOf } from "../discovery/resolveValue.js";
 import { startLineOf } from "../lines.js";
 import { moduleInitName } from "../moduleInit.js";
@@ -71,8 +69,7 @@ import {
   offsetKeyOf,
   spanOfOffsetKey,
 } from "../walk/nodeKeys.js";
-import { propertyNameOf } from "../walk/propertyName.js";
-import { climbSyntax } from "../walk/unwrap.js";
+import { writtenNameOf } from "../walk/writtenName.js";
 import {
   bodiesReached,
   fromScanRecord,
@@ -299,11 +296,6 @@ function moduleScopeKey(sourceFile: SourceFile): string {
 // ---------------------------------------------------------------------------
 
 /**
- * A function-shaped declaration we can follow into. Records the source
- * node (for dedup + extraction) and a display name (for `summary.identity.name`).
- */
-
-/**
  * What one call site came to: a function to walk into, or a stop the
  * closure describes rather than drops. A stop still says where the
  * checker found the callee declared, when it found anything, so the
@@ -368,23 +360,12 @@ function resolveCallee(
   if (!Node.isCallExpression(call)) {
     return null;
   }
-  const callee = calleeRunBy(call);
-  const runName =
-    callee === call.getExpression()
-      ? calleeName
-      : normalizeCalleeText(callee.getText());
-  return resolveCalleeExpression(callee, { calleeName, runName }, scan);
-}
-
-/** The callee as the call writes it, which a stop records, and the text of the function it runs, which a followed summary takes when it has no name of its own. */
-interface CalleeNames {
-  calleeName: string;
-  runName: string;
+  return resolveCalleeExpression(calleeRunBy(call), calleeName, scan);
 }
 
 function resolveCalleeExpression(
   callee: Node,
-  { calleeName, runName }: CalleeNames,
+  calleeName: string,
   scan: ScanContext,
 ): CallOutcome | null {
   if (Node.isSuperExpression(callee)) {
@@ -409,7 +390,7 @@ function resolveCalleeExpression(
     const stop = { callee: calleeName, reason: "unsettledValue" } as const;
     return stopFor(callee, [], stop, scan);
   }
-  const direct = functionAmong(declarations, runName);
+  const direct = functionAmong(declarations);
   const onReceiver = candidateOnReceiver(callee, direct, {
     scanning: scan.scanning,
     runsOn: scan.receiverClass,
@@ -436,7 +417,7 @@ function resolveCalleeExpression(
     }
     const sources = resolveSources(callee, scan.reachedFrom);
     const only = sources.length === 1 ? sources[0] : undefined;
-    const resolved = only === undefined ? null : resolveDecl(only, runName);
+    const resolved = only === undefined ? null : resolveDecl(only);
     if (resolved !== null) {
       return { kind: "followed", candidate: resolved };
     }
@@ -444,7 +425,7 @@ function resolveCalleeExpression(
       return {
         kind: "stopped",
         stop: { callee: calleeName, reason: "multipleSources" },
-        declaration: declarationToReport(declarations, runName, scan),
+        declaration: declarationToReport(declarations, scan),
       };
     }
   }
@@ -493,7 +474,7 @@ function resolveConstruction(
   return {
     kind: "stopped",
     stop: { callee, reason: constructionStop(made, declarations, scan) },
-    declaration: declarationToReport(declarations, callee, scan),
+    declaration: declarationToReport(declarations, scan),
   };
 }
 
@@ -542,7 +523,7 @@ function stopFor(
   return {
     kind: "stopped",
     stop,
-    declaration: declarationToReport(declarations, stop.callee, scan),
+    declaration: declarationToReport(declarations, scan),
     ...(parameterIndex === undefined ? {} : { parameterIndex }),
     ...(asks ? { askStore: callee } : {}),
   };
@@ -640,10 +621,7 @@ function settleThroughStore(
     // A body that reuses another's answer read the same files, which the
     // per-file cache has to hear about from each of them.
     recordReads(answer.reads);
-    const candidate =
-      answer.func === null
-        ? null
-        : resolveDecl(answer.func, outcome.stop.callee);
+    const candidate = answer.func === null ? null : resolveDecl(answer.func);
     return candidate === null ? outcome : { kind: "followed", candidate };
   };
 }
@@ -657,7 +635,6 @@ function settleThroughStore(
  */
 function declarationToReport(
   declarations: Node[],
-  calleeName: string,
   scan: ScanContext,
 ): Node | null {
   const first = declarations[0];
@@ -669,7 +646,7 @@ function declarationToReport(
   if (only === undefined || only === first) {
     return first;
   }
-  return resolveDecl(only, calleeName)?.func ?? only;
+  return resolveDecl(only)?.func ?? only;
 }
 
 /** Where the callee an outcome came from is declared, when one place declares it. */
@@ -735,7 +712,7 @@ function dispatchOutcome(
 ): CallOutcome {
   const { callee } = stopped.stop;
   const candidates = answer.functions.flatMap((func) => {
-    const candidate = resolveDecl(func, entryNameOf(func) ?? callee);
+    const candidate = resolveDecl(func);
     return candidate === null ? [] : [candidate];
   });
   const [only] = candidates;
@@ -752,26 +729,6 @@ function dispatchOutcome(
       ? { stop: { callee, reason: "unsettledValue" as const } }
       : {}),
   };
-}
-
-/**
- * What a function written as an entry of a table is called, as
- * `jobLoaders.welcome-user-job`, since it has no name of its own. Null
- * for a function that is not an entry.
- */
-function entryNameOf(func: Node): string | null {
-  const property = func.getParent();
-  const key =
-    property === undefined || !Node.isPropertyAssignment(property)
-      ? null
-      : propertyNameOf(property);
-  if (property === undefined || key === null) {
-    return null;
-  }
-  const holder = climbSyntax(property.getParentOrThrow()).getParent();
-  return holder !== undefined && Node.isVariableDeclaration(holder)
-    ? `${holder.getName()}.${key}`
-    : key;
 }
 
 /**
@@ -879,10 +836,9 @@ function boundFunctionReached(
   if (method === null || method.runs) {
     return null;
   }
-  const name = normalizeCalleeText(method.fn.getText());
   const outcome = resolveCalleeExpression(
     method.fn,
-    { calleeName: name, runName: name },
+    normalizeCalleeText(method.fn.getText()),
     scan,
   );
   return outcome === null || outcome.kind === "stopped" ? null : outcome;
@@ -906,7 +862,7 @@ function resolveJsxReference(
   }
   const name = tag.getText();
   const declarations = declarationsOf(tag);
-  const resolved = functionAmong(declarations, name);
+  const resolved = functionAmong(declarations);
   if (resolved !== null) {
     return { tag: name, outcome: { kind: "followed", candidate: resolved } };
   }
@@ -996,12 +952,7 @@ function collectReachable(root: ScanRoot, scan: ScanContext): ScanFindings {
   const inFunc: ScanContext = atModuleScope
     ? { ...scan }
     : { ...scan, scanning: root };
-  const calls: Array<{
-    key: string;
-    name: string;
-    func: FunctionRoot;
-    receiverClass?: TsSubclass;
-  }> = [];
+  const calls: Array<ReachableCandidate & { key: string }> = [];
   const stops: UnfollowedCall[] = [];
   const placements = new TargetPlacements();
   const parameterCalls = new Map<
@@ -1183,15 +1134,15 @@ function collectReachable(root: ScanRoot, scan: ScanContext): ScanFindings {
 // ---------------------------------------------------------------------------
 
 function extractReachableSummary(
-  candidate: ReachableCandidate,
+  func: FunctionRoot,
   pack: PatternPack,
   options: ExtractorOptions | undefined,
   recognizers: ClosureRecognizers,
 ): BehavioralSummary {
   const unit: DiscoveredUnit = {
-    func: candidate.func,
+    func,
     kind: "library",
-    name: candidate.name,
+    name: writtenNameOf(func),
   };
   const lookups = storeLookupsOf(recognizers.resolution);
   const raw = extractCodeStructure(
@@ -1311,50 +1262,27 @@ export function recognizerOnlyRoots(
     }
 
     // A function another file declares is a root of that file.
-    const byFunction = new Map<Node, ReachableCandidate>();
-    for (const [exportName, declarations] of store.exportsOf(sourceFile)) {
-      for (const declaration of declarations) {
-        const root = exportedRoot(declaration, exportName);
-        if (root !== null && root.func.getSourceFile() === sourceFile) {
-          byFunction.set(root.func, root);
-        }
-      }
-    }
-    const isDeclared = ({ func }: ReachableCandidate): boolean =>
-      Node.isFunctionDeclaration(func);
-    const roots = [...byFunction.values()];
+    const exported = [...store.exportsOf(sourceFile).values()].flatMap(
+      (declarations) =>
+        declarations.flatMap((one) => exportedFunction(one) ?? []),
+    );
+    const own = [...new Set(exported)].filter(
+      (func) => func.getSourceFile() === sourceFile,
+    );
     return [
-      ...roots.filter(isDeclared),
-      ...roots.filter((root) => !isDeclared(root)),
-    ];
+      ...own.filter((func) => Node.isFunctionDeclaration(func)),
+      ...own.filter((func) => !Node.isFunctionDeclaration(func)),
+    ].map((func) => ({ func }));
   });
 }
 
-/** An exported function, under its export's name unless that is `default` or it's declared under another. */
-function exportedRoot(
-  declaration: Node,
-  exportName: string,
-): ReachableCandidate | null {
-  if (Node.isFunctionDeclaration(declaration)) {
-    return hasBody(declaration)
-      ? { func: declaration, name: declaration.getName() ?? "<anon>" }
-      : null;
-  }
-  if (Node.isVariableDeclaration(declaration)) {
-    const func = writtenFunction(declaration.getInitializer());
-    return func === null ? null : { func, name: declaration.getName() };
-  }
-  const func = writtenFunction(declaration);
-  if (func === null) {
-    return null;
-  }
-  return exportName === "default"
-    ? { func, name: resolveDefaultExportName(declaration, func) }
-    : { func, name: exportName };
-}
-
-function writtenFunction(value: Node | undefined): FunctionRoot | null {
-  return (Node.isArrowFunction(value) ||
+/** The function a file exports as `declaration`, or null when that isn't one with a body. */
+function exportedFunction(declaration: Node): FunctionRoot | null {
+  const value = Node.isVariableDeclaration(declaration)
+    ? declaration.getInitializer()
+    : declaration;
+  return (Node.isFunctionDeclaration(value) ||
+    Node.isArrowFunction(value) ||
     Node.isFunctionExpression(value) ||
     Node.isMethodDeclaration(value)) &&
     hasBody(value)
@@ -1396,9 +1324,8 @@ export function expandReachableClosure(
   // relations persist there for downstream rule passes (boundary
   // effects); otherwise they live and die locally.
   const db = facts?.db ?? new Database();
-  // A function reached through an earlier run's record has a name and a
-  // key but no node until something needs its body.
-  const nameByKey = new Map<string, string>();
+  // A function reached through an earlier run's record has a key but no
+  // node until something needs its body.
   const funcByKey = new Map<string, FunctionRoot>();
   // Module scope has no function node, so the file itself is the root
   // and the key is its extent rather than any declaration's.
@@ -1452,7 +1379,6 @@ export function expandReachableClosure(
       units.set(filePath, [...(units.get(filePath) ?? []), func]);
       const key = nodeKey(func);
       seedKeys.add(key);
-      nameByKey.set(key, seed.identity.name);
       funcByKey.set(key, func);
       facts?.unitKeyBySummary.set(seed, key);
       rememberSummary(summariesByKey, key, seed);
@@ -1478,8 +1404,7 @@ export function expandReachableClosure(
   // recognizer pack still describes the functions its effects live in.
   for (const root of extraRoots) {
     const key = nodeKey(root.func);
-    if (!nameByKey.has(key)) {
-      nameByKey.set(key, root.name);
+    if (!funcByKey.has(key)) {
       funcByKey.set(key, root.func);
     }
     db.add("entry", [key]);
@@ -1502,11 +1427,12 @@ export function expandReachableClosure(
     facts.replaced = replacedByUnits(served, seedKeys, lookup, isReachedUnit);
     facts.walkedAgain = startsLeftUndescribed(served, seedKeys, lookup);
     for (const key of [...facts.walkedAgain.values()].flat()) {
-      const func = functionAtKey(key, lookup);
       const moduleFile = lookup.byPath(fileOfOffsetKey(key) ?? "");
-      if (func !== undefined && !nameByKey.has(key)) {
-        nameByKey.set(key, functionNameOrAnon(func));
-      } else if (moduleFile !== null && moduleScopeKey(moduleFile) === key) {
+      if (
+        moduleFile !== null &&
+        moduleScopeKey(moduleFile) === key &&
+        functionAtKey(key, lookup) === undefined
+      ) {
         moduleByKey.set(key, moduleFile);
       }
       db.add("entry", [key]);
@@ -1553,9 +1479,6 @@ export function expandReachableClosure(
       );
       const called: string[] = [];
       for (const call of calledHere) {
-        if (!nameByKey.has(call.key)) {
-          nameByKey.set(call.key, call.name);
-        }
         if (call.func !== undefined && !funcByKey.has(call.key)) {
           funcByKey.set(call.key, call.func);
         }
@@ -1601,9 +1524,8 @@ export function expandReachableClosure(
     ) {
       continue;
     }
-    const name = nameByKey.get(key);
     const file = fileOfOffsetKey(key);
-    if (name === undefined || file === null) {
+    if (file === null) {
       continue;
     }
     // Symbol resolution loads a callee's file into the program without
@@ -1616,13 +1538,12 @@ export function expandReachableClosure(
     if (func === undefined) {
       continue;
     }
-    const candidate: ReachableCandidate = { func, name };
     const { result: summary } = scanWithRecording(key, facts, () =>
-      extractReachableSummary(candidate, pack, options, recognizers),
+      extractReachableSummary(func, pack, options, recognizers),
     );
     if (receiverClass !== undefined) {
       summary.receiverClass = subclassPlace(receiverClass);
-      summary.identity.exportPath = [receiverClass.name, name];
+      summary.identity.exportPath = [receiverClass.name, summary.identity.name];
     }
     facts?.unitKeyBySummary.set(summary, key);
     rememberSummary(summariesByKey, key, summary);
@@ -1808,7 +1729,7 @@ function placeOfScan(
   const file = root.getSourceFile().getFilePath();
   return Node.isSourceFile(root)
     ? { file, line: 1, name: moduleInitName(root) }
-    : { file, line: startLineOf(root), name: functionNameOrAnon(root) };
+    : { file, line: startLineOf(root), name: writtenNameOf(root) };
 }
 
 /** The function a key was minted from, found in its file by offsets. */

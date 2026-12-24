@@ -141,6 +141,46 @@ describe("summaries", () => {
   });
 });
 
+const STORE: [string, string] = [
+  "src/store.ts",
+  [
+    "export function openStore(rows: Map<string, string>) {",
+    "  return { find: (id: string) => rows.get(id) ?? null };",
+    "}",
+  ].join("\n"),
+];
+
+const pageFinding = (page: string, store: string): [string, string] => [
+  `src/${page}.ts`,
+  [
+    'import express from "express";',
+    'import { openStore } from "./store";',
+    "const app = express();",
+    `const ${store} = openStore(new Map());`,
+    `app.get("/${page}/:id", (req, res) => {`,
+    `  res.status(200).json({ found: ${store}.find(req.params.id) });`,
+    "});",
+  ].join("\n"),
+];
+
+describe("a function with no name of its own", () => {
+  it("keeps its name when an earlier file starts to call it", async () => {
+    const orders = pageFinding("orders", "store");
+    const about = pageFinding("about", "pages");
+    const before: BehavioralSummary[] = JSON.parse(
+      await summariesFrom([STORE, orders]),
+    );
+    const after: BehavioralSummary[] = JSON.parse(
+      await summariesFrom([about, STORE, orders]),
+    );
+
+    expect(after.filter((one) => one.location.file !== about[0])).toEqual(
+      before,
+    );
+    expect(before.map((one) => one.identity.name)).toContain("find");
+  });
+});
+
 // The menu's only caller is a function nothing exports, run from a block
 // at the top of its file. The comment is what sends the listener pack
 // through the module's calls, though it does not find a listener there.

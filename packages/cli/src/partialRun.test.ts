@@ -394,6 +394,34 @@ pings.get("/ping", ping);
     },
   },
   {
+    name: "a new file that calls a function without a name before the others do",
+    files: {
+      "src/store.ts": `export function openStore(rows: Map<string, string>) {
+  return { find: (id: string) => rows.get(id) ?? null };
+}
+`,
+      "src/orders.ts": `import { Router } from "express";
+import { openStore } from "./store";
+export const orders = Router();
+const store = openStore(new Map());
+orders.get("/orders/:id", (req, res) => {
+  res.status(200).json({ found: store.find(req.params.id) });
+});
+`,
+    },
+    before: { "src/about.ts": null },
+    after: {
+      "src/about.ts": `import { Router } from "express";
+import { openStore } from "./store";
+export const about = Router();
+const pages = openStore(new Map());
+about.get("/about", (req, res) => {
+  res.status(200).json({ page: pages.find("about") });
+});
+`,
+    },
+  },
+  {
     name: "a path in the tsconfig the project's own one extends",
     files: {
       "tsconfig.json": json({
