@@ -91,6 +91,8 @@ export {
   packageExportBinding,
   parseBoundaryName,
   parseHandler,
+  pathsEndingIn,
+  pathsUnder,
   patternHole,
   type Reference,
   type Relation,

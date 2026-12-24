@@ -34,6 +34,7 @@ import {
   type ResolvedTarget,
   resolveTarget,
 } from "./target.js";
+import { unreadRouteGroupText } from "./unreadRouteText.js";
 
 import type { BehavioralSummary, Finding } from "@suss/behavioral-ir";
 import type { CheckAllResult, ComparedPair } from "@suss/checker";
@@ -68,6 +69,7 @@ interface ScopedView {
   pairs: ComparedPair[];
   unmatched: CheckAllResult["unmatched"];
   uncheckedRoutes: CheckAllResult["unchecked"]["routes"];
+  unreadRoutes: CheckAllResult["unchecked"]["unreadRoutes"];
   uncheckedFields: CheckAllResult["unchecked"]["graphqlFields"];
   gaps: UnitGaps[];
 }
@@ -132,6 +134,9 @@ function scopeTo(
       target.kind === "boundary" ? keyed(entry.key) : ids.has(entry.id),
     );
 
+  const callInScope = (one: { call: string; consumer: string }): boolean =>
+    target.kind === "boundary" ? keyed(one.call) : ids.has(one.consumer);
+
   return {
     findings: result.findings.filter((f) => findingInScope(f, target, refs)),
     pairs: result.pairs.filter(pairInScope),
@@ -140,9 +145,14 @@ function scopeTo(
       consumers: listed(result.unmatched.consumers),
       unpairable: listed(result.unmatched.unpairable),
     },
-    uncheckedRoutes: result.unchecked.routes.filter((route) =>
-      target.kind === "boundary" ? keyed(route.call) : ids.has(route.consumer),
-    ),
+    uncheckedRoutes: result.unchecked.routes.filter(callInScope),
+    unreadRoutes: result.unchecked.unreadRoutes.flatMap((group) => {
+      const isTarget = group.routes.some(
+        ({ provider }) => provider !== undefined && ids.has(provider),
+      );
+      const calls = isTarget ? group.calls : group.calls.filter(callInScope);
+      return calls.length === 0 ? [] : [{ ...group, calls }];
+    }),
     uncheckedFields: result.unchecked.graphqlFields.filter((one) =>
       target.kind === "boundary"
         ? keyed(`gql:${one.field}`)
@@ -228,6 +238,7 @@ function asJson(target: ResolvedTarget, view: ScopedView): unknown {
     unmatched: view.unmatched,
     unchecked: {
       routes: view.uncheckedRoutes,
+      unreadRoutes: view.unreadRoutes,
       graphqlFields: view.uncheckedFields,
     },
     gaps: view.gaps,
@@ -341,6 +352,9 @@ function renderUnpaired(view: ScopedView): string[] {
   }
   for (const route of view.uncheckedRoutes) {
     lines.push(`  ${route.consumer} (${route.call}): ${route.reason}`);
+  }
+  for (const group of view.unreadRoutes) {
+    lines.push(`  ${unreadRouteGroupText(group, true)}`);
   }
   for (const { consumer, field, reason } of view.uncheckedFields) {
     lines.push(`  ${consumer} (${field}): ${reason}`);
