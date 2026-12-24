@@ -1,0 +1,256 @@
+{
+  "bugs": [
+    {
+      "case": "plain-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "plain-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "plain-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "default-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "defaultOrders read orders missing; users read users missing"
+    },
+    {
+      "case": "default-param",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra read users on loadRow"
+    },
+    {
+      "case": "default-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra read users on loadRow"
+    },
+    {
+      "case": "object-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "object-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "object-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read users missing"
+    },
+    {
+      "case": "two-params",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orderItems read orders_items missing; userEvents read users_events missing"
+    },
+    {
+      "case": "two-params",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orderItems read orders_items missing; userEvents read users_events missing"
+    },
+    {
+      "case": "two-params",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orderItems read orders_items missing; userEvents read users_events missing"
+    },
+    {
+      "case": "access-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "readOrders read orders missing; writeOrders write orders missing"
+    },
+    {
+      "case": "access-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "readOrders read orders missing; writeOrders write orders missing"
+    },
+    {
+      "case": "access-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "readOrders read orders missing; writeOrders write orders missing"
+    },
+    {
+      "case": "filter-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "findOrder read orders missing; findUser read users missing"
+    },
+    {
+      "case": "filter-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "findOrder read orders missing; findUser read users missing"
+    },
+    {
+      "case": "filter-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "findOrder read orders missing; findUser read users missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders missing; unknown caller dynamicLoad missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra read orders on loadRow"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra read orders on loadRow"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read app_orders missing; users read app_users missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "loadItem read archived_orders missing; loadItem read orders missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "loadItem read archived_orders missing; loadItem read orders missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "loadItem read archived_orders missing; loadItem read orders missing"
+    },
+    {
+      "case": "env-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read {*}_orders missing; users read {*}_users missing"
+    },
+    {
+      "case": "env-prefix",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders read {*}_orders missing; users read {*}_users missing"
+    },
+    {
+      "case": "env-prefix",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders read {*}_orders missing; users read {*}_users missing"
+    }
+  ]
+}

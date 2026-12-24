@@ -17,6 +17,7 @@ import path from "node:path";
 
 import {
   caseDir,
+  DYNAMO_RECORD_PORT,
   ENV_HELPER_CASES,
   HELPER_KINDS,
   HELPER_LANGUAGES,
@@ -27,8 +28,10 @@ import {
   RECORD_PORT,
   RECORD_STAGE,
   SQS_RECORD_PORT,
+  TABLE_HELPER_CASES,
   toSnakeCase,
 } from "./helpers.js";
+import { sqlAccesses } from "./sqlAccesses.js";
 
 import type {
   CallerInvocation,
@@ -37,6 +40,7 @@ import type {
   RecordedEnvRead,
   RecordedHttpRequest,
   RecordedQueueSend,
+  RecordedTableAccess,
 } from "./helpers.js";
 
 interface ObservedHttp {
@@ -47,6 +51,12 @@ interface ObservedHttp {
 interface ObservedQueue {
   readonly queue: string;
   readonly payload: readonly string[];
+}
+
+interface ObservedTable {
+  readonly access: "read" | "write";
+  readonly table: string;
+  readonly filters: readonly string[];
 }
 
 const TSX_BIN = path.resolve(
@@ -612,6 +622,318 @@ async function recordQueue(): Promise<void> {
   }
 }
 
+function canonicalTable(entries: readonly RecordedTableAccess[]): string {
+  return JSON.stringify(
+    [...entries].sort((a, b) =>
+      `${a.caller}|${a.access}|${a.table}|${(a.filters ?? []).join(",")}`.localeCompare(
+        `${b.caller}|${b.access}|${b.table}|${(b.filters ?? []).join(",")}`,
+      ),
+    ),
+  );
+}
+
+function startDynamoRecorderServer(): Promise<{
+  server: http.Server;
+  take: () => ObservedTable[];
+}> {
+  const received: ObservedTable[] = [];
+  const READ_OPS = new Set(["GetItem", "Query", "Scan", "BatchGetItem"]);
+  const WRITE_OPS = new Set([
+    "PutItem",
+    "UpdateItem",
+    "DeleteItem",
+    "BatchWriteItem",
+  ]);
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const targetHeader = String(req.headers["x-amz-target"] ?? "");
+      const op = targetHeader.split(".").at(-1) ?? "";
+      const access: "read" | "write" = WRITE_OPS.has(op)
+        ? "write"
+        : READ_OPS.has(op)
+          ? "read"
+          : (() => {
+              throw new Error(`Unexpected DynamoDB target: ${targetHeader}`);
+            })();
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+        TableName?: string;
+        Key?: Record<string, unknown>;
+      };
+      const table = body.TableName ?? "";
+      const filters = Object.keys(body.Key ?? {}).sort();
+      received.push({ access, table, filters });
+      res.writeHead(200, { "content-type": "application/x-amz-json-1.0" });
+      res.end("{}");
+    });
+  });
+
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(DYNAMO_RECORD_PORT, RECORD_HOST, () => {
+      resolve({
+        server,
+        take: () => received.splice(0, received.length),
+      });
+    });
+  });
+}
+
+async function ensureNodeWithDynamoDb(scratch: string): Promise<string> {
+  const work = path.join(scratch, "ts-dynamo");
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(
+    path.join(work, "package.json"),
+    JSON.stringify({
+      name: "dynamo-recorder",
+      private: true,
+      type: "module",
+    }),
+  );
+  await runChecked(
+    "npm",
+    [
+      "install",
+      "--no-audit",
+      "--no-fund",
+      "--silent",
+      "@aws-sdk/client-dynamodb",
+      "@aws-sdk/lib-dynamodb",
+    ],
+    work,
+  );
+  return work;
+}
+
+async function ensurePythonWithSqlAlchemy(scratch: string): Promise<string> {
+  const probe = spawnSync("python3", ["-c", "import sqlalchemy"], {
+    stdio: "ignore",
+  });
+  if (probe.status === 0) {
+    return "python3";
+  }
+  const venv = path.join(scratch, "py-sa-venv");
+  await runChecked("python3", ["-m", "venv", venv], scratch);
+  const py = path.join(venv, "bin", "python");
+  await runChecked(
+    py,
+    [
+      "-m",
+      "pip",
+      "install",
+      "--quiet",
+      "--disable-pip-version-check",
+      "sqlalchemy",
+    ],
+    scratch,
+  );
+  return py;
+}
+
+function createRubyPgStandIn(scratch: string): string {
+  const libDir = path.join(scratch, "rb-pg-lib");
+  fs.mkdirSync(libDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(libDir, "pg.rb"),
+    [
+      "module PG",
+      "  class Connection",
+      "    def exec(sql)",
+      "      $seen_sql << sql.to_s",
+      "      []",
+      "    end",
+      "    def exec_params(sql, _params = [])",
+      "      $seen_sql << sql.to_s",
+      "      []",
+      "    end",
+      "  end",
+      "  def self.connect(*)",
+      "    Connection.new",
+      "  end",
+      "end",
+      "",
+    ].join("\n"),
+  );
+  return libDir;
+}
+
+async function invokeTableTypeScript(
+  dynamoWork: string,
+  caseName: string,
+  dir: string,
+  invocation: CallerInvocation,
+): Promise<void> {
+  const runDir = path.join(dynamoWork, `case-${caseName}`);
+  fs.mkdirSync(runDir, { recursive: true });
+  for (const file of fs.readdirSync(dir)) {
+    if (file.endsWith(".ts")) {
+      fs.copyFileSync(path.join(dir, file), path.join(runDir, file));
+    }
+  }
+  const argsJson = JSON.stringify(invocation.args ?? []);
+  const mainPath = JSON.stringify(path.join(runDir, "main.ts"));
+  const driver = [
+    "(async () => {",
+    `  const mod = await import(${mainPath});`,
+    `  const fn = (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}];`,
+    `  if (typeof fn !== "function") throw new Error("missing export " + ${JSON.stringify(invocation.caller)});`,
+    `  await fn(...${argsJson});`,
+    "})().catch((err) => { console.error(err); process.exit(1); });",
+  ].join("\n");
+  await runChecked(TSX_BIN, ["-e", driver], runDir, { STAGE: RECORD_STAGE });
+}
+
+async function invokeTablePython(
+  pythonBin: string,
+  dir: string,
+  invocation: CallerInvocation,
+): Promise<ObservedTable[]> {
+  const fnName = toSnakeCase(invocation.caller);
+  const argsJson = JSON.stringify(invocation.args ?? []);
+  const driver = [
+    "import json, sys",
+    "from sqlalchemy import event",
+    "from sqlalchemy.exc import OperationalError",
+    `sys.path.insert(0, ${JSON.stringify(dir)})`,
+    "import main",
+    "engines = []",
+    'if hasattr(main, "engine"): engines.append(main.engine)',
+    'if "helper" in sys.modules and hasattr(sys.modules["helper"], "engine"): engines.append(sys.modules["helper"].engine)',
+    "seen = []",
+    "for eng in engines:",
+    '    @event.listens_for(eng, "before_cursor_execute")',
+    "    def on_exec(conn, cursor, statement, parameters, context, executemany):",
+    "        seen.append(str(statement))",
+    "try:",
+    `    getattr(main, ${JSON.stringify(fnName)})(*json.loads(${JSON.stringify(argsJson)}))`,
+    "except OperationalError as err:",
+    '    if "no such table" not in str(err): raise',
+    "print(json.dumps(seen))",
+  ].join("\n");
+  const out = await runChecked(pythonBin, ["-B", "-c", driver], dir, {
+    PYTHONDONTWRITEBYTECODE: "1",
+    STAGE: RECORD_STAGE,
+  });
+  const statements = JSON.parse(
+    out.trim().split("\n").at(-1) ?? "[]",
+  ) as string[];
+  return sqlAccesses(statements).map((a) => ({
+    access: a.access,
+    table: a.table,
+    filters: a.filters,
+  }));
+}
+
+async function invokeTableRuby(
+  pgLibDir: string,
+  dir: string,
+  invocation: CallerInvocation,
+): Promise<ObservedTable[]> {
+  const fnName = toSnakeCase(invocation.caller);
+  const argsJson = JSON.stringify(invocation.args ?? []);
+  const driver = [
+    'require "json"',
+    "$seen_sql = []",
+    `require_relative ${JSON.stringify(path.join(dir, "main"))}`,
+    `args = JSON.parse(${JSON.stringify(argsJson)})`,
+    `App.public_send(${JSON.stringify(fnName)}, *args)`,
+    "puts JSON.generate($seen_sql)",
+  ].join("\n");
+  const out = await runChecked("ruby", ["-I", pgLibDir, "-e", driver], dir, {
+    STAGE: RECORD_STAGE,
+    DATABASE_URL: "postgres://127.0.0.1/recorded",
+  });
+  const statements = JSON.parse(
+    out.trim().split("\n").at(-1) ?? "[]",
+  ) as string[];
+  return sqlAccesses(statements).map((a) => ({
+    access: a.access,
+    table: a.table,
+    filters: a.filters,
+  }));
+}
+
+async function recordTable(): Promise<void> {
+  const scratch = fs.mkdtempSync(
+    path.join(os.tmpdir(), "suss-record-table-helpers-"),
+  );
+  const { server, take } = await startDynamoRecorderServer();
+  try {
+    const dynamoWork = await ensureNodeWithDynamoDb(scratch);
+    const pythonBin = await ensurePythonWithSqlAlchemy(scratch);
+    const pgLibDir = createRubyPgStandIn(scratch);
+    const recorded: Record<
+      string,
+      Record<HelperLanguage, RecordedTableAccess[]>
+    > = {};
+
+    for (const spec of TABLE_HELPER_CASES) {
+      const perLanguage: Record<HelperLanguage, RecordedTableAccess[]> = {
+        typescript: [],
+        python: [],
+        ruby: [],
+      };
+      for (const language of HELPER_LANGUAGES) {
+        const dir = caseDir("table", spec.name, language);
+        const list: RecordedTableAccess[] = [];
+        for (const invocation of spec.invocations) {
+          let observed: ObservedTable[];
+          if (language === "typescript") {
+            take();
+            await invokeTableTypeScript(dynamoWork, spec.name, dir, invocation);
+            observed = take();
+          } else if (language === "python") {
+            observed = await invokeTablePython(pythonBin, dir, invocation);
+          } else {
+            observed = await invokeTableRuby(pgLibDir, dir, invocation);
+          }
+          if (observed.length === 0) {
+            throw new Error(
+              `table/${spec.name} (${language}) caller ${invocation.caller} recorded no table accesses.`,
+            );
+          }
+          for (const op of observed) {
+            list.push({
+              caller: invocation.caller,
+              access: op.access,
+              table: op.table,
+              ...(invocation.recordFilters ? { filters: op.filters } : {}),
+              ...(invocation.partialSuffix === undefined
+                ? {}
+                : { partialSuffix: invocation.partialSuffix }),
+              ...(invocation.unknown ? { unknown: true as const } : {}),
+              ...(invocation.mayBeUnread ? { mayBeUnread: true as const } : {}),
+            });
+          }
+        }
+        perLanguage[language] = list;
+      }
+
+      const tsKey = canonicalTable(perLanguage.typescript);
+      for (const language of ["python", "ruby"] as const) {
+        const otherKey = canonicalTable(perLanguage[language]);
+        if (otherKey !== tsKey) {
+          throw new Error(
+            `table/${spec.name}: ${language} accessed ${otherKey}, expected ${tsKey}`,
+          );
+        }
+      }
+      recorded[spec.name] = perLanguage;
+      process.stderr.write(
+        `  recorded table/${spec.name.padEnd(20)} ${perLanguage.typescript.map((r) => `${r.caller}:${r.access} ${r.table}${r.filters ? `[${r.filters.join(",")}]` : ""}`).join(", ")}\n`,
+      );
+    }
+
+    const outFile = path.join(kindDir("table"), "recorded.json");
+    fs.writeFileSync(outFile, `${JSON.stringify(recorded, null, 2)}\n`);
+    process.stderr.write(`Wrote ${outFile}\n`);
+  } finally {
+    server.close();
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 async function recordHttp(): Promise<void> {
   const scratch = fs.mkdtempSync(
     path.join(os.tmpdir(), "suss-record-http-helpers-"),
@@ -763,5 +1085,7 @@ for (const kind of requested) {
     await recordEnv();
   } else if (kind === "queue") {
     await recordQueue();
+  } else if (kind === "table") {
+    await recordTable();
   }
 }
