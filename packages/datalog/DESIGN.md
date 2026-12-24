@@ -12,6 +12,12 @@ The [README](./README.md) says what `@suss/datalog` is for.
 3. **Negation must be sound.** The engine checks that the rules
    stratify. Every variable in a negated literal must be bound by an
    earlier positive literal.
+4. **A rule can compare two bound values.** `less`, `atMost` and
+   `differs` make a literal the join works out instead of looking up.
+   Both variables have to be bound by positive literals of the same
+   body. New facts can't change what a comparison comes to, so it adds
+   no strata, and a rule set that uses one can still resume and still be
+   asked on demand.
 
 ## What it does to stay quick
 
@@ -131,8 +137,8 @@ there and no other literal is read. A rule like `out(x, y) :- asked(x),
 wide(x, y), narrow(x, y)` reads one narrow row and then one wide row,
 whichever way it was written. A fixed order that put `wide` second would
 read every wide row for `x` and then reject all but one. A negated
-literal only filters, so the join checks it as soon as its variables
-are bound. A literal that shares no bound variable is scanned only when
+literal or a comparison only filters, so the join checks it as soon as
+its variables are bound. A literal that shares no bound variable is scanned only when
 nothing else is left. The join produces the same rows in any order, so
 the ordering changes what a round costs and leaves what it derives
 alone. An evaluation with a tag algebra joins in the same order, and a
