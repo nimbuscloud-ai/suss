@@ -4,36 +4,42 @@
   "routes": [],
   "sends": [
     {
+      "messageBus": "bullmq",
       "producer": "queueBulkDigests",
       "channel": "digests",
       "job": "daily",
       "payload": ["wing"]
     },
     {
+      "messageBus": "bullmq",
       "producer": "queueFlow",
       "channel": "digests",
       "job": "daily",
       "payload": ["wing"]
     },
     {
+      "messageBus": "bullmq",
       "producer": "queueFlow",
       "channel": "receipts",
       "job": "issue",
       "payload": ["passId", "visitor"]
     },
     {
+      "messageBus": "bullmq",
       "producer": "queueReceipt",
       "channel": "receipts",
       "job": "issue",
       "payload": ["passId", "visitor"]
     },
     {
+      "messageBus": "bullmq",
       "producer": "queueScan",
       "channel": "scans",
       "job": "scan",
       "payload": ["exhibitId"]
     },
     {
+      "messageBus": "bullmq",
       "producer": "queueWrongBucket",
       "channel": "priority-receipts",
       "job": "issue",

@@ -71,6 +71,7 @@ export interface OperationRow {
 
 export interface SendRow {
   kind: "send";
+  messageBus: string;
   producer: string;
   channel: string;
   /** Routing key or job name when distinct from the channel. */
@@ -167,7 +168,7 @@ const KEY_OF: KeyOf = {
   operation: (row) => `operation ${row.type}.${row.field}`,
   send: (row) =>
     `send ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
-  worker: (row) => `worker ${row.channel}`,
+  worker: (row) => `worker ${row.channel} ${row.handler}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,

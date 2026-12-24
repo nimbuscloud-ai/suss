@@ -91,6 +91,7 @@ async function readEnqueuedJob(
   producer: string,
   key: string,
 ): Promise<{
+  messageBus: string;
   producer: string;
   channel: string;
   job: string;
@@ -107,6 +108,7 @@ async function readEnqueuedJob(
       ? (JSON.parse(rawData) as Record<string, unknown>)
       : {};
   return {
+    messageBus: "bullmq",
     producer,
     channel,
     job: name ?? "",

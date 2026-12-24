@@ -26,7 +26,7 @@ export class PassesController {
       handler: "handlePassIssued",
       receives: Object.keys(data).sort(),
     });
-    return { recorded: data.passId };
+    return { recorded: data.passId, visitor: data.visitor };
   }
 
   @MessagePattern(FIND_PASS_PATTERN)

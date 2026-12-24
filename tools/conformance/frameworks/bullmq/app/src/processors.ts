@@ -22,5 +22,5 @@ export async function processReceipt(
     job: job.name,
     receives: Object.keys(job.data).sort(),
   });
-  return { sent: job.data.passId };
+  return { sent: job.data.passId, visitor: job.data.visitor };
 }

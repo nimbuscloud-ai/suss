@@ -4,31 +4,37 @@
   "routes": [],
   "sends": [
     {
+      "messageBus": "celery",
       "producer": "enqueueArchive",
       "channel": "museum.archive_exhibit",
       "payload": ["$0"]
     },
     {
+      "messageBus": "celery",
       "producer": "enqueueAudit",
       "channel": "museum.audit_pass",
       "payload": ["$0"]
     },
     {
+      "messageBus": "celery",
       "producer": "enqueueNotice",
       "channel": "museum.tasks.send_notice",
       "payload": ["$0", "$1"]
     },
     {
+      "messageBus": "celery",
       "producer": "enqueuePass",
       "channel": "passes#museum.issue_pass",
       "payload": ["$0", "$1"]
     },
     {
+      "messageBus": "celery",
       "producer": "enqueuePriority",
       "channel": "priority#museum.issue_pass",
       "payload": ["$0", "$1"]
     },
     {
+      "messageBus": "celery",
       "producer": "enqueueSignature",
       "channel": "passes#museum.issue_pass",
       "payload": ["$0", "$1"]

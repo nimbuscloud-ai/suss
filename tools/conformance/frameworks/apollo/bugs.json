@@ -40,7 +40,7 @@
       "removes": {
         "errors": ["Pass already reserved", "Staff token required"]
       },
-      "bug": "Apollo Server returns errors thrown by helper functions requireStaff (Staff token required) and store.reservePass (Pass already reserved) in errors[]. suss only records the inline Visitor is required throw and misses errors thrown inside helper calls."
+      "bug": "Apollo Server returns errors thrown by helper functions requireStaff (Staff token required) and store.createPass (Pass already reserved) in errors[]. suss only records the inline Visitor is required throw and misses errors thrown inside helper calls."
     }
   ]
 }

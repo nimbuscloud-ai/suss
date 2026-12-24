@@ -12,6 +12,14 @@
 import path from "node:path";
 
 import {
+  type DocumentNode,
+  type FragmentDefinitionNode,
+  Kind,
+  parse,
+  type SelectionSetNode,
+} from "graphql";
+
+import {
   BOUNDARY_ROLE,
   boundaryInputReads,
   readGraphqlMetadata,
@@ -23,6 +31,7 @@ import {
   summaryRef,
 } from "@suss/behavioral-ir";
 import { summaryWithDefinitionsInlined } from "@suss/checker";
+import { normalizePath } from "@suss/ir-core";
 
 import { sortedSet } from "./rows.js";
 
@@ -70,56 +79,6 @@ interface RestRoute {
 
 const PATH_PARAMETER = /\{([^}?+*]+)[?+*]?\}/g;
 
-function closingParen(path: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < path.length; i += 1) {
-    if (path[i] === "\\") {
-      i += 1;
-      continue;
-    }
-    if (path[i] === "(") {
-      depth += 1;
-    } else if (path[i] === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        return i;
-      }
-    }
-  }
-  return -1;
-}
-
-function preserveCasePath(path: string): string {
-  let stripped = path;
-  if (stripped.includes("(")) {
-    let out = "";
-    let i = 0;
-    while (i < stripped.length) {
-      const match = /^:[a-zA-Z_]\w*\(/.exec(stripped.slice(i));
-      if (match === null) {
-        out += stripped[i];
-        i += 1;
-        continue;
-      }
-      const open = i + match[0].length - 1;
-      const close = closingParen(stripped, open);
-      if (close === -1) {
-        out += stripped.slice(i);
-        break;
-      }
-      out += stripped.slice(i, open);
-      i = close + 1;
-    }
-    stripped = out;
-  }
-
-  let normalized = stripped.replace(/:([a-zA-Z_]\w*)([?+*]?)/g, "{$1$2}");
-  if (normalized.length > 1 && normalized.endsWith("/")) {
-    normalized = normalized.slice(0, -1);
-  }
-  return normalized;
-}
-
 function restRouteOf(
   binding: BoundaryBinding | null | undefined,
 ): RestRoute | null {
@@ -137,7 +96,7 @@ function restRouteOf(
     return null;
   }
 
-  const normalized = preserveCasePath(path);
+  const normalized = normalizePath(path, { lowercase: false });
   return {
     method,
     path: normalized.replace(PATH_PARAMETER, "{}"),
@@ -712,72 +671,53 @@ const OPERATION_ROOT_TYPE: Record<string, string> = {
   subscription: "Subscription",
 };
 
+function collectRootFields(
+  selectionSet: SelectionSetNode,
+  fragments: ReadonlyMap<string, FragmentDefinitionNode>,
+  visited: ReadonlySet<string>,
+  fields: string[],
+): void {
+  for (const selection of selectionSet.selections) {
+    if (selection.kind === Kind.FIELD) {
+      fields.push(selection.name.value);
+    } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+      collectRootFields(selection.selectionSet, fragments, visited, fields);
+    } else if (selection.kind === Kind.FRAGMENT_SPREAD) {
+      const name = selection.name.value;
+      if (visited.has(name)) {
+        continue;
+      }
+      const fragment = fragments.get(name);
+      if (fragment === undefined) {
+        continue;
+      }
+      const nextVisited = new Set(visited);
+      nextVisited.add(name);
+      collectRootFields(fragment.selectionSet, fragments, nextVisited, fields);
+    }
+  }
+}
+
 /** Top-level field names selected inside a GraphQL operation document. */
 export function rootFieldsOfDocument(document: string): string[] {
-  const cleaned = document
-    .replace(/#[^\n]*/g, "")
-    .replace(/"(?:\\.|[^"\\])*"/g, '""');
-  const open = cleaned.indexOf("{");
-  if (open === -1) {
+  let ast: DocumentNode;
+  try {
+    ast = parse(document, { noLocation: true });
+  } catch {
     return [];
   }
 
+  const fragments = new Map<string, FragmentDefinitionNode>();
+  for (const definition of ast.definitions) {
+    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+      fragments.set(definition.name.value, definition);
+    }
+  }
+
   const fields: string[] = [];
-  let depth = 0;
-  let parenDepth = 0;
-  let token = "";
-  let skipNextName = false;
-  let expectAliasTarget = false;
-
-  const flush = (nextChar: string) => {
-    if (token === "") {
-      return;
-    }
-    const word = token;
-    token = "";
-    if (depth !== 1 || parenDepth > 0) {
-      return;
-    }
-    if (word === "on" || word === "...") {
-      skipNextName = true;
-      return;
-    }
-    if (skipNextName) {
-      skipNextName = false;
-      return;
-    }
-    if (nextChar === ":") {
-      expectAliasTarget = true;
-      return;
-    }
-    if (expectAliasTarget) {
-      expectAliasTarget = false;
-      fields.push(word);
-      return;
-    }
-    fields.push(word);
-  };
-
-  for (let i = open; i < cleaned.length; i += 1) {
-    const ch = cleaned[i] ?? "";
-    if (/[A-Za-z0-9_]/.test(ch)) {
-      token += ch;
-      continue;
-    }
-    flush(ch);
-    if (ch === "{") {
-      depth += 1;
-    } else if (ch === "}") {
-      depth -= 1;
-      if (depth === 0) {
-        break;
-      }
-    } else if (ch === "(") {
-      parenDepth += 1;
-    } else if (ch === ")") {
-      parenDepth = Math.max(0, parenDepth - 1);
-    } else if (ch === "@") {
-      skipNextName = true;
+  for (const definition of ast.definitions) {
+    if (definition.kind === Kind.OPERATION_DEFINITION) {
+      collectRootFields(definition.selectionSet, fragments, new Set(), fields);
     }
   }
   return sortedSet(fields);
@@ -883,6 +823,7 @@ export function sendRows(summaries: readonly BehavioralSummary[]): SendRow[] {
       return [
         {
           kind: "send",
+          messageBus: effect.binding.semantics.messageBus,
           producer,
           channel: effect.binding.semantics.channel ?? "unread",
           ...(job !== undefined && job !== "" ? { job } : {}),
@@ -894,7 +835,8 @@ export function sendRows(summaries: readonly BehavioralSummary[]): SendRow[] {
 
   return merged(
     rows,
-    (row) => `${row.producer}|${row.channel}|${row.job ?? ""}`,
+    (row) =>
+      `${row.messageBus}|${row.producer}|${row.channel}|${row.job ?? ""}`,
     (a, b) => ({ ...a, payload: sortedSet([...a.payload, ...b.payload]) }),
   );
 }
@@ -948,6 +890,16 @@ function workerReceives(summary: BehavioralSummary, bus: string): string[] {
   return sortedSet(params.map((_, index) => `$${index}`));
 }
 
+function workerHandler(summary: BehavioralSummary): string {
+  if (summary.identity.nameKind === "label") {
+    return path.basename(summary.location.file);
+  }
+  if (summary.identity.name.includes("#")) {
+    return summary.identity.name;
+  }
+  return unitName(summary.identity.name);
+}
+
 /** The message-bus consumers suss read, with the handler name and payload fields read. */
 export function workerRows(
   summaries: readonly BehavioralSummary[],
@@ -967,10 +919,7 @@ export function workerRows(
         kind: "worker",
         messageBus: semantics.messageBus,
         channel: semantics.channel ?? "unread",
-        handler:
-          summary.identity.nameKind === "label"
-            ? path.basename(summary.location.file)
-            : unitName(summary.identity.name),
+        handler: workerHandler(summary),
         receives: workerReceives(summary, semantics.messageBus),
       },
     ];
@@ -978,7 +927,7 @@ export function workerRows(
 
   return merged(
     rows,
-    (row) => row.channel,
+    (row) => `${row.messageBus}|${row.channel}|${row.handler}`,
     (a, b) => ({ ...a, receives: sortedSet([...a.receives, ...b.receives]) }),
   );
 }

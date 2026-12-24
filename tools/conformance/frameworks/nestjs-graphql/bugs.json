@@ -45,7 +45,7 @@
         "args": ["input"],
         "errors": ["Pass already reserved"]
       },
-      "bug": "NestJS GraphQL exposes @Args(\"input\") as input and returns Pass already reserved thrown by StoreService.reservePass in errors[]. suss doesn't record @Args names and misses errors thrown inside helper methods."
+      "bug": "NestJS GraphQL exposes @Args(\"input\") as input and returns Pass already reserved thrown by StoreService.createPass in errors[]. suss doesn't record @Args names and misses errors thrown inside helper methods."
     },
     {
       "row": {

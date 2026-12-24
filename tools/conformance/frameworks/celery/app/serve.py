@@ -43,6 +43,7 @@ def on_publish(sender=None, body=None, routing_key=None, **kwargs):
     with LOCK:
         CURRENT_SENDS.append(
             {
+                "messageBus": "celery",
                 "producer": CURRENT_PRODUCER,
                 "channel": channel_for(sender, queue),
                 "payload": payload_slots(task_args, task_kwargs),

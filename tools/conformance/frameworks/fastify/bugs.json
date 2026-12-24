@@ -80,6 +80,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "POST /sailings",
         "severity": "warning",
+        "confidence": "low",
         "unit": "addSailing",
         "statuses": [400, 401]
       },
@@ -92,6 +93,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "DELETE /sailings/{}",
         "severity": "warning",
+        "confidence": "low",
         "unit": "cancelSailing",
         "statuses": [409]
       },
@@ -104,6 +106,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /crew/{}",
         "severity": "warning",
+        "confidence": "high",
         "unit": "crewRole",
         "statuses": [404]
       },
@@ -116,6 +119,7 @@
         "finding": "lowConfidence",
         "boundary": "GET /pier",
         "severity": "info",
+        "confidence": "low",
         "unit": "pier",
         "statuses": ["unread"]
       },

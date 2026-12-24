@@ -41,6 +41,7 @@ class RecordClientMiddleware
     klass = job_class.is_a?(String) ? job_class : job_class.name
     LOCK.synchronize do
       CURRENT[:sends] << {
+        messageBus: "sidekiq",
         producer: CURRENT[:producer],
         channel: channel_for(queue, klass),
         payload: slots_for(job["args"])
@@ -59,7 +60,7 @@ class RecordServerMiddleware
       CURRENT[:delivered] << {
         messageBus: "sidekiq",
         channel: channel_for(queue, job["class"]),
-        handler: "perform",
+        handler: "#{job["class"]}#perform",
         receives: slots_for(job["args"])
       }
     end
@@ -94,7 +95,7 @@ def declared_workers
     {
       messageBus: "sidekiq",
       channel: channel_for(queue, klass.name),
-      handler: "perform",
+      handler: "#{klass.name}#perform",
       receives: arity.times.map { |i| "$#{i}" }
     }
   end

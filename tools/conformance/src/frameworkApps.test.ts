@@ -377,6 +377,22 @@ describe("rootFieldsOfDocument", () => {
       `),
     ).toEqual(["deskHours", "exhibit"]);
   });
+
+  it("expands named fragment spreads and inline fragments without treating fragment names as fields", () => {
+    expect(
+      rootFieldsOfDocument(`
+        query Home {
+          ...HomeFields
+          ... on Query {
+            exhibits { id }
+          }
+        }
+        fragment HomeFields on Query {
+          deskHours
+        }
+      `),
+    ).toEqual(["deskHours", "exhibits"]);
+  });
 });
 
 describe("expectedFindings", () => {
@@ -417,6 +433,7 @@ describe("queue framework apps", () => {
       routes: [],
       sends: [
         {
+          messageBus: "bullmq",
           producer: "queueReceipt",
           channel: "receipts",
           job: "receipt",
@@ -435,23 +452,24 @@ describe("queue framework apps", () => {
     bugs: [],
   };
 
-  it("compares send, worker, and finding rows, allowing a handler to read a non-empty subset of delivered fields", () => {
+  it("compares send and worker rows exactly, catching wrong receives, wrong messageBus, swapped handlers, and extra workers on the same channel", () => {
     const sends: SendRow[] = [
       {
         kind: "send",
+        messageBus: "bullmq",
         producer: "queueReceipt",
         channel: "receipts",
         job: "receipt",
         payload: ["passId", "visitor"],
       },
     ];
-    const subsetWorker: WorkerRow[] = [
+    const exactWorker: WorkerRow[] = [
       {
         kind: "worker",
         messageBus: "bullmq",
         channel: "receipts",
         handler: "processReceipt",
-        receives: ["passId"],
+        receives: ["passId", "visitor"],
       },
     ];
 
@@ -459,36 +477,43 @@ describe("queue framework apps", () => {
     expect(expectedRun(queueApp)).toEqual([]);
     expect(routesOutOfStep(queueApp)).toEqual([]);
     expect(frameworkProblems(queueApp, "send", sends)).toEqual([]);
-    expect(frameworkProblems(queueApp, "worker", subsetWorker)).toEqual([]);
+    expect(frameworkProblems(queueApp, "worker", exactWorker)).toEqual([]);
 
-    const undeliveredRead: WorkerRow[] = [
-      {
-        kind: "worker",
-        messageBus: "bullmq",
-        channel: "receipts",
-        handler: "processReceipt",
-        receives: ["passId", "unknownField"],
-      },
+    // Wrong messageBus on a send fails.
+    const wrongBusSend: SendRow[] = [{ ...sends[0], messageBus: "nats" }];
+    expect(frameworkProblems(queueApp, "send", wrongBusSend)).toHaveLength(1);
+
+    // Reading a strict subset (or wrong field) on a worker fails.
+    const subsetWorker: WorkerRow[] = [
+      { ...exactWorker[0], receives: ["visitor"] },
     ];
-    expect(frameworkProblems(queueApp, "worker", undeliveredRead)).toHaveLength(
-      1,
-    );
+    expect(frameworkProblems(queueApp, "worker", subsetWorker)).toHaveLength(1);
 
+    // Swapping handlers fails.
     const swappedHandler: WorkerRow[] = [
-      {
-        kind: "worker",
-        messageBus: "bullmq",
-        channel: "receipts",
-        handler: "processDigest",
-        receives: ["passId"],
-      },
+      { ...exactWorker[0], handler: "processDigest" },
     ];
     expect(frameworkProblems(queueApp, "worker", swappedHandler)).toHaveLength(
-      1,
+      2,
     );
+
+    // A second worker on the same channel is reported as extra instead of merged away.
+    const duplicateChannelWorker: WorkerRow[] = [
+      exactWorker[0],
+      {
+        kind: "worker",
+        messageBus: "bullmq",
+        channel: "receipts",
+        handler: "secondWorker",
+        receives: ["passId", "visitor"],
+      },
+    ];
+    expect(
+      frameworkProblems(queueApp, "worker", duplicateChannelWorker),
+    ).toHaveLength(1);
   });
 
-  it("compares default-queue Celery and Sidekiq sends without the queue prefix while keeping overrides", () => {
+  it("compares Sidekiq workers by class#perform and exact positional receives", () => {
     const sidekiqApp: FrameworkApp = {
       ...queueApp,
       responses: {
@@ -496,21 +521,35 @@ describe("queue framework apps", () => {
         routes: [],
         sends: [
           {
+            messageBus: "sidekiq",
             producer: "enqueueReceipt",
             channel: "mailers#PassReceiptJob",
-            payload: ["$0"],
+            payload: ["$0", "$1"],
           },
           {
+            messageBus: "sidekiq",
             producer: "enqueueUrgent",
             channel: "urgent#PassReceiptJob",
-            payload: ["$0"],
+            payload: ["$0", "$1"],
           },
         ],
         workers: [
           {
             messageBus: "sidekiq",
             channel: "mailers#PassReceiptJob",
-            handler: "perform",
+            handler: "PassReceiptJob#perform",
+            receives: ["$0", "$1"],
+          },
+          {
+            messageBus: "sidekiq",
+            channel: "ExhibitAuditJob",
+            handler: "ExhibitAuditJob#perform",
+            receives: ["$0"],
+          },
+          {
+            messageBus: "sidekiq",
+            channel: "archive#ArchiveExhibitJob",
+            handler: "ArchiveExhibitJob#perform",
             receives: ["$0"],
           },
         ],
@@ -519,18 +558,76 @@ describe("queue framework apps", () => {
     const actualSends: SendRow[] = [
       {
         kind: "send",
+        messageBus: "sidekiq",
         producer: "enqueueReceipt",
         channel: "PassReceiptJob",
-        payload: ["$0"],
+        payload: ["$0", "$1"],
       },
       {
         kind: "send",
+        messageBus: "sidekiq",
         producer: "enqueueUrgent",
         channel: "urgent#PassReceiptJob",
-        payload: ["$0"],
+        payload: ["$0", "$1"],
       },
     ];
     expect(frameworkProblems(sidekiqApp, "send", actualSends)).toEqual([]);
+
+    // Dropping one parameter from PassReceiptJob#perform fails.
+    const missingParam: WorkerRow[] = [
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "ExhibitAuditJob",
+        handler: "ExhibitAuditJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "archive#ArchiveExhibitJob",
+        handler: "ArchiveExhibitJob#perform",
+        receives: ["$0"],
+      },
+    ];
+    expect(frameworkProblems(sidekiqApp, "worker", missingParam)).toHaveLength(
+      1,
+    );
+
+    // Swapping ExhibitAuditJob and ArchiveExhibitJob handlers fails.
+    const swappedJobs: WorkerRow[] = [
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0", "$1"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "ExhibitAuditJob",
+        handler: "ArchiveExhibitJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "archive#ArchiveExhibitJob",
+        handler: "ExhibitAuditJob#perform",
+        receives: ["$0"],
+      },
+    ];
+    expect(frameworkProblems(sidekiqApp, "worker", swappedJobs)).toHaveLength(
+      4,
+    );
   });
 
   it("expects nothingPaired when every send targets a different queue than the worker", () => {
@@ -540,6 +637,7 @@ describe("queue framework apps", () => {
         ...queueApp.responses,
         sends: [
           {
+            messageBus: "bullmq",
             producer: "queueReceipt",
             channel: "wrong-queue",
             job: "receipt",

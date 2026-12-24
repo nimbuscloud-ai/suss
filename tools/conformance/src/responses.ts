@@ -126,14 +126,15 @@ async function startRedis(
       detached: true,
     },
   );
-  let cleaned = false;
-  const cleanup = async () => {
-    if (cleaned) {
-      return;
+  let cleaning: Promise<void> | undefined;
+  const cleanup = () => {
+    if (cleaning === undefined) {
+      cleaning = (async () => {
+        await stop(child);
+        removeRunDirectory(dir);
+      })();
     }
-    cleaned = true;
-    await stop(child);
-    removeRunDirectory(dir);
+    return cleaning;
   };
   onStart(cleanup);
   try {
@@ -193,33 +194,44 @@ async function waitUntilOpen(child: ChildProcess, port: number): Promise<void> {
   throw new Error(`The app did not listen on ${port} in time.`);
 }
 
+const stopPromises = new WeakMap<ChildProcess, Promise<void>>();
+
 /** Stops the app and what it started, escalating to SIGKILL after a time limit. */
-async function stop(child: ChildProcess): Promise<void> {
-  if (child.pid === undefined || hasEnded(child)) {
-    return;
+function stop(child: ChildProcess): Promise<void> {
+  const inFlight = stopPromises.get(child);
+  if (inFlight !== undefined) {
+    return inFlight;
   }
 
-  const pid = child.pid;
-  const exited = new Promise<void>((resolve) => {
-    child.once("exit", () => resolve());
-  });
-  try {
-    process.kill(-pid, "SIGTERM");
-  } catch {
-    return;
-  }
-  const timedOut = await Promise.race([
-    exited.then(() => false),
-    sleep(STOP_TIMEOUT_MS).then(() => true),
-  ]);
-  if (timedOut && !hasEnded(child)) {
+  const promise = (async () => {
+    if (child.pid === undefined || hasEnded(child)) {
+      return;
+    }
+
+    const pid = child.pid;
+    const exited = new Promise<void>((resolve) => {
+      child.once("exit", () => resolve());
+    });
     try {
-      process.kill(-pid, "SIGKILL");
+      process.kill(-pid, "SIGTERM");
     } catch {
       return;
     }
-    await exited;
-  }
+    const timedOut = await Promise.race([
+      exited.then(() => false),
+      sleep(STOP_TIMEOUT_MS).then(() => true),
+    ]);
+    if (timedOut && !hasEnded(child)) {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        return;
+      }
+      await exited;
+    }
+  })();
+  stopPromises.set(child, promise);
+  return promise;
 }
 
 function routeOf(request: RouteRequest): { method: string; path: string } {
@@ -598,7 +610,8 @@ async function sendAllQueue(
     redisVersion !== undefined ? `redis ${redisVersion}` : initial.broker;
   const byWorker = new Map<string, WorkerResponses>();
   for (const worker of initial.workers) {
-    byWorker.set(worker.channel, {
+    const key = `${worker.channel}|${worker.handler}`;
+    byWorker.set(key, {
       messageBus: worker.messageBus,
       channel: worker.channel,
       handler: worker.handler,
@@ -637,9 +650,10 @@ async function sendAllQueue(
     }
 
     for (const send of result.sends) {
-      const key = `${send.producer}|${send.channel}|${send.job ?? ""}`;
+      const key = `${send.messageBus}|${send.producer}|${send.channel}|${send.job ?? ""}`;
       const earlier = bySend.get(key);
       bySend.set(key, {
+        messageBus: send.messageBus,
         producer: send.producer,
         channel: send.channel,
         ...(send.job === undefined ? {} : { job: send.job }),
@@ -651,8 +665,13 @@ async function sendAllQueue(
     }
 
     for (const delivered of result.delivered ?? []) {
-      const earlier = byWorker.get(delivered.channel);
-      byWorker.set(delivered.channel, {
+      const placeholderKey = `${delivered.channel}|`;
+      const exactKey = `${delivered.channel}|${delivered.handler}`;
+      const earlier = byWorker.get(exactKey) ?? byWorker.get(placeholderKey);
+      if (delivered.handler !== "" && byWorker.has(placeholderKey)) {
+        byWorker.delete(placeholderKey);
+      }
+      byWorker.set(exactKey, {
         messageBus: delivered.messageBus || earlier?.messageBus || "",
         channel: delivered.channel,
         handler: delivered.handler || earlier?.handler || "",

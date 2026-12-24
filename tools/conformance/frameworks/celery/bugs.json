@@ -9,7 +9,7 @@
       "instead": {
         "channel": "museum.issue_pass"
       },
-      "bug": "Celery routes issue_pass.apply_async(..., queue=\"priority\") onto the priority queue. suss doesn't read the per-call queue override and records channel museum.issue_pass."
+      "bug": "Celery routes issue_pass.apply_async(..., queue=\"priority\") onto the priority queue. suss doesn't read the per-call queue override and records channel museum.issue_pass. A fix that records priority#museum.issue_pass also has to keep the send paired with its worker."
     },
     {
       "row": {

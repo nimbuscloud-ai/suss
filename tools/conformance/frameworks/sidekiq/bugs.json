@@ -9,7 +9,7 @@
       "instead": {
         "channel": "PassReceiptJob"
       },
-      "bug": "Sidekiq pushes PassReceiptJob.set(queue: \"urgent\").perform_async(...) onto the urgent Redis queue. suss doesn't read the queue override inside set(...) and records channel PassReceiptJob."
+      "bug": "Sidekiq pushes PassReceiptJob.set(queue: \"urgent\").perform_async(...) onto the urgent Redis queue. suss doesn't read the queue override inside set(...) and records channel PassReceiptJob. A fix that records urgent#PassReceiptJob also has to keep the send paired with its worker."
     },
     {
       "row": {

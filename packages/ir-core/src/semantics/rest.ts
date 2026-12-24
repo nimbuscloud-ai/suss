@@ -85,9 +85,13 @@ function baseUrlReference(semantics: {
  * - Converts Express-style params (`:id`) to brace-style (`{id}`), and
  *   keeps a range modifier (`:id?`, `:rest+`, `:rest*`) inside the braces
  * - Strips trailing slashes (except bare `/`)
- * - Lowercases the static segments (params stay case-sensitive)
+ * - Lowercases the static segments by default (params stay case-sensitive);
+ *   pass `{ lowercase: false }` to keep static segment casing as written
  */
-export function normalizePath(path: string): string {
+export function normalizePath(
+  path: string,
+  options?: { lowercase?: boolean },
+): string {
   let normalized = withoutParameterConstraints(path).replace(
     /:([a-zA-Z_]\w*)([?+*]?)/g,
     "{$1$2}",
@@ -97,9 +101,11 @@ export function normalizePath(path: string): string {
     normalized = normalized.slice(0, -1);
   }
 
-  normalized = normalized.replace(/\{[^}]+\}|[^{]+/g, (segment) =>
-    segment.startsWith("{") ? segment : segment.toLowerCase(),
-  );
+  if (options?.lowercase !== false) {
+    normalized = normalized.replace(/\{[^}]+\}|[^{]+/g, (segment) =>
+      segment.startsWith("{") ? segment : segment.toLowerCase(),
+    );
+  }
 
   return normalized;
 }

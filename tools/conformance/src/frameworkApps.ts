@@ -34,22 +34,28 @@ export interface AppConfig extends LanguageRunner {
   readonly env?: Readonly<Record<string, string>>;
   /** The packages whose exact versions are recorded with the responses. */
   readonly packages: readonly string[];
+  /** The major versions of the framework the app is read for. */
   readonly versions: readonly string[];
   /** Findings `check` is expected to report when suss reads the app without bugs. */
   readonly expectedFindings?: readonly (FindingRow & OnVersions)[];
 }
 
+/** What a request or a bug can be limited to. */
 interface OnVersions {
+  /** Left out when it is about every version of the app. */
   readonly versions?: readonly string[];
 }
 
+/** One request, and the route that takes it, such as `GET /books/{}`. */
 export interface RouteRequest extends OnVersions {
   readonly route: string;
   /** Needed for a `*` route, which takes every method. */
   readonly method?: string;
   readonly url: string;
   readonly headers?: Readonly<Record<string, string>>;
+  /** Sent as JSON. */
   readonly body?: unknown;
+  /** Sent as the fields of a form. */
   readonly form?: Readonly<Record<string, string>>;
 }
 
@@ -97,6 +103,7 @@ export interface ResolverResponses {
 }
 
 export interface SendResponses {
+  readonly messageBus: string;
   readonly producer: string;
   readonly channel: string;
   readonly job?: string;
@@ -111,6 +118,7 @@ export interface WorkerResponses {
 }
 
 export interface Responses {
+  /** The exact version of each package in `app.json`. */
   readonly packages: Readonly<Record<string, string>>;
   /** Broker version or stand-in used while recording a queue app. */
   readonly broker?: string;
@@ -125,6 +133,7 @@ export interface FrameworkBug extends RowChange, OnVersions {
   readonly bug: string;
 }
 
+/** One app on one version of its framework. */
 export interface FrameworkApp {
   readonly name: string;
   readonly version: string;
@@ -216,6 +225,7 @@ export function pathFits(routePath: string, url: string): boolean {
   return new RegExp(`^${pattern}/?$`).test(pathname);
 }
 
+/** The rows a framework app is compared by. */
 export const FRAMEWORK_ROWS = ["route", "call", "finding"] as const;
 
 export const GRAPHQL_FRAMEWORK_ROWS = [
@@ -326,6 +336,7 @@ function bugsAbout(app: FrameworkApp, kind: FrameworkRow): FrameworkBug[] {
   return app.bugs.filter((entry) => changesKind(entry, kind));
 }
 
+/** `GET /books/{}` for each route the app has, or the client calls, with the bugs in it. */
 function routesIn(app: FrameworkApp, kind: "route" | "call"): string[] {
   const { rows } = expectedRows(WITHOUT_BUGS[kind](app), bugsAbout(app, kind));
   return rows.flatMap((row) =>
@@ -395,13 +406,7 @@ export function expectedRun(app: FrameworkApp): string[] {
     : ["nothingPaired"];
 }
 
-/**
- * Normalizes actual rows before comparison:
- * - On GraphQL resolvers no probe covered, drops `outcomes` and `errors`.
- * - On queue workers, a handler needn't read every delivered field: when suss
- *   reads a non-empty subset of what the framework delivered, count `receives`
- *   as matching while still failing if suss reads an undelivered field or `[]`.
- */
+/** On GraphQL resolvers no probe covered, drops `outcomes` and `errors`. */
 function comparableActualRows(
   app: FrameworkApp,
   kind: FrameworkRow,
@@ -424,54 +429,6 @@ function comparableActualRows(
 
       const { outcomes: _, errors: __, ...withoutRecorded } = row;
       return withoutRecorded;
-    });
-  }
-
-  if (kind === "worker") {
-    const workers = app.responses.workers ?? [];
-    const byChannel = new Map(
-      workers.map((worker) => [worker.channel, worker] as const),
-    );
-    const bySubject = new Map<string, WorkerResponses>();
-    const handlerCounts = new Map<string, number>();
-    for (const worker of workers) {
-      const hash = worker.channel.indexOf("#");
-      const subject =
-        hash === -1 ? worker.channel : worker.channel.slice(hash + 1);
-      if (!bySubject.has(subject)) {
-        bySubject.set(subject, worker);
-      }
-      handlerCounts.set(
-        worker.handler,
-        (handlerCounts.get(worker.handler) ?? 0) + 1,
-      );
-    }
-    const uniqueByHandler = new Map(
-      workers
-        .filter((worker) => handlerCounts.get(worker.handler) === 1)
-        .map((worker) => [worker.handler, worker] as const),
-    );
-    return ofKind.map((row) => {
-      if (row.kind !== "worker") {
-        return row;
-      }
-      const hash = row.channel.indexOf("#");
-      const subject = hash === -1 ? row.channel : row.channel.slice(hash + 1);
-      const expected =
-        byChannel.get(row.channel) ??
-        bySubject.get(subject) ??
-        uniqueByHandler.get(row.handler);
-      if (expected === undefined || expected.receives.length === 0) {
-        return row;
-      }
-      const delivered = new Set(expected.receives);
-      if (
-        row.receives.length > 0 &&
-        row.receives.every((field) => delivered.has(field))
-      ) {
-        return { ...row, receives: expected.receives };
-      }
-      return row;
     });
   }
 

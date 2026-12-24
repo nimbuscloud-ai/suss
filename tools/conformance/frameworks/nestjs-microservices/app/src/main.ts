@@ -212,6 +212,7 @@ async function bootstrap() {
         res.end(
           JSON.stringify({
             sends: capturedPackets.map((packet) => ({
+              messageBus: "nats",
               producer: body.producer,
               channel: packet.channel,
               payload: packet.payload,
