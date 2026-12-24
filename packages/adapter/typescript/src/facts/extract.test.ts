@@ -616,16 +616,20 @@ describe("a local written more than once", () => {
     "declare const lines: string[];",
   ];
 
-  /** The rows that say what a name written again may be, as source text. */
+  /** The rows that say what a name written again may be, as source text, with "join" for a point where paths meet. */
   function writesOf(source: string[]): Record<string, string[][]> {
     const { db, table } = factsFor({
       "/mod.ts": [...HEADER, ...source].join("\n"),
     });
+    const texts = (relation: string): string[][] =>
+      rows(db, table, relation).map((row) =>
+        row.map((one) => one.replace(/^\/mod\.ts:join\d+$/, "join")),
+      );
     return {
-      endsHolding: rows(db, table, "endsHolding"),
-      mayHold: rows(db, table, "mayHold"),
-      writesAllStated: rows(db, table, "writesAllStated"),
-      writesUnstated: rows(db, table, "writesUnstated"),
+      endsHolding: texts("endsHolding"),
+      mayHold: texts("mayHold"),
+      writesAllStated: texts("writesAllStated"),
+      writesUnstated: texts("writesUnstated"),
     };
   }
 
@@ -641,10 +645,10 @@ describe("a local written more than once", () => {
     ).toEqual({
       endsHolding: [],
       mayHold: [
-        ["retries = first()", "first()"],
-        ["retries = first()", "second()"],
+        ["join", "first()"],
+        ["join", "second()"],
       ],
-      writesAllStated: [["retries = first()"]],
+      writesAllStated: [["join"]],
       writesUnstated: [],
     });
   });
@@ -660,10 +664,10 @@ describe("a local written more than once", () => {
       ]),
     ).toMatchObject({
       mayHold: [
-        ["retries", "first()"],
-        ["retries", "second()"],
+        ["join", "first()"],
+        ["join", "second()"],
       ],
-      writesAllStated: [["retries"]],
+      writesAllStated: [["join"]],
     });
   });
 
@@ -678,9 +682,9 @@ describe("a local written more than once", () => {
       ]),
     ).toEqual({
       endsHolding: [],
-      mayHold: [["count = first()", "first()"]],
+      mayHold: [["join", "first()"]],
       writesAllStated: [],
-      writesUnstated: [["count = first()"]],
+      writesUnstated: [["join"]],
     });
   });
 
@@ -692,22 +696,41 @@ describe("a local written more than once", () => {
       "    console.log(line);",
       "  }",
       "  try { first(); } catch (error) {",
-      "    error = second();",
+      "    if (slow) { error = second(); }",
       "    console.log(error);",
       "  }",
       "}",
     ]);
-    expect(written.writesUnstated).toEqual([["line"], ["error"]]);
+    expect(written.writesUnstated).toEqual([["join"], ["join"]]);
     expect(written.writesAllStated).toEqual([]);
     expect(written.endsHolding).toEqual([]);
   });
 
-  it("states only the last write when the writes run in order", () => {
+  it("binds each read to the write before it", () => {
+    const { db, table } = factsFor({
+      "/mod.ts": [
+        ...HEADER,
+        "let retries = first();",
+        "export const early = retries;",
+        "retries = second();",
+        "export const late = retries;",
+      ].join("\n"),
+    });
+
+    expect(
+      rows(db, table, "binds").filter(([read]) => read === "retries"),
+    ).toEqual([
+      ["retries", "first()"],
+      ["retries", "second()"],
+    ]);
+  });
+
+  it("states only the last write for another module when the writes run in order", () => {
     expect(
       writesOf([
         "let retries = first();",
         "retries = second();",
-        "export const used = retries;",
+        "export { retries };",
       ]),
     ).toEqual({
       endsHolding: [["retries = first()", "second()"]],

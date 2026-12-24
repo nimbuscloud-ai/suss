@@ -89,6 +89,7 @@ import { isFunctionRoot } from "../discovery/shared.js";
 import { askedOnce } from "../readOnce.js";
 import { Reads } from "../reads.js";
 import { inTestFile } from "../testCode.js";
+import { declaresALocal, readsMayDiffer } from "./assignments.js";
 import { WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
 import { exportTableOf } from "./exportTable.js";
@@ -965,7 +966,7 @@ export class ResolutionStore {
     const keyOf = new Map<Node, string>();
     for (const value of values) {
       const target = factKeyOf(value);
-      const key = nodeId(this.sharedDeclarationFor(target));
+      const key = nodeId(this.sharedAcrossReads(target));
       const cached = this.writtenValues.get(key);
       const known = cached?.[wanted];
       if (
@@ -2155,7 +2156,7 @@ export class ResolutionStore {
     return (
       called ??
       (Node.isIdentifier(value)
-        ? this.givenApps.get(nodeId(this.sharedDeclarationFor(value)))
+        ? this.givenApps.get(nodeId(this.declarationFor(value)))
         : undefined) ??
       []
     );
@@ -2248,7 +2249,7 @@ export class ResolutionStore {
     importName: string,
   ): Node | null {
     const target = factKeyOf(value);
-    const shared = nodeId(this.sharedDeclarationFor(target));
+    const shared = nodeId(this.sharedAcrossReads(target));
     const key = `subject|${shared}|${importModule}|${importName}`;
     const cached = this.subjectConstructions.get(key);
     if (this.stillTrue(cached, (one) => one.construction !== null)) {
@@ -2304,7 +2305,7 @@ export class ResolutionStore {
     importModule: string,
     importName: string,
   ): number {
-    const shared = nodeId(this.sharedDeclarationFor(factKeyOf(value)));
+    const shared = nodeId(this.sharedAcrossReads(factKeyOf(value)));
     return (
       this.subjectConstructions.get(
         `subject|${shared}|${importModule}|${importName}`,
@@ -2557,14 +2558,11 @@ export class ResolutionStore {
     modules: string[],
     reach: NameReach,
   ): string[] {
-    let refersTo = this.declarations.get(value);
-    if (refersTo === undefined) {
-      refersTo = declarationOf(value);
-      this.declarations.set(value, refersTo);
-    }
-
-    const declaration = `${nodeId(refersTo)}|${modules.join(",")}|${reach}`;
-    const cached = this.importedNames.get(declaration);
+    const shared = Node.isIdentifier(value)
+      ? this.sharedAcrossReads(value)
+      : this.declarationFor(value);
+    const key = `${nodeId(shared)}|${modules.join(",")}|${reach}`;
+    const cached = this.importedNames.get(key);
     if (cached !== undefined) {
       // A memo hit walks nothing, but whoever is collecting file
       // dependencies still read those files through it.
@@ -2583,7 +2581,7 @@ export class ResolutionStore {
       reach === "imported" ? imported : [...imported, ...called],
       modules,
     );
-    this.importedNames.set(declaration, {
+    this.importedNames.set(key, {
       names: found,
       walked: this.lastQueryWalked,
     });
@@ -2619,7 +2617,7 @@ export class ResolutionStore {
     const pending: Array<{ value: Node; target: Node; key: string }> = [];
     for (const value of values) {
       const target = factKeyOf(value);
-      const key = `origins|${nodeId(this.sharedDeclarationFor(target))}|${modules.join(",")}`;
+      const key = `origins|${nodeId(this.sharedAcrossReads(target))}|${modules.join(",")}`;
       const cached = this.importOrigins.get(key);
       if (this.stillTrue(cached, (one) => one.origins.length > 0)) {
         results.set(value, cached.origins);
@@ -2658,18 +2656,39 @@ export class ResolutionStore {
    * The node a memo shares across references: a plain name's
    * declaration, so a hundred call sites of one import pay one walk.
    * Anything else keys as itself, since `a.foo` and `b.foo` share a
-   * declared `foo` without sharing a value.
+   * declared `foo` without sharing a value. So does a local that has
+   * another value from one read to the next.
    */
-  private sharedDeclarationFor(target: Node): Node {
+  private sharedAcrossReads(target: Node): Node {
     if (!Node.isIdentifier(target)) {
       return target;
     }
-    let refersTo = this.declarations.get(target);
+    const declaration = this.declarationFor(target);
+    return declaresALocal(declaration) && readsMayDiffer(declaration)
+      ? target
+      : declaration;
+  }
+
+  private declarationFor(name: Node): Node {
+    let refersTo = this.declarations.get(name);
     if (refersTo === undefined) {
-      refersTo = declarationOf(target);
-      this.declarations.set(target, refersTo);
+      refersTo = declarationOf(name);
+      this.declarations.set(name, refersTo);
     }
     return refersTo;
+  }
+
+  /**
+   * The expression a local has at one read of it, for a local written
+   * more than once, or null when several writes can reach the read.
+   */
+  valueAtRead(read: Node): Node | null {
+    const [only, ...others] = this.db.lookup("binds", 0, nodeId(read));
+    const value =
+      only === undefined || others.length > 0
+        ? undefined
+        : this.table.byId.get(String(only[1]));
+    return Node.isExpression(value) ? value : null;
   }
 
   private lookupImportOrigins(
