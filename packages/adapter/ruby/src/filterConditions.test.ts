@@ -14,9 +14,9 @@ type Cases = ReadonlyArray<
   readonly [name: string, body: string, chain: string]
 >;
 
-/** The one filter the body declares, read in a controller that has the methods the cases test. */
-async function loadIn(body: string): Promise<string[]> {
-  return chainIn(`
+/** The one filter the body declares, read in a controller that has the methods the cases test, with what `beside` declares outside of it. */
+async function loadIn(body: string, beside = ""): Promise<string[]> {
+  return chainIn(`${beside}
 class ApplicationController < ActionController::Base
   def signed_in? = session[:user].present?
   def is_a? = action_name == "a"
@@ -219,6 +219,58 @@ describe("a condition on the action's own name", () => {
         "before_action :load, only: :a, if: -> { %i[a b].include?(action_name) }",
       ),
     ).toEqual(['load a[action_name === "a" || action_name === "b"]']);
+  });
+
+  describe("beside a constant", () => {
+    const visitor = `
+class Visitor
+  ROLES = %i[guest member]
+  def self.current = new(role: :guest)
+  def self.staff? = Visitor.current.staff?
+end
+`;
+
+    it("reads a call on one of the project's classes", async () => {
+      expect(
+        await loadIn(
+          "before_action :load, only: :a, unless: -> { Visitor.current }",
+          visitor,
+        ),
+      ).toEqual(["load a[!(Visitor.current)]"]);
+    });
+
+    it("settles the test of the action's name, whatever text the class has in it", async () => {
+      expect(
+        await loadIn(
+          'before_action :load, if: -> { action_name == "a" && Visitor.staff? }',
+          visitor,
+        ),
+      ).toEqual(["load a[Visitor.staff?]"]);
+    });
+
+    it.each([
+      ["itself", 'PAGES = PAGES + ["a"]'],
+      ["one that is written with it", 'PAGES = MORE + ["a"]\nMORE = [*PAGES]'],
+    ])("comes to an end for a constant written with %s", async (_, pages) => {
+      expect(
+        await loadIn(
+          "before_action :load, only: :a, if: -> { PAGES.include?(action_name) }",
+          pages,
+        ),
+      ).toEqual(["load a[PAGES.include?(action_name)]"]);
+    });
+
+    it.each([
+      ["itself", "CHECKS = [CHECKS, :signed_in?]"],
+      ["one that has it", "CHECKS = [MORE, :signed_in?]\nMORE = [CHECKS]"],
+    ])(
+      "reads what it can of a list of conditions with %s in it",
+      async (_, checks) => {
+        expect(
+          await loadIn("before_action :load, only: :a, if: CHECKS", checks),
+        ).toEqual(["load a?[signed_in?]"]);
+      },
+    );
   });
 });
 
