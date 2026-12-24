@@ -418,8 +418,7 @@
       "object: a setter and a getter in another file": "no call"
     },
     "typeorm": {
-      "object: a parameter taken apart": "no call",
-      "object: the return value of a function": "no call"
+      "object: a parameter taken apart": "no call"
     },
     "mongoose": {
       "object: a field of an object": "part of the call",
@@ -609,24 +608,11 @@
       "object: a bound method": "no call"
     },
     "apollo": {
-      "resolvers: a constructor's parameter": "no resolver",
-      "resolvers: an untyped constructor's parameter": "no resolver",
-      "resolvers: a parameter taken apart": "no resolver",
-      "resolvers: the return value of a function": "no resolver",
-      "resolvers: a setter and a getter in another file": "no resolver",
       "context: a constructor's parameter": "part of an ending",
       "context: an untyped constructor's parameter": "part of an ending",
       "context: the return value of a function": "part of an ending"
     },
     "apollo, require": {
-      "resolvers: a field of a class": "no resolver",
-      "resolvers: a constructor's parameter": "no resolver",
-      "resolvers: a parameter taken apart": "no resolver",
-      "resolvers: the return value of a function": "no resolver",
-      "resolvers: a setter and a getter in another file": "no resolver",
-      "handler: a field of a class": "no resolver",
-      "handler: a constructor's parameter": "no resolver",
-      "handler: a setter and a getter in another file": "no resolver",
       "context: a constructor's parameter": "part of an ending",
       "context: the return value of a function": "part of an ending"
     },
@@ -1072,6 +1058,7 @@
       "object: a setter and a getter in another file": "no call"
     },
     "apollo": {
+      "resolvers: a parameter taken apart": "no resolver",
       "handler: a parameter taken apart": "part of an ending",
       "context: a field of an object": "part of an ending",
       "context: a context object it is written onto": "part of an ending",
@@ -1079,7 +1066,14 @@
       "context: a parameter taken apart": "part of an ending"
     },
     "apollo, require": {
+      "resolvers: a field of a class": "no resolver",
+      "resolvers: a constructor's parameter": "no resolver",
+      "resolvers: a parameter taken apart": "no resolver",
+      "resolvers: a setter and a getter in another file": "no resolver",
+      "handler: a field of a class": "part of an ending",
+      "handler: a constructor's parameter": "part of an ending",
       "handler: a parameter taken apart": "part of an ending",
+      "handler: a setter and a getter in another file": "part of an ending",
       "context: a field of an object": "part of an ending",
       "context: a context object it is written onto": "part of an ending",
       "context: destructuring": "part of an ending",
