@@ -30,7 +30,7 @@ export function writtenValueOf(
   keep: (answer: string) => boolean = () => true,
 ): string | null {
   const [only, ...others] =
-    settledByKey(db, [key], ask, { relation, keep }).get(key) ?? [];
+    settledByKey(db, [key], ask, { relation, keep, most: 2 }).get(key) ?? [];
   if (only !== undefined && others.length === 0) {
     return only;
   }
@@ -89,18 +89,37 @@ function callBehindTheRest(
   ask: Ask,
   keep: (answer: string) => boolean,
 ): string | null {
-  const calls = answers.filter((answer) => isCall(db, answer));
-  if (calls.length === 0) {
-    return null;
-  }
-  ask(calls);
-  const [only, ...others] = calls.filter((call) => {
-    const behind = new Set(
-      writtenAnswersFor(db, WRITTEN_AS, call).filter(keep),
-    );
-    return answers.every((answer) => answer === call || behind.has(answer));
+  const behind = (call: string): string[] =>
+    writtenAnswersFor(db, WRITTEN_AS, call).filter(keep);
+  return askingAsNeeded(db, ask, behind, (calls) => {
+    // Most of these calls lack the same answer. Looking in the rows for the
+    // one that was missing last time saves reading all that is behind each.
+    let missing: string | undefined;
+    const ledToTheRest = (call: string): boolean => {
+      const read = calls.read(call);
+      if (read === null || !read.isCall) {
+        return false;
+      }
+      if (
+        missing !== undefined &&
+        missing !== call &&
+        !db.has(WRITTEN_AS, [call, missing])
+      ) {
+        return false;
+      }
+      const writtenAs = read.writtenAs();
+      missing = answers.find(
+        (answer) => answer !== call && !writtenAs.has(answer),
+      );
+      return missing === undefined;
+    };
+
+    const [only = null, ...others] = firstFew(answers, 2, ledToTheRest);
+    const unread = answers.filter((answer) => calls.read(answer) === null);
+    return others.length > 0
+      ? { result: null, needs: [] }
+      : { result: only, needs: unread.slice(0, 2 * calls.atOnce) };
   });
-  return only === undefined || others.length > 0 ? null : only;
 }
 
 /**
@@ -291,7 +310,8 @@ export function writtenValuesByKey(
   relation: string = WRITTEN_AS,
 ): Map<string, string> {
   const one = new Map<string, string>();
-  for (const [key, answers] of settledByKey(db, keys, ask, { relation })) {
+  const settled = settledByKey(db, keys, ask, { relation, most: 2 });
+  for (const [key, answers] of settled) {
     if (answers.length === 1) {
       one.set(key, answers[0] as string);
     }
@@ -305,6 +325,8 @@ interface AnswerReading {
   /** A reader that lists each answer passes the one that keeps them all. */
   answersOf?: typeof writtenAnswersFor;
   keep?: (answer: string) => boolean;
+  /** How many values the caller can use. A caller that wants a single value passes 2, enough to see that there are several. */
+  most?: number;
 }
 
 /**
@@ -320,45 +342,113 @@ export function settledByKey(
     relation = WRITTEN_AS,
     answersOf = writtenAnswersFor,
     keep = () => true,
+    most = Number.POSITIVE_INFINITY,
   }: AnswerReading = {},
 ): Map<string, string[]> {
-  const direct = new Map(
-    keys.map((key) => [key, answersOf(db, relation, key).filter(keep)]),
+  const direct = keys.map(
+    (key) => [key, answersOf(db, relation, key).filter(keep)] as const,
   );
   const behind = (call: string): string[] =>
     writtenAnswersFor(db, relation, call).filter(keep);
-  askAboutCalls(db, [...direct.values()].flat(), behind, ask);
-  return new Map(
-    [...direct].map(([key, answers]) => [
-      key,
-      withCallsFollowed(db, answers, behind, new Map()),
-    ]),
-  );
+  return askingAsNeeded(db, ask, behind, (calls) => {
+    const found = direct.map(
+      ([key, answers]) =>
+        [key, valuesAmong(answers, calls, most, new Map())] as const,
+    );
+    return {
+      result: new Map(found.map(([key, { result }]) => [key, result])),
+      needs: found.flatMap(([, { needs }]) => needs),
+    };
+  });
 }
 
-/** Asks about each call among these answers, and about each call one of those was written as, until no new one comes up. */
-function askAboutCalls(
+/** What the rules say about one answer of a question. */
+interface AnswerRead {
+  readonly isCall: boolean;
+  /** Whether it runs a function with a return the rules read. */
+  readonly returns: boolean;
+  /** What a call was written as, in the order of the source. Read when somebody wants it, since it can be long. */
+  readonly writtenAs: () => ReadonlySet<string>;
+}
+
+/** The calls of one question that the rules were asked about so far. */
+interface CallsRead {
+  /** What the rules say about an answer, or null for a call nobody asked about yet. */
+  read(answer: string): AnswerRead | null;
+  /** How many more calls to ask about for each value a reading still looks for. */
+  readonly atOnce: number;
+}
+
+/** What a reading came to, and the calls it needs first when that isn't decided yet. */
+interface Reading<T> {
+  readonly result: T;
+  readonly needs: readonly string[];
+}
+
+const ASKED_AT_ONCE = 4;
+
+/**
+ * Runs a reading, asks about the calls it needs, and runs it again until
+ * it needs no more.
+ *
+ * With a helper that returns its argument and a hundred callers that
+ * write `config = f(config)`, each of those calls can give what all the
+ * others give. Two different values are enough to know that a call has
+ * several, so a reading asks about a few calls first, and about more
+ * each time those didn't decide it.
+ */
+function askingAsNeeded<T>(
   db: Database,
-  answers: readonly string[],
-  behind: (call: string) => string[],
   ask: Ask,
-): void {
+  behind: (call: string) => string[],
+  reading: (calls: CallsRead) => Reading<T>,
+): T {
   const asked = new Set<string>();
-  let found = answers;
-  while (found.length > 0) {
-    const calls = [...new Set(found)].filter(
-      (answer) => !asked.has(answer) && isCall(db, answer),
-    );
-    if (calls.length === 0) {
-      return;
+  for (let atOnce = ASKED_AT_ONCE; ; atOnce *= ASKED_AT_ONCE) {
+    const read = readingOnce(db, asked, behind);
+    const { result, needs } = reading({ read, atOnce });
+    if (needs.length === 0) {
+      return result;
     }
 
+    const calls = [...new Set(needs)];
     ask(calls);
     for (const call of calls) {
       asked.add(call);
     }
-    found = calls.flatMap(behind);
   }
+}
+
+/** Reads each answer once. Asking about a call can add to what is behind another one, so each round reads them again. */
+function readingOnce(
+  db: Database,
+  asked: ReadonlySet<string>,
+  behind: (call: string) => string[],
+): CallsRead["read"] {
+  const known = new Map<string, AnswerRead | null>();
+  const read = (answer: string): AnswerRead | null => {
+    const call = isCall(db, answer);
+    if (call && !asked.has(answer)) {
+      return null;
+    }
+    let writtenAs: ReadonlySet<string> | undefined;
+    return {
+      isCall: call,
+      returns: db.lookup("wantedResultReturn", 0, answer).length > 0,
+      writtenAs: () => {
+        writtenAs ??= new Set(behind(answer));
+        return writtenAs;
+      },
+    };
+  };
+  return (answer) => {
+    let found = known.get(answer);
+    if (found === undefined) {
+      found = read(answer);
+      known.set(answer, found);
+    }
+    return found;
+  };
 }
 
 function isCall(db: Database, key: string): boolean {
@@ -366,59 +456,134 @@ function isCall(db: Database, key: string): boolean {
 }
 
 /**
- * The answers, with each call replaced by the one value it comes down
- * to. A call that comes to nothing or to several stays. `followed` has
- * the calls seen so far, so functions that call one another in a loop
- * end it, and a call reached twice is followed once.
+ * The values these answers come to, with each call replaced by the one
+ * value behind it. A call that comes to nothing or to several stays.
+ * Once there are `most` values, the rest isn't read.
+ *
+ * `followed` has the calls seen so far, so functions that call one
+ * another in a loop end it, and a call reached twice is followed once.
  */
-function withCallsFollowed(
-  db: Database,
+function valuesAmong(
   answers: readonly string[],
-  behind: (call: string) => string[],
-  followed: Map<string, string>,
-): string[] {
-  const follow = (answer: string): string => {
-    const known = followed.get(answer);
-    if (known !== undefined || !isCall(db, answer)) {
-      return known ?? answer;
+  calls: CallsRead,
+  most: number,
+  followed: Map<string, Reading<string>>,
+): Reading<string[]> {
+  const written = firstFew(answers, most, (answer) => {
+    const read = calls.read(answer);
+    return read !== null && !read.isCall && !read.returns;
+  });
+  if (written.length === most) {
+    return { result: written, needs: [] };
+  }
+
+  const values = new Set<string>();
+  const needs: string[] = [];
+  const add = (answer: string): void => {
+    const value = valueBehind(answer, calls, followed);
+    if (value.needs.length === 0) {
+      values.add(value.result);
     }
-    followed.set(answer, answer);
-    const [only, ...others] = withCallsFollowed(
-      db,
-      behind(answer),
-      behind,
-      followed,
-    );
-    const value = only === undefined || others.length > 0 ? answer : only;
-    followed.set(answer, value);
-    return value;
+    needs.push(...value.needs);
   };
-  return [...new Set(withoutPassedOnCalls(db, answers, behind).map(follow))];
+
+  const passedOn = passedOnAmong(answers, calls);
+  for (const answer of answers) {
+    if (!passedOn(answer)) {
+      add(answer);
+    }
+
+    if (values.size === most) {
+      return { result: [...values], needs: [] };
+    }
+  }
+
+  // When every answer is a call that passes the others on, each one counts.
+  if (values.size === 0 && needs.length === 0) {
+    answers.forEach(add);
+  }
+  return {
+    result: [...values].slice(0, most),
+    needs: needs.slice(0, most * calls.atOnce),
+  };
+}
+
+/** The first `most` answers that a test accepts. */
+function firstFew(
+  answers: readonly string[],
+  most: number,
+  accepts: (answer: string) => boolean,
+): string[] {
+  const found: string[] = [];
+  for (const answer of answers) {
+    if (accepts(answer)) {
+      found.push(answer);
+    }
+
+    if (found.length === most) {
+      break;
+    }
+  }
+  return found;
+}
+
+/** The one value behind a call, or the answer itself when it isn't a call, or when nothing or several values are behind it. */
+function valueBehind(
+  answer: string,
+  calls: CallsRead,
+  followed: Map<string, Reading<string>>,
+): Reading<string> {
+  const known = followed.get(answer);
+  if (known !== undefined) {
+    return known;
+  }
+  const read = calls.read(answer);
+  if (read === null) {
+    return { result: answer, needs: [answer] };
+  }
+  const itself = { result: answer, needs: [] };
+  if (!read.isCall) {
+    return itself;
+  }
+
+  followed.set(answer, itself);
+  const behind = valuesAmong([...read.writtenAs()], calls, 2, followed);
+  const [only = answer, ...others] = behind.result;
+  const value = {
+    result: others.length > 0 ? answer : only,
+    needs: behind.needs,
+  };
+  followed.set(answer, value);
+  return value;
 }
 
 /**
- * The answers without a call that a function returned as it was. The
- * rules list `build()` beside what `build` returns for `function made() {
- * return build(); }`, and the two are one value.
+ * Finds the calls that a function returned as they were. The rules list
+ * `build()` beside what `build` returns for `function made() { return
+ * build(); }`, and the two are one value.
  */
-function withoutPassedOnCalls(
-  db: Database,
+function passedOnAmong(
   answers: readonly string[],
-  behind: (call: string) => string[],
-): string[] {
+  calls: CallsRead,
+): (answer: string) => boolean {
   if (answers.length < 2) {
-    return [...answers];
+    return () => false;
   }
   const all = new Set(answers);
-  const passedOn = (answer: string): boolean => {
-    if (db.lookup("wantedResultReturn", 0, answer).length === 0) {
+  // Calls that lead to each other mostly lack the same answer, so the one
+  // that was missing last time is looked for first.
+  let missing: string | undefined;
+  return (answer) => {
+    const read = calls.read(answer);
+    if (read === null || !read.returns) {
       return false;
     }
-    const values = behind(answer);
-    return values.length > 0 && values.every((value) => all.has(value));
+    const writtenAs = read.writtenAs();
+    if (missing === undefined || !writtenAs.has(missing)) {
+      missing = [...writtenAs].find((value) => !all.has(value));
+    }
+    return missing === undefined && writtenAs.size > 0;
   };
-  const kept = answers.filter((answer) => !passedOn(answer));
-  return kept.length > 0 ? kept : [...answers];
 }
 
 /**

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Database } from "@suss/datalog";
 
@@ -476,6 +476,139 @@ describe("a function that returns another function's call", () => {
     expect(evaluated("second#made")).toBe("second()");
     expect(evaluated("second()")).toBe("build(2)");
     expect(evaluated("build(2)")).toBe("request.host || lit");
+  });
+});
+
+describe("a helper that returns its argument, called as `x = f(x)`", () => {
+  type Reader = (
+    db: Database,
+    key: string,
+    ask: (keys: readonly string[]) => void,
+  ) => unknown;
+
+  /** The callers of `f`, each of which starts with an object of its own unless `object` says which one. */
+  function callers(
+    count: number,
+    object = (i: number) => `object${i}`,
+  ): (readonly [string, readonly string[]])[][] {
+    return Array.from({ length: count }, (_, i) => [
+      ["writtenValue", [object(i)]],
+      ["writtenValue", [`call${i}`]],
+      ["call", [`call${i}`, `callee${i}`]],
+      ["binds", [`callee${i}`, "f"]],
+      ["callArg", [`call${i}`, "0", `x${i}`]],
+      ["binds", [`x${i}`, object(i)]],
+      ["binds", [`x${i}`, `call${i}`]],
+    ]);
+  }
+
+  /** What a reader gives for one value of a program with these callers, how many calls it asks about, and how many rows it reads. */
+  function reading(
+    program: ReturnType<typeof callers>,
+    key: string,
+    read: Reader,
+  ): { value: unknown; asked: number; rows: number } {
+    const db = new Database();
+    db.add("func", ["f"]);
+    db.add("paramOf", ["f", "0", "f#x"]);
+    db.add("returnsValue", ["f", "f#read"]);
+    db.add("binds", ["f#read", "f#x"]);
+    for (const [relation, row] of program.flat()) {
+      db.add(relation, row);
+    }
+    stateCallsOutsideTests(db);
+    askResolution(db, [key], "wanted");
+
+    let asked = 0;
+    const lookup = vi.spyOn(db, "lookup");
+    const value = read(db, key, (keys) => {
+      asked += keys.length;
+      askResolution(db, keys, "wanted");
+    });
+    const rows = lookup.mock.results.reduce(
+      (sum, { value: found }) => sum + found.length,
+      0,
+    );
+    return { value, asked, rows };
+  }
+
+  it("keeps the call, which can give the object of any caller", () => {
+    expect(reading(callers(12), "x0", writtenValuesOf).value).toEqual([
+      "call0",
+      "object0",
+    ]);
+    expect(reading(callers(1), "x0", writtenValuesOf).value).toEqual([
+      "object0",
+    ]);
+  });
+
+  it.each<[string, Reader]>([
+    ["writtenValueOf", writtenValueOf],
+    ["writtenStepOf", writtenStepOf],
+    ["evaluatedValueOf", evaluatedValueOf],
+    ["writtenValuesOf", writtenValuesOf],
+  ])("gives the same whichever caller comes first: %s", (_name, read) => {
+    for (const key of ["x0", "call0", "f#read"]) {
+      const inOrder = reading(callers(30), key, read).value;
+      const reversed = reading(callers(30).reverse(), key, read).value;
+      expect(reversed).toEqual(inOrder);
+    }
+  });
+
+  it.each<[string, string, Reader]>([
+    ["what a caller ends up with", "x0", writtenValueOf],
+    ["what a call gives", "call0", writtenValueOf],
+    ["the call a caller ends up with", "x0", writtenStepOf],
+    ["the call behind a call", "call0", writtenStepOf],
+    ["each value a caller can end up with", "x0", writtenValuesOf],
+  ])("asks about a few calls for %s", (_name, key, read) => {
+    const few = reading(callers(20), key, read);
+    const many = reading(callers(40), key, read);
+    expect(many.asked).toBeLessThan(12);
+    expect(many.rows / few.rows).toBeLessThan(2.5);
+  });
+});
+
+describe("a function that returns the call of one of thirty others", () => {
+  /** What `pick()` comes to when each of the others returns the object `returned` says. */
+  function picked(returned: (i: number) => string): {
+    value: string | null;
+    asked: string[];
+  } {
+    const db = new Database();
+    db.add("writtenValue", ["picked"]);
+    db.add("call", ["picked", "picked#callee"]);
+    db.add("binds", ["picked#callee", "pick"]);
+    db.add("func", ["pick"]);
+    for (let i = 0; i < 30; i += 1) {
+      db.add("returnsValue", ["pick", `made${i}`]);
+      db.add("writtenValue", [`made${i}`]);
+      db.add("call", [`made${i}`, `made${i}#callee`]);
+      db.add("binds", [`made${i}#callee`, `make${i}`]);
+      db.add("func", [`make${i}`]);
+      db.add("returnsValue", [`make${i}`, returned(i)]);
+      db.add("writtenValue", [returned(i)]);
+    }
+    stateCallsOutsideTests(db);
+    askResolution(db, ["picked"], "wanted");
+
+    const asked: string[] = [];
+    const value = writtenValueOf(db, "picked", (keys) => {
+      asked.push(...keys);
+      askResolution(db, keys, "wanted");
+    });
+    return { value, asked };
+  }
+
+  it("asks about all thirty before it gives the one object they return", () => {
+    const { value, asked } = picked(() => "shared");
+    expect(value).toBe("shared");
+    expect(new Set(asked).size).toBe(asked.length);
+  });
+
+  it("gives nothing when the last of them returns another object", () => {
+    const { value } = picked((i) => (i === 29 ? "other" : "shared"));
+    expect(value).toBeNull();
   });
 });
 
