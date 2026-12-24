@@ -1,0 +1,333 @@
+{
+  "bugs": [
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reassign/dropped",
+        "statuses": [200]
+      },
+      "bug": "router is reassigned before app.include_router(router, prefix=\"/reassign\"), so /dropped is never served. suss attaches the /reassign prefix to both routers and reports /reassign/dropped."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reassign-first/b",
+        "statuses": [200]
+      },
+      "bug": "both is reassigned between two include_router calls. suss combines every route on both with every prefix and reports /reassign-first/b, which is never served."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reassign-second/a",
+        "statuses": [200]
+      },
+      "bug": "The other impossible combination from the reassigned router variable both: /a is only served under /reassign-first, not /reassign-second."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/late-include/after-include",
+        "statuses": [200]
+      },
+      "bug": "FastAPI snapshots router.routes during include_router, so /after-include added afterwards is never served. suss reports it anyway."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/base" },
+      "missing": true,
+      "bug": "_mount_if_router mounts a conditionally reassigned router with a prefix parameter. suss does not resolve /if-kept/base."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/after-if" },
+      "missing": true,
+      "bug": "Second route on the conditionally reassigned router in _mount_if_router, also missing its /if-kept prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-replaced/after-if" },
+      "missing": true,
+      "bug": "Route on the replacement router in _mount_if_router, also missing its /if-replaced prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/alpha/ping" },
+      "missing": true,
+      "bug": "loop_router registers /ping via add_api_route inside a loop with an f-string prefix. suss does not find /loop/alpha/ping."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/ping" },
+      "missing": true,
+      "bug": "Second loop iteration of add_api_route with an f-string prefix, also missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/default/orders" },
+      "missing": true,
+      "bug": "_mount_collection(app) assigns key = \"orders\" when key is None. suss finds /default/tickets from the explicit call and misses the defaulted path."
+    },
+    {
+      "row": { "kind": "route", "path": "/reset/b" },
+      "missing": true,
+      "bug": "A called closure reassigns resettable via nonlocal before include_router. suss does not find /reset/b."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/a" },
+      "missing": true,
+      "bug": "An uncalled closure declares a nonlocal reassignment on uncalled. suss does not find /uncalled-reset/a."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/b" },
+      "missing": true,
+      "bug": "Second route on uncalled, also missing because of the uncalled nonlocal reassignment."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 200 and is reassigned to 202 inside an if. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 200 and is reassigned to 202 or 422 inside a loop. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/default-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts from a conditional expression and falls back to 200 when None. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-both-arms" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 500 and is overwritten to 201 or 200 in both arms of an if/else. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-key" },
+      "adds": { "statuses": [403] },
+      "bug": "tier is overwritten from \"guest\" to \"member\" before the guard check, so 403 can never happen. suss still includes 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/try-catch" },
+      "removes": { "statuses": [500] },
+      "bug": "code starts at 500 and is set to 200 after a call that can raise inside try. suss drops the 500 path when except leaves code unchanged."
+    },
+    {
+      "row": { "kind": "route", "path": "/subclass-field" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Created.__init__ calls super().__init__() and overwrites self.status from 400 to 201. suss cannot read reply.status and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/router-dep/item" },
+      "removes": { "statuses": [401] },
+      "bug": "APIRouter(dependencies=[Depends(require_token)]) runs before /item and can raise 401. suss omits router-level dependencies."
+    },
+    {
+      "row": { "kind": "route", "path": "/router-dep/both" },
+      "removes": { "statuses": [401] },
+      "bug": "suss reads the route-level require_role 403 on /router-dep/both and omits the router-level require_token 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/dep-order/reversed" },
+      "adds": { "statuses": [200] },
+      "bug": "check_member_dep runs before attach_member_dep in dependencies, so request.state.member is always unset and 200 can never happen. suss still includes 200."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/late" },
+      "removes": { "statuses": [401] },
+      "bug": "cross_router.dependencies.append(Depends(require_token)) in cross_guard.py applies to /late registered afterwards. suss omits 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-on/secret" },
+      "missing": true,
+      "bug": "_mount_optional_dep passes prefix as a parameter to include_router. suss does not find /cond-on/secret."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-off/secret" },
+      "missing": true,
+      "bug": "Second call to _mount_optional_dep with enforce=False is also missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-env/secret" },
+      "removes": { "statuses": [401] },
+      "bug": "cond_env.dependencies.append(Depends(require_token)) adds 401 before /secret is decorated. suss omits 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/mw-after/item" },
+      "removes": { "statuses": [401] },
+      "bug": "@app.middleware(\"http\") registered after the route still runs for it and can send 401. suss omits middleware statuses."
+    },
+    {
+      "row": { "kind": "route", "path": "/mw-lifo/outer-writes" },
+      "removes": { "statuses": [401] },
+      "bug": "The inner HTTP middleware can return 401 when x-member is missing. suss omits middleware statuses."
+    },
+    {
+      "row": { "kind": "route", "path": "/mw-lifo/inner-writes" },
+      "instead": { "statuses": [200] },
+      "bug": "HTTP middleware stacks in LIFO order, so outer_middleware reads request.state.member before inner_middleware writes it and always returns 401. suss reports only 200."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-before/item" },
+      "removes": { "statuses": [502] },
+      "bug": "@app.exception_handler(BeforeBoom) sends 502 when the route raises BeforeBoom. suss omits exception handler statuses."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-after/item" },
+      "removes": { "statuses": [503] },
+      "bug": "@app.exception_handler(AfterBoom) registered after the route still handles AfterBoom with 503. suss omits exception handler statuses."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-override/item" },
+      "removes": { "statuses": [503] },
+      "bug": "A later @app.exception_handler(OverrideBoom) overrides the earlier 502 handler with 503. suss omits exception handler statuses."
+    },
+    {
+      "row": { "kind": "route", "path": "/twice" },
+      "adds": { "statuses": [201] },
+      "bug": "The first @app.get(\"/twice\") registration wins in FastAPI, shadowing the second 201 handler. suss merges both handlers and includes 201."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /twice",
+        "severity": "warning",
+        "unit": "getTwice"
+      },
+      "bug": "Duplicate @app.get(\"/twice\") registrations produce two route providers even though FastAPI always serves the first."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cond-env/secret",
+        "severity": "warning",
+        "unit": "getCondEnv",
+        "statuses": [401]
+      },
+      "bug": "The appended router dependency's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cross-file/late",
+        "severity": "warning",
+        "unit": "getCrossLate",
+        "statuses": [401]
+      },
+      "bug": "The cross-file appended dependency's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-after/item",
+        "severity": "warning",
+        "unit": "getErrAfter",
+        "statuses": [503]
+      },
+      "bug": "The exception handler's 503 is missing, so the client's 503 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-before/item",
+        "severity": "warning",
+        "unit": "getErrBefore",
+        "statuses": [502]
+      },
+      "bug": "The exception handler's 502 is missing, so the client's 502 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-override/item",
+        "severity": "warning",
+        "unit": "getErrOverride",
+        "statuses": [503]
+      },
+      "bug": "The overriding exception handler's 503 is missing, so the client's 503 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /mw-after/item",
+        "severity": "warning",
+        "unit": "getMwAfter",
+        "statuses": [401]
+      },
+      "bug": "The HTTP middleware's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /mw-lifo/inner-writes",
+        "severity": "warning",
+        "unit": "getMwLifoInner",
+        "statuses": [401]
+      },
+      "bug": "The LIFO middleware's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /mw-lifo/outer-writes",
+        "severity": "warning",
+        "unit": "getMwLifoOuter",
+        "statuses": [401]
+      },
+      "bug": "The LIFO middleware's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /router-dep/both",
+        "severity": "warning",
+        "unit": "getRouterDepBoth",
+        "statuses": [401]
+      },
+      "bug": "The router-level dependency's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /router-dep/item",
+        "severity": "warning",
+        "unit": "getRouterDepItem",
+        "statuses": [401]
+      },
+      "bug": "The router-level dependency's 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /try-catch",
+        "severity": "warning",
+        "unit": "getTryCatch",
+        "statuses": [500]
+      },
+      "bug": "The except path's 500 is missing, so the client's 500 branch is reported as dead."
+    }
+  ]
+}
