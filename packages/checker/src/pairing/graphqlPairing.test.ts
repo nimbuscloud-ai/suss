@@ -1186,6 +1186,158 @@ describe("pairGraphqlOperations: the schema on the document summary", () => {
 // Integration with checkAll
 // ---------------------------------------------------------------------------
 
+describe("a root field with no resolver in the run", () => {
+  const hours = operation(
+    "useDeskHours",
+    "DeskHours",
+    "query",
+    "query DeskHours { deskHours }",
+  );
+  /** What the TypeScript adapter emits for resolvers it couldn't read: a resolver with no field. */
+  const unreadResolvers = (
+    typeName: string | null,
+    more: { document?: string; workspace?: string } = {},
+  ): BehavioralSummary => {
+    const made = resolver("Query", "", "apollo", more);
+    return {
+      ...made,
+      location: {
+        ...made.location,
+        file: "server/desk.ts",
+        range: { start: 12, end: 12 },
+        ...(more.workspace === undefined ? {} : { workspace: more.workspace }),
+      },
+      identity: {
+        ...made.identity,
+        boundaryBinding: graphqlResolverBinding({
+          transport: "http",
+          recognition: "apollo",
+          typeName,
+          fieldName: "",
+        }),
+      },
+    };
+  };
+  const unchecked = (...providers: BehavioralSummary[]) => {
+    const result = checkAll([resolver("Query", "pet"), ...providers, hours]);
+    return {
+      findings: result.findings.map((f) => f.kind),
+      fields: result.unchecked.graphqlFields,
+    };
+  };
+
+  it("is unchecked when the schema declares it", () => {
+    expect(
+      unchecked(
+        schemaDocument("server.ts", "type Query { deskHours: String }"),
+      ),
+    ).toEqual({
+      findings: [],
+      fields: [
+        {
+          consumer: "client/useDeskHours.ts::useDeskHours",
+          name: "useDeskHours.DeskHours",
+          field: "Query.deskHours",
+          reason:
+            "the schema in server.ts declares it, but suss didn't find its resolver",
+        },
+      ],
+    });
+  });
+
+  it("is unchecked when the schema is written beside another resolver", () => {
+    const beside = resolver("Query", "desks", "apollo", {
+      schemaSdl: "type Query { desks: [String] deskHours: String }",
+    });
+    expect(unchecked(beside).findings).toEqual([]);
+  });
+
+  it("is reported when the schema in the run doesn't declare it", () => {
+    expect(
+      unchecked(schemaDocument("server.ts", "type Query { pet: String }")),
+    ).toEqual({ findings: ["boundaryFieldUnknown"], fields: [] });
+  });
+
+  it("is unchecked when resolvers of its type went unread", () => {
+    expect(unchecked(unreadResolvers("Query"))).toEqual({
+      findings: [],
+      fields: [
+        expect.objectContaining({
+          field: "Query.deskHours",
+          reason:
+            "suss couldn't read all the Query resolvers at server/desk.ts:12, and this may be one of them",
+        }),
+      ],
+    });
+  });
+
+  it("is unchecked when resolvers of an unknown type went unread", () => {
+    expect(unchecked(unreadResolvers(null)).fields).toEqual([
+      expect.objectContaining({
+        reason:
+          "suss couldn't read all the resolvers at server/desk.ts:12, and this may be one of them",
+      }),
+    ]);
+  });
+
+  it("is reported when only another type's resolvers went unread", () => {
+    expect(unchecked(unreadResolvers("Mutation")).findings).toEqual([
+      "boundaryFieldUnknown",
+    ]);
+  });
+
+  it("is reported when the server with the unread resolvers has a schema without it", () => {
+    expect(
+      unchecked(
+        schemaDocument("server.ts", "type Query { pet: String }"),
+        unreadResolvers("Query", { document: "server.ts" }),
+      ).findings,
+    ).toEqual(["boundaryFieldUnknown"]);
+  });
+
+  const bound = withGraphql(hours, {
+    client: { uri: null, uriRef: "MUSEUM_URL", workspace: "museum" },
+  });
+
+  it("is reported when the unread resolvers are in another service than the client's", () => {
+    const museum = resolver("Query", "pet");
+    const result = checkAll([
+      { ...museum, location: { ...museum.location, workspace: "museum" } },
+      unreadResolvers("Query", { workspace: "archive" }),
+      bound,
+    ]);
+    expect(result.findings.map((f) => f.kind)).toEqual([
+      "boundaryFieldUnknown",
+    ]);
+  });
+
+  it("is unchecked when all the run has of the client's service is unread resolvers", () => {
+    const result = checkAll([
+      unreadResolvers("Query", { workspace: "museum" }),
+      bound,
+    ]);
+    expect(result.findings).toEqual([]);
+    expect(result.unchecked.graphqlFields).toHaveLength(1);
+  });
+
+  it("doesn't keep the other fields of the operation from pairing", () => {
+    const both = operation(
+      "useDesk",
+      "Desk",
+      "query",
+      `query Desk { pet(id: "1") { id } deskHours }`,
+    );
+    const result = checkAll([
+      resolver("Query", "pet"),
+      unreadResolvers("Query"),
+      both,
+    ]);
+    expect(result.pairs.map((pair) => pair.key)).toEqual(["gql:Query.pet"]);
+    expect(result.findings).toEqual([]);
+    expect(result.unchecked.graphqlFields).toHaveLength(1);
+  });
+});
+
 describe("checkAll — graphql pairing integration", () => {
   it("surfaces graphql pairs in `pairs` alongside REST pairs", () => {
     const petResolver = resolver("Query", "pet");

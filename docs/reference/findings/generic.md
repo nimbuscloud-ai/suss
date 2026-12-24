@@ -69,6 +69,8 @@ To see the finding, read the variable where the code uses it without a test, as 
 
 The server rejects the whole operation at validation, so every operation using that selection fails outright. A selection kept in a shared fragment breaks every operation that spreads it.
 
+A root field such as `Query.orders` is reported when suss read the service's resolvers and none of them implements it. The field goes under [`unchecked.graphqlFields`](/reference/cli/check#unchecked) instead when the schema declares it, or when suss couldn't read some of the resolvers and has no schema to look in.
+
 #### Message bus
 
 The consumer reads a field off the message body:

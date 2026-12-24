@@ -129,12 +129,24 @@ describe("registrationTemplate discovery", () => {
     ]);
   });
 
-  it("skips registrations whose handler arg can't be resolved", () => {
+  it("reads the handlers off an object that a function returns", () => {
     const file = makeFile(`
       function registerCrud(_app: unknown, _resource: string, _handlers: any) {}
       function getHandlers(): { list: () => void } { return { list: () => {} }; }
       const app = {};
-      // Handler arg is a call result, out of v0 scope.
+      registerCrud(app, "users", getHandlers());
+    `);
+    const units = discoverUnits(file, [CRUD_PATTERN], new ResolutionStore());
+    expect(units.map((unit) => unit.routeInfo)).toEqual([
+      { method: "GET", path: "/users" },
+    ]);
+  });
+
+  it("skips registrations whose handler arg can't be resolved", () => {
+    const file = makeFile(`
+      function registerCrud(_app: unknown, _resource: string, _handlers: any) {}
+      declare function getHandlers(): { list: () => void };
+      const app = {};
       registerCrud(app, "users", getHandlers());
     `);
     const units = discoverUnits(file, [CRUD_PATTERN], new ResolutionStore());

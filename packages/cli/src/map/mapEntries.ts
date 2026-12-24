@@ -80,6 +80,7 @@ export function entryServedBy(summary: BehavioralSummary): Served | null {
     SERVES_A_FIELD.has(summary.kind) &&
     bindingIs(binding, "graphql-resolver") &&
     binding.semantics.typeName !== null &&
+    binding.semantics.fieldName !== "" &&
     GRAPHQL_ROOT_TYPES.has(binding.semantics.typeName)
   ) {
     return {
