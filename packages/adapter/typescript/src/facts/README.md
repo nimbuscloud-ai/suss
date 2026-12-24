@@ -561,11 +561,16 @@ variable and a name a pattern binds, which start as something no
 expression writes out. A `let` with no initializer is undefined until a
 write runs, and that start isn't counted as a write.
 
-Another module sees whichever write ran last, so the declaration has
-facts of its own. `writesToBinding` lists the variable's writes. When
-the module runs them in order the declaration ends with the last one,
-and otherwise it has a `mayHold` row for each. A read that no path gets
-to, such as one after a `return`, binds to the declaration too.
+Another module reads a name after this one has run, and after any of its
+functions may have. `export { url }` leads to the declaration, so the
+walk adds a read there, once the last statement is done, for each such
+name the module declares. `export default url` runs once and takes the
+value `url` has at that moment, so it leads to the read in the statement.
+
+A read that no path gets to, such as one after a `return`, binds to the
+declaration too. For a name that belongs to a function the declaration
+has the last write when the function runs them all in order, and
+otherwise a `mayHold` row for each write `writesToBinding` lists.
 
 A parameter starts as what its callers pass. Most functions that write a
 parameter write `opts = opts || {}`, which fills in what a caller left
@@ -608,15 +613,3 @@ Every reader that follows a declaration to its value asks
 `for ... of`, a cast and a second `var` all write a name, and
 `walk/nameWrites.ts` lists them in one place, so add a new kind of write
 there.
-
-## Why a reassigned default export says nothing
-
-`export { x }` exports the live binding, so an importer reads whatever
-the last write left in `x`. `export default x` runs once and takes the
-value `x` has at that moment. A write after the statement changes the
-binding but not the default. The facts record only a binding's last
-write (`endsHolding`). That is correct for an export list and wrong for
-a default whose name is written again afterwards. So the emitter states
-a default through its declaration only when the name is written once.
-For a reassigned one it states nothing, since the value would depend on
-statement order and it would have to guess.

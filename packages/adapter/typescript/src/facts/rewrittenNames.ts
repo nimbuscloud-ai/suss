@@ -14,6 +14,7 @@ import {
   type NamePoints,
   NameValues,
   pointsOf,
+  type Statement,
   statementsOf,
   type WrittenPoint,
   type WrittenPoints,
@@ -84,9 +85,33 @@ export function rewrittenNamesIn(
     return null;
   }
   const language = languageOf(file, locals, checker, keys);
-  const statements = statementsOf(file.compilerNode.statements, language);
+  const statements = [
+    ...statementsOf(file.compilerNode.statements, language),
+    ...readsByOtherModules(locals, (node) => keys.keyOf(node, file)),
+  ];
   const points = pointsOf(statements, `${file.getFilePath()}:join`);
   return { locals, language, points };
+}
+
+/**
+ * Another module gets a name once this one has run, and after any of its
+ * functions may have. The read goes by the key of the declaration, which
+ * is what an export leads to.
+ */
+function readsByOtherModules(
+  locals: readonly RewrittenLocal[],
+  keyOf: (node: ts.Node) => string,
+): Statement[] {
+  return locals
+    .filter(({ madeIn }) => madeIn.size === 0)
+    .flatMap(({ key: name, declarations }) =>
+      declarations.map(
+        ({ compilerNode }): Statement => ({
+          kind: "line",
+          line: { kind: "read", key: keyOf(compilerNode), name },
+        }),
+      ),
+    );
 }
 
 // ---------------------------------------------------------------------------
