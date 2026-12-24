@@ -366,11 +366,13 @@ function cacheFor(tree: RbTree): TreeCache {
   return fresh;
 }
 
-/** The names of a scope with these parameters whose body makes these writes. */
+/** The names of a scope, or of the file for null, whose body makes these writes. */
 function scopeNames(
-  parameters: ReadonlySet<string>,
+  scope: RbNode | null,
   bodyWrites: readonly LocalWrite[],
 ): ScopeNames {
+  const parameters: ReadonlySet<string> =
+    scope === null ? new Set() : parameterNames(scope);
   const locals = new Set<string>(parameters);
   const blockParams = new Set<string>();
   for (const write of bodyWrites) {
@@ -378,7 +380,9 @@ function scopeNames(
       blockParams.add(write.name);
       continue;
     }
-    locals.add(write.name);
+    if (!blockParams.has(write.name) || !isOfBlock(write, scope)) {
+      locals.add(write.name);
+    }
   }
   return {
     locals,
@@ -390,6 +394,24 @@ function scopeNames(
       ),
     ),
   };
+}
+
+/**
+ * Whether a block inside the scope declares the name as a parameter, so
+ * the write is the block's. A lambda in the block can write it as well.
+ */
+function isOfBlock(
+  { target, name }: LocalWrite,
+  scope: RbNode | null,
+): boolean {
+  let from: RbNode | null = target;
+  while (from !== null && from.id !== scope?.id) {
+    if (blockDeclaring(from, name) !== null) {
+      return true;
+    }
+    from = enclosingDefinition(from);
+  }
+  return false;
 }
 
 function soleWritesIn(
@@ -485,7 +507,7 @@ function namesOfMethod(method: RbNode): ScopeNames {
   }
   const body = field(method, "body");
   const names = scopeNames(
-    parameterNames(method),
+    method,
     body === null ? [] : writesOfScope(method, body),
   );
   cache.byMethod.set(method, names);
@@ -495,7 +517,7 @@ function namesOfMethod(method: RbNode): ScopeNames {
 /** The names a file has outside any definition, which is a scope with no parameters. */
 function namesOfFile(tree: RbTree): ScopeNames {
   const cache = cacheFor(tree);
-  cache.file ??= scopeNames(new Set(), writesOfScope(null, tree.rootNode));
+  cache.file ??= scopeNames(null, writesOfScope(null, tree.rootNode));
   return cache.file;
 }
 
@@ -513,7 +535,7 @@ function rememberScopeNames(
   const cache = cacheFor(body.tree);
   if (method === null) {
     if (cache.file === null && body.id === body.tree.rootNode.id) {
-      cache.file = scopeNames(new Set(), bodyWrites);
+      cache.file = scopeNames(null, bodyWrites);
     }
     return;
   }
@@ -521,7 +543,7 @@ function rememberScopeNames(
     cache.byMethod.get(method) === undefined &&
     field(method, "body")?.id === body.id
   ) {
-    cache.byMethod.set(method, scopeNames(parameterNames(method), bodyWrites));
+    cache.byMethod.set(method, scopeNames(method, bodyWrites));
   }
 }
 
