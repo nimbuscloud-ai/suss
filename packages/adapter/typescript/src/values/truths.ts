@@ -21,6 +21,7 @@ import {
 import { computePathConditions } from "../paths/pathConditions.js";
 import { argumentsInPlace } from "../predicates.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
+import { takenApartBy } from "../walk/bindingPattern.js";
 import { returnsOf } from "../walk/returnedValues.js";
 import { peelValue } from "../walk/unwrap.js";
 import { soundValueOf } from "./evaluator.js";
@@ -191,7 +192,7 @@ class TruthReader {
     const found = this.resolution.sourcesOf(
       [node],
       "wantedInputRead",
-      (one) => one !== node && mayBeUnset(one),
+      (one) => one !== node && (mayBeUnset(one) || isTakenOffParameter(one)),
     );
     return found.get(node) ?? [];
   }
@@ -209,7 +210,7 @@ class TruthReader {
         : this.testOnRequest(call);
     }
 
-    if (node === null || leaf.path.length > 0) {
+    if (node === null || leaf.path.length > 0 || isTakenOffParameter(node)) {
       return UNREAD;
     }
     const written =
@@ -357,8 +358,23 @@ class TruthReader {
   }
 
   private isGiven({ node }: SourceFound): boolean {
-    return node !== null && this.given.has(node);
+    return (
+      node !== null &&
+      this.given.has(Node.isBindingElement(node) ? takenApartBy(node) : node)
+    );
   }
+}
+
+/**
+ * Whether it's a name in a parameter's pattern, as in `({ admin = false })
+ * => admin`. From there the store would only go on to the default, and not
+ * to what the caller hands over.
+ */
+function isTakenOffParameter(node: Node): boolean {
+  return (
+    Node.isBindingElement(node) &&
+    Node.isParameterDeclaration(takenApartBy(node))
+  );
 }
 
 /** Whether `inner` is written inside `outer`, so its code can read the parameters of `outer`. */

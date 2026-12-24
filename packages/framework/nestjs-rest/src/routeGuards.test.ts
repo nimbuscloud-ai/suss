@@ -227,11 +227,15 @@ describe("what a guard of the project's sends by what it returns", () => {
     });
   });
 
-  it("follows the request through the guard's own helpers", async () => {
+  it.each([
+    ["a user", "user: any", "user?.admin"],
+    ["a user it takes apart", "{ admin }: any", "admin"],
+    ["a user without the field", "{ admin = false }: any", "admin"],
+  ])("follows the request to a helper given %s", async (_, given, returned) => {
     const app = guard(
       `canActivate(context: ExecutionContext) { return this.may(this.userOf(context)); }
        private userOf(context: ExecutionContext) { return context.switchToHttp().getRequest().user; }
-       private may(user: any) { return user?.admin; }`,
+       private may(${given}) { return ${returned}; }`,
     );
     expect(await sentAround("@UseGuards(CatGuard)", app)).toEqual({
       sent: ["403"],

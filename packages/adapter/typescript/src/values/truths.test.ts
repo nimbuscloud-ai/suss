@@ -262,6 +262,34 @@ describe("truthsOf", () => {
     ).toBe(expected);
   });
 
+  it.each([
+    ["a name", "({ admin }: any) => admin"],
+    ["a field of one", "({ role }: any) => role.admin"],
+    ["a method of one", "({ role }: any) => role.can('read')"],
+    ["a new name", "({ admin: may }: any) => may"],
+    ["a name in a name", "({ role: { admin } }: any) => admin"],
+    ["a place in a list", "([first]: any) => first"],
+    ["the rest", "({ id, ...others }: any) => others.admin"],
+    ["a name with a default", "({ admin = false }: any) => admin"],
+    ["a default in a constant", "({ admin = none }: any) => admin"],
+    ["a default for all of it", "({ admin }: any = {}) => admin"],
+    ["a name handed on", "({ role }: any) => isAdmin(role)"],
+  ])("reads a parameter taken apart: %s", (_title, may) => {
+    const said = (handed: string) =>
+      truthsIn(`
+        const none = false;
+        const isAdmin = ({ admin }: any) => admin;
+        const may = ${may};
+        const gate = (open: any) => {
+          function lets(user: any) { return may(${handed}); }
+          return lets;
+        };
+        export const always = gate(true);`);
+
+    expect(said("user")).toBe(EITHER);
+    expect(said("open")).toBe("unread");
+  });
+
   it("takes a return without a value as false", () => {
     const project = createTestProject();
     const file = project.createSourceFile(
