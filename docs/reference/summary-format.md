@@ -420,6 +420,7 @@ A path suss had to work out, from a prefix a variable supplies or pieces the cod
 | `/files/{tenant?}` | zero or one segment |
 | `/files/{rest+}` | one or more segments |
 | `/files/{rest*}` | zero or more segments, the same as a bare `*` segment |
+| `/files*` | any path that starts with `/files`, such as `/files2` or `/files/a/b` |
 | `(/api\|/api/v2)/orders` | one of the options, and an option may contain a slash |
 | `{RootPath}/api/repos` | a base path the deployment sets in front of the route, which pairing reads as the origin |
 

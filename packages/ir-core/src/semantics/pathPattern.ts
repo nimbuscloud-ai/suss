@@ -5,7 +5,9 @@
  * segment, `{tenant?}` is zero or one, `{rest+}` is one or more and
  * `{rest*}` is zero or more, the modifiers Express puts on `:name`. A
  * bare `*` segment is zero or more segments, Express 4's reading of a
- * star. A set piece is written `(v1|v2)` and matches any one of its
+ * star. A star at either end of a segment with text in it goes on past
+ * the slash too, so `/files*` is `/files`, `/files2` and `/files/a/b`.
+ * A set piece is written `(v1|v2)` and matches any one of its
  * options, and an option can contain a slash. A hole before the first
  * slash is a base URL the client left open, and it matches the origin.
  *
@@ -152,7 +154,11 @@ function itemsOf(segment: string): readonly Item[] {
     return HOLE_RANGE_ITEMS[hole[1] ?? ""] ?? [ONE];
   }
   if (segment.includes("{") || segment.includes("*")) {
-    return [shapedItem(segment)];
+    return [
+      ...(segment.startsWith("*") ? [STAR] : []),
+      shapedItem(segment),
+      ...(segment.endsWith("*") ? [STAR] : []),
+    ];
   }
   return [{ kind: "text", text: segment }];
 }
@@ -314,7 +320,7 @@ export function patternAdmits(declared: string, request: string): boolean {
  * bucket.
  */
 export function pathSpansShapes(path: string): boolean {
-  return /\{[^{}]*[?+*]\}|\(|(?:^|\/)\*(?:\/|$)/.test(path);
+  return /\{[^{}]*[?+*]\}|\(|(?:^|\/)\*|\*(?:\/|$)/.test(path);
 }
 
 function countOf(
