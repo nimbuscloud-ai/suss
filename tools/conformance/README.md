@@ -154,8 +154,11 @@ The apps are shared out over the `src/frameworks<number>.test.ts` files, which V
 
 Write `apps/<app>/` with a copy per language, `expect.json`, and `known.json` and `bugs.json` if it needs them. The suite reads every directory under `apps/`.
 
-## Client helpers
+## Project helpers
 
-`client-helpers/` has 12 small client-only cases across TypeScript (`fetch`), Python (`httpx`), and Ruby (`faraday`) for a project's own HTTP helpers: a plain parameter, a defaulted parameter, an object/dict/hash parameter, a client class method, a constructor base URL with a method path, two chained helpers, an imported helper, a path built from two parameters, an HTTP method parameter, an unknown argument alongside a literal caller, a reassigned parameter, and a conditional parameter.
+`helpers/<kind>/<case>/<language>/` tests a project's own helper functions across TypeScript, Python, and Ruby using the same helper forms (a plain parameter, a defaulted parameter, an object/dict/hash parameter, a class method, a constructor base or prefix with a method argument, two chained helpers, an imported helper, two parameters combined into one target, a verb/method parameter where the kind has one, an unknown argument alongside a literal caller, a reassigned parameter, and a conditional parameter):
 
-`recorded.json` holds the `(caller, method, path)` requests observed by running each program against a local HTTP server via `npm run -w @suss/conformance client-helpers:record`. `src/clientHelpers.test.ts` extracts the plain files without executing user code, verifies `suss ask` caller attribution, grades each `(case, language)` as `right`, `in doubt`, `missing`, or `wrong`, and checks against `client-helpers/bugs.json`.
+- `helpers/http/`: 12 forms for HTTP client helpers (`fetch`, `httpx`, `faraday`).
+- `helpers/env/`: 11 forms for environment variable helpers (`process.env[name]`, `os.environ[name]`, `ENV[name]`). `method-param` is omitted because environment variable lookups have no HTTP method or read/write verb.
+
+Each kind has its own `recorded.json` (captured by running the programs offline via `npm run -w @suss/conformance helpers:record`) and `bugs.json`. `src/helpers.test.ts` extracts the plain files without executing user code, checks `suss ask` attribution where applicable, grades each `(kind, case, language)` as `right`, `in doubt`, `missing`, `silent`, or `wrong`, and checks both verdict and detail against `helpers/<kind>/bugs.json`. A recorded caller marked `mayBeUnread: true` grades as `right` when suss records either the value or an unread entry for that caller, `silent` when the caller is omitted without one, and `wrong` when it attributes another caller's value.

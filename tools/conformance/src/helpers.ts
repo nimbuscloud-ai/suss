@@ -1,0 +1,650 @@
+/**
+ * A project's own helpers across boundary kinds (`http`, `env`, and later
+ * `queue` and `table`), across TypeScript, Python, and Ruby.
+ *
+ * Each program is run once offline (`recordHelpers.ts`) to capture what each
+ * caller actually touches in `helpers/<kind>/recorded.json`. The Vitest suite
+ * extracts the plain source files with `suss`, compares extracted observations
+ * (and `suss ask` answers) against `recorded.json`, grades each
+ * `(kind, case, language)` as `right`, `in doubt`, `missing`, or `wrong`, and
+ * checks against `helpers/<kind>/bugs.json`.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { LanguageRunner } from "./languages.js";
+import type { AskJson } from "./suss.js";
+
+export type HelperKind = "http" | "env";
+
+export const HELPER_KINDS: readonly HelperKind[] = ["http", "env"];
+
+export type HelperLanguage = "typescript" | "python" | "ruby";
+
+export const HELPER_LANGUAGES: readonly HelperLanguage[] = [
+  "typescript",
+  "python",
+  "ruby",
+];
+
+export const HELPER_RUNNERS: Readonly<
+  Record<HelperKind, Readonly<Record<HelperLanguage, LanguageRunner>>>
+> = {
+  http: {
+    typescript: { lang: "typescript", packs: ["fetch"] },
+    python: { lang: "python", packs: ["httpx"] },
+    ruby: { lang: "ruby", packs: ["faraday"] },
+  },
+  env: {
+    typescript: { lang: "typescript", packs: ["node"] },
+    // Python and Ruby recognize os.environ and ENV without a dedicated env pack;
+    // a pack flag is passed only because `suss extract` requires at least one `-f`.
+    python: { lang: "python", packs: ["httpx"] },
+    ruby: { lang: "ruby", packs: ["faraday"] },
+  },
+};
+
+export const HELPERS_DIR = path.resolve(import.meta.dirname, "../helpers");
+
+export const RECORD_HOST = "127.0.0.1";
+export const RECORD_PORT = 18765;
+
+export interface CallerInvocation {
+  /** Normalized camelCase caller name (`orders`, `defaultItems`, `region`, ...). */
+  readonly caller: string;
+  /** Arguments passed to the caller function when recording. */
+  readonly args?: readonly (string | boolean)[];
+  /** True when the caller passes a runtime value static analysis cannot know. */
+  readonly unknown?: true;
+  /** True when suss may leave the caller unread as long as it records an unread entry. */
+  readonly mayBeUnread?: true;
+}
+
+export interface HelperCaseSpec {
+  readonly name: string;
+  readonly description: string;
+  /** Normalized camelCase names of helper units whose unread summaries are allowed. */
+  readonly helpers: readonly string[];
+  /** Invocations the recorder executes to observe every access the case performs. */
+  readonly invocations: readonly CallerInvocation[];
+}
+
+export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
+  {
+    name: "plain-param",
+    description: "Helper takes a plain path parameter.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "default-param",
+    description: "Helper parameter has a default that one caller omits.",
+    helpers: ["load"],
+    invocations: [{ caller: "defaultItems" }, { caller: "orders" }],
+  },
+  {
+    name: "object-param",
+    description: "Helper reads the path from an object, dict, or hash.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "class-method",
+    description: "Helper is a method on a client class.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "ctor-base-url",
+    description:
+      "Client class takes base URL in constructor and path in method.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "chained-helpers",
+    description: "Two helpers in a row, outer forwarding to inner.",
+    helpers: ["sendGet", "apiGet"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "imported-helper",
+    description: "Helper is defined in another file and imported.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "two-params-path",
+    description: "Helper builds the request path from two parameters.",
+    helpers: ["load"],
+    invocations: [{ caller: "order" }, { caller: "user" }],
+  },
+  {
+    name: "method-param",
+    description: "Helper takes both HTTP method and path as parameters.",
+    helpers: ["request", "sendRequest"],
+    invocations: [{ caller: "createOrder" }, { caller: "deleteOrder" }],
+  },
+  {
+    name: "unknown-arg",
+    description:
+      "One caller passes an unknown argument while another passes a literal.",
+    helpers: ["load"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "dynamicItem", args: ["/runtime"], unknown: true },
+    ],
+  },
+  {
+    name: "reassigned-param",
+    description: "Helper reassigns its path parameter before sending.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "conditional-param",
+    description: "Caller chooses between two paths with an `if` branch.",
+    helpers: ["load"],
+    invocations: [
+      { caller: "loadItem", args: [true] },
+      { caller: "loadItem", args: [false] },
+    ],
+  },
+];
+
+/**
+ * Eleven helper forms for environment variable lookups (`process.env[name]`,
+ * `os.environ[name]`, `ENV[name]`). `method-param` is omitted because
+ * environment lookups have no HTTP method or read/write verb.
+ */
+export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
+  {
+    name: "plain-param",
+    description: "Helper takes a plain variable name parameter.",
+    helpers: ["setting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "default-param",
+    description: "Helper parameter has a default that one caller omits.",
+    helpers: ["setting"],
+    invocations: [{ caller: "defaultRegion" }, { caller: "bucket" }],
+  },
+  {
+    name: "object-param",
+    description:
+      "Helper reads the variable name from an object, dict, or hash.",
+    helpers: ["setting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "class-method",
+    description: "Helper is a method on a config class.",
+    helpers: ["setting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "ctor-prefix",
+    description:
+      "Config class takes a variable prefix in constructor and key in method.",
+    helpers: ["setting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "chained-helpers",
+    description: "Two helpers in a row, outer prepending a prefix for inner.",
+    helpers: ["rawSetting", "appSetting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "imported-helper",
+    description: "Helper is defined in another file and imported.",
+    helpers: ["setting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "two-params",
+    description: "Helper builds the variable name from two parameters.",
+    helpers: ["setting"],
+    invocations: [{ caller: "ordersHost" }, { caller: "usersPort" }],
+  },
+  {
+    name: "unknown-arg",
+    description:
+      "One caller passes an unknown argument while another passes a literal.",
+    helpers: ["setting"],
+    invocations: [
+      { caller: "region" },
+      { caller: "dynamicSetting", args: ["RUNTIME_KEY"], unknown: true },
+    ],
+  },
+  {
+    name: "reassigned-param",
+    description: "Helper reassigns its parameter before reading the variable.",
+    helpers: ["setting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  },
+  {
+    name: "conditional-param",
+    description:
+      "Caller chooses between two variable names with an `if` branch.",
+    helpers: ["setting"],
+    invocations: [
+      { caller: "loadSetting", args: [true] },
+      { caller: "loadSetting", args: [false] },
+    ],
+  },
+];
+
+export const HELPER_CASES_BY_KIND: Readonly<
+  Record<HelperKind, readonly HelperCaseSpec[]>
+> = {
+  http: HTTP_HELPER_CASES,
+  env: ENV_HELPER_CASES,
+};
+
+export interface RecordedHttpRequest {
+  readonly caller: string;
+  readonly method: string;
+  readonly path: string;
+  readonly unknown?: true;
+  readonly mayBeUnread?: true;
+}
+
+export interface RecordedEnvRead {
+  readonly caller: string;
+  readonly variable: string;
+  readonly unknown?: true;
+  readonly mayBeUnread?: true;
+}
+
+export type RecordedEntry = RecordedHttpRequest | RecordedEnvRead;
+
+export type RecordedFile<T extends RecordedEntry = RecordedEntry> = Readonly<
+  Record<string, Readonly<Record<HelperLanguage, readonly T[]>>>
+>;
+
+export type Verdict = "right" | "in doubt" | "missing" | "silent" | "wrong";
+
+export interface HelperBugEntry {
+  readonly case: string;
+  readonly language: HelperLanguage;
+  readonly verdict: Exclude<Verdict, "right">;
+  readonly detail: string;
+}
+
+export interface HelperBugsFile {
+  readonly bugs: readonly HelperBugEntry[];
+}
+
+/** Normalized target recorded at runtime for any helper kind. */
+export interface ExpectedAccess {
+  readonly caller: string;
+  readonly verb: string | null;
+  readonly target: string;
+  readonly unknown?: true;
+  readonly mayBeUnread?: true;
+}
+
+/** Normalized observation extracted from `BehavioralSummary`. */
+export interface ExtractedAccess {
+  readonly unit: string;
+  readonly verb: string | null;
+  readonly target: string | null;
+  readonly confidence: string;
+}
+
+export interface GradeResult {
+  readonly kind: HelperKind;
+  readonly caseName: string;
+  readonly language: HelperLanguage;
+  readonly verdict: Verdict;
+  readonly detail: string;
+}
+
+/** Converts snake_case or receiver-qualified names (`Client#create_order`, `App.region`) to camelCase. */
+export function normalizeUnitName(raw: string): string {
+  const leaf = raw.split(/[.#:/]/).at(-1) ?? raw;
+  return leaf.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+/** Converts camelCase (`createOrder`) to snake_case (`create_order`) for Python/Ruby invocation. */
+export function toSnakeCase(name: string): string {
+  return name.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
+}
+
+export function normalizeRecorded(
+  kind: HelperKind,
+  entries: readonly RecordedEntry[],
+): ExpectedAccess[] {
+  if (kind === "http") {
+    return (entries as readonly RecordedHttpRequest[]).map((req) => ({
+      caller: req.caller,
+      verb: req.method.toUpperCase(),
+      target: req.path,
+      ...(req.unknown ? { unknown: true as const } : {}),
+      ...(req.mayBeUnread ? { mayBeUnread: true as const } : {}),
+    }));
+  }
+  return (entries as readonly RecordedEnvRead[]).map((read) => ({
+    caller: read.caller,
+    verb: null,
+    target: read.variable,
+    ...(read.unknown ? { unknown: true as const } : {}),
+    ...(read.mayBeUnread ? { mayBeUnread: true as const } : {}),
+  }));
+}
+
+/** Extracts normalized observations from summaries for one helper kind. */
+export function extractHelperAccesses(
+  kind: HelperKind,
+  summaries: readonly BehavioralSummary[],
+): ExtractedAccess[] {
+  if (kind === "http") {
+    const calls: ExtractedAccess[] = [];
+    for (const summary of summaries) {
+      if (summary.kind !== "client") {
+        continue;
+      }
+      const semantics = summary.identity.boundaryBinding?.semantics;
+      if (semantics?.name !== "rest") {
+        continue;
+      }
+      calls.push({
+        unit: normalizeUnitName(summary.identity.name),
+        verb: semantics.method === null ? null : semantics.method.toUpperCase(),
+        target: semantics.path === "" ? null : semantics.path,
+        confidence: summary.confidence.level,
+      });
+    }
+    return calls;
+  }
+
+  const reads: ExtractedAccess[] = [];
+  for (const summary of summaries) {
+    const unit = normalizeUnitName(summary.identity.name);
+    for (const transition of summary.transitions) {
+      for (const effect of transition.effects) {
+        if (
+          effect.type !== "interaction" ||
+          effect.interaction.class !== "config-read"
+        ) {
+          continue;
+        }
+        const raw = effect.interaction.name;
+        reads.push({
+          unit,
+          verb: null,
+          target: raw === null || raw === "" ? null : raw,
+          confidence: summary.confidence.level,
+        });
+      }
+    }
+  }
+  return reads;
+}
+
+/** Questions to ask `suss ask` for one kind and recorded concrete accesses. */
+export function askQuestionsFor(
+  kind: HelperKind,
+  expected: readonly ExpectedAccess[],
+): string[] {
+  const concrete = expected.filter((item) => item.unknown !== true);
+  if (kind === "http") {
+    return [
+      ...new Set(
+        concrete.map((item) => `what calls ${item.verb} ${item.target}`),
+      ),
+    ];
+  }
+  return [];
+}
+
+function formatTarget(verb: string | null, target: string): string {
+  return verb === null ? target : `${verb} ${target}`;
+}
+
+function hasFullTarget(access: ExtractedAccess): boolean {
+  return access.target !== null && !access.target.includes("{");
+}
+
+function isConcreteAccess(kind: HelperKind, access: ExtractedAccess): boolean {
+  if (!hasFullTarget(access)) {
+    return false;
+  }
+  return kind === "http" ? access.verb !== null : true;
+}
+
+function isConfidentAccess(kind: HelperKind, access: ExtractedAccess): boolean {
+  return isConcreteAccess(kind, access) && access.confidence === "high";
+}
+
+function accessKey(unit: string, verb: string | null, target: string): string {
+  return `${unit}|${verb ?? ""}|${target}`;
+}
+
+/**
+ * Grades extracted observations (and optional `suss ask` results) for one
+ * `(kind, case, language)` against the recorded accesses.
+ *
+ * Rules:
+ * - Unread observations (`target === null` or `{...}`) on a helper unit are allowed.
+ * - Any observation with a full target (at any confidence level) that is not in the
+ *   recorded concrete `(caller, verb, target)` set counts as `wrong`
+ *   (including accesses attributed to a helper or wrong targets on a caller).
+ * - For `unknown` caller entries, any full target counts as `wrong`, an unread
+ *   observation satisfies it, and absence is `missing`.
+ * - For `mayBeUnread` caller entries, either the recorded value or an unread
+ *   observation satisfies it (`right`), absence is `silent`, and another
+ *   caller's value is `wrong`.
+ * - For concrete caller entries, an exact high-confidence match satisfies it;
+ *   a low-confidence match with the recorded value, or an unread observation on
+ *   that caller, is `in doubt`; absence is `missing`.
+ */
+export function gradeHelperCase(
+  kind: HelperKind,
+  spec: HelperCaseSpec,
+  language: HelperLanguage,
+  expected: readonly ExpectedAccess[],
+  extracted: readonly ExtractedAccess[],
+  askResults: ReadonlyMap<string, AskJson> = new Map(),
+): GradeResult {
+  const helperNames = new Set(spec.helpers.map(normalizeUnitName));
+  const concrete = expected.filter((item) => item.unknown !== true);
+  const unknownItems = expected.filter((item) => item.unknown === true);
+  const concreteKeys = new Set(
+    concrete.map((item) => accessKey(item.caller, item.verb, item.target)),
+  );
+  const concreteTargetsByCaller = new Map<string, Set<string>>();
+  for (const item of concrete) {
+    let targets = concreteTargetsByCaller.get(item.caller);
+    if (targets === undefined) {
+      targets = new Set();
+      concreteTargetsByCaller.set(item.caller, targets);
+    }
+    targets.add(item.target);
+  }
+  const unknownCallers = new Set(unknownItems.map((item) => item.caller));
+
+  const wrong: string[] = [];
+  const silent: string[] = [];
+  const missing: string[] = [];
+  const inDoubt: string[] = [];
+
+  for (const access of extracted) {
+    if (!hasFullTarget(access)) {
+      continue;
+    }
+    const target = access.target as string;
+    const label =
+      kind === "http"
+        ? `${access.verb ?? "?"} ${target}`
+        : formatTarget(access.verb, target);
+    if (unknownCallers.has(access.unit)) {
+      wrong.push(`fabricated ${label} on unknown caller ${access.unit}`);
+      continue;
+    }
+    if (kind === "http" && access.verb === null) {
+      if (!concreteTargetsByCaller.get(access.unit)?.has(target)) {
+        wrong.push(`extra ? ${target} on ${access.unit}`);
+      }
+      continue;
+    }
+    const key = accessKey(access.unit, access.verb, target);
+    if (!concreteKeys.has(key)) {
+      wrong.push(`extra ${label} on ${access.unit}`);
+    }
+  }
+
+  for (const item of concrete) {
+    const onCaller = extracted.filter((access) => access.unit === item.caller);
+    const label = formatTarget(item.verb, item.target);
+    const exact = onCaller.some(
+      (access) =>
+        isConfidentAccess(kind, access) &&
+        access.verb === item.verb &&
+        access.target === item.target,
+    );
+    const lowExact =
+      !exact &&
+      onCaller.some(
+        (access) =>
+          access.confidence !== "high" &&
+          access.verb === item.verb &&
+          access.target === item.target,
+      );
+    if (exact || lowExact) {
+      if (kind === "http") {
+        const question = `what calls ${item.verb} ${item.target}`;
+        const answer = askResults.get(question);
+        if (answer !== undefined) {
+          const units = answer.items
+            .map((entry) =>
+              entry.unit === undefined ? "" : normalizeUnitName(entry.unit),
+            )
+            .filter((name) => name !== "");
+          if (!units.includes(item.caller)) {
+            wrong.push(
+              `ask "${question}" returned [${units.join(", ")}] instead of ${item.caller}`,
+            );
+          }
+          const badHelper = units.find((name) => helperNames.has(name));
+          if (badHelper !== undefined) {
+            wrong.push(
+              `ask "${question}" attributed request to helper ${badHelper}`,
+            );
+          }
+        }
+      }
+      if (lowExact && item.mayBeUnread !== true) {
+        inDoubt.push(`${item.caller} ${label} is low confidence`);
+      }
+      continue;
+    }
+
+    const unreadOnCaller = onCaller.some(
+      (access) =>
+        !isConcreteAccess(kind, access) &&
+        (access.verb === null || access.verb === item.verb) &&
+        (!hasFullTarget(access) || access.target === item.target),
+    );
+    if (unreadOnCaller) {
+      if (item.mayBeUnread !== true) {
+        inDoubt.push(`${item.caller} ${label} is unread`);
+      }
+      continue;
+    }
+
+    if (item.mayBeUnread === true) {
+      silent.push(`${item.caller} ${label} silent`);
+      continue;
+    }
+
+    missing.push(`${item.caller} ${label} missing`);
+  }
+
+  for (const item of unknownItems) {
+    const onCaller = extracted.filter((access) => access.unit === item.caller);
+    const hasUnread = onCaller.some((access) => !hasFullTarget(access));
+    const hasWrong = onCaller.some(hasFullTarget);
+    if (!hasUnread && !hasWrong) {
+      missing.push(`unknown caller ${item.caller} missing`);
+    }
+  }
+
+  if (wrong.length > 0) {
+    wrong.sort();
+    return {
+      kind,
+      caseName: spec.name,
+      language,
+      verdict: "wrong",
+      detail: wrong.join("; "),
+    };
+  }
+  if (silent.length > 0) {
+    return {
+      kind,
+      caseName: spec.name,
+      language,
+      verdict: "silent",
+      detail: silent.join("; "),
+    };
+  }
+  if (missing.length > 0) {
+    return {
+      kind,
+      caseName: spec.name,
+      language,
+      verdict: "missing",
+      detail: missing.join("; "),
+    };
+  }
+  if (inDoubt.length > 0) {
+    return {
+      kind,
+      caseName: spec.name,
+      language,
+      verdict: "in doubt",
+      detail: inDoubt.join("; "),
+    };
+  }
+  return {
+    kind,
+    caseName: spec.name,
+    language,
+    verdict: "right",
+    detail: "matched all recorded caller accesses",
+  };
+}
+
+export function kindDir(kind: HelperKind): string {
+  return path.join(HELPERS_DIR, kind);
+}
+
+export function caseDir(
+  kind: HelperKind,
+  caseName: string,
+  language: HelperLanguage,
+): string {
+  return path.join(kindDir(kind), caseName, language);
+}
+
+export function readRecordedFile(
+  kind: HelperKind,
+  file = path.join(kindDir(kind), "recorded.json"),
+): RecordedFile {
+  return JSON.parse(fs.readFileSync(file, "utf8")) as RecordedFile;
+}
+
+export function readHelperBugs(
+  kind: HelperKind,
+  file = path.join(kindDir(kind), "bugs.json"),
+): readonly HelperBugEntry[] {
+  if (!fs.existsSync(file)) {
+    return [];
+  }
+  return (JSON.parse(fs.readFileSync(file, "utf8")) as HelperBugsFile).bugs;
+}

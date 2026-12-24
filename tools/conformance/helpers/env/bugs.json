@@ -1,0 +1,154 @@
+{
+  "bugs": [
+    {
+      "case": "default-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "defaultRegion REGION missing"
+    },
+    {
+      "case": "default-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "defaultRegion REGION missing"
+    },
+    {
+      "case": "default-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "defaultRegion REGION missing"
+    },
+    {
+      "case": "object-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "object-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "object-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "class-method",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket BUCKET missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "two-params",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
+    },
+    {
+      "case": "two-params",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
+    },
+    {
+      "case": "two-params",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "ordersHost ORDERS_HOST missing; usersPort USERS_PORT missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "unknown caller dynamicSetting missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "unknown caller dynamicSetting missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "unknown caller dynamicSetting missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra BUCKET on bucket; extra REGION on region"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra BUCKET on bucket; extra REGION on region"
+    },
+    {
+      "case": "conditional-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
+    }
+  ]
+}

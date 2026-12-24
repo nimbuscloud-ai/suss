@@ -1,0 +1,409 @@
+/**
+ * Conformance tests for a project's own helpers across boundary kinds
+ * (`http`, `env`, and later `queue` and `table`).
+ *
+ * Extracts each plain source program with `suss`, grades extracted
+ * observations and `suss ask` answers against runtime-recorded
+ * `helpers/<kind>/recorded.json`, and enforces `helpers/<kind>/bugs.json`
+ * (failing on any unlisted miss/wrong result, changed detail, or listed bug
+ * that has become `right`).
+ */
+
+import os from "node:os";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  askQuestionsFor,
+  caseDir,
+  extractHelperAccesses,
+  gradeHelperCase,
+  HELPER_CASES_BY_KIND,
+  HELPER_KINDS,
+  HELPER_LANGUAGES,
+  HELPER_RUNNERS,
+  normalizeRecorded,
+  readHelperBugs,
+  readRecordedFile,
+} from "./helpers.js";
+import {
+  askQuestion,
+  extractCopy,
+  removeRunDirectory,
+  runDirectory,
+} from "./suss.js";
+
+import type {
+  ExpectedAccess,
+  ExtractedAccess,
+  HelperCaseSpec,
+} from "./helpers.js";
+import type { AskJson } from "./suss.js";
+
+describe("gradeHelperCase", () => {
+  const plainHttpSpec: HelperCaseSpec = {
+    name: "plain-param",
+    description: "test",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  };
+  const recordedHttp: readonly ExpectedAccess[] = [
+    { caller: "orders", verb: "GET", target: "/orders" },
+    { caller: "users", verb: "GET", target: "/users" },
+  ];
+
+  const plainEnvSpec: HelperCaseSpec = {
+    name: "plain-param",
+    description: "test",
+    helpers: ["setting"],
+    invocations: [{ caller: "region" }, { caller: "bucket" }],
+  };
+  const recordedEnv: readonly ExpectedAccess[] = [
+    { caller: "region", verb: null, target: "REGION" },
+    { caller: "bucket", verb: null, target: "BUCKET" },
+  ];
+
+  it("marks high-confidence caller matches with allowed unread helper as right", () => {
+    const extracted: ExtractedAccess[] = [
+      { unit: "load", verb: "GET", target: null, confidence: "high" },
+      { unit: "orders", verb: "GET", target: "/orders", confidence: "high" },
+      { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+    ];
+    expect(
+      gradeHelperCase(
+        "http",
+        plainHttpSpec,
+        "typescript",
+        recordedHttp,
+        extracted,
+      ).verdict,
+    ).toBe("right");
+
+    const envExtracted: ExtractedAccess[] = [
+      { unit: "setting", verb: null, target: null, confidence: "high" },
+      { unit: "region", verb: null, target: "REGION", confidence: "high" },
+      { unit: "bucket", verb: null, target: "BUCKET", confidence: "high" },
+    ];
+    expect(
+      gradeHelperCase("env", plainEnvSpec, "python", recordedEnv, envExtracted)
+        .verdict,
+    ).toBe("right");
+  });
+
+  it("marks an extra high-confidence access as wrong even when recorded ones are present", () => {
+    const extracted: ExtractedAccess[] = [
+      { unit: "orders", verb: "GET", target: "/orders", confidence: "high" },
+      { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+      { unit: "orders", verb: "GET", target: "/ghost", confidence: "high" },
+    ];
+    const result = gradeHelperCase(
+      "http",
+      plainHttpSpec,
+      "typescript",
+      recordedHttp,
+      extracted,
+    );
+    expect(result.verdict).toBe("wrong");
+    expect(result.detail).toContain("/ghost");
+  });
+
+  it("marks attribution of a concrete target on the helper itself as wrong", () => {
+    const extracted: ExtractedAccess[] = [
+      { unit: "load", verb: "GET", target: "/orders", confidence: "high" },
+      { unit: "orders", verb: "GET", target: "/orders", confidence: "high" },
+      { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+    ];
+    const result = gradeHelperCase(
+      "http",
+      plainHttpSpec,
+      "typescript",
+      recordedHttp,
+      extracted,
+    );
+    expect(result.verdict).toBe("wrong");
+    expect(result.detail).toContain("on load");
+
+    const envHelperWrong: ExtractedAccess[] = [
+      { unit: "setting", verb: null, target: "REGION", confidence: "high" },
+      { unit: "region", verb: null, target: "REGION", confidence: "high" },
+      { unit: "bucket", verb: null, target: "BUCKET", confidence: "high" },
+    ];
+    const envResult = gradeHelperCase(
+      "env",
+      plainEnvSpec,
+      "ruby",
+      recordedEnv,
+      envHelperWrong,
+    );
+    expect(envResult.verdict).toBe("wrong");
+    expect(envResult.detail).toBe("extra REGION on setting");
+  });
+
+  it("marks missing caller accesses as missing", () => {
+    const onlyHelper: ExtractedAccess[] = [
+      { unit: "load", verb: "GET", target: null, confidence: "high" },
+    ];
+    expect(
+      gradeHelperCase("http", plainHttpSpec, "python", recordedHttp, onlyHelper)
+        .verdict,
+    ).toBe("missing");
+  });
+
+  it("marks low-confidence caller accesses with the recorded target or an unread target as in doubt", () => {
+    const lowRightPath: ExtractedAccess[] = [
+      { unit: "orders", verb: "GET", target: "/orders", confidence: "low" },
+      { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+    ];
+    const rightPathResult = gradeHelperCase(
+      "http",
+      plainHttpSpec,
+      "typescript",
+      recordedHttp,
+      lowRightPath,
+    );
+    expect(rightPathResult.verdict).toBe("in doubt");
+    expect(rightPathResult.detail).toBe("orders GET /orders is low confidence");
+
+    const unreadPath: ExtractedAccess[] = [
+      { unit: "orders", verb: "GET", target: null, confidence: "low" },
+      { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+    ];
+    const unreadResult = gradeHelperCase(
+      "http",
+      plainHttpSpec,
+      "typescript",
+      recordedHttp,
+      unreadPath,
+    );
+    expect(unreadResult.verdict).toBe("in doubt");
+    expect(unreadResult.detail).toBe("orders GET /orders is unread");
+
+    const unreadEnv: ExtractedAccess[] = [
+      { unit: "region", verb: null, target: null, confidence: "high" },
+      { unit: "bucket", verb: null, target: "BUCKET", confidence: "high" },
+    ];
+    const unreadEnvResult = gradeHelperCase(
+      "env",
+      plainEnvSpec,
+      "typescript",
+      recordedEnv,
+      unreadEnv,
+    );
+    expect(unreadEnvResult.verdict).toBe("in doubt");
+    expect(unreadEnvResult.detail).toBe("region REGION is unread");
+  });
+
+  it("marks a low-confidence caller access with an unrecorded full target as wrong", () => {
+    const lowWrongPath: ExtractedAccess[] = [
+      { unit: "orders", verb: "GET", target: "/wrong", confidence: "low" },
+      { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+    ];
+    const result = gradeHelperCase(
+      "http",
+      plainHttpSpec,
+      "typescript",
+      recordedHttp,
+      lowWrongPath,
+    );
+    expect(result.verdict).toBe("wrong");
+    expect(result.detail).toContain("extra GET /wrong on orders");
+
+    const lowWrongEnv: ExtractedAccess[] = [
+      { unit: "region", verb: null, target: "WRONG_VAR", confidence: "low" },
+      { unit: "bucket", verb: null, target: "BUCKET", confidence: "high" },
+    ];
+    const envResult = gradeHelperCase(
+      "env",
+      plainEnvSpec,
+      "typescript",
+      recordedEnv,
+      lowWrongEnv,
+    );
+    expect(envResult.verdict).toBe("wrong");
+    expect(envResult.detail).toBe("extra WRONG_VAR on region");
+  });
+
+  it("checks unknown-arg caller separately from its literal neighbor", () => {
+    const unknownSpec: HelperCaseSpec = {
+      name: "unknown-arg",
+      description: "test",
+      helpers: ["load"],
+      invocations: [
+        { caller: "orders" },
+        { caller: "dynamicItem", args: ["/runtime"], unknown: true },
+      ],
+    };
+    const unknownRecorded: readonly ExpectedAccess[] = [
+      { caller: "orders", verb: "GET", target: "/orders" },
+      { caller: "dynamicItem", verb: "GET", target: "/runtime", unknown: true },
+    ];
+    const good: ExtractedAccess[] = [
+      { unit: "orders", verb: "GET", target: "/orders", confidence: "high" },
+      { unit: "dynamicItem", verb: "GET", target: null, confidence: "low" },
+    ];
+    expect(
+      gradeHelperCase("http", unknownSpec, "typescript", unknownRecorded, good)
+        .verdict,
+    ).toBe("right");
+
+    const leakedLow: ExtractedAccess[] = [
+      { unit: "orders", verb: "GET", target: "/orders", confidence: "high" },
+      {
+        unit: "dynamicItem",
+        verb: "GET",
+        target: "/orders",
+        confidence: "low",
+      },
+    ];
+    expect(
+      gradeHelperCase(
+        "http",
+        unknownSpec,
+        "typescript",
+        unknownRecorded,
+        leakedLow,
+      ).verdict,
+    ).toBe("wrong");
+  });
+
+  it("grades mayBeUnread callers as right on value or unread, silent when absent, and wrong on another caller's value", () => {
+    const unreadCallerSpec: HelperCaseSpec = {
+      name: "dict-dispatch",
+      description: "test",
+      helpers: ["load"],
+      invocations: [
+        { caller: "orders", mayBeUnread: true },
+        { caller: "users" },
+      ],
+    };
+    const expected: readonly ExpectedAccess[] = [
+      { caller: "orders", verb: "GET", target: "/orders", mayBeUnread: true },
+      { caller: "users", verb: "GET", target: "/users" },
+    ];
+
+    expect(
+      gradeHelperCase("http", unreadCallerSpec, "typescript", expected, [
+        { unit: "orders", verb: "GET", target: "/orders", confidence: "high" },
+        { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+      ]).verdict,
+    ).toBe("right");
+
+    expect(
+      gradeHelperCase("http", unreadCallerSpec, "typescript", expected, [
+        { unit: "orders", verb: "GET", target: null, confidence: "low" },
+        { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+      ]).verdict,
+    ).toBe("right");
+
+    const silentResult = gradeHelperCase(
+      "http",
+      unreadCallerSpec,
+      "typescript",
+      expected,
+      [{ unit: "users", verb: "GET", target: "/users", confidence: "high" }],
+    );
+    expect(silentResult.verdict).toBe("silent");
+    expect(silentResult.detail).toBe("orders GET /orders silent");
+
+    const wrongResult = gradeHelperCase(
+      "http",
+      unreadCallerSpec,
+      "typescript",
+      expected,
+      [
+        { unit: "orders", verb: "GET", target: "/users", confidence: "high" },
+        { unit: "users", verb: "GET", target: "/users", confidence: "high" },
+      ],
+    );
+    expect(wrongResult.verdict).toBe("wrong");
+    expect(wrongResult.detail).toBe("extra GET /users on orders");
+  });
+});
+
+for (const kind of HELPER_KINDS) {
+  describe(`helpers/${kind} conformance`, () => {
+    const cases = HELPER_CASES_BY_KIND[kind];
+    const recorded = readRecordedFile(kind);
+    const bugs = readHelperBugs(kind);
+    const bugMap = new Map(
+      bugs.map((entry) => [`${entry.case}/${entry.language}`, entry]),
+    );
+
+    it(`lists only valid case/language pairs in helpers/${kind}/bugs.json`, () => {
+      const valid = new Set(
+        cases.flatMap((spec) =>
+          HELPER_LANGUAGES.map((lang) => `${spec.name}/${lang}`),
+        ),
+      );
+      for (const entry of bugs) {
+        expect(
+          valid.has(`${entry.case}/${entry.language}`),
+          `unknown bugs.json entry in helpers/${kind}: ${entry.case}/${entry.language}`,
+        ).toBe(true);
+      }
+    });
+
+    for (const spec of cases) {
+      for (const language of HELPER_LANGUAGES) {
+        const id = `${spec.name}/${language}`;
+        const known = bugMap.get(id);
+
+        it(id, () => {
+          const raw = recorded[spec.name]?.[language];
+          expect(
+            raw,
+            `Missing recorded entries for ${kind}/${id} in helpers/${kind}/recorded.json`,
+          ).toBeDefined();
+          const expected = normalizeRecorded(kind, raw ?? []);
+
+          const root = path.join(
+            os.tmpdir(),
+            `suss-conformance-helpers-${kind}`,
+          );
+          const out = runDirectory(root, `${spec.name}-${language}`);
+          try {
+            const summaries = extractCopy(
+              caseDir(kind, spec.name, language),
+              HELPER_RUNNERS[kind][language],
+              out,
+            );
+            const extracted = extractHelperAccesses(kind, summaries);
+            const askResults = new Map<string, AskJson>();
+            for (const question of askQuestionsFor(kind, expected)) {
+              askResults.set(question, askQuestion(question, out));
+            }
+
+            const result = gradeHelperCase(
+              kind,
+              spec,
+              language,
+              expected,
+              extracted,
+              askResults,
+            );
+
+            if (known !== undefined) {
+              expect(
+                result.verdict,
+                `${kind}/${id} is listed in bugs.json as "${known.verdict}" (${known.detail}), got "${result.verdict}" (${result.detail}). If fixed, remove it from helpers/${kind}/bugs.json.`,
+              ).toBe(known.verdict);
+              expect(
+                result.detail,
+                `${kind}/${id} changed detail in bugs.json: expected "${known.detail}", got "${result.detail}". Update helpers/${kind}/bugs.json if this change is expected.`,
+              ).toBe(known.detail);
+              return;
+            }
+
+            expect(
+              result.verdict,
+              `${kind}/${id} failed: ${result.verdict} (${result.detail})`,
+            ).toBe("right");
+          } finally {
+            removeRunDirectory(out);
+          }
+        });
+      }
+    }
+  });
+}

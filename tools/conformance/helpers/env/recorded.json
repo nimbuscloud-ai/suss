@@ -1,0 +1,357 @@
+{
+  "plain-param": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ]
+  },
+  "default-param": {
+    "typescript": [
+      {
+        "caller": "defaultRegion",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "defaultRegion",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "defaultRegion",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ]
+  },
+  "object-param": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ]
+  },
+  "class-method": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ]
+  },
+  "ctor-prefix": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ]
+  },
+  "chained-helpers": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ]
+  },
+  "imported-helper": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET"
+      }
+    ]
+  },
+  "two-params": {
+    "typescript": [
+      {
+        "caller": "ordersHost",
+        "variable": "ORDERS_HOST"
+      },
+      {
+        "caller": "usersPort",
+        "variable": "USERS_PORT"
+      }
+    ],
+    "python": [
+      {
+        "caller": "ordersHost",
+        "variable": "ORDERS_HOST"
+      },
+      {
+        "caller": "usersPort",
+        "variable": "USERS_PORT"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "ordersHost",
+        "variable": "ORDERS_HOST"
+      },
+      {
+        "caller": "usersPort",
+        "variable": "USERS_PORT"
+      }
+    ]
+  },
+  "unknown-arg": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "dynamicSetting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "dynamicSetting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "dynamicSetting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ]
+  },
+  "reassigned-param": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "APP_REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ]
+  },
+  "conditional-param": {
+    "typescript": [
+      {
+        "caller": "loadSetting",
+        "variable": "PRIMARY_URL"
+      },
+      {
+        "caller": "loadSetting",
+        "variable": "REPLICA_URL"
+      }
+    ],
+    "python": [
+      {
+        "caller": "loadSetting",
+        "variable": "PRIMARY_URL"
+      },
+      {
+        "caller": "loadSetting",
+        "variable": "REPLICA_URL"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "loadSetting",
+        "variable": "PRIMARY_URL"
+      },
+      {
+        "caller": "loadSetting",
+        "variable": "REPLICA_URL"
+      }
+    ]
+  }
+}
