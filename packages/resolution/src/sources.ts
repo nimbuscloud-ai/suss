@@ -105,47 +105,92 @@ export function sourceLeavesOf(
 
   const imports = answerRows(db, "wantedSourceImport", key);
   const leaves: SourceLeaf[] = [];
-  const seen = new Set<string>([key]);
-  const queue: Array<Omit<SourceLeaf, "end">> = [
-    { key, path: [], computedAt: null, conversions: [] },
-  ];
+  const start: Place = { key, path: [], computedAt: null, conversions: [] };
+  const known = new Map([[key, new Set([pathKeyOf(start)])]]);
+  const queue: Reached[] = [{ place: start, from: null }];
   for (let at = 0; at < queue.length; at += 1) {
     const here = queue[at];
-    const of = parameters.get(here.key);
+    const { place } = here;
+    const of = parameters.get(place.key);
     if (of !== undefined) {
-      leaves.push({ ...here, end: { is: "parameter", of } });
+      leaves.push({ ...place, end: { is: "parameter", of } });
       continue;
     }
-    const out = steps.get(here.key) ?? [];
-    if (out.length === 0 || endsAt(here.key)) {
-      const imported = imports.find(([, member]) => member === here.key);
-      leaves.push({ ...here, end: endOf(db, key, here.key, imported) });
+    const out = steps.get(place.key) ?? [];
+    if (out.length === 0 || endsAt(place.key)) {
+      const imported = imports.find(([, member]) => member === place.key);
+      leaves.push({ ...place, end: endOf(db, key, place.key, imported) });
       continue;
     }
     for (const step of out) {
-      if (seen.has(step.to)) {
+      const next = placeAfter(place, step);
+      const paths = known.get(next.key) ?? new Set();
+      known.set(next.key, paths);
+      if (
+        paths.has(pathKeyOf(next)) ||
+        paths.size >= MOST_PATHS ||
+        timesOnTheWay(next.key, here) > 1
+      ) {
         continue;
       }
-      seen.add(step.to);
-      queue.push({
-        key: step.to,
-        path:
-          step.property === null ? here.path : [step.property, ...here.path],
-        computedAt: here.computedAt ?? (step.computed ? here.key : null),
-        conversions:
-          step.conversion === null
-            ? here.conversions
-            : [...here.conversions, step.conversion],
-      });
+      paths.add(pathKeyOf(next));
+      queue.push({ place: next, from: here });
     }
   }
-  return leaves.sort((a, b) => a.key.localeCompare(b.key));
+  return leaves.sort(
+    (a, b) =>
+      a.key.localeCompare(b.key) ||
+      a.path.join(".").localeCompare(b.path.join(".")),
+  );
+}
+
+/** A chain member and the path from it to the value. */
+type Place = Omit<SourceLeaf, "end">;
+
+/** A place the walk got to, and the one it came from. */
+interface Reached {
+  readonly place: Place;
+  readonly from: Reached | null;
 }
 
 /**
- * The chain's steps, by the member each leaves from. Two steps can lead
- * to one member, and the walk keeps the path of the first, so their
- * order decides which path a leaf gets.
+ * How many paths to one member the walk tells apart. Every
+ * `out = out.data || out` doubles them, so a run of those needs a limit.
+ */
+const MOST_PATHS = 8;
+
+function placeAfter(place: Place, step: Step): Place {
+  const { path, computedAt, conversions } = place;
+  return {
+    key: step.to,
+    path: step.property === null ? path : [step.property, ...path],
+    computedAt: computedAt ?? (step.computed ? place.key : null),
+    conversions:
+      step.conversion === null
+        ? conversions
+        : [...conversions, step.conversion],
+  };
+}
+
+const pathKeyOf = ({ path, computedAt }: Place): string =>
+  JSON.stringify([computedAt !== null, ...path]);
+
+/**
+ * How often the walk went through a member to get here. A loop such as
+ * `page = page.next` makes a longer path every time round, and going round
+ * once is enough to say that `page` can be more than one place.
+ */
+function timesOnTheWay(key: string, reached: Reached): number {
+  let times = 0;
+  for (let at: Reached | null = reached; at !== null; at = at.from) {
+    times += Number(at.place.key === key);
+  }
+  return times;
+}
+
+/**
+ * The chain's steps, by the member each leaves from. Past `MOST_PATHS`
+ * their order decides which paths to a member are kept.
  */
 function stepsFrom(db: Database, key: string): Map<string, Step[]> {
   const steps = new Map<string, Step[]>();

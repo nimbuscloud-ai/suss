@@ -40,7 +40,7 @@ describe("askSources", () => {
     ]);
   });
 
-  it("keeps the same path to a parameter that two reads lead to, whatever order the facts came in", () => {
+  it("gives both paths to a parameter that two reads lead to, whatever order the facts came in", () => {
     // `const id = flag ? req.query.id : req.body.id`
     const facts: Array<[string, ...string[]]> = [
       ["func", "handler"],
@@ -56,7 +56,10 @@ describe("askSources", () => {
       (askSources(databaseOf(stated), ["id"]).get("id") ?? []).map(
         ({ path }) => path,
       );
-    expect(pathsOf(facts)).toEqual([["query", "id"]]);
+    expect(pathsOf(facts)).toEqual([
+      ["body", "id"],
+      ["query", "id"],
+    ]);
     expect(pathsOf([...facts].reverse())).toEqual(pathsOf(facts));
   });
 
@@ -242,6 +245,56 @@ describe("askSources", () => {
         end: { is: "other" },
       },
     ]);
+  });
+
+  /** Where `out` can be in what the request gives back, for the values each write gives `out`. */
+  const placesOf = (writes: Array<[string, ...string[]]>) =>
+    askSources(
+      databaseOf([
+        ["call", "request", "clientRef"],
+        ["binds", "out", "request"],
+        ...writes,
+      ]),
+      ["out"],
+      undefined,
+      "wantedInputRead",
+    )
+      .get("out")
+      ?.map(({ key, path }) => [key, ...path]);
+
+  it("gives both places of `out = out.data || out`", () => {
+    expect(
+      placesOf([
+        ["binds", "out", "either"],
+        ["fallbackBranch", "either", "dataRead"],
+        ["fallbackBranch", "either", "request"],
+        ["readsProperty", "dataRead", "request", "data"],
+      ]),
+    ).toEqual([["request"], ["request", "data"]]);
+  });
+
+  it("goes round a loop that reads `out = out.next` once", () => {
+    expect(
+      placesOf([
+        ["binds", "out", "nextRead"],
+        ["readsProperty", "nextRead", "out", "next"],
+      ]),
+    ).toEqual([["request"], ["request", "next"]]);
+  });
+
+  it("stops telling paths apart when each step doubles them", () => {
+    const steps = Array.from({ length: 30 }, (_, i) => i);
+    const places = placesOf([
+      ...steps.flatMap(
+        (i): Array<[string, ...string[]]> => [
+          ["binds", i === 0 ? "out" : `out${i}`, `read${i}`],
+          ["binds", i === 0 ? "out" : `out${i}`, `out${i + 1}`],
+          ["readsProperty", `read${i}`, `out${i + 1}`, `field${i}`],
+        ],
+      ),
+      ["binds", "out30", "request"],
+    ]);
+    expect(places?.length).toBe(8);
   });
 
   it("asks nothing for no values", () => {

@@ -2058,6 +2058,23 @@ by the value asked about: `wantedSourceHop`, `wantedSourceRead`,
 the members. `sourceLeavesOf` rebuilds the walk from them and returns
 each place it ended, with the path of properties read on the way.
 
+Two ways can lead to the same member, and each gives a place:
+
+```ts
+let body = await res.json();
+if (isWrapped) {
+  body = body.data;
+}
+return body.items; // `items` or `data.items` of the response
+```
+
+Both ways end at `res.json()`, one with an empty path and one with
+`data`, so the answer has that member twice. A reader that needs one
+place can tell that there isn't one. In a loop, `page = page.next` makes
+the path longer every time round, and the walk goes round once. A run of
+`out = out.data || out` doubles the paths at each line, so the walk
+follows at most eight paths to one member.
+
 A parameter ends the walk whatever steps lead on from it. A parameter
 of the unit is an input, and the adapter writes it as an `input`
 value. A parameter of a helper the walk entered through a call's
