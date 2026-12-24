@@ -1,0 +1,8 @@
+{
+  "lang": "python",
+  "packs": ["fastapi"],
+  "install": "pip",
+  "start": [".venv/bin/python", "serve.py"],
+  "packages": ["fastapi"],
+  "versions": ["0"]
+}
