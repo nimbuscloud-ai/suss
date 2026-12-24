@@ -43,6 +43,40 @@ describe("where an app goes", () => {
     expect(uses.arguments).toEqual([]);
   });
 
+  it("lists each place that has it, in the function it is passed to as well", () => {
+    const uses = usesAfter([
+      ...BUILT,
+      ...SETUP,
+      ["callArg", "setupCall", "0", "main#app"],
+      ["binds", "setupFn#read", "setupFn#server"],
+    ]);
+
+    expect([...uses.places].sort()).toEqual([
+      "made",
+      "main#app",
+      "setupFn#read",
+      "setupFn#server",
+    ]);
+  });
+
+  it("follows it into a function taken out of an object, `const { setup } = helpers`", () => {
+    const uses = usesAfter([
+      ...BUILT,
+      ["callArg", "setupCall", "0", "main#app"],
+      ["call", "setupCall", "main#setup"],
+      ["binds", "main#setup", "main#taken"],
+      ["readsProperty", "main#taken", "main#helpers", "setup"],
+      ["binds", "main#helpers", "helpers"],
+      ["objectValue", "helpers"],
+      ["holdsProperty", "helpers", "setup", "setupFn"],
+      ["func", "setupFn"],
+      ["paramOf", "setupFn", "0", "setupFn#server"],
+    ]);
+
+    expect(uses.places).toContain("setupFn#server");
+    expect([...uses.into]).toEqual(["setupCall"]);
+  });
+
   it("lists a call it is passed to, by position or by keyword", () => {
     const uses = usesAfter([
       ...BUILT,
