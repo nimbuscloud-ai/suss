@@ -1,7 +1,7 @@
 /**
  * Where a value is declared under a name, read from the facts: the
- * declaration a name `binds` to in its own file, or, for a name bound to
- * an import, what the module exports under the imported name, followed
+ * declaration the name has in its own file, or, for a name bound to an
+ * import, what the module exports under the imported name, followed
  * through renames and re-exports. The module's exports come from the
  * store's export table, stated only as far as each file's export
  * statements.
@@ -12,6 +12,8 @@
  */
 
 import { Node } from "ts-morph";
+
+import { declarationKeysOf } from "@suss/resolution";
 
 import { nodeId } from "../facts/extract.js";
 import { loadedFileOf, loadsBehind } from "../facts/moduleLoads.js";
@@ -37,8 +39,8 @@ function declarationOfName(
   seen.add(value);
   const access = store.factAccess();
   access.state(value);
-  for (const row of access.db.lookup("binds", 0, nodeId(value))) {
-    const bound = access.nodeOf(String(row[1]));
+  for (const key of declarationKeysOf(access.db, nodeId(value))) {
+    const bound = access.nodeOf(key);
     if (bound === undefined) {
       continue;
     }
