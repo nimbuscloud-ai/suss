@@ -57,6 +57,7 @@ import {
   stringLiteralValue,
   stripDecorators,
 } from "../ast.js";
+import { namesBoundBy } from "../body/patterns.js";
 import { receiverFormOf, writtenReceiver } from "../receivers.js";
 import { bindModule } from "../scope.js";
 import {
@@ -72,7 +73,6 @@ import {
   namedRestName,
   namedRestUse,
 } from "./namedRest.js";
-import { namesBoundBy } from "./nameFlow.js";
 import {
   type RawWrite,
   type RewrittenNames,
@@ -91,7 +91,10 @@ import type { PyNode } from "../parser.js";
  * A node's identity across the whole run. The end is part of it because a
  * call and its callee start at the same offset.
  */
-export function nodeId(filePath: string, node: PyNode): string {
+export function nodeId(
+  filePath: string,
+  node: Pick<PyNode, "startIndex" | "endIndex">,
+): string {
   return `${filePath}:${node.startIndex}-${node.endIndex}`;
 }
 
@@ -2831,12 +2834,9 @@ export function rewrittenNamesOf(
     const [functions, imports] = functionsAndImportsIn(rootNode);
     found = rewrittenNamesIn(rootNode, {
       path: filePath,
-      functions,
       imports,
       written: writtenNamesIn(filePath, rootNode, functions),
-      keyOfName: (name) => ownedKey(filePath, functionBinding(name), name.text),
-      keyOfNode: (node) => nodeId(filePath, node),
-      boundInClass: bodyWrites,
+      keyAt: (at) => nodeId(filePath, at),
     });
     byPath.set(filePath, found);
   }
@@ -2877,7 +2877,10 @@ export function parameterWrittenAgain(
   const rewritten = rewrittenNamesOf(filePath, name.tree);
   const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
   const found = key === undefined ? undefined : rewritten?.names.get(key);
-  return found === undefined || found.owner === null || found.parameter === null
+  return found === undefined ||
+    found.owner === null ||
+    found.parameter === null ||
+    found.inComprehensions.some(({ at }) => isWithin(name, at.parent))
     ? null
     : {
         root: found.owner,
@@ -2885,6 +2888,11 @@ export function parameterWrittenAgain(
         writes: found.writes.map((write) => write.target),
       };
 }
+
+const isWithin = (node: PyNode, around: PyNode | null): boolean =>
+  around !== null &&
+  around.startIndex <= node.startIndex &&
+  node.endIndex <= around.endIndex;
 
 const isOfComprehension = ({ at }: RawWrite): boolean =>
   at.type === "for_in_clause";
@@ -2901,7 +2909,7 @@ function writtenNamesIn(
       const owner = scope === null ? null : functionOwning(name, scope);
       const key = ownedKey(filePath, owner, name);
       const known = found.get(key);
-      const inComprehension = all.some(isOfComprehension);
+      const inComprehensions = all.filter(isOfComprehension);
       const writes = all.filter(
         (write) => write.given === null && !isOfComprehension(write),
       );
@@ -2914,7 +2922,10 @@ function writtenNamesIn(
             (one) => one.text === name,
           ) ?? null,
         writes: [...(known?.writes ?? []), ...writes],
-        isInComprehension: known?.isInComprehension === true || inComprehension,
+        inComprehensions: [
+          ...(known?.inComprehensions ?? []),
+          ...inComprehensions,
+        ],
       });
     }
   };
