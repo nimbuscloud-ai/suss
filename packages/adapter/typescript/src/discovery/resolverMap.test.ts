@@ -70,6 +70,10 @@ describe("a resolver map put together from other parts", () => {
       query("{ exhibits: () => 1, ...desk() }"),
       "const fields = { hours: () => 2 }; export function desk() { return fields; }",
     ],
+    "a function that returns another function's result": [
+      query("{ exhibits: () => 1, ...desk() }"),
+      "function open() { return { hours: () => 2 }; } export function desk() { return open(); }",
+    ],
     "a constant set to a function's result": [
       query("{ exhibits: () => 1, ...desk }"),
       "function open() { return { hours: () => 2 }; } export const desk = open();",
@@ -143,10 +147,6 @@ describe("a resolver suss knows by its field alone", () => {
     "Object.assign with another map": [
       query("Object.assign({ exhibits: () => 1 }, desk)"),
       "export const desk = { hours: () => 2 };",
-    ],
-    "a function that returns another function's result": [
-      query("{ exhibits: () => 1, ...desk() }"),
-      "function open() { return { hours: () => 2 }; } export function desk() { return open(); }",
     ],
     "a parameter spread into the result of a function called twice": [
       query("{ exhibits: () => 1, ...desk({ hours: () => 2 }) }"),

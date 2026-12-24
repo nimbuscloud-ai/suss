@@ -315,6 +315,17 @@ export const load = () => api.get("/orders");
     'import axios from "axios";\nexport const last = () => axios.create({ baseURL: "/v1" });\n',
     'import axios from "axios";\nexport const last = () => axios.create({ baseURL: "/v2" });\n',
   ),
+  returnedThroughThree(
+    "the options of a route",
+    ["fastify"],
+    `import Fastify from "fastify";
+export const orders: any = undefined;
+const app = Fastify();
+app.route(first());
+`,
+    'export const last = (): any => ({ method: "GET", url: "/v1", handler: () => 1 });\n',
+    'export const last = (): any => ({ method: "GET", url: "/v2", handler: () => 1 });\n',
+  ),
 ];
 
 const EDITS: readonly Edit[] = [

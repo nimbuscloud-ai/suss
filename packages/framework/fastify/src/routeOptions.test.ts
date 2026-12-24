@@ -6,7 +6,11 @@
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { createTestProject } from "@suss/test-project";
+import {
+  callsThatMayReturnAnother,
+  callsThatReturnIt,
+  createTestProject,
+} from "@suss/test-project";
 
 import { fastifyFramework } from "./index.js";
 
@@ -124,6 +128,37 @@ describe("app.route()", () => {
             };`,
       }),
     ).toEqual(["POST /items 202"]);
+  });
+
+  const returned = (functions: string, call: string): string => `
+    function make() { return { method: "GET", url: "/items", handler: list }; }
+    ${functions}
+    app.route(${call});`;
+
+  it.each(callsThatReturnIt)(
+    "reads options that come through $name",
+    async ({ functions, call }) => {
+      expect(await routesIn(returned(functions, call))).toEqual([
+        "GET /items 200",
+      ]);
+    },
+  );
+
+  it.each(callsThatMayReturnAnother)(
+    "reads none of the options through $name",
+    async ({ functions, call }) => {
+      expect(await routesIn(returned(functions, call))).toEqual(["? ?"]);
+    },
+  );
+
+  it("doesn't read options that a library's function makes in the end", async () => {
+    expect(
+      await routesIn(`
+        import { defineRoute } from "route-kit";
+        const first = () => defineRoute({ method: "GET", url: "/items", handler: list });
+        const made = () => first();
+        app.route(made());`),
+    ).toEqual(["? ?"]);
   });
 
   it("lists the route when its handler is a parameter", async () => {
