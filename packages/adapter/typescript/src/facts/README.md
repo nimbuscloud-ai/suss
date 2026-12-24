@@ -220,12 +220,6 @@ answer for each value is then read over every file the question read,
 which can be more files than that value alone would have led to. The
 single-value methods ask the same question with one value in it.
 
-`SUSS_RESOLUTION_ON_DEMAND=0` runs the rules without the rewrite. With
-no demand facts to read, the store follows every import of every file
-it extracts. That reads the whole import closure of the value's file,
-which is more than the question needs and slow on a large project, but
-the answers are the same.
-
 Nearly every file in the project gets asked the gate question, so suss
 works it out for all of them at once. `moduleGraph.ts` resolves each
 module specifier once, keeps the edge, and derives `reachesPackage` over

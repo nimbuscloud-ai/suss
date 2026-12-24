@@ -103,10 +103,7 @@ function builtProgram(
     ...languageRules,
     ...RESOLUTION_QUESTIONS,
   ];
-  const program =
-    process.env.SUSS_RESOLUTION_ON_DEMAND === "0"
-      ? { rules, demandDriven: [], demands: [] }
-      : deriveOnDemand(rules, complete);
+  const program = deriveOnDemand(rules, complete);
   refuseClearedRowsFromSource(program);
   cache.set(languageRules, program);
   return program;
@@ -165,10 +162,6 @@ function clearedRelationsFromSource(program: OnDemandRules): string[] {
  * The questions asked under an allocation site are left out, which
  * drops every rule behind them, so a caller that never mentions a
  * context pays nothing for the second closure.
- *
- * `SUSS_RESOLUTION_ON_DEMAND=0` runs the same rules unrestricted. Both
- * settings give the same answers; they differ in how much never gets
- * derived at all.
  */
 export function resolutionProgram(
   languageRules: readonly Rule[] = NO_LANGUAGE_RULES,
@@ -192,13 +185,9 @@ export function resolutionUnderProgram(
 
 /**
  * What a caller takes back once it has read an answer: the question and
- * every relation derived under it. Empty when nothing is demand-driven,
- * since then the answers themselves are what clearing would remove.
+ * every relation derived under it.
  */
 export function queryFacts(program: OnDemandRules): readonly string[] {
-  if (program.demandDriven.length === 0) {
-    return [];
-  }
   const known = queryFactsByProgram.get(program);
   if (known !== undefined) {
     return known;
@@ -382,11 +371,6 @@ function valuesTouched(
   for (const relation of queryFacts(program)) {
     addStrings(values, db.facts(relation));
   }
-  if (program.demandDriven.length === 0) {
-    for (const relation of ASKING_RELATIONS) {
-      addStrings(values, db.facts(relation));
-    }
-  }
   completeRelations(program).forEach((relation, at) => {
     addStrings(values, db.facts(relation).slice(countsBefore[at] ?? 0));
   });
@@ -448,10 +432,7 @@ export function askResolution(
   const countsBefore = rowCounts(db, complete);
   evaluate(db, program.rules);
   observer?.evaluated(asking, fresh, valuesTouched(db, program, countsBefore));
-  const forget = queryFacts(program);
-  if (forget.length > 0) {
-    clearRelations(db, program.rules, forget);
-  }
+  clearRelations(db, program.rules, queryFacts(program));
 }
 
 /** Which value-and-site pairs have been asked about, per database. */
@@ -571,7 +552,6 @@ export function askResolutionUnder(
   for (const { pair } of fresh) {
     db.add("wantedUnder", [pair[0], pair[1]]);
   }
-  const forget = queryFacts(program);
   const complete = observer === undefined ? [] : completeRelations(program);
   const countsBefore = rowCounts(db, complete);
   const clearDerived = (): void => {
@@ -580,9 +560,7 @@ export function askResolutionUnder(
       fresh.map(({ key }) => key),
       valuesTouched(db, program, countsBefore),
     );
-    if (forget.length > 0) {
-      clearRelations(db, program.rules, forget);
-    }
+    clearRelations(db, program.rules, queryFacts(program));
   };
 
   const budget = rowBudget(questionBudget);
@@ -595,12 +573,6 @@ export function askResolutionUnder(
     spend.rows += error.examined;
     spend.abandoned += 1;
     chargeQuestion("abandoned");
-    // Clearing covers these when the rules are demand-driven, and this
-    // covers them when they are not.
-    db.retract(
-      "wantedUnder",
-      fresh.map(({ pair }) => [pair[0], pair[1]]),
-    );
     clearDerived();
     chargeAbandoned(
       fresh.map(({ pair }) => `${pair[0]} under ${pair[1]}`).join(", "),

@@ -108,7 +108,6 @@ import {
   extractExportFacts,
   extractFileFacts,
   factKeyOf,
-  importedModuleKeys,
   loadsProjectFile,
   NO_RUNTIME_SPELLINGS,
   type NodeTable,
@@ -698,11 +697,9 @@ export class ResolutionStore {
    *
    * Noting the lookups costs the question a share of its time, and most
    * questions are asked once, so a question notes them only once it has
-   * had to be asked again. Until then, as without demand, only an
-   * unchanged fact count says the answer is the same. Without demand the
-   * rules keep every conclusion between questions, so a question's own
-   * lookups miss what earlier questions derived for it. A question that
-   * started on another question's leftovers gets the count too.
+   * had to be asked again. Until then only an unchanged fact count says
+   * the answer is the same. A question that started on another question's
+   * leftovers gets the count too.
    */
   private remembered<T>(key: string, ask: () => T): T {
     const known = this.answers.get(key);
@@ -721,7 +718,7 @@ export class ResolutionStore {
     }
     const callerReads = this.callerReads;
     const { value, reads } =
-      known === undefined || QUERY_FACTS.length === 0
+      known === undefined
         ? { value: ask(), reads: null }
         : noteReads(this.db, DERIVED_AGAIN, ask);
     this.answers.set(key, {
@@ -2827,14 +2824,12 @@ export class ResolutionStore {
     // Stating a caller's calls can leave every file it needs read already,
     // and the rules still have to run over what was stated.
     while (pending.length > 0 || this.stale) {
-      const readThisRound: SourceFile[] = [];
       for (const sourceFile of pending) {
         const filePath = sourceFile.getFilePath();
         if (read.has(filePath)) {
           continue;
         }
         read.add(filePath);
-        readThisRound.push(sourceFile);
         // Even an empty answer read these files: their content decided
         // there was nothing to find, so a change to any of them can
         // change the answer.
@@ -2844,7 +2839,7 @@ export class ResolutionStore {
       this.derive();
 
       pending = [];
-      for (const moduleKey of this.demandedModules(readThisRound)) {
+      for (const moduleKey of this.demandedModules()) {
         if (considered.has(moduleKey)) {
           continue;
         }
@@ -2854,7 +2849,7 @@ export class ResolutionStore {
           pending.push(sourceFile);
         }
       }
-      for (const target of this.demandedCallees(readThisRound)) {
+      for (const target of this.demandedCallees()) {
         const targetPath = target.getFilePath();
         if (callersRead.has(targetPath)) {
           continue;
@@ -2867,14 +2862,9 @@ export class ResolutionStore {
 
   /**
    * Module keys the rules are waiting on. Demand facts are cleared
-   * between queries, so the demand relations contain this query's
-   * alone; the unrestricted program has none, and follows the imports
-   * of the files read this round instead.
+   * between queries, so the demand relations contain this query's alone.
    */
-  private demandedModules(readThisRound: readonly SourceFile[]): string[] {
-    if (RESOLUTION_PROGRAM.demands.length === 0) {
-      return readThisRound.flatMap(importedModuleKeys);
-    }
+  private demandedModules(): string[] {
     return MODULE_DEMANDS.flatMap((relation) =>
       this.db.facts(relation).map((tuple) => String(tuple[0])),
     );
@@ -2882,14 +2872,9 @@ export class ResolutionStore {
 
   /**
    * The files of the functions whose callers the rules are waiting on,
-   * and of the classes whose subclasses they are waiting on. The
-   * unrestricted program says nothing about which those are, so every
-   * file read this round is one.
+   * and of the classes whose subclasses they are waiting on.
    */
-  private demandedCallees(readThisRound: readonly SourceFile[]): SourceFile[] {
-    if (RESOLUTION_PROGRAM.demands.length === 0) {
-      return [...readThisRound];
-    }
+  private demandedCallees(): SourceFile[] {
     return [...CALLER_DEMANDS, ...SUBCLASS_DEMANDS].flatMap((relation) =>
       this.db.facts(relation).flatMap((tuple) => {
         const callee = this.table.byId.get(String(tuple[0]));
@@ -2904,9 +2889,6 @@ export class ResolutionStore {
    * Nothing is left half-done, so the store is not stale afterwards.
    */
   private forgetQuery(): void {
-    if (QUERY_FACTS.length === 0) {
-      return;
-    }
     clearRelations(this.db, RESOLUTION_PROGRAM.rules, QUERY_FACTS);
     this.stale = false;
   }
@@ -2934,9 +2916,6 @@ export class ResolutionStore {
    * over the loaded closure, orders it by the file's own statements.
    */
   private rederiveExportsOf(filePath: string): void {
-    if (QUERY_FACTS.length === 0) {
-      return;
-    }
     this.db.retract("wantedModuleExport", [
       ...this.db.lookup("wantedModuleExport", 0, filePath),
     ]);

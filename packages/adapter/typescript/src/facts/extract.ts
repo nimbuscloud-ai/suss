@@ -110,7 +110,6 @@ import { isSubpathOf } from "./moduleGraph.js";
 import {
   compilerResolvedPathOf,
   importEqualsSpecifierOf,
-  moduleLoadsOf,
 } from "./moduleLoads.js";
 import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
 import { specifierTargets } from "./specifierTargets.js";
@@ -3203,30 +3202,6 @@ const TOP_LEVEL_WRITE_KINDS: ReadonlySet<SyntaxKind> = new Set([
 function descendantIsReturned(fn: Node): boolean {
   const consumer = climbSyntax(fn).getParent();
   return consumer !== undefined && Node.isReturnStatement(consumer);
-}
-
-/**
- * The module each import and export declaration in a file refers to,
- * keyed the way the facts key it. Without the demand rewrite the rules
- * say nothing about which module a question needs next, so the store
- * follows all of these instead.
- */
-export function importedModuleKeys(sourceFile: SourceFile): string[] {
-  const keys = moduleLoadsOf(sourceFile)
-    .filter((load) => !Node.isImportDeclaration(load.at))
-    .map(
-      ({ at, specifier }) => compilerResolvedPathOf(at, specifier) ?? specifier,
-    );
-  for (const declaration of [
-    ...statementsOfKind(sourceFile, SyntaxKind.ImportDeclaration),
-    ...statementsOfKind(sourceFile, SyntaxKind.ExportDeclaration),
-  ]) {
-    const moduleKey = moduleKeyOf(declaration);
-    if (moduleKey !== null) {
-      keys.push(moduleKey);
-    }
-  }
-  return keys;
 }
 
 /** What a file re-exports from another module, under which names. */

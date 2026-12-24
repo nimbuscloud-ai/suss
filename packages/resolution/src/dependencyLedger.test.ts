@@ -15,7 +15,6 @@ import {
   unpackHashes,
   WatchedMap,
 } from "./dependencyLedger.js";
-import { RESOLUTION_QUESTIONS, RESOLUTION_RULES } from "./index.js";
 import {
   askResolution,
   askResolutionUnder,
@@ -88,25 +87,6 @@ describe("DependencyLedger", () => {
     ledger.charging(later, () => askResolution(db, [`${ORDERS}#load`]));
 
     expect(later.values).toContain(`${BILLING}:10-40`);
-  });
-
-  it("reads what a question touched from its answers when nothing is derived on demand", () => {
-    const db = boundProject();
-    const ledger = new DependencyLedger([ORDERS, BILLING]);
-    observeDemand(db, ledger);
-    const everything = {
-      rules: [...RESOLUTION_RULES, ...RESOLUTION_QUESTIONS],
-      demandDriven: [],
-      demands: [],
-    };
-    const charge = noDependencies();
-
-    ledger.charging(charge, () =>
-      askResolution(db, [`${ORDERS}#load`], "wanted", everything),
-    );
-
-    expect(charge.values).toContain(`${ORDERS}#load`);
-    expect(charge.values).toContain(`${BILLING}:10-40`);
   });
 
   it("charges every piece of work that is running, the outer one included", async () => {
