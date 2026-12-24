@@ -1513,6 +1513,10 @@ heldBy(x, y)                     the value built at x is held at y: x
                                  own listed in returnsReceiver, or a
                                  read of it off an object it is written
                                  into, wherever that object goes
+passesValueTo(c, f)              the call c, which is passed it, runs the
+                                 project function f: `callsFunction`, or
+                                 what the callee comes to
+wantedHeldAt(x, y)               each of those places
 wantedHeldCall(x, c, n)          the method n is called on it at c
 wantedHeldArgument(x, c)         it is passed to the call c
 wantedHeldInto(x, c)             c is one of those, and goes to a project

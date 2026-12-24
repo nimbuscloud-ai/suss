@@ -77,7 +77,7 @@ export function heldByRules(namespaceImport: Term): Rule[] {
       [
         lit("heldBy", x, z),
         lit("callArg", r, v("k"), z),
-        lit("callsFunction", r, v("f")),
+        lit("passesValueTo", r, v("f")),
         lit("paramOf", v("f"), v("k"), y),
       ],
       "a parameter",
@@ -88,10 +88,19 @@ export function heldByRules(namespaceImport: Term): Rule[] {
       [
         lit("heldBy", x, z),
         lit("callKeywordArg", r, v("k"), z),
-        lit("callsFunction", r, v("f")),
+        lit("passesValueTo", r, v("f")),
         lit("paramNamed", v("f"), v("k"), y),
       ],
       "a parameter by keyword",
+    ),
+    // `callsFunction` starts from the function and misses a callee taken out
+    // of an object, `const { setup } = require("./setup")`. The call is known
+    // here, so what its callee comes to counts too.
+    rule("passesValueTo", [r, v("f")], [lit("callsFunction", r, v("f"))]),
+    rule(
+      "passesValueTo",
+      [r, v("f")],
+      [lit("call", r, c), lit("comesTo", c, v("f"))],
     ),
     rule(
       "heldBy",
@@ -139,6 +148,7 @@ const ARGUMENTS = ["callArg", "callKeywordArg"];
  * so a row cleared with it comes back when the question is asked again.
  */
 export const HELD_BY_QUESTIONS: readonly Rule[] = [
+  rule("wantedHeldAt", [x, z], [lit(HOLDERS_QUESTION, x), lit("heldBy", x, z)]),
   rule(
     "wantedHeldCall",
     [x, c, n],
@@ -171,7 +181,7 @@ export const HELD_BY_QUESTIONS: readonly Rule[] = [
         lit(HOLDERS_QUESTION, x),
         lit("heldBy", x, z),
         lit(passed ?? "", c, v("k"), z),
-        lit("callsFunction", c, v("f")),
+        lit("passesValueTo", c, v("f")),
         lit(parameter ?? "", v("f"), v("k"), y),
       ],
     ),
@@ -224,6 +234,8 @@ export const HELD_BY_QUESTIONS: readonly Rule[] = [
 
 /** Where one value goes, as the rules found it. */
 export interface HeldUses {
+  /** Each place that has it, the expression that built it included. */
+  places: readonly string[];
   /** Each method called on it, by the call's key. */
   calls: readonly { call: string; method: string }[];
   /** Each call it is passed to, by position or keyword. */
@@ -259,6 +271,7 @@ export function heldUsesOf(
 export function readHeldUses(db: Database, key: string): HeldUses {
   const rows = (relation: string): string[][] => answerRows(db, relation, key);
   return {
+    places: rows("wantedHeldAt").map(([, place = ""]) => place),
     calls: rows("wantedHeldCall").map(([, call = "", method = ""]) => ({
       call,
       method,
