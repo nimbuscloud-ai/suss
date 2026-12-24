@@ -285,8 +285,15 @@ function testOfExpression(
       const kind = kindOfActionName(value, ownActionName);
       return kind !== null && !kinds.has(OTHER_KIND[kind])
         ? { type: "literal", value: action }
-        : value;
+        : textOfSymbol(value);
     });
+}
+
+/** `:show` as the text "show", so it can be compared with the action's name. */
+function textOfSymbol(value: ValueRef): ValueRef {
+  const text =
+    value.type === "unresolved" ? /^:(\w+[?!]?)$/.exec(value.sourceText) : null;
+  return text?.[1] === undefined ? value : { type: "literal", value: text[1] };
 }
 
 /**
