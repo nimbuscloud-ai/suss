@@ -26,6 +26,7 @@ import {
   moduleLoadsOf,
   withMembersTaken,
 } from "../facts/moduleLoads.js";
+import { loadedSourceOf } from "../listedFiles.js";
 
 import type { ResolutionStore } from "../facts/store.js";
 
@@ -290,23 +291,27 @@ export function resolvedModuleFile(
 }
 
 /**
- * The project's own source file `specifier` names, resolved from the
- * common directory every loaded file is under (the project root
- * when there's a tsconfig; the same anchor an in-memory fixture
- * project's files are under otherwise). Declaration files are left
- * out of both that directory and the candidate set: a factory is a
- * project's own function, never a `.d.ts`, and a global type root
- * living outside the project tree would otherwise widen the shared
- * directory to somewhere the specifier was never meant to resolve
- * from.
+ * The project's own source file `specifier` leads to, from the common
+ * directory of the files the run was asked to read. Source loaded from a
+ * sibling package would move that directory up, so every loaded file
+ * counts only when the first try finds none. A declaration file never
+ * counts: a factory is a function the project wrote.
  */
 function projectFileNamedBy(
   project: Project,
   specifier: string,
 ): SourceFile | null {
-  const files = project
-    .getSourceFiles()
-    .filter((sf) => !sf.isDeclarationFile());
+  const { listed, others } = loadedSourceOf(project);
+  return (
+    fileFromCommonDirectory(listed, specifier) ??
+    fileFromCommonDirectory([...listed, ...others], specifier)
+  );
+}
+
+function fileFromCommonDirectory(
+  files: readonly SourceFile[],
+  specifier: string,
+): SourceFile | null {
   const root = commonDirectoryOf(files.map((sf) => sf.getFilePath())) ?? "/";
   const target = withoutSourceExtension(path.resolve(root, specifier));
   for (const candidate of files) {

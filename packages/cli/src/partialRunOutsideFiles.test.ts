@@ -310,6 +310,63 @@ describe("a fragment in a folder that no import leads to", () => {
   );
 });
 
+describe("a fragment that a package the app imports defines too", () => {
+  const WITH_PARCELS: Files = {
+    "packages/parcels/package.json": json({
+      name: "@shop/parcels",
+      types: "src/index.ts",
+    }),
+    "packages/parcels/src/index.ts":
+      "export const label = (id: string): string => id;\n",
+    "packages/parcels/src/parts.graphql": PARTS,
+    "src/label.ts": 'export { label } from "@shop/parcels";\n',
+    "src/useOrder.ts": hookFor(
+      'import { graphql } from "./gql";\nimport { label } from "./label";\nconst ORDER = graphql(`query Order($id: ID!) { order(id: $id) { ...Parts } }`);\nlabel("order");',
+    ),
+  };
+  const ONLY_TYPE = json({ type: "module" });
+
+  it.each([
+    {
+      how: "the app writes its own in a .graphql file",
+      before: { "src/parts/order.graphql": null },
+      after: { "src/parts/order.graphql": PARTS_WITH_TOTAL },
+      fragments: [["id"], ["id total"]],
+    },
+    {
+      how: "the app writes its own in a TypeScript file",
+      before: { "src/parts/order.ts": null },
+      after: partsInTypeScript(PARTS_WITH_TOTAL),
+      fragments: [["id"], ["id total"]],
+    },
+    {
+      how: "a package.json puts the app's own in another package",
+      files: partsInTypeScript(PARTS_WITH_TOTAL),
+      before: { "src/parts/package.json": null },
+      after: { "src/parts/package.json": ONLY_TYPE },
+      fragments: [["id total"], []],
+    },
+  ])("is taken again when $how", async ({ fragments, files, ...edit }) => {
+    const { empty, reused } = await runBothWays(
+      inGraphqlApp({ ...edit, files: { ...WITH_PARCELS, ...files } }),
+      [],
+    );
+    const fragmentsIn = (run: Run): string[] =>
+      documentsOf(run).flatMap((document) =>
+        [...document.matchAll(/fragment Parts on Order \{([^}]*)\}/g)].map(
+          ([, selection = ""]) => selection.replace(/\s+/g, " ").trim(),
+        ),
+      );
+
+    expect([fragmentsIn(empty.before), fragmentsIn(empty.after)]).toEqual(
+      fragments,
+    );
+    expect(reused.made.text).toBe(empty.after.text);
+    expect(reused.undone.text).toBe(empty.before.text);
+    expect(reused.again.text).toBe(empty.after.text);
+  });
+});
+
 describe("a project whose packs read no GraphQL", () => {
   it("takes the whole run from the cache when a .graphql file is added", async () => {
     const { reused } = await runBothWays(
