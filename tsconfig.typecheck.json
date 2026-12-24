@@ -323,6 +323,9 @@
       "path": "tools/first-run/tsconfig.typecheck.json"
     },
     {
+      "path": "tools/growth/tsconfig.typecheck.json"
+    },
+    {
       "path": "tools/metamorphic/tsconfig.typecheck.json"
     },
     {
