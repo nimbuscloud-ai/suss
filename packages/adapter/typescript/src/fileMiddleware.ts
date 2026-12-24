@@ -17,11 +17,7 @@ import { recordFileDependency } from "./depTracking.js";
 import { moduleOpsFor } from "./discovery/declared.js";
 import { discoverFileConventions } from "./discovery/fileConvention.js";
 import { askedOnce } from "./readOnce.js";
-import {
-  matcherWrittenIn,
-  pathToRegexpSource,
-  routingDirectoryOf,
-} from "./servedBeside.js";
+import { matcherWrittenIn, pathToRegexpSource } from "./servedBeside.js";
 
 import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
 import type { FileMiddleware, PatternPack } from "@suss/extractor";
@@ -39,8 +35,9 @@ export interface InFrontOfRoute {
 
 /** The route a request is for, and where its file is. */
 export interface FileRoute {
-  file: string;
-  /** The directory its path is measured from, `app` for Next.js's `app/api/items/route.ts`. */
+  /** The directory its path is measured from. */
+  directory: string;
+  /** What the convention calls that directory, `app` for Next.js's `app/api/items/route.ts`. */
   root: string;
   /** Its path, with parameters as `{id}`, `{rest+}` and `{rest*}`. */
   path: string;
@@ -78,17 +75,13 @@ export function createFileMiddlewareReader(
     project.getSourceFile(file) !== undefined || host.fileExistsSync(file);
   return {
     inFrontOf(route, pack) {
-      const directory = routingDirectoryOf(route.file, route.root);
-      if (directory === null) {
-        return null;
-      }
       for (const declared of middlewareDeclaredBy(pack)) {
         const { runsInFrontOf } = declared.match;
         if (!runsInFrontOf.directories.includes(route.root)) {
           continue;
         }
         for (const name of runsInFrontOf.files) {
-          const file = path.join(path.dirname(directory), name);
+          const file = path.join(path.dirname(route.directory), name);
           // A file that isn't there is recorded too, since adding it later
           // changes this route.
           recordFileDependency(file);

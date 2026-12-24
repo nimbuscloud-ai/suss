@@ -1,5 +1,18 @@
-// filenameRoute.ts: turn where a file is into the route path it
-// serves, following the convention its pack declares.
+/**
+ * Turns where a file is into the route path it serves, following the
+ * convention its pack declares.
+ *
+ * The path starts below a directory with a name such as `app`. A folder
+ * above that one can have the same name: a container often has the
+ * project in `/app`, and a workspace can have a package in `apps/app`.
+ * So the search starts at the run's root, and the package the file is in
+ * decides between two.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+import { recordFileDependency } from "../depTracking.js";
 
 import type { BindingExtraction } from "@suss/extractor";
 
@@ -16,12 +29,18 @@ type FilenameRoute = Extract<
 export function routePathFromFile(
   filePath: string,
   convention: FilenameRoute,
+  runRoot?: string,
 ): string | null {
-  const belowRoot = segmentsBelowRoot(filePath, convention.root);
-  if (belowRoot === null) {
+  const directory = routingDirectoryOf(filePath, convention.root, runRoot);
+  if (directory === null) {
     return null;
   }
 
+  const belowRoot = filePath
+    .slice(directory.length)
+    .replace(/\.[^./]+$/, "")
+    .split("/")
+    .filter((segment) => segment.length > 0);
   const parts: string[] = [];
   belowRoot.forEach((segment, index) => {
     const isBasename = index === belowRoot.length - 1;
@@ -35,32 +54,86 @@ export function routePathFromFile(
   return `/${parts.join("/")}`;
 }
 
-/**
- * The parts of the path below the root directory, with the file
- * extension taken off the last one. Null when the root never appears.
- */
-function segmentsBelowRoot(filePath: string, root: string): string[] | null {
-  const all = filePath.split("/").filter((s) => s.length > 0);
-  const rootParts = root.split("/").filter((s) => s.length > 0);
+/** The directory a file's route path is measured from, or null when no directory above it has the root's name. */
+export function routingDirectoryOf(
+  filePath: string,
+  root: string,
+  runRoot?: string,
+): string | null {
+  const all = directoriesCalled(root, filePath);
+  if (all.length === 0) {
+    return null;
+  }
+  const project = projectAround(filePath, runRoot);
+  const found =
+    project === undefined ? all : all.filter((one) => isBelow(one, project));
+  if (found.length < 2) {
+    return found[0] ?? null;
+  }
+  // The first one counts, since `app/api/app/route.ts` serves `/api/app`.
+  // Which folder the run's root is in only decides when there's no package.
+  return (
+    firstInItsPackage(found, filePath) ??
+    found.find((one) => runRoot !== undefined && isBelow(one, runRoot)) ??
+    found[0] ??
+    null
+  );
+}
 
-  // Search from the start. A route segment named like the root is far
-  // likelier than a directory above the root named like it, and taking
-  // the last match turns `app/api/app/route.ts` into `/`, which then
-  // pairs with whatever calls `/`.
-  for (let start = 0; start <= all.length - rootParts.length; start++) {
-    const matches = rootParts.every((part, i) => all[start + i] === part);
-    if (!matches) {
-      continue;
+/**
+ * The run's root when it's the package a file belongs to, which makes
+ * the folders above it no part of the project. Without a `package.json`
+ * it may be the routing directory itself, as in a run over `--dir app`.
+ */
+export function projectAround(
+  filePath: string,
+  runRoot: string | undefined,
+): string | undefined {
+  return runRoot !== undefined &&
+    isBelow(filePath, runRoot) &&
+    isPackage(runRoot)
+    ? runRoot
+    : undefined;
+}
+
+/** Each directory above a file whose path ends in the root's name, the outermost first. */
+function directoriesCalled(root: string, filePath: string): string[] {
+  const parts = filePath.split("/");
+  const rootParts = root.split("/").filter((part) => part.length > 0);
+  return parts.flatMap((_, start) => {
+    const end = start + rootParts.length;
+    const isRoot =
+      end < parts.length &&
+      rootParts.every((part, index) => parts[start + index] === part);
+    return isRoot ? [parts.slice(0, end).join("/")] : [];
+  });
+}
+
+/** The first of these directories below the nearest package that has one, or null when none is in a package. */
+function firstInItsPackage(
+  directories: readonly string[],
+  filePath: string,
+): string | null {
+  let above = path.dirname(filePath);
+  while (above !== path.dirname(above)) {
+    const inside = directories.find((one) => isBelow(one, above));
+    if (inside !== undefined && isPackage(above)) {
+      return inside;
     }
-    const below = all.slice(start + rootParts.length);
-    if (below.length === 0) {
-      return null;
-    }
-    const last = below[below.length - 1];
-    below[below.length - 1] = last.replace(/\.[^.]+$/, "");
-    return below;
+    above = path.dirname(above);
   }
   return null;
+}
+
+function isPackage(directory: string): boolean {
+  const manifest = path.join(directory, "package.json");
+  // One that isn't there is recorded too, since adding it moves the route.
+  recordFileDependency(manifest);
+  return fs.existsSync(manifest);
+}
+
+function isBelow(file: string, directory: string): boolean {
+  return file.startsWith(directory.endsWith("/") ? directory : `${directory}/`);
 }
 
 /** A flat route writes its whole path in one filename, split on dots. */

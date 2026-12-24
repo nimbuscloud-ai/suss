@@ -3,7 +3,11 @@
  * with a file that is somewhere else.
  */
 
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
@@ -336,6 +340,53 @@ export const GET = guarded(async (req: Request) => new Response("made", { status
         input.type === "parameter" ? input.name : input.type,
       ),
     ).toEqual(["req"]);
+  });
+});
+
+describe("a project in a folder called like the routing directory", () => {
+  const appRoutes = packFinding(ROUTE_FILES, {
+    method: { type: "fromExportName" },
+    path: { type: "fromFilename", root: "app", dropBasenames: ["route"] },
+  });
+
+  let root: string;
+
+  beforeEach(() => {
+    const above = fs.mkdtempSync(path.join(os.tmpdir(), "suss-convention-"));
+    root = path.join(fs.realpathSync(above), "app");
+    fs.mkdirSync(root);
+  });
+
+  afterEach(() => {
+    fs.rmSync(path.dirname(root), { recursive: true, force: true });
+  });
+
+  async function routesIn(files: readonly string[]): Promise<unknown[]> {
+    const project = createTestProject();
+    for (const file of files) {
+      project.createSourceFile(path.join(root, file), SOURCE);
+    }
+    const adapter = createTypeScriptAdapter({
+      project,
+      projectRoot: root,
+      frameworks: [appRoutes],
+    });
+    return (await adapter.extractAll()).map(
+      ({ identity }) => identity.boundaryBinding?.semantics,
+    );
+  }
+
+  const ORDERS = { name: "rest", method: "GET", path: "/api/orders" };
+
+  it("has the routes below its own routing directory, and no others", async () => {
+    fs.writeFileSync(path.join(root, "package.json"), "{}");
+    expect(await routesIn(["app/api/orders/route.ts", "lib/route.ts"])).toEqual(
+      [ORDERS],
+    );
+  });
+
+  it("is the routing directory when it has no package.json", async () => {
+    expect(await routesIn(["api/orders/route.ts"])).toEqual([ORDERS]);
   });
 });
 

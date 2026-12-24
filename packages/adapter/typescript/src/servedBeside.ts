@@ -26,7 +26,10 @@ import { checkerReads } from "./bootstrap/sourceFileLookup.js";
 import { withReadsNoted } from "./depTracking.js";
 import { hookCallOf } from "./discovery/appHooks.js";
 import { moduleOpsFor } from "./discovery/declared.js";
-import { routePathFromFile } from "./discovery/filenameRoute.js";
+import {
+  routePathFromFile,
+  routingDirectoryOf,
+} from "./discovery/filenameRoute.js";
 import {
   type ExpandedRegistrations,
   expandedAtCallSites,
@@ -117,11 +120,11 @@ function stampFrom(
     const read = moduleReader(run);
     const configFile = firstExisting(run, declared.config?.files ?? []);
     const inProgram = run.sourceFiles.map((one) => one.getFilePath());
-    const leftOut = filesTheProgramLeavesOut(pack, declared, inProgram, reads);
+    const leftOut = filesTheProgramLeavesOut(pack, declared, inProgram, run);
     const entries = [
-      ...pageEntries(declared, [...inProgram, ...leftOut]),
-      ...unreadRouteFiles(pack, summaries, run.sourceFiles, read),
-      ...routeFilesLeftOut(pack, leftOut),
+      ...pageEntries(declared, [...inProgram, ...leftOut], root),
+      ...unreadRouteFiles(pack, summaries, run, read),
+      ...routeFilesLeftOut(pack, leftOut, root),
       ...staticDirectoryEntries(root, declared.staticDirectories ?? [], reads),
       ...(declared.config === undefined || configFile === null
         ? []
@@ -382,11 +385,14 @@ function unreadEntryAt(
 function pageEntries(
   declared: ServedBesideDeclaration,
   files: readonly string[],
+  root: string,
 ): ServedBesideEntry[] {
   return (declared.pages ?? []).flatMap((pages) => {
     const matches = picomatch(pages.filePattern, { dot: true });
     return files.flatMap((file) => {
-      const served = matches(file) ? routePathFromFile(file, pages.path) : null;
+      const served = matches(file)
+        ? routePathFromFile(file, pages.path, root)
+        : null;
       if (served === null) {
         return [];
       }
@@ -422,7 +428,7 @@ type FileRoutePattern = DiscoveryPattern & {
 function unreadRouteFiles(
   pack: PatternPack,
   summaries: readonly BehavioralSummary[],
-  sourceFiles: readonly SourceFile[],
+  { sourceFiles, root }: ReadableRun,
   read: (file: string) => ModuleOps | null,
 ): ServedBesideEntry[] {
   const served = boundariesOf(summaries, pack.name);
@@ -431,7 +437,7 @@ function unreadRouteFiles(
     return sourceFiles.flatMap((sourceFile) => {
       const file = sourceFile.getFilePath();
       const path = matches(file)
-        ? routePathFromFile(file, pattern.bindingExtraction.path)
+        ? routePathFromFile(file, pattern.bindingExtraction.path, root)
         : null;
       if (path === null) {
         return [];
@@ -528,7 +534,7 @@ function filesTheProgramLeavesOut(
   pack: PatternPack,
   declared: ServedBesideDeclaration,
   inProgram: readonly string[],
-  reads: RunReads,
+  { root: runRoot, reads }: ReadableRun,
 ): string[] {
   const conventions = [
     ...pack.discovery.filter(isFileRoute).map((pattern) => ({
@@ -544,7 +550,9 @@ function filesTheProgramLeavesOut(
   for (const { filePattern, root } of conventions) {
     const matches = picomatch(filePattern, { dot: true });
     for (const file of inProgram) {
-      const directory = matches(file) ? routingDirectoryOf(file, root) : null;
+      const directory = matches(file)
+        ? routingDirectoryOf(file, root, runRoot)
+        : null;
       if (directory !== null && !directory.includes("/node_modules/")) {
         directories.add(directory);
       }
@@ -559,28 +567,17 @@ function filesTheProgramLeavesOut(
   return [...onDisk].filter((file) => !known.has(file)).sort();
 }
 
-/** The first directory above a file named as the convention's root, which its route path is measured from. */
-export function routingDirectoryOf(file: string, root: string): string | null {
-  const parts = file.split("/");
-  const rootParts = root.split("/").filter((part) => part.length > 0);
-  for (let start = 0; start + rootParts.length < parts.length; start += 1) {
-    if (rootParts.every((part, index) => parts[start + index] === part)) {
-      return parts.slice(0, start + rootParts.length).join("/");
-    }
-  }
-  return null;
-}
-
 /** Each route file the program leaves out, which covers its path for every method. */
 function routeFilesLeftOut(
   pack: PatternPack,
   leftOut: readonly string[],
+  root: string,
 ): ServedBesideEntry[] {
   return pack.discovery.filter(isFileRoute).flatMap((pattern) => {
     const matches = picomatch(pattern.match.filePattern, { dot: true });
     return leftOut.flatMap((file) => {
       const served = matches(file)
-        ? routePathFromFile(file, pattern.bindingExtraction.path)
+        ? routePathFromFile(file, pattern.bindingExtraction.path, root)
         : null;
       return served === null
         ? []

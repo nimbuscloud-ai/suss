@@ -5,6 +5,9 @@ import path from "node:path";
 
 import picomatch from "picomatch";
 
+import { pathInProject } from "@suss/behavioral-ir/files";
+
+import { projectAround } from "./filenameRoute.js";
 import { discoverNamedExports } from "./namedExport.js";
 
 import type { DiscoveryPattern } from "@suss/extractor";
@@ -35,6 +38,24 @@ function matcherFor(pattern: string): (path: string) => boolean {
   const compiled = picomatch(pattern, { dot: true });
   matchers.set(pattern, compiled);
   return compiled;
+}
+
+/**
+ * Whether a convention's pattern takes a file, by the file's path in its
+ * project. By the path on disk alone, every file of a project in `/app`
+ * would be under `app`.
+ */
+export function takesFile(
+  pattern: string,
+  file: string,
+  runRoot: string | undefined,
+): boolean {
+  const matches = matcherFor(pattern);
+  if (!matches(file)) {
+    return false;
+  }
+  const project = projectAround(file, runRoot);
+  return project === undefined || matches(pathInProject(file, project));
 }
 
 /**
