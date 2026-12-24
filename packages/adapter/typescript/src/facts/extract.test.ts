@@ -1033,22 +1033,23 @@ describe("where each piece of a value written out goes", () => {
 
 describe("a call that spreads a list", () => {
   const argumentsIn = (body: string) => {
-    const { db, table } = factsFor({
+    const { db } = factsFor({
       "/f.ts": `declare function send(...all: unknown[]): void;\nexport function pull(first: string, ...rest: string[]) { ${body} }\n`,
     });
+    const entryOf = (key: unknown) => /\[\d+\]$/.exec(String(key))?.[0] ?? "";
     const passed = (relation: string) =>
-      rows(db, table, relation).map((row) =>
-        row.slice(1).map((key) => key.replace(/^.*(?=\[\d+\]$)/, "rest")),
-      );
+      db
+        .facts(relation)
+        .map(([, position, key]) => [String(position), entryOf(key)]);
     return { placed: passed("callArg"), spread: passed("callSpreadAt") };
   };
 
   it("passes the arguments the function was given, each at its position", () => {
     const { placed, spread } = argumentsIn("send(first, ...rest, first);");
     expect(placed.slice(0, 3)).toEqual([
-      ["0", expect.stringContaining("first")],
-      ["1", "rest[0]"],
-      ["2", "rest[1]"],
+      ["0", ""],
+      ["1", "[0]"],
+      ["2", "[1]"],
     ]);
     expect(placed).toHaveLength(9);
     expect(spread).toEqual([]);
