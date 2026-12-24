@@ -261,6 +261,7 @@ export function expressFramework(
           prefixPosition: 0,
           targetPosition: 1,
           servesOnlyMounted: ["Router"],
+          slashBefore: "wildcard",
         },
       }),
       // `app.use(path?, ...fns)` registers middleware, or an error handler for

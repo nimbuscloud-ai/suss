@@ -70,6 +70,12 @@ describe("where a plugin's routes are served", () => {
        app.register(bare, { prefix: "/v1/" }); app.register(bare, { prefix: "/v2" });`,
       ["GET /v1/a", "GET /v2a"],
     ],
+    // Served for /v1, /v1/a and /v1a alike.
+    [
+      "a wildcard with no slash",
+      `app.register(async (one) => { one.get("*", async () => ({})); }, { prefix: "/v1" });`,
+      ["GET /v1*"],
+    ],
     [
       "a prefix in a variable",
       `const options = { prefix: "/v1" }; app.register(plugin, options);`,

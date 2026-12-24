@@ -11,10 +11,27 @@
  * the string grows on every round. Here a cycle leaves a path unread.
  */
 
+/**
+ * Which paths get a slash in front when they're written without one below
+ * a mount. Hono puts one in front of every path. Express compares a route
+ * with the rest of the URL, which starts with a slash, so there only a path
+ * that starts with a wildcard can match. Left out, a prefix and a path are
+ * joined as they're written, as Fastify does.
+ */
+export type SlashBefore = "everyPath" | "wildcard";
+
+const GETS_SLASH: Readonly<Record<SlashBefore, (path: string) => boolean>> = {
+  everyPath: () => true,
+  // Express 5 writes `{*rest}` for a wildcard that may match nothing.
+  wildcard: (path) => /^\{?\*/.test(path),
+};
+
 export interface MountEdge {
   parentId: string;
   /** Null when the mount writes a prefix that doesn't come to one string. */
   prefix: string | null;
+  /** The framework's rule for this prefix, and for the paths written on the child. */
+  slashBefore?: SlashBefore;
   /** Why the prefix may be wrong, when the adapter worked it out from a guess. */
   doubt?: string;
 }
@@ -28,6 +45,8 @@ export interface MountedPaths {
   paths: readonly string[];
   /** Whether the router is also mounted somewhere whose full prefix doesn't read. */
   unread: boolean;
+  /** The rule to join a path written on the router with, from the mounts of the router itself. */
+  slashBefore?: SlashBefore;
   /** Why a path may be wrong, for each one that every chain of mounts reaches through a doubt. */
   doubts?: ReadonlyMap<string, string>;
 }
@@ -42,13 +61,23 @@ const UNREAD: MountedPaths = { paths: [], unread: true };
  * Join a mount prefix onto a path. A prefix loses its last slash unless
  * the path is written without one, so "/v1/" and "a" give "/v1/a".
  */
-export function joinMountedPath(prefix: string, path: string): string {
-  if (path !== "" && !path.startsWith("/") && prefix.endsWith("/")) {
-    return prefix + path;
+export function joinMountedPath(
+  prefix: string,
+  path: string,
+  slashBefore?: SlashBefore,
+): string {
+  if (path === "" || path.startsWith("/")) {
+    return withoutLastSlash(prefix) + path;
   }
 
-  const trimmed = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
-  return trimmed === "" ? path : trimmed + path;
+  const slash =
+    prefix.endsWith("/") ||
+    (slashBefore !== undefined && GETS_SLASH[slashBefore](path));
+  return slash ? `${withoutLastSlash(prefix)}/${path}` : prefix + path;
+}
+
+function withoutLastSlash(prefix: string): string {
+  return prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
 }
 
 /**
@@ -88,7 +117,7 @@ function pathsOf(
   visiting.add(childId);
   const composed = new Map<string, string | null>();
   let unread = false;
-  for (const { parentId, prefix, doubt = null } of own) {
+  for (const { parentId, prefix, slashBefore, doubt = null } of own) {
     const parent = pathsOf(edges, memo, parentId, visiting);
     unread ||= parent.unread || prefix === null;
     if (prefix === null) {
@@ -96,7 +125,7 @@ function pathsOf(
     }
 
     for (const parentPath of parent.paths) {
-      const path = joinMountedPath(parentPath, prefix);
+      const path = joinMountedPath(parentPath, prefix, slashBefore);
       const why = parent.doubts?.get(parentPath) ?? doubt;
       // One chain with no doubt in it is enough to be sure of the path.
       composed.set(path, composed.get(path) === null ? null : why);
@@ -108,9 +137,11 @@ function pathsOf(
   const doubted = kept.flatMap(([path, why]): [string, string][] =>
     why === null ? [] : [[path, why]],
   );
+  const slashBefore = own.find((edge) => edge.slashBefore)?.slashBefore;
   const result: MountedPaths = {
     paths: kept.map(([path]) => path),
     unread: unread || composed.size > PATHS_CAP,
+    ...(slashBefore !== undefined ? { slashBefore } : {}),
     ...(doubted.length > 0 ? { doubts: new Map(doubted) } : {}),
   };
   memo.set(childId, result);

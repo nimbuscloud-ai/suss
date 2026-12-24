@@ -21,7 +21,7 @@ app.route("/admin", adminApp);
 |---|---|
 | `app.get("/orders", handler)` | `GET /orders` (and `.post`, `.put`, `.delete`, `.patch`, `.options`, `.all` on `Hono` or `OpenAPIHono`) |
 | `app.openapi(route, handler)` | the method and path from `createRoute({ method, path, responses })`, checked against `responses` |
-| `app.route("/admin", adminApp)` | the routes in `adminApp` with `/admin` in front, including across imports and nested mounts |
+| `app.route("/admin", adminApp)` | the routes in `adminApp` with `/admin` in front, including across imports and nested mounts. `adminApp.get("users")` and `adminApp.get("/users")` both give `/admin/users`, as in Hono |
 | `app.use(requireCaller)` or `app.use("/admin/*", requireCaller)` | a middleware summary, linked to the routes it runs before |
 | `app.get("/orders", requireCaller, handler)` | `requireCaller` as middleware on that route |
 | `app.onError(onFailure)` | an error-handler summary that runs when a route throws |

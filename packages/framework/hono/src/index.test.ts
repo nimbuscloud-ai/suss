@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
-import { readHttpMetadata } from "@suss/behavioral-ir";
+import { readHttpMetadata, readWrapperMetadata } from "@suss/behavioral-ir";
 import { createFixtureProject, createTestProject } from "@suss/test-project";
 
 import { honoFramework } from "./index.js";
@@ -333,6 +333,70 @@ describe("honoFramework, app.route mount prefix", () => {
       )
       .map((sem) => sem.path);
     expect(paths).toEqual(["/api/orders/_health"]);
+  });
+});
+
+/** The routes and the middleware each one runs, for a sub-app at `/files` and its `routes`. */
+async function mountedRoutes(
+  routes: string,
+  mounts = `app.route("/files", files);`,
+): Promise<string[]> {
+  const project = createTestProject();
+  project.createSourceFile(
+    "/app.ts",
+    `
+      import { Hono } from "hono";
+      const app = new Hono();
+      const files = new Hono();
+      const check = async (c, next) => { await next(); };
+      const send = (c) => c.json({ ok: true });
+      ${routes}
+      ${mounts}
+    `,
+  );
+  const summaries = await createTypeScriptAdapter({
+    project,
+    frameworks: [honoFramework()],
+    cacheDir: null,
+  }).extractAll();
+  return summaries.flatMap((summary) => {
+    const semantics = summary.identity.boundaryBinding?.semantics;
+    const applied = readWrapperMetadata(summary)?.applied ?? [];
+    return semantics?.name === "rest"
+      ? [[semantics.path, ...applied.map(({ name }) => name)].join(" ")]
+      : [];
+  });
+}
+
+// What Hono 4.13.28 serves for each of these when it runs.
+describe("honoFramework, a path written without a slash on a sub-app", () => {
+  it.each([
+    ["*", "/files/*"],
+    ["orders", "/files/orders"],
+    [":id/lines", "/files/:id/lines"],
+    ["/orders", "/files/orders"],
+  ])("puts a slash before %s", async (written, path) => {
+    expect(await mountedRoutes(`files.get("${written}", send);`)).toEqual([
+      path,
+    ]);
+  });
+
+  it("puts one before a prefix too, at every depth", async () => {
+    expect(
+      await mountedRoutes(
+        `const outer = new Hono(); files.get("*", send);`,
+        `outer.route("files", files); app.route("api", outer);`,
+      ),
+    ).toEqual(["/api/files/*"]);
+  });
+
+  it("runs middleware registered at a wildcard for every route on the sub-app", async () => {
+    expect(
+      await mountedRoutes(`
+        files.use("*", check);
+        files.get("/orders/recent", send);
+      `),
+    ).toEqual(["/files/orders/recent check"]);
   });
 });
 

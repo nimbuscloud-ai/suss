@@ -80,6 +80,7 @@ import type {
   RouteHook,
   RouteOptions,
 } from "@suss/extractor";
+import type { SlashBefore } from "@suss/resolution";
 import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { GlobalPrefix } from "./globalPrefix.js";
@@ -112,8 +113,8 @@ export interface MountPrefixIndex {
    * again on any run that isn't served whole.
    */
   manifestsReadFor?(file: string): ReadonlySet<string>;
-  /** The paths `mountsOf` gives, by a router's node id and without recording that they were read. */
-  pathsForId?(childId: string): readonly string[];
+  /** What `mountsOf` gives, by a router's node id and without recording that it was read. */
+  mountsForId?(childId: string): RouterMounts;
   /** The literals of each list whose every router a loop mounted, by node id. */
   listedMounts?: ReadonlySet<string>;
   /**
@@ -148,6 +149,8 @@ export interface MountCall {
   childFile: SourceFile;
   /** Empty when the call writes no path, and null when it writes one that does not read as a string. */
   prefix: string | null;
+  /** Which paths get a slash behind the prefix, when the pack says so. */
+  slashBefore?: SlashBefore;
   /** Why the empty prefix may be wrong, when what is in the path's place was only taken for middleware. */
   doubt?: string;
   /** What may change the list this mount is read from, so it may be gone or different by the time the call runs. */
@@ -163,6 +166,8 @@ export interface RouterMounts {
   paths: readonly string[];
   /** Whether it is also mounted under itself, or in more places than are listed. */
   unread: boolean;
+  /** Which paths written on it get a slash behind the prefix. */
+  slashBefore?: SlashBefore;
   /** Why a prefix in `paths` may be wrong, for each one that may be. */
   doubts?: ReadonlyMap<string, string>;
 }
@@ -775,11 +780,15 @@ export function routePlacements(
     return [{ routeInfo: written }];
   }
   const calls = callsBehind(receiver ?? routerNode, routerNode, resolution);
-  const { paths, unread, doubts } = mountPrefixes.mountsOf(routerNode, calls);
+  const { paths, unread, slashBefore, doubts } = mountPrefixes.mountsOf(
+    routerNode,
+    calls,
+  );
   const placed: RoutePlacement[] = paths.map((prefix) => {
     const uncertainPath = doubts?.get(prefix);
+    const path = joinMountedPath(prefix, written.path, slashBefore);
     return {
-      routeInfo: { ...written, path: joinMountedPath(prefix, written.path) },
+      routeInfo: { ...written, path },
       onRouter: { calls, prefix },
       ...(paths.length > 1
         ? { mount: { siblings: paths.length, prefix } }
@@ -1391,6 +1400,9 @@ export function discoverMountCalls(
             childCalls: target.childCalls,
             childFile: target.node.getSourceFile(),
             prefix,
+            ...(mount.slashBefore !== undefined
+              ? { slashBefore: mount.slashBefore }
+              : {}),
             ...(doubt !== undefined ? { doubt } : {}),
             ...(change !== undefined ? { changedAt: placeOf(change) } : {}),
             call: node,

@@ -21,6 +21,25 @@ describe("a path joined onto its mount's prefix", () => {
   ])("puts %j in front of %j as %j", (prefix, path, joined) => {
     expect(joinMountedPath(prefix, path)).toBe(joined);
   });
+
+  it.each([
+    ["/v1", "*", "wildcard", "/v1/*"],
+    ["/v1/", "*", "wildcard", "/v1/*"],
+    ["/v1", "/*", "wildcard", "/v1/*"],
+    ["/v1", "*.js", "wildcard", "/v1/*.js"],
+    ["/v1", "{*rest}", "wildcard", "/v1/{*rest}"],
+    ["/v1", "orders", "wildcard", "/v1orders"],
+    ["/v1", "", "wildcard", "/v1"],
+    ["/v1", "orders", "everyPath", "/v1/orders"],
+    ["/v1", "*", "everyPath", "/v1/*"],
+    ["", "v1", "everyPath", "/v1"],
+    ["/v1/", "", "everyPath", "/v1"],
+  ] as const)(
+    "puts %j in front of %j as %s asks: %j",
+    (prefix, path, slashBefore, joined) => {
+      expect(joinMountedPath(prefix, path, slashBefore)).toBe(joined);
+    },
+  );
 });
 
 describe("what mount composition says per edge shape", () => {
@@ -37,6 +56,23 @@ describe("what mount composition says per edge shape", () => {
     });
     expect(mountedPathsOf(edges, "router")).toEqual({
       paths: ["/api"],
+      unread: false,
+    });
+  });
+
+  it("each mount in a chain is joined by its own rule, and the child's is kept for its paths", () => {
+    const edges = edgesOf({
+      outer: [{ parentId: "app", prefix: "api", slashBefore: "everyPath" }],
+      inner: [{ parentId: "outer", prefix: "v1", slashBefore: "everyPath" }],
+      plugin: [{ parentId: "outer", prefix: "v1" }],
+    });
+    expect(mountedPathsOf(edges, "inner")).toEqual({
+      paths: ["/api/v1"],
+      unread: false,
+      slashBefore: "everyPath",
+    });
+    expect(mountedPathsOf(edges, "plugin")).toEqual({
+      paths: ["/apiv1"],
       unread: false,
     });
   });
