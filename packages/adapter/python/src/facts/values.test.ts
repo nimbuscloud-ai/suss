@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { children } from "../ast.js";
+import { children, enclosingFunction } from "../ast.js";
 import { parsePython } from "../parser.js";
 import {
   callSplats,
   emitValueFacts,
   parameterList,
   parameterShapes,
+  readKey,
 } from "./values.js";
 
 import type { PyNode } from "../parser.js";
@@ -665,6 +666,26 @@ describe("python value facts", () => {
     const db = await factsFor("def load(env=environ):\n    return env\n");
     const [funcKey] = rows(db, "func")[0] ?? [];
     expect(rows(db, "paramDefault")).toEqual([[`${funcKey}#env`, "#environ"]]);
+  });
+
+  it.each([
+    ["def load(x=limit):\n    limit = 3\n", "#limit"],
+    ["def load(x: limit):\n    limit = 3\n", "#limit"],
+    ["run = lambda x=limit, limit=3: x\n", "#limit"],
+    ["def load(limit):\n    pass\n", ":0-25#limit"],
+    ["def load(x):\n    limit = 3\n    return limit\n", ":0-43#limit"],
+  ])("finds the scope of `limit` in %j", async (source, expected) => {
+    const { rootNode } = await parsePython(source);
+    const [first, ...others] = rootNode
+      .descendantsOfType("identifier")
+      .filter((one) => one?.text === "limit");
+    const read = source.includes("return") ? others.at(-1) : first;
+    if (read === null || read === undefined) {
+      throw new Error("the source has no `limit`");
+    }
+    expect(readKey("f.py", read, enclosingFunction(read))).toBe(
+      `f.py${expected}`,
+    );
   });
 
   it("records a value written under a key", async () => {

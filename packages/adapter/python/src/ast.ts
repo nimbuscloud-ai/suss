@@ -111,6 +111,32 @@ export function enclosingFunction(node: PyNode): PyNode | null {
   return functionsAround.of(node);
 }
 
+/**
+ * The function whose names a name can be, or null for the module's.
+ * Python works out a default and an annotation where the `def` is, so
+ * `limit` in `def f(x=limit)` isn't a local of `f`, and neither is `f`.
+ */
+export function scopeOfName(
+  name: PyNode,
+  within: PyNode | null = enclosingFunction(name),
+): PyNode | null {
+  return within === null || !isBesideItsBody(name, within)
+    ? within
+    : scopeOfName(within);
+}
+
+/** Whether a name is in a function's first line, and isn't the name of one of its parameters. */
+export function isBesideItsBody(name: PyNode, fn: PyNode): boolean {
+  const body = field(fn, "body");
+  if (body === null || name.startIndex >= body.startIndex) {
+    return false;
+  }
+  const parameters = field(fn, "parameters");
+  return !(parameters === null ? [] : children(parameters)).some(
+    (one) => parameterIdentifier(one)?.id === name.id,
+  );
+}
+
 /** What `\n`, `\t` and the other escapes of one character write, keyed by what follows the backslash. A backslash before a line break joins the two lines. */
 const CHARACTER_ESCAPES: Readonly<Record<string, string>> = {
   "\\": "\\",
