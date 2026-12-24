@@ -21,6 +21,7 @@ import type {
   PyServedBeside,
   PyServingCall,
   PyStatusCall,
+  PyStatusHandlers,
   PythonPack,
   PyWrapperForm,
   RouterUnreadWords,
@@ -191,10 +192,14 @@ export function flaskRestxChecks(
   ];
 }
 
+/** An `Api` responds to every error under its routes itself, unless it is told to pass on the ones no handler of its own lists. */
+const APP_HANDLER_DOUBT =
+  "flask-restx hands an error to the Flask app only with PROPAGATE_EXCEPTIONS, TESTING or DEBUG on";
+
 /**
  * What Flask and flask-restx run around a resource: the Flask app's
- * `before_request` hooks, and the error handlers the app, the API or the
- * resource's namespace registers.
+ * `before_request` hooks, and the error handlers the app, the API or a
+ * namespace registers.
  */
 export function flaskRestxWrappers(
   modules: readonly string[],
@@ -215,17 +220,27 @@ export function flaskRestxWrappers(
       type: "decoratedWrapper",
       attribute: "errorhandler",
       // Flask looks the handler up along the exception's MRO. An `Api`
-      // tries its own and its namespaces' handlers in the order they were
-      // registered.
+      // tries its own and then its namespaces' handlers in the order they
+      // were registered, for every route it serves.
       registrars: [
-        { made: app, covers: "everyRoute", picksNearestClass: true },
-        { made: madeApi(modules), covers: "everyRoute" },
-        { made: madeNamespace(modules), covers: "ownRoutes" },
+        {
+          made: app,
+          covers: "everyRoute",
+          picksNearestClass: true,
+          mayNotRun: APP_HANDLER_DOUBT,
+        },
+        { made: madeApi(modules), covers: "rootRoutes" },
+        {
+          made: madeNamespace(modules),
+          covers: "mountedRootRoutes",
+          needsClass: true,
+        },
       ],
       // `def handle(error)`.
       throwParam: 0,
       // `@app.errorhandler(NotFound)`, or a status in its place.
       catchesArgument: 0,
+      statusHandlers: STATUS_HANDLERS,
       registeringCalls: {
         register_error_handler: {
           function: [{ at: 1 }, { keyword: "f" }],
@@ -243,10 +258,12 @@ export function flaskRestxWrappers(
           made: constructedFrom({ from: ["flask"], named: ["Blueprint"] }),
           covers: "everyRoute",
           picksNearestClass: true,
+          mayNotRun: APP_HANDLER_DOUBT,
         },
       ],
       throwParam: 0,
       catchesArgument: 0,
+      statusHandlers: STATUS_HANDLERS,
     },
   ];
 }
@@ -374,6 +391,12 @@ const NOT_FOUND: PyNotFound = {
 
 /** The class every exception `abort` raises inherits from. */
 const HTTP_EXCEPTION = "werkzeug.exceptions.HTTPException";
+
+/** `@app.errorhandler(404)` gets HTTP errors with that status, and one for 500 gets an error no other handler takes. */
+const STATUS_HANDLERS: PyStatusHandlers = {
+  errorsOf: HTTP_EXCEPTION,
+  forClasses: { 500: [] },
+};
 
 /** The class `abort` raises for each status, all of them in `werkzeug.exceptions`. */
 const ABORTS_WITH: Record<string, number> = {
@@ -625,6 +648,9 @@ export function flaskRestxFramework(
         statusFromReturnedTuple: true,
         responseStatusCalls: abortCalls(modules),
         libraryExceptions: LIBRARY_EXCEPTIONS,
+        // An `Api` responds to an HTTP error that no handler lists, before
+        // the default handler and the Flask app's could get it.
+        handledByLibrary: { classes: [HTTP_EXCEPTION], turn: "beforeDefault" },
         responseConstructors: RESPONSE_CONSTRUCTORS,
         // `resp.status_code = 404` on a response before it's returned.
         statusWrites: { attributes: ["status_code", "status"] },

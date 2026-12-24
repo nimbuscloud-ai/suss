@@ -80,16 +80,27 @@ export function catchMatch(
   );
 }
 
+/** Whether the run couldn't tell the class of an exception, as for `raise errors[key]`. */
+export function classUnread(exception: ExceptionRead): boolean {
+  return (
+    exception.exceptionType === null ||
+    exception.exceptionAncestors === undefined
+  );
+}
+
 /** Whether a handler that lists these classes catches an exception of this one class. */
 function classCaught(listed: CaughtClasses, exception: ExceptionRead): Answer {
   if (listed.catches === undefined) {
     return listed.mayCatchAny === true ? "maybe" : "yes";
   }
-  const ancestors = exception.exceptionAncestors;
-  if (exception.exceptionType === null || ancestors === undefined) {
+
+  if (classUnread(exception)) {
     return "maybe";
   }
-  const classes = new Set([exception.exceptionType, ...ancestors]);
+  const classes = new Set([
+    exception.exceptionType,
+    ...(exception.exceptionAncestors ?? []),
+  ]);
   if (listed.catches.some((name) => classes.has(name))) {
     return "yes";
   }

@@ -27,20 +27,28 @@ import {
 } from "@suss/behavioral-ir";
 
 import {
-  type Answer,
-  catchMatch,
+  classUnread,
   type ExceptionRead,
-  passesTests,
   thrownClassOf,
-  unlikelier,
 } from "./caughtOnTheWay.js";
 import { contractStatusGaps } from "./contractStatusGaps.js";
 import {
   canRun,
   ruledOutByRegistration,
-  runsForEveryRequest,
   underRegistration,
 } from "./registeredUnder.js";
+import {
+  type Catch,
+  catchersFor,
+  caughtOnRoute,
+  type FrameworkCatches,
+  pathRuns,
+  type ResolvedWrapper,
+  type RouteCatchers,
+  reachedFrom,
+  type Throw,
+  unreadCatcher,
+} from "./routeErrorHandlers.js";
 import {
   type ThrowOutput,
   type UncaughtStatus,
@@ -73,12 +81,8 @@ export interface ComposeOptions {
   thrownStatusFields?: Readonly<Record<string, readonly string[]>>;
   /** For each framework, the status its own error handler sends for a thrown value that sets none of those fields. */
   thrownStatusFallbacks?: Readonly<Record<string, number>>;
-}
-
-/** A wrapper's reference on the wrapped unit, beside the summary it points at. */
-export interface ResolvedWrapper {
-  reference: WrapperReference;
-  summary: BehavioralSummary;
+  /** For each framework that responds to some exceptions before the app's error handlers may, which ones. */
+  frameworkCatches?: Readonly<Record<string, FrameworkCatches>>;
 }
 
 /**
@@ -123,11 +127,18 @@ function composeOne(
   });
   const settling: Settling = {
     wrappers,
-    unreadHandlers: covering.filter(
-      (reference) =>
-        reference.onThrow === true &&
-        !wrappers.some((wrapper) => wrapper.reference === reference),
-    ),
+    catchers: {
+      ...catchersOn(
+        summary,
+        wrappers.filter((wrapper) => wrapper.reference.onThrow === true),
+        options,
+      ),
+      unread: covering.filter(
+        (reference) =>
+          reference.onThrow === true &&
+          !wrappers.some((wrapper) => wrapper.reference === reference),
+      ),
+    },
     sentUncaught: (thrown, raised) =>
       uncaughtStatusOn(summary, thrown, raised, options),
     rejections: recorded?.rejections,
@@ -139,17 +150,24 @@ function composeOne(
   const responses = settledUncaught(respondedInstead(wrappers), settling);
   const unitOwn = settledUncaught(summary.transitions, settling);
   const own = [...responses, ...unitOwn];
-  const handled = handledThrows(wrappers, thrownBy(own, settling.rejections));
+  const handled = handledThrows(
+    settling.catchers,
+    thrownBy(own, settling.rejections),
+  );
   const transitions = beside(summary, unitOwn, responses, handled);
   if (!keepGaps) {
     return transitions === summary.transitions
       ? narrowed
       : { ...narrowed, transitions };
   }
-  const compared = withContractStatusGaps(summary, own, [
-    ...everyHandlerOutcome(wrappers),
-    ...handled,
-  ]);
+  const compared = withUnreadRaises(
+    withContractStatusGaps(summary, own, [
+      ...everyHandlerOutcome(wrappers),
+      ...handled,
+    ]),
+    own,
+    settling.catchers,
+  );
   const unlisted = unlistedLibraryGaps(covering);
   const gaps = unlisted.length === 0 ? compared : [...compared, ...unlisted];
   if (transitions === summary.transitions && gaps === summary.gaps) {
@@ -209,16 +227,10 @@ function settledUncaught(
   transitions: Transition[],
   settling: Settling,
 ): Transition[] {
-  const handlers = settling.wrappers.filter(
-    (wrapper) => wrapper.reference.onThrow === true,
-  );
   let changed = false;
   const settled = transitions.flatMap((transition): Transition[] => {
-    const handled = raisedResponseSettled(
-      transition,
-      handlers,
-      settling.unreadHandlers,
-    );
+    const catchers = reachedFrom(settling.catchers, raisedIn(transition));
+    const handled = raisedResponseSettled(transition, catchers);
     if (handled !== null) {
       changed = true;
       return handled;
@@ -249,8 +261,8 @@ function settledUncaught(
     }
 
     const exception = exceptionOf(transition);
-    const caught = caughtOnRoute(handlers, exception);
-    const unread = unreadHandlerFor(settling.unreadHandlers, exception);
+    const caught = caughtOnRoute(catchers, exception);
+    const unread = unreadHandlerFor(catchers, exception);
     if (caught === "sure") {
       changed = true;
       return [withDoubt(markedCaught(transition), doubt)];
@@ -276,11 +288,10 @@ function settledUncaught(
   return changed ? settled : transitions;
 }
 
-/** What settling a unit's throws needs: its wrappers, the status the framework sends for one nothing catches, and what the unit says of rejections. */
+/** What settling a unit's throws needs: its wrappers, what catches a throw, the status the framework sends for one nothing catches, and what the unit says of rejections. */
 interface Settling {
   wrappers: readonly ResolvedWrapper[];
-  /** The error handlers the run has no summary for. */
-  unreadHandlers: readonly WrapperReference[];
+  catchers: RouteCatchers;
   sentUncaught: (
     thrown: ThrowOutput,
     raised: Transition["raised"],
@@ -313,18 +324,87 @@ function settledWithoutWrappers(
   if (!sendsResponses(summary.kind, summary.identity.boundaryBinding)) {
     return summary;
   }
-  const transitions = settledUncaught(summary.transitions, settling);
-  if (transitions === summary.transitions) {
-    return summary;
+  const settled = settledUncaught(summary.transitions, settling);
+  const transitions =
+    settled === summary.transitions ? settled : withDistinctIds(settled);
+  const gaps = keepGaps
+    ? withUnreadRaises(
+        transitions === summary.transitions
+          ? summary.gaps
+          : withContractStatusGaps(summary, transitions, []),
+        transitions,
+        settling.catchers,
+      )
+    : summary.gaps;
+  return transitions === summary.transitions && gaps === summary.gaps
+    ? summary
+    : { ...summary, transitions, gaps };
+}
+
+/**
+ * The gaps with one for each raise whose class the run couldn't read,
+ * where the framework responds to some classes itself. The raise may be
+ * of one of those or go to an error handler, so its status is unknown.
+ */
+function withUnreadRaises(
+  gaps: Gap[],
+  transitions: readonly Transition[],
+  catchers: RouteCatchers,
+): Gap[] {
+  if (catchers.framework === undefined) {
+    return gaps;
   }
-  const distinct = withDistinctIds(transitions);
-  return keepGaps
-    ? {
-        ...summary,
-        transitions: distinct,
-        gaps: withContractStatusGaps(summary, distinct, []),
-      }
-    : { ...summary, transitions: distinct };
+  const places = transitions.flatMap((transition) => {
+    const recorded = readWrapperMetadata(transition);
+    const { output, location, raisedAtCalls } = transition;
+    if (
+      output.type !== "throw" ||
+      raisedAtCalls === true ||
+      recorded?.caught === true ||
+      !mayGoAnywhere(transition, catchers)
+    ) {
+      return [];
+    }
+    // The wrapper by name, since its file is an absolute path until the CLI
+    // shortens it, and the CLI doesn't look inside a sentence.
+    const by = recorded?.from?.name;
+    return [
+      by === undefined
+        ? `is raised on line ${location.start}`
+        : `\`${by}\` raises on line ${location.start}`,
+    ];
+  });
+  return places.length === 0
+    ? gaps
+    : [
+        ...gaps,
+        ...[...new Set(places)].map(
+          (place): Gap => ({
+            type: "unreadOutcome",
+            conditions: [],
+            consequence: "unknown",
+            description: `suss couldn't tell which error ${place}, so it doesn't know what status this route sends for it`,
+          }),
+        ),
+      ];
+}
+
+/**
+ * Whether the run can't say what gets a raise, since its class didn't
+ * read. One outside the error handling that no handler gets is an error
+ * nothing catches, whatever its class.
+ */
+function mayGoAnywhere(
+  transition: Transition,
+  catchers: RouteCatchers,
+): boolean {
+  const from = raisedIn(transition);
+  const exception = exceptionOf(transition);
+  return (
+    classUnread(exception) &&
+    (from?.outsideErrorHandlers === undefined ||
+      caughtOnRoute(reachedFrom(catchers, from), exception) !== "no")
+  );
 }
 
 /**
@@ -336,15 +416,14 @@ function settledWithoutWrappers(
  */
 function raisedResponseSettled(
   transition: Transition,
-  handlers: readonly ResolvedWrapper[],
-  unreadHandlers: readonly WrapperReference[],
+  catchers: RouteCatchers,
 ): Transition[] | null {
   const { output, raised } = transition;
   if (output.type !== "response" || raised === undefined) {
     return null;
   }
-  const caught = caughtOnRoute(handlers, raised);
-  const unread = unreadHandlerFor(unreadHandlers, raised);
+  const caught = caughtOnRoute(catchers, raised);
+  const unread = unreadHandlerFor(catchers, raised);
   if (caught === "no" && unread === undefined) {
     return null;
   }
@@ -371,12 +450,10 @@ function raisedResponseSettled(
  * summary of what that one sends.
  */
 function unreadHandlerFor(
-  handlers: readonly WrapperReference[],
+  catchers: RouteCatchers,
   exception: ExceptionRead,
 ): ConfidenceInfo | undefined {
-  const catching = handlers.find(
-    (handler) => catchMatch(handler, exception) !== "no",
-  );
+  const catching = unreadCatcher(catchers, exception);
   return catching === undefined
     ? undefined
     : lowConfidence(
@@ -404,70 +481,6 @@ function markedCaught(transition: Transition): Transition {
   };
 }
 
-/** Whether one of the route's error handlers surely catches the throw, may catch it, or cannot. */
-function caughtOnRoute(
-  handlers: readonly ResolvedWrapper[],
-  exception: ExceptionRead,
-): Catch | "no" {
-  const matches = handlers.map((handler) => handlerCatches(handler, exception));
-  if (matches.includes("yes")) {
-    return "sure";
-  }
-  return matches.includes("maybe") ? "uncertain" : "no";
-}
-
-/**
- * Whether an error handler responds to this exception: its registration
- * lists the class, and where its paths test the class, the paths the
- * exception can take respond. One that hands the error on to the next
- * handler, or throws, does not respond.
- */
-export function handlerCatches(
-  handler: ResolvedWrapper,
-  exception: ExceptionRead,
-): Answer {
-  const answer = catchesByClass(handler, exception);
-  return answer === "yes" && !runsForEveryRequest(handler.reference)
-    ? "maybe"
-    : answer;
-}
-
-function catchesByClass(
-  handler: ResolvedWrapper,
-  exception: ExceptionRead,
-): Answer {
-  const listed = catchMatch(handler.reference, exception);
-  const paths = handler.summary.transitions;
-  if (listed === "no" || !paths.some((t) => t.handedError !== undefined)) {
-    return listed;
-  }
-  const taken = paths.filter((path) => pathRuns(path, exception) !== "no");
-  return unlikelier(listed, allRespond(taken));
-}
-
-/** Whether every one of these paths responds, none does, or some do. */
-function allRespond(paths: readonly Transition[]): Answer {
-  const responding = paths.filter(responds).length;
-  if (responding === 0) {
-    return "no";
-  }
-  return responding === paths.length ? "yes" : "maybe";
-}
-
-function responds(path: Transition): boolean {
-  return path.output.type !== "delegate" && path.output.type !== "throw";
-}
-
-/**
- * Whether a path through an error handler runs for this exception, by the
- * class tests on it alone. The handler's paths divide what it is handed
- * between them, so a condition of another kind decides which path runs,
- * not whether one does. One with no tests runs for any.
- */
-function pathRuns(path: Transition, exception: ExceptionRead): Answer {
-  return passesTests(path.handedError?.tests ?? [], exception);
-}
-
 /** What the run knows of what a transition throws: the class the adapter read beside it, else what the output says. */
 export function exceptionOf(transition: Transition): ExceptionRead {
   if (transition.raised !== undefined) {
@@ -479,20 +492,38 @@ export function exceptionOf(transition: Transition): ExceptionRead {
     : { exceptionType: null };
 }
 
-/** The route's error handlers, beside the summary each registration points at. */
-export function resolvedHandlersOf(
+/** What catches a throw on the route: its error handlers, each beside the summary its registration points at, and the framework. */
+export function routeCatchersOf(
   unit: BehavioralSummary,
   chain: WrapperIndex,
-): ResolvedWrapper[] {
-  const handlers = (readWrapperMetadata(unit)?.applied ?? []).filter(
+  options: ComposeOptions,
+): RouteCatchers {
+  const registered = (readWrapperMetadata(unit)?.applied ?? []).filter(
     (reference) => reference.onThrow === true,
   );
-  return coveringWrappers(handlers, unit.identity.boundaryBinding).flatMap(
-    (reference) => {
-      const found = wrapperFor(chain, reference);
-      return found === undefined ? [] : [{ reference, summary: found }];
-    },
-  );
+  const handlers = coveringWrappers(
+    registered,
+    unit.identity.boundaryBinding,
+  ).flatMap((reference) => {
+    const found = wrapperFor(chain, reference);
+    return found === undefined ? [] : [{ reference, summary: found }];
+  });
+  return catchersOn(unit, handlers, options);
+}
+
+function catchersOn(
+  unit: BehavioralSummary,
+  handlers: readonly ResolvedWrapper[],
+  options: ComposeOptions,
+): RouteCatchers {
+  const recognition = unit.identity.boundaryBinding?.recognition;
+  return {
+    handlers,
+    framework:
+      recognition === undefined
+        ? undefined
+        : options.frameworkCatches?.[recognition],
+  };
 }
 
 /**
@@ -502,27 +533,43 @@ export function resolvedHandlersOf(
  * the way is in the summary the chain points at.
  */
 function respondedInstead(wrappers: readonly ResolvedWrapper[]): Transition[] {
-  return wrappers.flatMap((wrapper) =>
-    wrapper.reference.onThrow === true
-      ? []
-      : attribute(
-          wrapper.summary.transitions.filter(
-            (t) => t.output.type !== "delegate",
-          ),
-          wrapper,
-        ),
-  );
+  return wrappers.flatMap((wrapper) => {
+    const { reference, summary } = wrapper;
+    if (reference.onThrow === true) {
+      return [];
+    }
+    const outcomes = attribute(
+      summary.transitions.filter((t) => t.output.type !== "delegate"),
+      wrapper,
+    );
+    return reference.outsideErrorHandlers === undefined
+      ? outcomes
+      : outcomes.map(withoutItsStatus);
+  });
 }
 
-/**
- * A throw that ends a path, and whether it surely leaves the unit: a
- * handler around a call may have caught it. `doubt` is set where the
- * framework may not hand it to the error handlers at all.
- */
-interface Throw {
-  exception: ExceptionRead;
-  sure: boolean;
-  doubt?: ConfidenceInfo;
+/** A raise the framework never sees, so the status it has for the exception isn't sent. Any other outcome is as it was. */
+function withoutItsStatus(transition: Transition): Transition {
+  const { output, raised } = transition;
+  if (output.type === "throw") {
+    const { statusWhenUncaught: _never, ...thrown } = output;
+    return { ...transition, output: thrown };
+  }
+  return output.type === "response" && raised !== undefined
+    ? {
+        ...transition,
+        output: {
+          type: "throw",
+          exceptionType: raised.exceptionType,
+          message: null,
+        },
+      }
+    : transition;
+}
+
+/** The wrapper a transition was raised in, or undefined for one of the unit's own. */
+function raisedIn(transition: Transition): WrapperReference | undefined {
+  return readWrapperMetadata(transition)?.from;
 }
 
 /**
@@ -547,6 +594,7 @@ function thrownBy(
       {
         exception: exceptionOf(t),
         sure: !mayBeCaught(t),
+        from: raisedIn(t),
         ...(doubt === undefined ? {} : { doubt }),
       },
     ];
@@ -597,17 +645,17 @@ function everyHandlerOutcome(
  * An outcome a throw only may reach is marked as such.
  */
 function handledThrows(
-  wrappers: readonly ResolvedWrapper[],
+  catchers: RouteCatchers,
   thrown: readonly Throw[],
 ): Transition[] {
-  const handlers = wrappers.filter(
-    (wrapper) => wrapper.reference.onThrow === true,
-  );
   const catching = thrown.map((one) => ({
     one,
-    by: catchersFor(handlers, one),
+    by: catchersFor(reachedFrom(catchers, one.from), one),
   }));
-  const chosen = oncePerHandler(wrappers, catchesAny(wrappers, thrown));
+  const chosen = oncePerHandler(
+    catchers.handlers,
+    catchesAny(catching.map(({ by }) => by)),
+  );
   return [...chosen].flatMap(([wrapper]) => outcomesThrough(wrapper, catching));
 }
 
@@ -714,167 +762,40 @@ function withStatus(
  * Rails runs one handler per raise.
  */
 function oncePerHandler(
-  wrappers: readonly ResolvedWrapper[],
+  handlers: readonly ResolvedWrapper[],
   caught: ReadonlyMap<ResolvedWrapper, Catch>,
 ): Map<ResolvedWrapper, Catch> {
   const byHandler = new Map<BehavioralSummary, [ResolvedWrapper, Catch]>();
-  for (const wrapper of wrappers) {
-    const how = caught.get(wrapper);
+  for (const handler of handlers) {
+    const how = caught.get(handler);
     if (how === undefined) {
       continue;
     }
 
-    const earlier = byHandler.get(wrapper.summary);
+    const earlier = byHandler.get(handler.summary);
     if (
       earlier === undefined ||
       (earlier[1] === "uncertain" && how === "sure")
     ) {
-      byHandler.set(wrapper.summary, [wrapper, how]);
+      byHandler.set(handler.summary, [handler, how]);
     }
   }
   return new Map(byHandler.values());
 }
 
-type Catch = "sure" | "uncertain";
-
-/** Each handler that catches one of the throws, and whether any catches it surely. */
+/** Each handler that catches one of several throws, given what catches each, and whether any catches it surely. */
 function catchesAny(
-  wrappers: readonly ResolvedWrapper[],
-  thrown: readonly Throw[],
+  each: readonly ReadonlyMap<ResolvedWrapper, Catch>[],
 ): Map<ResolvedWrapper, Catch> {
-  const handlers = wrappers.filter(
-    (wrapper) => wrapper.reference.onThrow === true,
-  );
   const caught = new Map<ResolvedWrapper, Catch>();
-  for (const one of thrown) {
-    for (const [handler, how] of catchersFor(handlers, one)) {
+  for (const by of each) {
+    for (const [handler, how] of by) {
       if (caught.get(handler) !== "sure") {
         caught.set(handler, how);
       }
     }
   }
   return caught;
-}
-
-/**
- * The handlers that catch one throw. Each that lists no classes catches
- * it, and of those that list classes, the ones `catchersOf` finds. Where
- * the framework picks the nearest class, the handlers are tried in the
- * order `triedFor` gives. A throw a handler around a call may have caught
- * is caught uncertainly.
- */
-function catchersFor(
-  handlers: readonly ResolvedWrapper[],
-  one: Throw,
-): Map<ResolvedWrapper, Catch> {
-  const found = new Map<ResolvedWrapper, Catch>();
-  const how = (catching: Catch): Catch => (one.sure ? catching : "uncertain");
-  if (handlers.some((handler) => handler.reference.picksNearestClass)) {
-    const tried = triedFor(handlers, one.exception);
-    for (const [handler, catching] of catchersOf(tried, one.exception)) {
-      found.set(handler, how(catching));
-    }
-    return found;
-  }
-
-  for (const handler of handlers) {
-    if (handler.reference.catches === undefined) {
-      const runs = runsForEveryRequest(handler.reference);
-      found.set(handler, how(runs ? "sure" : "uncertain"));
-    }
-  }
-
-  const listing = handlers.filter(
-    (handler) => handler.reference.catches !== undefined,
-  );
-  for (const [handler, catching] of catchersOf(listing, one.exception)) {
-    found.set(handler, how(catching));
-  }
-  return found;
-}
-
-/**
- * The handlers in the order the framework tries them for this exception.
- * Those tried in the order they were registered come first, as an object
- * with its own handlers takes the exception before the app does, and of
- * those, one that lists no class is the default left for the rest. The
- * app's come after, for the exception's own class first.
- */
-function triedFor(
-  handlers: readonly ResolvedWrapper[],
-  exception: ExceptionRead,
-): ResolvedWrapper[] {
-  const inOrder = handlers.filter(
-    (handler) => !handler.reference.picksNearestClass,
-  );
-  return [
-    ...inOrder.filter((handler) => handler.reference.catches !== undefined),
-    ...inOrder.filter((handler) => handler.reference.catches === undefined),
-    ...nearestClassFirst(
-      handlers.filter((handler) => handler.reference.picksNearestClass),
-      exception,
-    ),
-  ];
-}
-
-/**
- * Handlers ordered by the class each lists: the exception's own, then
- * each class it inherits from in turn, and last the ones that list no
- * class. A handler that may list a class the run did not place goes
- * first, since that class may be nearer than any read. Of two for one
- * class, the later registration wins.
- */
-function nearestClassFirst(
-  handlers: readonly ResolvedWrapper[],
-  exception: ExceptionRead,
-): ResolvedWrapper[] {
-  const lineage = [
-    exception.exceptionType,
-    ...(exception.exceptionAncestors ?? []),
-  ];
-  const nearness = (handler: ResolvedWrapper): number => {
-    const listed = handler.reference.catches;
-    if (listed === undefined) {
-      return Number.POSITIVE_INFINITY;
-    }
-
-    if (catchMatch(handler.reference, exception) === "maybe") {
-      return -1;
-    }
-    const at = lineage.findIndex(
-      (name) => name !== null && listed.includes(name),
-    );
-    return at === -1 ? Number.POSITIVE_INFINITY : at;
-  };
-  return handlers
-    .map((handler, order) => ({ handler, order, near: nearness(handler) }))
-    .sort((a, b) => a.near - b.near || b.order - a.order)
-    .map(({ handler }) => handler);
-}
-
-/**
- * The handlers that may catch one throw, tried in the order they are
- * listed. The first that surely catches it ends the search, and is
- * itself uncertain when a handler tried before it may catch the throw.
- * One that doesn't run for every request leaves the throw to the next.
- */
-function catchersOf(
-  handlers: readonly ResolvedWrapper[],
-  exception: ExceptionRead,
-): Array<[ResolvedWrapper, Catch]> {
-  const found: Array<[ResolvedWrapper, Catch]> = [];
-  for (const handler of handlers) {
-    const match = catchMatch(handler.reference, exception);
-    if (match === "yes" && runsForEveryRequest(handler.reference)) {
-      found.push([handler, found.length === 0 ? "sure" : "uncertain"]);
-      return found;
-    }
-
-    if (match !== "no") {
-      found.push([handler, "uncertain"]);
-    }
-  }
-  return found;
 }
 
 /**

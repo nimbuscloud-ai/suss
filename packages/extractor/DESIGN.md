@@ -21,6 +21,19 @@ A handler whose reference lists the classes it `catches` runs only for a throw o
 
 Starlette and Flask hand an exception to the handler registered for the class nearest it in its ancestry, whatever order the handlers were registered in. A reference that says `picksNearestClass` is tried that way: the handler for the throw's own class first, then the one for each class it inherits from in turn, and last one that lists no classes, which those frameworks keep for any exception no other handler takes. Handlers without the flag are tried before those, in the order listed, as a flask-restx `Api` tries its own before the app's.
 
+A handler can also be registered for a status, as in `@app.exception_handler(404)`. Its reference has `catchesStatus`, with the status and the field of the error the framework compares it with. The handler gets the errors of the classes it lists that have this status, ahead of the handlers for a class. When the run couldn't read the error's status, the handler only may catch it.
+
+A framework may also respond to some exceptions by itself. FastAPI registers a handler of its own for `HTTPException`, so an app's handler for `Exception` never gets one, and a flask-restx `Api` responds to an HTTP error before it tries the handler registered for no class. A pack states the classes and when the framework's turn comes, and `ComposeOptions.frameworkCatches` has them by recognition:
+
+| `turn` | When the framework responds |
+| --- | --- |
+| `nearestClass` | in the turn a handler registered for its class would get, ahead of the app's handlers for a class above it |
+| `beforeDefault` | after the app's handlers that list a class, and before one that lists none |
+
+With such a framework, a raise whose class the run couldn't read may go to any of them. The route then gets an `unreadOutcome` gap with the line of the raise. It gets no status for that raise, unless the first handler that would be tried catches every class.
+
+Some wrappers run outside the framework's error handling, as Starlette's middleware does. Their reference has `outsideErrorHandlers`, with the classes whose handlers still get what the wrapper raises. For such a raise, composition leaves out every other handler and the framework's own response. When no handler is left, the raise stays a throw without a status, like any error nothing catches.
+
 An error handler's own paths can test the class and send a status off the error, as Express error middleware does:
 
 ```ts

@@ -32,11 +32,14 @@ import type {
   CaughtClasses,
   RaisedClass,
   UnreadSubclasses,
+  WrapperReference,
 } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
+import type { FrameworkCatches } from "@suss/extractor";
 import type { Origin } from "@suss/values";
 import type {
   PyStatusCall,
+  PyStatusHandlers,
   PythonDiscoveryPattern,
   PythonPack,
 } from "./pack.js";
@@ -48,7 +51,10 @@ import type { ImportOrigin } from "./values/evaluator.js";
 const BUILTINS = "builtins";
 
 /** The class every exception a library raises inherits from, and the one above it. */
-const ORDINARY = [`${BUILTINS}.Exception`, `${BUILTINS}.BaseException`];
+const ORDINARY = [
+  `${BUILTINS}.Exception`,
+  `${BUILTINS}.BaseException`,
+] as const;
 
 /** Each group of Python's own exception classes, under the classes they inherit from directly. */
 const BUILTIN_BASES: ReadonlyArray<readonly [string, string]> = [
@@ -153,9 +159,21 @@ export function bindExceptions(
   packs: readonly PythonPack[],
 ): void {
   const patterns = packs.flatMap((pack) => pack.discovery);
+  runs.set(db, {
+    calls: statusCallsOfRun(patterns),
+    byPath: libraryClassesOf(packs),
+  });
+}
+
+/** Every exception class the packs list, by each path a file can import it by. */
+function libraryClassesOf(
+  packs: readonly PythonPack[],
+): Map<string, LibraryClass> {
   const listed = Object.assign(
     {},
-    ...[...packs, ...patterns].map((one) => one.libraryExceptions ?? {}),
+    ...packs
+      .flatMap((pack) => [pack, ...pack.discovery])
+      .map((one) => one.libraryExceptions ?? {}),
   ) as NonNullable<PythonDiscoveryPattern["libraryExceptions"]>;
   const ancestorsOf = (name: string): string[] => {
     const above = listed[name]?.extends;
@@ -172,7 +190,39 @@ export function bindExceptions(
       byPath.set(path, known);
     }
   }
-  runs.set(db, { calls: statusCallsOfRun(patterns), byPath });
+  return byPath;
+}
+
+/**
+ * By pack, the exceptions its library responds to by itself, as
+ * composition reads them beside the project's own error handlers.
+ */
+export function handledByLibraries(
+  packs: readonly PythonPack[],
+): Record<string, FrameworkCatches> {
+  const byPath = libraryClassesOf(packs);
+  return Object.fromEntries(
+    packs.flatMap((pack) =>
+      pack.discovery.flatMap(({ handledByLibrary }) =>
+        handledByLibrary === undefined
+          ? []
+          : [
+              [
+                pack.name,
+                {
+                  ...caughtClassesOf(
+                    handledByLibrary.classes.map((name) =>
+                      classNamedInPack(name, byPath),
+                    ),
+                  ),
+                  turn: handledByLibrary.turn,
+                  everyExceptionIs: ORDINARY[0],
+                },
+              ],
+            ],
+      ),
+    ),
+  );
 }
 
 function exceptionsOf(db: Database | undefined): RunExceptions {
@@ -306,8 +356,9 @@ export function withStatusAttribute(
 
 /**
  * The class a node is written as, with everything it inherits from: one
- * the project defines, one of Python's own, or one a pack lists. Null for
- * a class the run cannot place, such as one from a library no pack lists.
+ * the project defines, one of Python's own, one a pack lists, or one from
+ * a library no pack lists, whose parents the run did not read. Null for a
+ * class the run cannot place.
  */
 export function classWrittenAs(
   node: PyNode,
@@ -343,10 +394,10 @@ function classAt(
     return BUILTIN_PARENTS.has(origin.name) ? builtinRead(origin.name) : null;
   }
   const { byPath } = exceptionsOf(db);
-  const paths = [
-    ...(origin === null ? [] : [origin]),
-    ...importOriginsOf(node, db),
-  ].map(({ module, name }) => `${module}.${name}`);
+  const imported = importOriginsOf(node, db);
+  const paths = [...(origin === null ? [] : [origin]), ...imported].map(
+    ({ module, name }) => `${module}.${name}`,
+  );
   const known = paths
     .map((path) => byPath.get(path))
     .find((one) => one !== undefined);
@@ -354,10 +405,31 @@ function classAt(
     return libraryClassRead(known);
   }
   const written = writtenNodeOf(node, db);
-  if (written?.type !== "class_definition" || seen.has(written.id)) {
+  if (written === null) {
+    const outside = originOutside(node, imported);
+    return outside !== null && CLASS_NAME.test(outside.name)
+      ? unlistedClass(outside)
+      : null;
+  }
+  if (written.type !== "class_definition" || seen.has(written.id)) {
     return null;
   }
   return projectClass(written, db, new Set([...seen, written.id]));
+}
+
+/** How a class is named, which tells `raise errors.NotFound()` from `raise errors.not_found()`, a function that returns an error. */
+const CLASS_NAME = /^_*[A-Z]/;
+
+/** A class from a library no pack lists. */
+function unlistedClass({ module, name }: Origin): RaisedClass {
+  const library = libraryOf(module);
+  return {
+    exceptionType: `${module}.${name}`,
+    exceptionAncestors: [...ORDINARY],
+    ancestryIncomplete: true,
+    subclassesFrom: { from: "library", library },
+    unreadFrom: [library],
+  };
 }
 
 /** A class the project defines, by its own name, as an `except` that lists it writes it. */
@@ -432,11 +504,54 @@ export function classesListed(
   const listed = nodes.flatMap((node) => listedIn(node, db));
   const classes = classesRead(listed);
   return {
+    ...caughtClassesOf(classes),
+    ...(classes.length < listed.length ? { mayCatchAny: true } : {}),
+  };
+}
+
+/** What an error handler's registration says it is for: the classes, and the status when it was registered for one. */
+export type RegisteredFor = CaughtClasses &
+  Pick<WrapperReference, "catchesStatus">;
+
+/**
+ * What an error handler registered for a status catches: the errors of
+ * one class that have it, or the classes the library takes that status to
+ * mean. Undefined where it means whatever no other handler takes.
+ */
+export function caughtByStatus(
+  status: number,
+  { errorsOf, forClasses }: PyStatusHandlers,
+  db: Database | undefined,
+): RegisteredFor | undefined {
+  const { byPath } = exceptionsOf(db);
+  const read = (names: readonly string[]): CaughtClasses =>
+    caughtClassesOf(names.map((name) => classNamedInPack(name, byPath)));
+  const instead = forClasses?.[status];
+  if (instead !== undefined) {
+    return instead.length === 0 ? undefined : read(instead);
+  }
+  const field = byPath.get(errorsOf)?.statusAttribute;
+  return field === undefined
+    ? { catches: [], mayCatchAny: true }
+    : { ...read([errorsOf]), catchesStatus: { status, field } };
+}
+
+/** The paths that classes a pack gives go by in a summary, `builtins.Exception` for `Exception`. */
+export function classPathsInPack(
+  names: readonly string[],
+  db: Database | undefined,
+): string[] {
+  const { byPath } = exceptionsOf(db);
+  return names.map((name) => classNamedInPack(name, byPath).exceptionType);
+}
+
+/** What a handler for these classes catches, as composition matches a raise against it. */
+function caughtClassesOf(classes: readonly RaisedClass[]): CaughtClasses {
+  return {
     catches: classes.map((read) => read.exceptionType),
     ...(classes.some((read) => read.subclassesFrom !== undefined)
       ? { mayCatchUnreadClasses: true }
       : {}),
-    ...(classes.length < listed.length ? { mayCatchAny: true } : {}),
     ...(classes.length === 0
       ? {}
       : {
@@ -580,15 +695,5 @@ function classElsewhere(node: PyNode, db: Database | undefined): Listed {
     }
   }
   const origin = originOutside(node, origins);
-  if (origin === null) {
-    return "unread";
-  }
-  const library = libraryOf(origin.module);
-  return {
-    exceptionType: `${origin.module}.${origin.name}`,
-    exceptionAncestors: [...ORDINARY],
-    ancestryIncomplete: true,
-    subclassesFrom: { from: "library", library },
-    unreadFrom: [library],
-  };
+  return origin === null ? "unread" : unlistedClass(origin);
 }

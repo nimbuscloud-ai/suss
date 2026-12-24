@@ -19,6 +19,7 @@ import type {
   WrapperMetadata,
   WrapperReference,
 } from "@suss/behavioral-ir";
+import type { ComposeOptions } from "./composeWrappers.js";
 
 function guard(sourceText: string): Predicate {
   return { type: "opaque", sourceText, reason: "complexExpression" };
@@ -1574,6 +1575,140 @@ describe("composeWrappers and a raise the framework sends with its own status", 
       [200, null, false],
       [403, "envelope", false],
     ]);
+  });
+});
+
+describe("composeWrappers and a raise the framework may respond to itself", () => {
+  const HTTP = "starlette.exceptions.HTTPException";
+  const FRAMEWORK = {
+    frameworkCatches: {
+      hono: {
+        catches: [HTTP],
+        turn: "nearestClass" as const,
+        everyExceptionIs: "Exception",
+      },
+    },
+  };
+  const ON_ANY: WrapperReference = {
+    file: "app/main.py",
+    name: "on_any",
+    onThrow: true,
+    catches: ["Exception"],
+    picksNearestClass: true,
+  };
+  const unreadOn = (line: number): Transition => ({
+    ...throws(`held:${line}`),
+    output: { type: "throw", exceptionType: null, message: null },
+    location: { start: line, end: line },
+  });
+  const gapFor = (place: string): Gap => ({
+    type: "unreadOutcome",
+    conditions: [],
+    consequence: "unknown",
+    description: `suss couldn't tell which error ${place}, so it doesn't know what status this route sends for it`,
+  });
+  const composed = (
+    transitions: Transition[],
+    wrappers: WrapperReference[],
+    options: ComposeOptions = FRAMEWORK,
+  ): BehavioralSummary | undefined =>
+    composeWrappers(
+      [
+        unit("read", "app/main.py", transitions, { path: "/items", wrappers }),
+        unit("on_any", "app/main.py", [responds("any", 500)]),
+        unit("guard", "app/guard.py", [unreadOn(3), continues("next")]),
+      ],
+      options,
+    )[0];
+
+  it("leaves a gap for each raise whose class the run couldn't read, and no handler's status", () => {
+    const route = composed(
+      [unreadOn(12), unreadOn(20), responds("ok", 200)],
+      [{ file: "app/guard.py", name: "guard" }, ON_ANY],
+    );
+    expect(route?.gaps).toEqual(
+      [
+        "`guard` raises on line 3",
+        "is raised on line 12",
+        "is raised on line 20",
+      ].map(gapFor),
+    );
+    expect(route?.transitions.map(fromOf)).not.toContain("on_any");
+  });
+
+  it("leaves none where the framework hands every error to the app's handlers", () => {
+    const route = composed([unreadOn(12)], [ON_ANY], { frameworkCatches: {} });
+    expect(route?.gaps).toEqual([]);
+    expect(route?.transitions.map(fromOf)).toContain("on_any");
+  });
+
+  it("sends the framework's own response for one of its classes beside a handler for every class", () => {
+    const http: Transition = {
+      ...responds("forbidden", 403),
+      raised: { exceptionType: HTTP, exceptionAncestors: ["Exception"] },
+    };
+    const route = composed([http], [ON_ANY]);
+    expect(route?.transitions.map((one) => one.output)).toEqual([http.output]);
+    expect(route?.gaps).toEqual([]);
+  });
+
+  describe("in a wrapper outside its error handling", () => {
+    const GUARD: WrapperReference = {
+      file: "app/guard.py",
+      name: "guard",
+      outsideErrorHandlers: { exceptFor: ["Exception"] },
+    };
+    const ON_HTTP: WrapperReference = { ...ON_ANY, catches: [HTTP] };
+
+    it("leaves a gap only where a handler it reaches may or may not get it", () => {
+      const gapsWith = (...handlers: WrapperReference[]) =>
+        composed([responds("ok", 200)], [GUARD, ...handlers])?.gaps;
+      expect(gapsWith()).toEqual([]);
+      expect(gapsWith(ON_HTTP)).toEqual([]);
+      expect(gapsWith(ON_ANY)).toEqual([]);
+      expect(
+        gapsWith({ ...ON_ANY, catches: ["app.Unread"], mayCatchAny: true }),
+      ).toEqual([gapFor("`guard` raises on line 3")]);
+    });
+
+    it("sends no status of the framework's for what is raised there", () => {
+      const raising = (output: Transition["output"]): Transition => ({
+        ...throws("guard:refused"),
+        output,
+        raised: { exceptionType: HTTP, exceptionAncestors: ["Exception"] },
+      });
+      const refusals = [
+        raising(responds("refused", 401).output),
+        raising({
+          type: "throw",
+          exceptionType: HTTP,
+          message: null,
+          statusWhenUncaught: 401,
+        }),
+      ];
+      for (const refused of refusals) {
+        const [route] = composeWrappers(
+          [
+            unit("read", "app/main.py", [responds("ok", 200)], {
+              path: "/items",
+              wrappers: [GUARD, ON_HTTP],
+            }),
+            unit("on_any", "app/main.py", [responds("any", 500)]),
+            unit("guard", "app/guard.py", [
+              refused,
+              responds("busy", 503),
+              continues("next"),
+            ]),
+          ],
+          FRAMEWORK,
+        );
+        expect(route?.transitions.map((one) => one.output)).toEqual([
+          { type: "throw", exceptionType: HTTP, message: null },
+          responds("busy", 503).output,
+          responds("ok", 200).output,
+        ]);
+      }
+    });
   });
 });
 
