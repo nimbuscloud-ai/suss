@@ -602,6 +602,7 @@ const MATCHERS: CallMatchers = {
   returnShape: null,
   returnStatement: null,
   throwExpression: null,
+  throwingCall: null,
   jsxReturn: null,
   functionFallthrough: null,
   parameterCall: null,

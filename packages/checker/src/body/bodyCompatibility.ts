@@ -4,6 +4,7 @@
  * status are checked for every field the consumer reads.
  */
 
+import { copesWithout, isOptionalShape, neededKeys } from "@suss/behavioral-ir";
 import { ownValue } from "@suss/ir-core";
 
 import {
@@ -156,7 +157,7 @@ export function analyzeConsumerFields(
   consumer: TypeShape,
   narrowed: TypeShape = provider,
 ): ConsumerFieldCoverage {
-  if (consumer.type === "unknown") {
+  if (consumer.type === "unknown" || copesWithout(consumer)) {
     return { result: "match", missingEverywhere: [], missingInSome: [] };
   }
 
@@ -168,6 +169,8 @@ export function analyzeConsumerFields(
   const missingEverywhere: string[] = [];
   const missingInSome: string[] = [];
   let sawUnknown = false;
+  const coverageOf = (path: readonly string[]): PathCoverage =>
+    coverageOnBranch(provider, narrowed, path);
 
   const walk = (node: TypeShape, prefix: readonly string[]): void => {
     if (node.type === "unknown") {
@@ -179,11 +182,19 @@ export function analyzeConsumerFields(
       return;
     }
 
-    for (const key of Object.keys(node.properties)) {
+    for (const [key = "", ...others] of neededKeys(node)) {
       const nextPath = [...prefix, key];
       const dotted = nextPath.join(".");
+      if (others.length > 0) {
+        const paths = [key, ...others].map((one) => [...prefix, one]);
+        if (paths.every((one) => coverageOf(one) === "nomatch")) {
+          missingEverywhere.push(...paths.map((one) => one.join(".")));
+        }
+        continue;
+      }
+
       const child = node.properties[key] as TypeShape;
-      const status = coverageOnBranch(provider, narrowed, nextPath);
+      const status = coverageOf(nextPath);
 
       if (status === "nomatch") {
         missingEverywhere.push(dotted);
@@ -275,7 +286,10 @@ export function findOptionalAccesses(
       continue;
     }
 
-    if (isOptionalShape(providerProp)) {
+    if (
+      isOptionalShape(providerProp) &&
+      !copesWithout(consumer.properties[key])
+    ) {
       out.push([...prefix, key]);
     }
 
@@ -298,12 +312,6 @@ function keyAt(transitionId: string, path: readonly string[]): KeysAt {
     path: path.slice(0, -1),
     keys: path.slice(-1),
   };
-}
-
-function isOptionalShape(shape: TypeShape): boolean {
-  return (
-    shape.type === "union" && shape.variants.some((v) => v.type === "undefined")
-  );
 }
 
 function unwrapOptional(shape: TypeShape): TypeShape {

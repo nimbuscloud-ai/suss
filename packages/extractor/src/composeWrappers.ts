@@ -13,6 +13,7 @@
  */
 
 import {
+  BOUNDARY_ROLE,
   exchangesHttpResponses,
   readHttpMetadata,
   readWrapperMetadata,
@@ -41,6 +42,7 @@ import {
 import type {
   BehavioralSummary,
   BoundaryBinding,
+  CodeUnitKind,
   ConfidenceInfo,
   Gap,
   RejectionReach,
@@ -246,6 +248,18 @@ interface Settling {
   rejections: RejectionReach | undefined;
 }
 
+/** Whether the code serves a route, so a throw nothing catches ends in a response. A client bound to a route doesn't. */
+export function sendsResponses(
+  kind: CodeUnitKind,
+  binding: BoundaryBinding | null,
+): boolean {
+  return (
+    BOUNDARY_ROLE[kind] === "provider" &&
+    binding !== null &&
+    exchangesHttpResponses(binding)
+  );
+}
+
 /**
  * A unit no wrapper of the run runs around, with each throw the
  * framework sends a status for turned into that response, and each
@@ -256,8 +270,7 @@ function settledWithoutWrappers(
   settling: Settling,
   keepGaps: boolean,
 ): BehavioralSummary {
-  const binding = summary.identity.boundaryBinding;
-  if (binding === null || !exchangesHttpResponses(binding)) {
+  if (!sendsResponses(summary.kind, summary.identity.boundaryBinding)) {
     return summary;
   }
   const transitions = settledUncaught(summary.transitions, settling);
@@ -881,8 +894,8 @@ function attribute(
 
 /**
  * A wrapper's outcome on the unit it runs around. A throw keeps what its
- * own summary says of rejections, and an outcome of a wrapper that may
- * not run for the unit is low confidence.
+ * own summary says of rejections. An outcome is low confidence when the
+ * wrapper may not run for the unit, or tests the request's path first.
  */
 function attributed(
   transition: Transition,
@@ -902,9 +915,19 @@ function attributed(
         : {}),
     }),
   };
-  return reference.mayNotRun === undefined
-    ? marked
-    : withDoubt(marked, lowConfidence(reference.mayNotRun));
+  const doubt = reference.mayNotRun ?? otherPathsDoubt(transition, reference);
+  return doubt === undefined ? marked : withDoubt(marked, lowConfidence(doubt));
+}
+
+/** Why an outcome that depends on the request's path may never happen on this one route. */
+function otherPathsDoubt(
+  transition: Transition,
+  { name }: WrapperReference,
+): string | undefined {
+  const test = readWrapperMetadata(transition)?.testsRequestPath;
+  return test === undefined
+    ? undefined
+    : `${name} tests the request's path first, in \`${test}\`, and suss didn't work out whether this route passes that test`;
 }
 
 /** The transition at low confidence for this reason, unless it is low for another already. */

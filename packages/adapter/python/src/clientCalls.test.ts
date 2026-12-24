@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { evalPredicate, replacePredicateRefs } from "@suss/behavioral-ir";
+import {
+  evalPredicate,
+  fieldsWithDefault,
+  neededKeys,
+  replacePredicateRefs,
+} from "@suss/behavioral-ir";
 import { assessConfidence, raiseLeaves } from "@suss/extractor";
 import {
   anyOf,
@@ -99,6 +104,24 @@ function boundary(units: RawCodeStructure[]): {
     );
   }
   return { method: semantics.method, path: semantics.path };
+}
+
+/** The sets of keys a caller needs one of, off this member of the response. */
+function keysNeededIn(
+  unit: RawCodeStructure | undefined,
+  member: string,
+): string[][] {
+  const reads = unit?.branches[0]?.expectedInput;
+  const body = reads?.type === "record" ? reads.properties[member] : undefined;
+  return body?.type === "record" ? neededKeys(body) : [["nothing read"]];
+}
+
+/** The response fields a caller has a default for, each choice as `a|b.c`. */
+function choicesWithDefaultIn(unit: RawCodeStructure | undefined): string[] {
+  const reads = unit?.branches[0]?.expectedInput ?? { type: "unknown" };
+  return fieldsWithDefault(reads).map((paths) =>
+    paths.map((path) => path.join(".")).join("|"),
+  );
 }
 
 /** Each branch of a unit as its terminal kind and the conditions on it. */
@@ -476,6 +499,67 @@ describe("a function that calls a request function", () => {
       'nested: [{"type":"record","properties":{"json":{"type":"record","properties":{"lines":{"type":"record","properties":{"first":{"type":"unknown"}}}}}}}]',
       'decoded: [{"type":"record","properties":{"text":{"type":"record","properties":{"payer_name":{"type":"unknown"}}}}}]',
     ]);
+  });
+
+  it.each([
+    ['body["message"]', [["message"]]],
+    ['body.get("message")', [["message"]]],
+    ['body.get("message", None)', [["message"]]],
+    ['body.get("message") or body.get("error")', [["message", "error"]]],
+    ['body.get("message") or body["error"]', [["message", "error"]]],
+    ['body["message"] or body["error"]', [["message"]]],
+    ['body.get("message", body.get("error"))', [["message", "error"]]],
+    ['body.get("message", body["error"])', [["error"]]],
+    ['(body.get("message")) or "failed"', []],
+    ['body.get("message", "failed")', []],
+    ['str(body.get("message")) or body.get("error")', [["message"]]],
+    ['len(body["items"]) if body.get("items") else 0', []],
+    ['body.get("items") and 1', []],
+    ['httpclient.get("/x", body["id"])', [["id"]]],
+    ['body.get("error", {}).get("message", "failed")', []],
+    ['body.get("error", {}).get("message")', [["error"]]],
+    ['body["error"].get("message", "failed")', [["error"]]],
+  ])("needs of the body what %s can't do without", async (expression, keys) => {
+    const [unit] = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def load():",
+        '    body = httpclient.get("/orders").json()',
+        `    return ${expression}`,
+      ].join("\n"),
+      httpclient({ body: ["json"] }),
+    );
+    expect(keysNeededIn(unit, "json")).toEqual(keys);
+  });
+
+  it.each([
+    ['body.get("items", [])', ["json.items"]],
+    ['body.get("items") or []', ["json.items"]],
+    [
+      'body.get("items") or body.get("results") or []',
+      ["json.items|json.results"],
+    ],
+    ['body.get("page", {}).get("total", 0)', ["json.page", "json.page.total"]],
+    ['body.get("items")', []],
+    ['body["items"] or []', []],
+    ['body.get("items") or body', []],
+    ['body.get("items", body)', []],
+    ['body.get("items") or list(body.values())', []],
+    ['body.get("items", body["results"])', []],
+    ['body.get("items") or body.get("results")', []],
+  ])("lists what %s has a default for", async (expression, choices) => {
+    const [unit] = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def load():",
+        '    body = httpclient.get("/orders").json()',
+        `    return ${expression}`,
+      ].join("\n"),
+      httpclient({ body: ["json"] }),
+    );
+    expect(choicesWithDefaultIn(unit)).toEqual(choices);
   });
 
   it("puts a read of a reused name on no request but the one it can only have held", async () => {

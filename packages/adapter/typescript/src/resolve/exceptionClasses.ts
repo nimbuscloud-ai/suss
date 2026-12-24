@@ -141,6 +141,21 @@ export function raisedClassOf(thrown: Node): RaisedClass | null {
   };
 }
 
+/** An instance of one of JavaScript's own error classes, as a `throw new Error()` raises it. */
+export function raisedBuiltin(name: string): RaisedClass {
+  const named: NamedClass = {
+    name: `globalThis.${name}`,
+    subclassesFrom: { from: "anyLibrary" },
+    declaration: null,
+  };
+  const ancestry = ancestryOf(named);
+  return {
+    exceptionType: named.name,
+    exceptionAncestors: ancestry.ancestors,
+    ...librariesOf(named, ancestry),
+  };
+}
+
 /** What a class inherits from, as far as the run read it, and the libraries of the classes it couldn't read, null when it can't tell. */
 interface Ancestry {
   ancestors: string[];

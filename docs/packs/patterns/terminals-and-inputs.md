@@ -21,12 +21,13 @@ interface TerminalPattern {
   thrownStatusFields?: string[];
   thrownStatusFallback?: number;
   whenFrameworkResponds?: boolean;
+  versions?: { library: string; versions: string };
 }
 ```
 
 | Field | What it does | Default |
 |---|---|---|
-| `kind` | What the terminal produces. An `exit` ends the process, and the status it extracts is the exit code. | required |
+| `kind` | What the terminal produces. An `exit` ends the process, and the status it extracts is the exit code. A `delegate` hands the request on, such as `NextResponse.next()` in a Next.js proxy. | required |
 | `match` | Which code counts, as one of the variants below. | required |
 | `extraction` | Where the status code and body come from. See [`TerminalExtraction`](#terminalextraction). | required |
 | `inEveryUnit` | Reads the terminal in every unit, whichever pack found it. See [Process exit](#process-exit). | unset |
@@ -34,6 +35,7 @@ interface TerminalPattern {
 | `thrownStatusFields` | On a throw terminal, the fields of the thrown value the framework sends as the status when no handler of the app responds, tried in order. See [`throwExpression`](#throwexpression). | unset |
 | `thrownStatusFallback` | On a throw terminal, the status the framework sends when the thrown value sets none of `thrownStatusFields`. | unset |
 | `whenFrameworkResponds` | The framework sends this response. In a handler that sends its own, a path that ends here gets a response suss didn't read. See [`decoratedParams`](#decoratedparams). | unset |
+| `versions` | The versions of the library the terminal is right for, such as `{ library: "next", versions: ">=13.4.3 <17.0.0" }`. State it when another version sends a different status for the same call. suss doesn't compare it with the version a project uses. | unset |
 
 ### `returnShape`
 
@@ -192,6 +194,38 @@ throw Object.assign(new Error("gone"), { status: 410 }); // 410
 The throw stays a throw, and the app's own error handlers see it first. When no handler responds, the route sends the status. A helper's throw gets the status only on the routes of a framework that declares the fields, so in a run with both the Express and NestJS packs, a NestJS route calling the same helper doesn't send it.
 
 Set `thrownStatusFallback` to the status the framework sends when the thrown value sets none of the fields. Express sends 500, so `throw new Error("broken")` on a route no handler covers sends 500. When suss can't read every value the thrown value may set a field to, as with `new HttpError(code)` for a `code` it can't follow, the fallback status has low confidence.
+
+### `throwingCall`
+
+```typescript
+{
+  type: "throwingCall";
+  functionName: string;
+  importedFrom: string[];
+  errorClass?: string;
+  otherStatusDoubt?: string;
+}
+```
+
+`throwingCall` matches a call to a library function that throws instead of returning, such as `notFound()` from `next/navigation`. Its terminal has `kind: "throw"`, and the path ends at the call the way it ends at a `throw`.
+
+| Field | What it does | Default |
+|---|---|---|
+| `functionName` | The function as the library exports it. | required |
+| `importedFrom` | The modules it comes from, by prefix. | required |
+| `errorClass` | JavaScript's own error class it throws. A `catch` that takes another class lets the error past. | unset, so any `catch` that tests a class may take it |
+| `otherStatusDoubt` | Why the framework may send another status, such as a setting the pack doesn't read. The response has low confidence with this reason. | unset |
+
+```ts
+import { notFound as missing } from "next/navigation";
+
+if (!order) { missing(); }           // 404, and nothing after it runs
+if (!order) { return missing(); }    // the same, with one outcome
+```
+
+The status goes in `extraction.defaultStatusCode`. The call can use another name for the import, a member of the whole module or a project file that re-exports the function. Next.js declares its patterns with `inEveryUnit: true`, because a helper a route calls can throw too. A pattern for the same function among a unit's own terminals replaces the one every unit gets, and that's how a server action's `redirect()` has no status.
+
+A call written inside an expression, as in `order ?? notFound()`, adds its outcome and leaves the rest of the path without the condition.
 
 ### `functionCall`
 

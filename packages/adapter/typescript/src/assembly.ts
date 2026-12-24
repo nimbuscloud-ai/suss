@@ -71,6 +71,7 @@ import {
   type StatusWriteSite,
   type WrittenStatus,
 } from "./terminals/statusWrites.js";
+import { isThrowingCall } from "./terminals/throwingCall.js";
 import { findUnreadSendSites } from "./terminals/unreadSendSites.js";
 import {
   lastUnfollowedText,
@@ -87,7 +88,7 @@ import {
 import { forEachDescendantOfKinds } from "./walk/rawDescent.js";
 import { peelValue } from "./walk/unwrap.js";
 
-import type { Effect, HandedError } from "@suss/behavioral-ir";
+import type { Effect, HandedError, RaisedClass } from "@suss/behavioral-ir";
 import type {
   AccessRecognizer,
   BodyContent,
@@ -108,6 +109,7 @@ import type {
 } from "@suss/extractor";
 import type { FunctionRoot } from "./conditions.js";
 import type { ResolutionStore } from "./facts/store.js";
+import type { Endings } from "./paths/lowering.js";
 import type {
   AnchorCallsOf,
   InvocationEffectLocation,
@@ -141,13 +143,16 @@ function underHandlers(
   terminal: RawTerminal,
   handlers: HandlersIn,
   func: FunctionRoot,
+  raisedByCall: RaisedClass | undefined,
 ): Pick<RawBranch, "raised" | "caughtBy" | "raisedAtCalls" | "handedOn"> {
-  if (terminal.kind !== "throw" || !Node.isThrowStatement(node)) {
+  if (terminal.kind !== "throw") {
     return {};
   }
   const caughtBy = handlers.around(node);
   const under = caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] };
-  const raised = raisedClassOf(node.getExpression());
+  const raised = Node.isThrowStatement(node)
+    ? raisedClassOf(node.getExpression())
+    : (raisedByCall ?? null);
   const thrown: Pick<RawBranch, "raised"> =
     raised === null
       ? {}
@@ -290,11 +295,19 @@ export function countUnmatchedReturns(
   terminals: FoundTerminal[],
   barriers: DescentBarriers = NO_BARRIERS,
   handOffs: ReadonlySet<Node> = new Set(),
+  resolution?: ResolutionStore,
 ): number {
   const body = func.getBody?.();
   if (body === undefined) {
     return 0;
   }
+  const matched = new Set(terminals.map(({ node }) => node));
+  // A returned call can be the terminal itself, as in `return notFound()`,
+  // and then no terminal has the return statement as its source.
+  const isRead = (value: Node): boolean =>
+    matched.has(value) ||
+    handOffs.has(value) ||
+    wasMatchedEarlier(value, matched, resolution);
 
   const claimed = new Set<Node>();
   for (const { source } of terminals) {
@@ -306,7 +319,7 @@ export function countUnmatchedReturns(
   // A concise arrow has no return statement to look for, so the body
   // expression itself is the one thing a terminal either matched or not.
   if (Node.isArrowFunction(func) && Node.isExpression(body)) {
-    return claimed.has(body) ? 0 : 1;
+    return claimed.has(body) || isRead(peelValue(body)) ? 0 : 1;
   }
 
   let unmatched = 0;
@@ -322,19 +335,43 @@ export function countUnmatchedReturns(
     }
     // A bare `return;` produces the same result as falling off the end
     // of the function, so nothing was missed by not matching it.
-    if ((node as ReturnStatement).getExpression() === undefined) {
+    const value = (node as ReturnStatement).getExpression();
+    if (value === undefined) {
       return false;
     }
-    const value = (node as ReturnStatement).getExpression();
-    if (
-      !claimed.has(node) &&
-      !(value !== undefined && handOffs.has(peelValue(value)))
-    ) {
+    if (!claimed.has(node) && !isRead(peelValue(value))) {
       unmatched++;
     }
     return false;
   });
   return unmatched;
+}
+
+/**
+ * Whether a name is returned that only ever gets a value some terminal
+ * matched, as in
+ *
+ *   const response = NextResponse.json(body);
+ *   response.cookies.set("seen", "1");
+ *   return response;
+ */
+function wasMatchedEarlier(
+  value: Node,
+  matched: ReadonlySet<Node>,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  if (!Node.isIdentifier(value) || resolution === undefined) {
+    return false;
+  }
+  const sources =
+    resolution.sourcesOf([value], "wantedInputRead").get(value) ?? [];
+  return (
+    sources.length > 0 &&
+    sources.every(
+      ({ leaf, node }) =>
+        leaf.path.length === 0 && node !== null && matched.has(peelValue(node)),
+    )
+  );
 }
 
 /** Every function `isDescentStop` stops at also starts its own scope. */
@@ -633,11 +670,14 @@ export function extractRawBranches(
   // path engine cannot enumerate comes back as the enclosing conditions
   // plus an opaque conjunct, so there is no second code path here.
   const endsPath = pathEndingKinds(terminalPatterns, within !== undefined);
-  const endings: ReadonlySet<Node> = new Set(
-    terminals
+  const endings: Endings = new Map([
+    ...terminals
       .filter(({ terminal }) => endsPath.has(terminal.kind))
-      .map(({ node }) => node),
-  );
+      .map(({ node }) => [node, "return"] as const),
+    ...terminals
+      .filter(isThrowingCall)
+      .map(({ node }) => [node, "throw"] as const),
+  ]);
   // `res.status(404)` inside `res.status(404).json(body)` is part of the
   // terminal, which reads its status already.
   const matched = new Set(terminals.map(({ node }) => node));
@@ -868,6 +908,11 @@ export function extractRawBranches(
 
   const settled = new Map<Node, SettledCondition | null>();
   const handlers = handlersIn(func);
+  const raisedByCall = new Map(
+    terminals.flatMap(({ node, raised }) =>
+      raised === undefined ? [] : [[node, raised] as const],
+    ),
+  );
   const placedAt = (
     node: Node,
     terminal: RawTerminal,
@@ -880,7 +925,13 @@ export function extractRawBranches(
     const marksOnPaths = marks.get(node) ?? [];
     const caughtOnPaths = caughtOn.get(node) ?? [];
     const loopAround = placement.get(node)?.loopAround;
-    const raise = underHandlers(node, terminal, handlers, func);
+    const raise = underHandlers(
+      node,
+      terminal,
+      handlers,
+      func,
+      raisedByCall.get(node),
+    );
     const branchOn = (
       infos: ConditionInfo[],
       caughtThrows: readonly CaughtThrow<Node>[],

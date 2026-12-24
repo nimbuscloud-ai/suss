@@ -256,6 +256,11 @@ const WrapperReferenceSchema = z.object({
    * outcomes it adds are low confidence with this reason.
    */
   mayNotRun: z.string().optional(),
+  /**
+   * True when `file` is the project's and suss couldn't follow it to the
+   * function the framework runs, so nothing says what the wrapper sends.
+   */
+  unresolved: z.literal(true).optional(),
 });
 
 const WrapperMetadataSchema = z.object({
@@ -299,6 +304,13 @@ const WrapperMetadataSchema = z.object({
    * whatever the framework does with a rejection.
    */
   handedOn: z.literal(true).optional(),
+  /**
+   * Set on an outcome of a function that runs in front of many routes,
+   * when the function tests the request's path before it: that test, as
+   * the source writes it. On any one route the outcome may never happen,
+   * so composition adds it there at low confidence.
+   */
+  testsRequestPath: z.string().optional(),
 });
 
 export type WrapperMetadata = z.infer<typeof WrapperMetadataSchema>;

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
+
 import {
   consumer,
   provider,
@@ -692,6 +694,56 @@ describe("findOptionalAccesses", () => {
     expect(
       findOptionalAccesses(body, record({ phone: { type: "unknown" } })),
     ).toEqual([["phone"]]);
+  });
+});
+
+describe("a field the consumer can do without", () => {
+  const needed: TypeShape = { type: "unknown" };
+  const optional = optionalShape(needed);
+  const oneOf = (...keys: string[]): TypeShape => ({
+    type: "record",
+    properties: Object.fromEntries(keys.map((key) => [key, optional])),
+    requiredAnyOf: [{ keys }],
+  });
+  const missing = (reads: TypeShape): string[] =>
+    analyzeConsumerFields(
+      record({ error: record({ code: text }) }),
+      record({ error: reads }),
+    ).missingEverywhere;
+
+  it("isn't missing", () => {
+    expect(missing(record({ message: optional }))).toEqual([]);
+    expect(missing(optionalShape(record({ message: needed })))).toEqual([]);
+  });
+
+  it("is missing when the body has none of the fields it takes one of", () => {
+    expect(missing(oneOf("code", "text"))).toEqual([]);
+    expect(missing(oneOf("title", "text"))).toEqual([
+      "error.title",
+      "error.text",
+    ]);
+  });
+
+  it("may be optional on the provider", () => {
+    const sent = record({
+      message: optionalShape(text),
+      problem: optionalShape(record({ title: text })),
+    });
+    expect(
+      findOptionalAccesses(
+        sent,
+        record({
+          message: optional,
+          problem: optionalShape(record({ title: needed })),
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      findOptionalAccesses(
+        sent,
+        record({ message: needed, problem: record({ title: needed }) }),
+      ),
+    ).toEqual([["message"], ["problem"]]);
   });
 });
 

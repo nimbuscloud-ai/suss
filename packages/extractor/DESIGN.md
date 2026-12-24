@@ -44,6 +44,8 @@ Any throw a handler on the route surely catches, with a `statusWhenUncaught` or 
 
 Every transition a wrapper contributed records which wrapper under `wrappers.from`, so a reader asking why a route returns 401 lands in the middleware.
 
+A wrapper in front of many routes may send something on only some of them. A reference with `mayNotRun` is for a wrapper that may not run for this route, and all its outcomes there are low confidence with that reason. An outcome with `wrappers.testsRequestPath` comes after a test of the request's path in the wrapper's own body, such as `pathname.startsWith("/admin")`. Composition doesn't decide the test for each route, so that outcome is low confidence on every route, and the reason quotes the test. A reference with `unresolved` is for a wrapper in the project that the run couldn't follow to a function.
+
 For everything else, a reader follows the chain in `wrappers.applied`. The effects along a whole request come from the wrapper summaries the chain points at. Those are what `inspect` prints under `Reaches:` and what `inspect --diff` compares. The CLI records a `wraps` call fact for each link, so the same reach walk that follows a call out of a route also follows the framework's call into a filter. Counting effects there counts each filter once, however many routes it covers.
 
 Composition does not read the following:
@@ -288,6 +290,34 @@ if (res.status === 200) {
 The caller has a fall-through branch with no conditions as well as the two arms. Under `firesOn` the fall-through reads `error`, the fall-through runs on a 200, and the 200 body has no `error`, so the check reported a misread that cannot happen. So a guard `decidesResponse` picks, a test on one of the pack's status or success members, has to be stated on the branch. Any other guard, such as `if (data.exists)`, keeps the `firesOn` rule, since it does not change which response the read sees. The loop rule is left out, since a read on an earlier pass says nothing about the response the branch ends on.
 
 `readShapeOf` turns the reads into the record a transition stores, nesting reads that share a member. A method called on a field of the body, such as `order.lines.map(...)`, is not itself a field, and the TypeScript reader drops it. Python and Ruby count only a key read, and only one under one of the pack's body members, since an attribute of the response object, such as `status_code`, is not part of the body.
+
+### A field the client can do without
+
+Many clients read an error body like this, because one server puts the text under `message` and another under `error`:
+
+```ts
+throw new Error(body.message ?? body.error);
+```
+
+That client needs one of the two fields. With each read stored as a field it needs, a 404 with `{ error }` was reported as a body without `message`, on an app that works. So a read also says what the code does when the value is missing, as a `WhenMissing`:
+
+| Written | `whenMissing` | Stored as |
+|---|---|---|
+| `body.message ?? body.error` | `another`, one of 2 | both optional, with the pair under `requiredAnyOf` |
+| `body.message ?? "failed"` | `another`, one of 2, and only one is a field | optional |
+| `body.items ? body.items.length : 0` | `tested` | an optional record |
+| `const message = body.message` | `named` | whatever the reads of `message` say |
+| `String(body.message) ?? "failed"` | none | needed |
+
+`whenMissingAt` works it out for every adapter by climbing the expression around the read. The adapter's `FallbackReading` says how its language writes a fallback and a test. In Python and Ruby, that includes the default in `body.get("message", "failed")` and `body.fetch("message", "failed")`, and says that `body["message"]` in Python and a `fetch` without a default in Ruby raise, so no `or` after them ever takes over.
+
+When a field is read twice, one read that needs it is enough to make it needed, unless another read tests it. The rule doesn't check that the test comes first.
+
+A default may also replace an object, as in `(body.error ?? {}).message`. The code can do without the object only when it can also do without the fields it reads off it, so this one still needs `error`, and `(body.error ?? {}).message ?? "failed"` doesn't.
+
+A default that isn't a field also goes in `readsWithDefault`, with the fields before it. An optional `items` alone doesn't say whether the code has a default for it or tests it first, and the checker warns only about a default that no response ever replaces. The list is on the deepest record that has all of the fields, so `body.data?.items ?? body.items ?? []` is on the body. A choice that may take the body or the response itself, such as `body.items ?? body` or `body.items ?? normalize(body)`, is left out, because the code still gets a value from the provider. In Python and Ruby `body` is a name and not a read, so their adapters collect the names in a default with `namesInDefaults`.
+
+Two forms are still stored as needed. In Python and Ruby a read is a key read and never a name, so `message = body.get("message")` followed by `message or "failed"` counts as needing the message. An `if` arm of `body["a"] if "a" in body else None` does too, because `"a" in body` isn't a read.
 
 ## Extraction cache
 

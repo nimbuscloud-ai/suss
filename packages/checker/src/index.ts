@@ -405,7 +405,7 @@ function checkSpelledOutPair(
 
   return findingPerConsumerPath([
     ...checkProviderCoverage(served, consumer),
-    ...checkResponseMisread(served, consumer),
+    ...checkResponseMisread(served, consumer, wrappers),
     ...checkNullableReads(served, consumer),
     ...forEveryMethod,
     ...checkBodyCompatibility(served, consumer),

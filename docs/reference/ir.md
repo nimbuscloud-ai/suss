@@ -408,6 +408,16 @@ After branching on a status the client reads fields off the body, `result.body.n
 
 The client reads `body.name` and `body.email`. A provider `200` without `email` is a mismatch. The field is absent on provider transitions, and on client transitions where the field tracking couldn't resolve the accesses.
 
+A field the client can do without is a `union` with `undefined`. `body.message ?? "failed"` gives an optional `message`. `body.message ?? body.error` gives two optional fields, with the pair under [`requiredAnyOf`](#typeshape), since the client needs one of them.
+
+`readsWithDefault` lists the fields the client has a default for, one entry per default. `body.data?.items ?? body.items ?? []` gives this on the body's record:
+
+```json
+{ "readsWithDefault": [{ "paths": [["data", "items"], ["items"]] }] }
+```
+
+When no response includes any of those fields, the client always uses its default, and the checker warns about it. The list leaves out `body.items ?? body`, where the client falls back on the response itself.
+
 #### `provenance`
 
 `provenance` says where the value in each column an effect writes, or picks rows by, came from: a path off one of the unit's inputs, a literal, or the place suss stopped following it.
@@ -806,7 +816,18 @@ The handler may well be responding correctly, in a form the pack has no pattern 
 
 A call into a dependency is unfollowable too, and suss doesn't record a gap for it. The run already describes that as a boundary crossing, and a gap on every `JSON.parse` would bury the stops you can actually do something about.
 
-So a gap here always means a call whose callee the project itself declares. `suss inspect` prints these under `Could not follow:`.
+So a gap for a call in the code always means one whose callee the project itself declares. `suss inspect` prints these under `Could not follow:`.
+
+A Next.js route also has one when `proxy.ts` or `middleware.ts` may run in front of it and suss couldn't read the function the file exports:
+
+```json
+{
+  "type": "unfollowedCall",
+  "consequence": "unknown",
+  "description": "The middleware file proxy.ts runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+  "callee": "proxy.ts"
+}
+```
 
 A Ruby file's `module-init` also lists a call that lands in the project from inside a block the file hands to another method as it loads, such as a Rake `task` or a `transaction`, because that method decides whether the block runs.
 
@@ -875,7 +896,8 @@ Shallow references survive a mechanical rename and are cheap to compute. They al
 type TypeShape =
   | { type: "record"; properties: Record<string, TypeShape>;
       spreads?: Array<{ sourceText: string }>;
-      requiredAnyOf?: Array<{ keys: string[] }> }
+      requiredAnyOf?: Array<{ keys: string[] }>;
+      readsWithDefault?: Array<{ paths: string[][] }> }
   | { type: "dictionary"; values: TypeShape }
   | { type: "array"; items: TypeShape }
   | { type: "literal"; value: string | number | boolean; raw?: string }
@@ -894,7 +916,7 @@ A `TypeShape` has enough structure to describe a response body or a return value
 
 **Record against dictionary.** A `record` is a closed struct with a fixed set of named fields. A `dictionary` is an index signature (`Record<string, T>`), where the key set is open and every access returns a `T`. A comparison has to keep them apart, because a dictionary accepts any key and a record accepts only the ones listed.
 
-**One key of several.** `requiredAnyOf` lists sets of keys of which a value needs at least one. A pydantic request model that accepts a field under its alias or its name has both keys, each optional, and the pair under `requiredAnyOf`. In JSON Schema that's an `anyOf` of `required` lists. A reader that skips it sees each key as optional.
+**One key of several.** `requiredAnyOf` lists sets of keys of which a value needs at least one. A pydantic request model that accepts a field under its alias or its name has both keys, each optional, and the pair under `requiredAnyOf`. In JSON Schema that's an `anyOf` of `required` lists. In a client's [`expectedInput`](#expectedinput), it lists the fields the client takes the first of. A reader that skips it sees each key as optional.
 
 **`ref` is the escape hatch.** It means the extractor got as far as "this is typed as `User`" and didn't inline the definition.
 

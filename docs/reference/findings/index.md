@@ -22,7 +22,7 @@ Two sides of a boundary disagree.
 | [`boundaryShapeMismatch`](/reference/findings/generic#boundaryshapemismatch) | error or warning | Both sides declare a value and disagree about its type or form. |
 | [`boundarySelectorMismatch`](/reference/findings/generic#boundaryselectormismatch) | error | A query picks items by something the store doesn't key on. |
 | [`unhandledProviderCase`](/reference/findings/rest#unhandledprovidercase) | warning or info | The provider sends a status the consumer doesn't tell apart from the others. |
-| [`misreadProviderResponse`](/reference/findings/rest#misreadproviderresponse) | error | A consumer reads a field the response it runs on doesn't include. |
+| [`misreadProviderResponse`](/reference/findings/rest#misreadproviderresponse) | error or warning | A consumer reads a field the response it runs on doesn't include. |
 | [`deadConsumerBranch`](/reference/findings/rest#deadconsumerbranch) | warning | The consumer handles a status the provider never sends. |
 | [`providerContractViolation`](/reference/findings/rest#providercontractviolation) | error or warning | The handler sends a status or body its contract doesn't declare. |
 | [`consumerContractViolation`](/reference/findings/rest#consumercontractviolation) | warning or info | The consumer's statuses or body reads disagree with the contract. |

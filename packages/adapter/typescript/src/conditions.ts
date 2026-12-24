@@ -216,7 +216,7 @@ export function conditionInfoToRawCondition(
     info.expression !== null
       ? predicateOfCondition(info.expression, unit)
       : null;
-  return {
+  const condition: RawCondition = {
     sourceText: info.sourceText,
     structured,
     polarity: info.polarity,
@@ -230,4 +230,16 @@ export function conditionInfoToRawCondition(
           },
         }),
   };
+  if (info.expression !== null) {
+    nodeOfCondition.set(condition, info.expression);
+  }
+  return condition;
+}
+
+/** Kept beside the condition, since a RawCondition is the same in every language and has no syntax in it. */
+const nodeOfCondition = new WeakMap<RawCondition, ConditionNode>();
+
+/** What the condition tests, or null for a `catch`, a loop, or a condition a pack wrote. */
+export function conditionNodeOf(condition: RawCondition): ConditionNode | null {
+  return nodeOfCondition.get(condition) ?? null;
 }

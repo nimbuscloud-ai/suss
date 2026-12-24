@@ -27,6 +27,12 @@ import {
   tryMatchReturnShape,
   tryMatchReturnStatement,
 } from "./returns.js";
+import {
+  callsToThrowerIn,
+  isThrowingCall,
+  tryMatchThrowingCall,
+  withoutReturnedThrows,
+} from "./throwingCall.js";
 import { tryMatchThrowExpression } from "./throws.js";
 
 import type { TerminalPattern } from "@suss/extractor";
@@ -143,6 +149,7 @@ export function findTerminals(
       resolveCallee,
       call,
     );
+  const callsThrower = callsToThrowerIn(func.getSourceFile(), originatesFrom);
   const matchers: Matchers = {
     // A handler returning through a helper that branches gets one
     // terminal per branch that helper can take at this call site.
@@ -175,6 +182,16 @@ export function findTerminals(
     throwExpression: (node, pattern) =>
       foundOrNone(
         tryMatchThrowExpression(node, pattern, pattern.match, resolution),
+      ),
+    throwingCall: (node, pattern) =>
+      foundOrNone(
+        tryMatchThrowingCall(
+          node,
+          pattern,
+          pattern.match,
+          callsThrower,
+          resolution,
+        ),
       ),
     functionCall: (node, pattern) =>
       foundOrNone(
@@ -251,8 +268,9 @@ export function findTerminals(
   // `func` is an expression-body arrow, give the return + JSX matchers a
   // chance at the arrow node itself. Skipped when the descendant walk found
   // something (e.g. `(args) => ({ status, body })` already matched
-  // returnShape on the inner ObjectLiteralExpression).
-  if (results.length === 0 && Node.isArrowFunction(func)) {
+  // returnShape on the inner ObjectLiteralExpression). A call that throws
+  // in the expression, `id ?? notFound()`, leaves its value to be returned.
+  if (results.every(isThrowingCall) && Node.isArrowFunction(func)) {
     const body = func.getBody();
     if (body !== undefined && !Node.isBlock(body)) {
       for (const pattern of patterns) {
@@ -283,7 +301,7 @@ export function findTerminals(
     }
   }
 
-  return results;
+  return withoutReturnedThrows(results);
 }
 
 /**
@@ -342,7 +360,7 @@ export function makeFallthroughTerminal(
       exceptionType: null,
       message: null,
       component: null,
-      delegateTarget: null,
+      delegateTarget: pattern.kind === "delegate" ? "the route" : null,
       emitEvent: null,
       renderTree: null,
       location: { start: line, end: line },

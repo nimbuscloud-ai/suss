@@ -1,6 +1,8 @@
 // fileConvention.ts: discover units in files whose place in the tree
 // says what they are, which is how Next.js describes a route handler.
 
+import path from "node:path";
+
 import picomatch from "picomatch";
 
 import { discoverNamedExports } from "./namedExport.js";
@@ -50,18 +52,40 @@ export function discoverFileConventions(
   if (!matcherFor(match.filePattern)(sourceFile.getFilePath())) {
     return [];
   }
-  return discoverNamedExports(
+  const units = discoverNamedExports(
     sourceFile,
     { type: "namedExport", names: match.exportNames },
     kind,
     resolution,
     { handlersInsideCalls: true },
-  ).map((unit) =>
+  );
+  const { runsInFrontOf } = match;
+  if (runsInFrontOf !== undefined) {
+    return isBesideAny(sourceFile, runsInFrontOf.directories)
+      ? units.map((unit) => ({
+          ...unit,
+          ...match.unit,
+          requestPath: runsInFrontOf.requestPath,
+        }))
+      : [];
+  }
+  return units.map((unit) =>
     // A layer a factory puts around a route serves no route of its own,
     // so it is read with no binding to state. It takes what the route
     // takes, so it is read with the route's terminals.
     unit.factoryContinuation === undefined
       ? { ...unit, ...match.unit, routeFile: sourceFile }
       : { ...unit, ...match.unit, pattern: { kind, match } },
+  );
+}
+
+/** A `proxy.ts` anywhere else, such as in a folder of HTTP helpers, is an ordinary module. */
+function isBesideAny(file: SourceFile, directories: readonly string[]) {
+  const beside = file.getDirectory();
+  const host = file.getProject().getFileSystem();
+  return directories.some(
+    (name) =>
+      beside.getDirectory(name) !== undefined ||
+      host.directoryExistsSync(path.join(beside.getPath(), name)),
   );
 }

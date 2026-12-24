@@ -42,6 +42,7 @@
   "src/resolve/requiredMember.ts": "comesFromRequire, takenFrom and isBuiltInValue ask whether a name leads back to a require of a project file, to decide whether the store is asked about it at all",
   "src/resolve/rethrowEnrichment.ts": "resolveCalleeSummary",
   "src/resolve/severalWrites.ts": "wrapsWhatItWas, readsVaryingModule, assignedMember, destructuredMember and isModuleName ask how many values a name is given and whether one is a require, which is what decides if the facility's one value can be trusted",
+  "src/requestPathTests.ts": "pathIn, which reads each part of an expression that may depend on the path, and calledWithRequest, which asks why suss stops at a call",
   "src/resolve/typeOrigins.ts": "asks which files decide the type of an expression, following the declarations the type checker would, and never what the value is",
   "src/resolve/unfollowedCall.ts": "declarationsBehind",
   "src/resolve/writtenTypes.ts": "asks which declarations a written type leads to, which is type identity and has no value to read",

@@ -45,20 +45,23 @@ import { jumpedOverIn } from "./skippedLines.js";
 
 import type { ConditionNode } from "../conditions.js";
 
+/** The calls a path goes no further than, and whether each one leaves as a return does or as a throw. */
+export type Endings = ReadonlyMap<Node, "return" | "throw">;
+
+/** A body with no call that ends a path. */
+export const NO_ENDINGS: Endings = new Map();
+
 /**
  * What the walk needs at every node: the pack's sub-unit barriers, the
  * unit root they are relative to, and the map back from a raw statement
  * to what it lowered into.
  */
-/** A body with no call that ends the process. */
-export const NO_ENDINGS: ReadonlySet<Node> = new Set();
-
 interface LowerContext {
   readonly func: Node;
   readonly barriers: DescentBarriers;
   readonly rawToStructured: Map<Node, StructuredStatement<ConditionNode>>;
-  /** Terminal calls that end the process, so nothing after one runs. */
-  readonly endings: ReadonlySet<Node>;
+  /** Terminal calls that end the process or throw, so nothing after one runs. */
+  readonly endings: Endings;
 }
 
 /**
@@ -68,10 +71,12 @@ interface LowerContext {
  * Feeds `StructuredStatement.exitKind`, computed once per node here so
  * the generic engine never has to re-walk a subtree to find one.
  */
-function exitKindOf(stmt: Node, endings: ReadonlySet<Node>): ExitKind {
+function exitKindOf(stmt: Node, endings: Endings): ExitKind {
   let sawReturn = false;
   let sawThrow = false;
-  const ending = new Set([...endings].map((node) => node.compilerNode));
+  const ending = new Map(
+    [...endings].map(([node, exit]) => [node.compilerNode, exit]),
+  );
   const root = stmt.compilerNode;
   const visit = (raw: ts.Node): undefined => {
     if (raw !== root && OWN_SCOPE_KINDS.has(raw.kind)) {
@@ -80,10 +85,11 @@ function exitKindOf(stmt: Node, endings: ReadonlySet<Node>): ExitKind {
     if (runsNothing(raw)) {
       return undefined;
     }
-    if (raw.kind === SyntaxKind.ReturnStatement || ending.has(raw)) {
+    const exit = ending.get(raw);
+    if (raw.kind === SyntaxKind.ReturnStatement || exit === "return") {
       sawReturn = true;
     }
-    if (raw.kind === SyntaxKind.ThrowStatement) {
+    if (raw.kind === SyntaxKind.ThrowStatement || exit === "throw") {
       sawThrow = true;
     }
     ts.forEachChild(raw, visit);
@@ -350,16 +356,17 @@ function buildStructured(
     };
   }
 
-  if (Node.isReturnStatement(stmt) || endsTheProcess(stmt, ctx.endings)) {
-    return { kind: "exit", exit: "return", exitKind };
-  }
-  if (Node.isThrowStatement(stmt)) {
+  const ending = endingCallOf(stmt, ctx.endings);
+  if (Node.isThrowStatement(stmt) || ending === "throw") {
     return {
       kind: "exit",
       exit: "throw",
       exitKind,
       caughtIn: catchesAround(stmt, ctx.func),
     };
+  }
+  if (Node.isReturnStatement(stmt) || ending === "return") {
+    return { kind: "exit", exit: "return", exitKind };
   }
   if (Node.isBreakStatement(stmt)) {
     return { kind: "exit", exit: "break", exitKind };
@@ -400,16 +407,23 @@ function catchesAround(stmt: Node, func: Node): CaughtIn[] {
 }
 
 /**
- * A statement that is nothing but a call ending the process, such as
- * `process.exit(1);`. A call written inside something that decides
- * whether it runs, `failed && process.exit(1)`, does not end every path.
+ * How a statement that is nothing but a call ending the path leaves, as
+ * `process.exit(1);` and `return notFound();` do. A call written inside
+ * something that decides whether it runs, `failed && process.exit(1)`,
+ * does not end every path.
  */
-function endsTheProcess(stmt: Statement, endings: ReadonlySet<Node>): boolean {
-  return (
-    endings.size > 0 &&
-    Node.isExpressionStatement(stmt) &&
-    endings.has(peelValue(stmt.getExpression()))
-  );
+function endingCallOf(
+  stmt: Statement,
+  endings: Endings,
+): "return" | "throw" | undefined {
+  if (
+    endings.size === 0 ||
+    !(Node.isExpressionStatement(stmt) || Node.isReturnStatement(stmt))
+  ) {
+    return undefined;
+  }
+  const value = stmt.getExpression();
+  return value === undefined ? undefined : endings.get(peelValue(value));
 }
 
 /**
@@ -551,7 +565,7 @@ export function lowerFunctionBody(
   terminalNodes: readonly Node[],
   func: Node = body,
   barriers: DescentBarriers = NO_BARRIERS,
-  endings: ReadonlySet<Node> = NO_ENDINGS,
+  endings: Endings = NO_ENDINGS,
 ): LoweredFunctionBody {
   const rawToStructured = new Map<Node, StructuredStatement<ConditionNode>>();
   const ctx: LowerContext = { func, barriers, rawToStructured, endings };

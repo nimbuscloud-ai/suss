@@ -28,6 +28,7 @@ describe("unfollowed calls", () => {
       unreadHook: true,
       unfollowedHook: true,
       callInHook: true,
+      unreadBeforeRoute: true,
     };
     for (const [reason, expected] of Object.entries(recorded)) {
       expect(worthRecording(reason as UnfollowedReason)).toBe(expected);
@@ -56,6 +57,7 @@ describe("unfollowed calls", () => {
       unreadHook: "may change what this route sends",
       unfollowedHook: "is a hook this route sets",
       callInHook: "is in a hook that runs for this route",
+      unreadBeforeRoute: "may respond first",
     };
     for (const [reason, fragment] of Object.entries(sentences)) {
       const gap = unfollowedCallGap({
@@ -68,9 +70,18 @@ describe("unfollowed calls", () => {
         callee: "svc.run",
         consequence: "unknown",
       });
-      expect(gap.description).toContain("The call to svc.run ");
+      expect(gap.description).toContain("svc.run ");
       expect(gap.description).toContain(fragment);
     }
+  });
+
+  it("says what the framework calls something it runs around a route", () => {
+    const gap = unfollowedCallGap({
+      callee: "RolesGuard",
+      reason: "unreadBeforeRoute",
+      wrapperKind: "guard",
+    });
+    expect(gap.description).toContain("The guard RolesGuard runs before");
   });
 
   it("says several receivers when nobody counted them", () => {

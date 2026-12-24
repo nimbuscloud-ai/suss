@@ -17,6 +17,7 @@ import type {
   BehavioralSummary,
   CallTargets,
   CaughtBy,
+  ConfidenceInfo,
   Effect,
   Transition,
 } from "@suss/behavioral-ir";
@@ -35,6 +36,8 @@ export interface HelperRaise {
   sure: boolean;
   /** Why a handler around the call may catch it, when the adapter said. */
   whyMaybeCaught?: string;
+  /** Why the status sent for it may be another one, when the helper's own transition is in doubt. */
+  doubt?: ConfidenceInfo;
 }
 
 /**
@@ -180,8 +183,9 @@ function raiseOf(
 ): Raise | null {
   const { output } = transition;
   const arrival = helper.rejects === true ? "rejected" : "thrown";
+  const doubt = doubtOfStatus(transition);
   if (output.type === "response") {
-    return { output, exception: transition.raised ?? null, arrival };
+    return { output, exception: transition.raised ?? null, arrival, ...doubt };
   }
   if (output.type !== "throw" || transition.raisedAtCalls === true) {
     return null;
@@ -190,7 +194,17 @@ function raiseOf(
     output: { ...output, message: null },
     exception: transition.raised ?? thrownClassOf(output),
     arrival,
+    ...doubt,
   };
+}
+
+/** A transition that a handler may catch is in doubt for that reason, which each caller settles for itself. */
+function doubtOfStatus(transition: Transition): Pick<Raise, "doubt"> {
+  const { confidence } = transition;
+  return confidence?.level !== "low" ||
+    readWrapperMetadata(transition)?.catchUncertain === true
+    ? {}
+    : { doubt: confidence };
 }
 
 /** What each raise is once the promise of an async helper rejects with it. */

@@ -94,7 +94,7 @@ export { claimBinding } from "./claimBinding.js";
 export { clientResponseOf } from "./clientResponse.js";
 export { composeCalleeThrows } from "./composeCalleeThrows.js";
 export { composeUnits } from "./composeUnits.js";
-export { composeWrappers } from "./composeWrappers.js";
+export { composeWrappers, sendsResponses } from "./composeWrappers.js";
 export {
   type DeclaredModule,
   MODULE_SURFACE_RECOGNITION,
@@ -224,6 +224,7 @@ export {
   type ResponseRead,
   type ResponseReading,
   readShapeOf,
+  type WhenMissing,
 } from "./responseReads.js";
 export { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
 export { RunReads } from "./runReads.js";
@@ -237,6 +238,13 @@ export {
   type WalkEnd,
   writtenValueRef,
 } from "./valueSources.js";
+export {
+  type DefaultNamesReading,
+  type Fallback,
+  type FallbackReading,
+  namesInDefaults,
+  whenMissingAt,
+} from "./whenMissing.js";
 
 export type {
   AccessRecognizer,
@@ -281,6 +289,7 @@ export type {
   FailureDelivery,
   FailureOption,
   FieldMeaning,
+  FileMiddleware,
   FileSelection,
   ForkArm,
   GeneratedFileSpec,
@@ -505,8 +514,9 @@ export interface RawTerminal {
   /** Set on a response that code suss didn't read sends, from the pattern's `unreadSend`. */
   unreadSend?: true;
   /**
-   * On a response, why its status may be another one: code suss didn't
-   * read was handed the response first and may set it. The transition
+   * On a response, or a throw that becomes one, why its status may be
+   * another one. Code suss didn't read was handed the response first and
+   * may set it, or the framework's config decides it. The transition
    * comes out at low confidence with this reason.
    */
   statusDoubt?: string;
@@ -613,6 +623,8 @@ export interface RawBranch {
   raisedAtCalls?: true;
   /** On a throw, set when the `catch` that catches it passes it to a function the caller passed in, `next(err)`, and throws nothing. */
   handedOn?: true;
+  /** In a function that runs in front of many routes, the test of the request's path this branch depends on, as written. */
+  testsRequestPath?: string;
   isDefault: boolean;
   /** The fields a consumer reads off a response inside this branch. */
   expectedInput?: TypeShape | null;
@@ -1115,10 +1127,12 @@ export function assembleSummary(
     }
 
     const handedOn = raw.rejections !== undefined && branch.handedOn === true;
-    if (leaves === "maybe" || handedOn) {
+    const { testsRequestPath } = branch;
+    if (leaves === "maybe" || handedOn || testsRequestPath !== undefined) {
       transition.metadata = withWrapperMetadata(undefined, {
         ...(leaves === "maybe" ? { catchUncertain: true } : {}),
         ...(handedOn ? { handedOn: true } : {}),
+        ...(testsRequestPath === undefined ? {} : { testsRequestPath }),
       });
     }
     const why =

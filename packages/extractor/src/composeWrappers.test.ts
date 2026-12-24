@@ -166,6 +166,39 @@ describe("composeWrappers", () => {
     ]);
   });
 
+  it("doubts what a middleware returns once it has tested the request's path", () => {
+    const route = unit("route", "src/app.ts", [responds("ok", 200)], {
+      wrappers: [AUTH],
+    });
+    const forAdmins: Transition = {
+      ...responds("denied", 401, [guard("isAdminPath")]),
+      metadata: withWrapperMetadata(undefined, {
+        testsRequestPath: "isAdminPath",
+      }),
+    };
+    const middleware = unit("requireCaller", "src/requireCaller.ts", [
+      responds("tooMany", 429, [guard("tooMany")]),
+      forAdmins,
+      continues("passed"),
+    ]);
+
+    const [composed] = composeWrappers([route, middleware]);
+
+    expect(
+      composed.transitions.map(({ id, confidence }) => [
+        id,
+        confidence?.reason,
+      ]),
+    ).toEqual([
+      ["tooMany", undefined],
+      [
+        "denied",
+        "requireCaller tests the request's path first, in `isAdminPath`, and suss didn't work out whether this route passes that test",
+      ],
+      ["ok", undefined],
+    ]);
+  });
+
   it("leaves the wrapped unit's own outcomes as they were written", () => {
     const route = unit(
       "route",
@@ -545,6 +578,27 @@ describe("composeWrappers", () => {
     const route = unit("route", "src/app.ts", [responds("ok", 200)]);
 
     expect(composeWrappers([route])[0]).toBe(route);
+  });
+
+  it("sends the framework's status for a throw on a route, and leaves it a throw in a client of the route", () => {
+    const missing: Transition = {
+      ...throws("missing", [guard("!order")]),
+      output: {
+        type: "throw",
+        exceptionType: "notFound",
+        message: null,
+        statusWhenUncaught: 404,
+      },
+    };
+    const route = unit("route", "src/app.ts", [missing], { path: "/orders" });
+    const client: BehavioralSummary = { ...route, kind: "client" };
+
+    const [served, called] = composeWrappers([route, client]);
+
+    expect(served && statusesOf(served)).toEqual([
+      { type: "literal", value: 404 },
+    ]);
+    expect(called).toBe(client);
   });
 });
 

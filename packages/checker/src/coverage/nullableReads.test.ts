@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
+
 import {
   consumer,
   provider,
@@ -87,6 +89,35 @@ describe("checkNullableReads", () => {
         ],
       ],
     ]);
+  });
+
+  it("reports a read off a nullable object the branch has a default for, unless it tests the object", () => {
+    // Python's `body.get("error", {}).get("code", "")` still gets the null.
+    const p = provider("api", [
+      transition("t-200", {
+        output: response(200, record({ error: orNull(record({ code: text })) })),
+      }),
+    ]);
+    const found = (nullSafe?: true) =>
+      checkNullableReads(
+        p,
+        consumer("client", [
+          reads(
+            "ct-200",
+            [statusEq(200)],
+            record({
+              error: optionalShape(
+                record({ code: optionalShape(unknown) }, nullSafe),
+              ),
+            }),
+          ),
+        ]),
+      ).map((f) => f.description);
+
+    expect(found()).toEqual([
+      'This consumer branch reads "error.code" off "error" in the 200 body, which the provider allows to be null.',
+    ]);
+    expect(found(true)).toEqual([]);
   });
 
   it("summarizes past three fields", () => {
