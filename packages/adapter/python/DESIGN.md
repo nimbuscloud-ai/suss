@@ -80,6 +80,8 @@ What an unreadable prefix does is each pack's choice too, and a name that does n
 - **FastAPI's routes abstain.** The route keeps its name and has no path, and the summary records why.
 - **flask-restx's routes keep the rest of their path.** The pack declares `unreadPrefix: "keepsPath"`. The summary then has low confidence, with a reason such as "The router this route is declared on declares a prefix that is not a string literal, so the path here may be missing a prefix or have the wrong one". A finding about the route repeats that reason at low confidence. A route that several mounts serve is in doubt only under the prefix that did not read. When the rest of the path is only parameters, `@suss/extractor` drops it and gives the same reason.
 
+Either way the summary's `unreadPath` says what is still known, in `fits`. `suss check` lists a call that such a route may take, and goes on reporting the others. Only the part after the last prefix that did not read counts as known. With a blueprint at `/api/v1`, an `Api` whose prefix did not read and a route `/orders/list`, the kept path is `/api/v1/orders/list` and `fits` is `/{path*}/orders/list`, because the missing prefix goes between the two. A path given at a mount goes in place of the namespace's own, so when it did not read the namespace's path is left out of `fits`. When the decorator's path did not read and every prefix did, `fits` is everything below the prefix, such as `/admin/{path*}`.
+
 `api.namespace("orders")` builds a namespace and adds it to the API in one call. Its arguments are the constructor's, so the first table covers it.
 
 The trailing-slash rows differ between the two places. flask-restx trims at the constructor and not at the mount, because only the constructor's path goes through the property that strips the slash. The pack declares trimming for the constructor.
@@ -776,7 +778,7 @@ What each server serves:
 
 | Part | Read from | Example |
 | --- | --- | --- |
-| `builtIn` | a keyword of the construction, the path when it is left out, nothing for `None`, `False` or an empty string | FastAPI's `docs_url`, `/docs`; flask-restx's `doc`, under every prefix of the pack's routes |
+| `builtIn` | a keyword of the construction, the path when it is left out, nothing for `None`, `False` or an empty string | FastAPI's `docs_url`, `/docs`; flask-restx's `doc`, under every prefix of the pack's routes, or at any path with its end when the `Api` has a prefix that did not read |
 | `staticFolder` | the folder keyword and the path keyword of the construction | Flask's `static_folder` and `static_url_path`, served at `/static` |
 | `unreadKeywords` | a keyword that hands the construction routes the pack does not read | `FastAPI(routes=[...])` |
 | `route` call | a route added by a call, at its path, for the methods it lists | `app.add_api_route("/health", f)`, `@app.route("/health")` |
@@ -789,6 +791,8 @@ What each server serves:
 A mount whose value the pack's route table reads as the carrier of a root, the blueprint a flask-restx `Api` is built on, adds nothing, since the table puts the root's routes under the same path.
 
 Two parts come from the run rather than the pack. A mount the route table could not follow, such as `include_router` of a router a library builds, serves everything under the path it is mounted at, or any path when that did not read. And a middleware, a `before_request` hook or an error handler registered on the app by a decorator runs whether or not a route matches, so one that responds itself with anything but a 4xx or 5xx status it states may serve any path. So may a middleware that sends something other than what its continuation returned, such as a page in place of a 404, since its unit stops reading at the call.
+
+A route the table declares that no summary has is listed as `unread`, at its path or at any path. A decorated route whose path did not read has a summary, and that summary says which paths it may be at, so it is not listed here again.
 
 Not read yet:
 

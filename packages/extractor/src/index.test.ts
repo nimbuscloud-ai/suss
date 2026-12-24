@@ -1788,6 +1788,10 @@ describe("assessConfidence", () => {
       expect(readHttpMetadata(summary)?.pathUncertain).toBe(
         kept === null ? undefined : true,
       );
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why,
+        fits: [`/{path*}${path}`],
+      });
       expect(summary.confidence.level === "low").toBe(kept !== null);
       expect(
         summary.gaps.some((gap) =>
@@ -1816,8 +1820,15 @@ describe("assessConfidence", () => {
 
       expect(summary.identity.boundaryBinding?.semantics).toEqual(semantics);
       expect(summary.confidence.level).toBe(level);
+      expect(readHttpMetadata(summary)?.unreadPath).toBeUndefined();
     },
   );
+
+  it("keeps what the adapter knows of a path it couldn't read", () => {
+    const unreadPath = { why: "it's a constant", fits: ["/admin/{path*}"] };
+    const summary = assembleSummary({ ...twoPathRaw, unreadPath });
+    expect(readHttpMetadata(summary)?.unreadPath).toEqual(unreadPath);
+  });
 
   it("doesn't record an unread return twice when the path is in doubt too", () => {
     const raw: RawCodeStructure = {

@@ -72,6 +72,7 @@ import type {
   SummaryPair,
   UnpairableReason,
 } from "./pairing/pairing.js";
+import type { UnreadRouteGroup } from "./unknown-route/unreadRoutes.js";
 
 function describeBinding(binding: BoundaryBinding): string {
   return displayLabel(binding);
@@ -363,6 +364,11 @@ export {
 } from "./unknown-route/unknownRoute.js";
 
 export type { GroundedName, Grounding } from "./storage/grounding.js";
+export type {
+  UnreadRoute,
+  UnreadRouteCall,
+  UnreadRouteGroup,
+} from "./unknown-route/unreadRoutes.js";
 
 /**
  * Compare one provider with one consumer. Named types are put back into
@@ -437,13 +443,16 @@ export interface CheckAllResult {
    * is one: it may run there or not, so it is neither a finding nor clear.
    * A contract document that nothing serves or calls is another, and so
    * is a REST call suss read in full whose service it could not settle.
-   * So is a call to a handler with no response read for its method, and a
-   * GraphQL field whose resolver suss may not have read.
+   * So is a call to a handler with no response read for its method, a
+   * call that a route suss couldn't read may take, and a GraphQL field
+   * whose resolver suss may not have read.
    */
   unchecked: {
     runtimeConfig: UncheckedRead[];
     contracts: UncheckedContract[];
     routes: UncheckedRoute[];
+    /** Each route suss couldn't read in full, with the calls it may take. */
+    unreadRoutes: UnreadRouteGroup[];
     graphqlFields: UncheckedField[];
   };
 }
@@ -633,9 +642,12 @@ export function checkAll(
     ...severalMethodsUnchecked(production, restSeveralMethods),
     ...otherMethodsOnly(restPairs.filter(pairIsCheckable)),
   ];
-  findings.push(
-    ...checkUnknownRoutes(production, unmatched.consumers, uncheckedRoutes),
+  const unknownRoutes = checkUnknownRoutes(
+    production,
+    unmatched.consumers,
+    uncheckedRoutes,
   );
+  findings.push(...unknownRoutes.findings);
 
   // Pairing matches on method and path, so it lists a store or a queue as
   // unpaired even after the pass for that protocol compared it.
@@ -687,6 +699,7 @@ export function checkAll(
       runtimeConfig: uncheckedReads,
       contracts: uncheckedContracts,
       routes: uncheckedRoutes,
+      unreadRoutes: unknownRoutes.unreadRoutes,
       graphqlFields: graphql.uncheckedFields,
     },
   };

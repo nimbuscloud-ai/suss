@@ -889,6 +889,10 @@ export const FIXTURE_INPUTS = [
     ...dir("fixtures/two-requests-ruby"),
     ...packs("faraday"),
   ]),
+  fixture("unread-route-express", [
+    ...project("fixtures/unread-route-express/tsconfig.json"),
+    ...packs("express", "fetch"),
+  ]),
   fixture("upstream-spec/express", [
     ...dir("fixtures/upstream-spec/express"),
     ...packs("express", "fetch"),

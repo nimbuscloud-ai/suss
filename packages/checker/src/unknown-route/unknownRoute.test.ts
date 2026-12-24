@@ -325,23 +325,6 @@ describe("a call to a route its service does not serve", () => {
     expect(findings).toEqual([]);
   });
 
-  it("is not reported when a route of the service has no path suss read", () => {
-    const unread = route("GET", "/unused", { file: "app/x/route.ts" });
-    unread.identity.boundaryBinding = restBinding({
-      transport: "http",
-      recognition: "nextjs",
-      method: "GET",
-      path: null,
-    });
-    const findings = findingsOf([
-      ...renamedShop(),
-      unread,
-      client("loadSummary", "GET", "/api/orders/{id}/summary"),
-    ]);
-
-    expect(findings).toEqual([]);
-  });
-
   it("is not reported when a route of the service is below a base the deployment sets", () => {
     // `{BASE}/orders` is served at `/shop/orders` when the deployment
     // sets BASE to `/shop`, and nothing in the run says it does not.
@@ -457,6 +440,307 @@ describe("a service with a route whose path may be missing a prefix", () => {
   });
 });
 
+describe("a service with a route suss couldn't read in full", () => {
+  const WHY = "suss couldn't read the path this route is registered with";
+
+  /** A route with no path, and what is known of it when suss read a part. */
+  function unread(
+    name: string,
+    method: string | null,
+    fits?: string[],
+  ): BehavioralSummary {
+    const summary = route("GET", "/unused", { file: "src/admin.ts" });
+    return {
+      ...summary,
+      identity: {
+        ...summary.identity,
+        name,
+        boundaryBinding: restBinding({
+          transport: "http",
+          recognition: "nextjs",
+          method,
+          path: null,
+        }),
+      },
+      metadata: withHttpMetadata(undefined, {
+        unreadPath: { why: WHY, ...(fits === undefined ? {} : { fits }) },
+      }),
+    };
+  }
+
+  /** The calls the check reports, and the ones it lists under the routes that may take them. */
+  function outcomeOf(
+    routes: readonly BehavioralSummary[],
+    calls: readonly [name: string, method: string | null, path: string][],
+  ) {
+    const { findings, unchecked } = checked([
+      ...renamedShop(),
+      ...routes,
+      ...calls.map((call) => client(...call)),
+    ]);
+    return {
+      reported: findings.map(({ consumer, severity, confidence }) => [
+        consumer.summary.split("::")[1],
+        severity,
+        confidence?.level,
+      ]),
+      listed: unchecked.unreadRoutes.map((group) => [
+        group.routes.map(({ name, serves }) => `${name}: ${serves}`),
+        group.calls.map(({ name, call }) => `${name}: ${call}`),
+      ]),
+    };
+  }
+
+  it("lists a call under the route's prefix, and reports one to another path", () => {
+    expect(
+      outcomeOf(
+        [unread("listReports", "GET", ["/admin/{path*}"])],
+        [
+          ["loadReport", "GET", "/admin/reports/{id}"],
+          ["loadAdmin", "GET", "/admin"],
+          ["loadInvoices", "GET", "/invoices"],
+          ["loadStaff", "GET", "/administrators"],
+        ],
+      ),
+    ).toEqual({
+      reported: [
+        ["loadInvoices", "error", "high"],
+        ["loadStaff", "error", "high"],
+      ],
+      listed: [
+        [
+          ["listReports: GET /admin/{path*}"],
+          ["loadReport: GET /admin/reports/{id}", "loadAdmin: GET /admin"],
+        ],
+      ],
+    });
+  });
+
+  it("lists only the calls that end in the part of the path suss read, when the prefix is missing", () => {
+    expect(
+      outcomeOf(
+        [unread("listOrders", "GET", ["/{path*}/orders"])],
+        [
+          ["loadOrders", "GET", "/api/v1/orders"],
+          ["loadAny", "GET", "/api/v1/{kind}"],
+          ["loadLines", "GET", "/api/v1/orders/{id}/lines"],
+        ],
+      ),
+    ).toEqual({
+      reported: [["loadLines", "error", "high"]],
+      listed: [
+        [
+          ["listOrders: GET /{path*}/orders"],
+          ["loadOrders: GET /api/v1/orders", "loadAny: GET /api/v1/{kind}"],
+        ],
+      ],
+    });
+  });
+
+  it("reports a call whose method the route doesn't take", () => {
+    const route = unread("receiveHook", "POST");
+    expect(
+      outcomeOf(
+        [route],
+        [
+          ["sendHook", "POST", "/hooks/stripe"],
+          ["loadHooks", "GET", "/hooks/stripe"],
+          ["callHooks", null, "/hooks/stripe"],
+        ],
+      ),
+    ).toEqual({
+      reported: [["loadHooks", "error", "high"]],
+      listed: [
+        [
+          ["receiveHook: POST ?"],
+          [
+            "sendHook: POST /hooks/stripe",
+            "callHooks: (method unread) /hooks/stripe",
+          ],
+        ],
+      ],
+    });
+  });
+
+  it("counts HEAD as a method of a GET route when the framework serves it", () => {
+    const servesHead = unread("listReports", "GET");
+    servesHead.metadata = withHttpMetadata(servesHead.metadata, {
+      unreadPath: { why: WHY },
+      alsoServes: ["HEAD"],
+    });
+    const head = [["ping", "HEAD", "/reports"]] as [string, string, string][];
+
+    expect(outcomeOf([servesHead], head).reported).toEqual([]);
+    expect(outcomeOf([unread("listReports", "GET")], head).reported).toEqual([
+      ["ping", "error", "high"],
+    ]);
+  });
+
+  it("lists every call when neither the method nor the path was read", () => {
+    const { reported, listed } = outcomeOf(
+      [unread("handle", null)],
+      [
+        ["sendHook", "POST", "/hooks/stripe"],
+        ["loadSummary", "GET", "/api/orders/{id}/summary"],
+      ],
+    );
+
+    expect(reported).toEqual([]);
+    expect(listed).toEqual([
+      [
+        ["handle: (method unread) ?"],
+        [
+          "sendHook: POST /hooks/stripe",
+          "loadSummary: GET /api/orders/{id}/summary",
+        ],
+      ],
+    ]);
+  });
+
+  it("lists a call at the path of a route whose method wasn't read", () => {
+    const summary = route("GET", "/reports", { file: "src/admin.ts" });
+    summary.identity.boundaryBinding = restBinding({
+      transport: "http",
+      recognition: "nextjs",
+      method: null,
+      path: "/reports",
+    });
+    const { unchecked } = checked([
+      ...renamedShop(),
+      summary,
+      client("dropReports", "DELETE", "/reports"),
+      client("loadStock", "GET", "/stock"),
+    ]);
+
+    expect(unchecked.unreadRoutes).toEqual([
+      {
+        routes: [
+          {
+            serves: "(method unread) /reports",
+            provider: "src/admin.ts::GET",
+            name: "GET /reports",
+            file: "src/admin.ts",
+            line: 1,
+            reason: "suss couldn't read its method",
+          },
+        ],
+        calls: [
+          {
+            consumer: "src/dropReports.ts::dropReports",
+            name: "dropReports",
+            call: "DELETE /reports",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("lists each route once, with the routes that may take the same calls together", () => {
+    const { listed } = outcomeOf(
+      [
+        unread("first", "GET"),
+        unread("second", "GET"),
+        unread("listReports", "GET", ["/admin/{path*}"]),
+      ],
+      [
+        ["loadReports", "GET", "/admin/reports"],
+        ["loadStock", "GET", "/stock"],
+      ],
+    );
+
+    expect(listed).toEqual([
+      [
+        ["first: GET ?", "second: GET ?"],
+        ["loadReports: GET /admin/reports", "loadStock: GET /stock"],
+      ],
+      [
+        ["listReports: GET /admin/{path*}"],
+        ["loadReports: GET /admin/reports"],
+      ],
+    ]);
+  });
+
+  it("neither reports nor lists a call that something else serves", () => {
+    expect(
+      outcomeOf(
+        [unread("listReports", "GET")],
+        [["loadOrder", "GET", "/api/orders/{id}"]],
+      ),
+    ).toEqual({ reported: [], listed: [] });
+  });
+});
+
+describe("a call that something suss couldn't follow beside the routes may take", () => {
+  const listed = (entries: ServedBesideEntry[], path: string) => {
+    const { findings, unchecked } = checked([
+      ...renamedShop().slice(0, 2),
+      statement("nextjs", entries),
+      client("loadSummary", "GET", path),
+    ]);
+    return {
+      findings: findings.length,
+      routes: unchecked.unreadRoutes.flatMap(({ routes }) =>
+        routes.map(({ serves, name, reason }) => [serves, name, reason]),
+      ),
+    };
+  };
+
+  it("is listed under it, for the paths it is at", () => {
+    const mount = {
+      ...beside("mount", { path: "/legacy/{path*}" }),
+      written: 'app.use("/legacy", legacy)',
+    };
+
+    expect(listed([mount], "/legacy/report")).toEqual({
+      findings: 0,
+      routes: [
+        [
+          "ANY /legacy/{path*}",
+          undefined,
+          "suss didn't read the routes `app.use(\"/legacy\", legacy)` mounts at next.config.js:3, because the nextjs pack didn't follow it",
+        ],
+      ],
+    });
+    expect(listed([mount], "/report")).toEqual({ findings: 1, routes: [] });
+  });
+
+  it.each(["unread", "config", "rewrite", "middleware"] as const)(
+    "is listed under a %s entry whose requests weren't read, whatever its path",
+    (by) => {
+      const { findings, routes } = listed([beside(by, {})], "/stock");
+
+      expect(findings).toBe(0);
+      expect(routes).toEqual([
+        ["ANY ?", undefined, expect.stringContaining("next.config.js:3")],
+      ]);
+    },
+  );
+
+  it("is listed under a rewrite whose path was read in part, and not when that part differs", () => {
+    const partly = {
+      ...beside("rewrite", { pattern: "^(?:\\/[^/]+)\\/docs\\/?$" }),
+      written: "/:locale/docs",
+      unreadPath: { why: "suss couldn't read all of its path" },
+    };
+
+    expect(listed([partly], "/en/docs")).toEqual({
+      findings: 0,
+      routes: [
+        ["ANY /{locale}/docs", "rewrite", "suss couldn't read all of its path"],
+      ],
+    });
+    expect(listed([partly], "/en/blog")).toEqual({ findings: 1, routes: [] });
+  });
+
+  it("is left alone when a rewrite suss read serves it", () => {
+    const serves = beside("rewrite", { path: "/stock" });
+    expect(listed([beside("unread", {}), serves], "/stock")).toEqual({
+      findings: 0,
+      routes: [],
+    });
+  });
+});
+
 describe("a service whose config goes through a function suss couldn't read", () => {
   const wrapped = (written: string): ServedBesideEntry => ({
     ...beside("wrapper", {}),
@@ -502,10 +786,6 @@ describe("a call at the path of a rule that may not serve it", () => {
     written: "/:path*",
     mayNotServe,
   };
-  const unread = {
-    ...beside("rewrite", {}),
-    unreadPath: { why: "suss couldn't read its path" },
-  };
   const both = {
     ...beside("rewrite", { pattern: "^(?:.*)\\/summary\\/?$" }),
     unreadPath: { why: "suss couldn't read all of its path" },
@@ -518,19 +798,20 @@ describe("a call at the path of a rule that may not serve it", () => {
       client("loadSummary", "GET", path),
     ]).map(({ severity, confidence }) => ({ severity, ...confidence }));
 
-  it("is a low-confidence error that says which rules may serve it", () => {
-    const rules = [elsewhere, unread, both];
-    expect(found(rules, "/api/orders/{id}/summary")).toEqual([
+  it("is a low-confidence error that says which rule may serve it", () => {
+    expect(found([elsewhere], "/api/orders/{id}/summary")).toEqual([
       {
         severity: "error",
         level: "low",
         reasons: [
           `the redirect \`/:path*\` at next.config.js:3 may serve this call: ${mayNotServe}`,
-          "the rewrite at next.config.js:3 may serve this call: suss couldn't read its path",
-          `the rewrite at next.config.js:3 may serve this call: suss couldn't read all of its path, and ${mayNotServe}`,
         ],
       },
     ]);
+  });
+
+  it("isn't reported when suss couldn't read all of the rule's path either", () => {
+    expect(found([elsewhere, both], "/api/orders/{id}/summary")).toEqual([]);
   });
 
   it("isn't reported when another rule serves it", () => {

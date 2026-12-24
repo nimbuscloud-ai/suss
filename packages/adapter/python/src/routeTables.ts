@@ -24,6 +24,7 @@ import { nodeOfResolutionKey } from "./values/evaluator.js";
 import type { Database } from "@suss/datalog";
 import type {
   CallOps,
+  RootPath,
   RouteGap,
   RouteOutcome,
   MountHop as TableHop,
@@ -45,10 +46,16 @@ export interface MountHop {
   parentKey: string | null;
 }
 
-/** A prefix a route is served under, with the reason the path may be wrong when suss kept the part of it that read. */
+/** A prefix a route is served under. It's in doubt when suss kept only the part of it that read. */
 export interface ServedPrefix {
   readonly prefix: string;
-  readonly doubt?: string;
+  readonly doubt?: PrefixDoubt;
+}
+
+/** Why a prefix may be wrong, and what of it surely comes right before the route's own path, for each way the table reaches the route. Null when that isn't known. */
+export interface PrefixDoubt {
+  readonly why: string;
+  readonly below: readonly string[] | null;
 }
 
 /**
@@ -81,6 +88,8 @@ export interface DeclaredRouteIndex {
   unfollowed(pattern: PythonDiscoveryPattern): readonly RouteGap[];
   /** Every route the table read off a decorator, once for each way a walk reached it. */
   declared(pattern: PythonDiscoveryPattern): readonly TableDeclared[];
+  /** Where the entries of each app or API the table read are, by the key of its construction. */
+  roots(pattern: PythonDiscoveryPattern): ReadonlyMap<string, RootPath>;
 }
 
 /** A route the table read off a decorator: the method it serves and its whole path as the library writes it, each null where it did not read or is in doubt. */
@@ -109,6 +118,7 @@ interface PatternRoutes {
   >;
   readonly folded: Map<string, DeclaredRoute[]>;
   readonly gaps: readonly RouteGap[];
+  readonly roots: ReadonlyMap<string, RootPath>;
 }
 
 export function buildRouteTables(
@@ -139,8 +149,12 @@ export function buildRouteTables(
     onlyTests.has(call.file?.() ?? "");
   const byPattern = new Map<PythonDiscoveryPattern, PatternRoutes>();
   for (const pattern of patterns) {
-    const set = composeAppRoutes(pattern.routes.table, sources, inTestCode);
-    byPattern.set(pattern, { ...indexOutcomes(set.outcomes), gaps: set.gaps });
+    const { outcomes, gaps, roots } = composeAppRoutes(
+      pattern.routes.table,
+      sources,
+      inTestCode,
+    );
+    byPattern.set(pattern, { ...indexOutcomes(outcomes), gaps, roots });
   }
   const sentencesOf = (pattern: PythonDiscoveryPattern): Sentences => ({
     words: pattern.routes.unread,
@@ -176,6 +190,10 @@ export function buildRouteTables(
       return byPattern.get(pattern)?.gaps ?? [];
     },
 
+    roots(pattern) {
+      return byPattern.get(pattern)?.roots ?? new Map();
+    },
+
     declared(pattern) {
       const byDecorator = byPattern.get(pattern)?.byDecorator ?? new Map();
       return [...byDecorator.values()].flatMap((outcomes: readonly Walked[]) =>
@@ -200,7 +218,7 @@ export function buildRouteTables(
 
 function indexOutcomes(
   outcomes: readonly RouteOutcome[],
-): Omit<PatternRoutes, "gaps"> {
+): Pick<PatternRoutes, "byDecorator" | "chains" | "folded"> {
   const byDecorator = new Map<string, Walked[]>();
   const chains = new Map<string, Map<string, readonly TableHop[]>>();
   for (const outcome of outcomes) {
@@ -330,31 +348,55 @@ function servedPrefixes(
   outcomes: readonly Walked[],
   sentences: Sentences,
 ): ServedPrefix[] {
-  const served = new Map<string, ServedPrefix>();
+  const served = new Map<string, PrefixDoubt | null>();
   for (const outcome of outcomes) {
     const prefix = outcome.prefix ?? "";
-    const known = served.get(prefix);
-    if (known?.doubt === undefined) {
-      const doubt = doubtSaid(outcome, sentences);
-      served.set(prefix, { prefix, ...(doubt === null ? {} : { doubt }) });
-    }
+    served.set(
+      prefix,
+      eitherDoubt(served.get(prefix) ?? null, doubtSaid(outcome, sentences)),
+    );
   }
-  return [...served.values()];
+  return [...served].map(([prefix, doubt]) => ({
+    prefix,
+    ...(doubt === null ? {} : { doubt }),
+  }));
+}
+
+/** Two doubts about one prefix as one, with the first reason and every end either gives. */
+function eitherDoubt(
+  known: PrefixDoubt | null,
+  found: PrefixDoubt | null,
+): PrefixDoubt | null {
+  if (known === null || found === null) {
+    return known ?? found;
+  }
+
+  return {
+    why: known.why,
+    below:
+      known.below === null || found.below === null
+        ? null
+        : [...new Set([...known.below, ...found.below])],
+  };
 }
 
 /** Why the prefix an outcome serves a route under is in doubt, worded as a reason for no path is, or null when it isn't. */
-function doubtSaid(outcome: Walked, sentences: Sentences): string | null {
+function doubtSaid(outcome: Walked, sentences: Sentences): PrefixDoubt | null {
   const { doubt, mounts, on } = outcome;
-  return doubt === undefined
-    ? null
-    : reasonOf(
-        {
-          ...doubt,
-          ...(mounts === undefined ? {} : { mounts }),
-          ...(on === undefined ? {} : { on }),
-        },
-        sentences,
-      ).text;
+  if (doubt === undefined) {
+    return null;
+  }
+
+  const { below, ...why } = doubt;
+  const said = reasonOf(
+    {
+      ...why,
+      ...(mounts === undefined ? {} : { mounts }),
+      ...(on === undefined ? {} : { on }),
+    },
+    sentences,
+  );
+  return { why: said.text, below: below === undefined ? null : [below] };
 }
 
 /** Where along the mounts to a route the router an outcome's reason is about is. */

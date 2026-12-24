@@ -521,7 +521,43 @@ describe("what a router framework's mounts serve beside its routes", () => {
       ["static", "/assets/{path*}", ["GET", "HEAD"]],
       ["proxy", "/proxy/{path*}", null],
       ["mount", "/reports/{path*}", null],
-      ["mount", null, null],
+    ]);
+  });
+
+  it("lists what a mount without a readable prefix serves besides the router suss read", async () => {
+    const entries = await statedFor(
+      {
+        "src/server.ts": `
+          import express, { Router } from "express";
+          import { createProxyMiddleware } from "http-proxy-middleware";
+          import reports from "./not-written";
+
+          const app = express();
+          const orders = Router();
+          orders.get("/list", (req, res) => res.json({}));
+
+          export function mountAll(prefix: string) {
+            app.use(prefix, orders);
+            app.use(prefix, orders, createProxyMiddleware({ target: "http://backend" }));
+            app.use(prefix, orders, reports);
+            app.use(prefix, reports);
+            app.listen(3000);
+          }
+        `,
+      },
+      expressLike,
+    );
+
+    expect(
+      entries?.map((entry) => [entry.by, entry.path ?? null, entry.written]),
+    ).toEqual([
+      [
+        "proxy",
+        null,
+        'app.use(prefix, orders, createProxyMiddleware({ target: "http://backend" }))',
+      ],
+      ["mount", null, "app.use(prefix, orders, reports)"],
+      ["mount", null, "app.use(prefix, reports)"],
     ]);
   });
 

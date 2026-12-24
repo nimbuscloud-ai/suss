@@ -14,10 +14,13 @@
 import { unreadClause } from "@suss/behavioral-ir";
 import { methodsAgree, routePathsMeet } from "@suss/ir-core";
 
+import { requestsLabel } from "./unreadRoutes.js";
+
 import type {
   ServedBesideEntry,
   ServedBesideMetadata,
 } from "@suss/behavioral-ir";
+import type { UnreadRoute } from "./unreadRoutes.js";
 
 /** Past this many fillings the call is taken to be served, rather than guessed at. */
 const FILLINGS_CAP = 256;
@@ -31,19 +34,15 @@ const HOLE = /^\{[^{}]*\}$/;
 export interface BesideCall {
   /** The entries that serve it, so its route isn't missing. */
   readonly serves: readonly ServedBesideEntry[];
-  /** Why something else may serve it, one reason for each entry. They only count when `serves` is empty. */
+  /** The entries suss couldn't read that may serve it. They only count when `serves` is empty. */
+  readonly unread: readonly UnreadRoute[];
+  /** Why something else may serve it, one reason for each entry. They only count when `serves` and `unread` are empty. */
   readonly doubts: readonly string[];
 }
 
 /**
  * What the entries do with a call that has this method and path. A null
  * method is one suss couldn't read, which may be any.
- *
- * Three kinds of entry leave a doubt and don't serve the call. A rule
- * with `mayNotServe` covers the path and depends on something suss can't
- * tell. One with `unreadPath` may be for another path. A `wrapper` is a
- * function the config goes through that suss couldn't read, and those
- * usually add a build step and no route.
  */
 export function besideCall(
   { pack, entries }: ServedBesideMetadata,
@@ -53,39 +52,83 @@ export function besideCall(
   const covering = entries.filter(
     (entry) => entry.by === "wrapper" || coversCall(entry, method, path),
   );
-  const serves: ServedBesideEntry[] = [];
-  const doubts: string[] = [];
-  for (const entry of covering) {
-    const doubt = doubtAbout(entry, pack);
-    if (doubt === null) {
-      serves.push(entry);
-    } else {
-      doubts.push(doubt);
-    }
-  }
-  return { serves, doubts };
+  const thatDo = (part: keyof BesideCall) =>
+    covering.filter((entry) => partOf(entry) === part);
+  return {
+    serves: thatDo("serves"),
+    unread: thatDo("unread").map((entry) => unreadEntry(entry, pack)),
+    doubts: thatDo("doubts").map((entry) => doubtAbout(entry, pack)),
+  };
 }
 
-function doubtAbout(entry: ServedBesideEntry, pack: string): string | null {
-  const { by, file, line, written, mayNotServe, unreadPath } = entry;
-  if (by === "wrapper") {
-    return unreadClause({
-      kind: "servedBeside",
-      directory: ".",
-      sides: [],
-      pack,
-      by,
-      file,
-      line,
-      ...(written === undefined ? {} : { written }),
-    });
+/**
+ * Which part an entry that covers the call goes in. Two kinds leave a
+ * doubt. A rule with `mayNotServe` depends on something suss can't tell,
+ * and a `wrapper` is a function the config goes through that suss
+ * couldn't read, which usually adds a build step and no route.
+ */
+function partOf(entry: ServedBesideEntry): keyof BesideCall {
+  if (entry.by === "wrapper") {
+    return "doubts";
   }
-  const whys = [unreadPath?.why ?? [], mayNotServe ?? []].flat();
-  if (whys.length === 0) {
-    return null;
+  if (requestsUnread(entry)) {
+    return "unread";
+  }
+  return entry.mayNotServe === undefined ? "serves" : "doubts";
+}
+
+/** What suss lists only when it couldn't follow it. A path on one says where its routes are, and nothing says which ones it has. */
+const NOT_FOLLOWED: ReadonlySet<ServedBesideEntry["by"]> = new Set([
+  "config",
+  "mount",
+  "unread",
+]);
+
+/** Whether suss couldn't read which requests the entry serves, or read them only in part. */
+function requestsUnread(entry: ServedBesideEntry): boolean {
+  return (
+    NOT_FOLLOWED.has(entry.by) ||
+    entry.unreadPath !== undefined ||
+    (entry.path === undefined && entry.pattern === undefined)
+  );
+}
+
+function unreadEntry(entry: ServedBesideEntry, pack: string): UnreadRoute {
+  const { by, methods, path, pattern, file, line, written, unreadPath } = entry;
+  const known = path ?? (pattern === undefined ? undefined : written);
+  const serves = requestsLabel(
+    methods ?? ["*"],
+    known === undefined ? undefined : [known],
+  );
+  return unreadPath === undefined
+    ? { serves, file, line, reason: entryUnread(entry, pack) }
+    : { serves, name: by, file, line, reason: unreadPath.why };
+}
+
+function doubtAbout(entry: ServedBesideEntry, pack: string): string {
+  const { by, file, line, written, mayNotServe } = entry;
+  if (mayNotServe === undefined) {
+    return entryUnread(entry, pack);
   }
   const code = written === undefined ? "" : ` \`${written}\``;
-  return `the ${by}${code} at ${file}:${line} may serve this call: ${whys.join(", and ")}`;
+  return `the ${by}${code} at ${file}:${line} may serve this call: ${mayNotServe}`;
+}
+
+/** What suss doesn't know about the entry, with where it is. */
+function entryUnread(
+  { by, file, line, written }: ServedBesideEntry,
+  pack: string,
+): string {
+  return unreadClause({
+    kind: "servedBeside",
+    directory: ".",
+    sides: [],
+    pack,
+    by,
+    file,
+    line,
+    ...(written === undefined ? {} : { written }),
+  });
 }
 
 /** Whether the entry's methods and requests include this call. */

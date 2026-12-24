@@ -38,6 +38,7 @@ import type {
   PathDoubt,
   ReceiverUnread,
   ReplayRole,
+  RootPath,
   RouteGap,
   RouteOutcome,
   RouteRole,
@@ -216,6 +217,15 @@ interface ScopeUnread extends UnreadWhy {
 }
 
 /**
+ * Why the path of a scope may be wrong: the first reason on the way down.
+ * `after` is the scope's path where the last prefix that did not read
+ * goes, so what the walk joins on below it is certain.
+ */
+interface ScopeDoubt extends ScopeUnread {
+  readonly after: string;
+}
+
+/**
  * Whether a table that keeps a path below a prefix that did not read
  * keeps it for the reason: the path is then missing one prefix or has
  * the wrong one. For the others the route is in several places, or
@@ -285,7 +295,7 @@ interface Scope {
   /** Why no path inside an enclosing entry is claimed, or null while every path above reads. */
   readonly unread: ScopeUnread | null;
   /** Why the path here may be wrong, for a table that keeps a path below a prefix that did not read. */
-  readonly doubt: ScopeUnread | null;
+  readonly doubt: ScopeDoubt | null;
   /** The mounts of values the walk went through to get here, outermost first. */
   readonly mounts: readonly MountHop[];
   /** What the scopes around run around every route under them, outermost first. */
@@ -321,8 +331,8 @@ interface Entry {
   readonly on?: CallOps | null;
   /** For a decorator written as a call to a project wrapper, the library call the wrapper returns. */
   readonly made?: CallOps;
-  /** For a mounted router, the path its mount states in place of the router's own. */
-  readonly inPlace?: string;
+  /** For a mounted router, the path its mount states in place of the router's own, null when that did not read. */
+  readonly inPlace?: string | null;
 }
 
 interface Walk {
@@ -492,7 +502,24 @@ export function composeRoutes(
     ),
     gaps: walk.gaps,
     outcomes: walk.outcomes,
+    roots: new Map(
+      [...walk.rootScopes].map(([site, scope]) => [site, rootPathOf(scope)]),
+    ),
   };
+}
+
+function rootPathOf(scope: Scope): RootPath {
+  if (scope.unread !== null) {
+    return { path: null };
+  }
+
+  const { doubt } = doubtOf(scope);
+  if (doubt === undefined) {
+    return { path: scope.pathPrefix };
+  }
+  return doubt.below === undefined
+    ? { path: null }
+    : { path: null, below: doubt.below };
 }
 
 /**
@@ -2452,13 +2479,13 @@ function claimsNoPathForAnotherReason(scope: Scope): boolean {
  */
 function withUnread(scope: Scope, unread: ScopeUnread, walk: Walk): Scope {
   const known = keepsPath(unread.reason, walk) ? scope.doubt : scope.unread;
-  return known === null ? withOwnUnread(scope, unread, walk) : scope;
+  return withOwnUnread(scope, known ?? unread, walk);
 }
 
 /** The same, for a reason that counts ahead of one already found above. */
 function withOwnUnread(scope: Scope, unread: ScopeUnread, walk: Walk): Scope {
   return keepsPath(unread.reason, walk)
-    ? { ...scope, doubt: unread }
+    ? { ...scope, doubt: { ...unread, after: scope.pathPrefix } }
     : { ...scope, unread };
 }
 
@@ -3165,7 +3192,22 @@ function serveValue(
 
 /** The doubt an outcome under the scope states, left out when its path is certain. */
 function doubtOf(scope: Scope): { doubt?: PathDoubt } {
-  return scope.doubt === null ? {} : { doubt: scope.doubt };
+  if (scope.doubt === null) {
+    return {};
+  }
+
+  const { after, ...why } = scope.doubt;
+  const above = after.replace(/\/+$/, "");
+  const { pathPrefix } = scope;
+  return {
+    doubt: {
+      ...why,
+      // A join that rewrote the path above leaves nothing certain below it.
+      ...(pathPrefix.startsWith(above)
+        ? { below: pathPrefix.slice(above.length) }
+        : {}),
+    },
+  };
 }
 
 /** The wrappers an outcome under the scope states, left out when none run around it. */
@@ -3634,9 +3676,23 @@ function prefixedScope(
   scope: Scope,
   walk: Walk,
 ): Scope {
-  if (entry.inPlace !== undefined) {
+  if (typeof entry.inPlace === "string") {
     return scopeUnder(scope, entry.inPlace, walk);
   }
+  const own = builtPrefixScope(role, entry, scope, walk);
+  // The path that didn't read goes in place of the router's own, so only what is below both is certain.
+  return entry.inPlace === null && own.doubt !== null
+    ? withOwnUnread(own, own.doubt, walk)
+    : own;
+}
+
+/** The scope under the prefix a router is built with. */
+function builtPrefixScope(
+  role: ScopesRole,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+): Scope {
   const router = entry.source.form === "call" ? entry.source.call : null;
   const about = router === null ? {} : { router };
   const prefix = ownPrefix(role, entry.args, scope);
@@ -4159,8 +4215,7 @@ function readValueMount(
   if (all.length > 0 && calls.length === 0) {
     return;
   }
-  const inPlace =
-    prefix === "replaces" && read.kind === "stated" ? read.value : undefined;
+  const inPlace = prefix === "replaces" ? pathInPlace(read) : undefined;
   const walked = calls.map((value) =>
     walkMountedValue(
       value,
@@ -4179,6 +4234,14 @@ function readValueMount(
     name: entry.name,
     ...(path === null ? {} : { at: path }),
   });
+}
+
+/** The path a mount puts in place of its router's own: null when that did not read, undefined when it states none. */
+function pathInPlace(read: PrefixRead): string | null | undefined {
+  if (read.kind === "stated") {
+    return read.value;
+  }
+  return read.kind === "unreadable" ? null : undefined;
 }
 
 /** The path a mount states, and the base it is, which only a mount that puts its path in front of the value's can be. */
@@ -4271,7 +4334,7 @@ function underMount(
  */
 function walkMountedValue(
   value: CallOps,
-  inPlace: string | undefined,
+  inPlace: string | null | undefined,
   scope: Scope,
   walk: Walk,
 ): boolean {
@@ -4331,8 +4394,19 @@ function underRoot(scope: Scope, own: Scope, walk: Walk): Scope {
   }
   const placed =
     own.pathPrefix === "" ? scope : scopeUnder(scope, own.pathPrefix, walk);
-  const why = own.unread ?? own.base?.unread ?? own.doubt;
-  return why === null ? placed : withUnread(placed, why, walk);
+  const why = own.unread ?? own.base?.unread;
+  if (why !== undefined) {
+    return withUnread(placed, why, walk);
+  }
+  return own.doubt === null
+    ? placed
+    : {
+        ...placed,
+        doubt: {
+          ...(scope.doubt ?? own.doubt),
+          after: joinTablePath(walk, scope.pathPrefix, own.doubt.after),
+        },
+      };
 }
 
 /**
