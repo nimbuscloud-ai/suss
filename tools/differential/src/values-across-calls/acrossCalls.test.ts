@@ -9,7 +9,13 @@
 import { describe, expect, it } from "vitest";
 
 import { CASES } from "./cases.js";
-import { compare, compareCallerClaims, isFailure, RUNS } from "./compare.js";
+import {
+  compare,
+  compareCallerClaims,
+  compareDirectRuns,
+  isFailure,
+  RUNS,
+} from "./compare.js";
 import { fixedPrograms } from "./fixed.js";
 import { randomProgram } from "./generate.js";
 import {
@@ -234,6 +240,100 @@ describe("caller claims (derivedFromWrapper)", () => {
     ]);
     expect(unsentBranch[0]?.verdict).toBe("right");
   });
+
+  it("marks method/path pairs that never occurred together in any run as wrong", () => {
+    const callerSeen = new Map<string, ReadonlySet<string>>([
+      ["main:10", new Set(["GET /orders"])],
+      ["main:15", new Set(["POST /users"])],
+    ]);
+
+    // Mixing orders's method (GET) with users's path (/users): neither caller sent GET /users.
+    const crossedCaller = compareCallerClaims(callerSeen, [
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/orders",
+        confidence: "high",
+      }),
+      wrapperSummary({
+        name: "orders",
+        start: 8,
+        end: 12,
+        method: "GET",
+        path: "/users",
+        confidence: "high",
+      }),
+    ]);
+    expect(crossedCaller[0]?.verdict).toBe("wrong");
+
+    // Direct helper site sent GET /orders and POST /users across runs, never GET /users.
+    const helperFiles = {
+      "main.ts": [
+        "async function send(method, path) {",
+        "  await fetch(path, { method });",
+        "}",
+      ].join("\n"),
+    };
+    const runs = [
+      [{ at: "main:2", method: "GET", path: "/orders", callers: ["main:6"] }],
+      [{ at: "main:2", method: "POST", path: "/users", callers: ["main:10"] }],
+    ];
+    const directSummary = (
+      method: string,
+      reqPath: string,
+      confidence: "high" | "low",
+    ): BehavioralSummary =>
+      ({
+        kind: "client",
+        location: {
+          file: "/src/main.ts",
+          range: { start: 1, end: 3 },
+        },
+        identity: {
+          id: `test::/src/main.ts::send::${method}::${reqPath}`,
+          name: "send",
+          exportPath: ["send"],
+          boundaryBinding: {
+            protocol: "http",
+            role: "consumer",
+            semantics: {
+              name: "rest",
+              transport: "http",
+              method,
+              path: reqPath,
+              recognition: "@suss/client-web",
+            },
+          },
+        },
+        inputs: [],
+        transitions: [],
+        gaps: [],
+        confidence: { source: "inferred_static", level: confidence },
+      }) as unknown as BehavioralSummary;
+
+    const exactPairs = compareDirectRuns(runs, helperFiles, [
+      directSummary("GET", "/orders", "high"),
+      directSummary("POST", "/users", "high"),
+    ]);
+    expect(exactPairs[0]?.verdict).toBe("right");
+
+    const cartesianMix = compareDirectRuns(runs, helperFiles, [
+      directSummary("GET", "/orders", "high"),
+      directSummary("POST", "/users", "high"),
+      directSummary("GET", "/users", "high"),
+      directSummary("POST", "/orders", "high"),
+    ]);
+    expect(cartesianMix[0]?.verdict).toBe("wrong");
+
+    const lowConfidenceMix = compareDirectRuns(runs, helperFiles, [
+      directSummary("GET", "/orders", "high"),
+      directSummary("POST", "/users", "high"),
+      directSummary("GET", "/users", "low"),
+    ]);
+    expect(lowConfidenceMix[0]?.verdict).toBe("in doubt");
+  });
 });
 
 describe.each(Object.entries(LANGUAGES))(
@@ -286,7 +386,10 @@ describe.each(Object.entries(LANGUAGES))(
         const sent = result.flatMap((one) => one.sent);
         expect(sent.length, title).toBeGreaterThan(0);
         if (sends !== null) {
-          expect(sent, title).toContain(sends);
+          expect(
+            sent.some((item) => item === sends || item.endsWith(` ${sends}`)),
+            title,
+          ).toBe(true);
         }
 
         if (result.some(isFailure)) {

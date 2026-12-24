@@ -815,4 +815,82 @@ Worker.main
       },
     },
   },
+  "two callers pass different method and path to one helper": {
+    sends: "/orders",
+    files: {
+      javascript: {
+        "main.ts": `
+async function send(method, path) {
+  await fetch(path, { method });
+}
+
+async function orders() {
+  await send("GET", "/orders");
+}
+
+async function users() {
+  await send("POST", "/users");
+}
+
+async function main() {
+  await orders();
+  await users();
+}
+
+main();
+`,
+      },
+      python: {
+        "main.py": `
+import httpx
+
+
+def send(method, path):
+    httpx.request(method, path)
+
+
+def orders():
+    send("GET", "/orders")
+
+
+def users():
+    send("POST", "/users")
+
+
+def main():
+    orders()
+    users()
+
+
+main()
+`,
+      },
+      ruby: {
+        "main.rb": `
+require "faraday"
+
+module Worker
+  def self.send_req(method, path)
+    Faraday.run_request(method, path, nil, nil)
+  end
+
+  def self.orders
+    send_req(:get, "/orders")
+  end
+
+  def self.users
+    send_req(:post, "/users")
+  end
+
+  def self.main
+    orders
+    users
+  end
+end
+
+Worker.main
+`,
+      },
+    },
+  },
 };
