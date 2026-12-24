@@ -316,7 +316,9 @@ If you run suss on pull requests from outside your team, or on repositories you 
 
 ### Known limits
 
-All of these are in 0.42.3 too.
+The first one is new in 0.42.4. All others are in 0.42.3 too.
+
+**Apollo Server resolvers loaded with `require`.** In an app that has `const { resolvers } = require("./resolvers")`, suss reads every resolver and still says that it couldn't read all of them. It then lists a query for a field without a resolver as not checked, where 0.42.3 reported it. A plain `import { resolvers } from "./resolvers"` isn't affected.
 
 **Wrong findings on code that works.** Write the code another way, or accept the finding with the rule that `suss check` prints under it, when:
 
