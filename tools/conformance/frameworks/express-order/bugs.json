@@ -1,0 +1,511 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/reassign/kept" },
+      "missing": true,
+      "bug": "The router variable is reassigned before app.use(\"/reassign\", dropped). suss cannot tell which mount prefix applies and leaves /kept unmounted."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/kept",
+        "statuses": [200]
+      },
+      "bug": "Unmounted copy of /reassign/kept after router variable reassignment."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/dropped",
+        "statuses": [200]
+      },
+      "bug": "The first router is overwritten before mount and never served, yet suss still reports GET /dropped."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-first/a" },
+      "missing": true,
+      "bug": "The router variable is reassigned between mounts. suss cannot resolve the /reassign-first mount prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-second/b" },
+      "missing": true,
+      "bug": "The router variable is reassigned between mounts. suss cannot resolve the /reassign-second mount prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/reset/b" },
+      "missing": true,
+      "bug": "A called closure reassigns the router variable before mount. suss cannot resolve the /reset mount prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/a" },
+      "missing": true,
+      "bug": "An uncalled closure references a reassignment on the router variable. suss cannot resolve the /uncalled-reset mount prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/b" },
+      "missing": true,
+      "bug": "Second route on the router with an uncalled reset closure, also missing its /uncalled-reset mount prefix."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/a",
+        "statuses": [200]
+      },
+      "bug": "Unmounted /a collapsed from the reassigned routers in /reassign-first, /reset (never served), and /uncalled-reset."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/b",
+        "statuses": [200]
+      },
+      "bug": "Unmounted /b collapsed from the reassigned routers in /reassign-second, /reset, and /uncalled-reset."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/base" },
+      "missing": true,
+      "bug": "The router is conditionally reassigned inside a helper with a prefix parameter. suss cannot resolve the /if-kept mount prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/after-if" },
+      "missing": true,
+      "bug": "Second route on the conditionally reassigned helper router, missing its /if-kept mount prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-replaced/after-if" },
+      "missing": true,
+      "bug": "Route on the replacement router inside mountIfRouter, missing its /if-replaced mount prefix."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/base",
+        "statuses": [200]
+      },
+      "bug": "Unmounted /base from mountIfRouter, where the prefix parameter and conditional reassignment prevent mount resolution."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/after-if",
+        "statuses": [200]
+      },
+      "bug": "Unmounted /after-if from mountIfRouter."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/alpha/ping" },
+      "missing": true,
+      "bug": "The router is reassigned inside a loop and mounted under a template prefix. suss cannot resolve /loop/alpha/ping."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/ping" },
+      "missing": true,
+      "bug": "Second iteration of the loop router, also missing its /loop/beta mount prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/tail" },
+      "missing": true,
+      "bug": "Route added after the loop lands only on the last router, /loop/beta. suss leaves /tail unmounted."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/ping",
+        "statuses": [200]
+      },
+      "bug": "Unmounted /ping from the router reassigned inside the loop."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/tail",
+        "statuses": [200]
+      },
+      "bug": "Unmounted /tail from the router variable read after the loop."
+    },
+    {
+      "row": { "kind": "route", "path": "/default/orders" },
+      "missing": true,
+      "bug": "mountCollection(app) falls back through key = key || \"orders\". suss finds /default/tickets from the explicit call and misses the defaulted path."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 200 and is reassigned to 202 inside an if. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 200 and is reassigned to 202 or 422 inside a loop. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/default-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code is computed with a ternary and code = code || 200. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-both-arms" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 500 and is overwritten to 201 or 200 in both arms of an if/else. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-key" },
+      "adds": { "statuses": [403] },
+      "bug": "tier is overwritten from \"guest\" to \"member\" before the guard check, so 403 can never happen. suss still includes 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/try-catch" },
+      "removes": { "statuses": [500] },
+      "bug": "code starts at 500 and is set to 200 after a call that can throw inside try. suss drops the 500 path when catch leaves code unchanged."
+    },
+    {
+      "row": { "kind": "route", "path": "/subclass-field" },
+      "instead": { "statuses": [400] },
+      "bug": "Created overrides Reply.status from 400 to 201 in its constructor. suss reports only 400 instead of 201."
+    },
+    {
+      "row": { "kind": "route", "path": "/all-guarded" },
+      "removes": { "statuses": [401] },
+      "bug": "app.all(\"/all-guarded\", requireToken) runs before GET /all-guarded and can send 401. suss reads app.all as a separate wildcard route instead of middleware."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "*",
+        "path": "/all-guarded",
+        "statuses": [401]
+      },
+      "bug": "suss emits app.all(\"/all-guarded\", requireToken) as its own wildcard route instead of attaching 401 to GET /all-guarded."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "*",
+        "path": "/all-after",
+        "statuses": [401]
+      },
+      "bug": "app.all(\"/all-after\", requireToken) is registered after GET /all-after and never runs for GET, yet suss emits a wildcard route with 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/chain-guarded" },
+      "missing": true,
+      "bug": "app.route(\"/chain-guarded\").all(requireToken).get(handler) is not read by suss."
+    },
+    {
+      "row": { "kind": "route", "path": "/chain-open" },
+      "missing": true,
+      "bug": "app.route(\"/chain-open\").get(handler).all(requireToken) is not read by suss."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/early" },
+      "adds": { "statuses": [401] },
+      "bug": "cross-early.ts registers GET /early on crossRouter before cross-guard.ts calls crossRouter.use(requireToken), so 401 never runs on /cross-file/early. suss ignores cross-file import order and includes 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-on/secret" },
+      "missing": true,
+      "bug": "mountOptionalGuard mounts the router with a prefix parameter, so suss leaves /secret unmounted instead of resolving /cond-on/secret."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-off/secret" },
+      "missing": true,
+      "bug": "Second call to mountOptionalGuard with enforce=false is also missing its /cond-off prefix."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/secret",
+        "statuses": [200, 401]
+      },
+      "bug": "Unmounted /secret from mountOptionalGuard merges both calls, attaching 401 even though /cond-off never registers requireToken."
+    },
+    {
+      "row": { "kind": "route", "path": "/err/after-early" },
+      "removes": { "statuses": [503] },
+      "bug": "next(err) skips the error handler registered before the route and hits the late 503 error handler. suss leaves out statuses sent by error handlers."
+    },
+    {
+      "row": { "kind": "route", "path": "/err/with-late" },
+      "removes": { "statuses": [503] },
+      "bug": "next(err) goes to the 503 error handler registered after the route. suss leaves out statuses sent by error handlers."
+    },
+    {
+      "row": { "kind": "route", "path": "/err/after-late" },
+      "removes": { "statuses": [500] },
+      "bug": "No custom error handler follows /err/after-late, so Express's default error handler sends 500. suss leaves out that 500."
+    },
+    {
+      "row": { "kind": "route", "path": "/param/items/{}" },
+      "removes": { "statuses": [403] },
+      "bug": "paramRouter.param(\"id\", ...) runs before the handler even when registered after the route. suss omits the 403 it can send."
+    },
+    {
+      "row": { "kind": "route", "path": "/locals/before-writer" },
+      "adds": { "statuses": [200] },
+      "bug": "attachMember is registered after /locals/before-writer, so res.locals.member is always unset and 200 can never happen. suss still includes 200."
+    },
+    {
+      "row": { "kind": "route", "path": "/twice" },
+      "adds": { "statuses": [201] },
+      "bug": "The first GET /twice handler sends 200 without calling next(), shadowing the second handler. suss merges both handlers and includes 201."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /all-after",
+        "severity": "warning",
+        "unit": "getAllAfter"
+      },
+      "bug": "Because suss emits app.all(\"/all-after\", requireToken) as a separate wildcard route, getAllAfter matches two providers."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /all-guarded",
+        "severity": "warning",
+        "unit": "getAllGuarded"
+      },
+      "bug": "Because suss emits app.all(\"/all-guarded\", requireToken) as a separate wildcard route, getAllGuarded matches two providers."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /twice",
+        "severity": "warning",
+        "unit": "getTwice"
+      },
+      "bug": "Duplicate GET /twice registrations produce two route providers even though the first handler always responds."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /twice-next",
+        "severity": "warning",
+        "unit": "getTwiceNext"
+      },
+      "bug": "Duplicate GET /twice-next registrations where the first conditionally calls next() produce two route providers instead of one combined route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /default-status",
+        "severity": "warning",
+        "unit": "getDefaultStatus",
+        "statuses": [201]
+      },
+      "bug": "Because /default-status resolves to unread, the client's 201 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err/after-early",
+        "severity": "warning",
+        "unit": "getErrAfterEarly",
+        "statuses": [503]
+      },
+      "bug": "The late error handler's 503 is missing, so the client's 503 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err/after-late",
+        "severity": "warning",
+        "unit": "getErrAfterLate",
+        "statuses": [500]
+      },
+      "bug": "Express's default 500 error response is missing, so the client's 500 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err/with-late",
+        "severity": "warning",
+        "unit": "getErrWithLate",
+        "statuses": [503]
+      },
+      "bug": "The late error handler's 503 is missing, so the client's 503 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /if-status",
+        "severity": "warning",
+        "unit": "getIfStatus",
+        "statuses": [202]
+      },
+      "bug": "Because /if-status resolves to unread, the client's 202 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /loop-status",
+        "severity": "warning",
+        "unit": "getLoopStatus",
+        "statuses": [202]
+      },
+      "bug": "Because /loop-status resolves to unread, the client's 202 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /loop-status",
+        "severity": "warning",
+        "unit": "getLoopStatus",
+        "statuses": [422]
+      },
+      "bug": "Because /loop-status resolves to unread, the client's 422 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /overwrite-both-arms",
+        "severity": "warning",
+        "unit": "getOverwriteBothArms",
+        "statuses": [201]
+      },
+      "bug": "Because /overwrite-both-arms resolves to unread, the client's 201 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /param/items/{}",
+        "severity": "warning",
+        "unit": "getParamItem",
+        "statuses": [403]
+      },
+      "bug": "The router.param 403 is missing, so the client's 403 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /subclass-field",
+        "severity": "warning",
+        "unit": "getSubclassField",
+        "statuses": [201]
+      },
+      "bug": "Because /subclass-field reports 400 instead of 201, the client's 201 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /try-catch",
+        "severity": "warning",
+        "unit": "getTryCatch",
+        "statuses": [500]
+      },
+      "bug": "The catch path's 500 is missing, so the client's 500 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /default-status",
+        "severity": "info",
+        "unit": "getDefaultStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Follow-on lowConfidence finding from /default-status resolving to unread."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /if-status",
+        "severity": "info",
+        "unit": "getIfStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Follow-on lowConfidence finding from /if-status resolving to unread."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /loop-status",
+        "severity": "info",
+        "unit": "getLoopStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Follow-on lowConfidence finding from /loop-status resolving to unread."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /overwrite-both-arms",
+        "severity": "info",
+        "unit": "getOverwriteBothArms",
+        "statuses": ["unread"]
+      },
+      "bug": "Follow-on lowConfidence finding from /overwrite-both-arms resolving to unread."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /cross-file/early",
+        "severity": "warning",
+        "unit": "getCrossEarly",
+        "statuses": [401]
+      },
+      "bug": "Because suss attaches the cross-file guard's 401 to /cross-file/early, the client is flagged for not handling 401."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /overwrite-key",
+        "severity": "warning",
+        "unit": "getOverwriteKey",
+        "statuses": [403]
+      },
+      "bug": "Because suss includes the unreachable 403 on /overwrite-key, the client is flagged for not handling 403."
+    }
+  ]
+}
