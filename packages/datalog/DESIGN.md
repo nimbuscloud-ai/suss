@@ -414,13 +414,12 @@ because a fact leaving the database can remove a conclusion drawn
 anywhere. With `clearRelations` the next run resumes. It empties each
 relation in one step, dropping the facts, the trie and the column
 indexes together, and leaves the database as retracting every fact
-one at a time would. A caller that asks one question at a time clears
-after each one, so every question starts from empty demand relations. By passing these
-relations, the caller promises that nothing outside them was derived
-from them. That is true of the relations `deriveOnDemand` restricts. Every one of them is derived under a demand fact, and only
-the relations you listed as complete read from them. The complete
-relations keep what they already contain, which is the answers you have
-read.
+one at a time would. By passing these relations, the caller promises
+that nothing outside them was derived from them. That is true of the
+relations `deriveOnDemand` restricts. Every one of them is derived under
+a demand fact, and only the relations you listed as complete read from
+them. The complete relations keep what they already contain, which is
+the answers you have read.
 
 The resume also needs every cleared row to come back when a later
 question needs it. A complete relation has no demand of its own, so a
@@ -446,6 +445,56 @@ rule("answer", [v("x"), v("z")], [
 ]);
 ```
 
+### Keeping the rows of many questions
+
+Clearing after every question derives the same rows many times when the
+questions overlap. A caller can keep them for a while and clear once
+there are too many. A question then finds part of its chain already
+there, so the new rows no longer show what it depended on. For that the
+database keeps notes of which row led to which:
+
+```ts
+const notes = new LeadNotes(planLeads(program, new Set(["asked"])));
+db.leadNotes = notes;
+
+db.add("asked", ["a"]);
+evaluate(db, program.rules);
+db.add("asked", ["b"]); // the chain from b is part of the one from a
+evaluate(db, program.rules);
+
+const start = notes.leadOf(db.relationOf("asked"), ["b"]);
+notes.walk([start], (lead) => {
+  notes.rowsBehind(db, lead); // b's rows, and nothing from a alone
+});
+```
+
+A rule that passes demand on, or fills in an answer, notes the row it
+started from beside the row it derived: the question led to the demand
+on `b`, and that one to the demand on `c`. A rule that reads the
+question starts there, even when the question is last in its body. The
+rows that fill in a demand are the most by far, and they get no notes. A
+demand row says which columns it fixes, so `rowsBehind` finds its rows
+with one lookup.
+
+The rows found this way are the ones the question derives in a database
+of its own. A property test compares the two over random rules, facts
+and questions, also with facts that arrive between two questions. If
+facts alone can fill a demand, the notes miss the rows behind it,
+because no question led there, so `resolutionProgram` refuses such
+rules.
+
+An answer stays after a clear, and a note on it would keep all the rows
+it leads to in memory. So call `forget` when you clear, and start the
+next questions with a new `LeadNotes`.
+
+A question with a row budget can run out of it while other questions'
+rows are there. The evaluation takes its own rows back, but a retract
+sends the rules back to the base facts. `settledBefore` remembers that
+the rules had seen everything up to that point, and lets them go on
+from there once the question itself is out again.
+
+### Separate relations for facts and conclusions
+
 Keep the facts you add and the facts the rules derive in separate
 relations. When a conclusion is taken back, the engine cannot tell the
 two apart. Most Datalog is written with them split anyway.
@@ -465,12 +514,13 @@ each time.
 ### Reading what the rules are waiting on
 
 A caller can also read the demand. `program.demands` lists each demand
-relation, the relation it serves, and which of that relation's columns
-a demand row fixes, in column order:
+relation, the relation it serves, which of that relation's columns
+a demand row fixes, in column order, and the relation the rules put the
+rows in that were asked for:
 
 ```ts
 program.demands;
-// [{ relation: "reaches", bound: [true, false], demand: "wanted:reaches" }]
+// [{ relation: "reaches", bound: [true, false], demand: "wanted:reaches", fills: "reaches" }]
 db.facts("wanted:reaches"); // [["a"], ["b"], ["c"]]
 ```
 

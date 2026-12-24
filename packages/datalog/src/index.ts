@@ -49,11 +49,20 @@ import {
 } from "./relation.js";
 import { planStratum, rulesReading, type Stratum } from "./stratum.js";
 
+import type { LeadNotes } from "./leads.js";
+
 export {
   type ConfidenceLevel,
   confidence,
   confidenceWith,
 } from "./confidence.js";
+export {
+  derivedUnasked,
+  type Lead,
+  LeadNotes,
+  type LeadPlan,
+  planLeads,
+} from "./leads.js";
 export { type Demand, deriveOnDemand, type OnDemandRules } from "./onDemand.js";
 export {
   type AbandonedQuestion,
@@ -182,6 +191,9 @@ export class Database {
 
   /** @internal Where reads are noted while `noteReads` runs. */
   readLog: ReadLog | null = null;
+
+  /** Which rows led to which, for a caller that keeps the rows of many questions. */
+  leadNotes: LeadNotes | null = null;
 
   /** @internal Per join plan, by its id, the relation behind each body literal. */
   joinRelations: (readonly (Relation | undefined)[] | undefined)[] = [];
@@ -672,13 +684,19 @@ interface EmitContext {
   pending: Tuple[] | null;
 }
 
-function emitTuple(emit: EmitContext, tuple: Tuple): void {
+/** The relation this rule derives into, looked up by name once per database. */
+function headRelationOf(emit: EmitContext): Relation {
   let headRel = emit.headRel;
   if (headRel === undefined) {
     headRel = emit.db.ensureRelation(emit.headName);
     emit.db.headRelations[emit.planId] = headRel;
     emit.headRel = headRel;
   }
+  return headRel;
+}
+
+function emitTuple(emit: EmitContext, tuple: Tuple): void {
+  const headRel = headRelationOf(emit);
   if (emit.db.addToRelation(headRel, tuple) === "added") {
     addTo(emit.delta, headRel.name, tuple);
     if (emit.derived !== null) {
@@ -728,6 +746,10 @@ function evalStep(
 ): void {
   if (at.taken === plan.whole) {
     const tuple = headTuple(plan, values);
+    const { leadNotes } = emit.db;
+    if (leadNotes !== null) {
+      leadNotes.note(plan, relations, values, headRelationOf(emit), tuple);
+    }
     if (emit.pending !== null) {
       emit.pending.push(tuple);
     } else {
@@ -1626,6 +1648,24 @@ export function clearRelations(
   if (profiling) {
     chargeEngine("clear", performance.now() - startedAt);
   }
+}
+
+/**
+ * What an evaluation that ran out of budget needs when the database
+ * keeps earlier questions. It takes its own rows back, which leaves the
+ * fixpoint from before it, but every retract sends the rules back to the
+ * base facts. Take this before the question is added, and call the
+ * result once the question is out again, so the rules resume from there.
+ */
+export function settledBefore(db: Database): () => void {
+  const settled = db.ruleStates.filter(
+    (one) => one.validMarks && one.dirty.length === 0,
+  );
+  return () => {
+    for (const state of settled) {
+      resetAllMarks(db, state);
+    }
+  };
 }
 
 /**
