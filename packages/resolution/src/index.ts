@@ -85,6 +85,11 @@ export {
   statementsOf,
 } from "./name-values/flow.js";
 export {
+  type AskedNames,
+  type KnownCalls,
+  statementsOfBody,
+} from "./name-values/fromBody.js";
+export {
   mentionsOf,
   type NamedFunction,
   partsThatSay,
