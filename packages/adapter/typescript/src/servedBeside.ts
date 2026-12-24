@@ -43,7 +43,7 @@ import {
 import { ResolutionStore } from "./facts/store.js";
 import { opsOverFacts } from "./resolve/opsOverFacts.js";
 import { runReadsOf } from "./runReads.js";
-import { configEntries, type OpenedFile } from "./servedConfig.js";
+import { configEntries } from "./servedConfig.js";
 import {
   anyPathEntry,
   firstLine,
@@ -67,6 +67,7 @@ import type {
 import type { CallExpression, Project, SourceFile } from "ts-morph";
 import type { MountBeside } from "./discovery/mountPrefix.js";
 import type { FileMiddlewareReader } from "./fileMiddleware.js";
+import type { OpenedFile } from "./servedConfigChain.js";
 
 export interface ServedBesideRun {
   frameworks: readonly PatternPack[];
