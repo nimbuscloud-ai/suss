@@ -145,6 +145,8 @@
     { "unit": "BookJob#perform", "ends": ["returns"] },
     { "unit": "SendParcelJob#perform", "ends": ["returns"] },
     { "unit": "SendParcelAndFailJob#perform", "ends": ["raises LostParcel"] },
+    { "unit": "AskForReportJob#perform", "ends": ["returns"] },
+    { "unit": "ReportJob#perform", "ends": ["returns"] },
     { "unit": "ParcelSavedJob#perform", "ends": ["returns"] },
     { "unit": "ParcelCommittedJob#perform", "ends": ["returns"] }
   ],

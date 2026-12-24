@@ -92,8 +92,15 @@ PRODUCERS = {
     "enqueueNotice": api.enqueue_notice,
     "enqueueAudit": api.enqueue_audit,
     "enqueueSignature": api.enqueue_signature,
+    "enqueueLabel": api.enqueue_label,
+    "enqueueCount": api.enqueue_count,
     "enqueueArchive": api.enqueue_archive,
 }
+
+# The worker sends the second job of a chain when the first one is done,
+# and it looks for jobs once a second.
+CHAINED_JOBS = {"enqueueLabel": 2}
+CHAIN_TIMEOUT = 10.0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -130,12 +137,16 @@ class Handler(BaseHTTPRequestHandler):
             DELIVERED.clear()
 
         fn(*body.get("args", []))
-        deadline = time.monotonic() + 0.4
+        chained = CHAINED_JOBS.get(producer_name, 1)
+        deadline = time.monotonic() + (0.4 if chained == 1 else CHAIN_TIMEOUT)
         while time.monotonic() < deadline:
             with LOCK:
-                if DELIVERED:
+                if DELIVERED and len(CURRENT_SENDS) >= chained:
                     break
             time.sleep(0.02)
+        else:
+            if chained > 1:
+                raise TimeoutError(f"{producer_name} didn't send {chained} jobs in time")
 
         with LOCK:
             sends = list(CURRENT_SENDS)

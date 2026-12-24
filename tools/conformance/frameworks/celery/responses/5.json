@@ -17,6 +17,18 @@
     },
     {
       "messageBus": "celery",
+      "producer": "enqueueLabel",
+      "channel": "museum.label_pass",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueueLabel",
+      "channel": "museum.weigh_pass",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
       "producer": "enqueueNotice",
       "channel": "museum.tasks.send_notice",
       "payload": ["$0", "$1"]
@@ -40,6 +52,7 @@
       "payload": ["$0", "$1"]
     }
   ],
+  "sendsNothing": ["enqueueCount"],
   "workers": [
     {
       "messageBus": "celery",
@@ -55,9 +68,27 @@
     },
     {
       "messageBus": "celery",
+      "channel": "museum.count_pass",
+      "handler": "countPass",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "museum.label_pass",
+      "handler": "labelPass",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
       "channel": "museum.tasks.send_notice",
       "handler": "sendNotice",
       "receives": ["$0", "$1"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "museum.weigh_pass",
+      "handler": "weighPass",
+      "receives": ["$0"]
     },
     {
       "messageBus": "celery",

@@ -25,6 +25,37 @@
     },
     {
       "row": {
+        "kind": "send",
+        "producer": "enqueueLabel",
+        "channel": "museum.weigh_pass"
+      },
+      "instead": {
+        "channel": "unread",
+        "payload": []
+      },
+      "bug": "chain(weigh_pass.s(pass_id), label_pass.s()).delay() sends weigh_pass with the pass id. suss doesn't read chains, so it reports one send to a task it can't tell."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueLabel",
+        "channel": "museum.label_pass"
+      },
+      "missing": true,
+      "bug": "The chain sends label_pass once weigh_pass is done, with what weigh_pass returned as its argument. suss doesn't list that send."
+    },
+    {
+      "extra": {
+        "kind": "send",
+        "messageBus": "celery",
+        "producer": "enqueueCount",
+        "channel": "museum.count_pass",
+        "payload": ["$0"]
+      },
+      "bug": "count_pass has a base class whose apply_async sends nothing, and delay goes through it. suss says count_pass is sent."
+    },
+    {
+      "row": {
         "kind": "worker",
         "channel": "museum.archive_exhibit"
       },

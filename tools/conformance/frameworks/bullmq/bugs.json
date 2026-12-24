@@ -12,6 +12,24 @@
     },
     {
       "row": {
+        "kind": "send",
+        "producer": "queueLabel",
+        "channel": "scales",
+        "job": "weigh"
+      },
+      "missing": true,
+      "bug": "The flow sends the weigh job in children before the print job. suss lists the print job alone."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "labels"
+      },
+      "removes": { "receives": ["children.grams", "children.passId"] },
+      "bug": "The worker gets what the weigh job returned from job.getChildrenValues(). suss lists the job's own data alone, so nobody sees that the label needs the grams of the other worker."
+    },
+    {
+      "row": {
         "kind": "worker",
         "channel": "scans"
       },
