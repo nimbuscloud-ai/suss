@@ -26,7 +26,9 @@ An adapter makes a `MadeBody` for each function, class and file.
 
 1. **It first finds out who declares each name.** That's one pass over a file. It calls `declare` for each variable, in the order of the source, and gives a function value its `reads` and `writes`: the variables of the bodies around it that it uses, or that a function in it uses. So "does any function write this variable?" needs no steps of an inner body.
 2. **`contents` makes the steps,** when somebody reads them for the first time. It writes `NOT_COUNTED` for every number, and the shared code counts. Every step and expression is an object of its own, made by that call of `contents`. One that is in two places throws, and so does a function that is a value twice.
-3. **`drop` lets go of the steps** once the facts of the body are stated. When somebody reads them again, `contents` runs again and every key comes out the same.
+3. **`drop` lets go of the steps** once the facts of the body are stated. When somebody reads them again, `contents` runs again and every key comes out the same. `temporary` also gives the same variables again, because an inner body may read one.
+
+Every path ends in a `return`, a `throw` or a `leave`. An adapter asks `runsToTheEnd(steps)` before it adds the `return` that nobody wrote, so a function whose `if` and `else` both return doesn't get one. `listingOf(body)` prints a body like the listings below, so that a test can compare a program with its steps.
 
 ## A `try`, and a branch inside an expression
 
