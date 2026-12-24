@@ -38,6 +38,7 @@ import {
   heapLimit,
   resolveBuild,
 } from "./comparisonBuild.mjs";
+import { joinParts, problemsIn, readParts } from "./joinReports.mjs";
 import {
   cloneState,
   KEPT_GROUPS,
@@ -96,6 +97,8 @@ const { values } = parseArgs({
     quick: { type: "boolean" },
     extra: { type: "string" },
     only: { type: "string" },
+    names: { type: "string" },
+    join: { type: "string" },
     expect: { type: "string" },
     diff: { type: "string" },
     together: { type: "string" },
@@ -127,6 +130,11 @@ const USAGE = `byteCheck.mjs: extract the same inputs with two builds and compar
   --quick                leave out the field apps
   --extra <a,b | all>    add apps that each exercise one library: ${EXTRA_INPUTS.map((i) => i.name).join(", ")}
   --only <a,b>           run the inputs whose name contains one of these
+  --names <a,b>          run the inputs with exactly these names, to split a run into parts
+  --join <dir>           join the parts in this folder, one folder per part, into --out
+                         as if one run had read them all. Give it that run's --quick,
+                         --extra and --only. It stops when an input is missing or the
+                         parts compared different builds
   --expect <text>        refuse to run unless only the branch's dist contains <text>
   --diff <chars | off>   how many characters of the branch's \`suss inspect --diff\` to
                          print under an input that differs (default ${DIFF_BUDGET}), or off
@@ -239,11 +247,32 @@ function selectedInputs() {
     ...(values.quick === true ? [] : FIELD_INPUTS),
     ...extraInputs(),
   ];
+  if (values.names !== undefined) {
+    return inputsCalled(values.names, all);
+  }
   if (values.only === undefined) {
     return all;
   }
   const wanted = values.only.split(",").map((s) => s.trim());
   return all.filter((input) => wanted.some((w) => input.name.includes(w)));
+}
+
+/**
+ * The inputs with exactly these names. Some names are part of others, so
+ * `--only` could put one input into two parts of a run.
+ */
+function inputsCalled(text, all) {
+  if (values.only !== undefined) {
+    fail("--names and --only both choose the inputs. Give one of them.");
+  }
+  const wanted = text.split(",").map((s) => s.trim());
+  const unknown = wanted.filter((w) => !all.some((input) => input.name === w));
+  if (unknown.length > 0) {
+    fail(
+      `No input is called ${unknown.join(", ")}. --list prints the names, and --extra all adds the apps for one library each.`,
+    );
+  }
+  return all.filter((input) => wanted.includes(input.name));
 }
 
 function extraInputs() {
@@ -502,6 +531,116 @@ function row(name, summaries, cells, result) {
   return `${name.padEnd(44)} ${String(summaries ?? "").padStart(9)} ${columns}  ${result}\n`;
 }
 
+function headerRow(branchLabel) {
+  return row(
+    "input",
+    "summaries",
+    ["main", branchLabel, "main mem", `${branchLabel} mem`],
+    "result",
+  );
+}
+
+/** What the table says about one input: its line, then its errors and where the outputs part. */
+function textOf(result, branchLabel) {
+  const outcome = RESULT_TEXT[result.status](result);
+  if (result.runs === undefined) {
+    return row(result.name, null, [], outcome);
+  }
+  const [mainRun, branchRun] = Object.values(result.runs);
+  const summaries =
+    mainRun.summaries === branchRun.summaries
+      ? mainRun.summaries
+      : `${mainRun.summaries}/${branchRun.summaries}`;
+  const keptMark = mainRun.kept ? "*" : "";
+  const cells = [
+    `${timeOf(mainRun)}${keptMark}`,
+    timeOf(branchRun),
+    `${megabytes(mainRun.peakBytes)}${keptMark}`,
+    megabytes(branchRun.peakBytes),
+  ];
+  const text = [
+    row(result.name, summaries, cells, outcome),
+    ...[
+      ...errorLines(`errors only ${branchLabel} lists`, result.errors?.added),
+      ...errorLines("errors suss threw in both", result.errors?.inBoth),
+    ].map((line) => `${line}\n`),
+  ];
+  if (result.status === "differs") {
+    text.push(
+      `    main:   ${result.diff.context[0]}\n    ${branchLabel}: ${result.diff.context[1]}\n`,
+    );
+  }
+  return text.join("");
+}
+
+/** Removes what an earlier run left in `--out`, so nothing of it mixes with this one. */
+function emptyOut(builds) {
+  for (const folder of [...builds.map((build) => build.label), "configs"]) {
+    fs.rmSync(path.join(values.out, folder), { recursive: true, force: true });
+  }
+}
+
+/** Writes report.json, prints the totals under the table, and gives back the exit code. */
+function finish({ builds, dist, nodeFlags, results }) {
+  const counts = {};
+  for (const result of results) {
+    counts[result.status] = (counts[result.status] ?? 0) + 1;
+  }
+  fs.mkdirSync(values.out, { recursive: true });
+  fs.writeFileSync(
+    path.join(values.out, "report.json"),
+    `${JSON.stringify({ builds, dist, nodeFlags, results }, null, 2)}\n`,
+  );
+  const tally = Object.entries(counts)
+    .map(([status, count]) => `${count} ${status}`)
+    .join(", ");
+  const folders = builds.map((build) => path.join(values.out, build.label));
+  process.stdout.write(
+    `\n${results.length} inputs: ${tally}. Summaries are in ${folders.join(" and ")}.\n`,
+  );
+  const keptCount = results.filter((result) => result.runs?.main?.kept).length;
+  if (keptCount > 0) {
+    process.stdout.write(
+      `* main's summaries for ${keptCount} inputs came from an earlier run of the same build on the same clones, with that run's time and memory. --fresh-main extracts them again.\n`,
+    );
+  }
+  if (
+    results.some((result) =>
+      Object.values(result.runs ?? {}).some((run) => run.besideOthers),
+    )
+  ) {
+    process.stdout.write(
+      "~ this app ran beside others, so its time says little about the build. --together 1 runs one app at a time.\n",
+    );
+  }
+  return results.some((result) => FAILING.has(result.status)) ? 1 : 0;
+}
+
+/** Joins the parts of a run over `inputs` that several machines shared. Gives back the exit code. */
+function joinRuns(dir, inputs) {
+  const names = inputs.map((input) => input.name);
+  const parts = readParts(dir);
+  const out = path.resolve(values.out);
+  if (parts.some((part) => path.resolve(part.folder) === out)) {
+    fail(`--out is one of the parts in ${dir}. Give it another folder.`);
+  }
+  const problems = problemsIn(parts, names);
+  if (problems.length > 0) {
+    fail(
+      `The parts in ${dir} don't add up to one run, so nothing was written:\n  ${problems.join("\n  ")}`,
+    );
+  }
+
+  emptyOut(parts[0].report.builds);
+  const report = joinParts({ parts, names, out });
+  const branchLabel = report.builds[1].label;
+  process.stdout.write(headerRow(branchLabel));
+  for (const result of report.results) {
+    process.stdout.write(textOf(result, branchLabel));
+  }
+  return finish(report);
+}
+
 // ---------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------
@@ -529,6 +668,10 @@ if (values.list === true) {
     );
   }
   process.exit(0);
+}
+
+if (values.join !== undefined) {
+  process.exit(joinRuns(values.join, inputs));
 }
 
 const main = resolveBuild(values.main, "main", {
@@ -640,13 +783,7 @@ function keptKeyOf(input, base) {
   });
 }
 
-for (const build of builds) {
-  fs.rmSync(path.join(values.out, build.label), {
-    recursive: true,
-    force: true,
-  });
-}
-fs.rmSync(path.join(values.out, "configs"), { recursive: true, force: true });
+emptyOut(builds);
 
 const nodeFlags = await heapFlags(heapMb);
 const together =
@@ -654,14 +791,7 @@ const together =
 process.stderr.write(
   `Comparing ${inputs.length} inputs, ${together}, on ${os.cpus().length} cores, load ${percent(loadPerCore())} per core. Each extract has a heap limit of ${heapMb} MB.\n\n`,
 );
-process.stdout.write(
-  row(
-    "input",
-    "summaries",
-    ["main", branch.label, "main mem", `${branch.label} mem`],
-    "result",
-  ),
-);
+process.stdout.write(headerRow(branch.label));
 
 /** Extracts one input with both builds. Gives back its result and the lines the report prints for it. */
 async function check({ input, index }, hadCompany) {
@@ -670,10 +800,7 @@ async function check({ input, index }, hadCompany) {
   if (base.problem !== undefined) {
     result.status = input.group === "extra" ? "skipped" : "missing";
     result.reason = base.problem;
-    return {
-      result,
-      text: row(input.name, null, [], RESULT_TEXT[result.status](result)),
-    };
+    return { result, text: textOf(result, branch.label) };
   }
 
   // Waiting for an idle machine makes a time worth reading, and an app that
@@ -692,10 +819,7 @@ async function check({ input, index }, hadCompany) {
   if (prepared !== null) {
     result.status = "failed";
     result.reason = prepared;
-    return {
-      result,
-      text: row(input.name, null, [], RESULT_TEXT.failed(result)),
-    };
+    return { result, text: textOf(result, branch.label) };
   }
 
   const args = argumentsFor(input, base.dir);
@@ -755,42 +879,19 @@ async function check({ input, index }, hadCompany) {
   if (keeping && result.status !== "failed" && peakBytes > 0) {
     keepPeak({ slug: slugOf(input), peakBytes });
   }
-  const summaries =
-    mainRun.summaries === branchRun.summaries
-      ? mainRun.summaries
-      : `${mainRun.summaries}/${branchRun.summaries}`;
-  const keptMark = kept === null ? "" : "*";
-  const cells = [
-    `${timeOf(mainRun)}${keptMark}`,
-    timeOf(branchRun),
-    `${megabytes(mainRun.peakBytes)}${keptMark}`,
-    megabytes(branchRun.peakBytes),
-  ];
-  const text = [
-    row(input.name, summaries, cells, RESULT_TEXT[result.status](result)),
-    ...[
-      ...errorLines(`errors only ${branch.label} lists`, result.errors?.added),
-      ...errorLines("errors suss threw in both", result.errors?.inBoth),
-    ].map((line) => `${line}\n`),
-  ];
-  if (result.status === "differs") {
-    text.push(
-      `    main:   ${result.diff.context[0]}\n    ${branch.label}: ${result.diff.context[1]}\n`,
-    );
+  const text = textOf(result, branch.label);
+  if (result.status !== "differs" || diffChars === null) {
+    return { result, text };
   }
-
-  if (result.status === "differs" && diffChars !== null) {
-    const report = await changeReport(
-      branch,
-      mainRun.outFile,
-      branchRun.outFile,
-      diffChars,
-      nodeFlags,
-    );
-    const indented = report.map((line) => (line === "" ? "" : `    ${line}`));
-    text.push(`\n${indented.join("\n")}\n\n`);
-  }
-  return { result, text: text.join("") };
+  const report = await changeReport(
+    branch,
+    mainRun.outFile,
+    branchRun.outFile,
+    diffChars,
+    nodeFlags,
+  );
+  const indented = report.map((line) => (line === "" ? "" : `    ${line}`));
+  return { result, text: `${text}\n${indented.join("\n")}\n\n` };
 }
 
 const apps = inputs.map((input, index) => ({
@@ -811,36 +912,4 @@ await runTogether(apps, room, check, ({ result, text }) => {
   process.stdout.write(text);
 });
 
-const counts = {};
-for (const result of results) {
-  counts[result.status] = (counts[result.status] ?? 0) + 1;
-}
-fs.writeFileSync(
-  path.join(values.out, "report.json"),
-  `${JSON.stringify({ builds, dist: prints, nodeFlags, results }, null, 2)}\n`,
-);
-const tally = Object.entries(counts)
-  .map(([status, count]) => `${count} ${status}`)
-  .join(", ");
-process.stdout.write(
-  `\n${inputs.length} inputs: ${tally}. Summaries are in ${path.join(values.out, main.label)} and ${path.join(values.out, branch.label)}.\n`,
-);
-const keptCount = results.filter((result) => result.runs?.main?.kept).length;
-if (keptCount > 0) {
-  process.stdout.write(
-    `* main's summaries for ${keptCount} inputs came from an earlier run of the same build on the same clones, with that run's time and memory. --fresh-main extracts them again.\n`,
-  );
-}
-if (
-  results.some((result) =>
-    Object.values(result.runs ?? {}).some((run) => run.besideOthers),
-  )
-) {
-  process.stdout.write(
-    "~ this app ran beside others, so its time says little about the build. --together 1 runs one app at a time.\n",
-  );
-}
-
-if (results.some((result) => FAILING.has(result.status))) {
-  process.exit(1);
-}
+process.exitCode = finish({ builds, dist: prints, nodeFlags, results });
