@@ -1,0 +1,225 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "access",
+        "unit": "create_order",
+        "access": "write",
+        "table": "orders"
+      },
+      "removes": { "columns": ["slug", "title"] },
+      "bug": "SQLAlchemy writes the title and the slug, which a before_insert listener on the parent class fills in. suss lists the write without its columns, because it doesn't read the arguments of Order(...)."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "create_refund",
+        "access": "write",
+        "table": "refunds"
+      },
+      "removes": { "columns": ["amount"] },
+      "instead": { "kept": "always" },
+      "bug": "A before_insert listener raises for a refund above 100, and nothing is written. suss says the refund is always written, and doesn't list its column."
+    },
+    {
+      "row": { "kind": "end", "unit": "create_refund" },
+      "removes": { "ends": ["raises AmountTooHigh"] },
+      "bug": "The error of the listener reaches the caller. suss says the task always returns."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "list_members",
+        "access": "read",
+        "table": "members"
+      },
+      "removes": { "filters": ["deleted_at"] },
+      "bug": "A do_orm_execute listener adds with_loader_criteria to every select, which leaves out members with a deleted_at. suss says the task reads all of them."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "find_members",
+        "access": "read",
+        "table": "members"
+      },
+      "removes": { "filters": ["deleted_at"] },
+      "bug": "A do_orm_execute listener leaves out members with a deleted_at. suss lists the filter on name alone."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "list_all_members",
+        "access": "read",
+        "table": "members"
+      },
+      "adds": { "filters": ["with_deleted"] },
+      "bug": "with_deleted is an execution option, and members has no such column. suss lists it as a filter."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "fill_basket",
+        "access": "write",
+        "table": "baskets"
+      },
+      "removes": { "columns": ["owner"] },
+      "bug": "suss lists the write without its column, because it doesn't read the arguments of Basket(...)."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "fill_basket",
+        "access": "write",
+        "table": "basket_items"
+      },
+      "missing": true,
+      "bug": "SQLAlchemy writes the item that is appended to basket.items. suss lists the write of the basket and not this one."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "pay_invoice",
+        "access": "read",
+        "table": "invoices"
+      },
+      "removes": { "filters": ["id"] },
+      "bug": "session.get(Invoice, invoice_id) reads the invoice with that id. suss doesn't say which row is read."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "pay_invoice",
+        "access": "write",
+        "table": "invoices"
+      },
+      "missing": true,
+      "bug": "commit writes the status that the line before it sets. suss lists a write to a table it can't tell."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "pay_invoice",
+        "table": "unread",
+        "access": "write",
+        "columns": [],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "This is what suss lists for commit. It also says that the write always happens, because it reads a Celery task as one path, and the early return for an unknown invoice is lost."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "book_and_fail",
+        "access": "write",
+        "table": "bookings"
+      },
+      "removes": { "columns": ["place"] },
+      "instead": { "kept": "always" },
+      "bug": "The error rolls the transaction back, and no booking is left. suss says the booking is written, and doesn't list its column."
+    },
+    {
+      "row": { "kind": "end", "unit": "book_and_fail" },
+      "instead": { "ends": ["returns"] },
+      "bug": "The caller gets FullyBooked. suss reads a Celery task as one path that returns, so it never says that a task raises."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "book_and_fail",
+        "table": "unread",
+        "access": "write",
+        "columns": [],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "flush sends the insert of the booking. suss lists that as a second write, to a table it can't tell."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "book",
+        "access": "write",
+        "table": "bookings"
+      },
+      "removes": { "columns": ["place"] },
+      "bug": "suss lists the write without its column, because it doesn't read the arguments of Booking(...)."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "book_in_one_step",
+        "access": "write",
+        "table": "bookings"
+      },
+      "missing": true,
+      "bug": "Sessions.begin() opens a session and its transaction in one step. suss doesn't know that it gives a session, so the write in it isn't listed."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "send_parcel",
+        "access": "write",
+        "table": "parcels"
+      },
+      "removes": { "columns": ["address"] },
+      "bug": "suss lists the write without its column, because it doesn't read the arguments of Parcel(...)."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "send_parcel",
+        "channel": "store.parcel_saved"
+      },
+      "missing": true,
+      "bug": "The parcel's after_insert listener sends parcel_saved. suss doesn't list that for the task that writes the parcel."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "send_parcel",
+        "channel": "store.parcel_committed"
+      },
+      "missing": true,
+      "bug": "The session's after_commit listener sends parcel_committed. suss doesn't list that for the task that commits."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "send_parcel_and_fail",
+        "access": "write",
+        "table": "parcels"
+      },
+      "removes": { "columns": ["address"] },
+      "instead": { "kept": "always" },
+      "bug": "The error rolls the transaction back, and no parcel is left. suss says the parcel is written, and doesn't list its column."
+    },
+    {
+      "row": { "kind": "end", "unit": "send_parcel_and_fail" },
+      "instead": { "ends": ["returns"] },
+      "bug": "The caller gets LostParcel. suss reads a Celery task as one path that returns."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "send_parcel_and_fail",
+        "table": "unread",
+        "access": "write",
+        "columns": [],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "flush sends the insert of the parcel. suss lists that as a second write, to a table it can't tell."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "send_parcel_and_fail",
+        "channel": "store.parcel_saved"
+      },
+      "missing": true,
+      "bug": "after_insert runs before the transaction is rolled back, so parcel_saved goes out for a parcel that doesn't exist. suss doesn't list that for this task."
+    }
+  ]
+}
