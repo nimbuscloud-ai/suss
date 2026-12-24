@@ -6,6 +6,10 @@ import { Database } from "@suss/datalog";
 
 import { ancestryOf, extendedModules } from "../ancestry.js";
 import { createConstantFileCache } from "../constantPath.js";
+import {
+  collectFileConstants,
+  emitConstantBindings,
+} from "../facts/constants.js";
 import { emitValueFacts } from "../facts/values.js";
 import { filterCoversAction, runningFor } from "../filterCoverage.js";
 import { controllerFilterChain, filterOf } from "../filters.js";
@@ -54,6 +58,7 @@ export async function controllerIn(
   ]);
   const facts = new Database();
   emitValueFacts(facts, FILE, root, bodyBlocks);
+  emitConstantBindings(facts, [collectFileConstants(FILE, root)]);
   bindEvaluator(facts, {
     files: [{ file: FILE, root }],
     definitions: new Map(methodDefinitionsIn(FILE, root)),
