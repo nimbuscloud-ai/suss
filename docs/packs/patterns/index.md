@@ -75,6 +75,8 @@ The rest of the pack's fields:
 |---|---|
 | [`protocol`](#protocol) | the transport class the boundary crosses |
 | [`servedBeside`](#servedbeside) | what a framework serves besides its routes |
+| `registersUnread` | the app methods that add routes or handlers in a way the pack doesn't read yet, such as Fastify's `setErrorHandler`. suss lists each call to one under `Not read` |
+| `plugins` | the app method that registers a plugin, a function the framework calls with an app of its own, such as Fastify's `register`. suss reads the routes in the plugin and puts its prefix in front of them. A call whose plugin suss can't follow is listed under `Not read` when `registersUnread` has the method too |
 | [`requestSpelling`](#requestspelling) | where a REST handler reads each part of the request |
 | [`requestMethod`](#requestmethod) | where a REST handler reads which method the request used |
 | [`requestRoute`](#requestroute) | where a handler that several routes share reads which one matched |
@@ -119,6 +121,8 @@ interface PatternPack {
   requestMethod?: string[][];
   requestRoute?: RequestRouteReads;
   servedBeside?: ServedBesideDeclaration;
+  registersUnread?: readonly string[];
+  plugins?: PluginRegistration;
   responseSemantics?: ResponsePropertyMapping[];
   failureDelivery?: "response" | "exception";
   redirectDelivery?: "followed" | "response";

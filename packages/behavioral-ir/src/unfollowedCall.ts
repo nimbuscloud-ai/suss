@@ -28,6 +28,9 @@ import type { Gap } from "./index.js";
  * `selfCallInMixin`: a call on `self` in a mixin that does not define the method, so the class that mixes it in decides what runs.
  * `unsettledJob`: a call that enqueues a background job, where the run could not settle which job.
  * `handedBlock`: a call in a block a file hands to a method as it loads, where that method decides whether the block runs.
+ * `unreadHook`: a hook registered on the route's app, where the run could not read its event or resolve its function.
+ * `unfollowedHook`: a hook one route sets for itself, whose function the run could not resolve.
+ * `callInHook`: a call in a hook that is given the request or the reply, and lands in a package.
  */
 export type UnfollowedReason =
   | "noBody"
@@ -43,13 +46,18 @@ export type UnfollowedReason =
   | "behindUnreadAncestor"
   | "selfCallInMixin"
   | "unsettledJob"
-  | "handedBlock";
+  | "handedBlock"
+  | "unreadHook"
+  | "unfollowedHook"
+  | "callInHook";
 
 /** One call the walk met and could not follow. */
 export interface UnfollowedCall {
   /** The callee as the source writes it, such as `this.dao.getEditions`. */
   readonly callee: string;
   readonly reason: UnfollowedReason;
+  /** The file's name and the line, `app.ts:12`, for a call written outside the unit. */
+  readonly at?: string;
   /** How many candidates the walk reached where it needed exactly one. */
   readonly candidates?: number;
   /** True when every place the unit makes this call uses its result as a value. */
@@ -79,6 +87,9 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   selfCallInMixin: true,
   unsettledJob: true,
   handedBlock: true,
+  unreadHook: true,
+  unfollowedHook: true,
+  callInHook: true,
 };
 
 export function worthRecording(reason: UnfollowedReason): boolean {
@@ -144,7 +155,20 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} enqueues a background job, and suss couldn't work out which job. What the job does is missing from this summary`,
   handedBlock: ({ callee }) =>
     `The call to ${callee} is in a block the file hands to another method as it loads, and that method decides whether the block runs. What runs there is missing from this summary`,
+  unreadHook: ({ callee, at }) =>
+    `The call to ${callee}${at === undefined ? "" : ` at ${at}`} registers a hook that may change what this route sends, and suss couldn't read it. Any response it sends is missing from this summary`,
+  unfollowedHook: ({ callee }) =>
+    `The call to ${callee} is a hook this route sets, and suss couldn't follow it to one function. Any response it sends is missing from this summary`,
+  callInHook: ({ callee, at }) =>
+    `The call to ${callee}${at === undefined ? "" : ` at ${at}`} is in a hook that runs for this route, and suss couldn't follow it. Any response it sends or error it throws is missing from this summary`,
 };
+
+/** The stops at a hook that can respond before the unit's own body does. */
+const MAY_RESPOND: ReadonlySet<UnfollowedReason> = new Set([
+  "unreadHook",
+  "unfollowedHook",
+  "callInHook",
+]);
 
 export function unfollowedCallGap(stop: UnfollowedCall): Gap {
   return {
@@ -154,5 +178,7 @@ export function unfollowedCallGap(stop: UnfollowedCall): Gap {
     description: STOP_SENTENCE[stop.reason](stop),
     callee: stop.callee,
     ...(stop.usedAsValue === true ? { usedAsValue: true } : {}),
+    ...(MAY_RESPOND.has(stop.reason) ? { mayRespond: true } : {}),
+    ...(stop.at === undefined ? {} : { at: stop.at }),
   };
 }

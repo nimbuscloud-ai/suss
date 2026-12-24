@@ -2424,6 +2424,20 @@ const STATED_RULES = [
     ],
     NAMESPACE_MEMBER_RULE,
   ),
+  // A name set to such a member: `const { Router } = express`.
+  ...[NAMESPACE_IMPORT, DEFAULT_IMPORT].map((whole) =>
+    rule(
+      "comesFrom",
+      [v("x"), v("m"), v("n")],
+      [
+        lit("reaches", v("x"), v("y"), VALUE_STEP),
+        lit("readsProperty", v("y"), v("o"), v("n")),
+        lit("reaches", v("o"), v("ns"), VALUE_STEP),
+        lit("imports", v("ns"), v("m"), whole),
+      ],
+      NAMESPACE_MEMBER_RULE,
+    ),
+  ),
 
   // Calling f ends up calling the name n that module m exports, one
   // hop through f's own body or deeper through a wrapper of a wrapper.

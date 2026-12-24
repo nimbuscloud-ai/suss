@@ -15,6 +15,8 @@
 // Built once per extraction, over every file a pack's own gate already
 // applies to, so a project with no mountable pack pays nothing extra.
 
+import { Node } from "ts-morph";
+
 import { type MountEdge, mountedPathsOf } from "@suss/resolution";
 
 import { recordMountPrefix } from "../depTracking.js";
@@ -32,6 +34,12 @@ import {
 import { mayChange, placeFrom } from "./listChanges.js";
 import { packageValuesIn } from "./packageValues.js";
 import {
+  describePluginApps,
+  isPluginAppsKey,
+  type PluginApps,
+  type PluginMount,
+} from "./pluginApps.js";
+import {
   discoverMountCalls,
   type MountCall,
   type MountPrefixIndex,
@@ -40,6 +48,7 @@ import {
   registrationSubjectIdsOf,
 } from "./registrationCall.js";
 import {
+  callsBehind,
   mayBeOneRouter,
   type RouterCalls,
   readRouterKey,
@@ -62,7 +71,7 @@ import type {
   RouteVersioning,
   ServingCall,
 } from "@suss/extractor";
-import type { Node, SourceFile } from "ts-morph";
+import type { SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 import type { MountBeside } from "./mountBeside.js";
 
@@ -146,6 +155,7 @@ export function buildMountPrefixIndex(
   packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>,
   resolution: ResolutionStore,
   root?: string,
+  plugins?: PluginApps,
 ): MountPrefixIndex {
   // First pass: for each pack (keyed by name, the identity the rest of
   // the adapter already uses for a pack), the project-wide set of
@@ -311,11 +321,19 @@ export function buildMountPrefixIndex(
     }
   }
 
-  const servers = new Map(
-    [...subjectIdsByPack].filter(([packName]) =>
-      servingCallsByPack.has(packName),
-    ),
-  );
+  for (const [packName, parameters] of plugins?.parameters ?? []) {
+    const known = subjectIdsByPack.get(packName) ?? [];
+    subjectIdsByPack.set(packName, new Set([...known, ...parameters]));
+  }
+  for (const mounted of [...(plugins?.mounts.values() ?? [])].flat()) {
+    const childId = nodeId(mounted.parameter);
+    const known = callsByChild.get(childId) ?? [];
+    known.push(pluginMountCall(mounted, resolution));
+    callsByChild.set(childId, known);
+  }
+
+  const servers = subjectIdsByPack;
+  const pluginsFollowed = plugins?.followed;
   const globalPrefixes = agreedGlobalPrefixes(globalPrefixWork, resolution);
   const versionings = agreedVersionings(versioningWork, resolution);
   const mountedRouters = new Map<Node, Set<number>>();
@@ -351,9 +369,17 @@ export function buildMountPrefixIndex(
     globalPrefixes.size === 0 &&
     versionings.size === 0
   ) {
+    const none: MountPrefixIndex = {
+      ...NO_MOUNTS,
+      manifestsReadFor,
+      prefixForId: (id) =>
+        isPluginAppsKey(id)
+          ? describePluginApps(id, resolution)
+          : describeMounts(UNMOUNTED),
+    };
     return servedBeside.size === 0 && servers.size === 0
-      ? { ...NO_MOUNTS, manifestsReadFor }
-      : { ...NO_MOUNTS, manifestsReadFor, servedBeside, servers };
+      ? none
+      : { ...none, servedBeside, servers, pluginsFollowed };
   }
 
   const onlyMountedIds = new Set(
@@ -386,6 +412,7 @@ export function buildMountPrefixIndex(
     versionings,
     servedBeside,
     servers,
+    pluginsFollowed,
     mountCalls,
     mountedRouters,
     listedMounts,
@@ -436,8 +463,34 @@ export function buildMountPrefixIndex(
     if (isRouteVersioningKey(id)) {
       return describeVersioning(versionings.get(id) ?? null);
     }
+    if (isPluginAppsKey(id)) {
+      return describePluginApps(id, resolution);
+    }
     return describeMounts(byId(id));
   }
+}
+
+function pluginMountCall(
+  { call, parent, parameter, prefix }: PluginMount,
+  resolution: ResolutionStore,
+): MountCall {
+  const callee = call.getExpression();
+  const receiver = Node.isPropertyAccessExpression(callee)
+    ? callee.getExpression()
+    : callee;
+  return {
+    parentRouterId: nodeId(parent),
+    childRouterId: nodeId(parameter),
+    // A plugin's parameter is one app wherever it's used, so no calls lead to it.
+    parentCalls: Node.isParameterDeclaration(parent)
+      ? []
+      : callsBehind(receiver, parent, resolution),
+    childCalls: [],
+    childFile: parameter.getSourceFile(),
+    prefix,
+    call,
+    position: 0,
+  };
 }
 
 /** Whether the mounts may be of more than one router. */

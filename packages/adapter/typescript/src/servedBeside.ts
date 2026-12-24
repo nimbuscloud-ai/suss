@@ -24,6 +24,7 @@ import { fileOfKey } from "@suss/resolution";
 import { projectWithoutTsconfig } from "./bootstrap/noTsconfigProject.js";
 import { checkerReads } from "./bootstrap/sourceFileLookup.js";
 import { withReadsNoted } from "./depTracking.js";
+import { hookCallOf } from "./discovery/appHooks.js";
 import { moduleOpsFor } from "./discovery/declared.js";
 import { routePathFromFile } from "./discovery/filenameRoute.js";
 import {
@@ -44,12 +45,14 @@ import type {
   DiscoveryPattern,
   ModuleOps,
   PatternPack,
+  RegistrationUnread,
   ServedBesideDeclaration,
   ServedConfig,
   ServedMiddleware,
   ValueOps,
+  WrapperMethodRegistration,
 } from "@suss/extractor";
-import type { Project, SourceFile } from "ts-morph";
+import type { CallExpression, Project, SourceFile } from "ts-morph";
 import type { MountBeside } from "./discovery/mountPrefix.js";
 
 export interface ServedBesideRun {
@@ -65,6 +68,8 @@ export interface ServedBesideRun {
   servers: ReadonlyMap<string, ReadonlySet<string>>;
   /** The literals of each list whose every router a loop mounted, so storing a router there hides no route. */
   listedMounts: ReadonlySet<string>;
+  /** The calls that register a plugin suss followed, by node id. */
+  pluginsFollowed: ReadonlySet<string>;
   /** The registrations inside project helpers that their call sites fill in. */
   helpers: ExpandedRegistrations;
 }
@@ -132,6 +137,87 @@ function stampFrom(
 }
 
 /**
+ * Each call on an app a pack builds that the pack says it doesn't read. An app with no route suss read has no summary to say this on.
+ */
+export function registrationsUnreadIn(
+  run: Pick<
+    ServedBesideRun,
+    "frameworks" | "servers" | "store" | "pluginsFollowed"
+  >,
+): RegistrationUnread[] {
+  return run.frameworks.flatMap((pack) => {
+    const methods = new Set(pack.registersUnread ?? []);
+    const hooks = new Map(
+      pack.discovery.flatMap(({ wraps }) =>
+        wraps !== undefined && "method" in wraps && wraps.events !== undefined
+          ? [[wraps.method, wraps] as const]
+          : [],
+      ),
+    );
+    const servers = run.servers.get(pack.name);
+    if (servers === undefined || methods.size + hooks.size === 0) {
+      return [];
+    }
+
+    const uses = [...run.store.heldUsesOf([...servers]).values()];
+    return uses.flatMap(({ calls }) =>
+      calls.flatMap(({ call, method }) => {
+        const node = run.store.factAccess().nodeOf(call);
+        if (
+          node === undefined ||
+          !Node.isCallExpression(node) ||
+          run.pluginsFollowed.has(call)
+        ) {
+          return [];
+        }
+
+        const written = writtenWhenUnread(node, {
+          always: methods.has(method),
+          hook: hooks.get(method),
+          store: run.store,
+        });
+        if (written === null) {
+          return [];
+        }
+
+        return [
+          {
+            pack: pack.name,
+            written: (written.split("\n")[0] ?? "").slice(0, 200),
+            file: node.getSourceFile().getFilePath(),
+            line: node.getStartLineNumber(),
+          },
+        ];
+      }),
+    );
+  });
+}
+
+/** How the run's list spells a call the pack doesn't read, or null for one it needn't list. */
+function writtenWhenUnread(
+  call: CallExpression,
+  {
+    always,
+    hook,
+    store,
+  }: {
+    always: boolean;
+    hook: WrapperMethodRegistration | undefined;
+    store: ResolutionStore;
+  },
+): string | null {
+  if (always) {
+    return call.getExpression().getText();
+  }
+
+  const read =
+    hook?.events === undefined
+      ? null
+      : hookCallOf(call, hook, hook.events, store);
+  return read?.kind === "unread" ? read.written : null;
+}
+
+/**
  * Where each app or router the pack builds meets code suss does not
  * read: a method the pack neither registers with nor lists as inert, a
  * library call it is handed to that is not a runner, an object it is
@@ -185,10 +271,8 @@ function heldEntries(
 }
 
 /**
- * Each route registered on an app or a router the pack builds in a file
- * whose registrations discovery does not read, such as a file that
- * imports the app and not the framework, unless a project helper's call
- * sites fill it in. It may serve its method on any path.
+ * Routes in files discovery doesn't read, such as one outside the walked
+ * directory. A route that a helper's call sites fill in isn't included.
  */
 function routesNotRead(
   pack: PatternPack,

@@ -287,6 +287,8 @@ export type {
   GeneratedModuleSpec,
   GlobalPrefixCall,
   HandedInParameter,
+  HookEvents,
+  HookValue,
   InputMappingPattern,
   InvocationRecognizer,
   LibraryVersions,
@@ -305,6 +307,7 @@ export type {
   Patchers,
   PatternPack,
   PlatformPatterns,
+  PluginRegistration,
   RaisesOnFailure,
   RedirectDelivery,
   RedirectOption,
@@ -316,6 +319,8 @@ export type {
   ResponseDelivery,
   ResponsePropertyMapping,
   ResponsePropertyMeaning,
+  RouteHook,
+  RouteOptions,
   RouteTableMatch,
   RouteVersioning,
   RpcClaim,
@@ -1799,6 +1804,7 @@ export {
 } from "./packHealth.js";
 export {
   NOTHING_UNREAD,
+  type RegistrationUnread,
   type RunUnread,
   runUnreadOf,
   type SkippedFile,

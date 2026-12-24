@@ -19,11 +19,14 @@ import {
 
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 
+import { recordFileDependency } from "../depTracking.js";
 import { calledThroughComma } from "../facts/commonJs.js";
 import { nodeId } from "../facts/extract.js";
 import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
+import { changesResponse } from "./appHooks.js";
+import { hookCallsOf } from "./hookCalls.js";
 import { loadsOfModules } from "./importScan.js";
 import {
   type ChangePlace,
@@ -54,6 +57,12 @@ import {
   stringValueOf,
   writtenNodeOf,
 } from "./resolveValue.js";
+import {
+  type OptionsRoute,
+  type ReadRouteOptions,
+  readRouteOptions,
+  statesRoute,
+} from "./routeOptions.js";
 import { callsBehind, type RouterCalls } from "./routerCalls.js";
 import { findEnclosingFunction, namesAParameter } from "./shared.js";
 import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
@@ -64,6 +73,8 @@ import type {
   BindingExtraction,
   DiscoveryPattern,
   PatternPack,
+  RouteHook,
+  RouteOptions,
 } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
 import type { GlobalPrefix } from "./globalPrefix.js";
@@ -110,6 +121,8 @@ export interface MountPrefixIndex {
   servedBeside?: ReadonlyMap<string, readonly MountBeside[]>;
   /** By pack that states what it serves beside its routes, the creation site of every app and router it builds. */
   servers?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The calls that register a plugin suss followed, by node id. */
+  pluginsFollowed?: ReadonlySet<string> | undefined;
   /** By router node id, every call that mounts it, whether or not its path reads. */
   mountCalls?: ReadonlyMap<string, readonly MountCall[]>;
   /** By mount call, where among its arguments the routers it mounts are. */
@@ -156,6 +169,7 @@ export function discoverRegistrationCalls(
   expandedElsewhere?: ExpandedRegistrations,
   routeWrapperPattern?: DiscoveryPattern,
   packMethods: ReadonlySet<string> = new Set(),
+  routeOptions?: RouteOptions,
 ): DiscoveredUnit[] {
   const results: DiscoveredUnit[] = [];
 
@@ -231,9 +245,43 @@ export function discoverRegistrationCalls(
       return;
     }
 
+    const registrationSubjectId = nodeId(subjectNode);
+    const written = (): RouteAt | null =>
+      bindingExtraction === undefined
+        ? null
+        : extractRouteInfoFromBinding(
+            node,
+            methodName,
+            bindingExtraction,
+            resolution,
+          );
+    const fromOptions =
+      routeOptions === undefined
+        ? null
+        : unitsFromOptions(node, routeOptions, {
+            match,
+            kind,
+            methodName,
+            registrationSubjectId,
+            written,
+            placed: (route) =>
+              routePlacements(
+                route,
+                subjectNode,
+                callee.getExpression(),
+                mountPrefixes,
+                resolution,
+              ),
+            resolution,
+            anonymousLabels,
+          });
+    if (fromOptions !== null) {
+      results.push(...fromOptions);
+      return;
+    }
+
     // Step 4: Extract handlers from the call
     const args = node.getArguments();
-    const registrationSubjectId = nodeId(subjectNode);
     const lastArg = args[args.length - 1] as Node | undefined;
     const handler =
       lastArg === undefined ? null : functionValueOf(lastArg, resolution);
@@ -249,15 +297,7 @@ export function discoverRegistrationCalls(
     // The pack's `bindingExtraction` says whether the call gives a method
     // and a path. A pack that declares neither, such as a message bus's
     // `bus.on(event, handler)`, gets a function-call binding.
-    const routeWritten =
-      bindingExtraction === undefined
-        ? null
-        : extractRouteInfoFromBinding(
-            node,
-            methodName,
-            bindingExtraction,
-            resolution,
-          );
+    const routeWritten = written();
     const placements =
       routeWritten === null
         ? []
@@ -327,15 +367,194 @@ export function discoverRegistrationCalls(
 }
 
 /** The first placement with a path, which an unnamed wrapper on the route is labelled with. */
-function firstPlaced(
-  placements: readonly RoutePlacement[],
-): { method: string; path: string } | null {
+function firstPlaced(placements: readonly RoutePlacement[]): RouteAt | null {
   for (const { routeInfo } of placements) {
     if (routeInfo?.method != null && routeInfo.path !== null) {
       return { method: routeInfo.method, path: routeInfo.path };
     }
   }
   return null;
+}
+
+interface RouteAt {
+  method: string;
+  path: string;
+}
+
+/** What `unitsFromOptions` needs to know about the call its options are in. */
+interface OptionsCall {
+  match: DiscoveryPattern["match"];
+  kind: string;
+  methodName: string;
+  registrationSubjectId: string;
+  /** The route the call states outside its options, if it does. */
+  written: () => RouteAt | null;
+  /** Where that route is served, once for each path its router is mounted at. */
+  placed: (route: RouteAt) => RoutePlacement[];
+  resolution: ResolutionStore | undefined;
+  anonymousLabels: Map<string, number>;
+}
+
+/**
+ * The routes a call registers with an object of options, and the hooks
+ * that object sets as units of their own. Null when the call takes its
+ * handler where the options would go, `app.get(url, handler)`, so the
+ * caller reads it as a call without any.
+ */
+function unitsFromOptions(
+  call: CallExpression,
+  options: RouteOptions,
+  at: OptionsCall,
+): DiscoveredUnit[] | null {
+  const { resolution } = at;
+  const args = call.getArguments();
+  const object = args[options.position] as Node | undefined;
+  const handlerArgument = args[options.position + 1] as Node | undefined;
+  if (object === undefined) {
+    return null;
+  }
+  if (
+    handlerArgument === undefined &&
+    !statesRoute(options) &&
+    objectLiteralOf(object, resolution) === null
+  ) {
+    return null;
+  }
+
+  const read = readRouteOptions(object, options, resolution);
+  const handler = handlerArgument ?? read.handler;
+  const func = handler === null ? null : functionValueOf(handler, resolution);
+  const routes = statesRoute(options) ? read.routes : [at.written()];
+  const placements = routes.flatMap((route) => placedRoute(route, at.placed));
+  const chain = hookChainOf(call, read, placements[0]?.routeInfo ?? null, at);
+  return [
+    ...placements.map((placement) => ({
+      func,
+      ...(func === null ? { announcedAt: call } : {}),
+      kind: at.kind,
+      name: at.methodName,
+      nameKind: "label" as const,
+      registrationSubjectId: at.registrationSubjectId,
+      registeredBy: { call, as: registeredAs(handlerArgument) },
+      ...placement,
+      ...unreadIn(read.unread, placement),
+      ...(chain.references.length === 0
+        ? {}
+        : {
+            routeWrappers: chain.references,
+            routeWrapperStages: chain.stages,
+          }),
+      ...(chain.unfollowed.length === 0
+        ? {}
+        : { routeUnfollowed: chain.unfollowed }),
+    })),
+    ...chain.units,
+  ];
+}
+
+function registeredAs(
+  handlerArgument: Node | undefined,
+): "lastArgument" | "property" {
+  return handlerArgument === undefined ? "property" : "lastArgument";
+}
+
+/** A route with one half unread keeps the half that was read, with no prefix in front of it. */
+function placedRoute(
+  route: OptionsRoute | null,
+  placed: OptionsCall["placed"],
+): RoutePlacement[] {
+  if (route === null) {
+    return [{}];
+  }
+  if (route.method === null || route.path === null) {
+    return [{ routeInfo: route }];
+  }
+  return placed({ method: route.method, path: route.path });
+}
+
+/** What the options and the router's mount each left unread, as one text. */
+function unreadIn(
+  options: string | null,
+  placement: RoutePlacement,
+): Pick<DiscoveredUnit, "unreadBinding"> {
+  const reasons = [options, placement.unreadBinding ?? null].filter(
+    (reason) => reason !== null,
+  );
+  return reasons.length === 0 ? {} : { unreadBinding: reasons.join(". ") };
+}
+
+/**
+ * A hook of one route's own is often its guard, so one from a package is
+ * reported too, unless it is of a kind that can't change the response.
+ */
+function hookStopOf(element: Node, hook: RouteHook): UnfollowedCall | null {
+  const written = element.getText().split("\n")[0] ?? "";
+  return changesResponse(hook)
+    ? { callee: written.slice(0, 80), reason: "unfollowedHook" }
+    : null;
+}
+
+function callsOutOfSight(
+  unit: DiscoveredUnit,
+  hook: RouteHook,
+  { resolution }: OptionsCall,
+): UnfollowedCall[] {
+  if (unit.func === null) {
+    return [];
+  }
+  const { unfollowed, files } = hookCallsOf(unit.func, hook, resolution);
+  for (const file of files) {
+    recordFileDependency(file);
+  }
+  return unfollowed === null ? [] : [unfollowed];
+}
+
+/** The functions a route's options run around its handler, read with each hook's own terminals. */
+function hookChainOf(
+  call: CallExpression,
+  read: ReadRouteOptions,
+  routeInfo: OptionsRoute | null,
+  at: OptionsCall,
+): RouteChain & { stages: number[] } {
+  const chains = read.hooks.map(({ hook, stage, values }) => {
+    const pattern: DiscoveryPattern = {
+      kind: "middleware",
+      match: at.match,
+      wraps: {
+        constructorOption: hook.option,
+        targetPosition: 0,
+        continuationParam: hook.continuationParam,
+      },
+    };
+    const chain = routeChainOf(
+      call,
+      values,
+      pattern,
+      hook.option,
+      routeInfo,
+      at.resolution,
+      at.anonymousLabels,
+      (element) => hookStopOf(element, hook),
+    );
+    return {
+      ...chain,
+      units: chain.units.map((unit) => ({
+        ...unit,
+        terminals: hook.terminals,
+      })),
+      unfollowed: [
+        ...chain.unfollowed,
+        ...chain.units.flatMap((unit) => callsOutOfSight(unit, hook, at)),
+      ],
+      stages: chain.references.map(() => stage),
+    };
+  });
+  return {
+    units: chains.flatMap((chain) => chain.units),
+    references: chains.flatMap((chain) => chain.references),
+    unfollowed: chains.flatMap((chain) => chain.unfollowed),
+    stages: chains.flatMap((chain) => chain.stages),
+  };
 }
 
 /**
@@ -470,10 +689,12 @@ function routeChainOf(
   listed: readonly Node[],
   pattern: DiscoveryPattern,
   methodName: string,
-  routeInfo: { method: string; path: string } | null,
+  routeInfo: OptionsRoute | null,
   resolution: ResolutionStore | undefined,
   /** The unnamed wrappers each label and route has had so far in the file. */
   anonymousLabels: Map<string, number>,
+  /** What to record for a listed value the store can't follow, or null to leave it out. */
+  stopOf: (element: Node) => UnfollowedCall | null = factoryStopOf,
 ): RouteChain {
   const chain: RouteChain = { units: [], references: [], unfollowed: [] };
   for (const arg of listed) {
@@ -483,7 +704,7 @@ function routeChainOf(
     for (const element of elements) {
       const target = functionValueOf(element, resolution);
       if (target === null) {
-        const stop = factoryStopOf(element);
+        const stop = stopOf(element);
         if (stop !== null) {
           chain.unfollowed.push(stop);
         }
@@ -513,10 +734,10 @@ function routeChainOf(
 }
 
 /** The route an unnamed wrapper is named after, or `?` when the call does not give one. */
-function routeWhere(
-  routeInfo: { method: string; path: string } | null,
-): string {
-  return routeInfo === null ? "?" : `${routeInfo.method} ${routeInfo.path}`;
+function routeWhere(routeInfo: OptionsRoute | null): string {
+  return routeInfo === null
+    ? "?"
+    : `${routeInfo.method ?? "?"} ${routeInfo.path ?? "?"}`;
 }
 
 /** The first unnamed wrapper with a label keeps it, and later ones in the file take a number. */
@@ -633,6 +854,20 @@ export function receiverOf(
   match: { importModule: string; importName: string },
   resolution: ResolutionStore | undefined,
 ): ResolvedReceiver {
+  // First, since a plugin's parameter often has the outer app's name.
+  const given = resolution?.givenAppsAt(subject) ?? [];
+  const [app] = given;
+  if (app !== undefined) {
+    if (given.length > 1) {
+      return { kind: "several", candidates: given.length };
+    }
+
+    return app.importModule === match.importModule &&
+      app.importName === match.importName
+      ? { kind: "routable", node: app.node }
+      : NOT_A_ROUTABLE;
+  }
+
   if (Node.isIdentifier(subject)) {
     const known = subjects.get(subject.getText());
     if (known !== undefined) {
@@ -642,7 +877,11 @@ export function receiverOf(
 
   if (
     resolution === undefined ||
-    !(Node.isIdentifier(subject) || Node.isPropertyAccessExpression(subject))
+    !(
+      Node.isIdentifier(subject) ||
+      Node.isPropertyAccessExpression(subject) ||
+      resolution.returnsItsReceiver(subject)
+    )
   ) {
     return NOT_A_ROUTABLE;
   }
@@ -689,8 +928,9 @@ export function looksForRegistrations(
  * calls `express()`. The README's "a receiver is what the store says
  * it is" explains why widening this stays safe.
  *
- * A file that never imports the library can still register on a
- * router a project function returned, `const router = buildItems()`.
+ * A file that never imports the library is let through when an app was
+ * already followed into it. It can still register on a router a project
+ * function returned, `const router = buildItems()`.
  * It is let through only when one of `methods` is called on a variable
  * set to a call's result, so the store is asked about nothing else.
  */
@@ -703,7 +943,10 @@ export function storeCanFindSubjects(
   if (resolution === undefined) {
     return false;
   }
-  if (loadsOfModules(sourceFile, [match.importModule]).length > 0) {
+  if (
+    loadsOfModules(sourceFile, [match.importModule]).length > 0 ||
+    resolution.isGivenRoutable(sourceFile)
+  ) {
     return true;
   }
   return methods.length > 0 && callsOnCallResult(sourceFile, methods);

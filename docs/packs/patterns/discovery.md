@@ -115,6 +115,7 @@ Three parameter positions, `continuationParam`, `throwParam` and `resultParam`, 
 | `resultParam` | The parameter that receives a value the framework worked out first, such as the outcome of validating a request. | unset |
 | `variadic` | The method takes an optional path and then any number of functions, as Express's `use(path?, ...fns)` does. Each function is a wrapper, and a path written first narrows them. | unset |
 | `inStackOrder` | The framework runs wrappers and routes in the order they were registered. See below. | unset |
+| `events` | The call says which event the function runs on, as Fastify's `addHook("preHandler", fn)` does. `eventPosition` is the argument with the event, and `hooks` is the same list that `routeOptions` takes. The function runs for every route on the routable and on what it mounts, wherever the call is written. When suss can't read the event or the function, each of those routes gets a gap, and suss lists the call under `Not read`. | unset |
 
 ```ts
 app.use(requireAuth);                       // { method: "use", targetPosition: 0, continuationParam: 2 }
@@ -135,6 +136,45 @@ app.use(notFound);           // runs for no route above
 When the wrapper and the route are registered in different functions, suss follows the calls that lead to each until two of them are in one function, and compares those. A route registered inside `registerRoutes(app)` comes where that call is. When no two calls meet, the wrapper still applies, and what it sends gets low confidence.
 
 A router mounted at two places is one unit, so a wrapper only some of its mounts run gets low confidence on what it sends too.
+
+#### `routeOptions`
+
+```typescript
+routeOptions?: {
+  position: number;
+  handler: readonly string[];
+  method?: string;
+  path?: readonly string[];
+  hooks: readonly {
+    option: string;
+    continuationParam: number;
+    terminals: TerminalPattern[];
+    values?: readonly { parameter: number; methods: readonly string[] }[];
+  }[];
+}
+```
+
+`routeOptions` is for a registration call that takes an object of settings. The object can state the whole route, or only add to a route the call states:
+
+```ts
+app.route({ method: "GET", url: "/orders", preHandler: requireUser, handler });
+// { position: 0, method: "method", path: ["url", "path"], handler: ["handler"], hooks: [...] }
+
+app.get("/orders", { preHandler: requireUser }, handler);
+// { position: 1, handler: ["handler"], hooks: [...] }
+```
+
+| Field | What it does | Default |
+|---|---|---|
+| `position` | Which argument is the object. | required |
+| `handler` | The keys that lead to the handler, when it isn't the call's last argument. `["options", "handler"]` finds one inside another object. | required |
+| `method` | The key for the method. A list of methods gives one route for each. | unset, when the call states the route |
+| `path` | The keys the path can be under, in the order the library looks for them. | unset, when the call states the route |
+| `hooks` | The options that take a function, or a list of them, to run around the handler. Write them in the order they run. `values` lists the parameters a plugin can add methods to, with the framework's own methods on each. When a hook calls any other method on one, or passes it to a package's function, the route gets a gap, because that call may end the request. | required, and can be empty |
+
+Each hook becomes a separate unit, the way a wrapper does. `continuationParam` is the parameter it calls to hand control on, and `terminals` says what counts as a response in its body, in place of the pack's own list.
+
+The object can be written in the call, kept in a variable, spread into another, or imported. When suss can't read part of it, the route is still listed with what suss did read, and the summary says which part is missing.
 
 #### `registrationLoop`
 

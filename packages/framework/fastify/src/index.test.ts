@@ -35,9 +35,9 @@ describe("fastifyFramework: pack shape", () => {
     const pack = fastifyFramework();
     expect(pack.name).toBe("fastify");
     expect(pack.languages).toEqual(["typescript", "javascript"]);
-    // Default-import and named-import call patterns, plus the loop
-    // pattern every HTTP pack gets.
-    expect(pack.discovery).toHaveLength(3);
+    // For the default and the named import, the verb calls, `.route` and
+    // `.addHook`, plus the loop pattern every HTTP pack gets.
+    expect(pack.discovery).toHaveLength(7);
     expect(pack.contractReading).toBeUndefined();
     expect(pack.inputMapping.type).toBe("positionalParams");
   });
@@ -45,7 +45,10 @@ describe("fastifyFramework: pack shape", () => {
   it("registers all standard HTTP method verbs", () => {
     const pack = fastifyFramework();
     const calls = pack.discovery.filter(
-      (one) => one.match.type === "registrationCall",
+      (one) =>
+        one.match.type === "registrationCall" &&
+        one.wraps === undefined &&
+        !one.match.registrationChain.includes(".route"),
     );
     expect(calls.length).toBeGreaterThan(0);
     for (const discovery of calls) {
@@ -577,5 +580,182 @@ describe("fastifyFramework: a reply sent somewhere else", () => {
       "/code-then-raw": { statuses: [201], level: "high" },
       "/raw-then-send": { statuses: [404], level: "high" },
     });
+  });
+});
+
+describe("fastifyFramework: the calls suss doesn't read", () => {
+  async function run(files: Record<string, string>): Promise<{
+    routes: BehavioralSummary[];
+    unread: string[];
+  }> {
+    const project = createTestProject();
+    for (const [name, text] of Object.entries(files)) {
+      project.createSourceFile(`/shop/src/${name}`, text);
+    }
+    let unread: string[] = [];
+    const summaries = await createTypeScriptAdapter({
+      project,
+      projectRoot: "/shop",
+      frameworks: [fastifyFramework()],
+      onRunUnread: ({ registrationsUnread }) => {
+        unread = registrationsUnread.map(
+          ({ written, file, line }) => `${written} ${file}:${line}`,
+        );
+      },
+    }).extractAll();
+    return {
+      routes: summaries.filter(
+        (one) => one.identity.boundaryBinding?.semantics.name === "rest",
+      ),
+      unread,
+    };
+  }
+
+  const gapsOf = (route: BehavioralSummary | undefined): string[] =>
+    (route?.gaps ?? []).map((gap) => gap.description);
+
+  const ORDERS = `
+    import type { FastifyInstance } from "fastify";
+    export async function orders(app: FastifyInstance) {
+      app.get("/:id", async () => ({ ok: true }));
+    }
+  `;
+
+  it("lists each plugin and hook it couldn't follow, with its file and line", async () => {
+    const { routes, unread } = await run({
+      "orders.ts": ORDERS,
+      "app.ts": `import Fastify from "fastify";
+import { orders } from "./orders.js";
+const app = Fastify({ logger: true });
+app.addHook("preHandler", async (request, reply) => reply.code(401).send({}));
+app.addHook("preHandler", app.authenticate);
+app.addHook("onClose", app.closeStore);
+app.get("/health", async () => ({ ok: true }));
+app.route({ method: "GET", url: "/users", handler: async () => [] });
+app.register(orders, { prefix: "/v1/orders" });
+app.setErrorHandler((error, request, reply) => reply.code(500).send({}));
+app.register(import("@fastify/cors"));
+app.register(async (inner) => {
+  inner.addHook("onRequest", app.authenticate);
+});
+app.log.info("up");
+app.listen({ port: 3000 });
+`,
+    });
+
+    expect(routes).toHaveLength(3);
+    expect([...unread].sort()).toEqual([
+      'app.addHook("preHandler") /shop/src/app.ts:5',
+      "app.register /shop/src/app.ts:11",
+      "app.setErrorHandler /shop/src/app.ts:10",
+      'inner.addHook("onRequest") /shop/src/app.ts:13',
+    ]);
+  });
+
+  it.each([
+    [
+      "chained on the constructor",
+      "const app = Fastify().withTypeProvider<Zod>();",
+    ],
+    [
+      "called on the app",
+      "const plain = Fastify(); const app = plain.withTypeProvider<Zod>();",
+    ],
+    [
+      "called after another method",
+      "const app = Fastify().withTypeProvider<Zod>().withTypeProvider<Zod>();",
+    ],
+  ])(
+    "reads the routes of an app whose type provider is %s",
+    async (_form, built) => {
+      const { routes, unread } = await run({
+        "orders.ts": ORDERS,
+        "app.ts": `import Fastify from "fastify";
+import { orders } from "./orders.js";
+type Zod = any;
+${built}
+app.get("/health", async () => ({ ok: true }));
+app.withTypeProvider<Zod>().post("/orders", async () => ({ ok: true }));
+app.register(orders, { prefix: "/v1/orders" });
+`,
+      });
+
+      expect(
+        routes.map((route) => route.identity.boundaryBinding?.semantics),
+      ).toMatchObject([
+        { method: "GET", path: "/health" },
+        { method: "POST", path: "/orders" },
+        { method: "GET", path: "/v1/orders/:id" },
+      ]);
+      expect(unread).toEqual([]);
+    },
+  );
+
+  it("reads routes in another file that imports such an app", async () => {
+    const { routes } = await run({
+      "app.ts": `import Fastify from "fastify";
+export const app = Fastify().withTypeProvider<any>();
+`,
+      "routes.ts": `import type { FastifyInstance } from "fastify";
+import { app } from "./app.js";
+app.get("/health", async () => ({ ok: true }));
+`,
+    });
+
+    expect(routes).toHaveLength(1);
+  });
+
+  it("lists them for an app with no route of its own", async () => {
+    const { routes, unread } = await run({
+      "app.ts": `import { fastify } from "fastify";
+import autoload from "@fastify/autoload";
+export function build() {
+  const app = fastify();
+  app.register(autoload, { dir: "plugins" });
+  return app;
+}
+`,
+    });
+
+    expect(routes).toEqual([]);
+    expect(unread).toEqual(["app.register /shop/src/app.ts:5"]);
+  });
+
+  it("says on each route that a hook on its app may respond first", async () => {
+    const { routes } = await run({
+      "app.ts": `import Fastify from "fastify";
+const app = Fastify();
+const other = Fastify();
+const event = process.env.EVENT;
+app.get("/a", async () => ({ ok: true }));
+other.get("/b", async () => ({ ok: true }));
+app.addHook("onRequest", app.authenticate);
+app.addHook("onResponse", app.record);
+app.addHook(event as any, async () => {});
+`,
+    });
+
+    const says =
+      "registers a hook that may change what this route sends, and suss couldn't read it. Any response it sends is missing from this summary";
+    expect(gapsOf(routes[0])).toEqual([
+      `The call to app.addHook("onRequest") at app.ts:7 ${says}`,
+      `The call to app.addHook(event as any) at app.ts:9 ${says}`,
+    ]);
+    expect(gapsOf(routes[1])).toEqual([]);
+  });
+
+  it("doesn't list anything for an app whose every route it reads", async () => {
+    const { routes, unread } = await run({
+      "app.ts": `import Fastify from "fastify";
+const app = Fastify();
+app.decorate("store", new Map());
+app.get("/a", async () => ({ ok: true }));
+await app.ready();
+await app.listen({ port: 3000 });
+`,
+    });
+
+    expect(unread).toEqual([]);
+    expect(routes.map(gapsOf)).toEqual([[]]);
   });
 });

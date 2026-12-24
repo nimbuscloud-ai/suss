@@ -261,6 +261,14 @@ const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
   .filter((one) => one.relation === "overriddenIn" && one.bound[0] === true)
   .map((one) => one.demand);
 
+export interface GivenApp {
+  /** What makes the app, or the parameter of a plugin that gets one of its own. */
+  node: Node;
+  /** The import that made the app it comes from, so one pattern of a pack reads it. */
+  importModule: string;
+  importName: string;
+}
+
 export interface ExplainCallableOptions {
   /** A second file to walk out from; see `resolveCallable`. */
   alsoFrom?: SourceFile;
@@ -481,6 +489,10 @@ export class ResolutionStore {
   private readonly graph = new ModuleGraph();
   /** See `notePossibleCallers`. */
   private readonly possibleCallers = new Set<SourceFile>();
+  private readonly givenRoutables = new Set<SourceFile>();
+  /** See `noteGivenApp`, by the id of the call or the parameter. */
+  private readonly givenApps = new Map<string, readonly GivenApp[]>();
+  private readonly givenAppsByFile = new Map<string, Set<string>>();
   /** See `readPossibleCallersOf`, by the path of the file the function is in. */
   private readonly callerFiles = new Map<string, readonly SourceFile[]>();
   /** How many times any question has read some function's callers, or used an answer that did. See `settledSince`. */
@@ -501,6 +513,8 @@ export class ResolutionStore {
 
   /** The functions the run's packs say leave their arguments alone. */
   readonly callsLeavingArgumentsAlone: readonly CallLeavingArgumentsAlone[];
+  /** The methods the packs say return the object they are called on. */
+  private readonly returnReceiver: ReadonlySet<string>;
 
   constructor(
     wrappers: TransparentWrapper[] = [],
@@ -514,10 +528,11 @@ export class ResolutionStore {
   ) {
     this.table = createNodeTable(environmentObjects, runtime, generatedModules);
     this.callsLeavingArgumentsAlone = words.leavesArgumentsAlone ?? [];
+    this.returnReceiver = new Set(words.returnsReceiver);
     addPackWords(this.db, {
       ...words,
       unwrapsByName: [...LANGUAGE_WRAPPERS, ...wrappers],
-      returnsReceiver: LANGUAGE_RECEIVER_RETURNS,
+      returnsReceiver: [...LANGUAGE_RECEIVER_RETURNS, ...this.returnReceiver],
       suppliesParameter: parameterSuppliers,
     });
   }
@@ -2095,6 +2110,56 @@ export class ResolutionStore {
     }
   }
 
+  /** Record that a file registers on an app or router made in another file. */
+  noteGivenRoutable(sourceFile: SourceFile): void {
+    this.givenRoutables.add(sourceFile);
+  }
+
+  isGivenRoutable(sourceFile: SourceFile): boolean {
+    return this.givenRoutables.has(sourceFile);
+  }
+
+  /** Record that a call in a plugin is made on `app`, or that a plugin's parameter is it. */
+  noteGivenApp(at: Node, app: GivenApp): void {
+    const id = nodeId(at);
+    const file = at.getSourceFile().getFilePath();
+    const known = this.givenApps.get(id) ?? [];
+    if (!known.some((one) => one.node === app.node)) {
+      this.givenApps.set(id, [...known, app]);
+    }
+
+    const here = this.givenAppsByFile.get(file) ?? new Set<string>();
+    here.add(id);
+    this.givenAppsByFile.set(file, here);
+  }
+
+  /** The apps a call in a plugin may be on, for its receiver, or those a plugin's parameter may be. */
+  givenAppsAt(value: Node): readonly GivenApp[] {
+    if (this.givenApps.size === 0) {
+      return [];
+    }
+
+    const call = value.getParent()?.getParent();
+    const called =
+      Node.isCallExpression(call) && call.getExpression() === value.getParent()
+        ? this.givenApps.get(nodeId(call))
+        : undefined;
+    return (
+      called ??
+      (Node.isIdentifier(value)
+        ? this.givenApps.get(nodeId(this.sharedDeclarationFor(value)))
+        : undefined) ??
+      []
+    );
+  }
+
+  givenAppsIn(file: string): { at: string; apps: readonly GivenApp[] }[] {
+    return [...(this.givenAppsByFile.get(file) ?? [])].map((at) => ({
+      at,
+      apps: this.givenApps.get(at) ?? [],
+    }));
+  }
+
   /**
    * The files that may call a function written in `target`, with every
    * call each of them makes stated: the file itself, and every file that
@@ -2249,8 +2314,13 @@ export class ResolutionStore {
         this.derive();
         const written = writtenAnswersFor(this.db, "wantedSubjectWritten", key);
         return {
+          // A call that returns its receiver built nothing. What it was
+          // called on is an answer of its own.
           candidates: new Set(
-            this.nodesFor(written).filter((node) => Node.isExpression(node)),
+            this.nodesFor(written).filter(
+              (node) =>
+                Node.isExpression(node) && !this.returnsItsReceiver(node),
+            ),
           ),
           imported: this.db
             .lookup("wantedSubjectConstruction", 0, key)
@@ -2302,6 +2372,17 @@ export class ResolutionStore {
       candidate: single,
       candidates: 1,
     };
+  }
+
+  /** Whether a node calls a method a pack says returns the object it is called on, as `app.withTypeProvider()` does. */
+  returnsItsReceiver(node: Node): boolean {
+    const callee = Node.isCallExpression(node)
+      ? node.getExpression()
+      : undefined;
+    return (
+      Node.isPropertyAccessExpression(callee) &&
+      this.returnReceiver.has(callee.getName())
+    );
   }
 
   /**

@@ -27,6 +27,8 @@ vi.mock("./version.js", async (importOriginal) => ({
   declineWhenRunFromSource: (cacheDir: string | null) => cacheDir,
 }));
 
+import { httpRouteDiscovery, wrapperDiscovery } from "@suss/extractor";
+
 import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
 import type {
   CacheDiagnostic,
@@ -1270,5 +1272,105 @@ describe("a registration helper the pack reads", () => {
 
     expect(second.kind).toBe("partial");
     expect(second.unread.helpersUnmatched).toEqual([]);
+  });
+});
+
+describe("a registration the pack doesn't read", () => {
+  const shop = { importModule: "shop", importNames: ["default"] };
+  const packs: PatternPack[] = [
+    {
+      ...HANDLERS,
+      name: "shop",
+      discovery: [
+        ...httpRouteDiscovery({ ...shop, methods: [".get"] }),
+        ...wrapperDiscovery({
+          ...shop,
+          wraps: [
+            {
+              method: "addHook",
+              targetPosition: 1,
+              events: {
+                eventPosition: 0,
+                hooks: [
+                  {
+                    option: "before",
+                    continuationParam: 1,
+                    terminals: HANDLERS.terminals,
+                    values: [{ parameter: 0, methods: [] }],
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      ],
+      registersUnread: ["register"],
+    },
+  ];
+  const HOOKS = `import shop from "shop";
+import { app } from "./app";
+export const unused = shop;
+`;
+  const APP = `import shop from "shop";
+export const app = shop();
+app.get("/a", () => 1);
+`;
+  const listed = ({ unread }: Run): string[] =>
+    unread.registrationsUnread.map(
+      (one) => `${one.written} ${path.basename(one.file)}:${one.line}`,
+    );
+  const gaps = ({ summaries }: Run): number =>
+    summaries.flatMap((one) => one.gaps).length;
+
+  beforeEach(() => {
+    fs.writeFileSync(file("app.ts"), APP);
+    fs.writeFileSync(file("hooks.ts"), HOOKS);
+  });
+
+  it("is listed again by a run the cache serves whole", async () => {
+    fs.writeFileSync(file("app.ts"), `${APP}app.register(() => {});\n`);
+    await run(packs);
+
+    const second = await run(packs);
+
+    expect(second.kind).toBe("hit");
+    expect(listed(second)).toEqual(["app.register app.ts:4"]);
+  });
+
+  it("doesn't make a partial run read a route again when it stays as it was", async () => {
+    fs.writeFileSync(
+      file("app.ts"),
+      `${APP}app.addHook("before", app.guard);\n`,
+    );
+    await run(packs);
+    fs.writeFileSync(file("hooks.ts"), `${HOOKS}export const two = 2;\n`);
+
+    const partial = await partialRun(packs);
+
+    expect(partial.readAgain).toBe(1);
+    expect(gaps(partial)).toBe(1);
+  });
+
+  it("reads a route again when a helper its hook calls changes", async () => {
+    const helper = (body: string): string =>
+      `export function verify(request: any): void { ${body} }\n`;
+    fs.writeFileSync(file("verify.ts"), helper(""));
+    fs.writeFileSync(
+      file("guard.ts"),
+      `import { verify } from "./verify";
+export function guard(request: any) { verify(request); return 2; }
+`,
+    );
+    fs.writeFileSync(
+      file("app.ts"),
+      `import { guard } from "./guard";\n${APP}app.addHook("before", guard);\n`,
+    );
+    const first = await run(packs);
+    fs.writeFileSync(file("verify.ts"), helper("request.jwtVerify();"));
+
+    const partial = await partialRun(packs);
+
+    expect(first.summaries.flatMap((one) => one.gaps)).toEqual([]);
+    expect(gaps(partial)).toBe(1);
   });
 });

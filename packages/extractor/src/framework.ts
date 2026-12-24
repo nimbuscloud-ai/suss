@@ -1173,6 +1173,29 @@ export interface WrapperMethodRegistration extends WrapperFunctionShape {
    * routable or, past the call that mounts it, on a parent.
    */
   inStackOrder?: true;
+  /**
+   * Set when the call says which event the function runs on. The event
+   * decides how the function is read, and the function runs for every
+   * route on the routable and on what it mounts, wherever it's written.
+   */
+  events?: HookEvents;
+}
+
+/**
+ * The events a call such as Fastify's `addHook("preHandler", fn)` takes.
+ * When suss can't read the event or follow the function, and it may
+ * change the response, each route it runs for gets a gap and the run
+ * lists the call among what it didn't read.
+ */
+export interface HookEvents {
+  /** Argument position of the event's name. */
+  eventPosition: number;
+  /**
+   * How to read the function for each event, in the order the events
+   * happen, with the event's name as `option`. A call for any other
+   * event has nothing to do with a route, so it is left out.
+   */
+  hooks: readonly RouteHook[];
 }
 
 /**
@@ -1269,6 +1292,58 @@ export interface WrapperOptionRegistration extends WrapperFunctionShape {
   targetPosition: number;
 }
 
+/**
+ * An object among a registration call's arguments that sets what the
+ * route does, as Fastify's `app.route({ method, url, handler })` and
+ * `app.get(url, { preHandler }, handler)` do.
+ *
+ * `method` and `path` are for a call whose object states the whole route.
+ * A call that leaves them out states its route through the pattern's
+ * `bindingExtraction`, and its object only adds to it.
+ */
+export interface RouteOptions {
+  /** Argument position of the object. */
+  position: number;
+  /**
+   * The keys that lead to the handler when it isn't the call's last
+   * argument: `["handler"]`, or `["options", "handler"]` for one inside
+   * another object.
+   */
+  handler: readonly string[];
+  /** The key for the method, or for a list of them. */
+  method?: string;
+  /** The keys the path can be under, in the order the library looks for them. */
+  path?: readonly string[];
+  /** The functions that run around the handler, in the order they run. */
+  hooks: readonly RouteHook[];
+}
+
+/** One option that takes a function, or a list of them, to run around a route's handler. */
+export interface RouteHook {
+  /** The key it is under, e.g. "preHandler". */
+  option: string;
+  /** Parameter position of the callback it hands control on with. */
+  continuationParam: number;
+  /**
+   * How to read the hook's body, in place of the pack's own terminals.
+   * What a hook returns is not a response, so a pack leaves that out.
+   */
+  terminals: TerminalPattern[];
+  /**
+   * The parameters a plugin can add methods to, each with the methods
+   * the framework defines on it. A hook that calls any other method on
+   * one, or passes it to a function suss can't follow, may end the
+   * request there, so each route it runs for gets a gap.
+   */
+  values?: readonly HookValue[];
+}
+
+export interface HookValue {
+  /** Parameter position in the hook. */
+  parameter: number;
+  methods: readonly string[];
+}
+
 export interface DiscoveryPattern {
   /** The kind of code unit this discovers: "handler", "loader", "action", "component", etc. */
   kind: string;
@@ -1316,6 +1391,12 @@ export interface DiscoveryPattern {
    * the resolution store cannot follow contributes nothing.
    */
   wraps?: WrapperRegistration;
+  /**
+   * Where the registration call takes an object that sets the route's
+   * handler and hooks. It only applies when `match.type` is
+   * `"registrationCall"`.
+   */
+  routeOptions?: RouteOptions;
   /**
    * Run this pattern only on files that import one of these module
    * specifiers or a sub-path of one, so `"@nestjs/graphql"` also matches
@@ -1976,12 +2057,40 @@ export interface PackWords {
     readonly makes: { readonly module: string; readonly name: string };
   }[];
   /**
+   * Methods that return the object they are called on, whatever it is, as
+   * Fastify's `app.withTypeProvider()` does. List only a name no other
+   * library is likely to use, since suss matches on the name alone.
+   */
+  readonly returnsReceiver?: readonly string[];
+  /**
    * Calling the function `module` exports under `name` reads what it is
    * given and changes none of it. With `returnedAt`, the function is the
    * element at that position of what the export returns, as the setter
    * `useState` returns is. A global is under `GLOBAL_MODULE`.
    */
   readonly leavesArgumentsAlone?: readonly CallLeavingArgumentsAlone[];
+}
+
+/**
+ * How an app registers a plugin, as Fastify's
+ * `app.register(orders, { prefix: "/v1" })` does. The framework calls
+ * `orders` with an app of its own, whose routes are served under the
+ * prefix. A call to `method` whose plugin can't be followed is listed
+ * among what the run didn't read when `registersUnread` lists it too.
+ */
+export interface PluginRegistration {
+  readonly method: string;
+  /** Argument position of the plugin. A promise of a module gives its default export. */
+  readonly targetPosition: number;
+  /** Which of the plugin's parameters gets the app. */
+  readonly appParameter: number;
+  /** Argument position of the options, and the key in them that sets the prefix. */
+  readonly optionsPosition: number;
+  readonly prefix: string;
+  /** The module whose function, called on a plugin, makes it register on the outer app with no prefix. */
+  readonly sharedBy?: string;
+  /** The key that turns that off when it's true, in the options that function takes second. */
+  readonly encapsulate?: string;
 }
 
 /** One function a pack says leaves its arguments alone, as `PackWords` lists it. */
@@ -2004,6 +2113,7 @@ export function pooledWords(
       (pack) => pack.words?.givesBackOneOfImport ?? [],
     ),
     makesWhenCalled: packs.flatMap((pack) => pack.words?.makesWhenCalled ?? []),
+    returnsReceiver: packs.flatMap((pack) => pack.words?.returnsReceiver ?? []),
     leavesArgumentsAlone: packs.flatMap(
       (pack) => pack.words?.leavesArgumentsAlone ?? [],
     ),
@@ -2374,6 +2484,14 @@ export interface PatternPack {
    * the pack recognized, an empty list included.
    */
   servedBeside?: ServedBesideDeclaration;
+  /**
+   * The methods of an app that add routes or handlers to it in a way the
+   * pack doesn't read, such as Fastify's `register`. The run lists each
+   * call to one, with its file and line, among what it didn't read.
+   */
+  registersUnread?: readonly string[];
+  /** How an app registers a plugin, a function the framework calls with an app to register on. */
+  plugins?: PluginRegistration;
   /**
    * The transport written into `BoundaryBinding.transport` on discovered
    * units, such as `"http"` or `"in-process"`. It is required so a pack

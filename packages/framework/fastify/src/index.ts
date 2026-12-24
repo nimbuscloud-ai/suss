@@ -1,11 +1,18 @@
 import { z } from "zod";
 
-import { httpRouteDiscovery, routeHelperIndex } from "@suss/extractor";
+import {
+  httpRouteDiscovery,
+  routeHelperIndex,
+  wrapperDiscovery,
+} from "@suss/extractor";
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import type {
+  DiscoveryPattern,
+  HookValue,
   ParameterAddress,
   PatternPack,
+  RouteHook,
   StatusWritePattern,
   TerminalPattern,
   UnreadSendPattern,
@@ -144,6 +151,118 @@ export function fastifyUnreadSends(
   ];
 }
 
+const APP = { importModule: "fastify", importNames: ["fastify", "default"] };
+
+/**
+ * throw httpErrors.notFound(). Fastify error libraries differ too much
+ * to map a status here, so the throw does not record one.
+ */
+const THROWN: TerminalPattern = {
+  kind: "throw",
+  match: { type: "throwExpression" },
+  extraction: {},
+};
+
+/** A hook that runs to its end without replying lets the request go on. */
+const GOES_ON: TerminalPattern = {
+  kind: "delegate",
+  match: { type: "functionFallthrough" },
+  extraction: {},
+};
+
+const MAY_REPLY = [...fastifyReplyTerminals(REPLY), THROWN, GOES_ON];
+/** A hook that is given the payload returns it, or another in its place. */
+const RETURNS_THE_PAYLOAD: TerminalPattern = {
+  kind: "delegate",
+  match: { type: "returnStatement" },
+  extraction: {},
+};
+
+const MAY_THROW = [THROWN, RETURNS_THE_PAYLOAD, GOES_ON];
+const AFTER_THE_REPLY = [GOES_ON];
+
+/**
+ * The hooks a route's options or `app.addHook()` can set, in the order
+ * Fastify runs them. The first four run before the handler and can reply in its
+ * place. The next ones run on the way out, where a throw still becomes
+ * an error response, and the last run once the client has its response
+ * or is gone. `onError` can't change what is sent either.
+ */
+const HOOKS_AS_LISTED: readonly RouteHook[] = [
+  { option: "onRequest", continuationParam: 2, terminals: MAY_REPLY },
+  { option: "preParsing", continuationParam: 3, terminals: MAY_REPLY },
+  { option: "preValidation", continuationParam: 2, terminals: MAY_REPLY },
+  { option: "preHandler", continuationParam: 2, terminals: MAY_REPLY },
+  { option: "preSerialization", continuationParam: 3, terminals: MAY_THROW },
+  { option: "onSend", continuationParam: 3, terminals: MAY_THROW },
+  { option: "onError", continuationParam: 3, terminals: AFTER_THE_REPLY },
+  { option: "onResponse", continuationParam: 2, terminals: AFTER_THE_REPLY },
+  { option: "onTimeout", continuationParam: 2, terminals: AFTER_THE_REPLY },
+  {
+    option: "onRequestAbort",
+    continuationParam: 1,
+    terminals: AFTER_THE_REPLY,
+  },
+];
+
+/**
+ * Every method Fastify 4 and 5 put on a request and a reply. Any other
+ * one is a plugin's, such as `request.jwtVerify()`, which throws a 401.
+ * `callNotFound` is left out because it ends the request too.
+ */
+const HOOK_VALUES: readonly HookValue[] = [
+  {
+    parameter: 0,
+    methods: [
+      "compileValidationSchema",
+      "getDecorator",
+      "getValidationFunction",
+      "setDecorator",
+      "validateInput",
+    ],
+  },
+  {
+    parameter: 1,
+    methods: [
+      "code",
+      "compileSerializationSchema",
+      "getDecorator",
+      "getHeader",
+      "getHeaders",
+      "getResponseTime",
+      "getSerializationFunction",
+      "hasHeader",
+      "hasTrailer",
+      "header",
+      "headers",
+      "hijack",
+      "redirect",
+      "removeHeader",
+      "removeTrailer",
+      "send",
+      "serialize",
+      "serializeInput",
+      "serializer",
+      "status",
+      "trailer",
+      "type",
+      "writeEarlyHints",
+    ],
+  },
+];
+
+const HOOKS: readonly RouteHook[] = HOOKS_AS_LISTED.map((hook) => ({
+  ...hook,
+  values: HOOK_VALUES,
+}));
+
+const REGISTERS_UNREAD = [
+  "register",
+  "addHttpMethod",
+  "setErrorHandler",
+  "setNotFoundHandler",
+];
+
 /** The fastify pack takes no options, so the CLI refuses any key. */
 export const optionsSchema = z.object({}).strict();
 
@@ -161,29 +280,67 @@ export function fastifyFramework(
     // `fastify` export, and both register routes the same way.
     discovery: [
       ...httpRouteDiscovery({
-        importModule: "fastify",
-        importNames: ["fastify", "default"],
+        ...APP,
         methods: METHODS,
+        // app.get(url, { preHandler }, handler), or the handler in there too
+        routeOptions: { position: 1, handler: ["handler"], hooks: HOOKS },
       }),
+      ...wrapperDiscovery({
+        ...APP,
+        wraps: [
+          {
+            method: "addHook",
+            targetPosition: 1,
+            events: { eventPosition: 0, hooks: HOOKS },
+          },
+        ],
+      }),
+      ...APP.importNames.map(
+        (importName): DiscoveryPattern => ({
+          // app.route({ method, url, handler })
+          kind: "handler",
+          match: {
+            type: "registrationCall",
+            importModule: "fastify",
+            importName,
+            registrationChain: [".route"],
+          },
+          routeOptions: {
+            position: 0,
+            method: "method",
+            path: ["url", "path"],
+            handler: ["handler"],
+            hooks: HOOKS,
+          },
+          requiresImport: ["fastify"],
+        }),
+      ),
     ],
+
+    registersUnread: REGISTERS_UNREAD,
+
+    // app.register(orders, { prefix: "/v1" }), and app.register(fp(auth))
+    plugins: {
+      method: "register",
+      targetPosition: 0,
+      appParameter: 0,
+      optionsPosition: 1,
+      prefix: "prefix",
+      sharedBy: "fastify-plugin",
+      encapsulate: "encapsulate",
+    },
+
+    // Most of an app's methods return the app too. They're left out because
+    // suss matches on the name alone, and other libraries have a `get`.
+    words: { returnsReceiver: ["withTypeProvider"] },
 
     // A route a project helper registers is read from the helper's own
     // body, before extraction, and expanded at each call site.
-    projectHelpers: routeHelperIndex({
-      importModule: "fastify",
-      importNames: ["fastify", "default"],
-      methods: METHODS,
-    }),
+    projectHelpers: routeHelperIndex({ ...APP, methods: METHODS }),
 
     terminals: [
       ...fastifyReplyTerminals(REPLY),
-      {
-        // throw httpErrors.notFound(). Fastify error libraries differ too
-        // much to map a status here, so the throw does not record one.
-        kind: "throw",
-        match: { type: "throwExpression" },
-        extraction: {},
-      },
+      THROWN,
       {
         // `return user`: Fastify sends the value as a 200 body. Without
         // `excludeCallReturns`, `return reply.send(...)` would match here

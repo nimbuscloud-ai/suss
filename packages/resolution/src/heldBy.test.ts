@@ -119,6 +119,24 @@ describe("where an app goes", () => {
     expect(uses.calls).toEqual([{ call: "frontendCall", method: "frontend" }]);
   });
 
+  it("follows it through a method listed as returning its receiver, and no other", () => {
+    const chainedAfter = (method: string): Facts => [
+      ["returnsReceiver", "typed"],
+      ["readsProperty", "firstRead", "made", method],
+      ["call", "firstCall", "firstRead"],
+      ["binds", "main#app", "firstCall"],
+      ["readsProperty", "frontendRead", "main#app", "frontend"],
+      ["call", "frontendCall", "frontendRead"],
+    ];
+    const methodsAfter = (method: string): string[] =>
+      usesAfter(chainedAfter(method))
+        .calls.map((one) => one.method)
+        .sort();
+
+    expect(methodsAfter("typed")).toEqual(["frontend", "typed"]);
+    expect(methodsAfter("other")).toEqual(["other"]);
+  });
+
   it("lists a member read off it that has a method called or is passed on", () => {
     const uses = usesAfter([
       ...BUILT,
@@ -136,6 +154,46 @@ describe("where an app goes", () => {
     expect(uses.partsPassed).toEqual([
       { read: "wsgiRead", member: "wsgi_app" },
     ]);
+  });
+
+  /** `module.exports = { app }`, which another file requires. */
+  const EXPORTED_ON_OBJECT: Facts = [
+    ...BUILT,
+    ["holdsProperty", "exported", "app", "main#app"],
+    ["exportsAs", "main", "export=", "exported"],
+    ["imports", "tasks#main", "main", "export="],
+  ];
+
+  it("follows it off an object it is written into, by its name there", () => {
+    const uses = usesAfter([
+      ...EXPORTED_ON_OBJECT,
+      ["readsProperty", "appRead", "tasks#main", "app"],
+      ["binds", "tasks#app", "appRead"],
+      ["readsProperty", "getRead", "tasks#app", "get"],
+      ["call", "getCall", "getRead"],
+      ["readsProperty", "dbRead", "tasks#main", "db"],
+      ["readsProperty", "findRead", "dbRead", "find"],
+      ["call", "findCall", "findRead"],
+    ]);
+
+    expect(uses.calls).toEqual([{ call: "getCall", method: "get" }]);
+    expect(uses.stored).toEqual(["exported"]);
+  });
+
+  it("follows it off an object inside another, passed to a project function", () => {
+    const uses = usesAfter([
+      ...BUILT,
+      ...SETUP,
+      ["holdsProperty", "inner", "app", "main#app"],
+      ["holdsProperty", "outer", "web", "inner"],
+      ["callArg", "setupCall", "0", "outer"],
+      ["readsProperty", "webRead", "setupFn#server", "web"],
+      ["readsProperty", "appRead", "webRead", "app"],
+      ["readsProperty", "getRead", "appRead", "get"],
+      ["call", "getCall", "getRead"],
+    ]);
+
+    expect(uses.calls).toEqual([{ call: "getCall", method: "get" }]);
   });
 
   it("lists an object it is stored on", () => {

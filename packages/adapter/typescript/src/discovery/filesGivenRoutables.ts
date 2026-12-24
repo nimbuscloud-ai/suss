@@ -1,0 +1,106 @@
+/**
+ * Finds the files that register on an app they never import a framework
+ * for: a function another file passes its app to, or a file importing
+ * the app from the one that builds it.
+ *
+ *     // tasks.js, called as tasks(app)
+ *     module.exports = (app) => app.get("/tasks", list);
+ *
+ * Nothing such a file imports says it registers routes, so the import
+ * gate leaves it out. The app is followed through the resolution facts
+ * instead, from each place a pack's constructor is called, and off an
+ * object a file exports with the app on it. An app written to a field
+ * isn't followed, and neither is an object passed to a function.
+ */
+
+import {
+  methodsRegisteredOn,
+  registrationSubjectIdsOf,
+} from "./registrationCall.js";
+import { settledUsesOf } from "./settledUses.js";
+
+import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
+import type { SourceFile } from "ts-morph";
+import type { ResolutionStore } from "../facts/store.js";
+
+type RegistrationMatch = Extract<
+  DiscoveryPattern["match"],
+  { type: "registrationCall" }
+>;
+
+/**
+ * Give each such file the packs whose apps it registers on, in
+ * `packsByFile`, and tell the store, so discovery asks about the
+ * receivers in it. `mayWalk` says which files the run may read units from.
+ */
+export function addFilesGivenRoutables(
+  packsByFile: Map<SourceFile, PatternPack[]>,
+  resolution: ResolutionStore,
+  mayWalk: (file: SourceFile) => boolean,
+): void {
+  const packs = new Set([...packsByFile.values()].flat());
+  for (const pack of packs) {
+    const matches = pack.discovery.flatMap((pattern) =>
+      pattern.match.type === "registrationCall" ? [pattern.match] : [],
+    );
+    if (matches.length === 0) {
+      continue;
+    }
+
+    const registering = filesRegisteringOn(
+      routablesOf(pack, matches, packsByFile),
+      methodsRegisteredOn(pack.discovery),
+      resolution,
+    );
+    for (const file of registering) {
+      const applicable = packsByFile.get(file) ?? [];
+      if (!applicable.includes(pack)) {
+        if (!mayWalk(file)) {
+          continue;
+        }
+
+        packsByFile.set(file, [...applicable, pack]);
+      }
+
+      resolution.noteGivenRoutable(file);
+    }
+  }
+}
+
+/**
+ * Every app and router the pack builds, and every parameter typed with
+ * one. No store is passed, so a typed parameter stays itself and this
+ * asks about no callers before the run has listed them.
+ */
+function routablesOf(
+  pack: PatternPack,
+  matches: readonly RegistrationMatch[],
+  packsByFile: ReadonlyMap<SourceFile, readonly PatternPack[]>,
+): string[] {
+  const ids = new Set<string>();
+  for (const [file, packs] of packsByFile) {
+    if (!packs.includes(pack)) {
+      continue;
+    }
+
+    for (const id of registrationSubjectIdsOf(file, matches)) {
+      ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
+/** The files that call one of `methods` on a value built at one of `keys`. */
+function filesRegisteringOn(
+  keys: readonly string[],
+  methods: ReadonlySet<string>,
+  resolution: ResolutionStore,
+): Set<SourceFile> {
+  const { nodeOf } = resolution.factAccess();
+  return new Set(
+    [...settledUsesOf(keys, resolution).values()]
+      .flatMap((one) => one.calls)
+      .filter(({ method }) => methods.has(method))
+      .flatMap(({ call }) => nodeOf(call)?.getSourceFile() ?? []),
+  );
+}

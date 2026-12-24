@@ -121,6 +121,14 @@ describe("the parts of one read", () => {
             },
           ],
           helpersUnmatched: [{ pack: "gadgets", helper: "registerRoutes" }],
+          registrationsUnread: [
+            {
+              pack: "gadgets",
+              written: "app.register",
+              file: path.join(readRoot, "routes.ts"),
+              line: 7,
+            },
+          ],
         },
         formats: [{ directory: ".", format: ".vue", count: 2 }],
       }),
@@ -167,6 +175,17 @@ describe("the parts of one read", () => {
         sides: [REST_PROVIDER],
         pack: "gadgets",
         helper: "registerRoutes",
+      },
+      {
+        kind: "registrationUnread",
+        workspace: "@acme/gadget-api",
+        directory: ".",
+        language: "typescript",
+        files: ["src/routes.ts"],
+        sides: [REST_PROVIDER],
+        pack: "gadgets",
+        written: "app.register",
+        line: 7,
       },
       {
         kind: "formatNotRead",

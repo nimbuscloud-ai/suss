@@ -12,13 +12,17 @@
  * other, and the edge built here is a reference to that summary.
  */
 
-import { Node, type SourceFile } from "ts-morph";
+import path from "node:path";
+
+import { type CallExpression, Node, type SourceFile } from "ts-morph";
 
 import { joinMountedPath } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
 import { nodeId } from "../facts/extract.js";
 import { askedOnce } from "../readOnce.js";
+import { type HookCall, hookCallOf } from "./appHooks.js";
+import { type HookCalls, hookCallsOf } from "./hookCalls.js";
 import { mayChange, placeOf } from "./listChanges.js";
 import { type ListedValues, listedValuesOf } from "./mountLoop.js";
 import {
@@ -44,6 +48,7 @@ import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
 import type {
   DiscoveryPattern,
   PatternPack,
+  TerminalPattern,
   WrapperMethodRegistration,
   WrapperOptionRegistration,
   WrapperRegistration,
@@ -58,15 +63,20 @@ export type { WrapperReference };
 /** What a unit's wrappers are looked up by: the routable it was registered on, and the call that did it. */
 export type RegisteredUnit = Pick<
   DiscoveredUnit,
-  "registrationSubjectId" | "registeredBy" | "onRouter"
+  | "registrationSubjectId"
+  | "registeredBy"
+  | "onRouter"
+  | "routeWrappers"
+  | "routeWrapperStages"
 >;
 
 export interface WrapperIndex {
   /**
    * The wrappers that run around the unit, outermost first. Those come
-   * from the routable it was registered on and, where the framework runs
-   * its stack in registration order, from each routable it is mounted
-   * on in turn. Empty when nothing wraps it.
+   * from the routable it was registered on and, for hooks and where the
+   * framework runs its stack in registration order, from each routable
+   * it is mounted on in turn. The ones the route lists itself come
+   * inside those. Empty when nothing wraps it.
    */
   wrappersFor(unit: RegisteredUnit): readonly WrapperReference[];
   /**
@@ -82,7 +92,7 @@ export interface WrapperIndex {
 }
 
 const NO_WRAPPERS: WrapperIndex = {
-  wrappersFor: () => [],
+  wrappersFor: (unit) => unit.routeWrappers ?? [],
   unfollowedFor: () => [],
   unitsIn: () => [],
 };
@@ -126,6 +136,14 @@ export interface WrapperCandidate {
   pathUnread: boolean;
   /** The argument the function was written in, or its place in a list of them. */
   argument?: Node;
+  /** Set for a hook, which also runs for the routes in every plugin below, wherever it was registered. */
+  hook?: {
+    /** Where its event comes among the ones the pack lists. */
+    stage: number;
+    terminals: TerminalPattern[];
+    /** The files read to find the calls in it that may respond, which each route it covers depends on. */
+    files: readonly string[];
+  };
 }
 
 /** A registration whose function could not be settled on, kept per subject. */
@@ -183,6 +201,7 @@ export function buildWrapperIndex(
 
   const bySubject = new Map<string, WrapperCandidate[]>();
   const unfollowedBySubject = new Map<string, UnfollowedCall[]>();
+  const unreadHooks = new Map<string, UnfollowedCall[]>();
   const unitsByFile = new Map<string, DiscoveredUnit[]>();
   const stopsSeen = new Set<string>();
   const reading: WrapperReading = {
@@ -213,6 +232,11 @@ export function buildWrapperIndex(
         const stops = unfollowedBySubject.get(subjectId) ?? [];
         stops.push(stop);
         unfollowedBySubject.set(subjectId, stops);
+        if (IN_A_HOOK.has(stop.reason)) {
+          const hooks = unreadHooks.get(subjectId) ?? [];
+          hooks.push(stop);
+          unreadHooks.set(subjectId, hooks);
+        }
       }
     }
 
@@ -239,12 +263,47 @@ export function buildWrapperIndex(
     leadingTo: (call) => resolution.callsLeadingTo(call),
     aroundMounts: new Map(),
   };
+  const above = new Map<string, readonly UnfollowedCall[]>();
+  const hooksAboveOnce = (subjectId: string): readonly UnfollowedCall[] => {
+    const found =
+      above.get(subjectId) ??
+      hooksAbove(subjectId, unreadHooks, stacks.mountCalls);
+    above.set(subjectId, found);
+    return found;
+  };
   return {
-    wrappersFor: (unit) => wrappersAround(unit, stacks),
-    unfollowedFor: (subjectId) => unfollowedBySubject.get(subjectId) ?? [],
+    wrappersFor: (unit) => inRunningOrder(wrappersAround(unit, stacks), unit),
+    unfollowedFor: (subjectId) => [
+      ...(unfollowedBySubject.get(subjectId) ?? []),
+      ...hooksAboveOnce(subjectId),
+    ],
     unitsIn: (file, pack) => unitsByFile.get(unitKey(file, pack)) ?? [],
   };
 }
+
+/** The unread hooks on every app that mounts this one. They run for its routes wherever they're registered. */
+function hooksAbove(
+  subjectId: string,
+  unreadHooks: ReadonlyMap<string, readonly UnfollowedCall[]>,
+  mountCalls: MountCallsByRouter,
+): readonly UnfollowedCall[] {
+  if (unreadHooks.size === 0 || !mountCalls.has(subjectId)) {
+    return [];
+  }
+
+  const chains = mountChains(
+    { subjectId, calls: null, anchor: undefined },
+    mountCalls,
+  );
+  const above = new Set(chains.flat().map((step) => step.subjectId));
+  above.delete(subjectId);
+  return [...above].flatMap((id) => unreadHooks.get(id) ?? []);
+}
+
+const IN_A_HOOK: ReadonlySet<UnfollowedCall["reason"]> = new Set([
+  "unreadHook",
+  "callInHook",
+]);
 
 /** One routable a unit's request passes through, and the registration on it that leads there. */
 interface StackStep {
@@ -265,9 +324,8 @@ type MountCallsByRouter = ReadonlyMap<string, readonly MountCall[]>;
 const NO_MOUNTS: MountCallsByRouter = new Map();
 
 /** A wrapper that runs at one step, and whether its order there was read. */
-interface RunningWrapper {
+interface RunningWrapper extends StagedWrapper {
   key: string;
-  reference: WrapperReference;
   orderNotRead: boolean;
 }
 
@@ -292,7 +350,7 @@ interface RegisteredStacks {
 function wrappersAround(
   unit: RegisteredUnit,
   stacks: RegisteredStacks,
-): WrapperReference[] {
+): StagedWrapper[] {
   const subjectId = unit.registrationSubjectId;
   if (subjectId === undefined) {
     return [];
@@ -329,14 +387,42 @@ function wrappersAround(
       }
     }
   }
-  return [...ordered].map(([key, { reference }]) => {
+  const marked = (key: string, reference: WrapperReference) => {
     if (seenIn.get(key) !== perChain.length) {
       return { ...reference, mayNotRun: notEveryMount(reference) };
     }
     return unread.has(key)
       ? { ...reference, mayNotRun: orderNotRead(reference) }
       : reference;
-  });
+  };
+  return [...ordered].map(([key, { reference, stage }]) => ({
+    reference: marked(key, reference),
+    stage,
+  }));
+}
+
+/** A wrapper, and where its event comes when it's a hook. */
+interface StagedWrapper {
+  reference: WrapperReference;
+  stage: number;
+}
+
+/**
+ * The app's wrappers and then the route's own, which run inside them.
+ * Hooks go event by event instead, so a route's `onRequest` runs before
+ * the app's `preHandler`.
+ */
+function inRunningOrder(
+  app: readonly StagedWrapper[],
+  unit: RegisteredUnit,
+): WrapperReference[] {
+  const route = (unit.routeWrappers ?? []).map((reference, at) => ({
+    reference,
+    stage: unit.routeWrapperStages?.[at] ?? 0,
+  }));
+  return [...app, ...route]
+    .sort((one, other) => one.stage - other.stage)
+    .map(({ reference }) => reference);
 }
 
 /**
@@ -425,9 +511,9 @@ function prefixOf(chain: readonly StackStep[]): string {
 
 /**
  * The wrappers on one routable that run for a request reaching the
- * anchor. Above the route's own routable only the ones the framework
- * runs in registration order are followed, since a framework that keeps
- * no such order has no rule here for what a parent's wrappers reach.
+ * anchor. Above the route's own routable only hooks and the ones the
+ * framework runs in registration order are followed, since any other
+ * wrapper has no rule here for what a parent's wrappers reach.
  */
 function runningAt(
   step: StackStep,
@@ -444,8 +530,9 @@ function readStep(
 ): RunningWrapper[] {
   const mounting = step.mount !== undefined;
   return (bySubject.get(step.subjectId) ?? []).flatMap((wrapper) => {
+    const reachesBelow = wrapper.inStackOrder || wrapper.hook !== undefined;
     if (
-      (mounting && !wrapper.inStackOrder) ||
+      (mounting && !reachesBelow) ||
       (wrapper.pathUnread && !isBesideRouter(wrapper, step))
     ) {
       return [];
@@ -454,8 +541,12 @@ function readStep(
     if (runs === "skipped") {
       return [];
     }
-    if (mounting) {
+    if (mounting || wrapper.hook !== undefined) {
       recordFileDependency(wrapper.registeredIn);
+    }
+
+    for (const file of wrapper.hook?.files ?? []) {
+      recordFileDependency(file);
     }
 
     if (wrapper.argument !== undefined) {
@@ -467,6 +558,7 @@ function readStep(
       {
         key: registrationKey(wrapper, reference),
         reference,
+        stage: wrapper.hook?.stage ?? 0,
         orderNotRead: runs === "orderNotRead",
       },
     ];
@@ -535,6 +627,9 @@ function unitFor(candidate: WrapperCandidate): DiscoveredUnit {
     pattern: candidate.pattern,
     ...(candidate.named ? {} : { nameKind: "label" as const }),
     ...(argument === undefined ? {} : { registeredArgument: argument }),
+    ...(candidate.hook === undefined
+      ? {}
+      : { terminals: candidate.hook.terminals }),
   };
 }
 
@@ -632,6 +727,35 @@ export function discoverWrapperRegistrations(
     }
 
     const args = node.getArguments();
+    if (wraps.events !== undefined) {
+      const read = hookCallOf(node, wraps, wraps.events, resolution);
+      const subjectId = nodeId(subjectNode);
+      if (read?.kind === "read") {
+        const calls = hookCallsOf(read.target, read.hook, resolution);
+        candidates.push(
+          hookCandidateOf(node, subjectId, read, calls, pattern, wraps),
+        );
+        if (calls.unfollowed !== null) {
+          const callId = nodeId(node);
+          unresolved.push({ subjectId, callId, stop: calls.unfollowed });
+        }
+      }
+
+      if (read?.kind === "unread") {
+        const file = path.basename(sourceFile.getFilePath());
+        unresolved.push({
+          subjectId,
+          callId: nodeId(node),
+          stop: {
+            callee: (read.written.split("\n")[0] ?? "").slice(0, 200),
+            reason: "unreadHook",
+            at: `${file}:${node.getStartLineNumber()}`,
+          },
+        });
+      }
+      return;
+    }
+
     const registered = registeredArguments(
       args,
       wraps,
@@ -718,6 +842,35 @@ export interface WrapperReading {
   mountPrefixes: MountPrefixIndex | undefined;
   root: string | undefined;
   byArgument: Map<Node, () => Registered>;
+}
+
+/** A hook as a wrapper read the way its own event says, for every route on the app and in its plugins. */
+function hookCandidateOf(
+  call: CallExpression,
+  subjectId: string,
+  { hook, stage, target }: Extract<HookCall, { kind: "read" }>,
+  { files }: HookCalls,
+  pattern: DiscoveryPattern,
+  wraps: WrapperMethodRegistration,
+): WrapperCandidate {
+  const { continuationParam } = hook;
+  const candidate = candidateOf(
+    {
+      subjectId,
+      callId: nodeId(call),
+      target,
+      label: hook.option,
+      byArity: false,
+      onThrow: false,
+      scope: undefined,
+      place: { call, position: wraps.targetPosition },
+      inStackOrder: false,
+      pathUnread: false,
+    },
+    { ...pattern, wraps: { ...wraps, continuationParam } },
+    call.getSourceFile(),
+  );
+  return { ...candidate, hook: { stage, terminals: hook.terminals, files } };
 }
 
 /** The arguments a registration call registers functions in, and the path it narrows them to. */

@@ -128,6 +128,9 @@ function lowConfidenceReason(transition: Transition): string | null {
   );
 }
 
+/** A guard that stops a request redirects or fails it, and doesn't send a success. */
+const LOWEST_GUARD_STATUS = 300;
+
 /** The statuses a handler may send on a path no transition describes, and why. */
 export interface UnreadStatuses {
   /** The lowest of them. Every status from it up is in doubt. */
@@ -166,6 +169,15 @@ export function statusesSentUnread(
     };
   }
 
+  const hook = handler.gaps.find((gap) => gap.mayRespond === true);
+  if (hook !== undefined) {
+    const where = hook.at === undefined ? "" : ` at ${hook.at}`;
+    return {
+      from: LOWEST_GUARD_STATUS,
+      reason: `suss couldn't read what ${hook.callee ?? "a hook"}${where} does, and it runs in a hook on the route and may send this status`,
+    };
+  }
+
   const unreadWrapper = (readWrapperMetadata(handler)?.applied ?? []).find(
     (reference) =>
       runsOnARoutePath(handler, reference, wrappers) &&
@@ -173,7 +185,7 @@ export function statusesSentUnread(
   );
   if (unreadWrapper !== undefined) {
     return {
-      from: 300,
+      from: LOWEST_GUARD_STATUS,
       reason: `suss did not read all of ${unreadWrapper.name} (${unreadWrapper.file}), which runs on the route and may send this status`,
     };
   }

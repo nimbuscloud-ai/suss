@@ -126,6 +126,7 @@ import {
   admitListedFiles,
   createLazyProject,
   type DeepImportGraphs,
+  filesUnder,
   loadImportGraphsDepthFirst,
   loadImportGraphsDepthFirstFromPaths,
   rememberResolvedImports,
@@ -194,6 +195,7 @@ import {
   type PackTally,
 } from "./diagnostics.js";
 import { routePathFromFile } from "./discovery/filenameRoute.js";
+import { addFilesGivenRoutables } from "./discovery/filesGivenRoutables.js";
 import { clientChosenAt } from "./discovery/graphqlCallClient.js";
 import { stampGraphqlClientRefs } from "./discovery/graphqlClientConstruction.js";
 import {
@@ -211,6 +213,7 @@ import {
   buildMountPrefixIndex,
   type MountPrefixIndex,
 } from "./discovery/mountPrefix.js";
+import { findPluginApps, recordPluginApps } from "./discovery/pluginApps.js";
 import { readRegisteringFiles } from "./discovery/registrationCall.js";
 import {
   expandRestWrapperCallers,
@@ -295,7 +298,11 @@ import {
   type ResponseHandOffOptions,
 } from "./responseHandOff.js";
 import { runReadsOf } from "./runReads.js";
-import { stampServedBesideOn } from "./servedBeside.js";
+import {
+  registrationsUnreadIn,
+  type ServedBesideRun,
+  stampServedBesideOn,
+} from "./servedBeside.js";
 import { addedDeclarationsIn, EVERY_FILE } from "./shapes/addedDeclarations.js";
 import { withDefinitions } from "./shapes/definitions.js";
 import { collectClientFieldAccesses } from "./shapes/fieldAccesses.js";
@@ -1034,7 +1041,8 @@ function readingHandedError(
 /**
  * The pack's status writes as they read in this unit, shifted past a
  * value the framework puts first, as its terminals are. A unit read
- * with terminals of its own follows another convention, so it gets none.
+ * with terminals of its own follows another convention, so it gets none,
+ * unless it's a hook around a route, which is passed the same response.
  */
 function statusWritesFor(
   unit: DiscoveredUnit,
@@ -1042,7 +1050,7 @@ function statusWritesFor(
   roles: RolePositions,
 ): StatusWritePattern[] {
   const at = frameworkValueAt(unit);
-  if (unit.terminals !== undefined) {
+  if (followsAnotherConvention(unit)) {
     return [];
   }
   const declared = [
@@ -1055,13 +1063,17 @@ function statusWritesFor(
   );
 }
 
+function followsAnotherConvention(unit: DiscoveredUnit): boolean {
+  return unit.terminals !== undefined && unit.pattern?.wraps === undefined;
+}
+
 /** The pack's unread sends as they read in this unit, shifted and placed as its status writes are. */
 function unreadSendsFor(
   unit: DiscoveredUnit,
   pack: PatternPack,
   roles: RolePositions,
 ): UnreadSendPattern[] {
-  if (unit.terminals !== undefined) {
+  if (followsAnotherConvention(unit)) {
     return [];
   }
   const at = frameworkValueAt(unit);
@@ -2197,11 +2209,8 @@ function stampWrappers(
     recordWrapperAnswer(answer);
   }
 
-  // The app's own wrappers come first and run outermost; the ones the
-  // route lists run inside them, in the order they are written.
   const applied = [
-    ...(wrappers?.wrappersFor(unit) ?? []),
-    ...(unit.routeWrappers ?? []),
+    ...(wrappers?.wrappersFor(unit) ?? unit.routeWrappers ?? []),
   ];
   if (applied.length === 0) {
     return;
@@ -3332,7 +3341,7 @@ export function createTypeScriptAdapter(
     sourceFiles: SourceFile[],
     tallies: Map<string, PackTally>,
     timer: Timer,
-    cached: Pick<FileReading, "caching" | "plan">,
+    rest: Pick<FileReading, "caching" | "plan" | "mayWalk">,
   ): FileReading => ({
     project,
     frameworks: config.frameworks,
@@ -3344,8 +3353,17 @@ export function createTypeScriptAdapter(
     runRoot,
     tallies,
     timer,
-    ...cached,
+    ...rest,
   });
+
+  const inWalkedProject = (file: SourceFile): boolean => {
+    const filePath = file.getFilePath();
+    return (
+      projectFileSet?.has(filePath) !== false &&
+      (config.walkedDirectory === undefined ||
+        filesUnder([filePath], config.walkedDirectory).length > 0)
+    );
+  };
 
   // Composed after the cache write, since a route's wrappers depend on the
   // whole run and a stored route stays reusable. Named last, so a call can
@@ -3473,6 +3491,7 @@ export function createTypeScriptAdapter(
       const reading = readingOf(sourceFiles, tallies, timer, {
         caching: false,
         plan: null,
+        mayWalk: () => false,
       });
       return finishRun(readWalkedFiles(reading), reading, null);
     },
@@ -3644,6 +3663,7 @@ export function createTypeScriptAdapter(
         readingOf(sourceFiles, tallies, timer, {
           caching: cacheDir !== null,
           plan,
+          mayWalk: inWalkedProject,
         }),
       );
 
@@ -3804,6 +3824,8 @@ interface FileReading {
   skipFailedFiles: boolean;
   /** The files walked for units, which every index is built from. */
   sourceFiles: SourceFile[];
+  /** Whether the walk may take in a file outside `sourceFiles` that an app is passed to. */
+  mayWalk: (file: SourceFile) => boolean;
   /** What the closure walk may add to the project, which keeps `node_modules` out. */
   projectFileSet: ReadonlySet<string> | undefined;
   runRoot: string | undefined;
@@ -3850,7 +3872,6 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     frameworks,
     options,
     includeReachable,
-    sourceFiles,
     tallies,
     timer,
     caching,
@@ -3858,7 +3879,12 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   } = reading;
   const resolution = ResolutionStore.forPacks(frameworks, tallies);
   const packsByFile = timer.time("preFilter", () =>
-    computePackApplicability(sourceFiles, frameworks, resolution, tallies),
+    computePackApplicability(
+      reading.sourceFiles,
+      frameworks,
+      resolution,
+      tallies,
+    ),
   );
 
   // An app built in one file and registered on in another is joined
@@ -3866,6 +3892,15 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   timer.time("registeringFiles", () =>
     readRegisteringFiles(packsByFile, resolution),
   );
+  timer.time("filesGivenRoutables", () =>
+    addFilesGivenRoutables(packsByFile, resolution, reading.mayWalk),
+  );
+  const plugins = timer.time("pluginApps", () =>
+    findPluginApps(packsByFile, resolution, reading.mayWalk),
+  );
+  const sourceFiles = [
+    ...new Set([...reading.sourceFiles, ...packsByFile.keys()]),
+  ];
 
   // Where a question about a parameter looks for the calls that
   // filled it.
@@ -3883,7 +3918,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
   // A route on a mounted router needs the mount's prefix folded into
   // its path before the walk below builds its binding.
   const mountPrefixes = timer.time("mountPrefix", () =>
-    buildMountPrefixIndex(packsByFile, resolution, root),
+    buildMountPrefixIndex(packsByFile, resolution, root, plugins),
   );
 
   // A route's own body is not all of its wire behaviour, so the
@@ -4030,6 +4065,10 @@ function readWalkedFiles(reading: FileReading): FilesRead {
         const walked = withDependencySink(sink, () => {
           for (const helperFile of projectHelpers.helperFilesFor(sourceFile)) {
             recordFileDependency(helperFile);
+          }
+
+          if (applicablePacks.some((pack) => pack.plugins !== undefined)) {
+            recordPluginApps(rootPath, resolution);
           }
 
           for (const manifest of mountPrefixes.manifestsReadFor?.(rootPath) ??
@@ -4227,19 +4266,19 @@ function readWalkedFiles(reading: FileReading): FilesRead {
       ),
     ),
   );
-  timer.time("stampServedBeside", () =>
-    stampServedBesideOn(enriched, {
-      frameworks,
-      project,
-      store: resolution,
-      root: reading.runRoot,
-      sourceFiles,
-      mounts: mountPrefixes.servedBeside ?? new Map(),
-      servers: mountPrefixes.servers ?? new Map(),
-      listedMounts: mountPrefixes.listedMounts ?? new Set(),
-      helpers: projectHelpers,
-    }),
-  );
+  const beside: ServedBesideRun = {
+    frameworks,
+    project,
+    store: resolution,
+    root: reading.runRoot,
+    sourceFiles,
+    mounts: mountPrefixes.servedBeside ?? new Map(),
+    servers: mountPrefixes.servers ?? new Map(),
+    listedMounts: mountPrefixes.listedMounts ?? new Set(),
+    pluginsFollowed: mountPrefixes.pluginsFollowed ?? new Set(),
+    helpers: projectHelpers,
+  };
+  timer.time("stampServedBeside", () => stampServedBesideOn(enriched, beside));
   timer.time("liftSchemasOntoDocuments", () =>
     liftSchemasOntoDocuments(enriched),
   );
@@ -4268,7 +4307,7 @@ function readWalkedFiles(reading: FileReading): FilesRead {
     closureOwnership,
     closureFacts,
     reusedOwners: merged.reusedOwners,
-    unread: unreadOfWalk(reading, projectHelpers, skipped),
+    unread: unreadOfWalk(reading, projectHelpers, skipped, beside),
   };
 }
 
@@ -4285,6 +4324,7 @@ function unreadOfWalk(
   { frameworks, sourceFiles, tallies }: FileReading,
   projectHelpers: ProjectHelperIndex,
   skipped: SkippedFiles,
+  beside: ServedBesideRun,
 ): RunUnread {
   const projectRoot = walkedRootOf(sourceFiles);
   return runUnreadOf({
@@ -4297,6 +4337,7 @@ function unreadOfWalk(
         contributed: projectHelpers.patternsFor(pack.name),
       }).map((helper) => ({ pack: pack.name, helper })),
     ),
+    registrationsUnread: registrationsUnreadIn(beside),
   });
 }
 

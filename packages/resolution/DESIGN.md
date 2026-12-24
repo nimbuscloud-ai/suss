@@ -569,7 +569,9 @@ associationConstructor(mod, n)  a field given a call of the n that
 returnsReceiver(m)          calling a method named m hands back the
                             object it was called on. Each adapter adds
                             its language's own: bind in TypeScript,
-                            freeze and dup in Ruby (TypeScript, Ruby)
+                            freeze and dup in Ruby. A pack adds a name
+                            only its library uses, as Fastify's
+                            withTypeProvider (TypeScript, Ruby)
 suppliesParameter(mod, n)   a parameter decorated with a call of the n
                             that module mod exports takes that call as
                             its value (TypeScript)
@@ -1506,8 +1508,11 @@ heldBy(x, y)                     the value built at x is held at y: x
                                  name another module imports it under
                                  or a read of it off that module, the
                                  parameter a project function takes it
-                                 as, or a call to a project function
-                                 that returns it
+                                 as, a call to a project function that
+                                 returns it, a call to a method of its
+                                 own listed in returnsReceiver, or a
+                                 read of it off an object it is written
+                                 into, wherever that object goes
 wantedHeldCall(x, c, n)          the method n is called on it at c
 wantedHeldArgument(x, c)         it is passed to the call c
 wantedHeldInto(x, c)             c is one of those, and goes to a project
