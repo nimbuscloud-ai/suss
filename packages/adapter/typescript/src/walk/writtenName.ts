@@ -38,8 +38,9 @@ export function writtenNameOf(func: FunctionRoot): string {
 
 /**
  * What a unit goes by when a pack finds it through a call written in `func`,
- * such as a request or a query. Null when neither the function nor its place
- * has a name.
+ * such as a request or a query. Null for a callback with no name anywhere
+ * around it, as in a test case. The number after `<anon>.<anon>` counts every
+ * callback in the file, so a new test case would change the ids below it.
  *
  * An entry in a table goes by its key alone here, as `load` in
  * `const api = { load: () => fetch("/orders") }`. That's what the ids of
@@ -47,7 +48,7 @@ export function writtenNameOf(func: FunctionRoot): string {
  */
 export function callerNameOf(func: FunctionRoot): string | null {
   const name = nameOf(func, callerNameGivenBy);
-  return name.endsWith(NO_NAME) ? null : name;
+  return name.split(".").every((part) => part === NO_NAME) ? null : name;
 }
 
 function callerNameGivenBy(around: Node): string | null {

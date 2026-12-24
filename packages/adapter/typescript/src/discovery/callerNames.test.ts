@@ -16,6 +16,18 @@ import type { PatternPack } from "@suss/extractor";
 
 const FILE = "/src/orders.ts";
 
+const REQUESTS: PatternPack = {
+  name: "fetch",
+  protocol: "http",
+  languages: ["typescript"],
+  discovery: [],
+  requestRecognizers: fetchRequests(),
+  terminals: [
+    { kind: "return", match: { type: "returnStatement" }, extraction: {} },
+  ],
+  inputMapping: { type: "positionalParams", params: [] },
+};
+
 /** Each kind of call, with the units a pack finds around it. */
 const CALLS: Readonly<
   Record<string, { before: string; call: string; find: Partial<PatternPack> }>
@@ -141,33 +153,119 @@ describe.each(Object.keys(CALLS))("a unit found through %s", (kind) => {
   });
 });
 
-describe("a unit whose function has no name", () => {
-  const EFFECT = "function Panel() { useEffect(() => { CALL; }); }";
+describe.each(Object.keys(CALLS))("a callback with %s in it", (kind) => {
+  it.each([
+    ["function Panel() { useEffect(() => { CALL; }); }", "Panel.<anon>"],
+    ["const table = { load: () => run(() => CALL) };", "table.load.<anon>"],
+  ])("goes by the function around it in %s", (spelling, name) => {
+    expect(namesFound(kind, spelling)).toEqual([name]);
+  });
+});
 
-  it("goes by the client's method, and a call without one is anonymous", () => {
-    expect(namesFound("a method on a client", EFFECT)).toEqual(["orders"]);
-    expect(namesFound("a request", EFFECT)).toEqual(["anonymous"]);
+describe("a callback with no name anywhere around it", () => {
+  const TEST_CASE =
+    "describe('orders', () => { it('has a list', async () => { await CALL; }); });";
+
+  it.each([
+    ["a request", "anonymous"],
+    ["a method on a client", "anonymous"],
+    ["a function from a package", "<anon>"],
+    ["a GraphQL hook", "<anon>"],
+    ["a GraphQL client", "<anon>"],
+  ])("keeps the name that %s has had", (kind, name) => {
+    expect(namesFound(kind, TEST_CASE)).toEqual([name]);
   });
 
-  it("has no name to put before the operation or the package", () => {
-    expect(namesFound("a GraphQL hook", EFFECT)).toEqual(["<anon>"]);
-    expect(namesFound("a function from a package", EFFECT)).toEqual(["<anon>"]);
+  it("keeps its id when a test case is added above it", async () => {
+    const idsWith = async (added: string) => {
+      const project = createTestProject();
+      project.createSourceFile(
+        "/src/orders.test.ts",
+        `describe("orders", () => {
+          ${added}
+          it("has a list", async () => { await fetch(process.env.LIST); });
+          it("has a shop", async () => { await fetch(process.env.SHOP); });
+        });`,
+      );
+      const summaries = await createTypeScriptAdapter({
+        project,
+        frameworks: [REQUESTS],
+        cacheDir: null,
+      }).extractAll();
+      return summaries.map((one) => one.identity.id?.split("::").at(-1));
+    };
+
+    expect(await idsWith("")).toEqual(["anonymous", "anonymous@2"]);
+    expect(await idsWith('it("adds", () => { sum(1, 1); });')).toEqual([
+      "anonymous",
+      "anonymous@2",
+    ]);
+  });
+});
+
+describe("callbacks with one name, found as clients and reached from a route", () => {
+  it("each have an id of their own", async () => {
+    const project = createTestProject();
+    project.createSourceFile(
+      FILE,
+      `
+        function nothing() {
+          const open = () => () => "none";
+          const load = open();
+          return load();
+        }
+        function orders() {
+          const open = () => () => fetch("/orders");
+          const load = open();
+          return load();
+        }
+        function people() {
+          const open = () => async () => {
+            await fetch("/users");
+            return fetch("/teams");
+          };
+          const load = open();
+          return load();
+        }
+        function anything(url: string) {
+          const open = () => () => fetch(url);
+          const load = open();
+          return load();
+        }
+        export function run(url: string) {
+          return [nothing(), orders(), people(), anything(url)];
+        }
+      `,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [
+        {
+          ...REQUESTS,
+          discovery: [
+            { kind: "handler", match: { type: "namedExport", names: ["run"] } },
+          ],
+        },
+      ],
+      cacheDir: null,
+    }).extractAll();
+
+    expect(
+      summaries
+        .filter((one) => one.identity.name === "open.<anon>")
+        .map((one) => `${one.kind} ${one.identity.id?.split("::").at(-1)}`)
+        .sort(),
+    ).toEqual([
+      "client open.<anon>#GET /orders",
+      "client open.<anon>#GET /teams",
+      "client open.<anon>#GET /users",
+      "client open.<anon>@4",
+      "library open.<anon>",
+    ]);
   });
 });
 
 describe("a function that calls the project's own request helper", () => {
-  const pack: PatternPack = {
-    name: "fetch",
-    protocol: "http",
-    languages: ["typescript"],
-    discovery: [],
-    requestRecognizers: fetchRequests(),
-    terminals: [
-      { kind: "return", match: { type: "returnStatement" }, extraction: {} },
-    ],
-    inputMapping: { type: "positionalParams", params: [] },
-  };
-
   it.each(SPELLINGS)("is named after itself in %s", async (spelling, name) => {
     const project = createTestProject();
     project.createSourceFile(
@@ -184,7 +282,7 @@ describe("a function that calls the project's own request helper", () => {
     );
     const summaries = await createTypeScriptAdapter({
       project,
-      frameworks: [pack],
+      frameworks: [REQUESTS],
       cacheDir: null,
     }).extractAll();
 

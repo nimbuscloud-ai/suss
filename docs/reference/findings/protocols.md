@@ -19,8 +19,8 @@ The operation ships a document that spreads an undefined fragment, and there's n
 
 ```
 [ERROR] graphqlUnknownFragment
-  GraphQL operation "<anon>.CheckOrderInvoicesStatus" ships a document spreading "...Invoice" without a definition, and there is no fragment registry configured, so the query throws `Unknown fragment: Invoice` when it runs.
-  consumer: fixtures/apollo-client/dangling-fragment/provider.tsx::<anon>.CheckOrderInvoicesStatus
+  GraphQL operation "useInvoiceStatusPolling.<anon>.CheckOrderInvoicesStatus" ships a document spreading "...Invoice" without a definition, and there is no fragment registry configured, so the query throws `Unknown fragment: Invoice` when it runs.
+  consumer: fixtures/apollo-client/dangling-fragment/provider.tsx::useInvoiceStatusPolling.<anon>.CheckOrderInvoicesStatus
   boundary: apollo-client (http)
 ```
 

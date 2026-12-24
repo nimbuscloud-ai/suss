@@ -140,9 +140,17 @@ describe("callerNameOf", () => {
   });
 
   it.each([
-    ["run(() => 'here');"],
     ["function Panel() { useEffect(() => 'here'); }"],
-  ])("is null where the function has no name in %s", (source) => {
+    ["const API = { find: () => run(() => 'here') };"],
+  ])("calls a callback what writtenNameOf does in %s", (source) => {
+    const func = functionHere(source);
+    expect(callerNameOf(func)).toBe(writtenNameOf(func));
+  });
+
+  it.each([
+    ["run(() => 'here');"],
+    ["describe('orders', () => { it('has a list', () => 'here'); });"],
+  ])("is null where nothing around the callback has a name in %s", (source) => {
     expect(callerNameOf(functionHere(source))).toBeNull();
   });
 });

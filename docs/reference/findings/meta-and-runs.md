@@ -17,7 +17,7 @@ suss read something it couldn't compare. It has no finding to make about it.
 
 ```
 [INFO] lowConfidence
-  GraphQL operation "<anon>.CheckOrderInvoicesStatus" spreads "...Invoice" but suss didn't find a fragment definition with that name, so the fields selected through it were not checked.
+  GraphQL operation "useInvoiceStatusPolling.<anon>.CheckOrderInvoicesStatus" spreads "...Invoice" but suss didn't find a fragment definition with that name, so the fields selected through it were not checked.
   boundary: apollo-client (http)
 ```
 

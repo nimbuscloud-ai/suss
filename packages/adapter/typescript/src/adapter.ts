@@ -3116,7 +3116,7 @@ function buildCallerSummary(
   const unit: DiscoveredUnit = {
     func: callerFunc,
     kind: "client",
-    name: clientUnitName(callerFunc, null),
+    name: clientUnitName(callerFunc),
     callSite: {
       callExpression: callExpr,
       methodName: wrapper.summary.identity.name,

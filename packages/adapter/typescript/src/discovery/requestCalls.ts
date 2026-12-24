@@ -79,7 +79,7 @@ export function requestUnitsIn(
           unit: {
             func,
             kind,
-            name: clientUnitName(func, methodName),
+            name: clientUnitName(func),
             callSite: {
               callExpression: call,
               methodName,
@@ -220,13 +220,7 @@ function callGroupsOf(calls: readonly CallExpression[]): CallGroups {
   return { groups, groupOf };
 }
 
-/**
- * What a client unit goes by. A function without a name, such as an
- * effect's callback, goes by the method the call reads off the client.
- */
-export function clientUnitName(
-  enclosingFunc: FunctionRoot,
-  methodName: string | null,
-): string {
-  return callerNameOf(enclosingFunc) ?? methodName ?? "anonymous";
+/** What the unit of a function that makes a request goes by. */
+export function clientUnitName(func: FunctionRoot): string {
+  return callerNameOf(func) ?? "anonymous";
 }
