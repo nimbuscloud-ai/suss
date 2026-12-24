@@ -1,0 +1,80 @@
+{
+  "packages": { "activejob": "8.1.3.1" },
+  "routes": [],
+  "accesses": [],
+  "ends": [
+    {
+      "unit": "FetchRatesJob#perform",
+      "ends": ["raises Broken", "raises Busy", "returns"]
+    },
+    { "unit": "RemoveRatesJob#perform", "ends": ["raises Gone", "returns"] },
+    { "unit": "SendRatesJob#perform", "ends": ["raises Busy", "returns"] },
+    { "unit": "RatesLateJob#perform", "ends": ["returns"] },
+    {
+      "unit": "CompareRatesJob#perform",
+      "ends": ["raises Closed", "raises Unavailable", "returns"]
+    },
+    {
+      "unit": "CompareOldRatesJob#perform",
+      "ends": ["raises Closed", "raises Unavailable", "returns"]
+    }
+  ],
+  "failures": [
+    {
+      "unit": "CompareOldRatesJob#perform",
+      "error": "Closed",
+      "runs": 3,
+      "outcome": "fails"
+    },
+    {
+      "unit": "CompareOldRatesJob#perform",
+      "error": "Unavailable",
+      "runs": 3,
+      "outcome": "fails"
+    },
+    {
+      "unit": "CompareRatesJob#perform",
+      "error": "Closed",
+      "runs": 1,
+      "outcome": "dropped"
+    },
+    {
+      "unit": "CompareRatesJob#perform",
+      "error": "Unavailable",
+      "runs": 3,
+      "outcome": "fails"
+    },
+    {
+      "unit": "FetchRatesJob#perform",
+      "error": "Broken",
+      "runs": 1,
+      "outcome": "fails"
+    },
+    {
+      "unit": "FetchRatesJob#perform",
+      "error": "Busy",
+      "runs": 3,
+      "outcome": "fails"
+    },
+    {
+      "unit": "RemoveRatesJob#perform",
+      "error": "Gone",
+      "runs": 1,
+      "outcome": "dropped"
+    },
+    {
+      "unit": "SendRatesJob#perform",
+      "error": "Busy",
+      "runs": 3,
+      "outcome": "dropped"
+    }
+  ],
+  "sends": [
+    {
+      "messageBus": "activejob",
+      "producer": "SendRatesJob#perform",
+      "channel": "RatesLateJob",
+      "payload": ["$0"]
+    }
+  ]
+}

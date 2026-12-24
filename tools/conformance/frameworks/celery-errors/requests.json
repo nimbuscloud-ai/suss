@@ -1,0 +1,15 @@
+{
+  "requests": [
+    { "producer": "fetch_rates", "args": ["open"] },
+    { "producer": "fetch_rates", "args": ["busy"] },
+    { "producer": "fetch_rates", "args": ["broken"] },
+    { "producer": "remove_rates", "args": ["open"] },
+    { "producer": "remove_rates", "args": ["gone"] },
+    { "producer": "send_rates", "args": ["open"] },
+    { "producer": "send_rates", "args": ["busy"] },
+    { "producer": "rates_late", "args": ["busy"] },
+    { "producer": "compare_rates", "args": ["open"] },
+    { "producer": "compare_rates", "args": ["closed"] },
+    { "producer": "compare_rates", "args": ["unavailable"] }
+  ]
+}

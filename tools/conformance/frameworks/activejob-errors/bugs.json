@@ -1,0 +1,110 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "end", "unit": "FetchRatesJob#perform" },
+      "removes": { "ends": ["raises Broken", "raises Busy"] },
+      "bug": "The job raises Busy for one bank and Broken for another. suss reads a job as one path that returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "RemoveRatesJob#perform" },
+      "removes": { "ends": ["raises Gone"] },
+      "bug": "The job raises Gone. suss reads a job as one path that returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "SendRatesJob#perform" },
+      "removes": { "ends": ["raises Busy"] },
+      "bug": "The job raises Busy. suss reads a job as one path that returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "CompareRatesJob#perform" },
+      "removes": { "ends": ["raises Closed", "raises Unavailable"] },
+      "bug": "The job raises Closed for one bank and Unavailable for another. suss reads a job as one path that returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "CompareOldRatesJob#perform" },
+      "removes": { "ends": ["raises Closed", "raises Unavailable"] },
+      "bug": "The job raises Closed for one bank and Unavailable for another. suss reads a job as one path that returns."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "FetchRatesJob#perform",
+        "error": "Busy"
+      },
+      "missing": true,
+      "bug": "retry_on Busy runs the job three times before it fails. suss doesn't record retries."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "FetchRatesJob#perform",
+        "error": "Broken"
+      },
+      "missing": true,
+      "bug": "No rule takes Broken, so the job fails the first time. suss doesn't say that the two errors end differently."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "RemoveRatesJob#perform",
+        "error": "Gone"
+      },
+      "missing": true,
+      "bug": "discard_on Gone forgets the error, and the job doesn't count as failed. suss doesn't record that."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "SendRatesJob#perform",
+        "error": "Busy"
+      },
+      "missing": true,
+      "bug": "The block of retry_on runs after the third try and takes the error. suss doesn't record retries."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "SendRatesJob#perform",
+        "channel": "RatesLateJob"
+      },
+      "missing": true,
+      "bug": "The block of retry_on queues RatesLateJob after the third try. suss doesn't read what is in that block."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "CompareRatesJob#perform",
+        "error": "Closed"
+      },
+      "missing": true,
+      "bug": "Closed is an Unavailable, and discard_on Closed is written last, so ActiveJob drops it after one run. suss doesn't record that."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "CompareRatesJob#perform",
+        "error": "Unavailable"
+      },
+      "missing": true,
+      "bug": "retry_on Unavailable runs the job three times before it fails. suss doesn't record retries."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "CompareOldRatesJob#perform",
+        "error": "Closed"
+      },
+      "missing": true,
+      "bug": "retry_on Unavailable is written last and takes Closed too, so the job runs three times and fails. suss doesn't record that."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "CompareOldRatesJob#perform",
+        "error": "Unavailable"
+      },
+      "missing": true,
+      "bug": "retry_on Unavailable runs the job three times before it fails. suss doesn't record retries."
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "end", "unit": "fetch_rates" },
+      "removes": { "ends": ["raises Broken", "raises Busy"] },
+      "bug": "The task raises Busy for one bank and Broken for another. suss reads a task as one path that returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "remove_rates" },
+      "removes": { "ends": ["raises Ignore"] },
+      "bug": "The task raises Ignore. suss reads a task as one path that returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "send_rates" },
+      "removes": { "ends": ["raises Busy"] },
+      "bug": "The task raises Busy. suss reads a task as one path that returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "compare_rates" },
+      "removes": { "ends": ["raises Closed", "raises Unavailable"] },
+      "bug": "The task raises Closed for one bank and Unavailable for another. suss reads a task as one path that returns."
+    },
+    {
+      "row": { "kind": "failure", "unit": "fetch_rates", "error": "Busy" },
+      "missing": true,
+      "bug": "autoretry_for=(Busy,) with max_retries=2 runs the task three times before it fails. suss doesn't record retries."
+    },
+    {
+      "row": { "kind": "failure", "unit": "fetch_rates", "error": "Broken" },
+      "missing": true,
+      "bug": "No rule takes Broken, so the task fails the first time. suss doesn't say that the two errors end differently."
+    },
+    {
+      "row": { "kind": "failure", "unit": "remove_rates", "error": "Ignore" },
+      "missing": true,
+      "bug": "Celery forgets the task when it raises Ignore, and it doesn't count as failed. suss doesn't record that."
+    },
+    {
+      "row": { "kind": "failure", "unit": "send_rates", "error": "Busy" },
+      "missing": true,
+      "bug": "The task runs three times before it fails. suss doesn't record retries."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "send_rates",
+        "channel": "rates.late"
+      },
+      "missing": true,
+      "bug": "on_failure in the task's base class sends rates.late after the third try. suss doesn't list that for the task."
+    },
+    {
+      "row": { "kind": "failure", "unit": "compare_rates", "error": "Closed" },
+      "missing": true,
+      "bug": "Closed is an Unavailable, and dont_autoretry_for takes it out again, so the task fails the first time. suss doesn't record that."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "compare_rates",
+        "error": "Unavailable"
+      },
+      "missing": true,
+      "bug": "autoretry_for=(Unavailable,) runs the task three times before it fails. suss doesn't record retries."
+    }
+  ]
+}
