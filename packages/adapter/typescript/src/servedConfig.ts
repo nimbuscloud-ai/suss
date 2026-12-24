@@ -193,12 +193,7 @@ function ruleEntries(
     : [...entries, anyPathEntry(by, inFile(file, `the rules ${by}s returns`))];
 }
 
-/** Why a rule may not serve a request, for the reason a finding gives. */
-const RULE_DOUBTS = {
-  pathUnread: "suss couldn't read its path",
-  partUnread: "suss couldn't read all of its path",
-  asksMore: "it asks for more than the path, such as a host or a header",
-};
+const ASKS_MORE = "it asks for more than the path, such as a host or a header";
 
 function ruleEntry(
   rule: Rule,
@@ -206,17 +201,21 @@ function ruleEntry(
   syntax: Syntax,
 ): ServedBesideEntry {
   const requests = rule.path === null ? null : requestsOf(rule.path, syntax);
-  const doubts = [
-    ...(requests === null ? [RULE_DOUBTS.pathUnread] : []),
-    ...(rule.partUnread ? [RULE_DOUBTS.partUnread] : []),
-    ...(rule.asksMore ? [RULE_DOUBTS.asksMore] : []),
-  ];
+  const unread = whyUnread(rule, requests !== null);
   return {
     by,
     ...requests,
     ...placeOf(rule.at, rule.written),
-    ...(doubts.length === 0 ? {} : { mayNotServe: doubts.join(", and ") }),
+    ...(rule.asksMore ? { mayNotServe: ASKS_MORE } : {}),
+    ...(unread === null ? {} : { unreadPath: { why: unread } }),
   };
+}
+
+function whyUnread({ partUnread }: Rule, isRead: boolean): string | null {
+  if (!isRead) {
+    return "suss couldn't read its path";
+  }
+  return partUnread ? "suss couldn't read all of its path" : null;
 }
 
 /** What the function a value comes to returns, with null for whatever isn't in the source. */

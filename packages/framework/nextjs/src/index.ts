@@ -325,7 +325,11 @@ const METADATA_FILES = [
   "favicon",
 ];
 
-/** What a Next.js app serves besides its API routes. suss doesn't read a config key that moves every route, so an app that sets one isn't checked for calls to missing routes. */
+/**
+ * What a Next.js app serves besides its API routes. suss doesn't read a
+ * config key that moves every route, so an app that sets one isn't
+ * checked for calls to missing routes.
+ */
 const SERVED_BESIDE: ServedBesideDeclaration = {
   pages: [
     { filePattern: `**/app/**/page.${SOURCE_EXTENSIONS}`, path: APP_ROUTES },

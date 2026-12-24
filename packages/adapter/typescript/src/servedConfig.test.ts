@@ -583,11 +583,16 @@ describe("a rule that may not serve the requests at its path", () => {
   const PART_UNREAD = "suss couldn't read all of its path";
   const HOST = `[{ type: "host", value: "docs.example.com" }]`;
 
-  /** Each rule's line, counted from the one that follows the function's name, with its text and why it may not serve a request. */
+  /** Each rule's line, counted from the one that follows the function's name, with its text, why it may not serve a request and why its path went unread. */
   const doubts = (returned: string) =>
     entriesFrom(
       `import { legacy, locales } from "other"; export default { async redirects() {\n${returned}\n} };`,
-    ).map(({ line, written, mayNotServe }) => [line - 1, written, mayNotServe]);
+    ).map(({ line, written, mayNotServe = "", unreadPath }) => [
+      line - 1,
+      written,
+      mayNotServe,
+      unreadPath?.why ?? "",
+    ]);
 
   it.each([
     ["has", `return [{ source: "/a", has: ${HOST}, destination: "/" }];`],
@@ -606,7 +611,7 @@ describe("a rule that may not serve the requests at its path", () => {
       `const rule = { source: "/a" }; return [...legacy.rules, { ...rule, has: ${HOST} }];`,
     ],
   ])("has conditions in %s", (_, returned) => {
-    expect(doubts(returned)[0]).toEqual([1, "/a", ASKS_MORE]);
+    expect(doubts(returned)[0]).toEqual([1, "/a", ASKS_MORE, ""]);
   });
 
   it.each([
@@ -614,7 +619,7 @@ describe("a rule that may not serve the requests at its path", () => {
     ["undefined", "undefined"],
   ])("serves every one when has is %s", (_, has) => {
     expect(doubts(`return [{ source: "/a", has: ${has} }];`)).toEqual([
-      [1, "/a", undefined],
+      [1, "/a", "", ""],
     ]);
   });
 
@@ -632,12 +637,12 @@ describe("a rule that may not serve the requests at its path", () => {
         { source: \`/\${legacy.at}/e\`, has: ${HOST} },
       ];`),
     ).toEqual([
-      [2, "legacy.at", PATH_UNREAD],
-      [3, `process.env.AT ?? "/a"`, PATH_UNREAD],
-      [5, "/b", PATH_UNREAD],
-      [8, `/:locale(\${locales.join("|")})/c`, PART_UNREAD],
-      [9, "/d{/:rest}?", PATH_UNREAD],
-      [10, "/${legacy.at}/e", `${PART_UNREAD}, and ${ASKS_MORE}`],
+      [2, "legacy.at", "", PATH_UNREAD],
+      [3, `process.env.AT ?? "/a"`, "", PATH_UNREAD],
+      [5, "/b", "", PATH_UNREAD],
+      [8, `/:locale(\${locales.join("|")})/c`, "", PART_UNREAD],
+      [9, "/d{/:rest}?", "", PATH_UNREAD],
+      [10, "/${legacy.at}/e", ASKS_MORE, PART_UNREAD],
     ]);
   });
 
@@ -652,9 +657,9 @@ describe("a rule that may not serve the requests at its path", () => {
       }
       return list;`),
     ).toEqual([
-      [2, "/a", undefined],
-      [3, "/a", ASKS_MORE],
-      [8, "/b", undefined],
+      [2, "/a", "", ""],
+      [3, "/a", ASKS_MORE, ""],
+      [8, "/b", "", ""],
     ]);
   });
 });

@@ -502,9 +502,14 @@ describe("a call at the path of a rule that may not serve it", () => {
     written: "/:path*",
     mayNotServe,
   };
-  const unreadPath = {
+  const unread = {
     ...beside("rewrite", {}),
-    mayNotServe: "suss couldn't read its path",
+    unreadPath: { why: "suss couldn't read its path" },
+  };
+  const both = {
+    ...beside("rewrite", { pattern: "^(?:.*)\\/summary\\/?$" }),
+    unreadPath: { why: "suss couldn't read all of its path" },
+    mayNotServe,
   };
   const found = (entries: ServedBesideEntry[], path: string) =>
     findingsOf([
@@ -514,13 +519,15 @@ describe("a call at the path of a rule that may not serve it", () => {
     ]).map(({ severity, confidence }) => ({ severity, ...confidence }));
 
   it("is a low-confidence error that says which rules may serve it", () => {
-    expect(found([elsewhere, unreadPath], "/api/orders/{id}/summary")).toEqual([
+    const rules = [elsewhere, unread, both];
+    expect(found(rules, "/api/orders/{id}/summary")).toEqual([
       {
         severity: "error",
         level: "low",
         reasons: [
           `the redirect \`/:path*\` at next.config.js:3 may serve this call: ${mayNotServe}`,
           "the rewrite at next.config.js:3 may serve this call: suss couldn't read its path",
+          `the rewrite at next.config.js:3 may serve this call: suss couldn't read all of its path, and ${mayNotServe}`,
         ],
       },
     ]);
