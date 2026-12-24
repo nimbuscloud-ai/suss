@@ -67,7 +67,11 @@ the problem and the reason in its log. A dry run prints the problem and
 goes on.
 
 A Corpus count that rose waits for somebody to read what was added and
-record it, by starting the Corpus workflow with `refresh-baseline`.
+record it, by starting the Corpus workflow with `refresh-baseline`. Every
+Corpus run keeps its summaries for 90 days in an artifact called
+`corpus-summaries`, so comparing two runs shows which units were added.
+Record a rise soon, because the counts are compared with the recorded
+ones, and a rise nobody recorded can hide a later drop.
 
 ## What goes in the release notes
 

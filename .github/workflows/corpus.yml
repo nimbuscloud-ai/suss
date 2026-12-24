@@ -62,21 +62,30 @@ jobs:
         if: ${{ !inputs.refresh-baseline }}
         run: node scripts/checkCorpusBaseline.mjs --out-dir ${{ runner.temp }}/corpus
 
+      - name: Refresh the baseline and push it
+        if: ${{ inputs.refresh-baseline }}
+        run: |
+          node scripts/checkCorpusBaseline.mjs --update --out-dir ${{ runner.temp }}/corpus
+          git add scripts/corpus-baseline.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: record the corpus baseline [skip ci]"
+          git push origin HEAD:main
+
       # A release reads this to tell a count that rose from one that dropped.
       - name: Upload what changed
-        if: ${{ !cancelled() && !inputs.refresh-baseline }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: corpus-counts
           path: ${{ runner.temp }}/corpus/corpus-counts.json
           overwrite: true
 
-      - name: Refresh the baseline and push it
-        if: ${{ inputs.refresh-baseline }}
-        run: |
-          node scripts/checkCorpusBaseline.mjs --update
-          git add scripts/corpus-baseline.json
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: record the corpus baseline [skip ci]"
-          git push origin HEAD:main
+      # Comparing two of these says which units a count rose or dropped by.
+      - name: Upload the summaries
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-summaries
+          path: ${{ runner.temp }}/corpus/summaries
+          overwrite: true

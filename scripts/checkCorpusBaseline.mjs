@@ -29,6 +29,9 @@ const { values } = parseArgs({
   },
 });
 
+/** Where the counts and each target's summaries are kept, when somebody wants them afterwards. */
+const outDir = values["out-dir"] && path.resolve(values["out-dir"]);
+
 function fail(message) {
   process.stderr.write(`${message}\n`);
   process.exit(1);
@@ -81,14 +84,18 @@ function measure(targetName, targetsDir) {
     fs.writeFileSync(path.join(project, name), `${contents}\n`);
   }
 
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "suss-corpus-"));
+  const kept = outDir && path.join(outDir, "summaries", targetName);
+  const out = kept ?? fs.mkdtempSync(path.join(os.tmpdir(), "suss-corpus-"));
   let summaries = [];
   for (const command of plan.commands) {
     const written = runPlanned(command, targetName, project, bin, out);
     summaries = [...summaries, ...written];
   }
 
-  fs.rmSync(out, { recursive: true, force: true });
+  if (kept === undefined) {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+
   return {
     pin: CORPUS_REPOS[target.repo].pin,
     commands: plan.commands.length,
@@ -170,10 +177,10 @@ for (const name of wanted) {
   changes.push(...changesFrom(name, recorded, measured));
 }
 
-if (values["out-dir"] !== undefined) {
-  fs.mkdirSync(values["out-dir"], { recursive: true });
+if (outDir !== undefined) {
+  fs.mkdirSync(outDir, { recursive: true });
   fs.writeFileSync(
-    path.join(values["out-dir"], COUNTS_FILE),
+    path.join(outDir, COUNTS_FILE),
     `${JSON.stringify({ targets: next.targets, changes }, null, 2)}\n`,
   );
 }
