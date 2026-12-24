@@ -2363,6 +2363,15 @@ describe("a name an arrow lambda writes", () => {
     },
   );
 
+  it("belongs to the scope around it when a block in the lambda has a parameter of that name", async () => {
+    const source =
+      "found = 1\n->(row) { found = row; row.each { |found| found = nil } }\n";
+    const written = rows(await factsFor(source), "mayHold")
+      .filter(([key]) => key === "#found")
+      .map(([, value]) => value?.replace(/^.*#/, ""));
+    expect(written).toEqual([keyOf(source, "1"), "row"]);
+  });
+
   it.each([
     { source: ["def load(found)", "  ->(row) { found = row }", "end"] },
     { source: ["rows.each { |found| ->(row) { found = row } }"] },
