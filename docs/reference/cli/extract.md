@@ -167,7 +167,7 @@ The run exits non-zero when any entry failed, because the folder then describes 
 
 When `suss.json` lists more than one read and you don't pass any of `-f`, `-p`, `--lang`, `--intent` or files, `suss extract` runs every entry, the same reads a bare `suss check` runs.
 
-Their summaries are merged into one array, which goes to stdout, or to the file given with `-o`. A project with a Python API at the root and a TypeScript client in `frontend/` gets both in that array. Use `--out-dir` instead to keep each read in its own file.
+Their summaries are merged into one array, which goes to stdout, or to the file given with `-o`. Their notes are merged too, and go beside that file. A project with a Python API at the root and a TypeScript client in `frontend/` gets both in that array. Use `--out-dir` instead to keep each read in its own file.
 
 ```bash
 $ suss extract -o summaries/code.json

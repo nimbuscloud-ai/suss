@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseSummaries } from "@suss/behavioral-ir";
 import { readSummaryFile } from "@suss/behavioral-ir/files";
 
+import { checkDirectory } from "./check.js";
 import { runCli } from "./run.js";
 
 const PYTHON = `from fastapi import FastAPI
@@ -121,6 +122,24 @@ describe("a bare extract with several reads in suss.json", () => {
       (summary) => summary.location.file,
     );
     expect(files).toEqual([expect.stringMatching(/main\.py$/)]);
+  });
+
+  it("writes the reads' notes beside -o, so a check over the folder lists the read that failed", async () => {
+    const failing = { ...TYPESCRIPT_READ, packs: ["no-such-pack-anywhere"] };
+    writeReads([PYTHON_READ, failing]);
+    const dir = path.join(project, "now");
+    fs.mkdirSync(dir);
+    const out = path.join(dir, "all.json");
+
+    await quietly(["extract", "--dir", project, "-o", out]);
+
+    expect(checkDirectory({ dir }).unread).toContainEqual(
+      expect.objectContaining({ kind: "readFailed", directory: "frontend" }),
+    );
+
+    writeReads([PYTHON_READ, TYPESCRIPT_READ]);
+    await quietly(["extract", "--dir", project, "-o", out]);
+    expect(checkDirectory({ dir }).unread).toEqual([]);
   });
 
   it("refuses a flag the entries would ignore", async () => {

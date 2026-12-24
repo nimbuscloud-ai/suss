@@ -39,7 +39,7 @@ import { commandHelp } from "./commandHelp.js";
 import { parseConfidenceFlag } from "./confidenceFilter.js";
 import { contract } from "./contract.js";
 import { corroborate } from "./corroborateCommand.js";
-import { extract, languageOfRun } from "./extract.js";
+import { extract, incompletenessPathFor, languageOfRun } from "./extract.js";
 import { feedbackCommand } from "./feedback/feedbackCommand.js";
 import { inspectFlow } from "./flow.js";
 import { initInteractive } from "./initInteractive.js";
@@ -73,6 +73,8 @@ import {
 } from "./readLimits.js";
 import { stubDraft } from "./stubDraftCommand.js";
 import { readSummaries } from "./summaryFile.js";
+import { unreadRecordIn } from "./summaryFolder.js";
+import { writeUnreadNote } from "./unreadNotes.js";
 import { installedVersion, printUpdateNoticeIfBehind } from "./updateNotice.js";
 import { UsageError } from "./usageError.js";
 
@@ -817,6 +819,11 @@ async function extractProjectMerged(
     const outPath = output === undefined ? undefined : path.resolve(output);
     await writeSummaries(summaries, outPath);
     if (outPath !== undefined) {
+      writeUnreadNote(
+        incompletenessPathFor(outPath),
+        null,
+        unreadRecordIn(dir),
+      );
       process.stderr.write(
         `Wrote ${summaries.length} summar${summaries.length === 1 ? "y" : "ies"} to ${outPath}\n`,
       );
