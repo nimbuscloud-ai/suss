@@ -1434,10 +1434,27 @@ export const ServedBesideMetadataSchema = z.object({
 export type ServedBesideMetadata = z.infer<typeof ServedBesideMetadataSchema>;
 
 /**
+ * Each statement with its validated form. Every route of a pack has the
+ * same statement, with an entry for each page and file the app serves, so
+ * validating it for each route costs routes times entries.
+ */
+const validatedStatements = new WeakMap<object, ServedBesideMetadata>();
+
+function rememberValidated(
+  value: object,
+  validated: ServedBesideMetadata,
+): ServedBesideMetadata {
+  validatedStatements.set(value, validated);
+  validatedStatements.set(validated, validated);
+  return validated;
+}
+
+/**
  * What a framework pack read that serves requests beside its routes,
  * stamped on every route the pack recognized in a run. An empty list
  * still says the pack looked, and a route with no statement comes from
- * a pack that states nothing.
+ * a pack that states nothing. Routes that are given the same statement
+ * share one object, so nobody may change it.
  */
 export function withServedBesideMetadata(
   metadata: Record<string, unknown> | undefined,
@@ -1445,7 +1462,12 @@ export function withServedBesideMetadata(
 ): Record<string, unknown> {
   return {
     ...(metadata ?? {}),
-    servedBeside: strictly(ServedBesideMetadataSchema).parse(value),
+    servedBeside:
+      validatedStatements.get(value) ??
+      rememberValidated(
+        value,
+        strictly(ServedBesideMetadataSchema).parse(value),
+      ),
   };
 }
 
@@ -1453,13 +1475,20 @@ export function withServedBesideMetadata(
 export function readServedBesideMetadata(
   summary: BehavioralSummary,
 ): ServedBesideMetadata | undefined {
-  const read = readNamespace(
-    ServedBesideMetadataSchema,
-    summary.metadata?.servedBeside,
-  );
+  const raw = summary.metadata?.servedBeside;
+  if (typeof raw !== "object" || raw === null) {
+    return undefined;
+  }
+
+  const known = validatedStatements.get(raw);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const read = readNamespace(ServedBesideMetadataSchema, raw);
   return read?.pack === undefined || read.entries === undefined
     ? undefined
-    : (read as ServedBesideMetadata);
+    : rememberValidated(raw, read as ServedBesideMetadata);
 }
 
 const ModuleImportsSchema = z.array(z.string());

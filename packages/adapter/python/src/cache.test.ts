@@ -25,7 +25,8 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
-import { global } from "@suss/recognize";
+import { readServedBesideMetadata } from "@suss/behavioral-ir";
+import { constructedFrom, global } from "@suss/recognize";
 
 import {
   fastapiTestRoutes,
@@ -273,11 +274,12 @@ describe("extractPythonProject's on-disk cache", () => {
     async function bothRuns(
       files: string[],
       diagnostics: CacheDiagnostic[],
+      packs = [fastapiLike],
     ): Promise<{ cached: string; cold: string }> {
       const options = {
         files,
         roots: [tmpDir],
-        packs: [fastapiLike],
+        packs,
         projectRoot: tmpDir,
       };
       const cached = await extractPythonProject({
@@ -310,6 +312,62 @@ describe("extractPythonProject's on-disk cache", () => {
       // main.py's app dependency covers every route, and main.py reaches
       // items.py's router through `items.router`, so both files run again.
       expect(diagnostics[1]?.partial?.rootsReextracted).toBe(2);
+    });
+
+    it("gives every route the list of what the app serves beside them, before and after a mount is added", async () => {
+      const files = shopProject();
+      const diagnostics: CacheDiagnostic[] = [];
+      const packs: PythonPack[] = [
+        {
+          ...fastapiLike,
+          servedBeside: {
+            servers: [
+              {
+                made: constructedFrom({
+                  from: ["fastapi"],
+                  named: ["FastAPI"],
+                }),
+                paths: "asWritten",
+                calls: {
+                  mount: {
+                    serves: "mount",
+                    at: [{ at: 0 }],
+                    app: [{ at: 1 }],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ];
+      const pathsBeside = (json: string): (string | undefined)[][] =>
+        (JSON.parse(json) as BehavioralSummary[]).flatMap((summary) => {
+          const beside = readServedBesideMetadata(summary);
+          return beside === undefined
+            ? []
+            : [beside.entries.map((entry) => entry.path)];
+        });
+
+      const first = await bothRuns(files, diagnostics, packs);
+      const unchanged = await bothRuns(files, diagnostics, packs);
+      write("app/main.py", `${MAIN}app.mount("/admin", admin_app)\n`);
+      const edited = await bothRuns(files, diagnostics, packs);
+      const after = await bothRuns(files, diagnostics, packs);
+
+      expect(diagnostics.map((one) => one.kind)).toEqual([
+        "miss",
+        "hit",
+        "partial",
+        "hit",
+      ]);
+      expect(pathsBeside(first.cold)).toEqual([[], []]);
+      expect(pathsBeside(edited.cold)).toEqual([
+        ["/admin/{path*}"],
+        ["/admin/{path*}"],
+      ]);
+      for (const { cached, cold } of [first, unchanged, edited, after]) {
+        expect(cached).toBe(cold);
+      }
     });
 
     it("gives what a run without the cache gives after the mount prefix changes in another file", async () => {

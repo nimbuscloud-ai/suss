@@ -56,6 +56,7 @@ import {
   startRun,
   stillMatches,
 } from "./cacheStamps.js";
+import { withoutStatements, withStatements } from "./cacheStatements.js";
 import { existingAmong } from "./existingAmong.js";
 import { makeIgnoredDirectory } from "./ignoredDirectory.js";
 import { packagesFound } from "./installedPackages.js";
@@ -65,12 +66,13 @@ import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { StoredPaths } from "./cachePaths.js";
 import type { ShardContent } from "./cacheShards.js";
 import type { FileStamp, RunStart } from "./cacheStamps.js";
+import type { PackStatement } from "./cacheStatements.js";
 import type { PackageLookups, PackagesFound } from "./installedPackages.js";
 import type { RunReads } from "./runReads.js";
 import type { RunUnread } from "./runUnread.js";
 
-// 18: a file that is only read has its imports stored.
-const SCHEMA_VERSION = "18";
+// 19: the manifest has what each pack serves beside its routes, once.
+const SCHEMA_VERSION = "19";
 
 const INDEX = "index.json";
 
@@ -198,6 +200,8 @@ interface Manifest<UnitData> {
   summaryCount: number;
   /** One per source file that has units, sorted by file. */
   shards: ManifestShard[];
+  /** What each pack serves beside its routes. A route in a shard has the pack's name instead. */
+  servedBeside: PackStatement[];
   /** The per-file layer. Absent when written without attribution. */
   roots?: string[];
   rootMeta?: StoredRootMeta[];
@@ -565,7 +569,8 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
       makeIgnoredDirectory(cacheDir);
       // The records, shards and index go first, so a manifest on disk
       // only ever lists files that are there.
-      const shards = writeShards(place, summaries, encoded);
+      const { units, statements } = withoutStatements(summaries);
+      const shards = writeShards(place, units, encoded);
       const manifest: Manifest<UnitData> = {
         schemaVersion: SCHEMA_VERSION,
         adapterPacksDigest: input.adapterPacksDigest,
@@ -574,6 +579,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         ...(outside.length === 0 ? {} : { outside }),
         summaryCount: summaries.length,
         shards,
+        servedBeside: statements,
         ...(encoded === null ? {} : encoded.stored),
         ...storedPackages(attribution?.packages, run),
         unread,
@@ -764,9 +770,9 @@ function writeShards<UnitData>(
 }
 
 /**
- * Every stored summary, read from its shard and put back in the order
- * the run wrote them. Null when a shard cannot be read or leaves a slot
- * empty, which a caller treats as no entry at all.
+ * Every stored summary, in the order the run wrote them. Null when a shard
+ * can't be read or leaves a slot empty, or the manifest lacks a pack's
+ * statement. A caller treats that as no entry at all.
  */
 function storedSummaries<UnitData>(
   { entryDir, paths }: Place,
@@ -789,7 +795,10 @@ function storedSummaries<UnitData>(
       return null;
     }
   }
-  return summaries as BehavioralSummary[];
+  return withStatements(
+    summaries as BehavioralSummary[],
+    manifest.servedBeside,
+  );
 }
 
 /** Each root's meta, by the root's path. Null when one cannot be read. */

@@ -25,6 +25,8 @@ vi.mock("./version.js", async (importOriginal) => {
   };
 });
 
+import { readServedBesideMetadata } from "@suss/behavioral-ir";
+
 import { graphqlRubyTestPack } from "./__fixtures__/graphqlRubyPattern.js";
 import {
   httpClientTestPack,
@@ -379,6 +381,51 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(cached).toBe(cold);
       expect(diagnostics[1]?.kind).toBe("partial");
       expect(diagnostics[1]?.partial?.rootsReextracted).toBe(1);
+    });
+
+    it("gives every route the list of what the app serves beside them, before and after an action of a declared route is removed", async () => {
+      const { files } = shopProject();
+      const diagnostics: CacheDiagnostic[] = [];
+      const pack = railsTestPack({
+        root: path.join(tmpDir, "app", "controllers"),
+        routesFor: (controller, action) => [
+          { method: "GET", path: `/${controller}/${action}` },
+        ],
+        declaredRoutes: () => [
+          { method: "GET", path: "/OrdersController/show", to: "orders#show" },
+        ],
+      });
+      const packs = [{ ...pack, servedBeside: { staticDirectories: [] } }];
+      const listsOf = (json: string): Set<string> =>
+        new Set(
+          (JSON.parse(json) as BehavioralSummary[]).flatMap((summary) => {
+            const beside = readServedBesideMetadata(summary);
+            return beside === undefined
+              ? []
+              : [beside.entries.map((entry) => entry.path).join()];
+          }),
+        );
+
+      const first = await bothRuns(files(), packs, diagnostics);
+      const unchanged = await bothRuns(files(), packs, diagnostics);
+      write(
+        "app/controllers/orders_controller.rb",
+        "class OrdersController < ApplicationController\n  def index\n    Order.where(open: true)\n  end\nend\n",
+      );
+      const edited = await bothRuns(files(), packs, diagnostics);
+      const after = await bothRuns(files(), packs, diagnostics);
+
+      expect(diagnostics.map((one) => one.kind)).toEqual([
+        "miss",
+        "hit",
+        "partial",
+        "hit",
+      ]);
+      expect(listsOf(first.cold)).toEqual(new Set([""]));
+      expect(listsOf(edited.cold)).toEqual(new Set(["/OrdersController/show"]));
+      for (const { cached, cold } of [first, unchanged, edited, after]) {
+        expect(cached).toBe(cold);
+      }
     });
 
     it("keeps the number of a method when another file starts to call the first one with its name", async () => {

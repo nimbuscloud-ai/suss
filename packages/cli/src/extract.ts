@@ -108,6 +108,7 @@ import type {
   JavaScriptLeftOut,
   RenderNode,
   ServedBesideEntry,
+  ServedBesideMetadata,
   WrapperReference,
 } from "@suss/behavioral-ir";
 import type {
@@ -2347,15 +2348,38 @@ function relativizeServedBeside(
   if (servedBeside === undefined) {
     return;
   }
-  summary.metadata = withServedBesideMetadata(summary.metadata, {
-    ...servedBeside,
-    entries: servedBeside.entries
+  summary.metadata = withServedBesideMetadata(
+    summary.metadata,
+    relativeStatement(servedBeside, projectRoot),
+  );
+}
+
+/** The last root each statement was rewritten for, and the result, because every route of a pack has the same statement. */
+const relativeStatements = new WeakMap<
+  ServedBesideMetadata,
+  { projectRoot: string; relative: ServedBesideMetadata }
+>();
+
+function relativeStatement(
+  statement: ServedBesideMetadata,
+  projectRoot: string,
+): ServedBesideMetadata {
+  const known = relativeStatements.get(statement);
+  if (known?.projectRoot === projectRoot) {
+    return known.relative;
+  }
+
+  const relative = {
+    ...statement,
+    entries: statement.entries
       .map((entry) => ({
         ...entry,
         file: relativeIfAbsolute(projectRoot, entry.file),
       }))
       .sort(byPlace),
-  });
+  };
+  relativeStatements.set(statement, { projectRoot, relative });
+  return relative;
 }
 
 /** The adapters list the entries in the order they read the files, which `files` in a tsconfig can change. */
