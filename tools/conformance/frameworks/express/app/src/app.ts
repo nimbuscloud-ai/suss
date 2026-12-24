@@ -7,7 +7,7 @@ import express, {
 import { requireCard } from "./auth.js";
 import { books } from "./books.js";
 import { members } from "./members.js";
-import { scans } from "./scans.js";
+import { maps, scans } from "./scans.js";
 import { countCopies } from "./stock.js";
 
 export const app = express();
@@ -95,6 +95,7 @@ app.use("/staff", staff);
 app.use("/books", books);
 app.use("/members", members);
 app.use("/scans", scans);
+app.use("/maps", maps);
 
 app.use((_req, res) => {
   res.status(404).json({ error: "no such page" });
