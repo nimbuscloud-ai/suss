@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-nestjs-microservices",
-  "version": "0.42.4",
+  "version": "0.42.5",
   "type": "module",
   "description": "PatternPack for NestJS microservices: @EventPattern and @MessagePattern handlers become consumers, and each emit or send on a client becomes a message send on the same channel.",
   "keywords": [
@@ -46,8 +46,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/extractor": "0.42.4",
-    "@suss/recognize": "0.42.4",
+    "@suss/extractor": "0.42.5",
+    "@suss/recognize": "0.42.5",
     "zod": "^4.0.0"
   },
   "devDependencies": {
