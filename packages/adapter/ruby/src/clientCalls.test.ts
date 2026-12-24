@@ -530,8 +530,8 @@ describe("the ways a caller tests a status", () => {
       [GET, "status = other.code", "other.reload"],
     ],
     [
-      "a response the method sends again",
-      [GET, "status = r.code", "r = other.send_it"],
+      "another response of the same name",
+      [GET, "r = other.send_it", "status = r.code"],
     ],
     ["a status the method sets", [GET, "status = r.code", "r.code = 200"]],
   ])("leaves a copy of %s under the local's name", async (_, lines) => {
@@ -552,6 +552,18 @@ describe("the ways a caller tests a status", () => {
     expect(units[0]?.branches[0]?.conditions[0]?.structured).toMatchObject({
       left: { type: "unresolved", sourceText: "status" },
     });
+  });
+
+  it("reads a copy made before the method sends another request", async () => {
+    expect(
+      await statuses(
+        GET,
+        "status = r.code",
+        "r = other.send_it",
+        "return nil if status.to_i == 404",
+        "1",
+      ),
+    ).toEqual(MISSING_ONLY);
   });
 
   it("lists both ways through a test an arm ends with", async () => {
