@@ -1,0 +1,322 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/reassign/kept" },
+      "missing": true,
+      "bug": "The Namespace variable is reassigned before api.add_namespace(ns, path=\"/reassign\"). suss does not find /reassign/kept."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-first/a" },
+      "missing": true,
+      "bug": "The Namespace variable is reassigned between two add_namespace calls. suss does not find /reassign-first/a."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-second/b" },
+      "missing": true,
+      "bug": "Second Namespace assigned to the same variable is also missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/base" },
+      "missing": true,
+      "bug": "_mount_if_ns mounts a conditionally reassigned Namespace with a prefix parameter. suss does not resolve /if-kept/base."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/after-if" },
+      "missing": true,
+      "bug": "Second route on the conditionally reassigned Namespace in _mount_if_ns is also missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-replaced/after-if" },
+      "missing": true,
+      "bug": "Route on the replacement Namespace in _mount_if_ns is also missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/alpha/ping" },
+      "missing": true,
+      "bug": "loop_ns registers Ping via add_resource inside a loop with an f-string path. suss does not find /loop/alpha/ping."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/ping" },
+      "missing": true,
+      "bug": "Second loop iteration of add_resource with an f-string path is also missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/default/orders" },
+      "missing": true,
+      "bug": "_mount_collection registers routes with api.add_resource and a defaulted key. suss does not read api.add_resource."
+    },
+    {
+      "row": { "kind": "route", "path": "/default/tickets" },
+      "missing": true,
+      "bug": "Second call to _mount_collection using api.add_resource is also missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/reset/b" },
+      "missing": true,
+      "bug": "A called closure reassigns resettable via nonlocal before add_namespace. suss does not find /reset/b."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/a" },
+      "missing": true,
+      "bug": "An uncalled closure declares a nonlocal reassignment on uncalled. suss does not find /uncalled-reset/a."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/b" },
+      "missing": true,
+      "bug": "Second route on uncalled, also missing because of the uncalled nonlocal reassignment."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 200 and is reassigned to 202 inside an if. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 200 and is reassigned to 202 or 422 inside a loop. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/default-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts from a conditional expression and falls back to 200 when None. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-both-arms" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "code starts at 500 and is overwritten to 201 or 200 in both arms of an if/else. suss cannot tell what status is sent and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-key" },
+      "adds": { "statuses": [403] },
+      "bug": "tier is overwritten from \"guest\" to \"member\" before the guard check, so 403 can never happen. suss still includes 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/try-catch" },
+      "removes": { "statuses": [500] },
+      "bug": "code starts at 500 and is set to 200 after a call that can raise inside try. suss drops the 500 path when except leaves code unchanged."
+    },
+    {
+      "row": { "kind": "route", "path": "/subclass-field" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Created.__init__ calls super().__init__() and overwrites self.status from 400 to 201. suss cannot read reply.status and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-hook-after/item" },
+      "removes": { "statuses": [401] },
+      "bug": "hook_after.before_request(require_token) registered after the route still runs for it and can send 401. suss omits before_request hooks."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-hook-order/item" },
+      "removes": { "statuses": [401, 403] },
+      "bug": "hook_order registers require_token and require_role via before_request. suss omits both 401 and 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-g-ok/item" },
+      "removes": { "statuses": [401] },
+      "bug": "g_ok.before_request(check_member) can send 401 when x-member is missing. suss omits before_request hooks."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-g-reversed/item" },
+      "instead": { "statuses": [200] },
+      "bug": "check_member is registered before attach_member on g_reversed, so g.member is always unset and only 401 is sent. suss omits before_request hooks and reports only 200."
+    },
+    {
+      "row": { "kind": "route", "path": "/app-before/item" },
+      "removes": { "statuses": [401] },
+      "bug": "@app.before_request registered after the route still runs for /app-before/item and can send 401. suss omits app-level before_request hooks."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-on/secret" },
+      "missing": true,
+      "bug": "_mount_optional_guard passes url_prefix as a parameter to register_blueprint, so suss leaves /secret unmounted instead of resolving /cond-on/secret."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-off/secret" },
+      "missing": true,
+      "bug": "Second call to _mount_optional_guard with enforce=False is also missing its /cond-off prefix."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/secret",
+        "statuses": [200]
+      },
+      "bug": "Unmounted /secret from _mount_optional_guard, missing both its blueprint url_prefix and the conditional before_request 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-env/secret" },
+      "removes": { "statuses": [401] },
+      "bug": "cond_env.before_request(require_token) adds 401 on /cond-env/secret. suss omits before_request hooks."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/early" },
+      "removes": { "statuses": [401] },
+      "bug": "cross_bp.before_request(require_token) in cross_guard.py applies to /early registered in cross_early.py. suss omits 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/late" },
+      "removes": { "statuses": [401] },
+      "bug": "cross_bp.before_request(require_token) in cross_guard.py applies to /late registered in cross_late.py. suss omits 401."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-after/item" },
+      "instead": { "statuses": [200, 502] },
+      "bug": "err_after_api registers a 503 handler for BoomError after the route. suss picks err_before_api's 502 handler instead of err_after_api's 503."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-override/item" },
+      "instead": { "statuses": [200, 502] },
+      "bug": "A second @err_override_api.errorhandler(BoomError) overrides the earlier 502 handler with 503. suss keeps 502 instead of 503."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-scope/app" },
+      "instead": { "statuses": [200, 503] },
+      "bug": "api registers a 502 handler for AppBoomError while err_scope_api registers 503 for its blueprint. suss applies 503 to /err-scope/app instead of 502."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /app-before/item",
+        "severity": "warning",
+        "unit": "getAppBefore",
+        "statuses": [401]
+      },
+      "bug": "The app-level before_request 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-g-ok/item",
+        "severity": "warning",
+        "unit": "getBpGOk",
+        "statuses": [401]
+      },
+      "bug": "The blueprint before_request 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-g-reversed/item",
+        "severity": "warning",
+        "unit": "getBpGReversed",
+        "statuses": [401]
+      },
+      "bug": "Because /bp-g-reversed/item reports only 200 instead of 401, the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-hook-after/item",
+        "severity": "warning",
+        "unit": "getBpHookAfter",
+        "statuses": [401]
+      },
+      "bug": "The blueprint before_request 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-hook-order/item",
+        "severity": "warning",
+        "unit": "getBpHookOrder",
+        "statuses": [401, 403]
+      },
+      "bug": "The blueprint before_request 401 and 403 are missing, so both client branches are reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cond-env/secret",
+        "severity": "warning",
+        "unit": "getCondEnv",
+        "statuses": [401]
+      },
+      "bug": "The conditional before_request 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cross-file/early",
+        "severity": "warning",
+        "unit": "getCrossEarly",
+        "statuses": [401]
+      },
+      "bug": "The cross-file before_request 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cross-file/late",
+        "severity": "warning",
+        "unit": "getCrossLate",
+        "statuses": [401]
+      },
+      "bug": "The cross-file before_request 401 is missing, so the client's 401 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-after/item",
+        "severity": "warning",
+        "unit": "getErrAfter",
+        "statuses": [503]
+      },
+      "bug": "Because suss attaches 502 instead of 503 on /err-after/item, the client's 503 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-override/item",
+        "severity": "warning",
+        "unit": "getErrOverride",
+        "statuses": [503]
+      },
+      "bug": "Because suss attaches 502 instead of 503 on /err-override/item, the client's 503 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-scope/app",
+        "severity": "warning",
+        "unit": "getErrScopeApp",
+        "statuses": [502]
+      },
+      "bug": "Because suss attaches 503 instead of 502 on /err-scope/app, the client's 502 branch is reported as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /try-catch",
+        "severity": "warning",
+        "unit": "getTryCatch",
+        "statuses": [500]
+      },
+      "bug": "The except path's 500 is missing, so the client's 500 branch is reported as dead."
+    }
+  ]
+}
