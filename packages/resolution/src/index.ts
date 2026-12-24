@@ -264,6 +264,7 @@ export type {
   StepContext,
   StepPhrase,
 } from "./explain.js";
+export type { Statement } from "./name-values/statements.js";
 export type {
   ExplainResolvedKeyOptions,
   ExplainStats,

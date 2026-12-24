@@ -1497,14 +1497,14 @@ function settledWrite<T extends Node>(
 }
 
 /**
- * What a declaration's name comes down to. A name written once is its
- * initializer, and `binds` says so. A name written again is whatever
- * the last write left there, and saying `binds` about the initializer
- * would give every reader the value the name had before the module
- * finished.
+ * What a declaration's name comes down to for another module, or for a
+ * read the walk doesn't get to. A name written once is its initializer,
+ * and `binds` says so. A name the module writes again is what the module
+ * leaves in it once it's done.
  *
- * Which write that is comes from `valueLeftByWrites`. When it settles
- * on none of them, each write is recorded with `mayHold`.
+ * A name of a function has no such end, so `valueLeftByWrites` looks for
+ * the one write its other writes agree with. When it finds none, each
+ * write is recorded with `mayHold`.
  */
 function emitBindingValues(
   db: Database,
@@ -1531,6 +1531,10 @@ function emitBindingValues(
     if (over !== null) {
       fact(db, "elementOf", declarationId, emitValue(db, table, over));
     }
+    return;
+  }
+
+  if (stateKnownRead(db, table, declaration, declaration)) {
     return;
   }
 
@@ -1573,12 +1577,7 @@ function emitCandidateWrites(
 
 const reassignedUnstated = new Set<string>();
 
-/**
- * How many reassigned names this run settled on no one value for,
- * because control flow decides which write a reader sees. The number
- * says whether scoped reaching definitions is worth writing; the
- * design's order ends on measuring it.
- */
+/** How many names written again this run gave no one value, where the walk over the file couldn't say what a read gets. */
 export function reassignedNamesUnstated(): number {
   return reassignedUnstated.size;
 }
@@ -2056,16 +2055,29 @@ function stateRewrittenRead(
   reference: Identifier,
   declaration: LocalDeclaration,
 ): boolean {
+  if (!stateKnownRead(db, table, reference, declaration)) {
+    return false;
+  }
+  fact(db, "readsName", nodeId(reference), nodeId(declaration));
+  return true;
+}
+
+/** `read` is the name where it is read, or the declaration for a read by another module. */
+function stateKnownRead(
+  db: Database,
+  table: NodeTable,
+  read: Identifier | LocalDeclaration,
+  declaration: LocalDeclaration,
+): boolean {
   if (!readsMayDiffer(declaration)) {
     return false;
   }
-  const values = rewrittenValuesIn(db, table, reference.getSourceFile());
-  const id = nodeId(reference);
+  const values = rewrittenValuesIn(db, table, read.getSourceFile());
+  const id = nodeId(read);
   if (values === null || !values.isKnown(id)) {
     return false;
   }
   values.stateRead(db, id, id);
-  fact(db, "readsName", id, nodeId(declaration));
   return true;
 }
 
@@ -3743,9 +3755,8 @@ function emitLocalExportLists(
     }
   }
 
-  // `export default x` takes the value x has where the statement
-  // runs, not the live binding an export list gives, so a reassigned
-  // name is left unstated; the README beside this file says why.
+  // `export default x` takes the value x has where the statement runs,
+  // and an export list gives the live binding.
   for (const assignment of statementsOfKind(
     sourceFile,
     SyntaxKind.ExportAssignment,
@@ -3759,18 +3770,8 @@ function emitLocalExportLists(
     }
     const declarations = expression.getSymbol()?.getDeclarations() ?? [];
     for (const declaration of declarations) {
-      if (Node.isVariableDeclaration(declaration)) {
-        if (!isWrittenAgain(declaration)) {
-          emitExportedDeclaration(
-            db,
-            table,
-            filePath,
-            "default",
-            declaration,
-            emitExport,
-          );
-        }
-
+      if (declaresALocal(declaration) && readsMayDiffer(declaration)) {
+        emitExport(db, table, filePath, "default", expression);
         continue;
       }
       emitExportedDeclaration(

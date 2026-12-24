@@ -1898,22 +1898,32 @@ describe("a binding written more than once", () => {
     );
   });
 
-  it("resolves to nothing when the module reads it before the last write", () => {
+  it.each([
+    ["the module reads it before", "register(handler); handler = later;"],
+    [
+      "a branch wrote it before",
+      "if (slow) { handler = () => 'slow'; } handler = later;",
+    ],
+    [
+      "both arms write it",
+      "if (slow) { handler = later; } else { handler = later; }",
+    ],
+  ])("resolves to the last write when %s", (_, writes) => {
     const project = projectOf({
       "/mod.ts": `
+        declare const slow: boolean;
         declare function register(fn: unknown): void;
         function later() { return "later"; }
         let handler = () => "first";
-        register(handler);
-        handler = later;
+        ${writes}
         export { handler };
       `,
     });
     const store = new ResolutionStore();
 
-    expect(resolvedBody(store, bindingOf(project, "/mod.ts", "handler"))).toBe(
-      null,
-    );
+    expect(
+      resolvedBody(store, bindingOf(project, "/mod.ts", "handler")),
+    ).toContain('"later"');
   });
 
   it("reads a document off the write that survives", () => {

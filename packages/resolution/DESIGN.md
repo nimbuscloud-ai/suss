@@ -3367,11 +3367,11 @@ stays unresolved on purpose.
 
 **Which write a read sees, outside TypeScript.** TypeScript states what
 a name has at each read, as described under "What a name has at each
-read". The other languages have one answer for a whole name, and so does
-a TypeScript declaration another module imports. A name written twice in
-a module's own statement list does resolve that way. Those statements
-run once each, top to bottom, so anything importing the name gets the
-last write, and the adapter records that with `endsHolding`. A write
+read". The other languages have one answer for a whole name. A name
+written twice in a module's own statement list does resolve that way.
+Those statements run once each, top to bottom, so anything importing the
+name gets the last write, and the adapter records that with
+`endsHolding`. A write
 inside a branch, a loop or a function body is different. For those the
 adapter records `mayHold` once per write, and the rules step the name to
 every one of them. A caller that can use several values gets them all,
