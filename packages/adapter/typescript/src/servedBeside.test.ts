@@ -248,6 +248,27 @@ describe("what a file-convention framework serves beside its routes", () => {
     expect(wrapped?.map((entry) => entry.by)).toEqual(["unread"]);
   });
 
+  it("reads a config written with module.exports, in a program that takes JavaScript and in one that doesn't", async () => {
+    const files = {
+      "app/api/orders/route.ts": ROUTE,
+      "shop.config.js": `
+        const config = {
+          async rewrites() {
+            return [{ source: "/old/:path*", destination: "/new/:path*" }];
+          },
+        };
+        module.exports = config;
+      `,
+    };
+    const taken = await statedFor(files);
+    const leftOut = await statedFor(files, nextLike, { allowJs: false });
+
+    expect(taken?.map((entry) => [entry.by, entry.path])).toEqual([
+      ["rewrite", "/old/:path*"],
+    ]);
+    expect(leftOut).toEqual(taken);
+  });
+
   it("reads past a spread that cannot route a request, and not past one in a rule", async () => {
     const entries = await statedFor({
       "app/api/orders/route.ts": ROUTE,
@@ -347,9 +368,10 @@ describe("what a file-convention framework serves beside its routes", () => {
         export async function GET() { return Response.json({}); }
         export const { POST } = makeHandlers();
       `,
-      "pages/api/confirm.ts": `export { default } from "../../lib/confirm";\n`,
-      "lib/confirm.ts": `
-        export default function confirm(req, res) { return res.json({}); }
+      "pages/api/confirm.ts": `export { default } from "auth-kit";\n`,
+      "pages/api/invite.ts": `export { default } from "../../lib/invite";\n`,
+      "lib/invite.ts": `
+        export default function invite(req, res) { return res.json({}); }
       `,
     });
 

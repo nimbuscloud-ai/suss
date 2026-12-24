@@ -17,8 +17,13 @@ import { z } from "zod";
 
 import { compile, declarationsIn, describeDiscovery } from "@suss/recognize";
 
-import { typescriptHandlerEntries } from "./discovery.js";
-import { pythonHandlerEntries, rubyHandlerEntries } from "./entryPoints.js";
+import { nodeFunctions, typescriptHandlerEntries } from "./discovery.js";
+import {
+  pythonFunctions,
+  pythonHandlerEntries,
+  rubyFunctions,
+  rubyHandlerEntries,
+} from "./entryPoints.js";
 import { invokeDeclarations } from "./invokes.js";
 import { templatesForFiles } from "./templateIndex.js";
 import { HTTP_TERMINALS } from "./terminals.js";
@@ -27,7 +32,7 @@ import type { PythonPack } from "@suss/adapter-python";
 import type { RubyPack } from "@suss/adapter-ruby";
 import type {
   DeclaredDiscoveryPattern,
-  ManifestEntry,
+  ManifestMatch,
   PatternPack,
 } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
@@ -43,13 +48,14 @@ export { clearTemplateCache } from "./templateIndex.js";
  * What the extraction cache keys this pack's results on. Bump it on any
  * change to the units it finds or what it reads into them.
  */
-const VERSION = "2";
+const VERSION = "3";
 
-/** The handlers the template points at in each file, found by the path the `Handler` spells. */
+/** The handlers the template points at in each file, found by the path the `Handler` spells, and all the functions it deploys in the language. */
 function handlers(
-  entries: (filePath: string) => ManifestEntry[],
+  entries: ManifestMatch["entries"],
+  functions: NonNullable<ManifestMatch["functions"]>,
 ): DeclaredDiscoveryPattern {
-  return { kind: "handler", match: { type: "manifest", entries } };
+  return { kind: "handler", match: { type: "manifest", entries, functions } };
 }
 
 /**
@@ -64,7 +70,7 @@ export function awsLambdaFramework(
   _options: AwsLambdaPackOptions = {},
 ): PatternPack {
   const invokes = invokeDeclarations();
-  const found = handlers(typescriptHandlerEntries);
+  const found = handlers(typescriptHandlerEntries, nodeFunctions);
   return {
     name: "aws-lambda",
     version: VERSION,
@@ -184,7 +190,7 @@ export function awsLambdaPython(): PythonPack {
     version: VERSION,
     protocol: "http",
     discovery: [],
-    declaredDiscovery: [handlers(pythonHandlerEntries)],
+    declaredDiscovery: [handlers(pythonHandlerEntries, pythonFunctions)],
     discoveryInputs: templatesForFiles,
     // Powertools reads these from its own installed package.
     libraryEnvVars: [
@@ -213,7 +219,7 @@ export function awsLambdaRuby(): RubyPack {
     version: VERSION,
     protocol: "http",
     discovery: [],
-    declaredDiscovery: [handlers(rubyHandlerEntries)],
+    declaredDiscovery: [handlers(rubyHandlerEntries, rubyFunctions)],
     discoveryInputs: templatesForFiles,
   };
 }

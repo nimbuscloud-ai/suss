@@ -340,6 +340,17 @@ describe("a cache shared by the worktrees of a repository", () => {
           line: 3,
         },
       ],
+      handlersNotFound: [
+        {
+          pack: "aws-lambda",
+          manifest: path.join(checkout, "template.yaml"),
+          line: 4,
+          written: "src/a.handler",
+          reason: "noFunction",
+          file: path.join(checkout, "src/a.ts"),
+          sides: [],
+        },
+      ],
     });
     const { summaries, attribution } = summariesIn(main);
     const written = inputIn(main);

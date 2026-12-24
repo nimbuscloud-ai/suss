@@ -24,6 +24,7 @@ import {
   loadTemplateTree,
   qualifiedLogicalId,
   readAppSyncResolvers,
+  readResourceLines,
   readServerlessFunctions,
   type ServerlessHttpRoute,
   type ServerlessNonHttpEvent,
@@ -50,6 +51,14 @@ export interface HandlerEntry {
   exportName: string;
   httpRoutes: ServerlessHttpRoute[];
   nonHttpEvents: ServerlessNonHttpEvent[];
+  /** The `Runtime` the template states, such as `nodejs20.x`. */
+  runtime?: string;
+  codeElsewhere?: true;
+  /** The document that declares the function, and the line of its logical id. */
+  manifest: string;
+  line?: number;
+  /** Every module path the function can be in. */
+  modules: readonly string[];
 }
 
 /** Map from an absolute, extension-less module path to the handlers it backs. */
@@ -83,7 +92,10 @@ function manifestTree(manifestPath: string): TemplateTree {
         path: path.resolve(manifestPath),
         stackPath: [],
         template: translated.functions,
-        resourceLines: new Map(),
+        resourceLines: readResourceLines(
+          fs.readFileSync(manifestPath, "utf-8"),
+          "functions",
+        ),
         parameterTargets: new Map(),
       },
     ],
@@ -203,6 +215,8 @@ function indexForTemplate(templatePath: string): HandlerIndex {
           fn.codeUri,
           fn.modulePath,
         );
+        const modules = modulePathsOf(resolvedModule);
+        const line = document.resourceLines.get(fn.logicalId);
         const entry: HandlerEntry = {
           functionLogicalId: qualifiedLogicalId(
             document.stackPath,
@@ -213,8 +227,13 @@ function indexForTemplate(templatePath: string): HandlerIndex {
           exportName: fn.exportName,
           httpRoutes: fn.httpRoutes,
           nonHttpEvents: fn.nonHttpEvents,
+          ...(fn.runtime === undefined ? {} : { runtime: fn.runtime }),
+          ...(fn.codeElsewhere === undefined ? {} : { codeElsewhere: true }),
+          manifest: document.path,
+          ...(line === undefined ? {} : { line }),
+          modules,
         };
-        for (const modulePath of modulePathsOf(resolvedModule)) {
+        for (const modulePath of modules) {
           index.set(modulePath, [...(index.get(modulePath) ?? []), entry]);
         }
       }
@@ -271,6 +290,41 @@ export function handlersForFile(filePath: string): HandlerEntry[] {
   return index.get(toModulePath(filePath)) ?? [];
 }
 
+/** The template or service file above each of these files. */
+function templatesAbove(files: readonly string[]): Set<string> {
+  return new Set(
+    files.flatMap(
+      (file) => findTemplate(path.dirname(path.resolve(file))) ?? [],
+    ),
+  );
+}
+
+/**
+ * Every handler these files' templates declare for a runtime, `nodejs` or
+ * `python`, each from the template nearest to it. One with no runtime
+ * counts when the files include the one it should be in.
+ */
+export function handlersOver(
+  files: readonly string[],
+  runtime: string,
+): HandlerEntry[] {
+  const present = new Set(files.map(toModulePath));
+  const entries = [...templatesAbove(files)].flatMap((template) =>
+    [...indexForTemplate(template).values()]
+      .flat()
+      .filter(({ modules }) =>
+        modules.some((one) => findTemplate(path.dirname(one)) === template),
+      ),
+  );
+  return [...new Set(entries)].filter(
+    (entry) =>
+      entry.codeElsewhere !== true &&
+      (entry.runtime === undefined
+        ? entry.modules.some((module) => present.has(module))
+        : entry.runtime.startsWith(runtime)),
+  );
+}
+
 /**
  * Every template the run will read for these files: the one each file
  * resolves to, plus the nested stacks that template embeds. The adapter
@@ -281,16 +335,8 @@ export function handlersForFile(filePath: string): HandlerEntry[] {
  * both are memoized for the process, so the second pass costs nothing.
  */
 export function templatesForFiles(files: readonly string[]): string[] {
-  const roots = new Set<string>();
-  for (const file of files) {
-    const templatePath = findTemplate(path.dirname(path.resolve(file)));
-    if (templatePath !== null) {
-      roots.add(templatePath);
-    }
-  }
-
   const documents = new Set<string>();
-  for (const root of roots) {
+  for (const root of templatesAbove(files)) {
     indexForTemplate(root);
     for (const document of templateToDocuments.get(root) ?? [root]) {
       documents.add(document);

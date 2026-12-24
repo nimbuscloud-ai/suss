@@ -122,6 +122,42 @@ describe("resolvePackageExports", () => {
     expect(result.entries[0].subPath).toBe(".");
   });
 
+  it.each([
+    [{ main: "index.js" }, ["index.js"], "index.js"],
+    [{ main: "./lib/index.cjs" }, ["lib/index.cjs"], "lib/index.cjs"],
+    [{ main: "lib/index" }, ["lib/index.js"], "lib/index.js"],
+    [
+      { types: "index.d.ts", main: "index.js" },
+      ["index.d.ts", "index.js"],
+      "index.js",
+    ],
+    [
+      { main: "dist/index.js" },
+      ["dist/index.js", "src/index.mjs"],
+      "src/index.mjs",
+    ],
+    [{ main: "index.js" }, ["index.js", "index.ts"], "index.ts"],
+  ])(
+    "finds the source of a package with %j and the files %j",
+    (fields, files, source) => {
+      root = writeFixturePackage([
+        {
+          relPath: "package.json",
+          content: JSON.stringify({ name: "@acme/lib", ...fields }),
+        },
+        ...files.map((relPath) => ({ relPath, content: "" })),
+      ]);
+
+      const { entries } = resolvePackageExports(
+        path.join(root, "package.json"),
+      );
+
+      expect(entries.map((entry) => entry.sourceFile)).toEqual([
+        path.join(root, source),
+      ]);
+    },
+  );
+
   it("warns on pattern exports and unresolvable sub-paths", async () => {
     root = writeFixturePackage([
       {

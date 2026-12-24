@@ -848,6 +848,56 @@ describe("extract over a TypeScript project with a tsconfig, given --files", () 
     ]);
   });
 
+  it("prints the template's functions it can't find, and with named files only the ones those should have", async () => {
+    const dir = makeTempDir("suss-tsfiles-lambda-");
+    fs.mkdirSync(path.join(dir, "src"));
+    fs.writeFileSync(
+      path.join(dir, "template.yaml"),
+      [
+        "Resources:",
+        ...["a.handler", "a.gone", "b.handler"].map(
+          (handler, index) =>
+            `  Fn${index}: { Type: "AWS::Serverless::Function", Properties: { Runtime: nodejs20.x, Handler: src/${handler} } }`,
+        ),
+        "",
+      ].join("\n"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "src", "a.ts"),
+      "export const handler = async () => ({ statusCode: 200 });\n",
+    );
+    const tsconfig = tsconfigCovering(path.join(dir, "src"));
+    const printed: string[] = [];
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation((text) => {
+        printed.push(String(text));
+        return true;
+      });
+    const notFoundBy = async (files?: string[]): Promise<string[]> => {
+      printed.length = 0;
+      await extract({
+        tsconfig,
+        frameworks: ["aws-lambda"],
+        ...(files === undefined ? {} : { files }),
+      });
+      return [...printed.join("").matchAll(/the function (\S+),/g)].map(
+        (one) => one[1] ?? "",
+      );
+    };
+
+    try {
+      // The second run reads the stored summaries.
+      expect(await notFoundBy()).toEqual(["src/a.gone", "src/b.handler"]);
+      expect(await notFoundBy()).toEqual(["src/a.gone", "src/b.handler"]);
+      expect(await notFoundBy([path.join(dir, "src", "a.ts")])).toEqual([
+        "src/a.gone",
+      ]);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   it("gives the named files the same summaries a full walk gives them, for a pack with no template and one with no discovery", async () => {
     const dir = makeTempDir("suss-tsfiles-reach-");
     fs.mkdirSync(path.join(dir, "src"));

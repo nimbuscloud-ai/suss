@@ -175,6 +175,12 @@ describe("readResourceLines", () => {
     expect(readResourceLines("Resources: [a, b]\n").size).toBe(0);
     expect(readResourceLines("Resources:\n  ? [a]\n  : x\n").size).toBe(0);
   });
+
+  it("reads the lines of another section when it's given one", () => {
+    expect(
+      readResourceLines("service: a\nfunctions:\n  one: {}\n", "functions"),
+    ).toEqual(new Map([["one", 3]]));
+  });
 });
 
 describe("refTarget", () => {

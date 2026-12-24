@@ -16,6 +16,7 @@
 import {
   deployableUnit,
   exportedAs,
+  functionsDeployed,
   graphqlResolverUnits,
   handlerEntries,
   METADATA_NAMESPACE,
@@ -34,6 +35,10 @@ export function pythonHandlerEntries(filePath: string): ManifestEntry[] {
 export function rubyHandlerEntries(filePath: string): ManifestEntry[] {
   return handlerEntries(filePath, entryUnits, rubyHandlerPath);
 }
+
+export const pythonFunctions = functionsDeployed("python", entryUnits);
+
+export const rubyFunctions = functionsDeployed("ruby", entryUnits);
 
 /** `Billing::Handler.process` is a class method of `Billing::Handler`; a name with no dot is a method at the top of the file. */
 function rubyHandlerPath(

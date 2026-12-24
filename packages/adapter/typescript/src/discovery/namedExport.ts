@@ -47,7 +47,7 @@ function nameWrittenAt(expression: Node): string | null {
  * back to `"default"` for genuinely anonymous defaults
  * (`export default () => ...` or `export default function() {}`).
  */
-function resolveDefaultExportName(decl: Node, fn: FunctionRoot): string {
+export function resolveDefaultExportName(decl: Node, fn: FunctionRoot): string {
   // FunctionDeclaration and named FunctionExpression both expose
   // getName(); ArrowFunction does not. Prefer the explicit name when
   // present.
@@ -270,10 +270,12 @@ export function discoverNamedExports(
           ? null
           : resolutionToFunctionRoot(resolution, decl));
       // A default reached through a re-export belongs to the file that
-      // declares the function, which discovers it on its own turn.
+      // declares the function, which discovers it on its own turn. A
+      // route file serves its own path with it, so there it's a unit.
       if (
         fn !== null &&
         targetName === "default" &&
+        options.handlersInsideCalls !== true &&
         fn.getSourceFile() !== sourceFile
       ) {
         continue;

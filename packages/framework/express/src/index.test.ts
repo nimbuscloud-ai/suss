@@ -226,6 +226,31 @@ describe("expressFramework: however a file loads Express", () => {
   });
 
   it.each([
+    `exports.list = ${handler};\nrouter.get("/a", exports.list);`,
+    `exports["list"] = ${handler};\nrouter.get("/a", exports["list"]);`,
+    `module.exports.list = ${handler};\nrouter.get("/a", module.exports.list);`,
+    `module.exports.list = ${handler};\nrouter.get("/a", exports.list);`,
+    `module.exports = { list: ${handler} };\nrouter.get("/a", module.exports.list);`,
+    `const list = exports.list = ${handler};\nrouter.get("/a", list);`,
+    `exports.list = ${handler};\nrouter.get("/a", exports.list);\nmodule.exports = router;`,
+  ])(
+    "reads a handler the file takes back off its exports: %s",
+    async (code) => {
+      const router = `const router = require("express").Router();\n${code}`;
+
+      expect(await routesIn({ "/own/list.js": router })).toEqual(["GET /a"]);
+    },
+  );
+
+  it("reads no route from a handler that left the exports before the call", async () => {
+    expect(
+      await routesIn({
+        "/own/gone.js": `const router = require("express").Router();\nexports.list = ${handler};\nmodule.exports = { router };\nrouter.get("/a", module.exports.list);`,
+      }),
+    ).toEqual([]);
+  });
+
+  it.each([
     [
       "a project file called express",
       {

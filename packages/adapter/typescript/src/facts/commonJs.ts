@@ -18,7 +18,14 @@ import {
 import { peelParens, peelValue } from "../walk/unwrap.js";
 import { isNotYetPlaceholder } from "./assignments.js";
 
-import type { BinaryExpression, Expression, SourceFile } from "ts-morph";
+import type {
+  BinaryExpression,
+  CallExpression,
+  ElementAccessExpression,
+  Expression,
+  PropertyAccessExpression,
+  SourceFile,
+} from "ts-morph";
 
 /** The export name of what `module.exports = value` or `export = value` makes the whole module. */
 export const WHOLE_EXPORT_NAME = "export=";
@@ -239,7 +246,61 @@ interface ExportWrite {
   readonly joinsBoth: boolean;
 }
 
+const mergesByFile = createPerFileCache<readonly Node[]>();
+
+/**
+ * The objects a file copies onto its exports, as
+ * `Object.assign(module.exports, handlers)` does at the top of a file. No
+ * fact states them, so a call through a `require` doesn't follow one.
+ */
+export function commonJsMergesOf(sourceFile: SourceFile): readonly Node[] {
+  const known = mergesByFile.get(sourceFile);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = /\bexports\b/.test(sourceFile.getFullText())
+    ? statementsOfKind(sourceFile, SyntaxKind.ExpressionStatement).flatMap(
+        (statement) => {
+          const call = statement.getExpression();
+          const [target, ...copied] = isObjectAssign(call)
+            ? call.getArguments()
+            : [];
+          return target !== undefined && exportsObjectOf(target) !== null
+            ? copied
+            : [];
+        },
+      )
+    : [];
+  mergesByFile.set(sourceFile, found);
+  return found;
+}
+
+/** Whether a node is a call to the language's own `Object.assign`. */
+export function isObjectAssign(node: Node): node is CallExpression {
+  if (!Node.isCallExpression(node)) {
+    return false;
+  }
+  const callee = node.getExpression();
+  return (
+    Node.isPropertyAccessExpression(callee) &&
+    callee.getName() === "assign" &&
+    isFree(callee.getExpression(), "Object")
+  );
+}
+
+const writesByFile = createPerFileCache<readonly ExportWrite[]>();
+
 function exportWritesIn(sourceFile: SourceFile): readonly ExportWrite[] {
+  const known = writesByFile.get(sourceFile);
+  if (known !== undefined) {
+    return known;
+  }
+  const writes = readExportWrites(sourceFile);
+  writesByFile.set(sourceFile, writes);
+  return writes;
+}
+
+function readExportWrites(sourceFile: SourceFile): readonly ExportWrite[] {
   const writes: ExportWrite[] = [];
   forEachDescendantWhere(sourceFile, isAssignment, (node) => {
     const assignment = node as BinaryExpression;
@@ -326,12 +387,56 @@ function exportTargetOf(
   if (whole !== null) {
     return { through: whole, name: null };
   }
-  const object = Node.isPropertyAccessExpression(target)
-    ? exportsObjectOf(target.getExpression())
+  if (
+    !Node.isPropertyAccessExpression(target) &&
+    !Node.isElementAccessExpression(target)
+  ) {
+    return null;
+  }
+  const object = exportsObjectOf(target.getExpression());
+  const name = memberReadBy(target);
+  return object === null || name === null ? null : { through: object, name };
+}
+
+/** The name in `exports.load` or `exports["load"]`, or null for a computed one. */
+function memberReadBy(
+  target: PropertyAccessExpression | ElementAccessExpression,
+): string | null {
+  if (Node.isPropertyAccessExpression(target)) {
+    return target.getName();
+  }
+  const key = target.getArgumentExpression();
+  return Node.isStringLiteral(key) || Node.isNoSubstitutionTemplateLiteral(key)
+    ? key.getLiteralText()
     : null;
-  return object === null || !Node.isPropertyAccessExpression(target)
+}
+
+/** Whether a node is `exports` or `module.exports`, the object a CommonJS file hands out. */
+export function isOwnExportsObject(node: Node): boolean {
+  return exportsObjectOf(node) !== null;
+}
+
+/**
+ * What a file reads back with `exports.list` when no other file can get it,
+ * since the file ends with `module.exports = router`. Null when another file
+ * can, or when the file doesn't say which value it is.
+ */
+export function droppedExportReadBy(read: Node): Node | null {
+  const target = exportTargetOf(read);
+  if (target === null || target.name === null) {
+    return null;
+  }
+  const { through, name } = target;
+  const sourceFile = read.getSourceFile();
+  const [only, ...others] = exportWritesIn(sourceFile).filter(
+    (one) => one.name === name && one.through === through,
+  );
+  return only === undefined ||
+    others.length > 0 ||
+    !only.runsInOrder ||
+    commonJsExportsOf(sourceFile).has(name)
     ? null
-    : { through: object, name: target.getName() };
+    : only.value;
 }
 
 function exportsObjectOf(node: Node): ExportWrite["through"] | null {

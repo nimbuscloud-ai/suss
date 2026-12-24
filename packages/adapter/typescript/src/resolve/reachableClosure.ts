@@ -56,6 +56,7 @@ import {
   withDependencySink,
 } from "../depTracking.js";
 import { functionNameOrAnon } from "../discovery/graphqlShared.js";
+import { resolveDefaultExportName } from "../discovery/namedExport.js";
 import { functionValuesOf } from "../discovery/resolveValue.js";
 import { startLineOf } from "../lines.js";
 import { moduleInitName } from "../moduleInit.js";
@@ -1296,9 +1297,9 @@ const NO_RECOGNIZERS: ClosureRecognizers = { invocation: [], access: [] };
  */
 export function recognizerOnlyRoots(
   packsByFile: ReadonlyMap<SourceFile, PatternPack[]>,
+  store: Pick<ResolutionStore, "exportsOf">,
 ): ReachableCandidate[] {
-  const roots: ReachableCandidate[] = [];
-  for (const [sourceFile, packs] of packsByFile) {
+  return [...packsByFile].flatMap(([sourceFile, packs]) => {
     const recognizerOnly = packs.some(
       (pack) =>
         pack.discovery.length === 0 &&
@@ -1306,33 +1307,59 @@ export function recognizerOnlyRoots(
           (pack.accessRecognizers?.length ?? 0) > 0),
     );
     if (!recognizerOnly) {
-      continue;
+      return [];
     }
-    for (const declaration of sourceFile.getFunctions()) {
-      if (declaration.isExported() && hasBody(declaration)) {
-        roots.push({
-          func: declaration,
-          name: declaration.getName() ?? "<anon>",
-        });
-      }
-    }
-    for (const variableStatement of sourceFile.getVariableStatements()) {
-      if (!variableStatement.isExported()) {
-        continue;
-      }
-      for (const declaration of variableStatement.getDeclarations()) {
-        const init = declaration.getInitializer();
-        if (
-          init !== undefined &&
-          (Node.isArrowFunction(init) || Node.isFunctionExpression(init)) &&
-          hasBody(init)
-        ) {
-          roots.push({ func: init, name: declaration.getName() });
+
+    // A function another file declares is a root of that file.
+    const byFunction = new Map<Node, ReachableCandidate>();
+    for (const [exportName, declarations] of store.exportsOf(sourceFile)) {
+      for (const declaration of declarations) {
+        const root = exportedRoot(declaration, exportName);
+        if (root !== null && root.func.getSourceFile() === sourceFile) {
+          byFunction.set(root.func, root);
         }
       }
     }
+    const isDeclared = ({ func }: ReachableCandidate): boolean =>
+      Node.isFunctionDeclaration(func);
+    const roots = [...byFunction.values()];
+    return [
+      ...roots.filter(isDeclared),
+      ...roots.filter((root) => !isDeclared(root)),
+    ];
+  });
+}
+
+/** An exported function, under its export's name unless that is `default` or it's declared under another. */
+function exportedRoot(
+  declaration: Node,
+  exportName: string,
+): ReachableCandidate | null {
+  if (Node.isFunctionDeclaration(declaration)) {
+    return hasBody(declaration)
+      ? { func: declaration, name: declaration.getName() ?? "<anon>" }
+      : null;
   }
-  return roots;
+  if (Node.isVariableDeclaration(declaration)) {
+    const func = writtenFunction(declaration.getInitializer());
+    return func === null ? null : { func, name: declaration.getName() };
+  }
+  const func = writtenFunction(declaration);
+  if (func === null) {
+    return null;
+  }
+  return exportName === "default"
+    ? { func, name: resolveDefaultExportName(declaration, func) }
+    : { func, name: exportName };
+}
+
+function writtenFunction(value: Node | undefined): FunctionRoot | null {
+  return (Node.isArrowFunction(value) ||
+    Node.isFunctionExpression(value) ||
+    Node.isMethodDeclaration(value)) &&
+    hasBody(value)
+    ? value
+    : null;
 }
 
 /**
