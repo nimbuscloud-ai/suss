@@ -193,8 +193,9 @@ conditionalBranch(x, b)     x is a conditional expression and b is one
                             used as a value. Every language keeps a
                             conditional a written value, which the value
                             evaluator reads with its test, so only
-                            passedOn and a call through a table read
-                            in a branch read this
+                            passedOn, a call through a table read in a
+                            branch, and the step to the class an arm is
+                            one of read this
 instanceOf(x, cls)          x is one of cls, and nothing says which: a
                             method's receiver, or a name Python
                             annotates with a type. cls can be a name
