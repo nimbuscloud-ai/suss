@@ -1,0 +1,44 @@
+{
+  "packages": { "fastify": "5.12.10", "@fastify/sensible": "6.0.8" },
+  "routes": [
+    { "method": "GET", "path": "/guarded/order", "statuses": [200, 401] },
+    { "method": "GET", "path": "/late-body/object", "statuses": [203] },
+    { "method": "GET", "path": "/late-body/text", "statuses": [200] },
+    { "method": "GET", "path": "/late-error/order", "statuses": [200, 409] },
+    { "method": "GET", "path": "/late-every/created", "statuses": [202] },
+    { "method": "GET", "path": "/late-every/error", "statuses": [202] },
+    { "method": "GET", "path": "/outer/http", "statuses": [200, 404] },
+    {
+      "method": "GET",
+      "path": "/outer/inner/conflict",
+      "statuses": [200, 409]
+    },
+    { "method": "GET", "path": "/outer/inner/other", "statuses": [200, 404] },
+    { "method": "GET", "path": "/outer/plain", "statuses": [200, 503] },
+    { "method": "GET", "path": "/outer/route-handler", "statuses": [200, 418] },
+    { "method": "GET", "path": "/own-not-found/not-found", "statuses": [410] },
+    { "method": "GET", "path": "/raised/argument", "statuses": [200, 410] },
+    { "method": "GET", "path": "/raised/changed", "statuses": [200, 409] },
+    { "method": "GET", "path": "/raised/library", "statuses": [200, 409] },
+    {
+      "method": "GET",
+      "path": "/raised/library-reply",
+      "statuses": [200, 404]
+    },
+    { "method": "GET", "path": "/raised/not-found", "statuses": [404] },
+    { "method": "GET", "path": "/raised/own-status", "statuses": [200, 404] },
+    { "method": "GET", "path": "/raised/plain", "statuses": [200, 500] },
+    { "method": "GET", "path": "/raised/sent", "statuses": [201, 410] },
+    {
+      "method": "GET",
+      "path": "/raised/status-before",
+      "statuses": [200, 400]
+    },
+    { "method": "GET", "path": "/statuses/header", "statuses": [201] },
+    { "method": "GET", "path": "/statuses/hook", "statuses": [202] },
+    { "method": "GET", "path": "/statuses/redirect", "statuses": [301] },
+    { "method": "GET", "path": "/statuses/redirect-code", "statuses": [303] },
+    { "method": "GET", "path": "/statuses/redirect-plain", "statuses": [302] },
+    { "method": "GET", "path": "/writes/order", "statuses": [200, 422] }
+  ]
+}

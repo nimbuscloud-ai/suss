@@ -1,0 +1,625 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/guarded/order"
+      },
+      "removes": {
+        "statuses": [401]
+      },
+      "bug": "The hook throws an error with the status 401, and the plugin's error handler sends it. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/late-body/object"
+      },
+      "adds": {
+        "statuses": [200]
+      },
+      "removes": {
+        "statuses": [203]
+      },
+      "bug": "The preSerialization hook sets the status to 203 for a body that Fastify turns into JSON. suss gives the route its own 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/late-error/order"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The onSend hook throws an error with the status 409, and Fastify sends it without asking the plugin's error handler. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/late-every/created"
+      },
+      "adds": {
+        "statuses": [201]
+      },
+      "removes": {
+        "statuses": [202]
+      },
+      "bug": "The onSend hook sets the status to 202 for every response. suss gives the route its own 201."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/late-every/error"
+      },
+      "adds": {
+        "statuses": [200]
+      },
+      "removes": {
+        "statuses": [202]
+      },
+      "bug": "The onSend hook sets the status to 202 for every response, the one for an error as well. suss gives the route its own 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/outer/http"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "The plugin's error handler sends the 404 the error has. suss doesn't read setErrorHandler."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/outer/inner/conflict"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The inner plugin's error handler takes the ConflictError and sends 409. suss doesn't read setErrorHandler."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/outer/inner/other"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "The inner plugin's error handler throws the error again, and the outer one sends its 404. suss doesn't read setErrorHandler."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/outer/plain"
+      },
+      "removes": {
+        "statuses": [503]
+      },
+      "bug": "The plugin's error handler sends 503 for an error without a status. suss doesn't read setErrorHandler."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/outer/route-handler"
+      },
+      "removes": {
+        "statuses": [418]
+      },
+      "bug": "The route has an errorHandler in its options, and it sends 418 before the plugin's handler gets the error. suss reads neither of them."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/own-not-found/not-found"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "reply.callNotFound() runs the plugin's own handler, which sends 410. suss gives the route no status."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/argument"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "Fastify sends 410, the status of the error the route gives to check. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/changed"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The route sets the error's statusCode to 409 before it throws it, and Fastify sends 409. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/library"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "app.httpErrors.conflict() from @fastify/sensible makes an error with the status 409, and Fastify sends it. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/library-reply"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "reply.notFound() from @fastify/sensible sends 404. suss doesn't know the method."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/not-found"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "reply.callNotFound() sends 404, because the app has no handler of its own for that. suss gives the route no status."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/own-status"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "Fastify sends the statusCode of the thrown error, here 404. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/plain"
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "Fastify sends 500 for an error without a status. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/sent"
+      },
+      "adds": {
+        "statuses": [200]
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "Fastify treats an error passed to reply.send as if it was thrown and sends its status, 410. suss says that the error goes out as a body with a 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/status-before"
+      },
+      "removes": {
+        "statuses": [400]
+      },
+      "bug": "Fastify sends the 400 that was set before the throw, because the error has no status. suss gives the route no status for the throw."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/statuses/header"
+      },
+      "removes": {
+        "statuses": [201]
+      },
+      "bug": "The send comes at the end of a chain that sets the status 201 and a header. suss doesn't follow the chain past header()."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/statuses/hook"
+      },
+      "adds": {
+        "statuses": [200]
+      },
+      "removes": {
+        "statuses": [202]
+      },
+      "bug": "The route's preHandler sets the status to 202, and the returned object goes out with it. suss says 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/statuses/redirect"
+      },
+      "adds": {
+        "statuses": [302]
+      },
+      "removes": {
+        "statuses": [301]
+      },
+      "bug": "reply.redirect(url) sends the 301 that was set before it. suss says 302."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/statuses/redirect-code"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [303]
+      },
+      "bug": "reply.redirect(url, 303) sends 303. suss takes the first argument for the status, so it lists one it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/writes/order"
+      },
+      "removes": {
+        "statuses": [422]
+      },
+      "bug": "The error handler sets the error's statusCode to 422 and sends that. suss doesn't read setErrorHandler."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/own-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getOwnStatus",
+        "statuses": [404]
+      },
+      "bug": "suss tells getOwnStatus that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/status-before",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getStatusBefore",
+        "statuses": [400]
+      },
+      "bug": "suss tells getStatusBefore that its branch for 400 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/changed",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getChanged",
+        "statuses": [409]
+      },
+      "bug": "suss tells getChanged that its branch for 409 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/argument",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getArgument",
+        "statuses": [410]
+      },
+      "bug": "suss tells getArgument that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/sent",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getSent",
+        "statuses": [410]
+      },
+      "bug": "suss tells getSent that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/library",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLibrary",
+        "statuses": [409]
+      },
+      "bug": "suss tells getLibrary that its branch for 409 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/library-reply",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getLibraryReply",
+        "statuses": [404]
+      },
+      "bug": "suss tells getLibraryReply that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/not-found",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getNotFound",
+        "statuses": [404]
+      },
+      "bug": "suss tells getNotFound that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /own-not-found/not-found",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getOwnNotFound",
+        "statuses": [410]
+      },
+      "bug": "suss tells getOwnNotFound that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /outer/http",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getOuterHttp",
+        "statuses": [404]
+      },
+      "bug": "suss tells getOuterHttp that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /outer/route-handler",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getRouteHandler",
+        "statuses": [418]
+      },
+      "bug": "suss tells getRouteHandler that its branch for 418 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /outer/inner/conflict",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getInnerConflict",
+        "statuses": [409]
+      },
+      "bug": "suss tells getInnerConflict that its branch for 409 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /outer/inner/other",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getInnerOther",
+        "statuses": [404]
+      },
+      "bug": "suss tells getInnerOther that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /writes/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getWrites",
+        "statuses": [422]
+      },
+      "bug": "suss tells getWrites that its branch for 422 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /guarded/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getGuarded",
+        "statuses": [401]
+      },
+      "bug": "suss tells getGuarded that its branch for 401 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /statuses/hook",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getHook",
+        "statuses": [202]
+      },
+      "bug": "suss tells getHook that its branch for 202 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /statuses/redirect",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getRedirect",
+        "statuses": [302]
+      },
+      "bug": "suss tells getRedirect to handle 302, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /statuses/redirect",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getRedirect",
+        "statuses": [301]
+      },
+      "bug": "suss tells getRedirect that its branch for 301 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /statuses/redirect-code",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getRedirectCode",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getRedirectCode that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /statuses/redirect-code",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getRedirectCode",
+        "statuses": [303]
+      },
+      "bug": "suss tells getRedirectCode that its branch for 303 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /statuses/header",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getHeader",
+        "statuses": [201]
+      },
+      "bug": "suss tells getHeader that its branch for 201 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /late-every/created",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getLateCreated",
+        "statuses": [202]
+      },
+      "bug": "suss tells getLateCreated that its branch for 202 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /late-every/error",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getLateEveryError",
+        "statuses": [202]
+      },
+      "bug": "suss tells getLateEveryError that its branch for 202 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /late-body/object",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getLateObject",
+        "statuses": [203]
+      },
+      "bug": "suss tells getLateObject that its branch for 203 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /late-error/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLateError",
+        "statuses": [409]
+      },
+      "bug": "suss tells getLateError that its branch for 409 never runs, because it doesn't list that status for the route."
+    }
+  ]
+}

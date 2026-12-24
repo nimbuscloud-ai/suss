@@ -76,7 +76,7 @@ A difference no entry explains fails the test, with a line per missing row, extr
 
 ## The framework apps
 
-`frameworks/` has one small app per web framework, written the way the framework's own guides show. The apps whose name ends in `-order` are beside them. They exercise registration order, reassignment, middleware, and error-handler ordering. A few cases in the order apps (a router variable that gets a second router, `"stale"` then `"fresh"`, `code = 400; code = 201`, and `router.dependencies.append`) are there for the rules and rarely appear in production apps. Each one is compared with what the framework sends when the app runs:
+`frameworks/` has one small app per web framework, written the way the framework's own guides show. The apps whose name ends in `-order` are beside them. They exercise registration order, reassignment, middleware, and error-handler ordering. The ones that end in `-errors` have a route for each way an error or an earlier line decides which status is sent. A few cases in the order apps (a router variable that gets a second router, `"stale"` then `"fresh"`, `code = 400; code = 201`, and `router.dependencies.append`) are there for the rules and rarely appear in production apps. Each one is compared with what the framework sends when the app runs:
 
 | file | contents |
 |---|---|

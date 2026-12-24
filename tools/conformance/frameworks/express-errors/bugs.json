@@ -1,0 +1,549 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/again/order"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [503]
+      },
+      "bug": "raisesAgain throws an error with the status 503, and ownStatus after it sends that status. suss doesn't read the choice between error.status and 500 in ownStatus, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/base-first/sold-out"
+      },
+      "adds": {
+        "statuses": [410]
+      },
+      "bug": "conflicts comes first and takes every ConflictError, so it sends 409 for a SoldOutError as well. suss also lists the 410 of the handler after it, which never runs."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/guarded/order"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [401]
+      },
+      "bug": "The middleware throws an error with the status 401, and ownStatus sends it. suss doesn't read the choice between error.status and 500, so the 401 is missing and it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/passed-on/callback"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "The helper passes a NotFoundError to the callback it gets, which is next, and Express sends 404. suss doesn't follow next into the helper."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/passed-on/error"
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "Express sends 500 for an error that is passed to next. suss doesn't count next(error) as an error."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/passed-on/helper"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "The helper calls next with a NotFoundError, and Express sends 404. suss doesn't follow next into the helper."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/passed-on/own-status"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "Express sends the status of an error that is passed to next, here 404. suss doesn't count next(error) as an error."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/argument"
+      },
+      "adds": {
+        "statuses": [500]
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "Express sends 410, the status of the error the route gives to check. suss doesn't know which error check throws and says 500."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/changed"
+      },
+      "adds": {
+        "statuses": [500]
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The route sets the error's status to 409 before it throws it, and Express sends 409. suss says 500."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/package"
+      },
+      "adds": {
+        "statuses": [500]
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "createError(404) from http-errors makes an error with the status 404, and Express sends it. suss says 500."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/table"
+      },
+      "adds": {
+        "statuses": [500]
+      },
+      "removes": {
+        "statuses": [404, 410]
+      },
+      "bug": "The error comes out of a table, and Express sends its status, 404 or 410. suss says 500."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/unknown"
+      },
+      "adds": {
+        "statuses": [500]
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "Middleware keeps an error with the status 410 in res.locals, and the route throws it through check. suss says 500."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reads/http"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "ownStatus sends the 404 the error has. suss doesn't read the choice between error.status and 500, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reads/plain"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "ownStatus sends 500 for an error that isn't an HttpError. suss doesn't read the choice between error.status and 500, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/statuses/before-next"
+      },
+      "adds": {
+        "statuses": [200]
+      },
+      "removes": {
+        "statuses": [202]
+      },
+      "bug": "The middleware sets the status to 202 and calls next(), so the route's res.json sends 202. suss says 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/subclass-first/sold-out"
+      },
+      "adds": {
+        "statuses": [409]
+      },
+      "bug": "soldOut comes first, takes the SoldOutError and sends 410. suss also lists the 409 of the handler after it, which never gets this error."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/writes/order"
+      },
+      "adds": {
+        "statuses": [404]
+      },
+      "removes": {
+        "statuses": [422]
+      },
+      "bug": "The handler sets the error's status to 422 and sends that. suss says 404, the status the error had when it was thrown."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /statuses/before-next",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBeforeNext",
+        "statuses": [202]
+      },
+      "bug": "suss tells getBeforeNext that its branch for 202 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /passed-on/own-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getPassedOnOwnStatus",
+        "statuses": [404]
+      },
+      "bug": "suss tells getPassedOnOwnStatus that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /passed-on/helper",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getHelper",
+        "statuses": [404]
+      },
+      "bug": "suss tells getHelper that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /passed-on/callback",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCallback",
+        "statuses": [404]
+      },
+      "bug": "suss tells getCallback that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /raised/package",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getPackage",
+        "statuses": [500]
+      },
+      "bug": "suss tells getPackage to handle 500, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/package",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getPackage",
+        "statuses": [404]
+      },
+      "bug": "suss tells getPackage that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /raised/changed",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getChanged",
+        "statuses": [500]
+      },
+      "bug": "suss tells getChanged to handle 500, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/changed",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getChanged",
+        "statuses": [409]
+      },
+      "bug": "suss tells getChanged that its branch for 409 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /raised/table",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTable",
+        "statuses": [500]
+      },
+      "bug": "suss tells getTable to handle 500, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/table",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getTable",
+        "statuses": [404]
+      },
+      "bug": "suss tells getTable that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/table",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getTable",
+        "statuses": [410]
+      },
+      "bug": "suss tells getTable that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /raised/argument",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getArgument",
+        "statuses": [500]
+      },
+      "bug": "suss tells getArgument to handle 500, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/argument",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getArgument",
+        "statuses": [410]
+      },
+      "bug": "suss tells getArgument that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /raised/unknown",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getUnknown",
+        "statuses": [500]
+      },
+      "bug": "suss tells getUnknown to handle 500, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/unknown",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getUnknown",
+        "statuses": [410]
+      },
+      "bug": "suss tells getUnknown that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /base-first/sold-out",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBaseFirst",
+        "statuses": [410]
+      },
+      "bug": "suss tells getBaseFirst to handle 410, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /subclass-first/sold-out",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getSubclassFirstSoldOut",
+        "statuses": [409]
+      },
+      "bug": "suss tells getSubclassFirstSoldOut to handle 409, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /again/order",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getAgain",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getAgain that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /reads/http",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getReadsHttp",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getReadsHttp that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /reads/http",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getReadsHttp",
+        "statuses": [404]
+      },
+      "bug": "suss tells getReadsHttp that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /reads/plain",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getReadsPlain",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getReadsPlain that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /writes/order",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getWrites",
+        "statuses": [404]
+      },
+      "bug": "suss tells getWrites to handle 404, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /writes/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getWrites",
+        "statuses": [422]
+      },
+      "bug": "suss tells getWrites that its branch for 422 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /guarded/order",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getGuarded",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getGuarded that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /guarded/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getGuarded",
+        "statuses": [401]
+      },
+      "bug": "suss tells getGuarded that its branch for 401 never runs, because it doesn't list that status for the route."
+    }
+  ]
+}

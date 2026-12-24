@@ -1,0 +1,75 @@
+{
+  "requests": [
+    { "route": "GET /raised/plain", "url": "/raised/plain" },
+    { "route": "GET /raised/plain", "url": "/raised/plain?fail=1" },
+    { "route": "GET /raised/own-status", "url": "/raised/own-status" },
+    { "route": "GET /raised/own-status", "url": "/raised/own-status?fail=1" },
+    { "route": "GET /raised/status-before", "url": "/raised/status-before" },
+    {
+      "route": "GET /raised/status-before",
+      "url": "/raised/status-before?fail=1"
+    },
+    { "route": "GET /raised/changed", "url": "/raised/changed" },
+    { "route": "GET /raised/changed", "url": "/raised/changed?fail=1" },
+    { "route": "GET /raised/argument", "url": "/raised/argument" },
+    { "route": "GET /raised/argument", "url": "/raised/argument?fail=1" },
+    { "route": "GET /raised/sent", "url": "/raised/sent" },
+    { "route": "GET /raised/sent", "url": "/raised/sent?fail=1" },
+    { "route": "GET /raised/library", "url": "/raised/library" },
+    { "route": "GET /raised/library", "url": "/raised/library?fail=1" },
+    { "route": "GET /raised/library-reply", "url": "/raised/library-reply" },
+    {
+      "route": "GET /raised/library-reply",
+      "url": "/raised/library-reply?fail=1"
+    },
+    { "route": "GET /raised/not-found", "url": "/raised/not-found" },
+    {
+      "route": "GET /own-not-found/not-found",
+      "url": "/own-not-found/not-found"
+    },
+
+    { "route": "GET /outer/http", "url": "/outer/http" },
+    { "route": "GET /outer/http", "url": "/outer/http?fail=1" },
+    { "route": "GET /outer/plain", "url": "/outer/plain" },
+    { "route": "GET /outer/plain", "url": "/outer/plain?fail=1" },
+    { "route": "GET /outer/route-handler", "url": "/outer/route-handler" },
+    {
+      "route": "GET /outer/route-handler",
+      "url": "/outer/route-handler?fail=1"
+    },
+    { "route": "GET /outer/inner/conflict", "url": "/outer/inner/conflict" },
+    {
+      "route": "GET /outer/inner/conflict",
+      "url": "/outer/inner/conflict?fail=1"
+    },
+    { "route": "GET /outer/inner/other", "url": "/outer/inner/other" },
+    { "route": "GET /outer/inner/other", "url": "/outer/inner/other?fail=1" },
+    { "route": "GET /writes/order", "url": "/writes/order" },
+    { "route": "GET /writes/order", "url": "/writes/order?fail=1" },
+    { "route": "GET /guarded/order", "url": "/guarded/order" },
+    {
+      "route": "GET /guarded/order",
+      "url": "/guarded/order",
+      "headers": { "x-token": "ok" }
+    },
+
+    { "route": "GET /statuses/hook", "url": "/statuses/hook" },
+    { "route": "GET /statuses/redirect", "url": "/statuses/redirect" },
+    {
+      "route": "GET /statuses/redirect-plain",
+      "url": "/statuses/redirect-plain"
+    },
+    {
+      "route": "GET /statuses/redirect-code",
+      "url": "/statuses/redirect-code"
+    },
+    { "route": "GET /statuses/header", "url": "/statuses/header" },
+    { "route": "GET /late-every/created", "url": "/late-every/created" },
+    { "route": "GET /late-every/error", "url": "/late-every/error" },
+    { "route": "GET /late-every/error", "url": "/late-every/error?fail=1" },
+    { "route": "GET /late-body/object", "url": "/late-body/object" },
+    { "route": "GET /late-body/text", "url": "/late-body/text" },
+    { "route": "GET /late-error/order", "url": "/late-error/order" },
+    { "route": "GET /late-error/order", "url": "/late-error/order?fail=1" }
+  ]
+}
