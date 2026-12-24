@@ -137,6 +137,32 @@ A read of the whole row has no columns. A write has `*` when suss says that it s
 
 suss has no way to say that a write is undone, so for `kept` a write counts on every path that lists it.
 
+### Ways to pass an app on
+
+A server often hands its app to a function in another file, and that function adds the routes:
+
+```js
+const { mountPages } = require("./pages");
+mountPages(app);
+```
+
+`frameworks/passed-app/` has 78 ways to do this with Express and 16 with FastAPI. Each form is a folder with a small server. The names say what is different, such as `bind`, `field-of-a-class` or `loop-over-list`. The Express forms that start with `guarded-` vary how the function is found, and add a guard after the routes, so no route may get its 401.
+
+suss reads all the forms of a framework in one run, so a form with imports of its own needs a module name of its own. `src/passedApp.test.ts` compares each form with `recorded.json` and gives it one of these grades:
+
+| grade | meaning |
+|---|---|
+| right | every route is there with its statuses |
+| in doubt | a route is left out, and suss says that it couldn't read something there |
+| silent | a route is left out without a word, so `check` reports a 404 for its clients |
+| wrong | suss lists a route or a status that the form doesn't have |
+
+`mayBeUnread` in a framework's `app.json` lists the forms with a part nobody can know from the source, such as a route that a library adds. Those are right when suss says that the part is unread.
+
+`bugs.json` has the forms that aren't right yet, grouped by what suss says about them. When a form gets another grade or another detail, its test fails until the entry changes.
+
+After you change a form, run `npm run -w @suss/conformance passed-app:record`. It installs each framework in a temporary folder, starts all the forms with the `serve` file, and writes `recorded.json`. A form with two apps needs `two-apps` in its name.
+
 ### Adding a framework
 
 1. Write `frameworks/<name>/app/` yourself. Don't copy files out of a framework's starter template. Start the server on the port in `PORT`.

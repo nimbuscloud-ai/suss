@@ -1,0 +1,19 @@
+{
+  "lang": "typescript",
+  "packs": ["express"],
+  "install": "npm",
+  "start": ["node", "serve.js"],
+  "env": { "KIND": "a", "METHOD": "get", "NOTES": "/notes" },
+  "packages": ["express"],
+  "versions": ["5"],
+  "mayBeUnread": {
+    "all-with-a-library-handler": "status",
+    "computed-method-name": "route",
+    "library-handler": "status",
+    "library-handler-factory": "status",
+    "library-middleware": "route",
+    "library-middleware-path": "route",
+    "passed-to-a-library": "route",
+    "unread-path": "route"
+  }
+}
