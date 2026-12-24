@@ -44,6 +44,12 @@ function endingsOf(units: readonly BehavioralSummary[]): unknown[] {
     .map(endingOf);
 }
 
+/** Whether a unit only says that suss couldn't read all the resolvers, which is right when one of them is missing. */
+function saysPartUnread({ identity }: BehavioralSummary): boolean {
+  const semantics = identity.boundaryBinding?.semantics;
+  return semantics?.name === "graphql-resolver" && semantics.fieldName === "";
+}
+
 /** How a program is compared when it is about units of these kinds, the first of which can refuse. */
 export function comparedAsUnits(...kinds: readonly string[]): UnitComparison {
   return comparedAsUnitsWhere((summary) => kinds.includes(summary.kind));
@@ -61,11 +67,13 @@ export function comparedAsUnitsWhere(
   const compare: ProgramSeed["compare"] = (direct, rewritten) => {
     const before = direct.filter(isUnit);
     const after = rewritten.filter(isUnit);
-    if (missingFrom(after.map(unitOf), before.map(unitOf)).length > 0) {
+    const added = missingFrom(after.map(unitOf), before.map(unitOf));
+    const [lost] = missingFrom(before.map(unitOf), after.map(unitOf));
+    const unread = new Set(after.filter(saysPartUnread).map(unitOf));
+    if (added.some((unit) => lost === undefined || !unread.has(unit))) {
       return wrong("another unit");
     }
 
-    const [lost] = missingFrom(before.map(unitOf), after.map(unitOf));
     if (lost !== undefined) {
       return missing(`no ${lost.split(" ")[0]}`);
     }
