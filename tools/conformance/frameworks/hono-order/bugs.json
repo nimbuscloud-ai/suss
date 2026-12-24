@@ -191,21 +191,6 @@
       "bug": "Hono sends 201 because Created overrides Reply.status in its constructor. suss reads the superclass field initializer and reports 400."
     },
     {
-      "row": { "kind": "route", "path": "/order/before-guard" },
-      "adds": { "statuses": [401, 403, 418] },
-      "bug": "Hono registers /before-guard before all three orderApp.use guards, so it always sends 200. suss ignores sub-app middleware order and attaches 401, 403, and 418."
-    },
-    {
-      "row": { "kind": "route", "path": "/order/after-guard" },
-      "adds": { "statuses": [403, 418] },
-      "bug": "Hono registers /after-guard before requireRole and lateGuard, so it sends only 200 and 401. suss ignores sub-app middleware order and attaches 403 and 418."
-    },
-    {
-      "row": { "kind": "route", "path": "/order/after-both" },
-      "adds": { "statuses": [418] },
-      "bug": "Hono registers /after-both before lateGuard, so 418 is never sent. suss ignores sub-app middleware order and attaches 418."
-    },
-    {
       "row": { "kind": "route", "path": "/all-guarded" },
       "removes": { "statuses": [401] },
       "bug": "Hono runs app.all(\"/all-guarded\", requireToken) before GET /all-guarded and sends 401 when the token is missing. suss emits app.all as a separate wildcard route instead of attaching 401 to GET /all-guarded."
@@ -229,19 +214,9 @@
       "bug": "Hono runs app.all(\"/all-after\", requireToken) after GET /all-after, so GET never reaches it while other methods such as POST without a token receive 401. suss emits * /all-after with 401 alongside GET /all-after."
     },
     {
-      "row": { "kind": "route", "path": "/mounted/open" },
-      "adds": { "statuses": [401] },
-      "bug": "Hono registers /mounted/open before mounted.use(requireToken), so it always sends 200. suss ignores sub-app middleware order and attaches 401."
-    },
-    {
-      "row": { "kind": "route", "path": "/mounted-late/item" },
-      "removes": { "statuses": [403] },
-      "bug": "Hono runs app.use(\"/mounted-late/*\", requireRole) registered before app.route(\"/mounted-late\", lateMounted) and sends 403 without the admin role. suss omits 403 on the mounted sub-app."
-    },
-    {
       "row": { "kind": "route", "path": "/cross-file/early" },
       "adds": { "statuses": [401] },
-      "bug": "Hono serves GET /cross-file/early without running crossGuard.ts because crossEarly.ts imports first. suss ignores cross-file sub-app middleware order and attaches 401."
+      "bug": "Hono serves GET /cross-file/early without running crossGuard.ts because crossEarly.ts imports first. suss adds 401 at low confidence and notes that it did not read the cross-file order."
     },
     {
       "row": { "kind": "route", "path": "/cond-off/secret" },
@@ -373,19 +348,6 @@
         "kind": "finding",
         "from": "client",
         "finding": "deadConsumerBranch",
-        "boundary": "GET /mounted-late/item",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getMountedLate",
-        "statuses": [403]
-      },
-      "bug": "Hono sends 403 from app.use(\"/mounted-late/*\", requireRole) before /mounted-late/item. Because suss omits the parent middleware's 403, check flags the client's 403 branch as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
         "boundary": "GET /overwrite-both-arms",
         "severity": "warning",
         "confidence": "low",
@@ -479,11 +441,11 @@
         "finding": "unhandledProviderCase",
         "boundary": "GET /cross-file/early",
         "severity": "warning",
-        "confidence": "high",
+        "confidence": "low",
         "unit": "getCrossEarly",
         "statuses": [401]
       },
-      "bug": "Hono serves GET /cross-file/early without running the later cross-file guard. Because suss attaches 401 regardless of order, check flags getCrossEarly for not handling 401."
+      "bug": "Hono serves GET /cross-file/early without running the later cross-file guard. Because suss adds 401 to the route at low confidence, check flags getCrossEarly for not handling 401."
     },
     {
       "extra": {
@@ -510,97 +472,6 @@
         "statuses": [502]
       },
       "bug": "Hono replaces the 502 error handler with 503. Because suss includes the overwritten 502 on GET /err/before-handler, check flags getErrBeforeHandler for not handling 502."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "unhandledProviderCase",
-        "boundary": "GET /mounted/open",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getMountedOpen",
-        "statuses": [401]
-      },
-      "bug": "Hono serves GET /mounted/open without running mounted.use(requireToken). Because suss attaches 401 regardless of order, check flags getMountedOpen for not handling 401."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "unhandledProviderCase",
-        "boundary": "GET /order/after-both",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getOrderAfterBoth",
-        "statuses": [418]
-      },
-      "bug": "Hono registers /order/after-both before lateGuard, so 418 is never sent. Because suss attaches 418 regardless of order, check flags getOrderAfterBoth for not handling 418."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "unhandledProviderCase",
-        "boundary": "GET /order/after-guard",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getOrderAfterGuard",
-        "statuses": [403]
-      },
-      "bug": "Hono registers /order/after-guard before requireRole, so 403 is never sent. Because suss attaches 403 regardless of order, check flags getOrderAfterGuard for not handling 403."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "unhandledProviderCase",
-        "boundary": "GET /order/after-guard",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getOrderAfterGuard",
-        "statuses": [418]
-      },
-      "bug": "Hono registers /order/after-guard before lateGuard, so 418 is never sent. Because suss attaches 418 regardless of order, check flags getOrderAfterGuard for not handling 418."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "unhandledProviderCase",
-        "boundary": "GET /order/before-guard",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getOrderBeforeGuard",
-        "statuses": [401]
-      },
-      "bug": "Hono registers /order/before-guard before requireToken, so 401 is never sent. Because suss attaches 401 regardless of order, check flags getOrderBeforeGuard for not handling 401."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "unhandledProviderCase",
-        "boundary": "GET /order/before-guard",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getOrderBeforeGuard",
-        "statuses": [403]
-      },
-      "bug": "Hono registers /order/before-guard before requireRole, so 403 is never sent. Because suss attaches 403 regardless of order, check flags getOrderBeforeGuard for not handling 403."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "unhandledProviderCase",
-        "boundary": "GET /order/before-guard",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getOrderBeforeGuard",
-        "statuses": [418]
-      },
-      "bug": "Hono registers /order/before-guard before lateGuard, so 418 is never sent. Because suss attaches 418 regardless of order, check flags getOrderBeforeGuard for not handling 418."
     },
     {
       "extra": {
