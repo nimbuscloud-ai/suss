@@ -13,13 +13,15 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { payloadKeysOf } from "./project.js";
+
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { LanguageRunner } from "./languages.js";
 import type { AskJson } from "./suss.js";
 
-export type HelperKind = "http" | "env";
+export type HelperKind = "http" | "env" | "queue";
 
-export const HELPER_KINDS: readonly HelperKind[] = ["http", "env"];
+export const HELPER_KINDS: readonly HelperKind[] = ["http", "env", "queue"];
 
 export type HelperLanguage = "typescript" | "python" | "ruby";
 
@@ -44,12 +46,20 @@ export const HELPER_RUNNERS: Readonly<
     python: { lang: "python", packs: ["httpx"] },
     ruby: { lang: "ruby", packs: ["faraday"] },
   },
+  queue: {
+    typescript: { lang: "typescript", packs: ["aws-sqs", "node"] },
+    python: { lang: "python", packs: ["celery"] },
+    ruby: { lang: "ruby", packs: ["sidekiq"] },
+  },
 };
 
 export const HELPERS_DIR = path.resolve(import.meta.dirname, "../helpers");
 
 export const RECORD_HOST = "127.0.0.1";
 export const RECORD_PORT = 18765;
+export const SQS_RECORD_PORT = 18766;
+export const SQS_QUEUE_PREFIX = `http://${RECORD_HOST}:${SQS_RECORD_PORT}/000000000000/`;
+export const RECORD_STAGE = "prod";
 
 export interface CallerInvocation {
   /** Normalized camelCase caller name (`orders`, `defaultItems`, `region`, ...). */
@@ -60,6 +70,10 @@ export interface CallerInvocation {
   readonly unknown?: true;
   /** True when suss may leave the caller unread as long as it records an unread entry. */
   readonly mayBeUnread?: true;
+  /** Readable static suffix when a prefix comes from deployment environment (`${stage}-orders`). */
+  readonly partialSuffix?: string;
+  /** True when the case tests passing the message payload through the helper. */
+  readonly recordPayload?: true;
 }
 
 export interface HelperCaseSpec {
@@ -238,11 +252,115 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
   },
 ];
 
+/**
+ * Thirteen helper forms for queues and jobs (SQS in TypeScript, Celery in
+ * Python, Sidekiq in Ruby): the eleven string-target forms, `body-param`
+ * (taking both queue and message body in place of `method-param`), and
+ * `env-prefix` (queue prefix read from `STAGE`).
+ */
+export const QUEUE_HELPER_CASES: readonly HelperCaseSpec[] = [
+  {
+    name: "plain-param",
+    description: "Helper takes a plain queue name parameter.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "default-param",
+    description:
+      "Helper parameter has a default queue name that one caller omits.",
+    helpers: ["publish"],
+    invocations: [{ caller: "defaultOrders" }, { caller: "users" }],
+  },
+  {
+    name: "object-param",
+    description: "Helper reads the queue name from an object, dict, or hash.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "class-method",
+    description: "Helper is a method on a queue client class.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "ctor-prefix",
+    description:
+      "Queue client class takes a prefix in constructor and name in method.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "chained-helpers",
+    description: "Two helpers in a row, outer prepending a prefix for inner.",
+    helpers: ["rawPublish", "appPublish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "imported-helper",
+    description: "Helper is defined in another file and imported.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "two-params",
+    description: "Helper builds the queue name from two parameters.",
+    helpers: ["publish"],
+    invocations: [{ caller: "createOrder" }, { caller: "deleteUser" }],
+  },
+  {
+    name: "body-param",
+    description: "Helper takes both the queue name and the message body.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "enqueueOrder", recordPayload: true },
+      { caller: "enqueueUser", recordPayload: true },
+    ],
+  },
+  {
+    name: "unknown-arg",
+    description:
+      "One caller passes an unknown queue name while another passes a literal.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "dynamicSend", args: ["runtime-queue"], unknown: true },
+    ],
+  },
+  {
+    name: "reassigned-param",
+    description: "Helper reassigns its queue parameter before sending.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "conditional-param",
+    description: "Caller chooses between two queues with an `if` branch.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "enqueueItem", args: [true] },
+      { caller: "enqueueItem", args: [false] },
+    ],
+  },
+  {
+    name: "env-prefix",
+    description:
+      "Helper prepends a stage from an environment variable before the queue name.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "orders", partialSuffix: "-orders" },
+      { caller: "users", partialSuffix: "-users" },
+    ],
+  },
+];
+
 export const HELPER_CASES_BY_KIND: Readonly<
   Record<HelperKind, readonly HelperCaseSpec[]>
 > = {
   http: HTTP_HELPER_CASES,
   env: ENV_HELPER_CASES,
+  queue: QUEUE_HELPER_CASES,
 };
 
 export interface RecordedHttpRequest {
@@ -260,7 +378,19 @@ export interface RecordedEnvRead {
   readonly mayBeUnread?: true;
 }
 
-export type RecordedEntry = RecordedHttpRequest | RecordedEnvRead;
+export interface RecordedQueueSend {
+  readonly caller: string;
+  readonly queue: string;
+  readonly payload?: readonly string[];
+  readonly partialSuffix?: string;
+  readonly unknown?: true;
+  readonly mayBeUnread?: true;
+}
+
+export type RecordedEntry =
+  | RecordedHttpRequest
+  | RecordedEnvRead
+  | RecordedQueueSend;
 
 export type RecordedFile<T extends RecordedEntry = RecordedEntry> = Readonly<
   Record<string, Readonly<Record<HelperLanguage, readonly T[]>>>
@@ -284,6 +414,8 @@ export interface ExpectedAccess {
   readonly caller: string;
   readonly verb: string | null;
   readonly target: string;
+  readonly payload?: readonly string[];
+  readonly partialSuffix?: string;
   readonly unknown?: true;
   readonly mayBeUnread?: true;
 }
@@ -293,6 +425,7 @@ export interface ExtractedAccess {
   readonly unit: string;
   readonly verb: string | null;
   readonly target: string | null;
+  readonly payload?: readonly string[];
   readonly confidence: string;
 }
 
@@ -328,13 +461,44 @@ export function normalizeRecorded(
       ...(req.mayBeUnread ? { mayBeUnread: true as const } : {}),
     }));
   }
-  return (entries as readonly RecordedEnvRead[]).map((read) => ({
-    caller: read.caller,
+  if (kind === "env") {
+    return (entries as readonly RecordedEnvRead[]).map((read) => ({
+      caller: read.caller,
+      verb: null,
+      target: read.variable,
+      ...(read.unknown ? { unknown: true as const } : {}),
+      ...(read.mayBeUnread ? { mayBeUnread: true as const } : {}),
+    }));
+  }
+  return (entries as readonly RecordedQueueSend[]).map((send) => ({
+    caller: send.caller,
     verb: null,
-    target: read.variable,
-    ...(read.unknown ? { unknown: true as const } : {}),
-    ...(read.mayBeUnread ? { mayBeUnread: true as const } : {}),
+    target: send.queue,
+    ...(send.payload === undefined ? {} : { payload: send.payload }),
+    ...(send.partialSuffix === undefined
+      ? {}
+      : { partialSuffix: send.partialSuffix }),
+    ...(send.unknown ? { unknown: true as const } : {}),
+    ...(send.mayBeUnread ? { mayBeUnread: true as const } : {}),
   }));
+}
+
+function normalizeQueueChannel(
+  messageBus: string,
+  raw: string | null,
+): string | null {
+  if (raw === null || raw === "") {
+    return null;
+  }
+  if (messageBus === "aws_sqs" && raw.startsWith(SQS_QUEUE_PREFIX)) {
+    const trimmed = raw.slice(SQS_QUEUE_PREFIX.length);
+    return trimmed === "" ? null : trimmed;
+  }
+  if (messageBus === "sidekiq" && raw.includes("#")) {
+    const [queue] = raw.split("#");
+    return queue === undefined || queue === "" ? null : queue;
+  }
+  return raw;
 }
 
 /** Extracts normalized observations from summaries for one helper kind. */
@@ -362,40 +526,91 @@ export function extractHelperAccesses(
     return calls;
   }
 
-  const reads: ExtractedAccess[] = [];
+  if (kind === "env") {
+    const reads: ExtractedAccess[] = [];
+    for (const summary of summaries) {
+      const unit = normalizeUnitName(summary.identity.name);
+      for (const transition of summary.transitions) {
+        for (const effect of transition.effects) {
+          if (
+            effect.type !== "interaction" ||
+            effect.interaction.class !== "config-read"
+          ) {
+            continue;
+          }
+          const raw = effect.interaction.name;
+          reads.push({
+            unit,
+            verb: null,
+            target: raw === null || raw === "" ? null : raw,
+            confidence: summary.confidence.level,
+          });
+        }
+      }
+    }
+    return reads;
+  }
+
+  const sends: ExtractedAccess[] = [];
   for (const summary of summaries) {
     const unit = normalizeUnitName(summary.identity.name);
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
         if (
           effect.type !== "interaction" ||
-          effect.interaction.class !== "config-read"
+          effect.interaction.class !== "message-send" ||
+          effect.binding.semantics.name !== "message-bus"
         ) {
           continue;
         }
-        const raw = effect.interaction.name;
-        reads.push({
+        const target = normalizeQueueChannel(
+          effect.binding.semantics.messageBus,
+          effect.binding.semantics.channel,
+        );
+        const payload = payloadKeysOf(effect.interaction.body);
+        sends.push({
           unit,
           verb: null,
-          target: raw === null || raw === "" ? null : raw,
+          target,
+          ...(payload.length === 0 ? {} : { payload }),
           confidence: summary.confidence.level,
         });
       }
     }
   }
-  return reads;
+  return sends;
 }
 
-/** Questions to ask `suss ask` for one kind and recorded concrete accesses. */
+function queueAskQuestion(language: HelperLanguage, queue: string): string {
+  if (language === "typescript") {
+    return `what writes bus:aws_sqs ${SQS_QUEUE_PREFIX}${queue}`;
+  }
+  if (language === "python") {
+    return `what writes bus:celery ${queue}`;
+  }
+  return `what writes bus:sidekiq ${queue}#WorkJob`;
+}
+
+/** Questions to ask `suss ask` for one kind, language, and recorded concrete accesses. */
 export function askQuestionsFor(
   kind: HelperKind,
   expected: readonly ExpectedAccess[],
+  language: HelperLanguage,
 ): string[] {
-  const concrete = expected.filter((item) => item.unknown !== true);
+  const concrete = expected.filter(
+    (item) => item.unknown !== true && item.partialSuffix === undefined,
+  );
   if (kind === "http") {
     return [
       ...new Set(
         concrete.map((item) => `what calls ${item.verb} ${item.target}`),
+      ),
+    ];
+  }
+  if (kind === "queue") {
+    return [
+      ...new Set(
+        concrete.map((item) => queueAskQuestion(language, item.target)),
       ),
     ];
   }
@@ -425,6 +640,22 @@ function accessKey(unit: string, verb: string | null, target: string): string {
   return `${unit}|${verb ?? ""}|${target}`;
 }
 
+function sameSortedList(
+  actual: readonly string[] | undefined,
+  expected: readonly string[],
+): boolean {
+  if (actual === undefined || actual.length !== expected.length) {
+    return false;
+  }
+  const a = [...actual].sort();
+  const b = [...expected].sort();
+  return a.every((value, index) => value === b[index]);
+}
+
+function matchesPartialSuffix(target: string | null, suffix: string): boolean {
+  return Boolean(target?.includes("{") && target.endsWith(suffix));
+}
+
 /**
  * Grades extracted observations (and optional `suss ask` results) for one
  * `(kind, case, language)` against the recorded accesses.
@@ -436,12 +667,17 @@ function accessKey(unit: string, verb: string | null, target: string): string {
  *   (including accesses attributed to a helper or wrong targets on a caller).
  * - For `unknown` caller entries, any full target counts as `wrong`, an unread
  *   observation satisfies it, and absence is `missing`.
+ * - For `partialSuffix` caller entries (such as `${stage}-orders`), a high-confidence
+ *   partial target with an unread prefix ending in `partialSuffix` is `right`, a
+ *   concrete target or wrong suffix is `wrong`, a low-confidence or fully unread
+ *   observation is `in doubt`, and absence is `missing`.
  * - For `mayBeUnread` caller entries, either the recorded value or an unread
  *   observation satisfies it (`right`), absence is `silent`, and another
  *   caller's value is `wrong`.
- * - For concrete caller entries, an exact high-confidence match satisfies it;
- *   a low-confidence match with the recorded value, or an unread observation on
- *   that caller, is `in doubt`; absence is `missing`.
+ * - For concrete caller entries, an exact high-confidence match (including expected
+ *   `payload` keys when specified) satisfies it; a low-confidence match with the
+ *   recorded value, or an unread observation on that caller, is `in doubt`;
+ *   absence is `missing`.
  */
 export function gradeHelperCase(
   kind: HelperKind,
@@ -452,7 +688,12 @@ export function gradeHelperCase(
   askResults: ReadonlyMap<string, AskJson> = new Map(),
 ): GradeResult {
   const helperNames = new Set(spec.helpers.map(normalizeUnitName));
-  const concrete = expected.filter((item) => item.unknown !== true);
+  const concrete = expected.filter(
+    (item) => item.unknown !== true && item.partialSuffix === undefined,
+  );
+  const partialItems = expected.filter(
+    (item) => item.unknown !== true && item.partialSuffix !== undefined,
+  );
   const unknownItems = expected.filter((item) => item.unknown === true);
   const concreteKeys = new Set(
     concrete.map((item) => accessKey(item.caller, item.verb, item.target)),
@@ -466,6 +707,15 @@ export function gradeHelperCase(
     }
     targets.add(item.target);
   }
+  const partialSuffixesByCaller = new Map<string, Set<string>>();
+  for (const item of partialItems) {
+    let suffixes = partialSuffixesByCaller.get(item.caller);
+    if (suffixes === undefined) {
+      suffixes = new Set();
+      partialSuffixesByCaller.set(item.caller, suffixes);
+    }
+    suffixes.add(item.partialSuffix as string);
+  }
   const unknownCallers = new Set(unknownItems.map((item) => item.caller));
 
   const wrong: string[] = [];
@@ -475,6 +725,23 @@ export function gradeHelperCase(
 
   for (const access of extracted) {
     if (!hasFullTarget(access)) {
+      if (
+        access.target?.includes("{") &&
+        partialSuffixesByCaller.has(access.unit)
+      ) {
+        const expectedSuffixes = partialSuffixesByCaller.get(access.unit);
+        const matchesAny =
+          expectedSuffixes !== undefined &&
+          [...expectedSuffixes].some((suffix) =>
+            matchesPartialSuffix(access.target, suffix),
+          );
+        const isBareHole = /^\{[^}]+\}$/.test(access.target);
+        if (!matchesAny && !isBareHole) {
+          wrong.push(
+            `extra ${formatTarget(access.verb, access.target)} on ${access.unit}`,
+          );
+        }
+      }
       continue;
     }
     const target = access.target as string;
@@ -484,6 +751,10 @@ export function gradeHelperCase(
         : formatTarget(access.verb, target);
     if (unknownCallers.has(access.unit)) {
       wrong.push(`fabricated ${label} on unknown caller ${access.unit}`);
+      continue;
+    }
+    if (partialSuffixesByCaller.has(access.unit)) {
+      wrong.push(`fabricated ${label} on partial caller ${access.unit}`);
       continue;
     }
     if (kind === "http" && access.verb === null) {
@@ -501,23 +772,51 @@ export function gradeHelperCase(
   for (const item of concrete) {
     const onCaller = extracted.filter((access) => access.unit === item.caller);
     const label = formatTarget(item.verb, item.target);
-    const exact = onCaller.some(
+    const highMatches = onCaller.filter(
       (access) =>
         isConfidentAccess(kind, access) &&
         access.verb === item.verb &&
         access.target === item.target,
     );
-    const lowExact =
-      !exact &&
-      onCaller.some(
-        (access) =>
-          access.confidence !== "high" &&
-          access.verb === item.verb &&
-          access.target === item.target,
-      );
+    const lowMatches =
+      highMatches.length > 0
+        ? []
+        : onCaller.filter(
+            (access) =>
+              access.confidence !== "high" &&
+              access.verb === item.verb &&
+              access.target === item.target,
+          );
+    const matching = highMatches.length > 0 ? highMatches : lowMatches;
+    const exact = highMatches.length > 0;
+    const lowExact = lowMatches.length > 0;
+
     if (exact || lowExact) {
-      if (kind === "http") {
-        const question = `what calls ${item.verb} ${item.target}`;
+      if (item.payload !== undefined) {
+        const expectedPayload = item.payload;
+        const payloadMatched = matching.some((access) =>
+          sameSortedList(access.payload, expectedPayload),
+        );
+        if (!payloadMatched) {
+          const extraKeys = matching.flatMap((access) =>
+            (access.payload ?? []).filter(
+              (key) => !expectedPayload.includes(key),
+            ),
+          );
+          if (extraKeys.length > 0) {
+            wrong.push(
+              `extra payload [${[...new Set(extraKeys)].sort().join(", ")}] on ${item.caller} ${label}`,
+            );
+          } else {
+            inDoubt.push(`${item.caller} ${label} payload unread`);
+          }
+        }
+      }
+      if (kind === "http" || kind === "queue") {
+        const question =
+          kind === "http"
+            ? `what calls ${item.verb} ${item.target}`
+            : queueAskQuestion(language, item.target);
         const answer = askResults.get(question);
         if (answer !== undefined) {
           const units = answer.items
@@ -562,6 +861,35 @@ export function gradeHelperCase(
       continue;
     }
 
+    missing.push(`${item.caller} ${label} missing`);
+  }
+
+  for (const item of partialItems) {
+    const suffix = item.partialSuffix as string;
+    const onCaller = extracted.filter((access) => access.unit === item.caller);
+    const label = `{*}${suffix}`;
+    const exactPartial = onCaller.some(
+      (access) =>
+        access.confidence === "high" &&
+        matchesPartialSuffix(access.target, suffix),
+    );
+    if (exactPartial) {
+      continue;
+    }
+    const lowPartial = onCaller.some(
+      (access) =>
+        access.confidence !== "high" &&
+        matchesPartialSuffix(access.target, suffix),
+    );
+    if (lowPartial) {
+      inDoubt.push(`${item.caller} ${label} is low confidence`);
+      continue;
+    }
+    const unreadOnCaller = onCaller.some((access) => !hasFullTarget(access));
+    if (unreadOnCaller) {
+      inDoubt.push(`${item.caller} ${label} is unread`);
+      continue;
+    }
     missing.push(`${item.caller} ${label} missing`);
   }
 

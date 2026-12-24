@@ -1,0 +1,238 @@
+{
+  "bugs": [
+    {
+      "case": "plain-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "plain-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "plain-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "default-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "defaultOrders orders missing; users users missing"
+    },
+    {
+      "case": "default-param",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra users on publish"
+    },
+    {
+      "case": "default-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "object-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "object-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "object-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "class-method",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on rawPublish"
+    },
+    {
+      "case": "imported-helper",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "two-params",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "createOrder orders-create missing; deleteUser users-delete missing"
+    },
+    {
+      "case": "two-params",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "createOrder orders-create missing; deleteUser users-delete missing"
+    },
+    {
+      "case": "two-params",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "body-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "enqueueOrder orders missing; enqueueUser users missing"
+    },
+    {
+      "case": "body-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "enqueueOrder orders missing; enqueueUser users missing"
+    },
+    {
+      "case": "body-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; unknown caller dynamicSend missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra orders on publish"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "conditional-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "enqueueItem urgent-orders missing; enqueueItem standard-orders missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "enqueueItem urgent-orders missing; enqueueItem standard-orders missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "env-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders {*}-orders missing; users {*}-users missing"
+    },
+    {
+      "case": "env-prefix",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders {*}-orders missing; users {*}-users missing"
+    },
+    {
+      "case": "env-prefix",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    }
+  ]
+}

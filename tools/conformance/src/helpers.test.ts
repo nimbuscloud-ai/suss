@@ -319,6 +319,104 @@ describe("gradeHelperCase", () => {
     expect(wrongResult.verdict).toBe("wrong");
     expect(wrongResult.detail).toBe("extra GET /users on orders");
   });
+
+  it("grades queue payload keys and env-prefix partial suffixes", () => {
+    const bodySpec: HelperCaseSpec = {
+      name: "body-param",
+      description: "test",
+      helpers: ["publish"],
+      invocations: [{ caller: "enqueueOrder", recordPayload: true }],
+    };
+    const bodyExpected: readonly ExpectedAccess[] = [
+      {
+        caller: "enqueueOrder",
+        verb: null,
+        target: "orders",
+        payload: ["orderId", "total"],
+      },
+    ];
+    expect(
+      gradeHelperCase("queue", bodySpec, "typescript", bodyExpected, [
+        {
+          unit: "enqueueOrder",
+          verb: null,
+          target: "orders",
+          payload: ["orderId", "total"],
+          confidence: "high",
+        },
+      ]).verdict,
+    ).toBe("right");
+
+    const unreadPayload = gradeHelperCase(
+      "queue",
+      bodySpec,
+      "typescript",
+      bodyExpected,
+      [
+        {
+          unit: "enqueueOrder",
+          verb: null,
+          target: "orders",
+          confidence: "high",
+        },
+      ],
+    );
+    expect(unreadPayload.verdict).toBe("in doubt");
+    expect(unreadPayload.detail).toBe("enqueueOrder orders payload unread");
+
+    const envPrefixSpec: HelperCaseSpec = {
+      name: "env-prefix",
+      description: "test",
+      helpers: ["publish"],
+      invocations: [{ caller: "orders", partialSuffix: "-orders" }],
+    };
+    const envPrefixExpected: readonly ExpectedAccess[] = [
+      {
+        caller: "orders",
+        verb: null,
+        target: "prod-orders",
+        partialSuffix: "-orders",
+      },
+    ];
+    expect(
+      gradeHelperCase("queue", envPrefixSpec, "typescript", envPrefixExpected, [
+        {
+          unit: "orders",
+          verb: null,
+          target: "{stage}-orders",
+          confidence: "high",
+        },
+      ]).verdict,
+    ).toBe("right");
+
+    expect(
+      gradeHelperCase("queue", envPrefixSpec, "typescript", envPrefixExpected, [
+        { unit: "orders", verb: null, target: null, confidence: "high" },
+      ]).verdict,
+    ).toBe("in doubt");
+
+    expect(
+      gradeHelperCase("queue", envPrefixSpec, "typescript", envPrefixExpected, [
+        {
+          unit: "orders",
+          verb: null,
+          target: "prod-orders",
+          confidence: "high",
+        },
+      ]).verdict,
+    ).toBe("wrong");
+
+    expect(
+      gradeHelperCase("queue", envPrefixSpec, "typescript", envPrefixExpected, [
+        {
+          unit: "orders",
+          verb: null,
+          target: "{stage}-users",
+          confidence: "high",
+        },
+      ]).verdict,
+    ).toBe("wrong");
+  });
 });
 
 for (const kind of HELPER_KINDS) {
@@ -370,7 +468,7 @@ for (const kind of HELPER_KINDS) {
             );
             const extracted = extractHelperAccesses(kind, summaries);
             const askResults = new Map<string, AskJson>();
-            for (const question of askQuestionsFor(kind, expected)) {
+            for (const question of askQuestionsFor(kind, expected, language)) {
               askResults.set(question, askQuestion(question, out));
             }
 
