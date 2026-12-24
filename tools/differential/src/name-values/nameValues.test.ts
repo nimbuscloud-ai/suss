@@ -32,7 +32,7 @@ interface Subject {
 const SUBJECTS: Record<string, Subject> = {
   python: {
     language: pythonNames,
-    probe: ["-c", "import sys; sys.exit(sys.version_info < (3, 10))"],
+    probe: ["-c", "import sys; sys.exit(sys.version_info < (3, 11))"],
     listed: pythonLinesListed,
   },
   ruby: {
@@ -58,15 +58,18 @@ describe.each(Object.entries(SUBJECTS))("names in %s", (_, subject) => {
     process.env.CI !== undefined || canRun(language.command, probe);
 
   it.skipIf(!isInstalled)("lists every line a run gave a read", async () => {
-    const sources = Array.from({ length: PROGRAMS }, (_unused, i) =>
+    const random = Array.from({ length: PROGRAMS }, (_unused, i) =>
       randomNameProgram(SEED + i, language),
     );
+    const sources = [...random, ...language.fixed];
     const { seen, strange } = linesSeenIn(sources, 60, language);
     expect(strange).toEqual({});
 
     let compared = 0;
     for (const [i, source] of sources.entries()) {
       const lines = await listed(source);
+      const title =
+        i < PROGRAMS ? `program ${SEED + i}` : `fixed program ${i - PROGRAMS}`;
       for (const [read, got] of seen[i] ?? []) {
         const known = lines.get(read);
         if (known === undefined) {
@@ -74,10 +77,7 @@ describe.each(Object.entries(SUBJECTS))("names in %s", (_, subject) => {
         }
         compared++;
         const missed = [...got].filter((line) => !known.has(line));
-        expect(
-          missed,
-          `${read} in program ${SEED + i}\n${numbered(source)}`,
-        ).toEqual([]);
+        expect(missed, `${read} in ${title}\n${numbered(source)}`).toEqual([]);
       }
     }
     expect(compared).toBeGreaterThan(PROGRAMS);
