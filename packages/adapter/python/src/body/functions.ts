@@ -3,8 +3,10 @@
  * runs inside of them is made when somebody reads their own body.
  */
 
+import { added, at } from "@suss/resolution/body";
+
 import { field } from "../ast.js";
-import { added, at, type Making, partsOf } from "./making.js";
+import { type Making, partsOf } from "./making.js";
 import { unknown } from "./targets.js";
 
 import type {

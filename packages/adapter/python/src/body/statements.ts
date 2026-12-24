@@ -1,5 +1,14 @@
 /** The steps each Python statement makes. */
 
+import {
+  added,
+  at,
+  Exit,
+  isTrue,
+  readOf,
+  written,
+} from "@suss/resolution/body";
+
 import { children, field, fields } from "../ast.js";
 import { expressionOf, giveOut, isExpression, itemOf } from "./expressions.js";
 import {
@@ -9,20 +18,10 @@ import {
   passed,
 } from "./functions.js";
 import { KINDS } from "./kinds.js";
-import {
-  added,
-  at,
-  Exit,
-  hasWord,
-  type Making,
-  partsOf,
-  readOf,
-  type Syntax,
-  written,
-} from "./making.js";
+import { hasWord, type Making, partsOf, type Syntax } from "./making.js";
 import { allOf, fitOf, fitOfSequence } from "./patterns.js";
 import { assign, targetOf } from "./targets.js";
-import { isTrue, testOf } from "./tests.js";
+import { testOf } from "./tests.js";
 
 import type {
   Arm,
@@ -458,7 +457,12 @@ function armOf(clause: PyNode, subject: () => Read, making: Making): Arm {
 }
 
 const always = (node: PyNode): Test =>
-  isTrue(node, { kind: "literal", ...at(node), is: "boolean", text: "true" });
+  isTrue(at(node), {
+    kind: "literal",
+    ...at(node),
+    is: "boolean",
+    text: "true",
+  });
 
 // ---------------------------------------------------------------------------
 // Loops
@@ -472,8 +476,8 @@ function forEach(node: PyNode, making: Making): void {
     return;
   }
   const over = making.expression(right);
-  const breaks = new Exit(node);
-  const continues = new Exit(node);
+  const breaks = new Exit(at(node));
+  const continues = new Exit(at(node));
   const next = making.steps(() =>
     assign(left, itemOf(node, left), written(left), making),
   );
@@ -495,9 +499,9 @@ function forEach(node: PyNode, making: Making): void {
 /** A test that needs steps runs at the start of each round, and leaves the loop when it's false. */
 function repeat(node: PyNode, making: Making): void {
   const condition = field(node, "condition");
-  const breaks = new Exit(node);
-  const continues = new Exit(node);
-  const ends = new Exit(node);
+  const breaks = new Exit(at(node));
+  const continues = new Exit(at(node));
+  const ends = new Exit(at(node));
   const { steps, value: test } =
     condition === null || isAlwaysTrue(condition)
       ? { steps: [], value: null }

@@ -5,6 +5,16 @@
  */
 
 import {
+  added,
+  at,
+  isTrue,
+  not,
+  readOf,
+  testValue,
+  written,
+} from "@suss/resolution/body";
+
+import {
   children,
   field,
   fields,
@@ -12,17 +22,9 @@ import {
   stringContentValue,
 } from "../ast.js";
 import { callFunction, functionValue, generatorValue } from "./functions.js";
-import {
-  added,
-  at,
-  hasWord,
-  type Making,
-  partsOf,
-  readOf,
-  written,
-} from "./making.js";
+import { hasWord, type Making, partsOf } from "./making.js";
 import { anyPartOf, assign, elementOf, memberOf, unknown } from "./targets.js";
-import { isBuiltin, isTrue, not, testOf, testValue } from "./tests.js";
+import { isBuiltin, testOf } from "./tests.js";
 
 import type {
   Argument,
@@ -342,11 +344,12 @@ function eitherValue(node: PyNode, making: Making): Expression {
   }
   const result = making.temporary();
   making.writeAdded(result, making.expression(left));
-  const isSet = isTrue(left, readOf(result, at(left)));
+  const isSet = isTrue(at(left), readOf(result, at(left)));
   making.push({
     kind: "if",
     ...added(node),
-    test: field(node, "operator")?.type === "and" ? isSet : not(left, isSet),
+    test:
+      field(node, "operator")?.type === "and" ? isSet : not(at(left), isSet),
     steps: making.steps(() =>
       making.writeAdded(result, making.expression(right)),
     ),

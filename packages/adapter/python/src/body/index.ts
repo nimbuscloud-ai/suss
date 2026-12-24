@@ -3,11 +3,17 @@
  * function, class and generator expression in it.
  */
 
-import { runsToTheEnd } from "@suss/resolution/body";
+import {
+  added,
+  at,
+  readOf,
+  runsToTheEnd,
+  written,
+} from "@suss/resolution/body";
 
 import { field } from "../ast.js";
 import { goThrough } from "./expressions.js";
-import { added, at, Making, partsOf, readOf, written } from "./making.js";
+import { Making, partsOf } from "./making.js";
 import { FileScopes, nameOfParameter, type Scope } from "./scopes.js";
 import { none, PYTHON } from "./statements.js";
 
