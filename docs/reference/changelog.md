@@ -7,6 +7,296 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.42.4 (2026-12-24)
+
+0.42.4 finds many of the routes and statuses that suss missed in NestJS, Fastify, Next.js, Rails and Flask-RESTX. It also fixes cases where suss gave an outdated result, or no result at all because of one file.
+
+It contains the two security fixes of [0.42.3](https://github.com/nimbuscloud-ai/suss/releases/tag/v0.42.3) as well.
+
+### Before you upgrade
+
+**`suss check` can fail on code that didn't change.** suss now compares routes, statuses and requests that it used to leave out, and some of the new findings are errors, which make it exit 1. Most come from:
+
+- routes in NestJS, Fastify, Next.js, Rails and Flask-RESTX, which have more statuses now, or a path for the first time
+- Lambda functions suss didn't find before. A variable that such a function reads and its template doesn't set is an error
+- requests that suss lost when two files called the same wrapper ([#1871](https://github.com/nimbuscloud-ai/suss/pull/1871)), or when an app built one client class many times ([#1874](https://github.com/nimbuscloud-ai/suss/pull/1874))
+
+**`suss extract` can exit 0 where it used to exit 1.** It now skips a file it can't read, and says so. If your CI relies on the failure, pass `--gaps strict` ([#1834](https://github.com/nimbuscloud-ai/suss/pull/1834)).
+
+**`--gaps strict` can fail on a project that passed,** because suss now reports more things it couldn't read:
+
+| Project | What suss reports now |
+|---|---|
+| NestJS | an interceptor, exception filter, middleware or pipe of your own, and a guard suss can't read completely, `AuthGuard` included ([#1855](https://github.com/nimbuscloud-ai/suss/pull/1855), [#1900](https://github.com/nimbuscloud-ai/suss/pull/1900)) |
+| Next.js | a function in `proxy.ts` that a library built ([#1853](https://github.com/nimbuscloud-ai/suss/pull/1853)) |
+| Fastify | a hook that calls something suss can't follow, such as `request.jwtVerify()` ([#1852](https://github.com/nimbuscloud-ai/suss/pull/1852)) |
+| Apollo Server | a part of the resolver map that suss can't read ([#1895](https://github.com/nimbuscloud-ai/suss/pull/1895)) |
+| Any TypeScript project | a function that suss threw an error on ([#1891](https://github.com/nimbuscloud-ai/suss/pull/1891)) |
+
+**Findings in a NestJS app can go from high to low confidence.** That happens when the app has an exception filter or a guard of its own that suss can't read completely, and `--confidence high` then leaves them out. In one large public app with a global exception filter, all 191 errors that had high confidence have low confidence now. suss also reported 678 new errors there, all with low confidence. Most are a missing 401 or 403 in the API document. About one in five is wrong, because the guard lets some routes through and suss doesn't follow how it decides ([#1855](https://github.com/nimbuscloud-ai/suss/pull/1855), [#1898](https://github.com/nimbuscloud-ai/suss/pull/1898)).
+
+**Saved summaries change once.** If you keep a file from `suss extract` to compare later runs with, write it again after you upgrade. This doesn't affect `suss check --base` or the GitHub action.
+
+**The first run reads everything again,** because suss doesn't use a cache that an earlier version wrote. In a CommonJS project it can also take longer, because suss reads functions it used to leave out. One public app went from 295 summaries to 1,258, and from 7.8 to 12.7 seconds on an M2 Max Mac ([#1880](https://github.com/nimbuscloud-ai/suss/pull/1880)).
+
+#### Rules in `.sussignore` that stop matching
+
+When a rule stops matching, `suss check` reports the finding again and can fail. It prints the new rule under the finding. Put that one in your `.sussignore` with your old reason, and delete the old rule.
+
+**Function names.** suss named some TypeScript and JavaScript functions after the first call it came across. The name now comes from the place the function is written at ([#1902](https://github.com/nimbuscloud-ai/suss/pull/1902)). A `.sussignore` rule stops matching if its `summary` or `transitionId` contains a function name that changed, such as `store.find`, which is now `find`. Rules that only use `boundary`, `kind` or `field` keep working, and a new number like `@2` doesn't matter, because rules don't contain it.
+
+These changed as well ([#1880](https://github.com/nimbuscloud-ai/suss/pull/1880), [#1913](https://github.com/nimbuscloud-ai/suss/pull/1913)):
+
+| 0.42.3 | 0.42.4 | Where |
+|---|---|---|
+| `helpers.build` | `build` | a function a CommonJS file exports |
+| `orders.js::get` | `orders.js::load` | a request in `exports.load = ...` |
+| `Panel.jsx::anonymous` | `Panel.jsx::Panel.<anon>` | a request in an effect of `Panel` |
+| `exports` | `default`, or the function's own name | middleware that is a whole CommonJS module |
+
+This is how many ids changed in six public apps:
+
+| App | Ids in 0.42.3 | Changed |
+|---|---|---|
+| Small JavaScript app | 53 | 0 |
+| Large JavaScript app | 295 | 20 |
+| Medium TypeScript app | 2,345 | 42 |
+| Large React app | 8,141 | 114 |
+| Python app | 742 | 0 |
+| Ruby app | 681 | 0 |
+
+**Intent documents.** One that contains the complete id of such a function needs the new id. Look at every id that is `anonymous` or ends in a number, such as `getAsset@2`, because it can now mean another function in the same file. `suss check --intent` reports that (`testMissesSubject`) only when the scenario's test doesn't reach that function. In Python and Ruby, the second of two functions with one name in a file now always has `@2`.
+
+**Other rules:**
+
+| The rule has | It stops matching when |
+|---|---|
+| `cause: "shape ..."` | the type your code returns there has a union of object literals further down, or is a whole module ([#1883](https://github.com/nimbuscloud-ai/suss/pull/1883)) |
+| a file, as in `summary: shop/src/app.ts::get` | no `package.json` in the repository has a name, and one in a folder above it does. The path is `src/app.ts::get` then, also under `module` in an intent document ([#1883](https://github.com/nimbuscloud-ai/suss/pull/1883)) |
+| the path of a route | the Next.js project is in a folder called `app` or `pages` ([#1901](https://github.com/nimbuscloud-ai/suss/pull/1901)), or a mounted Express or Hono router has a wildcard, where `/files*` is now `/files/*` ([#1910](https://github.com/nimbuscloud-ai/suss/pull/1910)) |
+| the 200 of a NestJS route with `@Redirect` | always, because the route now has the redirect's own status ([#1855](https://github.com/nimbuscloud-ai/suss/pull/1855)) |
+
+#### If you call suss from your own code
+
+`stubOverlayOf` returns a promise, and a why question about TypeScript needs `await preloadForQuestion(...)` first ([#1843](https://github.com/nimbuscloud-ai/suss/pull/1843)):
+
+```ts
+const overlay = await stubOverlayOf(loadStubs(root));
+const whyPacks = await preloadForQuestion(question, root);
+ask({ question, dir: "summaries", project: root, whyPacks });
+```
+
+- `linkLeadingOut(root, folders)` in `@suss/extractor` is now `obstacleOnTheWay(root, folders)`. It returns `{ at, why }` or null, where the old one returned a path or null ([#1863](https://github.com/nimbuscloud-ai/suss/pull/1863)).
+- Since 0.42.3, `extractionCacheDirFor` and `liveRecordFor` can return null, and `mapFolderFor` returns `{ dir, summaries }` or null.
+
+### Functions that call themselves twice
+
+`suss extract` was still running on this small project when we stopped it after 100 seconds:
+
+```ts
+// tree.ts
+export const copy = (n: Tree): Tree => ({
+  left: n.left ? copy(n.left) : null,
+  right: n.right ? copy(n.right) : null,
+});
+
+// app.ts
+app.post("/trees", (req, res) => {
+  res.json(copy(req.body));
+});
+```
+
+0.42.2 and 0.42.3 do this when a route or a client returns the result of a TypeScript or JavaScript function that calls itself twice. We put 20 ordinary functions behind a route, and seven were still running when we stopped them after 25 seconds. All 20 now take between 1.4 and 2.3 seconds on the same M2 Max Mac ([#1907](https://github.com/nimbuscloud-ai/suss/pull/1907)).
+
+### NestJS guards and pipes
+
+```ts
+canActivate(context: ExecutionContext) {
+  const { user } = context.switchToHttp().getRequest();
+  if (!user) throw new UnauthorizedException();
+  return user.role === "admin";
+}
+```
+
+suss listed only the 200 of a route behind this guard, and warned a client that handles the 401 that the route never sends it. The route now has the 401, and the 403 that NestJS sends when `canActivate` returns false. A `ParseIntPipe` or `ValidationPipe` on the route adds its 400 ([#1855](https://github.com/nimbuscloud-ai/suss/pull/1855), [#1900](https://github.com/nimbuscloud-ai/suss/pull/1900)).
+
+### Fastify plugins, hooks and `app.route()`
+
+```js
+app.addHook("onRequest", async (request, reply) => {
+  if (!request.headers.authorization) {
+    return reply.code(401).send({ error: "sign in" });
+  }
+});
+app.route({ method: "GET", url: "/orders", handler: listOrders });
+app.register(import("./users.js"), { prefix: "/v1" });
+```
+
+suss didn't find any route in this app. It now lists `GET /orders` and every route in `users.js` under `/v1`, each with the 401 from the hook ([#1852](https://github.com/nimbuscloud-ai/suss/pull/1852)).
+
+### Clients are compared with the responses for their own method
+
+This Next.js API route serves several methods:
+
+```ts
+if (req.method === "POST") {
+  return res.status(201).json({ id: 1 });
+}
+return res.status(200).json({ orders: [] });
+```
+
+suss compared a GET client that reads `orders` with both responses, and reported a `misreadProviderResponse` error because the 201 has no `orders`. It now compares that client with the 200 alone. This also works in Express, Fastify, Hono, NestJS, FastAPI, Flask-RESTX, Rails and Lambda ([#1828](https://github.com/nimbuscloud-ai/suss/pull/1828)). If you accepted one of these errors in your `.sussignore`, you can delete the rule.
+
+### Cached runs notice more edits
+
+In a TypeScript project, a second run sometimes used an old summary after an edit like this one:
+
+```ts
+// app.ts, where someone adds requireUser
+app.use("/orders", requireUser, orders);
+```
+
+It still said that the routes in `orders.ts` never send a 401. They have the 401 now. suss also notices when you edit a type or a constant in another file, a tsconfig that yours extends ([#1836](https://github.com/nimbuscloud-ai/suss/pull/1836)), or a file that only exports from others ([#1888](https://github.com/nimbuscloud-ai/suss/pull/1888), [#1894](https://github.com/nimbuscloud-ai/suss/pull/1894)). After you install or update a package that your code imports, the next run takes as long as a first run ([#1839](https://github.com/nimbuscloud-ai/suss/pull/1839)).
+
+### One file doesn't end a run
+
+A folder that suss isn't allowed to list, such as the files of a database in Docker, used to end the run with an error. suss now reads everything else and says what it left out ([#1841](https://github.com/nimbuscloud-ai/suss/pull/1841)):
+
+```
+Skipped the folder pgdata because it couldn't be opened: permission denied
+```
+
+It does the same for a file it can't open or throws an error on ([#1834](https://github.com/nimbuscloud-ai/suss/pull/1834)).
+
+### Performance
+
+A first run is slower in TypeScript and JavaScript projects, by 12% in a large Next.js app, where peak memory also went from about 9 to 10 GB. Python and Rails projects take about as long as before. Winning that back is planned for 0.43.0.
+
+These are wall times in seconds on an Apple M2 Max with 12 cores, with 0.42.3 first and 0.42.4 second:
+
+| Project | First run | Again, with nothing changed | After an edit to one file |
+|---|---:|---:|---:|
+| A large Next.js app | 74.5 → 83.8 | 4.9 → 4.4 | 47.1 → 55.9 |
+| A medium TypeScript app | 5.4 → 5.9 | 0.9 → 0.9 | 5.1 → 5.5 |
+| A large JavaScript app without a `tsconfig.json` | 7.8 → 12.7 | 7.8 → 12.7 | 7.8 → 12.7 |
+| A Python app | 15.8 → 15.4 | 1.0 → 0.8 | 5.3 → 5.3 |
+| A Rails app | 21.5 → 21.6 | 1.4 → 1.5 | 8.7 → 8.8 |
+
+The JavaScript app takes longer because suss now reads about four times as many functions in it.
+
+- A first run of a TypeScript project does more work, because it records what each result depends on ([#1836](https://github.com/nimbuscloud-ai/suss/pull/1836)).
+- suss reads Express apps that mount hundreds of routers faster ([#1845](https://github.com/nimbuscloud-ai/suss/pull/1845), [#1848](https://github.com/nimbuscloud-ai/suss/pull/1848)).
+
+### Fixes and improvements
+
+**NestJS**
+
+- `AuthGuard` has a 401 and `ThrottlerGuard` a 429 ([#1900](https://github.com/nimbuscloud-ai/suss/pull/1900)). `@Redirect` and `HttpException` have the status you pass ([#1855](https://github.com/nimbuscloud-ai/suss/pull/1855)).
+- Messages sent with `emit` and `send` pair with their handlers. A handler in another repository can give a new warning ([#1904](https://github.com/nimbuscloud-ai/suss/pull/1904)).
+- GraphQL resolvers have the name from `@Query("recipe")`, so clients pair with them ([#1855](https://github.com/nimbuscloud-ai/suss/pull/1855)).
+
+**Express and Hono**
+
+- suss follows an app into every file it's passed to, as in `require("./admin")(app)` ([#1852](https://github.com/nimbuscloud-ai/suss/pull/1852)).
+- In Express, `router.get("/", exports.list)` is a route now ([#1880](https://github.com/nimbuscloud-ai/suss/pull/1880)).
+- Two routers in one file with the same variable name each have their own prefix ([#1897](https://github.com/nimbuscloud-ai/suss/pull/1897)).
+
+**Next.js**
+
+- Routes have the 401 from `proxy.ts` or `middleware.ts`, the 404 from `notFound()` and the 307 from `redirect()` ([#1853](https://github.com/nimbuscloud-ai/suss/pull/1853)).
+- Paths are right when the project is in a folder called `app` or `pages`, as it often is in a container ([#1901](https://github.com/nimbuscloud-ai/suss/pull/1901)).
+
+**Rails and Flask-RESTX**
+
+- suss follows `allow_unauthenticated_access`, `http_basic_authenticate_with`, and `if:` and `unless:` on a Rails filter ([#1851](https://github.com/nimbuscloud-ai/suss/pull/1851)).
+- Flask-RESTX routes in `Namespace("todos")` are under `/todos`, and `@api.expect(order, validate=True)` adds the 400 ([#1849](https://github.com/nimbuscloud-ai/suss/pull/1849)).
+
+**Lambda and queues**
+
+- suss finds a handler written as `exports.handler = ...`. When a template deploys a function that suss can't find, the run prints the template's line ([#1880](https://github.com/nimbuscloud-ai/suss/pull/1880)).
+- Wrong warnings are gone for SAM functions without a `CodeUri` ([#1890](https://github.com/nimbuscloud-ai/suss/pull/1890)), and for a Lambda that is called by name and also has an event ([#1889](https://github.com/nimbuscloud-ai/suss/pull/1889)).
+- A wrapper such as `publish(queue, body)` pairs with the consumer of each queue its callers pass. A misspelled queue is a new warning ([#1909](https://github.com/nimbuscloud-ai/suss/pull/1909)).
+
+**GraphQL**
+
+- suss reads Apollo resolvers that a function returns, as in `Query: { exhibits, ...deskQueries() }` ([#1895](https://github.com/nimbuscloud-ai/suss/pull/1895)).
+- suss finds fragments that no file imports, which can add findings ([#1873](https://github.com/nimbuscloud-ai/suss/pull/1873), [#1886](https://github.com/nimbuscloud-ai/suss/pull/1886)).
+
+**Every framework**
+
+- `HEAD /health` isn't reported as a missing route when you only wrote `app.get("/health")` ([#1854](https://github.com/nimbuscloud-ai/suss/pull/1854)).
+- A client that reads `body.message ?? body.error` needs only one of the two. A default for a field that no response has is a new warning ([#1853](https://github.com/nimbuscloud-ai/suss/pull/1853)).
+- suss follows a client or a router through any number of functions that return one another's calls ([#1906](https://github.com/nimbuscloud-ai/suss/pull/1906)).
+- suss no longer mixes up a parameter and a constant with the same name ([#1908](https://github.com/nimbuscloud-ai/suss/pull/1908)).
+- A finding has low confidence when suss isn't sure that the route sends the status ([#1898](https://github.com/nimbuscloud-ai/suss/pull/1898)).
+
+**Commands and tools**
+
+- The GitHub action reuses the summaries that a push to your default branch saved, if your workflow also runs on those pushes. In our repository, that step went from 273 s to 1 s on a CI machine with 4 vCPUs ([#1866](https://github.com/nimbuscloud-ai/suss/pull/1866)).
+- `suss check --base` no longer reports an old finding as new because your branch calls the function it's in ([#1902](https://github.com/nimbuscloud-ai/suss/pull/1902)).
+- `suss extract` goes on without a cache when it can't open `.suss` ([#1863](https://github.com/nimbuscloud-ai/suss/pull/1863)), and the MCP server starts in a checkout it can't write to ([#1870](https://github.com/nimbuscloud-ai/suss/pull/1870)).
+- When one of several reads that `suss extract -o` merges fails, `suss check --dir` lists what wasn't read ([#1911](https://github.com/nimbuscloud-ai/suss/pull/1911)).
+- The MCP server notices an edit to another package, a `.graphql` file, or a tsconfig above its folder ([#1861](https://github.com/nimbuscloud-ai/suss/pull/1861), [#1872](https://github.com/nimbuscloud-ai/suss/pull/1872)).
+- The Claude Code plugin keeps checking after an edit that fixes something suss couldn't read ([#1912](https://github.com/nimbuscloud-ai/suss/pull/1912)).
+
+**Code that other people can change**
+
+If you run suss on pull requests from outside your team, or on repositories you cloned to try something, these changes are a reason to upgrade ([#1915](https://github.com/nimbuscloud-ai/suss/pull/1915)):
+
+- The Claude Code plugin runs the project's own copy of suss only when somebody installed it. If the copy is checked into git, the plugin runs its own and says so. The plugin also fetches its copy with the npm settings in your home folder, and leaves out the project's `.npmrc`.
+- When `suss.json` lists a folder outside the repository, suss keeps the cache for it in your project.
+- `infer stub`, `infer intent`, `infer prd` and `intent keep` don't write through a link that leads out of the repository. They exit 1 when that leaves nothing to write.
+- The plugin and the MCP server check that a local socket belongs to the project and to you before they use it.
+
+### Known limits
+
+All of these are in 0.42.3 too.
+
+**Wrong findings on code that works.** Write the code another way, or accept the finding with the rule that `suss check` prints under it, when:
+
+- a client function with several branches is written on one line
+- a test is kept in a variable first, as in `const missing = res.status === 404`
+- a client returns `response.ok` to its caller
+- a client sets the body to a part of itself, as in `body = body.data`, and then reads a field
+- an Express route has a path or a handler that suss can't read, such as one from a package that isn't installed, or a handler that a function returns, as in `router.get("/orders", tryRoute(list))`. suss reports calls to it as calls to a missing route, and its operation in your OpenAPI file as one that no route implements
+- a Lambda reads the method as `event.httpMethod ?? event.requestContext.http.method`
+- a message is sent from a method that only the framework calls, such as a NestJS `@Cron()` job
+
+**Edits that a cached run misses.** Pass `--no-cache` to `suss extract` once after you:
+
+- export something for the first time that another TypeScript file already uses
+- start to use a handler made in a helper, as in `orders.get("/orders", wrap())`
+- add a file to `public/` or edit one in `config/` in a Rails app
+- assign a function to a field of an object from another file, as in `hooks.book = book`
+- edit a file in `node_modules`, or install other contents under the same version
+
+**Projects without a `tsconfig.json`.** suss doesn't keep a cache for a JavaScript project that has none, so every run takes as long as the first.
+
+When you edit a SAM or Serverless template while the MCP server runs, stop the server, delete `.suss/cache`, and start it again.
+
+**Frameworks.** suss misses these routes and statuses, or gets them wrong. A client that handles one of the statuses can get a wrong `deadConsumerBranch` warning.
+
+| Framework | Routes that are missing or have a wrong path | Statuses that are missing or wrong |
+|---|---|---|
+| Express | `app.route("/book").get(...)`; a list, a wildcard or a regular expression as the path | the 500 after `next(err)` |
+| FastAPI | the prefix of an app mounted with `app.mount("/api", api)`; `include_router` in a loop | the 401 from `OAuth2PasswordBearer` |
+| Fastify | `@fastify/autoload` | the 400 from a schema; what `setErrorHandler` sends; `reply.notFound()`; the 301 in `reply.redirect(url, 301)` |
+| Flask-RESTX | `api.add_resource(...)`; the second path in `@ns.route("/", "/all")` | the 400 when `validate=True` is on the `Namespace` or the `Api` |
+| Hono | `new Hono().get(...).post(...)`; `basePath("/api")`; `app.on([...], path, handler)` | the 401 from `basicAuth` or `createMiddleware` |
+| NestJS | a route from a base class | what your own exception filters and middleware send |
+| Next.js | | the 500 for an error nobody catches; `NextResponse.redirect(url, 301)`; `res.redirect(...)` in `pages/api` |
+| Rails | `to: redirect(...)` | what a gem's filter sends, such as `load_and_authorize_resource` |
+| React Router | `Component:` in a route object; `app/routes.ts`; a child of `path: "/"` | `data(body, { status: 404 })` |
+| ts-rest | `pathPrefix: "/api"`; a router inside another one | |
+
+### Upgrade
+
+```sh
+npm install -D @suss/cli@0.42.4
+```
+
+Or run `npx @suss/cli@0.42.4`. If you use the MCP server, `@suss/mcp` has the same version. If you pin the GitHub action to a release, move it to `@v0.42.4`.
+
 ## 0.42.3 (2026-12-23)
 
 0.42.3 fixes two security problems. Please upgrade if you run suss on code that other people can change, such as pull requests from outside your team or repositories you cloned to try something.

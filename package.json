@@ -1,6 +1,6 @@
 {
   "name": "suss",
-  "version": "0.42.3",
+  "version": "0.42.4",
   "private": true,
   "type": "module",
   "description": "Static behavioral analysis for TypeScript — extract, compare, and publish summaries of what your code does.",
