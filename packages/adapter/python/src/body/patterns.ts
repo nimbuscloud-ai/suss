@@ -3,10 +3,12 @@
  * and where each name gets its value from.
  */
 
+import { added, at, isTrue, written } from "@suss/resolution/body";
+
 import { allChildren, fields } from "../ast.js";
-import { added, at, type Making, partsOf, written } from "./making.js";
+import { type Making, partsOf } from "./making.js";
 import { assign, elementAt, restOf, unknown } from "./targets.js";
-import { isEqual, isSame, isTrue } from "./tests.js";
+import { isEqual, isSame } from "./tests.js";
 
 import type { Expression, Step, Test } from "@suss/resolution/body";
 import type { PyNode } from "../parser.js";
@@ -70,7 +72,7 @@ const ANYTHING: Fit = { tests: [], takes: [] };
 export function fitOf(pattern: PyNode, value: Value, making: Making): Fit {
   const read = FITS[pattern.type];
   return read === undefined
-    ? { tests: [isTrue(pattern, unknown(pattern, [value()]))], takes: [] }
+    ? { tests: [isTrue(at(pattern), unknown(pattern, [value()]))], takes: [] }
     : read(pattern, value, making);
 }
 
@@ -213,7 +215,7 @@ export function fitOfSequence(
 ): Fit {
   const starred = parts.findIndex((part) => splatIn(part) !== null);
   const isSequence: Fit = {
-    tests: [isTrue(pattern, unknown(pattern, [value()]))],
+    tests: [isTrue(at(pattern), unknown(pattern, [value()]))],
     takes: [],
   };
   const elements = parts.map((part, index) => {
@@ -244,7 +246,7 @@ function mapping(pattern: PyNode, value: Value, making: Making): Fit {
   const keys = fields(pattern, "key");
   const values = fields(pattern, "value");
   const isMapping: Fit = {
-    tests: [isTrue(pattern, unknown(pattern, [value()]))],
+    tests: [isTrue(at(pattern), unknown(pattern, [value()]))],
     takes: [],
   };
   const entries = keys.map((key, index): Fit => {
