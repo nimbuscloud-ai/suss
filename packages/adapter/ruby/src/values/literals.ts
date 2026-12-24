@@ -37,34 +37,52 @@ export const UNREAD_LIST: ListedNames = { names: new Set(), complete: false };
  * The names in the list written at `node`, whose value has been read
  * already. Where part of the list can't be read, the names written beside
  * it are in it all the same: `[:show, *ADDED].flatten` has `show`, and so
- * does `ADDED + [:show]`.
+ * does `ADDED + [:show]`. `within` lists the lists it is reading, since
+ * `PAGES = PAGES + [:show]` leads back to itself.
  */
 export function listedNames(
   node: RbNode,
   value: Value,
   db: Database | undefined,
+  within: readonly number[] = [],
 ): ListedNames {
   if (value.kind === "sequence") {
     return namesAmong(value, false);
   }
-  return listedIn(writtenNodeOf(node, db) ?? node, db);
+  const source = writtenNodeOf(node, db) ?? node;
+  return within.includes(source.id)
+    ? UNREAD_LIST
+    : listedIn(source, db, [...within, source.id]);
 }
 
 /** The names in a list whose value as a whole isn't known, from the parts it is put together from. */
-function listedIn(node: RbNode, db: Database | undefined): ListedNames {
+function listedIn(
+  node: RbNode,
+  db: Database | undefined,
+  within: readonly number[],
+): ListedNames {
+  const partOf = (part: RbNode) =>
+    listedNames(part, evaluatedValue(part, db), db, within);
+
   if (node.type === "binary") {
     const operator = field(node, "operator")?.text;
     const sides = [field(node, "left"), field(node, "right")];
     return operator === "+" || operator === "|"
       ? sides
-          .map((side) => (side === null ? UNREAD_LIST : partOf(side, db)))
+          .map((side) => (side === null ? UNREAD_LIST : partOf(side)))
           .reduce(joined)
       : UNREAD_LIST;
   }
 
   if (node.type === "array") {
     return elementsWritten(node)
-      .map((element) => namesFrom(element, db))
+      .map((element) => {
+        const spread =
+          element.type === "splat_argument" ? children(element)[0] : undefined;
+        return spread === undefined
+          ? nameIn(evaluatedValue(element, db))
+          : partOf(spread);
+      })
       .reduce(joined, NO_NAMES);
   }
 
@@ -76,24 +94,11 @@ function listedIn(node: RbNode, db: Database | undefined): ListedNames {
   const value = evaluatedValue(receiver, db);
   return value.kind === "sequence"
     ? namesAmong(value, method === "flatten")
-    : partOf(receiver, db);
-}
-
-function partOf(node: RbNode, db: Database | undefined): ListedNames {
-  return listedNames(node, evaluatedValue(node, db), db);
+    : partOf(receiver);
 }
 
 function elementsWritten(list: RbNode): RbNode[] {
   return children(list).filter((child) => child.type !== "comment");
-}
-
-/** What one element of a list adds to it: its own name, or every name of a `*list`. */
-function namesFrom(element: RbNode, db: Database | undefined): ListedNames {
-  if (element.type === "splat_argument") {
-    const [spread] = children(element);
-    return spread === undefined ? UNREAD_LIST : partOf(spread, db);
-  }
-  return nameIn(evaluatedValue(element, db));
 }
 
 function nameIn(value: Value): ListedNames {

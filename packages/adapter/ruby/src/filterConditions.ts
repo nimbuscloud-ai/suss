@@ -24,6 +24,7 @@ import {
   field,
   LAMBDA_TYPE,
   METHOD_TYPES,
+  NESTING_TYPES,
   statementsWritten,
 } from "./ast.js";
 import { isNothing } from "./callArguments.js";
@@ -162,10 +163,12 @@ function testsGivenBy(
     : testsIn(argument.node, argument.value, reading);
 }
 
+/** `within` lists the lists it is reading, since `CHECKS = [CHECKS, :open?]` leads back to itself. */
 function testsIn(
   node: RbNode,
   value: () => Value,
   reading: ConditionReading,
+  within: readonly number[] = [],
 ): ReadTests {
   if (node.type === LAMBDA_TYPE) {
     return testOfCode(node, reading);
@@ -181,7 +184,10 @@ function testsIn(
       node.type === "string" ? () => quoted(name) : methodTest(name, reading);
     return { tests: [test], unread: false };
   }
-  return testsInList(node, read, reading) ?? testsBehind(node, reading);
+  return (
+    testsInList(node, read, reading, within) ??
+    testsBehind(node, reading, within)
+  );
 }
 
 const LISTS = new Set(["array", "symbol_array"]);
@@ -191,6 +197,7 @@ function testsInList(
   node: RbNode,
   value: Value,
   reading: ConditionReading,
+  within: readonly number[],
 ): ReadTests | null {
   if (value.kind !== "sequence") {
     return null;
@@ -205,7 +212,7 @@ function testsInList(
   }
   const read = items.map((item, at) =>
     item.presence === "one"
-      ? testsIn(elements[at] ?? node, () => force(item.value), reading)
+      ? testsIn(elements[at] ?? node, () => force(item.value), reading, within)
       : UNREAD,
   );
   return {
@@ -219,16 +226,22 @@ function testsInList(
  * for a lambda or for a list with one in it. A method the value refers
  * to, as `method(:signed_in?)` does, isn't one the library can run.
  */
-function testsBehind(node: RbNode, reading: ConditionReading): ReadTests {
+function testsBehind(
+  node: RbNode,
+  reading: ConditionReading,
+  within: readonly number[],
+): ReadTests {
   const { facts } = reading;
   const code = functionBehind(node, facts);
   if (code !== null) {
     return METHOD_TYPES.has(code.type) ? UNREAD : testOfCode(code, reading);
   }
   const source = writtenNodeOf(node, facts);
-  return source?.type === "array"
-    ? testsIn(source, () => evaluatedValue(source, facts), reading)
-    : UNREAD;
+  if (source?.type !== "array" || within.includes(source.id)) {
+    return UNREAD;
+  }
+  const value = () => evaluatedValue(source, facts);
+  return testsIn(source, value, reading, [...within, source.id]);
 }
 
 /** What a block that declares no parameters calls its first argument. */
@@ -419,33 +432,47 @@ const TEXT_KINDS: Record<string, TextKind> = {
 
 const CONSTANTS = new Set(["constant", "scope_resolution"]);
 
-/** The kinds of text a condition compares with, leaving out the key of a read such as `params[:action]`. */
+/**
+ * The kinds of text a condition compares with, leaving out the key of a
+ * read such as `params[:action]`. `within` lists the constants it is
+ * reading, since `PAGES = PAGES + ["show"]` leads back to itself.
+ */
 function textKindsIn(
   node: RbNode,
   facts: Database | undefined,
+  within: readonly number[] = [],
 ): ReadonlySet<TextKind> {
   const kind = TEXT_KINDS[node.type];
   if (kind !== undefined) {
     return new Set([kind]);
   }
   if (CONSTANTS.has(node.type)) {
-    return textKindsBehind(node, facts);
+    return textKindsBehind(node, facts, within);
   }
   const inside =
     node.type === "element_reference"
       ? children(node).slice(0, 1)
       : children(node);
-  return new Set(inside.flatMap((child) => [...textKindsIn(child, facts)]));
+  return new Set(
+    inside.flatMap((child) => [...textKindsIn(child, facts, within)]),
+  );
 }
 
-/** The kinds of text in a constant. One whose text is known but not how it's written may have either. */
+/** The kinds of text in a constant. One whose text is known but not how it's written may have either, and a class is never text. */
 function textKindsBehind(
   constant: RbNode,
   facts: Database | undefined,
+  within: readonly number[],
 ): ReadonlySet<TextKind> {
   const source = writtenNodeOf(constant, facts);
+  if (
+    source !== null &&
+    (NESTING_TYPES.has(source.type) || within.includes(source.id))
+  ) {
+    return new Set();
+  }
   if (source !== null && !CONSTANTS.has(source.type)) {
-    return textKindsIn(source, facts);
+    return textKindsIn(source, facts, [...within, source.id]);
   }
   const { kind } = evaluatedValue(constant, facts);
   return new Set(kind === "hole" ? [] : ["string", "symbol"]);

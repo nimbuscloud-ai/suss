@@ -304,6 +304,16 @@ const CHAINS: ReadonlyArray<
     ["login a b c", "load a b? c?"],
   ],
   [
+    "a filter whose list is added to itself",
+    "PAGES = PAGES + [:a]\n  before_action :load, only: PAGES",
+    ["login a b c", "load a b? c?"],
+  ],
+  [
+    "a filter with two lists that contain each other",
+    "PAGES = MORE | [:a]\n  MORE = [*PAGES, :b]\n  before_action :load, only: PAGES",
+    ["login a b c", "load a b c?"],
+  ],
+  [
     "a filter of all but two lists, one of them unread",
     "OPEN = %i[a]\n  before_action :load, except: OPEN + Settings.open",
     ["login a b c", "load b? c?"],
