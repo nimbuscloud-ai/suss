@@ -51,6 +51,10 @@ const OTHER_PROGRAMS = new Map([
     "packages/adapter/typescript/src/facts/moduleGraph.ts",
     "the module graph behind filesImportingTransitively",
   ],
+  [
+    "packages/resolution/src/order.ts",
+    "what runs before what, over the facts of one sequence",
+  ],
 ]);
 
 const SKIPPED_DIRECTORIES = new Set(["coverage", "__fixtures__", "fixtures"]);
