@@ -283,7 +283,13 @@ JSON.parse(response.body)["customer_name"]
 
 A value whose walk ends at the response along two different paths has no place, so the reads off it are left out. So does a value one of whose walks ends at anything else that could be a response, such as another call. A walk that ends at an expression written out, such as the literal default in `resp.json() if resp.ok else {}`, does not count against the place, since the caller reads the field off the response on the paths where it is the response. A read at a key the source computes leaves the key out of the walk's path, so a value read that way has no place either.
 
-The walk follows a name to its writes without regard to order, so a name a function writes twice leads every read of it to both:
+A client often unwraps the body in place, or uses one name for two responses:
+
+```ts
+let body = await res.json();
+body = body.data;
+return body.items; // data.items
+```
 
 ```python
 resp = requests.get(f"{BASE}/invoices")
@@ -292,7 +298,9 @@ resp = requests.get(f"{BASE}/receipts")
 return payer, resp.json()["total"]
 ```
 
-A write later in the file than the read is a value the read never sees, so `writtenAfter` drops it, and `payer_name` goes on the invoices request. `total` could be either response as far as the walk can tell, so it goes on neither.
+In TypeScript, Python and Ruby the walk gives each read the value its name has at that line, so `items` is read off `data`, `payer_name` goes on the invoices request and `total` on the receipts one. With `body = body.data` inside an `if`, `body` has two places after it, and `items` is left out.
+
+The Go walk follows a name to all of its writes, and so do the others for a read they can't place, such as one after a `return`. A write later in the file than the read is a value the read never sees, so `writtenAfter` drops it.
 
 Each read goes on the branches `readsOn` in `effectGuards.ts` puts it on, which is `firesOn` with one guard stricter. A call stays on a branch that says nothing about its guard, and for a call that is right. A read kept that way is wrong when the guard is a status test:
 
