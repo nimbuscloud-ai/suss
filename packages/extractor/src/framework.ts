@@ -18,6 +18,7 @@ import type {
   CodeUnitKind,
   DeployableUnit,
   Effect,
+  MessageBusMetadata,
   MessageBusSemantics,
   RequestRouteReads,
   RequestSpellingMetadata,
@@ -1165,6 +1166,11 @@ export type DeclaredBinding = {
   semantics: "message-bus";
   messageBus: MessageBusSemantics["messageBus"];
   channel: ChannelSource;
+  /**
+   * How the broker reads a wildcard in a handler's channel, for a broker
+   * that has them. A summary gets it only when its channel has one.
+   */
+  wildcards?: NonNullable<MessageBusMetadata["wildcards"]>;
 };
 
 /**

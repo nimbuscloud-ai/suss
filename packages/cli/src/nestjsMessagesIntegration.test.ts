@@ -113,6 +113,33 @@ describe("messages between NestJS services", () => {
     ]);
   });
 
+  it.each([
+    ["orders.*", "orders.find"],
+    ["orders/#", "orders/1/find"],
+  ])(
+    "doesn't report a message that a handler on %s may take",
+    async (handled, sent) => {
+      expect(
+        await checked(`wildcard-${handled.length}`, {
+          "web.controller.ts": route(sent),
+          "orders.controller.ts": HANDLER.replace("orders.find", handled),
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it("reports a message that the handler's wildcard doesn't match", async () => {
+    expect(
+      await checked("wildcard-missed", {
+        "web.controller.ts": route("order.find"),
+        "orders.controller.ts": HANDLER.replace("orders.find", "orders.*"),
+      }),
+    ).toEqual([
+      ["messageBusProducerOrphan", "WebController.one", "high"],
+      ["messageBusConsumerOrphan", "OrdersController.find", "high"],
+    ]);
+  });
+
   it("has low confidence in a service that only sends", async () => {
     expect(
       await checked("gateway", { "web.controller.ts": route("orders.find") }),

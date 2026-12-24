@@ -61,13 +61,14 @@ function unitFor(
       nameKind: "label",
     };
   }
-  const channel = declaredChannelOf(binding.channel, { call }, store);
+  const declared = declaredChannelOf(binding, { call }, store);
+  const { channel } = declared.channelInfo;
   return {
     func,
     kind,
     // A label rather than a binding: nothing calls the processor by name.
     name: `${match.importName} ${channel ?? `@${call.getStartLineNumber()}`}`,
     nameKind: "label",
-    channelInfo: { messageBus: binding.messageBus, channel },
+    ...declared,
   };
 }

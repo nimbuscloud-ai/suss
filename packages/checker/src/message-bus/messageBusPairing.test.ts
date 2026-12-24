@@ -2030,6 +2030,89 @@ describe("a missing side the run may not have read", () => {
     });
   });
 
+  describe("a handler whose channel has a wildcard", () => {
+    const subscribe = (
+      name: string,
+      channel: string,
+      transport: { transportUnknown?: true } = {},
+    ): BehavioralSummary => ({
+      ...receiveFrom(name, channel),
+      metadata: {
+        messageBus: {
+          wildcards: {
+            rules: [{ separator: ".", matches: { "*": "word" } }],
+            ...transport,
+          },
+        },
+      },
+    });
+
+    it("pairs with a send that the wildcard matches", () => {
+      const compared: ComparedPair[] = [];
+      const findings = checkMessageBus(
+        [subscribe("onMath", "math.*"), sendTo("add", "math.sum")],
+        undefined,
+        compared,
+      );
+
+      expect(findings).toEqual([]);
+      expect(compared).toHaveLength(1);
+    });
+
+    it("reports neither side, and compares nothing, when the transport is unknown", () => {
+      const compared: ComparedPair[] = [];
+      const findings = checkMessageBus(
+        [
+          subscribe("onMath", "math.*", { transportUnknown: true }),
+          sendTo("add", "math.sum"),
+        ],
+        undefined,
+        compared,
+      );
+
+      expect(findings).toEqual([]);
+      expect(compared).toEqual([]);
+    });
+
+    it("reports both sides at high confidence when the wildcard doesn't match", () => {
+      expect(
+        found([
+          subscribe("onMath", "math.*", { transportUnknown: true }),
+          sendTo("add", "maths.sum"),
+        ]),
+      ).toEqual([
+        { kind: "messageBusProducerOrphan", confidence: "high" },
+        { kind: "messageBusConsumerOrphan", confidence: "high" },
+      ]);
+    });
+
+    it("doesn't match a send on another bus", () => {
+      expect(
+        found([
+          subscribe("onMath", "math.*"),
+          sendTo("add", "math.sum", "kafka"),
+        ]).map(({ kind }) => kind),
+      ).toEqual(["messageBusProducerOrphan", "messageBusConsumerOrphan"]);
+    });
+
+    it("still lowers another handler that a send read in part may be for", () => {
+      expect(
+        found([
+          subscribe("onOrder", "orders.*"),
+          receiveFrom("onAudit", "audit"),
+          sendTo("place", "orders.{id}"),
+        ]),
+      ).toEqual([
+        {
+          kind: "messageBusConsumerOrphan",
+          confidence: lowBecause(
+            'place sends to "orders.{id}", and suss couldn\'t tell which channel that is, so it may be this one',
+          ),
+        },
+      ]);
+    });
+  });
+
   it("leaves a producer orphan high when a template declares another queue on the bus", () => {
     expect(
       found([

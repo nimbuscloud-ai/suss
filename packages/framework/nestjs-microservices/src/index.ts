@@ -47,7 +47,8 @@ export const optionsSchema = z
   .object({
     /**
      * The broker the project connects at bootstrap. The handler's file
-     * never mentions it. Defaults to NATS.
+     * never mentions it. Defaults to NATS, except that a wildcard in a
+     * handler's pattern is then read by every transport's rules.
      */
     transport: z.enum(TRANSPORTS).optional(),
     /**
@@ -59,6 +60,40 @@ export const optionsSchema = z
   .strict();
 
 export type NestjsMicroservicesPackOptions = z.infer<typeof optionsSchema>;
+
+/**
+ * What NestJS subscribes to for a handler whose pattern has a wildcard,
+ * by transport. RabbitMQ and Redis read one only with `wildcards: true`
+ * in the transport's options. TCP, gRPC and Kafka never do, and a Kafka
+ * handler can take a regular expression, whose channel stays unread.
+ */
+const NATS = { separator: ".", matches: { "*": "word", ">": "rest" } } as const;
+const MQTT = {
+  separator: "/",
+  matches: { "+": "word", "#": "anything" },
+  sharedPrefix: "$share",
+} as const;
+const RABBITMQ = {
+  separator: ".",
+  matches: { "*": "word", "#": "anything" },
+} as const;
+const REDIS = {
+  separator: "",
+  matches: { "*": "anything", "?": "word" },
+} as const;
+
+type Wildcards = Pick<DeclaredBinding, "wildcards">;
+
+const WILDCARDS: Record<NestjsTransport, Wildcards> = {
+  nats: { wildcards: { rules: [NATS] } },
+  kafka: {},
+  bullmq: {},
+};
+
+/** Without the option, the project may use any transport, including those suss has no bus name for. */
+const ANY_WILDCARDS: Wildcards = {
+  wildcards: { rules: [NATS, MQTT, RABBITMQ, REDIS], transportUnknown: true },
+};
 
 /**
  * The clients that `emit` and `send` work on. They all extend
@@ -116,6 +151,9 @@ export function nestjsMicroservicesFramework(
     semantics: "message-bus",
     messageBus,
     channel: { from: "decoratorArgument", position: 0 },
+    ...(options.transport === undefined
+      ? ANY_WILDCARDS
+      : WILDCARDS[options.transport]),
   };
   return {
     ...sends,

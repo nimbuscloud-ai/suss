@@ -48,6 +48,22 @@ export class OrdersController {
 
 A client is a value typed `ClientProxy`, `ClientKafka` or another of the library's client classes, one built with `new ClientTCP(...)`, or one that `ClientProxyFactory.create(...)` returns.
 
+### Wildcards in a pattern
+
+`@MessagePattern("math.*")` also handles `client.send("math.sum", data)`. What a wildcard matches depends on the transport:
+
+| Transport | Wildcards |
+|---|---|
+| NATS | `*` is one word between dots, `>` is the rest, with at least one word in it |
+| MQTT | `+` is one word between slashes, `#` is the rest and can be empty, and `$share/<group>/` in front isn't part of the topic |
+| RabbitMQ with `wildcards: true` | `*` is one word between dots, `#` is any number of them, also none |
+| Redis with `wildcards: true` | `*` is any text, `?` is one character |
+| Kafka, TCP, gRPC | none |
+
+A wildcard has to be a whole word, except on Redis. `math.s*` on NATS is an ordinary channel.
+
+With `"transport": "nats"` in the options, `suss check` pairs the send with the handler. Without the option, suss can't tell which row applies. It then tries all of them, and when one matches it doesn't report the send or the handler, and doesn't count them as compared either.
+
 ## Options
 
 ```sh
@@ -76,6 +92,8 @@ statements:
 ## What it can't read
 
 - Object-form patterns such as `{ cmd: "findOrder" }` record the handler or the send without a channel name and don't pair by channel. The same goes for a pattern only known at run time, such as `this.topic`. While a run has one, `suss check` gives low confidence to a finding that the other side is missing. It does the same in a service that only sends or only handles messages, since the other side is probably in another repository.
+- `suss ask` pairs a send with a handler only when both have the same channel, so it doesn't follow a send into a handler with a wildcard.
+- A set of characters in a Redis pattern, such as `user:[ab]`, isn't read as a wildcard.
 - `@Payload("orderId")` records that the handler reads the message payload without narrowing to `"orderId"`.
 - A method that only NestJS calls, such as a `@Cron()` job or `onModuleInit()`, isn't read, so a message it sends is missing. `suss check` may then report the handler as one that nothing sends to, at high confidence if other code in the project sends messages.
 - suss records the body of a send and doesn't yet compare its fields with the ones the handler reads.

@@ -74,6 +74,8 @@ An EventBridge send reaches a rule when the rule's pattern lets it through. So a
 
 A send whose source isn't a literal, or a rule that filters with a prefix, may match, and then suss doesn't report a finding.
 
+A handler whose channel has a wildcard, such as NestJS's `@MessagePattern("math.*")`, receives every send that the wildcard matches. When suss can't tell which broker the project uses, a send that would match on one of them isn't reported.
+
 A background job is never reported here. A job sent by its name, such as Celery's `send_task`, usually runs in another service, and one sent through its code always has that code in the run.
 
 The finding has low confidence in three cases, and the reason says which one it is:

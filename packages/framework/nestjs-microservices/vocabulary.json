@@ -1,4 +1,5 @@
 {
+  "$share": "MQTT 5: the first word of a shared subscription, which NestJS takes off before it matches a topic",
   "ClientKafka": "@nestjs/microservices: the Kafka client class",
   "ClientKafkaProxy": "@nestjs/microservices: the Kafka client's type, from version 10",
   "ClientMqtt": "@nestjs/microservices: the MQTT client class",

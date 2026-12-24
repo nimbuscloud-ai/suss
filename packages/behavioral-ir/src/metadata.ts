@@ -38,11 +38,29 @@ function strictly<T extends z.ZodObject>(schema: T): ReturnType<T["strict"]> {
   return strict as ReturnType<T["strict"]>;
 }
 
+/** How one broker reads the wildcards in a channel that a handler subscribes to. */
+const WildcardRuleSchema = z.object({
+  /** What separates two words of a channel. When it's empty, each character is a word. */
+  separator: z.string(),
+  /**
+   * Each wildcard and what it matches: one `word`, the `rest` of the
+   * channel with at least one word in it, or `anything`, which is any
+   * number of words and can be none. It has to be a whole word itself.
+   */
+  matches: z.record(z.string(), z.enum(["word", "rest", "anything"])),
+  /**
+   * The first word of a subscription that several handlers share. It and
+   * the group's name after it aren't part of the channel.
+   */
+  sharedPrefix: z.string().optional(),
+});
+
 /**
  * What the message-bus contract reader records beside a summary's
  * binding: the queue a consumer drains, the rule or subscription and
  * bus a consumer came from, how far a filter pattern reduced, and which
- * S3 events and target a bucket notification points at.
+ * S3 events and target a bucket notification points at. A handler found
+ * in code has only `wildcards`.
  */
 export const MessageBusMetadataSchema = z.object({
   /** CFN logical id of the queue a subject-channelled consumer drains. */
@@ -94,6 +112,18 @@ export const MessageBusMetadataSchema = z.object({
        * so events reach the rule with nothing in code sending them.
        */
       emittedByAws: z.boolean().optional(),
+    })
+    .optional(),
+  /**
+   * How to read the wildcards in this handler's channel. Only a handler
+   * whose channel has one records it. With `transportUnknown`, the rules
+   * are those of every broker the project may use, and a send that one of
+   * them matches can only possibly reach the handler.
+   */
+  wildcards: z
+    .object({
+      rules: z.array(WildcardRuleSchema),
+      transportUnknown: z.boolean().optional(),
     })
     .optional(),
   /**

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import { readMessageBusMetadata } from "@suss/behavioral-ir";
 import { interactionsOf, packUnderTest } from "@suss/pack-harness";
 import { createTestProject } from "@suss/test-project";
 
@@ -107,6 +108,47 @@ describe("nestjsMicroservicesFramework", () => {
     expect(semantics).toMatchObject({
       messageBus: "kafka",
       channel: "order.placed",
+    });
+  });
+
+  describe("a wildcard in a handler's pattern", () => {
+    const wildcardsOf = async (
+      pattern: string,
+      options?: NestjsMicroservicesPackOptions,
+    ) => {
+      const [handler] = await extract(
+        HANDLER.replace("order.placed", pattern),
+        options,
+      );
+      return handler === undefined
+        ? undefined
+        : readMessageBusMetadata(handler)?.wildcards;
+    };
+
+    it("records the rule of the configured transport", async () => {
+      expect(await wildcardsOf("order.*", { transport: "nats" })).toEqual({
+        rules: [{ separator: ".", matches: { "*": "word", ">": "rest" } }],
+      });
+    });
+
+    it.each(["order.*", "order/#", "order.>", "$share/workers/order"])(
+      "records every transport's rule for %s when none is configured",
+      async (pattern) => {
+        const wildcards = await wildcardsOf(pattern);
+
+        expect(wildcards?.transportUnknown).toBe(true);
+        expect(wildcards?.rules).toHaveLength(4);
+      },
+    );
+
+    it("doesn't record a rule for Kafka, or for a pattern without a wildcard", async () => {
+      expect(await wildcardsOf("order.*", { transport: "kafka" })).toBe(
+        undefined,
+      );
+      expect(await wildcardsOf("order.pl*", { transport: "nats" })).toBe(
+        undefined,
+      );
+      expect(await wildcardsOf("order.placed")).toBe(undefined);
     });
   });
 

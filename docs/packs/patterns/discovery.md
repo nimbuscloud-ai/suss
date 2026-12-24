@@ -1182,6 +1182,14 @@ binding: {
     | { from: "callArgument"; position: number }
     | { from: "literal"; value: string }
     | { from: "unstated" };
+  wildcards?: {
+    rules: Array<{
+      separator: string;
+      matches: Record<string, "word" | "rest" | "anything">;
+      sharedPrefix?: string;
+    }>;
+    transportUnknown?: boolean;
+  };
 }
 ```
 
@@ -1193,3 +1201,13 @@ binding: {
 | `unstated` | suss knows the message bus but not the channel, and the binding pairs the way any null channel pairs | |
 
 A constant passed by name is followed to the string it was written as, and a channel that doesn't settle to one string is left null.
+
+`wildcards` is for a broker whose handlers can subscribe to several channels at once, as `@MessagePattern("math.*")` does on NATS. For NATS the rule is `{ separator: ".", matches: { "*": "word", ">": "rest" } }`:
+
+| In a rule | What it says |
+|---|---|
+| `separator` | What is between two words of a channel. With `""` each character is a word, as on Redis. |
+| `matches` | What each wildcard takes: one `word`, the `rest` with at least one word in it, or `anything`, which is any number of words and can be none. |
+| `sharedPrefix` | The word in front of a subscription that a group shares, MQTT's `$share`. |
+
+When the pack can't tell which broker a project uses, it lists the rule of each one and sets `transportUnknown`. `suss check` then doesn't report a send that one of the rules matches, and doesn't count it as compared.
