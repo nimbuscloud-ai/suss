@@ -1,19 +1,14 @@
+import os
+
 from fastapi import APIRouter, FastAPI
 
 
-def _mount_if_router(app: FastAPI, prefix: str, replace: bool) -> None:
+def _mount_by_prefix(app: FastAPI, prefix: str) -> None:
     router = APIRouter()
 
-    @router.get("/base")
-    async def base_route():
-        return {"from": "base"}
-
-    if replace:
-        router = APIRouter()
-
-    @router.get("/after-if")
-    async def after_if():
-        return {"from": "after-if"}
+    @router.get("/item")
+    async def item():
+        return {"prefix": prefix}
 
     app.include_router(router, prefix=prefix)
 
@@ -28,7 +23,7 @@ def _mount_collection(app: FastAPI, key: str | None = None) -> None:
 
 
 def register_part1_routers(app: FastAPI) -> None:
-    # 1. APIRouter reassigned between two routes; only the second is included.
+    # APIRouter reassigned between two routes; only the second is included.
     router = APIRouter()
 
     @router.get("/dropped")
@@ -43,7 +38,7 @@ def register_part1_routers(app: FastAPI) -> None:
 
     app.include_router(router, prefix="/reassign")
 
-    # 2. APIRouter reassigned between two routes; both included.
+    # APIRouter reassigned between two routes; both included.
     both = APIRouter()
 
     @both.get("/a")
@@ -60,7 +55,7 @@ def register_part1_routers(app: FastAPI) -> None:
 
     app.include_router(both, prefix="/reassign-second")
 
-    # 2b. FastAPI snapshots router.routes on include_router; routes added after are not served.
+    # Route added to an APIRouter after include_router is still served in this FastAPI version.
     late_router = APIRouter()
 
     @late_router.get("/before-include")
@@ -73,25 +68,56 @@ def register_part1_routers(app: FastAPI) -> None:
     async def after_include():
         return {"when": "after"}
 
-    # 3. APIRouter reassigned only inside an if.
-    _mount_if_router(app, "/if-kept", False)
-    _mount_if_router(app, "/if-replaced", True)
+    # APIRouter reassigned only inside an if, with literal mount prefixes.
+    kept_if = APIRouter()
 
-    # 4. APIRouters included in a loop.
+    @kept_if.get("/base")
+    async def kept_base():
+        return {"from": "base"}
+
+    if os.environ.get("FORCE_REPLACE") == "1":
+        kept_if = APIRouter()
+
+    @kept_if.get("/after-if")
+    async def kept_after_if():
+        return {"from": "after-if"}
+
+    app.include_router(kept_if, prefix="/if-kept")
+
+    replaced_if = APIRouter()
+
+    @replaced_if.get("/base")
+    async def replaced_base():
+        return {"from": "base"}
+
+    if os.environ.get("KEEP_ORIGINAL") != "1":
+        replaced_if = APIRouter()
+
+    @replaced_if.get("/after-if")
+    async def replaced_after_if():
+        return {"from": "after-if"}
+
+    app.include_router(replaced_if, prefix="/if-replaced")
+
+    # Helper mounting a router under a prefix parameter, called twice with different prefixes.
+    _mount_by_prefix(app, "/param-a")
+    _mount_by_prefix(app, "/param-b")
+
+    # APIRouters included in a loop using route decorators.
     for seg in ("alpha", "beta"):
         loop_router = APIRouter()
 
+        @loop_router.get("/ping")
         async def ping(current: str = seg):
             return {"seg": current}
 
-        loop_router.add_api_route("/ping", ping, methods=["GET"])
         app.include_router(loop_router, prefix=f"/loop/{seg}")
 
-    # 5. Default assignment on a route key.
+    # Default assignment on a route key.
     _mount_collection(app)
     _mount_collection(app, "tickets")
 
-    # 6. Path key written twice before registering.
+    # Path key written twice before registering.
     route_key = "stale"
     route_key = "fresh"
 
@@ -99,7 +125,7 @@ def register_part1_routers(app: FastAPI) -> None:
     async def double_key():
         return {"route_key": route_key}
 
-    # 7. Closure reassigns router variable via nonlocal when called vs uncalled.
+    # Closure reassigns router variable via nonlocal when called vs uncalled.
     resettable = APIRouter()
 
     def reset() -> None:

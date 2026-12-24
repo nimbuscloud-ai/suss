@@ -3,6 +3,8 @@
     { "route": "GET /reassign/kept", "url": "/reassign/kept" },
     { "route": "GET /if-kept/base", "url": "/if-kept/base" },
     { "route": "GET /if-replaced/alt", "url": "/if-replaced/alt" },
+    { "route": "GET /param-a/item", "url": "/param-a/item" },
+    { "route": "GET /param-b/item", "url": "/param-b/item" },
     { "route": "GET /loop/alpha/ping", "url": "/loop/alpha/ping" },
     { "route": "GET /loop/beta/ping", "url": "/loop/beta/ping" },
     { "route": "GET /default/orders", "url": "/default/orders" },
@@ -156,6 +158,24 @@
     {
       "route": "GET /err-nested/child/item",
       "url": "/err-nested/child/item?fail=1"
+    },
+
+    {
+      "route": "GET /reassign/dropped",
+      "url": "/reassign/dropped",
+      "unserved": true
+    },
+    { "route": "GET /if-kept/alt", "url": "/if-kept/alt", "unserved": true },
+    {
+      "route": "GET /if-replaced/base",
+      "url": "/if-replaced/base",
+      "unserved": true
+    },
+    { "route": "GET /reset/a", "url": "/reset/a", "unserved": true },
+    {
+      "route": "GET /uncalled-reset/b",
+      "url": "/uncalled-reset/b",
+      "unserved": true
     }
   ]
 }

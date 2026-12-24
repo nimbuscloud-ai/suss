@@ -1,15 +1,12 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 
-function mountIfPlugin(app: FastifyInstance, prefix: string, replace: boolean) {
-  let plugin: FastifyPluginAsync = async (instance) => {
-    instance.get("/base", async () => ({ from: "base" }));
-  };
-  if (replace) {
-    plugin = async (instance) => {
-      instance.get("/alt", async () => ({ from: "alt" }));
-    };
-  }
-  app.register(plugin, { prefix });
+function mountByPrefix(app: FastifyInstance, prefix: string) {
+  app.register(
+    async (instance) => {
+      instance.get("/item", async () => ({ prefix }));
+    },
+    { prefix },
+  );
 }
 
 function mountCollection(app: FastifyInstance, key?: string) {
@@ -28,9 +25,30 @@ export function registerPart1Plugins(app: FastifyInstance) {
   };
   app.register(plugin, { prefix: "/reassign" });
 
-  // Plugin variable reassigned only inside an if.
-  mountIfPlugin(app, "/if-kept", false);
-  mountIfPlugin(app, "/if-replaced", true);
+  // Plugin variable reassigned only inside an if, with literal mount prefixes.
+  let keptIf: FastifyPluginAsync = async (instance) => {
+    instance.get("/base", async () => ({ from: "base" }));
+  };
+  if (process.env.FORCE_REPLACE === "1") {
+    keptIf = async (instance) => {
+      instance.get("/alt", async () => ({ from: "alt" }));
+    };
+  }
+  app.register(keptIf, { prefix: "/if-kept" });
+
+  let replacedIf: FastifyPluginAsync = async (instance) => {
+    instance.get("/base", async () => ({ from: "base" }));
+  };
+  if (process.env.KEEP_ORIGINAL !== "1") {
+    replacedIf = async (instance) => {
+      instance.get("/alt", async () => ({ from: "alt" }));
+    };
+  }
+  app.register(replacedIf, { prefix: "/if-replaced" });
+
+  // Helper registering a plugin under a prefix parameter, called twice with different prefixes.
+  mountByPrefix(app, "/param-a");
+  mountByPrefix(app, "/param-b");
 
   // Route prefixes mounted in a loop.
   for (const seg of ["alpha", "beta"]) {

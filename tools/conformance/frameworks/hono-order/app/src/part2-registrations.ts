@@ -7,24 +7,15 @@ import {
   requireToken,
 } from "./guards.js";
 
-function mountOptionalGuard(app: Hono, prefix: string, enforce: boolean) {
-  const sub = new Hono();
-  if (enforce) {
-    sub.use("*", requireToken);
-  }
-  sub.get("/secret", (c) => c.json({ prefix }));
-  app.route(prefix, sub);
-}
-
 export function registerPart2(app: Hono) {
-  // Guards registered before, between, and after routes.
+  // Guards registered before, between, and after routes on a mounted sub-app.
   const orderApp = new Hono();
   orderApp.get("/before-guard", (c) => c.json({ step: "before-guard" }));
-  orderApp.use("*", requireToken);
+  orderApp.use(requireToken);
   orderApp.get("/after-guard", (c) => c.json({ step: "after-guard" }));
-  orderApp.use("*", requireRole);
+  orderApp.use(requireRole);
   orderApp.get("/after-both", (c) => c.json({ step: "after-both" }));
-  orderApp.use("*", lateGuard);
+  orderApp.use(lateGuard);
   app.route("/order", orderApp);
 
   // app.all before and after routes, exact vs wildcard.
@@ -39,7 +30,7 @@ export function registerPart2(app: Hono) {
   // Mounted sub-app guards and parent guards before/after mount.
   const mounted = new Hono();
   mounted.get("/open", (c) => c.json({ mounted: "open" }));
-  mounted.use("*", requireToken);
+  mounted.use(requireToken);
   mounted.get("/protected", (c) => c.json({ mounted: "protected" }));
   app.route("/mounted", mounted);
 
@@ -53,13 +44,24 @@ export function registerPart2(app: Hono) {
   app.use("/mounted-late/*", requireRole);
   app.route("/mounted-late", lateMounted);
 
-  // Conditional guards.
-  mountOptionalGuard(app, "/cond-on", true);
-  mountOptionalGuard(app, "/cond-off", false);
+  // Conditional guards under literal mount prefixes.
+  const condOn = new Hono();
+  if (process.env.SKIP_COND_ON !== "1") {
+    condOn.use(requireToken);
+  }
+  condOn.get("/secret", (c) => c.json({ cond: "on" }));
+  app.route("/cond-on", condOn);
+
+  const condOff = new Hono();
+  if (process.env.ENABLE_COND_OFF === "1") {
+    condOff.use(requireToken);
+  }
+  condOff.get("/secret", (c) => c.json({ cond: "off" }));
+  app.route("/cond-off", condOff);
 
   const condEnv = new Hono();
   if (process.env.DISABLE_GUARD !== "1") {
-    condEnv.use("*", requireToken);
+    condEnv.use(requireToken);
   }
   condEnv.get("/secret", (c) => c.json({ env: true }));
   app.route("/cond-env", condEnv);
@@ -73,7 +75,7 @@ export function registerPart2(app: Hono) {
     }
     return c.json({ member });
   });
-  ctxApp.use("*", attachMember);
+  ctxApp.use(attachMember);
   ctxApp.get("/after-writer", (c) => {
     const member = c.get("member");
     if (!member) {
@@ -98,7 +100,7 @@ export function registerPart2(app: Hono) {
 
   // Code after await next() runs after the route handler.
   const wrapApp = new Hono();
-  wrapApp.use("*", async (c, next) => {
+  wrapApp.use(async (c, next) => {
     await next();
     if (c.req.header("x-wrap") === "1") {
       c.res = c.json({ wrapped: true }, 202);

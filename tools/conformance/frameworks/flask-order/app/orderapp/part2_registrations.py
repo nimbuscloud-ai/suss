@@ -6,30 +6,20 @@ from flask_restx import Api, Resource
 from .guards import attach_member, check_member, require_role, require_token
 
 
-class BoomError(Exception):
+class BeforeBoomError(Exception):
     pass
 
 
-class AppBoomError(Exception):
+class AfterBoomError(Exception):
     pass
 
 
-def _mount_optional_guard(app: Flask, prefix: str, name: str, enforce: bool) -> None:
-    bp = Blueprint(name, __name__)
-    bp_api = Api(bp)
-    if enforce:
-        bp.before_request(require_token)
-
-    @bp_api.route("/secret")
-    class Secret(Resource):
-        def get(self):
-            return {"prefix": prefix}
-
-    app.register_blueprint(bp, url_prefix=prefix)
+class OverrideBoomError(Exception):
+    pass
 
 
-def register_part2(app: Flask, api: Api) -> None:
-    # Blueprint before_request registered AFTER a route still runs for that route.
+def register_part2(app: Flask) -> None:
+    # Blueprint before_request registered after a route still runs for that route.
     hook_after = Blueprint("hook_after", __name__)
     hook_after_api = Api(hook_after)
 
@@ -90,21 +80,30 @@ def register_part2(app: Flask, api: Api) -> None:
 
     app.register_blueprint(sibling, url_prefix="/bp-sibling")
 
-    # App-level before_request registered after route still runs for it.
-    @api.route("/app-before/item")
-    class AppBeforeItem(Resource):
+    # Conditional blueprint before_request hooks under literal url_prefixes.
+    cond_on = Blueprint("cond_on", __name__)
+    cond_on_api = Api(cond_on)
+    if os.environ.get("SKIP_COND_ON") != "1":
+        cond_on.before_request(require_token)
+
+    @cond_on_api.route("/secret")
+    class CondOnSecret(Resource):
         def get(self):
-            return {"app_before": True}
+            return {"cond": "on"}
 
-    @app.before_request
-    def guard_app_before():
-        if request.path.startswith("/app-before/"):
-            return require_token()
-        return None
+    app.register_blueprint(cond_on, url_prefix="/cond-on")
 
-    # Conditional blueprint before_request.
-    _mount_optional_guard(app, "/cond-on", "cond_on", True)
-    _mount_optional_guard(app, "/cond-off", "cond_off", False)
+    cond_off = Blueprint("cond_off", __name__)
+    cond_off_api = Api(cond_off)
+    if os.environ.get("ENABLE_COND_OFF") == "1":
+        cond_off.before_request(require_token)
+
+    @cond_off_api.route("/secret")
+    class CondOffSecret(Resource):
+        def get(self):
+            return {"cond": "off"}
+
+    app.register_blueprint(cond_off, url_prefix="/cond-off")
 
     cond_env = Blueprint("cond_env", __name__)
     cond_env_api = Api(cond_env)
@@ -118,11 +117,11 @@ def register_part2(app: Flask, api: Api) -> None:
 
     app.register_blueprint(cond_env, url_prefix="/cond-env")
 
-    # Error handlers: before route, after route, overridden on same api, blueprint api vs app api.
+    # Error handlers: one exception class per blueprint (before, after, and overridden).
     err_before = Blueprint("err_before", __name__)
     err_before_api = Api(err_before)
 
-    @err_before_api.errorhandler(BoomError)
+    @err_before_api.errorhandler(BeforeBoomError)
     def handle_before(_err):
         return {"error": "before"}, 502
 
@@ -130,7 +129,7 @@ def register_part2(app: Flask, api: Api) -> None:
     class ErrBeforeItem(Resource):
         def get(self):
             if request.args.get("fail") == "1":
-                raise BoomError("boom")
+                raise BeforeBoomError("boom")
             return {"ok": True}
 
     app.register_blueprint(err_before, url_prefix="/err-before")
@@ -142,10 +141,10 @@ def register_part2(app: Flask, api: Api) -> None:
     class ErrAfterItem(Resource):
         def get(self):
             if request.args.get("fail") == "1":
-                raise BoomError("boom")
+                raise AfterBoomError("boom")
             return {"ok": True}
 
-    @err_after_api.errorhandler(BoomError)
+    @err_after_api.errorhandler(AfterBoomError)
     def handle_after(_err):
         return {"error": "after"}, 503
 
@@ -154,7 +153,7 @@ def register_part2(app: Flask, api: Api) -> None:
     err_override = Blueprint("err_override", __name__)
     err_override_api = Api(err_override)
 
-    @err_override_api.errorhandler(BoomError)
+    @err_override_api.errorhandler(OverrideBoomError)
     def handle_first(_err):
         return {"error": "first"}, 502
 
@@ -162,38 +161,11 @@ def register_part2(app: Flask, api: Api) -> None:
     class ErrOverrideItem(Resource):
         def get(self):
             if request.args.get("fail") == "1":
-                raise BoomError("boom")
+                raise OverrideBoomError("boom")
             return {"ok": True}
 
-    @err_override_api.errorhandler(BoomError)
+    @err_override_api.errorhandler(OverrideBoomError)
     def handle_second(_err):
         return {"error": "second"}, 503
 
     app.register_blueprint(err_override, url_prefix="/err-override")
-
-    @api.errorhandler(AppBoomError)
-    def handle_app_boom(_err):
-        return {"error": "app"}, 502
-
-    @api.route("/err-scope/app")
-    class ErrScopeApp(Resource):
-        def get(self):
-            if request.args.get("fail") == "1":
-                raise AppBoomError("boom")
-            return {"ok": True}
-
-    err_scope = Blueprint("err_scope", __name__)
-    err_scope_api = Api(err_scope)
-
-    @err_scope_api.errorhandler(AppBoomError)
-    def handle_bp_boom(_err):
-        return {"error": "blueprint"}, 503
-
-    @err_scope_api.route("/bp")
-    class ErrScopeBp(Resource):
-        def get(self):
-            if request.args.get("fail") == "1":
-                raise AppBoomError("boom")
-            return {"ok": True}
-
-    app.register_blueprint(err_scope, url_prefix="/err-scope")

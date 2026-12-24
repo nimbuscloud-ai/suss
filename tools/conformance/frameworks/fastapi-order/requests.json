@@ -7,9 +7,15 @@
       "route": "GET /late-include/before-include",
       "url": "/late-include/before-include"
     },
+    {
+      "route": "GET /late-include/after-include",
+      "url": "/late-include/after-include"
+    },
     { "route": "GET /if-kept/base", "url": "/if-kept/base" },
     { "route": "GET /if-kept/after-if", "url": "/if-kept/after-if" },
     { "route": "GET /if-replaced/after-if", "url": "/if-replaced/after-if" },
+    { "route": "GET /param-a/item", "url": "/param-a/item" },
+    { "route": "GET /param-b/item", "url": "/param-b/item" },
     { "route": "GET /loop/alpha/ping", "url": "/loop/alpha/ping" },
     { "route": "GET /loop/beta/ping", "url": "/loop/beta/ping" },
     { "route": "GET /default/orders", "url": "/default/orders" },
@@ -137,6 +143,28 @@
     { "route": "GET /err-override/item", "url": "/err-override/item" },
     { "route": "GET /err-override/item", "url": "/err-override/item?fail=1" },
 
-    { "route": "GET /twice", "url": "/twice" }
+    { "route": "GET /twice", "url": "/twice" },
+
+    {
+      "route": "GET /reassign/dropped",
+      "url": "/reassign/dropped",
+      "unserved": true
+    },
+    {
+      "route": "GET /reassign-first/b",
+      "url": "/reassign-first/b",
+      "unserved": true
+    },
+    {
+      "route": "GET /reassign-second/a",
+      "url": "/reassign-second/a",
+      "unserved": true
+    },
+    {
+      "route": "GET /if-replaced/base",
+      "url": "/if-replaced/base",
+      "unserved": true
+    },
+    { "route": "GET /reset/a", "url": "/reset/a", "unserved": true }
   ]
 }

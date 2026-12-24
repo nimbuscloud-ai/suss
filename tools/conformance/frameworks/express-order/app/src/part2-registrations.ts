@@ -12,19 +12,8 @@ import {
   requireToken,
 } from "./guards.js";
 
-function mountOptionalGuard(app: Express, prefix: string, enforce: boolean) {
-  const router = express.Router();
-  if (enforce) {
-    router.use(requireToken);
-  }
-  router.get("/secret", (_req, res) => {
-    res.json({ prefix });
-  });
-  app.use(prefix, router);
-}
-
 export function registerPart2(app: Express) {
-  // 7. Guards registered before, between, and after routes.
+  // Guards registered before, between, and after routes.
   const orderRouter = express.Router();
   orderRouter.get("/before-guard", (_req, res) => {
     res.json({ step: "before-guard" });
@@ -40,7 +29,7 @@ export function registerPart2(app: Express) {
   orderRouter.use(lateGuard);
   app.use("/order", orderRouter);
 
-  // 8. app.all before and after routes, exact match vs app.use prefix match.
+  // app.all before and after routes, exact match vs app.use prefix match.
   app.all("/all-guarded", requireToken);
   app.get("/all-guarded", (_req, res) => {
     res.json({ kind: "all-guarded" });
@@ -57,7 +46,7 @@ export function registerPart2(app: Express) {
     res.json({ kind: "use-prefix-child" });
   });
 
-  // 9. Chained app.route() registration order.
+  // Chained app.route() registration order.
   app
     .route("/chain-guarded")
     .all(requireToken)
@@ -71,7 +60,7 @@ export function registerPart2(app: Express) {
     })
     .all(requireToken);
 
-  // 10. Guards on a mounted router, plus parent guards before and after mount.
+  // Guards on a mounted router, plus parent guards before and after mount.
   const mounted = express.Router();
   mounted.get("/open", (_req, res) => {
     res.json({ mounted: "open" });
@@ -96,9 +85,24 @@ export function registerPart2(app: Express) {
   app.use("/mounted-late", requireRole);
   app.use("/mounted-late", lateMounted);
 
-  // 12. Guard registered under a condition (helper parameter and env check).
-  mountOptionalGuard(app, "/cond-on", true);
-  mountOptionalGuard(app, "/cond-off", false);
+  // Conditional guards under literal mount prefixes.
+  const condOn = express.Router();
+  if (process.env.SKIP_COND_ON !== "1") {
+    condOn.use(requireToken);
+  }
+  condOn.get("/secret", (_req, res) => {
+    res.json({ cond: "on" });
+  });
+  app.use("/cond-on", condOn);
+
+  const condOff = express.Router();
+  if (process.env.ENABLE_COND_OFF === "1") {
+    condOff.use(requireToken);
+  }
+  condOff.get("/secret", (_req, res) => {
+    res.json({ cond: "off" });
+  });
+  app.use("/cond-off", condOff);
 
   const condEnv = express.Router();
   if (process.env.DISABLE_GUARD !== "1") {
@@ -109,24 +113,22 @@ export function registerPart2(app: Express) {
   });
   app.use("/cond-env", condEnv);
 
-  // 13. Error handlers registered before and after routes.
+  // Error handlers registered before and after routes that throw.
   const errRouter = express.Router();
   errRouter.use(
     (_err: Error, _req: Request, res: Response, _next: NextFunction) => {
       res.status(502).json({ error: "early handler" });
     },
   );
-  errRouter.get("/after-early", (req, res, next) => {
+  errRouter.get("/after-early", (req, res) => {
     if (req.query.fail === "1") {
-      next(new Error("early"));
-      return;
+      throw new Error("early");
     }
     res.json({ ok: true });
   });
-  errRouter.get("/with-late", (req, res, next) => {
+  errRouter.get("/with-late", (req, res) => {
     if (req.query.fail === "1") {
-      next(new Error("late"));
-      return;
+      throw new Error("late");
     }
     res.json({ ok: true });
   });
@@ -135,16 +137,15 @@ export function registerPart2(app: Express) {
       res.status(503).json({ error: "late handler" });
     },
   );
-  errRouter.get("/after-late", (req, res, next) => {
+  errRouter.get("/after-late", (req, res) => {
     if (req.query.fail === "1") {
-      next(new Error("after"));
-      return;
+      throw new Error("after");
     }
     res.json({ ok: true });
   });
   app.use("/err", errRouter);
 
-  // 14. router.param registered after the route still runs before it.
+  // router.param registered after the route still runs before it.
   const paramRouter = express.Router();
   paramRouter.get("/items/:id", (req, res) => {
     res.json({ id: req.params.id });
@@ -158,7 +159,7 @@ export function registerPart2(app: Express) {
   });
   app.use("/param", paramRouter);
 
-  // 15. Middleware writing res.locals before vs after routes that read it.
+  // Middleware writing res.locals before vs after routes that read it.
   const localsRouter = express.Router();
   localsRouter.get("/before-writer", (_req, res) => {
     if (!res.locals.member) {
@@ -177,7 +178,7 @@ export function registerPart2(app: Express) {
   });
   app.use("/locals", localsRouter);
 
-  // 20. Same path registered twice: first sends vs first calls next().
+  // Same path registered twice: first sends vs first calls next().
   app.get("/twice", (_req, res) => {
     res.status(200).json({ handler: "first" });
   });

@@ -29,6 +29,14 @@ def get_if_replaced_after():
     return requests.get(f"{BASE}/if-replaced/after-if").json()
 
 
+def get_param_a():
+    return requests.get(f"{BASE}/param-a/item").json()
+
+
+def get_param_b():
+    return requests.get(f"{BASE}/param-b/item").json()
+
+
 def get_loop_alpha():
     return requests.get(f"{BASE}/loop/alpha/ping").json()
 

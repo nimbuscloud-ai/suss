@@ -19,7 +19,7 @@ class Created extends Reply {
 }
 
 export function registerPart1Handlers(app: Express) {
-  // 3b. Status variable updated only inside an if.
+  // Status variable updated only inside an if.
   app.get("/if-status", (req, res) => {
     let code = 200;
     if (req.query.alt === "1") {
@@ -28,7 +28,7 @@ export function registerPart1Handlers(app: Express) {
     res.status(code).json({ code });
   });
 
-  // 4b. Status variable updated inside a loop.
+  // Status variable updated inside a loop.
   app.get("/loop-status", (req, res) => {
     let code = 200;
     const items = String(req.query.items ?? "")
@@ -45,21 +45,21 @@ export function registerPart1Handlers(app: Express) {
     res.status(code).json({ code });
   });
 
-  // 5b. Default assignment on a status variable.
+  // Default assignment on a status variable.
   app.get("/default-status", (req, res) => {
     let code = req.query.created === "1" ? 201 : 0;
     code = code || 200;
     res.status(code).json({ code });
   });
 
-  // 6a. Status variable written twice unconditionally before use.
+  // Status variable written twice unconditionally before use.
   app.get("/overwrite-status", (_req, res) => {
     let code = 400;
     code = 201;
     res.status(code).json({ code });
   });
 
-  // 6b. Status variable overwritten in both arms of an if/else.
+  // Status variable overwritten in both arms of an if/else.
   app.get("/overwrite-both-arms", (req, res) => {
     let code = 500;
     if (req.query.mode === "new") {
@@ -70,7 +70,7 @@ export function registerPart1Handlers(app: Express) {
     res.status(code).json({ code });
   });
 
-  // 6d. Key variable written twice before a guard branch.
+  // Key variable written twice before a guard branch.
   app.get("/overwrite-key", (_req, res) => {
     let tier = "guest";
     tier = "member";
@@ -81,7 +81,7 @@ export function registerPart1Handlers(app: Express) {
     res.status(200).json({ tier });
   });
 
-  // 16. Write in an arm that always ends does not leak past the if.
+  // Write in an arm that always ends does not leak past the if.
   app.get("/arm-ends", (req, res) => {
     let code = 200;
     if (req.headers["x-allow"] !== "1") {
@@ -92,7 +92,7 @@ export function registerPart1Handlers(app: Express) {
     res.status(code).json({ ok: true });
   });
 
-  // 17a. try and catch: catch preserves the earlier write.
+  // try and catch: catch preserves the earlier write.
   app.get("/try-catch", (req, res) => {
     let code = 500;
     try {
@@ -104,7 +104,7 @@ export function registerPart1Handlers(app: Express) {
     res.status(code).json({ code });
   });
 
-  // 17b. try, catch, and finally: finally always wins.
+  // try, catch, and finally: finally always wins.
   app.get("/try-finally", (req, res) => {
     let code = 500;
     try {
@@ -118,7 +118,7 @@ export function registerPart1Handlers(app: Express) {
     res.status(code).json({ code });
   });
 
-  // 19. Parent field overwritten in subclass constructor.
+  // Parent field overwritten in subclass constructor.
   app.get("/subclass-field", (_req, res) => {
     const reply = new Created();
     res.status(reply.status).json({ status: reply.status });

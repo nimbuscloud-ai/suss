@@ -35,6 +35,16 @@ export async function getIfReplacedAfter() {
   return response.json();
 }
 
+export async function getParamA() {
+  const response = await fetch(`${base}/param-a/item`);
+  return response.json();
+}
+
+export async function getParamB() {
+  const response = await fetch(`${base}/param-b/item`);
+  return response.json();
+}
+
 export async function getLoopAlphaPing() {
   const response = await fetch(`${base}/loop/alpha/ping`);
   return response.json();

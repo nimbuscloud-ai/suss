@@ -45,6 +45,8 @@
     { "method": "GET", "path": "/overwrite-both-arms", "statuses": [200, 201] },
     { "method": "GET", "path": "/overwrite-key", "statuses": [200] },
     { "method": "GET", "path": "/overwrite-status", "statuses": [201] },
+    { "method": "GET", "path": "/param-a/item", "statuses": [200] },
+    { "method": "GET", "path": "/param-b/item", "statuses": [200] },
     { "method": "GET", "path": "/reassign/kept", "statuses": [200] },
     { "method": "GET", "path": "/reset/b", "statuses": [200] },
     {
@@ -60,5 +62,12 @@
     { "method": "GET", "path": "/uncalled-reset/a", "statuses": [200] },
     { "method": "GET", "path": "/unwrapped/after", "statuses": [200, 403] },
     { "method": "GET", "path": "/unwrapped/before", "statuses": [200, 403] }
+  ],
+  "unserved": [
+    { "method": "GET", "path": "/if-kept/alt", "statuses": [404] },
+    { "method": "GET", "path": "/if-replaced/base", "statuses": [404] },
+    { "method": "GET", "path": "/reassign/dropped", "statuses": [404] },
+    { "method": "GET", "path": "/reset/a", "statuses": [404] },
+    { "method": "GET", "path": "/uncalled-reset/b", "statuses": [404] }
   ]
 }

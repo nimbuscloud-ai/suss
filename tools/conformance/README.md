@@ -76,15 +76,15 @@ A difference no entry explains fails the test, with a line per missing row, extr
 
 ## The framework apps
 
-`frameworks/` has one small app per web framework, written the way the framework's own guides show. Each one is compared with what the framework sends when the app runs:
+`frameworks/` has one small app per web framework, written the way the framework's own guides show. Five order apps (`express-order`, `hono-order`, `fastapi-order`, `flask-order`, and `fastify-order`) sit beside them to exercise registration order, reassignment, middleware, and error-handler ordering. A few cases in the order apps (a router variable that gets a second router, `"stale"` then `"fresh"`, `code = 400; code = 201`, and `router.dependencies.append`) are there for the rules and rarely appear in production apps. Each one is compared with what the framework sends when the app runs:
 
 | file | contents |
 |---|---|
 | `app/` | the server, its manifest with exact versions, and a client that calls every route and handles every status |
 | `app.json` | the language and packs suss reads the app with, how to install and start it, and the major versions it runs on |
 | `app-<version>/` | the files one version needs in another form, including its manifest |
-| `requests.json` | each request to send, and the route that takes it |
-| `responses/<version>.json` | the statuses each route gave on that version. The script writes these files. |
+| `requests.json` | each request to send, and the route that takes it (or `"unserved": true` for a path expected to return 404) |
+| `responses/<version>.json` | the statuses each route gave on that version, plus any `unserved` 404 probes. The script writes these files. |
 | `bugs.json` | what suss gets wrong today |
 
 The suite never starts an app. For each version it copies `app/` to a temporary folder, puts that version's own files over it, reads the copy without installed packages, and fails when:

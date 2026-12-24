@@ -40,6 +40,8 @@
     { "method": "GET", "path": "/overwrite-both-arms", "statuses": [200, 201] },
     { "method": "GET", "path": "/overwrite-key", "statuses": [200] },
     { "method": "GET", "path": "/overwrite-status", "statuses": [201] },
+    { "method": "GET", "path": "/param-a/item", "statuses": [200] },
+    { "method": "GET", "path": "/param-b/item", "statuses": [200] },
     { "method": "GET", "path": "/reassign-first/a", "statuses": [200] },
     { "method": "GET", "path": "/reassign-second/b", "statuses": [200] },
     { "method": "GET", "path": "/reassign/kept", "statuses": [200] },
@@ -53,5 +55,15 @@
     { "method": "GET", "path": "/uncalled-reset/b", "statuses": [200] },
     { "method": "GET", "path": "/use-prefix/child", "statuses": [200, 401] },
     { "method": "GET", "path": "/wrap/item", "statuses": [200, 202] }
+  ],
+  "unserved": [
+    { "method": "GET", "path": "/if-replaced/base", "statuses": [404] },
+    { "method": "GET", "path": "/late-mount/after-mount", "statuses": [404] },
+    { "method": "GET", "path": "/loop/alpha/tail", "statuses": [404] },
+    { "method": "GET", "path": "/loop/beta/tail", "statuses": [404] },
+    { "method": "GET", "path": "/reassign-first/b", "statuses": [404] },
+    { "method": "GET", "path": "/reassign-second/a", "statuses": [404] },
+    { "method": "GET", "path": "/reassign/dropped", "statuses": [404] },
+    { "method": "GET", "path": "/reset/a", "statuses": [404] }
   ]
 }

@@ -3,7 +3,7 @@ from fastapi import HTTPException, Request
 
 def require_token(request: Request) -> None:
     if request.headers.get("x-token") != "ok":
-        raise HTTPException(status_code=401, detail="token required")
+        raise HTTPException(status_code=401, detail="unauthorized")
 
 
 def require_role(request: Request) -> None:
@@ -18,4 +18,4 @@ def attach_member_dep(request: Request) -> None:
 
 def check_member_dep(request: Request) -> None:
     if getattr(request.state, "member", None) is None:
-        raise HTTPException(status_code=401, detail="no member")
+        raise HTTPException(status_code=401, detail="unauthorized")

@@ -9,22 +9,6 @@ import {
 
 import type { FastifyInstance } from "fastify";
 
-function mountOptionalHook(
-  app: FastifyInstance,
-  prefix: string,
-  enforce: boolean,
-) {
-  app.register(
-    async (instance) => {
-      if (enforce) {
-        instance.addHook("preHandler", requireToken);
-      }
-      instance.get("/secret", async () => ({ prefix }));
-    },
-    { prefix },
-  );
-}
-
 export function registerPart2(app: FastifyInstance) {
   // Hook added AFTER a route in the same scope still runs for that route.
   app.register(
@@ -101,9 +85,26 @@ export function registerPart2(app: FastifyInstance) {
     { prefix: "/unwrapped" },
   );
 
-  // Conditional hooks.
-  mountOptionalHook(app, "/cond-on", true);
-  mountOptionalHook(app, "/cond-off", false);
+  // Conditional hooks under literal mount prefixes.
+  app.register(
+    async (instance) => {
+      if (process.env.SKIP_COND_ON !== "1") {
+        instance.addHook("preHandler", requireToken);
+      }
+      instance.get("/secret", async () => ({ cond: "on" }));
+    },
+    { prefix: "/cond-on" },
+  );
+
+  app.register(
+    async (instance) => {
+      if (process.env.ENABLE_COND_OFF === "1") {
+        instance.addHook("preHandler", requireToken);
+      }
+      instance.get("/secret", async () => ({ cond: "off" }));
+    },
+    { prefix: "/cond-off" },
+  );
 
   app.register(
     async (instance) => {

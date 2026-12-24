@@ -21,6 +21,10 @@ def get_late_include_before():
     return requests.get(f"{BASE}/late-include/before-include").json()
 
 
+def get_late_include_after():
+    return requests.get(f"{BASE}/late-include/after-include").json()
+
+
 def get_if_kept_base():
     return requests.get(f"{BASE}/if-kept/base").json()
 
@@ -31,6 +35,14 @@ def get_if_kept_after():
 
 def get_if_replaced_after():
     return requests.get(f"{BASE}/if-replaced/after-if").json()
+
+
+def get_param_a():
+    return requests.get(f"{BASE}/param-a/item").json()
+
+
+def get_param_b():
+    return requests.get(f"{BASE}/param-b/item").json()
 
 
 def get_loop_alpha():
