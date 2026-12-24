@@ -46,7 +46,7 @@ import type {
   SendResponses,
   WorkerResponses,
 } from "./frameworkApps.js";
-import type { ResolverOutcome } from "./rows.js";
+import type { FailureRow, ResolverOutcome } from "./rows.js";
 import type { SqlAccess } from "./sqlAccesses.js";
 import type { UnitRun } from "./storeApps.js";
 
@@ -756,8 +756,10 @@ interface StoreTriggerResult {
   /** The statements the unit sent, in their order, the ones about transactions included. */
   sql: string[];
   sends: SendResponses[];
-  /** The class of the error the caller got, or null. */
+  /** The class of the error the unit raised, or null. */
   error: string | null;
+  /** What the job library did about the error, when the app runs the unit through one. */
+  failure?: Pick<FailureRow, "runs" | "outcome">;
 }
 
 interface StoreTable {
@@ -804,9 +806,13 @@ function asSummarised(
 async function runAllStore(
   app: FrameworkApp,
   port: number,
-): Promise<Required<Pick<Responses, "accesses" | "ends" | "sends">>> {
+): Promise<
+  Required<Pick<Responses, "accesses" | "ends" | "sends">> &
+    Pick<Responses, "failures">
+> {
   const tables = await tablesOf(port);
   const bySend = new Map<string, SendResponses>();
+  const byFailure = new Map<string, Omit<FailureRow, "kind">>();
   const runs: UnitRun[] = [];
   for (const request of app.requests) {
     const trigger = unitRequest(request);
@@ -817,6 +823,14 @@ async function runAllStore(
       asSummarised(access, tables),
     );
     runs.push({ unit, accesses, error: result.error });
+    if (result.error !== null && result.failure !== undefined) {
+      const failure = { unit, error: result.error, ...result.failure };
+      byFailure.set(`${unit}|${result.error}`, failure);
+      console.log(
+        `${unit}  ran ${failure.runs} times on ${failure.error}, then ${failure.outcome}`,
+      );
+    }
+
     console.log(
       `${unit}  ${result.error ?? "returns"}  ${result.sql.join("; ")}`,
     );
@@ -824,6 +838,7 @@ async function runAllStore(
   return {
     accesses: accessRows(runs).map(({ kind: _, ...access }) => access),
     ends: endRows(runs).map(({ kind: _, ...end }) => end),
+    ...(byFailure.size === 0 ? {} : { failures: inKeyOrder(byFailure) }),
     sends: inKeyOrder(bySend),
   };
 }
@@ -939,9 +954,13 @@ function writeResponses(app: FrameworkApp, responses: Responses): void {
   } else if (responses.accesses !== undefined) {
     const list = (rows: readonly unknown[] = []) =>
       `[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]`;
+    const failures =
+      responses.failures === undefined
+        ? ""
+        : `"failures": ${list(responses.failures)},\n`;
     fs.writeFileSync(
       file,
-      `{\n"packages": ${JSON.stringify(responses.packages)},\n"routes": [],\n"accesses": ${list(responses.accesses)},\n"ends": ${list(responses.ends)},\n"sends": ${list(responses.sends)}\n}\n`,
+      `{\n"packages": ${JSON.stringify(responses.packages)},\n"routes": [],\n"accesses": ${list(responses.accesses)},\n"ends": ${list(responses.ends)},\n${failures}"sends": ${list(responses.sends)}\n}\n`,
     );
   } else if (responses.sends !== undefined || responses.workers !== undefined) {
     const brokerLine =

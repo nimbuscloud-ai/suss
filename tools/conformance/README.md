@@ -131,6 +131,8 @@ Store apps (`"protocol": "store"` in `app.json`) are about a library that writes
 | `ends` | `returns`, or `raises` and the class of the error |
 | `sends` | the jobs a unit queues, as in a queue app |
 
+An app about a job library that retries, such as `activejob-errors`, uses the same protocol. Its `serve` file runs a job until the library is done with it, and adds a `failure` to the reply. The recording then has a `failures` list: for each unit and class of error, how often the job ran, and whether it `fails` or the error is `dropped`. suss doesn't record retries yet, so `bugs.json` has every one of these rows.
+
 `sqlAccesses.ts` turns the SQL into accesses, and follows transactions to decide whether a write stays. It takes a list of statements, so any script that can log a library's SQL can use it. A table has the name suss gives it, which `GET /__suss_tables` returns beside its columns. The ActiveRecord pack uses the model's name.
 
 A read of the whole row has no columns. A write has `*` when suss says that it sets every column.

@@ -23,6 +23,7 @@ import type {
   AccessRow,
   ConformanceRow,
   EndRow,
+  FailureRow,
   FindingRow,
   ResolverOutcome,
 } from "./rows.js";
@@ -146,6 +147,8 @@ export interface Responses {
   readonly accesses?: ReadonlyArray<Omit<AccessRow, "kind">>;
   /** How the units of a store app ended. */
   readonly ends?: ReadonlyArray<Omit<EndRow, "kind">>;
+  /** What the job library did about the errors of a store app's jobs. */
+  readonly failures?: ReadonlyArray<Omit<FailureRow, "kind">>;
 }
 
 export interface FrameworkBug extends RowChange, OnVersions {
@@ -261,6 +264,7 @@ export const QUEUE_FRAMEWORK_ROWS = ["send", "worker", "finding"] as const;
 export const STORE_FRAMEWORK_ROWS = [
   "access",
   "end",
+  "failure",
   "send",
   "finding",
 ] as const;
@@ -367,6 +371,11 @@ const WITHOUT_BUGS: Record<
     })),
   end: (app) =>
     (app.responses.ends ?? []).map((end) => ({ kind: "end", ...end })),
+  failure: (app) =>
+    (app.responses.failures ?? []).map((failure) => ({
+      kind: "failure",
+      ...failure,
+    })),
   finding: (app) =>
     (app.config.expectedFindings ?? [])
       .filter(isFor(app.version))

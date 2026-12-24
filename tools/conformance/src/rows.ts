@@ -117,6 +117,17 @@ export interface EndRow {
   ends: string[];
 }
 
+/** What a job library does when a job raises an error of one class. */
+export interface FailureRow {
+  kind: "failure";
+  unit: string;
+  error: string;
+  /** How often the job ran, the first time included. */
+  runs: number;
+  /** `fails` when the library counts the job as failed, and `dropped` when it forgets the error. */
+  outcome: "fails" | "dropped";
+}
+
 export interface EnvRow {
   kind: "env";
   name: string;
@@ -158,6 +169,7 @@ export type ConformanceRow =
   | StoreRow
   | AccessRow
   | EndRow
+  | FailureRow
   | EnvRow
   | FindingRow
   | AskRow;
@@ -194,6 +206,7 @@ const KEY_OF: KeyOf = {
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   access: (row) => `access ${row.unit} ${row.access} ${row.table}`,
   end: (row) => `end ${row.unit}`,
+  failure: (row) => `failure ${row.unit} ${row.error}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,
   ask: (row) => `ask "${row.question}"`,
