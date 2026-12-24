@@ -570,6 +570,88 @@ describe("an adapter kept between runs", () => {
   });
 });
 
+describe("an adapter kept for a folder with no tsconfig", () => {
+  const adapterForFolder = (dir: string) =>
+    createTypeScriptAdapter({
+      directory: dir,
+      frameworks: [pack],
+      cacheDir: null,
+    });
+
+  const PRICES = `const { statusFor } = require("./status");
+const { price } = require("pricing");
+export function get(id) {
+  return id === "" ? statusFor(id) : price();
+}
+`;
+
+  async function makeFolder(): Promise<string> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "suss-kept-folder-"));
+    tempDirs.push(dir);
+    await write(dir, "package.json", JSON.stringify({ name: "prices" }));
+    await write(dir, "src/prices.js", PRICES);
+    await write(
+      dir,
+      "src/status.js",
+      "module.exports = { statusFor: () => 200 };\n",
+    );
+    await clockTick();
+    return dir;
+  }
+
+  const types = "node_modules/@types/pricing";
+  const installTypes = async (dir: string): Promise<void> => {
+    await write(
+      dir,
+      `${types}/package.json`,
+      JSON.stringify({ name: "@types/pricing", version: "1.0.0" }),
+    );
+    await write(
+      dir,
+      `${types}/index.d.ts`,
+      "export declare function price(): { status: 404 };\n",
+    );
+  };
+
+  it.each<[string, boolean, (dir: string) => Promise<void>]>([
+    [
+      "a changed helper",
+      true,
+      (dir) =>
+        write(
+          dir,
+          "src/status.js",
+          "module.exports = { statusFor: () => 503 };\n",
+        ),
+    ],
+    [
+      "a new file",
+      false,
+      (dir) =>
+        write(dir, "src/late.js", "export function get() {\n  return 202;\n}"),
+    ],
+    ["types installed in the folder", false, installTypes],
+  ])(
+    "reads %s, and says what a fresh adapter says",
+    async (_name, keepsProject, edit) => {
+      const dir = await makeFolder();
+      const kept = adapterForFolder(dir);
+      const before = await kept.extractAll();
+      const project = kept.tsProject;
+
+      await edit(dir);
+      kept.refresh();
+      const after = await kept.extractAll();
+
+      expect(kept.tsProject === project).toBe(keepsProject);
+      expect(comparable(after)).not.toEqual(comparable(before));
+      expect(comparable(after)).toEqual(
+        comparable(await adapterForFolder(dir).extractAll()),
+      );
+    },
+  );
+});
+
 describe("a project the caller gives to one adapter after another", () => {
   it.each([
     ["an import", 'import * as status from "./status";'],

@@ -10,16 +10,20 @@ import type { TsconfigProblem } from "@suss/extractor";
 import type { ts } from "ts-morph";
 import type { RefusedFolders } from "./refusedFolders.js";
 
-/** A tsconfig's include set and compiler options, read once for a run. */
-export interface TsconfigRead {
+/** The files and compiler options of a project, read once for a run. */
+export interface ProjectRead {
   fileNames: string[];
   options: ts.CompilerOptions;
+  /** Folders the list goes through and couldn't look into, so their files aren't in it. */
+  refusedFolders: RefusedFolders;
+}
+
+/** A tsconfig's include set and options, and those of the tsconfigs it references. */
+export interface TsconfigRead extends ProjectRead {
   /** Where it and the tsconfigs it references write compiled code. */
   outputDirectories: string[];
   /** Errors TypeScript reported reading it and the tsconfigs it references. */
   problems: TsconfigProblem[];
-  /** Folders their include sets go through, whose files the list doesn't have. */
-  refusedFolders: RefusedFolders;
   /** The tsconfig, the ones it references, and every config those extend, a missing one included. */
   configFiles: string[];
 }

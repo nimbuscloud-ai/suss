@@ -30,7 +30,7 @@ import { compilerSettingsText } from "./tsconfigFile.js";
 
 import type { Project, SourceFile } from "ts-morph";
 import type { PackagesSeen } from "./packageLookups.js";
-import type { TsconfigRead } from "./tsconfigRead.js";
+import type { ProjectRead } from "./tsconfigRead.js";
 
 /** What the project was last checked against, kept by the adapter. */
 export interface LoadedState {
@@ -71,19 +71,19 @@ export function emptyLoadedState(): LoadedState {
 }
 
 /**
- * Records the include set and the options a run read. Null when the
+ * Records the file list and the options a run read. Null when the
  * project can go on as it is, or why it has to start over because one of
  * them changed since the files in it were loaded.
  */
-export function noteRunTsconfig(
+export function noteRunRead(
   state: LoadedState,
-  tsConfigFilePath: string,
-  { fileNames, options }: Pick<TsconfigRead, "fileNames" | "options">,
+  tsConfigFilePath: string | undefined,
+  { fileNames, options }: Pick<ProjectRead, "fileNames" | "options">,
 ): string | null {
   const now = new Set(fileNames);
   const settings = compilerSettingsText(options);
   if (state.fileList !== null && !sameMembers(state.fileList, now)) {
-    return "a file joined or left the tsconfig's include set";
+    return "a file joined or left the project";
   }
   if (state.settings !== null && state.settings !== settings) {
     return "a tsconfig this one extends changed the compiler options";
@@ -112,7 +112,7 @@ export function forgetEarlierRuns(project: Project): void {
 export function refreshLoadedProject(
   project: Project,
   state: LoadedState,
-  tsConfigFilePath: string,
+  tsConfigFilePath: string | undefined,
   alsoChanged: readonly string[] = [],
 ): RefreshOutcome {
   const configStamp = stampOf(tsConfigFilePath);
@@ -254,8 +254,9 @@ function stampFrom(stat: fs.Stats): string {
   return `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
 }
 
-function stampOf(filePath: string): string | null {
-  const stat = statOf(filePath);
+/** Null for a file that isn't there, and for a project with no tsconfig. */
+function stampOf(filePath: string | undefined): string | null {
+  const stat = filePath === undefined ? null : statOf(filePath);
   return stat === null ? null : stampFrom(stat);
 }
 

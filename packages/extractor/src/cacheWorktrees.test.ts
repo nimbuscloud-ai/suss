@@ -176,6 +176,42 @@ describe("a cache shared by the worktrees of a repository", () => {
     );
   });
 
+  describe("when the run reads a folder with no config file", () => {
+    /** The first file is in a repository of its own, which mustn't decide where the paths start. */
+    const folderInput = (checkout: string, folder = checkout): CacheInput => {
+      const { files, adapterPacksDigest } = inputIn(checkout);
+      return { files, adapterPacksDigest, directory: folder };
+    };
+
+    it("reuses what another worktree read, though the first file is in a nested repository", async () => {
+      const { main, linked } = repositoryWithWorktree(FILES);
+      for (const checkout of [main, linked]) {
+        git(path.join(checkout, "src"), "init", "-q");
+      }
+      await writeIn(main, folderInput(main));
+      const cache = createCacheLayer(extractionCacheDirFor(linked));
+      const input = folderInput(linked);
+
+      await cache.lookup(input);
+      const plan = await cache.plan(input);
+
+      expect([...(plan?.validRoots ?? [])]).toEqual(input.files);
+    });
+
+    it("keeps an entry for each folder", async () => {
+      const { main } = repositoryWithWorktree(FILES);
+      await writeIn(main, folderInput(main));
+      const cache = createCacheLayer(extractionCacheDirFor(main));
+
+      const same = await cache.lookup(folderInput(main));
+      const other = await cache.lookup(
+        folderInput(main, path.join(main, "src")),
+      );
+
+      expect([same.kind, other.kind]).toEqual(["hit", "miss"]);
+    });
+  });
+
   describe("when the files import an installed package", () => {
     const install = (checkout: string, version: string): void => {
       const at = path.join(checkout, "node_modules/pricing");

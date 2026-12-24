@@ -1796,7 +1796,7 @@ export {
   mapFolderFor,
   repeatCacheIsOff,
 } from "./cacheLocation.js";
-export { storedPathsOfRun } from "./cachePaths.js";
+export { storedPathsOfFolder, storedPathsOfRun } from "./cachePaths.js";
 export { earliestFileTime, stampMayMissAWrite } from "./cacheStamps.js";
 export { createCodeHasher, processCodeHasher } from "./codeHash.js";
 export {

@@ -64,8 +64,6 @@ suss extract --lang typescript -f express --timing --cache-dir ../suss-cache -o 
 
 Each run ends with its steps, the total, and a `cache:` line that says what it reused. [Timing](/theory/pipelines#timing) shows an example. `suss feedback slow` drafts a table with a row for each run.
 
-suss doesn't cache a TypeScript project that has no `tsconfig.json`. All three runs then print `cache: miss (no-manifest)`, and one time is enough.
-
 Paste the lines from `Timing:` to `cache:` for the slow one. They have the names of suss's own steps, with times and counts. The lines around them can have paths and names from your project, such as the path in `Wrote 52 summaries to ...`, so leave those out. Your command can have paths in it too.
 
 A slow run often needs a big project before it shows. The draft has a short script that writes 600 small files with made-up names. Change the files until they look like yours, and time suss on the result. If the made-up project is fast, the three times on your own project still help, and so does what yours has that the script leaves out.

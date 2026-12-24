@@ -2,8 +2,8 @@
  * Picks the files a run walks, and gets the compiler ahead of the
  * import graph before anything asks it a question.
  *
- * `createLazyProject` reads the tsconfig's file list and keeps the
- * files whose imports match some active pack's `requiresImport` gate.
+ * `createLazyProject` takes the list of the project's files and keeps
+ * those whose imports match some active pack's `requiresImport` gate.
  * The run walks those candidates, and any file it finds an app passed
  * to once they are read. Everything else is loaded later, one file at a
  * time, by `lazyAddSourceFile` when symbol resolution points at it.
@@ -31,16 +31,16 @@ import {
   collectPackNameGates,
   packIsUngated,
 } from "./preFilter.js";
-import { readTsconfig, type TsconfigRead } from "./tsconfigRead.js";
 
 import type { PackTally, PatternPack } from "@suss/extractor";
+import type { ProjectRead } from "./tsconfigRead.js";
 
 export type { Project } from "ts-morph";
 
 export interface LazyProjectInit {
   /** Files matching a pack's gate, which the run walks. */
   candidatePaths: string[];
-  /** Every file in the tsconfig include set, loaded or not. */
+  /** Every file the project lists, loaded or not. */
   projectFileSet: ReadonlySet<string>;
 }
 
@@ -50,17 +50,15 @@ export interface LazyProjectInit {
  * that reaches a pack through a wrapper outside the directory is kept.
  */
 export async function createLazyProject(
-  tsConfigFilePath: string,
+  { fileNames: allFiles, options }: ProjectRead,
   packs: ReadonlyArray<PatternPack>,
-  parsed: TsconfigRead = readTsconfig(tsConfigFilePath),
   walkedDirectory?: string,
   tallies?: ReadonlyMap<string, PackTally>,
 ): Promise<LazyProjectInit> {
-  const allFiles = parsed.fileNames;
   const candidates = await selectCandidateFiles(
     allFiles,
     packs,
-    parsed.options,
+    options,
     tallies,
   );
 
@@ -431,22 +429,22 @@ export function readFileText(
 }
 
 /**
- * Tell the project which files the tsconfig lists, and give it the options
- * that decide which of them the compiler takes in. The project reads its
- * options from the tsconfig file itself, which for a solution-style
+ * Tell the project which files the run lists, and give it the options
+ * that decide which of them the compiler takes in. A tsconfig project reads
+ * its options from the tsconfig file itself, which for a solution-style
  * tsconfig leaves out what its references allow.
  */
 export function admitListedFiles(
   project: Project,
-  tsConfigFilePath: string,
-  tsconfig: TsconfigRead,
+  folder: string,
+  { fileNames, options }: Pick<ProjectRead, "fileNames" | "options">,
 ): void {
   noteListedFiles(project, {
-    folder: path.dirname(path.resolve(tsConfigFilePath)),
-    files: tsconfig.fileNames,
+    folder: path.resolve(folder),
+    files: fileNames,
   });
   if (
-    tsconfig.options.allowJs === true &&
+    options.allowJs === true &&
     project.getCompilerOptions().allowJs !== true
   ) {
     project.compilerOptions.set({ allowJs: true });

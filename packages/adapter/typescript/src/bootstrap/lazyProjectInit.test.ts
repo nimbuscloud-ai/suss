@@ -12,6 +12,7 @@ import {
   loadImportGraphsDepthFirstFromPaths,
   rememberResolvedImports,
 } from "./lazyProjectInit.js";
+import { readTsconfig } from "./tsconfigRead.js";
 
 import type { PatternPack } from "@suss/extractor";
 
@@ -117,7 +118,9 @@ describe("createLazyProject", () => {
       "non-matching.ts": `import { bar } from "@unrelated"; export const x = 1;`,
       "deep-import.ts": `import { y } from "@gated/lib/deep"; export const loader = () => y;`,
     });
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     const loadedPaths = result.candidatePaths.slice().sort();
     expect(loadedPaths.map((p) => path.basename(p))).toEqual([
       "deep-import.ts",
@@ -154,7 +157,9 @@ describe("createLazyProject", () => {
       terminals: [],
       inputMapping: { type: "allPositional" },
     };
-    const result = await createLazyProject(tsconfigPath, [runnerPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      runnerPack,
+    ]);
     expect(result.candidatePaths.map((p) => path.basename(p))).toEqual([
       "orders.test.ts",
     ]);
@@ -166,7 +171,9 @@ describe("createLazyProject", () => {
       "consumer.ts": `import { call } from "./wrapper.js"; export const loader = () => call();`,
       "unrelated.ts": "export const x = 1;",
     });
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     expect(result.candidatePaths.map((p) => path.basename(p)).sort()).toEqual([
       "consumer.ts",
       "wrapper.ts",
@@ -179,7 +186,9 @@ describe("createLazyProject", () => {
       "client/wrapper.ts": `import { foo } from "@gated/lib"; export const call = () => foo;`,
       "consumer.ts": `import { call } from "./client"; export const loader = () => call();`,
     });
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     expect(result.candidatePaths.map((p) => path.basename(p)).sort()).toEqual([
       "consumer.ts",
       "index.ts",
@@ -211,7 +220,9 @@ describe("createLazyProject", () => {
         include: ["**/*.ts"],
       }),
     );
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     expect(result.candidatePaths.map((p) => path.basename(p)).sort()).toEqual([
       "consumer.ts",
       "wrapper.ts",
@@ -252,7 +263,9 @@ describe("createLazyProject", () => {
         include: ["src/**/*.ts", "packages/**/*.ts"],
       }),
     );
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     expect(result.candidatePaths.map((p) => path.basename(p)).sort()).toEqual([
       "consumer.ts",
       "index.ts",
@@ -266,9 +279,8 @@ describe("createLazyProject", () => {
       "packages/orders-archive/handler.ts": "export const foo = 3;",
     });
     const result = await createLazyProject(
-      tsconfigPath,
+      readTsconfig(tsconfigPath),
       [ungatedPack],
-      undefined,
       path.join(dir, "packages", "orders"),
     );
     expect(
@@ -283,9 +295,8 @@ describe("createLazyProject", () => {
       "app/consumer.ts": `import { call } from "../shared/wrapper"; export const loader = () => call();`,
     });
     const result = await createLazyProject(
-      tsconfigPath,
+      readTsconfig(tsconfigPath),
       [gatedPack],
-      undefined,
       path.join(dir, "app"),
     );
     expect(result.candidatePaths.map((p) => path.basename(p))).toEqual([
@@ -298,7 +309,9 @@ describe("createLazyProject", () => {
       "a.ts": "export const a = 1;",
       "b.ts": "export const b = 2;",
     });
-    const result = await createLazyProject(tsconfigPath, [ungatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      ungatedPack,
+    ]);
     expect(result.candidatePaths).toHaveLength(2);
   });
 
@@ -307,7 +320,9 @@ describe("createLazyProject", () => {
       "handler.ts": `import type { H } from "@callback/lib"; export const handler: H = () => 1;`,
       "unrelated.ts": "export const x = 1;",
     });
-    const result = await createLazyProject(tsconfigPath, [callbackPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      callbackPack,
+    ]);
     expect(result.candidatePaths.map((p) => path.basename(p))).toEqual([
       "handler.ts",
     ]);
@@ -318,7 +333,9 @@ describe("createLazyProject", () => {
       "a.ts": "export const a = 1;",
       "b.ts": "export const b = 2;",
     });
-    const result = await createLazyProject(tsconfigPath, [recognizerOnlyPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      recognizerOnlyPack,
+    ]);
     expect(result.candidatePaths).toHaveLength(2);
   });
 
@@ -327,7 +344,9 @@ describe("createLazyProject", () => {
       "matching.ts": `import "@gated/lib";`,
       "non-matching.ts": "export const x = 1;",
     });
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     expect(result.projectFileSet.size).toBe(2);
   });
 
@@ -362,7 +381,9 @@ describe("createLazyProject", () => {
         include: ["src/**/*.spec.ts"],
       }),
     );
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     expect(
       [...result.projectFileSet].map((p) => path.basename(p)).sort(),
     ).toEqual(["main.spec.ts", "main.ts"]);
@@ -377,7 +398,9 @@ describe("lazyAddSourceFile", () => {
     const { tsconfigPath } = await makeTempProject({
       "a.ts": `import "@gated/lib";`,
     });
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     const project = new Project({
       tsConfigFilePath: tsconfigPath,
       skipAddingFilesFromTsConfig: true,
@@ -395,7 +418,9 @@ describe("lazyAddSourceFile", () => {
       "matching.ts": `import "@gated/lib";`,
       "helper.ts": "export const helper = () => 1;",
     });
-    const result = await createLazyProject(tsconfigPath, [gatedPack]);
+    const result = await createLazyProject(readTsconfig(tsconfigPath), [
+      gatedPack,
+    ]);
     expect(result.candidatePaths).toHaveLength(1);
     const project = new Project({
       tsConfigFilePath: tsconfigPath,

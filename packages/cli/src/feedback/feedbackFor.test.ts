@@ -461,8 +461,7 @@ describe("a slow run", () => {
       language: "typescript",
       file: "src/widgets599.ts",
       line: "export const widgets599 = Router();",
-      // suss caches a TypeScript project only when it has a tsconfig.
-      beside: ["make.mjs", "src", "tsconfig.json"],
+      beside: ["make.mjs", "src"],
     },
     {
       language: "python",
