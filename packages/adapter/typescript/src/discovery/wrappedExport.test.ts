@@ -260,4 +260,23 @@ export const GET = withAdmin(async () => new Response("stats", { status: 200 }))
     expect(wrapperNamesOf(route)).toEqual(["withAdmin(handler)"]);
     expect(statusesOf(route)).toEqual([403, 200]);
   });
+
+  it("names the closure after a factory that's a CommonJS export", async () => {
+    const summaries = await summariesOf({
+      "/src/lib/admin.js": `
+exports.withAdmin = (handler) => async (req) => {
+  if (!req.headers.get("admin")) {
+    return new Response("forbidden", { status: 403 });
+  }
+  return handler(req);
+};`,
+      "/src/app/stats/route.ts": `
+import { withAdmin } from "../../lib/admin";
+export const GET = withAdmin(async () => new Response("stats", { status: 200 }));`,
+    });
+
+    expect(wrapperNamesOf(routeAt(summaries, "GET", "/stats"))).toEqual([
+      "withAdmin(handler)",
+    ]);
+  });
 });

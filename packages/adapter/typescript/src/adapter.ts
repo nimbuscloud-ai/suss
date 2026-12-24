@@ -224,6 +224,7 @@ import {
 } from "./discovery/mountPrefix.js";
 import { findPluginApps, recordPluginApps } from "./discovery/pluginApps.js";
 import { readRegisteringFiles } from "./discovery/registrationCall.js";
+import { clientUnitName } from "./discovery/requestCalls.js";
 import {
   expandRestWrapperCallers,
   parametersAsHoles,
@@ -356,7 +357,6 @@ import {
 } from "./walk/descent.js";
 import { moduleFileOf } from "./walk/moduleSpecifier.js";
 import { fileOfOffsetKey, offsetKeyOf } from "./walk/nodeKeys.js";
-import { functionNameOf, memberNameOf } from "./walk/propertyName.js";
 import {
   forEachDescendantOfKinds,
   statementsOfKind,
@@ -3085,24 +3085,6 @@ function synthesizeCallerSummaries(
   return out;
 }
 
-function callerName(func: FunctionRoot): string {
-  if (Node.isFunctionDeclaration(func) || Node.isMethodDeclaration(func)) {
-    return functionNameOf(func) ?? "anonymous";
-  }
-  const parent = func.getParent();
-  if (parent !== undefined && Node.isVariableDeclaration(parent)) {
-    const nameNode = parent.getNameNode();
-    if (Node.isIdentifier(nameNode)) {
-      return nameNode.getText();
-    }
-  }
-  // An arrow written as a member of an object literal: `client.get`.
-  if (parent !== undefined && Node.isPropertyAssignment(parent)) {
-    return memberNameOf(parent);
-  }
-  return "anonymous";
-}
-
 function buildCallerSummary(
   wrapper: WrapperInfo,
   callerFunc: FunctionRoot,
@@ -3134,7 +3116,7 @@ function buildCallerSummary(
   const unit: DiscoveredUnit = {
     func: callerFunc,
     kind: "client",
-    name: callerName(callerFunc),
+    name: clientUnitName(callerFunc, null),
     callSite: {
       callExpression: callExpr,
       methodName: wrapper.summary.identity.name,

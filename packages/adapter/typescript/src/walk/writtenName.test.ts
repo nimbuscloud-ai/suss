@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createTestProject } from "@suss/test-project";
 
 import { isFunctionRoot } from "../discovery/shared.js";
-import { ordinalOf, writtenNameOf } from "./writtenName.js";
+import { callerNameOf, ordinalOf, writtenNameOf } from "./writtenName.js";
 
 import type { FunctionRoot } from "../conditions.js";
 
@@ -125,6 +125,25 @@ describe("writtenNameOf", () => {
     ["handlers[kind] = () => 'here';", "<anon>"],
   ])("says where a function with no name is in %s", (source, name) => {
     expect(nameHere(source)).toBe(name);
+  });
+});
+
+describe("callerNameOf", () => {
+  it.each([
+    ["const API = { find: () => 'here' };", "find"],
+    ["const API = { find: retry(async () => 'here') };", "find"],
+    ["const API = { [Kind.One]: () => 'here' };", "[Kind.One]"],
+    ["exports.find = () => 'here';", "find"],
+    ["module.exports = () => 'here';", "default"],
+  ])("takes a key without its table in %s", (source, name) => {
+    expect(callerNameOf(functionHere(source))).toBe(name);
+  });
+
+  it.each([
+    ["run(() => 'here');"],
+    ["function Panel() { useEffect(() => 'here'); }"],
+  ])("is null where the function has no name in %s", (source) => {
+    expect(callerNameOf(functionHere(source))).toBeNull();
   });
 });
 

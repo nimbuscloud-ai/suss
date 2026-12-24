@@ -6,9 +6,9 @@
 import { Node, type SourceFile } from "ts-morph";
 
 import { ResolutionStore } from "../facts/store.js";
+import { callerNameOf, NO_NAME } from "../walk/writtenName.js";
 import {
   enclosingFunctionRoot,
-  functionNameOrAnon,
   type GraphqlOperationType,
   operationInfoFromResolution,
 } from "./graphqlShared.js";
@@ -107,7 +107,7 @@ export function discoverGraphqlHookCalls(
     results.push({
       func: enclosing,
       kind,
-      name: `${functionNameOrAnon(enclosing)}.${nameToken}`,
+      name: `${callerNameOf(enclosing) ?? NO_NAME}.${nameToken}`,
       callSite: { callExpression: node, methodName: spec.canonical },
       operationInfo,
       ...(match.clientOption === undefined
