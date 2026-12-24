@@ -174,21 +174,14 @@ export function placesInResponse<N>(
     value: N,
     depth: number,
   ): readonly string[] | null | "skip" => {
-    if (depth > MAX_STEPS) {
-      return null;
-    }
     const direct = endPlace(value, depth);
     if (direct !== undefined) {
       return direct;
     }
     ask([value]);
-    const list = stops.get(reading.idOf(value)) ?? [];
-    if (list.length === 0) {
-      return null;
-    }
     let agreed: readonly string[] | null = null;
     let endsInWrittenDefault = false;
-    for (const stop of list) {
+    for (const stop of stops.get(reading.idOf(value)) ?? []) {
       const end = stopPlace(stop, value, depth);
       if (end === "skip") {
         endsInWrittenDefault = true;

@@ -232,6 +232,50 @@ describe("placesInResponse", () => {
     expect(placeOf("readWithSame")).toEqual(["json", "data"]);
     expect(placeOf("outSame.items")).toEqual(["json", "data", "items"]);
   });
+
+  it("leaves a hop with a cyclic, unplaced or empty-walk fallback unplaced", () => {
+    const base = reading({
+      body: [{ node: "request.json", path: [] }],
+      outCycle: [{ node: "readWithCycle", path: [] }],
+      outEmptyWalk: [{ node: "readWithEmptyWalk", path: [] }],
+    });
+    const hops: Record<string, ReadHop<string>> = {
+      readWithCycle: {
+        from: "body",
+        segments: ["data"],
+        otherwise: "readWithCycle",
+      },
+      readWithEmptyWalk: {
+        from: "body",
+        segments: ["data"],
+        otherwise: "untracked",
+      },
+      readOffUnplaced: {
+        from: "untracked",
+        segments: ["data"],
+        otherwise: "body",
+      },
+    };
+    const placeOf = placesInResponse(
+      [
+        "readWithCycle",
+        "outCycle.items",
+        "readWithEmptyWalk",
+        "outEmptyWalk.items",
+        "readOffUnplaced",
+      ],
+      {
+        ...base,
+        hopOf: (node) => hops[node] ?? base.hopOf(node),
+      },
+    );
+
+    expect(placeOf("readWithCycle")).toEqual(["json", "data"]);
+    expect(placeOf("outCycle.items")).toBeNull();
+    expect(placeOf("readWithEmptyWalk")).toEqual(["json", "data"]);
+    expect(placeOf("outEmptyWalk.items")).toBeNull();
+    expect(placeOf("readOffUnplaced")).toBeNull();
+  });
 });
 
 describe("decidesResponse", () => {
