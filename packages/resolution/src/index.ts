@@ -86,6 +86,7 @@ export {
 } from "./name-values/flow.js";
 export { type NamePoints, pointsOf } from "./name-values/points.js";
 export {
+  keyOfWrite,
   NameValues,
   type WrittenPoint,
   type WrittenPoints,

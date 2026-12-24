@@ -62,6 +62,22 @@ describe("NameValues", () => {
     ]);
   });
 
+  it("leads a join to a write without a value when the adapter has facts for it", () => {
+    const element = { ...UNSTATED, hasFacts: true };
+    expect(
+      factsFor(
+        "join",
+        { join: [at(1), at(2)] },
+        { [at(1)]: VALUE, [at(2)]: element },
+      ),
+    ).toEqual([
+      "binds site, join",
+      `mayHold join, ${at(2)}=`,
+      `mayHold join, value of ${at(1)}`,
+      "writesUnstated join",
+    ]);
+  });
+
   it("binds a read of several writes to their join", () => {
     expect(
       factsFor(

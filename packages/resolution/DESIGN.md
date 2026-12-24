@@ -16,8 +16,10 @@ node's start and end offsets. The TypeScript adapter keys a name that
 way too, and links each reference to its declaration with `binds`. The
 Python and Ruby adapters key a name on the scope that declares it plus
 the name, so every read of one name is the same key and needs no
-`binds` row. `refersToParam` accepts both spellings of a parameter
-read. A position or a count is written as a decimal string.
+`binds` row. In Python that is only so for a name written once, and
+each read of any other name is keyed on its node. `refersToParam`
+accepts both spellings of a parameter read. A position or a count is
+written as a decimal string.
 
 A line that ends by naming adapters is a fact only those adapters
 emit. The rest come from all three.
@@ -892,6 +894,11 @@ each other, as the ones of nested loops do, become one, and following
 `mayHold` from a join always ends. When every write behind a join builds
 the same thing, the read binds to the last of them.
 
+Some writes give a value the source doesn't write out, such as a loop's
+target. Such a write has a key of its own, the target's with a `=` after
+it, so that an adapter can say `elementOf` or `entersAs` about it. The
+read, or the join, then has `writesUnstated`.
+
 An adapter supplies a table from its node types to a `Flow`, which says
 how a construct runs: which parts come first, which may be skipped,
 which go round, and where it leaves. A statement the table doesn't have
@@ -916,9 +923,9 @@ point for each name.
 
 Two methods check the walk. `reachingWrites.ts` works out the same
 answer with sets of writes, which costs too much to run on a project,
-and the tests compare the two on random programs. Each adapter that has
-a table also writes random programs in its language, runs them, and
-checks that every value a read got is on the walk's list.
+and the tests compare the two on random programs. Each table is also
+checked with random programs in its language. A test runs them, and
+every value a read got has to be on the walk's list.
 
 ## What an instance reads
 
@@ -2682,9 +2689,10 @@ stays unresolved on purpose.
 **An element of an array.** No fact records what an array contains, so
 `all[0]` has nothing to step to.
 
-**Which write a read sees, outside TypeScript.** TypeScript states what
-a name has at each read, as described under "What a name has at each
-read". The other languages have one answer for a whole name. A name
+**Which write a read sees, for a whole name.** TypeScript and Python
+state what a name has at each read, as described under "What a name has
+at each read". Ruby has one answer for a whole name, and so does Python
+for a module's name when another file imports it. A name
 written twice in a module's own statement list does resolve that way.
 Those statements run once each, top to bottom, so anything importing the
 name gets the last write, and the adapter records that with

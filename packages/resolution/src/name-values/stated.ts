@@ -20,6 +20,13 @@ export interface WrittenPoint
   extends Pick<NameWrite, "placeholder" | "construction"> {
   /** Whether the source writes the value out, which `count += 1` doesn't. */
   readonly isStated: boolean;
+  /** Whether the adapter has facts about a value nothing writes out, as it has for the element a loop takes. They are on `keyOfWrite`. */
+  readonly hasFacts?: boolean;
+}
+
+/** The key for what a write gives, when no expression in the source is that value. */
+export function keyOfWrite(write: Point): string {
+  return `${write}=`;
 }
 
 const WITHOUT_SOURCE = /:(\d+-\d+=|join\d+)$/;
@@ -88,7 +95,7 @@ export class NameValues {
     }
     // In `count += 1` the name is read where it is written, so the
     // write needs a key of its own.
-    const write = `${point}=`;
+    const write = keyOfWrite(point);
     db.add("binds", [site, write]);
     db.add("writesUnstated", [write]);
   }
@@ -132,6 +139,10 @@ export class NameValues {
         if (this.agreed.has(input)) {
           db.add("mayHold", [point, input]);
           left.push(input);
+          continue;
+        }
+        if (this.written.describe(input).hasFacts === true) {
+          db.add("mayHold", [point, keyOfWrite(input)]);
         }
       }
     }
