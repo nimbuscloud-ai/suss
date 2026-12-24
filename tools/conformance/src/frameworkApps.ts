@@ -216,11 +216,13 @@ export function readFrameworkApp(dir: string): FrameworkApp[] {
   });
 }
 
+/** Every folder that has an `app.json`. The forms in `passed-app/` have a comparison of their own. */
 export function readFrameworkApps(root: string): FrameworkApp[] {
   return fs
     .readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
+    .filter((name) => fs.existsSync(path.join(root, name, "app.json")))
     .sort()
     .flatMap((name) => readFrameworkApp(path.join(root, name)));
 }
