@@ -265,8 +265,33 @@ function takeLock(session) {
   return claimFile(lock);
 }
 
-/** @param {string} lock */
+/**
+ * Creates the lock with the process id already in it. A hook that reads
+ * an empty lock takes its worker for dead, so it wouldn't stop that
+ * worker, and it would start a second one.
+ *
+ * @param {string} lock
+ */
 function claimFile(lock) {
+  const written = `${lock}.${process.pid}`;
+  try {
+    fs.writeFileSync(written, String(process.pid));
+    fs.linkSync(written, lock);
+    return true;
+  } catch (error) {
+    const { code } = /** @type {NodeJS.ErrnoException} */ (error);
+    return code !== "EEXIST" && claimWithoutLink(lock);
+  } finally {
+    fs.rmSync(written, { force: true });
+  }
+}
+
+/**
+ * For a disk that can't link files, such as one formatted as exFAT.
+ *
+ * @param {string} lock
+ */
+function claimWithoutLink(lock) {
   try {
     fs.writeFileSync(lock, String(process.pid), { flag: "wx" });
     return true;
