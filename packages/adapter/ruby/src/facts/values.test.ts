@@ -2289,6 +2289,105 @@ describe("the calls a body writes as statements, and the pairs a call passes", (
   });
 });
 
+describe("a name an arrow lambda writes", () => {
+  /** The writes to `found` in the scope around the lambda, and in the lambda itself. */
+  async function writesToFound(lines: readonly string[]) {
+    const source = `${lines.join("\n")}\n`;
+    const db = await factsFor(source);
+    const writes = ["binds", "endsHolding", "mayHold"]
+      .flatMap((relation) => rows(db, relation))
+      .filter(([key]) => key?.endsWith("#found"));
+    const valuesWhere = (inLambda: boolean): string[] =>
+      writes
+        .filter(
+          ([key]) =>
+            /^:\d+/.test(key ?? "") &&
+            textAt(source, key?.split("#")[0] ?? "").startsWith("->") ===
+              inLambda,
+        )
+        .map(([, value]) => value ?? "");
+    const atTop = writes
+      .filter(([key]) => key === "#found")
+      .map(([, value]) => value ?? "");
+    const text = (value: string): string =>
+      value.includes("#") ? value.replace(/^.*#/, "") : textAt(source, value);
+    return {
+      outside: [...atTop, ...valuesWhere(false)].map(text),
+      inside: valuesWhere(true).map(text),
+    };
+  }
+
+  it.each([
+    { source: ["found = 1", "run = ->(row) { found = row }"] },
+    { source: ["found = 1", "run = ->(row) { ->() { found = row } }"] },
+    {
+      source: ["def load", "  found = 1", "  ->(row) { found = row }", "end"],
+    },
+    {
+      source: ["found = 1", "run = ->(row) { row.each { found = row } }"],
+    },
+  ])(
+    "belongs to the scope around it when it was there before, in $source",
+    async ({ source }) => {
+      expect(await writesToFound(source)).toEqual({
+        outside: ["1", "row"],
+        inside: [],
+      });
+    },
+  );
+
+  it.each([
+    { source: ["def load(found)", "  ->(row) { found = row }", "end"] },
+    { source: ["rows.each { |found| ->(row) { found = row } }"] },
+  ])(
+    "belongs to the parameter around it with that name, in $source",
+    async ({ source }) => {
+      expect(await writesToFound(source)).toEqual({
+        outside: ["row"],
+        inside: [],
+      });
+    },
+  );
+
+  it.each([
+    { source: ["->(row) { found = row }"], outside: [] },
+    { source: ["->(row) { found = row }", "found = 1"], outside: ["1"] },
+    {
+      source: ["rows.each { found = 1 }", "->(row) { found = row }"],
+      outside: ["1"],
+    },
+    {
+      source: [
+        "found = 1",
+        "class Loader",
+        "  RUN = ->(row) { found = row }",
+        "end",
+      ],
+      outside: ["1"],
+    },
+  ])(
+    "belongs to the lambda when it starts there, in $source",
+    async ({ source, outside }) => {
+      expect(await writesToFound(source)).toEqual({
+        outside,
+        inside: ["row"],
+      });
+    },
+  );
+
+  it("belongs to a parameter of the lambda or of a block in it", async () => {
+    expect(
+      await writesToFound(["found = 1", "->(found, row) { found = row }"]),
+    ).toEqual({ outside: ["1"], inside: ["row"] });
+    expect(
+      await writesToFound([
+        "found = 1",
+        "->(rows) { rows.each { |found, row| found = row } }",
+      ]),
+    ).toEqual({ outside: ["1", "row"], inside: [] });
+  });
+});
+
 describe("an endless method", () => {
   it("states the library call its body is, as the body's one statement and its return", async () => {
     const source = 'class A\n  def fetch = Faraday.get("/a")\nend\n';
