@@ -167,8 +167,8 @@ const KEY_OF: KeyOf = {
   resolver: (row) => `resolver ${row.type}.${row.field}`,
   operation: (row) => `operation ${row.type}.${row.field}`,
   send: (row) =>
-    `send ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
-  worker: (row) => `worker ${row.channel} ${row.handler}`,
+    `send ${row.messageBus} ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
+  worker: (row) => `worker ${row.messageBus} ${row.channel} ${row.handler}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,

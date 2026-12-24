@@ -30,7 +30,7 @@
           "Unauthorized access to reservePass"
         ]
       },
-      "bug": "graphql-ruby returns Pass already reserved raised in Museum::Store.create_pass and returns Unauthorized access to reservePass built at run time in museum_schema.rb when authorized? returns false. suss misses the helper raise, and recording unread for the run-time message is a limit of the comparison rather than a bug in suss."
+      "bug": "graphql-ruby returns Pass already reserved raised in Store.create_pass and returns Unauthorized access to reservePass built at run time in museum_schema.rb when authorized? returns false. suss misses the helper raise, and recording unread for the run-time message is a limit of the comparison rather than a bug in suss."
     },
     {
       "row": {

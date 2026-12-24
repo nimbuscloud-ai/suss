@@ -718,6 +718,7 @@ export function rootFieldsOfDocument(document: string): string[] {
   for (const definition of ast.definitions) {
     if (definition.kind === Kind.OPERATION_DEFINITION) {
       collectRootFields(definition.selectionSet, fragments, new Set(), fields);
+      break;
     }
   }
   return sortedSet(fields);

@@ -393,6 +393,18 @@ describe("rootFieldsOfDocument", () => {
       `),
     ).toEqual(["deskHours", "exhibits"]);
   });
+  it("reads only the first operation in a document with multiple operations", () => {
+    expect(
+      rootFieldsOfDocument(`
+        query First {
+          exhibit(id: "1") { id }
+        }
+        mutation Second {
+          reservePass(id: "1") { id }
+        }
+      `),
+    ).toEqual(["exhibit"]);
+  });
 });
 
 describe("expectedFindings", () => {
@@ -479,9 +491,9 @@ describe("queue framework apps", () => {
     expect(frameworkProblems(queueApp, "send", sends)).toEqual([]);
     expect(frameworkProblems(queueApp, "worker", exactWorker)).toEqual([]);
 
-    // Wrong messageBus on a send fails.
+    // Wrong messageBus on a send fails (missing expected bus + extra wrong bus).
     const wrongBusSend: SendRow[] = [{ ...sends[0], messageBus: "nats" }];
-    expect(frameworkProblems(queueApp, "send", wrongBusSend)).toHaveLength(1);
+    expect(frameworkProblems(queueApp, "send", wrongBusSend)).toHaveLength(2);
 
     // Reading a strict subset (or wrong field) on a worker fails.
     const subsetWorker: WorkerRow[] = [
@@ -628,6 +640,41 @@ describe("queue framework apps", () => {
     expect(frameworkProblems(sidekiqApp, "worker", swappedJobs)).toHaveLength(
       4,
     );
+
+    // Recording an extra worker on a second message bus fails.
+    const extraBusWorker: WorkerRow[] = [
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0", "$1"],
+      },
+      {
+        kind: "worker",
+        messageBus: "bullmq",
+        channel: "mailers#PassReceiptJob",
+        handler: "PassReceiptJob#perform",
+        receives: ["$0", "$1"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "ExhibitAuditJob",
+        handler: "ExhibitAuditJob#perform",
+        receives: ["$0"],
+      },
+      {
+        kind: "worker",
+        messageBus: "sidekiq",
+        channel: "archive#ArchiveExhibitJob",
+        handler: "ArchiveExhibitJob#perform",
+        receives: ["$0"],
+      },
+    ];
+    expect(
+      frameworkProblems(sidekiqApp, "worker", extraBusWorker),
+    ).toHaveLength(1);
   });
 
   it("expects nothingPaired when every send targets a different queue than the worker", () => {
