@@ -3016,6 +3016,19 @@ describe("what a route table asks of the facts", () => {
     ).toEqual([]);
   });
 
+  it("lists each call a function returns for a call to it, and none when it returns one", () => {
+    const returning = (...calls: string[]) =>
+      factValueOps(
+        "send",
+        source({ writtenAsEach: (key) => (key === "send" ? calls : []) }),
+      )
+        .asCalls?.()
+        .map((call) => call.site?.());
+    expect(returning("new", "put")).toEqual(["new", "put"]);
+    expect(returning("new")).toEqual([]);
+    expect(returning()).toEqual([]);
+  });
+
   it("gives each value in the collection a call returns, and nothing where the adapter settles none", () => {
     const returning = source({
       returnedItemsOf: (call) => (call === "send" ? ["a", "b"] : null),
