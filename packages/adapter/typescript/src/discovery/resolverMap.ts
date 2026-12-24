@@ -10,8 +10,14 @@
  * selecting a field nobody lists is reported.
  */
 
-import { Node, type ObjectLiteralExpression, type SourceFile } from "ts-morph";
+import {
+  Node,
+  type ObjectLiteralExpression,
+  type SourceFile,
+  SyntaxKind,
+} from "ts-morph";
 
+import { factKeyOf } from "../facts/extract.js";
 import { ResolutionStore } from "../facts/store.js";
 import { callsResolvingTo } from "./importedCalls.js";
 import { laterWritesTo } from "./laterWrites.js";
@@ -207,21 +213,29 @@ function fieldsOfType(
   return [...fields, ...(rest === undefined ? [] : [unread(type, rest)])];
 }
 
-/** Whether it's set to something a server can't call or subscribe to, so the field has no resolver. */
+/** What a server can't call or subscribe to, so a field set to one has no resolver. */
+const PLAIN_VALUES: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+  SyntaxKind.TemplateExpression,
+  SyntaxKind.NumericLiteral,
+  SyntaxKind.PrefixUnaryExpression,
+  SyntaxKind.TrueKeyword,
+  SyntaxKind.FalseKeyword,
+  SyntaxKind.NullKeyword,
+  SyntaxKind.ArrayLiteralExpression,
+]);
+
 function hasPlainValue(
   { value, isSetAgain }: ObjectMember,
   store: ResolutionStore,
 ): boolean {
-  const written =
-    value === null || isSetAgain ? null : writtenNodeOf(value, store);
-  return (
-    written !== null &&
-    (Node.isLiteralExpression(written) ||
-      Node.isTrueLiteral(written) ||
-      Node.isFalseLiteral(written) ||
-      Node.isNullLiteral(written) ||
-      Node.isArrayLiteralExpression(written))
-  );
+  if (value === null || isSetAgain) {
+    return false;
+  }
+  // The rules follow a name or a call, and have no answer for a literal.
+  const written = writtenNodeOf(value, store) ?? factKeyOf(value);
+  return PLAIN_VALUES.has(written.getKind());
 }
 
 /**

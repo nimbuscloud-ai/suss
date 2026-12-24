@@ -178,6 +178,29 @@ describe("a resolver suss knows by its field alone", () => {
       ),
     ).toEqual(["Query.exhibits"]);
   });
+
+  const plain = [
+    '"open"',
+    "`open`",
+    "`open at ${9}`",
+    "9",
+    "-1",
+    "true",
+    "false",
+    "null",
+    "[]",
+    '"open" as const',
+  ];
+  for (const value of plain) {
+    it(`leaves out a field set to ${value}, written there or behind a name`, () => {
+      expect(
+        resolversOf(
+          `import { desk } from "./desk.js"; new ApolloServer({ typeDefs: "", resolvers: { Query: { exhibits: () => 1, hours: ${value}, slots: desk } } });`,
+          `export const desk = ${value};`,
+        ),
+      ).toEqual(["Query.exhibits"]);
+    });
+  }
 });
 
 describe("a resolver map suss couldn't read all of", () => {
@@ -349,6 +372,10 @@ describe("a resolver map that another file writes out", () => {
       ["Query.exhibits", "Query.hours"],
     ],
     "with a field that is null until it's set": [
+      "const resolvers = { Query: { exhibits: () => 1, hours: null } }; resolvers.Query.hours = () => 2;",
+      ["Query.exhibits", "Query.hours?"],
+    ],
+    "with a field that is a named null until it's set": [
       "const closed = null; const resolvers = { Query: { exhibits: () => 1, hours: closed } }; resolvers.Query.hours = () => 2;",
       ["Query.exhibits", "Query.hours?"],
     ],
