@@ -133,6 +133,37 @@ describe("truthsOf", () => {
     ).toBe(expected);
   });
 
+  it.each([
+    ["one test", "if (user.admin) { ok = true; }", EITHER],
+    ["a loop", "for (const role of user.roles) { ok = true; }", EITHER],
+    ["a callback", "user.roles.forEach(() => { ok = true; });", EITHER],
+    ["a case", "switch (user.id) { case 1: ok = true; }", EITHER],
+    ["nothing that sets an unset one", "ok &&= true;", "false or unread"],
+    ["every branch", "if (user) { ok = true; } else { ok = 1; }", "true"],
+    [
+      "every branch, by a value it can't read",
+      "if (user) { ok = check(1); } else { ok = check(2); }",
+      "unread",
+    ],
+    [
+      "one branch, where the other returns",
+      "if (user) { ok = check(1); } else { return; }",
+      "false or unread",
+    ],
+    [
+      "a try and its catch",
+      "try { ok = check(1); } catch { ok = check(2); }",
+      "unread",
+    ],
+    ["a try alone", "try { ok = check(1); } catch {}", "false or unread"],
+  ])("reads a variable set by %s", (_title, step, expected) => {
+    expect(
+      truthsIn(`
+        const may = (user: any) => { let ok: any; ${step} const said = ok; return said; };
+        export function lets(user: any) { return may(user); }`),
+    ).toBe(expected);
+  });
+
   it("reads a function that gives the opposite of what it gives itself", () => {
     expect(
       truthsIn(`

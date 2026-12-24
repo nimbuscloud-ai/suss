@@ -21,9 +21,11 @@ import {
 import { computePathConditions } from "../paths/pathConditions.js";
 import { argumentsInPlace } from "../predicates.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
+import { returnsOf } from "../walk/returnedValues.js";
 import { peelValue } from "../walk/unwrap.js";
 import { soundValueOf } from "./evaluator.js";
 import { javascriptTruthiness } from "./truthiness.js";
+import { mayBeUnset } from "./unsetReads.js";
 
 import type { BinaryExpression, CallExpression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
@@ -119,9 +121,11 @@ class TruthReader {
       return settled ? ALWAYS_TRUE : ALWAYS_FALSE;
     }
     const node = peelValue(value);
-    return this.once(
-      `value ${this.readAs(node)}`,
-      () => this.ofOperator(node) ?? this.ofSources(node),
+    return this.once(`value ${this.readAs(node)}`, () =>
+      either(
+        this.ofOperator(node) ?? this.ofSources(node),
+        mayBeUnset(node) ? ALWAYS_FALSE : NEITHER,
+      ),
     );
   }
 
@@ -184,7 +188,12 @@ class TruthReader {
   private sourcesOf(node: Node): readonly SourceFound[] {
     // This question stops at a call and at an import, which `ofSource` reads.
     // Following a call here would make the store read all callers of its function.
-    return this.resolution.sourcesOf([node], "wantedInputRead").get(node) ?? [];
+    const found = this.resolution.sourcesOf(
+      [node],
+      "wantedInputRead",
+      (one) => one !== node && mayBeUnset(one),
+    );
+    return found.get(node) ?? [];
   }
 
   private ofSource(source: SourceFound, from: Node): Truths {
@@ -258,7 +267,7 @@ class TruthReader {
       this.resolution
         .returnedValuesOf(func)
         .map((value) => this.read(value))
-        .reduce(either, fallsOffTheEnd(func) ? ALWAYS_FALSE : NEITHER),
+        .reduce(either, mayGiveNothing(func) ? ALWAYS_FALSE : NEITHER),
     );
   }
 
@@ -357,12 +366,13 @@ function isAround(outer: Node | undefined, inner: Node): boolean {
   return inner.getFirstAncestor((one) => one === outer) !== undefined;
 }
 
-/** Whether some path through the function ends without a return, which gives back undefined. */
-function fallsOffTheEnd(func: FunctionRoot): boolean {
+/** Whether some path through the function ends without a return or at a bare one, which gives back undefined. */
+function mayGiveNothing(func: FunctionRoot): boolean {
   const body = func.getBody();
   return (
     Node.isBlock(body) &&
-    computePathConditions(func, [body]).fallthrough.length > 0
+    (returnsOf(func).some((one) => one.getExpression() === undefined) ||
+      computePathConditions(func, [body]).fallthrough.length > 0)
   );
 }
 
