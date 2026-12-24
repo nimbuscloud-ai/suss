@@ -66,6 +66,7 @@ import {
   libraryEnvReadMarkers,
   mergeReadShapes,
   type OnFilesRead,
+  olderPackFields,
   type PackRecognizer,
   type ParameterAddress,
   type PartialPlan,
@@ -3356,6 +3357,13 @@ function sourceOf({
 export function createTypeScriptAdapter(
   suppliedConfig: TypeScriptAdapterConfig,
 ): TypeScriptAdapter {
+  const olderPacks = suppliedConfig.frameworks.flatMap(
+    (pack) => olderPackFields(pack) ?? [],
+  );
+  if (olderPacks.length > 0) {
+    throw new Error(olderPacks.join("\n"));
+  }
+
   // Workspace-marked patterns become concrete per-package ones, and the
   // module list becomes a pack, before anything else reads the pack list.
   const modules = settleTypeScriptModules(suppliedConfig.modules);
