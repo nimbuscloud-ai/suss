@@ -46,6 +46,8 @@ export interface ReadHop<N> {
   readonly from: N;
   /** The members of `from` it reads, `["json"]` for `res.json()`. */
   readonly segments: readonly string[];
+  /** A value taken instead when this step misses, such as the default in `a.get("k", b)`. */
+  readonly otherwise?: N;
 }
 
 /** What only the adapter can say about the response a client reads. */
@@ -147,19 +149,42 @@ export function placesInResponse<N>(
       return undefined;
     }
     const base = placeOf(hop.from, depth + 1);
-    return base === null ? null : [...base, ...hop.segments];
+    const primary = base === null ? null : [...base, ...hop.segments];
+    if (primary === null || hop.otherwise === undefined) {
+      return primary;
+    }
+    const fallbackId = reading.idOf(hop.otherwise);
+    if (inProgress.has(fallbackId)) {
+      return null;
+    }
+    inProgress.add(fallbackId);
+    const fallback = branchPlace(hop.otherwise, depth + 1);
+    inProgress.delete(fallbackId);
+    if (fallback === "skip") {
+      return primary;
+    }
+    return fallback !== null && samePath(primary, fallback) ? primary : null;
   };
 
-  const valuePlace = (value: N, depth: number): readonly string[] | null => {
+  /**
+   * Where a value or fallback branch sits in the response, or `"skip"`
+   * when every walk ends at a written default that is not another response.
+   */
+  const branchPlace = (
+    value: N,
+    depth: number,
+  ): readonly string[] | null | "skip" => {
     const direct = endPlace(value, depth);
     if (direct !== undefined) {
       return direct;
     }
     ask([value]);
     let agreed: readonly string[] | null = null;
+    let endsInWrittenDefault = false;
     for (const stop of stops.get(reading.idOf(value)) ?? []) {
       const end = stopPlace(stop, value, depth);
       if (end === "skip") {
+        endsInWrittenDefault = true;
         continue;
       }
       const here = end === null ? null : [...end, ...stop.path];
@@ -168,7 +193,18 @@ export function placesInResponse<N>(
       }
       agreed = here;
     }
-    return agreed;
+    if (agreed !== null) {
+      return agreed;
+    }
+    if (endsInWrittenDefault) {
+      return "skip";
+    }
+    return null;
+  };
+
+  const valuePlace = (value: N, depth: number): readonly string[] | null => {
+    const found = branchPlace(value, depth);
+    return found === "skip" ? null : found;
   };
 
   // A write after the read is a value the read never sees, and a value
@@ -208,7 +244,14 @@ export function placesInResponse<N>(
   };
 
   ask(values);
-  return (value) => placeOf(value, 0);
+  return (value) => {
+    const hop = hopOf(value);
+    if (hop?.otherwise !== undefined) {
+      const base = placeOf(hop.from, 1);
+      return base === null ? null : [...base, ...hop.segments];
+    }
+    return placeOf(value, 0);
+  };
 }
 
 function samePath(a: readonly string[], b: readonly string[]): boolean {

@@ -562,6 +562,146 @@ describe("a function that calls a request function", () => {
     expect(choicesWithDefaultIn(unit)).toEqual(choices);
   });
 
+  it("drops reads off a key lookup whose default can be the body, another variable, a call or a non-empty dict", async () => {
+    const units = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        'FALLBACK_DICT = {"items": []}',
+        'FALLBACK_TEXT = "none"',
+        "EMPTY_DICT = {}",
+        "",
+        "def make_default():",
+        '    return {"items": []}',
+        "",
+        "def or_body():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data") or body',
+        '    return out["items"]',
+        "",
+        "def get_body():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", body)',
+        '    return out["items"]',
+        "",
+        "def get_body_inline():",
+        '    body = httpclient.get("/orders").json()',
+        '    return body.get("data", body)["items"]',
+        "",
+        "def get_alias_body():",
+        '    body = httpclient.get("/orders").json()',
+        "    fallback = body",
+        '    out = body.get("data", fallback)',
+        '    return out["items"]',
+        "",
+        "def get_other_field():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", body.get("payload"))',
+        '    return out["items"]',
+        "",
+        "def get_other_var(other):",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", other)',
+        '    return out["items"]',
+        "",
+        "def get_call():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", make_default())',
+        '    return out["items"]',
+        "",
+        "def get_const_dict():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", FALLBACK_DICT)',
+        '    return out["items"]',
+        "",
+        "def get_empty_dict():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", {})',
+        '    return out["items"]',
+        "",
+        "def or_empty_dict():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data") or {}',
+        '    return out["items"]',
+        "",
+        "def get_const_empty_dict():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", EMPTY_DICT)',
+        '    return out["items"]',
+        "",
+        "def get_empty_list():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", [])',
+        '    return out["items"]',
+        "",
+        "def get_none():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", None)',
+        '    return out["items"]',
+        "",
+        "def get_const_text():",
+        '    body = httpclient.get("/orders").json()',
+        '    out = body.get("data", FALLBACK_TEXT)',
+        '    return out["items"]',
+      ].join("\n"),
+      httpclient({ body: ["json"] }),
+    );
+
+    const byName = new Map(
+      units.map((unit) => [
+        unit.identity.name,
+        unit.branches[0]?.expectedInput ?? null,
+      ]),
+    );
+    const dataField = (name: string) => {
+      const root = byName.get(name);
+      if (root?.type !== "record") {
+        return null;
+      }
+      const json = root.properties.json;
+      const record =
+        json?.type === "union"
+          ? json.variants.find((variant) => variant.type === "record")
+          : json;
+      return record?.type === "record" ? record.properties.data : null;
+    };
+
+    const optionalUnknown = {
+      type: "union",
+      variants: [{ type: "unknown" }, { type: "undefined" }],
+    };
+    const needsItems = {
+      type: "record",
+      properties: { items: { type: "unknown" } },
+    };
+
+    for (const name of [
+      "or_body",
+      "get_body",
+      "get_body_inline",
+      "get_alias_body",
+      "get_other_field",
+      "get_other_var",
+      "get_call",
+      "get_const_dict",
+    ]) {
+      expect(dataField(name), name).toEqual(optionalUnknown);
+    }
+    expect(byName.get("get_body")).toEqual(byName.get("or_body"));
+    expect(byName.get("get_body_inline")).toEqual(byName.get("or_body"));
+
+    for (const name of [
+      "get_empty_dict",
+      "or_empty_dict",
+      "get_const_empty_dict",
+      "get_empty_list",
+      "get_none",
+      "get_const_text",
+    ]) {
+      expect(dataField(name), name).toEqual(needsItems);
+    }
+  });
+
   it("puts a read of a reused name on no request but the one it can only have held", async () => {
     const units = await unitsIn(
       [
