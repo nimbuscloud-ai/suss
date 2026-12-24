@@ -96,6 +96,23 @@ function caughtBy(
   );
 }
 
+describe("a route with none of the app's error handlers", () => {
+  // Most routes are like this, and each is asked about for every raise a
+  // helper of it has, so the order of what is tried isn't worked out.
+  const neverRead = new Proxy(HTTP_ERROR, {
+    get() {
+      throw new Error("the exception was read");
+    },
+  });
+
+  it("catches nothing, whatever the framework responds to, without reading the exception", () => {
+    for (const framework of [undefined, responds("nearestClass")]) {
+      expect(caughtBy([], framework, neverRead)).toEqual({});
+      expect(caughtOnRoute({ handlers: [], framework }, neverRead)).toBe("no");
+    }
+  });
+});
+
 describe("a framework that responds to some classes in the nearest class's turn", () => {
   const framework = responds("nearestClass");
 

@@ -116,6 +116,10 @@ export function caughtOnRoute(
   catchers: RouteCatchers,
   exception: ExceptionRead,
 ): Catch | "no" {
+  if (catchers.handlers.length === 0) {
+    return "no";
+  }
+
   const mayRespond = { app: false, framework: false };
   for (const one of triedFor(catchers, exception)) {
     if (one.by === "unread") {
@@ -261,6 +265,10 @@ export function catchersFor(
 ): Map<ResolvedWrapper, Catch> {
   const { handlers, framework } = catchers;
   const found = new Map<ResolvedWrapper, Catch>();
+  if (handlers.length === 0) {
+    return found;
+  }
+
   const how = (catching: Catch): Catch => (one.sure ? catching : "uncertain");
   const add = (tried: readonly Tried[]): void => {
     for (const [handler, catching] of catchersOf(
@@ -352,6 +360,10 @@ function nearestClassFirst(
   exception: ExceptionRead,
   catchers: RouteCatchers,
 ): Tried[] {
+  if (tried.length < 2) {
+    return [...tried];
+  }
+
   const lineage = [
     exception.exceptionType,
     ...(exception.exceptionAncestors ?? []),
