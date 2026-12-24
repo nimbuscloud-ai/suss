@@ -9,6 +9,7 @@ import {
   force,
   hole,
   holePiece,
+  isUndefined,
   keepingMark,
   literalOf,
   literalsOf,
@@ -215,6 +216,19 @@ describe("writtenLiteralOf", () => {
     expect(writtenLiteralOf(text("get"))).toBe("get");
     expect(writtenLiteralOf(hole("method"))).toBeUndefined();
     expect(writtenLiteralOf(record([]))).toBeUndefined();
+  });
+});
+
+describe("isUndefined", () => {
+  it("is true only for a value that has to be undefined", () => {
+    expect(isUndefined(constant(undefined))).toBe(true);
+    expect(isUndefined(deferred(() => constant(undefined)))).toBe(true);
+    expect(isUndefined({ kind: "constant", options: [undefined, 1] })).toBe(
+      false,
+    );
+    for (const value of [constant(null), text(""), hole("limit"), record([])]) {
+      expect(isUndefined(value)).toBe(false);
+    }
   });
 });
 

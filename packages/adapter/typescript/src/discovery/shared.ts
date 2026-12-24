@@ -203,6 +203,10 @@ export interface DiscoveredUnit {
    * pack's response terminals for this unit alone.
    */
   defaultStatusCode?: number;
+  /** The status the route declares, as the source writes it, when it doesn't settle to a number. */
+  unreadStatus?: string;
+  /** Set on a route that redirects, whose status is the one in this field of what it returns, when it has one. */
+  redirectStatusKey?: string;
   /** Statuses the route's own decorators list as possible responses. */
   declaredStatuses?: number[];
   /**

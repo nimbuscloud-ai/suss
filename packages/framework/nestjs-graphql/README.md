@@ -34,7 +34,8 @@ export class OrdersResolver {
 |---|---|
 | `@Query(...)`, `@Mutation(...)`, `@Subscription(...)` on a `@Resolver(...)` class | a GraphQL resolver on the root `Query`, `Mutation`, or `Subscription` type (regardless of any parent type passed to `@Resolver(...)`) |
 | `@ResolveField(...)` on `@Resolver(() => Order)` | a GraphQL field resolver on `Order` |
-| `@Query(() => Order, { name: "lookupOrder" })` | uses the decorator's `name` option as the GraphQL field name when set, falling back to the method name |
+| `@Query("lookupOrder")`, `@Query(() => Order, { name: "lookupOrder" })` | `lookupOrder` as the GraphQL field, also when a constant contains the name or the options. Without one, the field is the method's name |
+| `@ObjectType("Order") class OrderModel`, with `@Resolver(() => OrderModel)` | `Order` as the type, and the same for `@InterfaceType("Order")`. Without a name, the type is the class's name |
 | `@Args()`, `@Parent()`, `@Context()`, `@Info()` | maps each decorated parameter to its GraphQL input role |
 | `return value`, falling off the end of a method, or `throw err` | return values and thrown exceptions (`errors[]` on the GraphQL response) |
 
@@ -57,6 +58,7 @@ statements:
 
 - `@Args("id")` records that the resolver reads `args`, not the individual argument name `"id"`. Custom parameter decorators built with `createParamDecorator(...)` aren't mapped.
 - `@ResolveField()` on a bare `@Resolver()` without a parent type argument records a resolver without a parent type and doesn't pair.
+- When the name a decorator gives a field or a type doesn't come to one string, such as `@Query(process.env.FIELD)`, suss records the resolver without that part. It doesn't pair.
 - Resolver methods declared on an abstract base class without `@Resolver()` aren't discovered on the base class or inherited onto `@Resolver()` subclasses.
 
 ## More

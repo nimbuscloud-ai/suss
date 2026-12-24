@@ -191,7 +191,7 @@ function either(reads: readonly Read[]): Read {
   );
   const listed = single.length === reads.length && single.every(matchesAList);
   return listed
-    ? { tests: [{ ...anyOf(single), matches: true }], unread: false }
+    ? { tests: [{ ...caughtByAnyOf(single), matches: true }], unread: false }
     : NOT_READ;
 }
 
@@ -199,7 +199,8 @@ function matchesAList(test: ClassTest): boolean {
   return test.matches && test.catches !== undefined;
 }
 
-function anyOf(tests: readonly CaughtClasses[]): CaughtClasses {
+/** What a test or a handler that lists several classes catches, from what each of them does. */
+export function caughtByAnyOf(tests: readonly CaughtClasses[]): CaughtClasses {
   const any = (field: "mayCatchUnreadClasses" | "mayCatchAny") =>
     tests.some((test) => test[field] === true) ? { [field]: true } : {};
   const ancestry = Object.assign(

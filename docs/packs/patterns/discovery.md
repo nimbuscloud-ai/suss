@@ -176,6 +176,70 @@ Each hook becomes a separate unit, the way a wrapper does. `continuationParam` i
 
 The object can be written in the call, kept in a variable, spread into another, or imported. When suss can't read part of it, the route is still listed with what suss did read, and the summary says which part is missing.
 
+#### `libraryWrappers`
+
+```typescript
+libraryWrappers?: Array<{
+  module: string;
+  name: string;
+  method?: string;
+  versions: { library: string; versions: string };
+  refuses: LibraryRefusal[];
+  mayAlso?: string;
+}>
+```
+
+`libraryWrappers` is a field of the pack, next to `discovery`. It lists the guards, pipes and middleware that come with a library and turn requests away, with the statuses they send. Their code isn't in the project, so suss can't read them. Hono's `basicAuth` sends a 401:
+
+```ts
+app.use("/admin/*", basicAuth({ username, password }));
+```
+
+```ts
+libraryWrappers: [
+  {
+    module: "hono/basic-auth",
+    name: "basicAuth",
+    versions: { library: "hono", versions: ">=4.0.0 <5.0.0" },
+    refuses: [
+      {
+        when: "the request has no valid credentials",
+        status: 401,
+        raises: ["hono.HTTPException", "globalThis.Error"],
+        statusFields: ["status"],
+      },
+    ],
+  },
+],
+```
+
+Each route under `/admin/` gets a 401 outcome, with `when` as its condition. If the app has an error handler for a class in `raises`, the route gets what that handler sends instead.
+
+| Field | What it does | Default |
+|---|---|---|
+| `module`, `name` | The module and the export, as the project imports them. | required |
+| `method` | The method that gives the wrapper, for one built in steps: `build` in `new ParseFilePipeBuilder().addValidator(...).build()`. | unset |
+| `versions` | The versions this was checked with. | required |
+| `refuses` | Each way it turns a request away, in the order it checks them. An empty list is for one that never responds. | required |
+| `mayAlso` | Why it may send something else, such as "a passport strategy can send another status". The route keeps a gap with that reason. | unset, when the list is all it sends |
+
+An export whose statuses changed has an entry for each range of versions. When suss doesn't know which version the project runs, every entry applies. What they disagree on is low confidence, and the reason says which versions send which status.
+
+##### What a refusal says
+
+| Field | What it does | Default |
+|---|---|---|
+| `when` | The request it turns away. Don't reword it later, because it's in the summary of every route behind the wrapper. | required |
+| `status` | The status it sends. | required |
+| `statusFrom` | The argument that sets another status, `{ at: 0, property: ["statusCode"] }`. | unset |
+| `replacedBy` | Arguments that replace the whole response, such as a `handler` function. | unset |
+| `onlyWith` | An argument it needs before it turns anything away. `is` gives the value that counts. | unset |
+| `offWith` | An argument that turns it off, as `auto_error=False` does in FastAPI. | unset |
+| `raises` | The class it throws, then the classes that one extends. By status, `{ 400: [...], 422: [...] }`, where the status picks the class. | unset, for one that writes the response itself |
+| `statusFields` | The fields of the exception that have the status, for an error handler that sends `err.status`. | unset |
+
+When suss can't read an argument that matters, as in `rateLimit(options)`, the listed status stays at low confidence and the reason gives the argument.
+
 #### `registrationLoop`
 
 ```typescript
@@ -300,6 +364,12 @@ A route the matcher covers only in part gets the responses at low confidence. Wh
   defaultStatusCodes?: Record<string, number>;
   statusCodeDecorator?: string;
   statusCodeConstants?: Record<string, number>;
+  redirect?: {
+    decorator: string;
+    statusPosition: number;
+    defaultStatus: number;
+    statusKey: string;
+  };
   globalPrefix?: {
     method: string;
     application: { importModule: string; importName: string; factory: string };
@@ -311,6 +381,7 @@ A route the matcher covers only in part gets the responses at low confidence. Wh
     decorators: Record<string, number | null>;
     statusKey: string;
   };
+  wrappers?: RouteWrapperForms;
 }
 ```
 
@@ -324,9 +395,11 @@ A route the matcher covers only in part gets the responses at low confidence. Wh
 | `defaultStatusCodes` | The status a handler sends when it returns without stating one, by method decorator. | unset |
 | `statusCodeDecorator` | A method decorator whose first argument sets the status. | unset |
 | `statusCodeConstants` | The number each of the library's status constants equals, such as `HttpStatus.NO_CONTENT`, for when the library isn't installed. | unset |
+| `redirect` | A method decorator that makes the route redirect, which of its arguments is the status, and the status without one. A returned object with `statusKey` in it sends that status instead. | unset |
 | `globalPrefix` | The call that puts one path in front of every route. | unset |
 | `versioning` | How a route states an API version and how the application serves one, NestJS's `@Controller({ version })` with `app.enableVersioning()`. | unset |
 | `declaredStatuses` | Decorators on a route or its class that list a status it can respond with, such as `@ApiNotFoundResponse()`. A check doesn't expect a path to produce these. | unset |
+| `wrappers` | What the framework runs around a route besides its handler, NestJS's guards, pipes, exception filters and middleware. One that `libraryWrappers` lists adds its statuses to the route. Any other leaves a gap that says which one it is. | unset |
 
 ```ts
 @Controller("users")
@@ -336,7 +409,11 @@ class UsersController {
 }
 ```
 
-The pair above gives `/users/:id`, and a constant passed by name resolves to the string it was written with. NestJS REST declares it with `{ Get: "GET", Post: "POST", ... }`. NestJS microservices declares it for `@EventPattern` and `@MessagePattern`.
+The pair above gives `/users/:id`, and a constant passed by name resolves to the string it was written with.
+
+A project's own decorator matches when it calls a listed one, and the path is the one it passes. With `Api = (path) => Controller("api/" + path)`, a class under `@Api("users")` is at `/api/users`. When a wrapper gives a path that doesn't come to one string, the route goes out without a path and doesn't pair.
+
+NestJS REST declares it with `{ Get: "GET", Post: "POST", ... }`. NestJS microservices declares it for `@EventPattern` and `@MessagePattern`.
 
 Three optional fields cover how the framework sets a status and a path that the handler doesn't write itself:
 
@@ -350,11 +427,32 @@ create(@Body() order: CreateOrder) { ... }
 ```
 
 - `defaultStatusCodes` is for the verbs where the status differs from the terminal's `defaultStatusCode`. NestJS REST declares `{ Post: 201 }`.
-- `statusCodeDecorator` is the decorator that sets a status, here `@HttpCode` imported from `importModule`. The `create` above responds `202`. The decorator wins over `defaultStatusCodes`.
+- `statusCodeDecorator` is the decorator that sets a status, here `@HttpCode` imported from `importModule`. The `create` above responds `202`. The decorator wins over `defaultStatusCodes`. When its argument doesn't come to one number, the route's status is unread. A project's own decorator that calls it counts too, and so does one that calls `redirect`'s.
 - `globalPrefix` describes the call that serves the routes above under `/v2`. `application` says how the application object is made, here `NestFactory.create` with `NestFactory` imported from `@nestjs/core`, and a call on any other object isn't read.
 - `exclude` says where the call's second argument lists routes the prefix leaves out: under `option`, as a path or as an object with the path under `pathKey` and the method under `methodKey`. `methods` maps each member of the library's method enum, by its number, to a verb, with `*` for every verb.
 
 The file has to import at least one of the method decorators from `importModule`, or the pattern doesn't discover any units in it. The prefix applies only when every such call in the run agrees on it.
+
+#### `wrappers` on a `decoratedRoute`
+
+`wrappers` lists each kind in the order the framework runs them, with every way to list one:
+
+```ts
+{
+  what: "guard",
+  runs: "before",
+  decorator: "UseGuards",
+  applicationMethod: "useGlobalGuards",
+  token: "APP_GUARD",
+}
+```
+
+- `runs` is `before` for one that may respond and stop the request, `around` for one that may also change what the handler sends, and `onThrow` for an error handler.
+- `onParameters` is for one that runs on the handler's parameters. It says which parameter decorators give it a value.
+- `middleware` gives the methods of a chain such as `consumer.apply(log).exclude("health").forRoutes(CatsController)`. Its `onApplication` is for `app.use(path?, ...middleware)`, where the path is the whole path of a request.
+- `onParameters.checksClass` is for one that checks a value against the rules on a class, NestJS's `ValidationPipe`. It says which packages' decorators are rules, so the route of a class without any rule doesn't get the status.
+
+The ones that come with a library go in the pack's [`libraryWrappers`](#librarywrappers), with the statuses they send. Any other leaves a gap on the route.
 
 #### `routeTable`
 
@@ -680,6 +778,7 @@ A member has no function. This match never builds a unit, and a pack can't list 
   classDecorators: string[];
   methodDecorators: string[];
   methodDecoratorTypeMap: Record<string, string>;
+  typeDecorators?: string[];
 }
 ```
 
@@ -691,6 +790,7 @@ A member has no function. This match never builds a unit, and a pack can't list 
 | `classDecorators` | The class decorators to match. The first one found on a class supplies the type when the map doesn't. | required |
 | `methodDecorators` | The method decorators that mark a resolver, such as `["Query", "Mutation", "ResolveField", "Subscription"]`. | required |
 | `methodDecoratorTypeMap` | The decorators that set their own type, and the type each one sets. | required |
+| `typeDecorators` | The decorators that make a class a type of the schema, such as `@ObjectType("Recipe")`. A string as the first argument is the type's name. | unset, and the type is the class's name |
 
 ```ts
 @Resolver(() => User)
@@ -703,9 +803,9 @@ class UserResolver {
 }
 ```
 
-`@Query` puts its field on the root `Query` type however the class is decorated. It goes in the map. `@ResolveField` needs the class to say which type. It stays out of the map, and `@Resolver(() => User)` on the class supplies the type. The field name is the method's name unless the decorator overrides it with `@Query(() => User, { name: "foo" })`.
+`@Query` puts its field on the root `Query` type however the class is decorated. It goes in the map. `@ResolveField` needs the class to say which type. It stays out of the map, and `@Resolver(() => User)` on the class supplies the type. The field name is the method's name unless the decorator overrides it, as `@Query("foo")` and `@Query(() => User, { name: "foo" })` both do.
 
-When neither the map nor the class decorator gives a type, the binding goes out without one and doesn't pair. Python decorators go through `decoratedFunctionRoute` and `decoratedClassRoute`, which the Python adapter defines for itself. See [Read Python or Ruby](/guides/python-and-ruby).
+When neither the map nor the class decorator gives a type, or the decorator's name doesn't come to one string, the binding goes out without that part and doesn't pair. Python decorators go through `decoratedFunctionRoute` and `decoratedClassRoute`, which the Python adapter defines for itself. See [Read Python or Ruby](/guides/python-and-ruby).
 
 #### `resolverMap`
 

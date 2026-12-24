@@ -211,6 +211,12 @@ function isReachedUnit(summary: BehavioralSummary): boolean {
   return summary.identity.boundaryBinding?.recognition === reachablePack.name;
 }
 
+/** How a pack reads the status of a throw off its class. */
+export type ThrownStatuses = Extract<
+  NonNullable<TerminalPattern["extraction"]["statusCode"]>,
+  { from: "constructor" }
+>;
+
 /**
  * The status each framework in the run sends for a thrown class it lists,
  * such as NestJS's 404 for `NotFoundException`, merged across the packs
@@ -220,20 +226,26 @@ function isReachedUnit(summary: BehavioralSummary): boolean {
  */
 export function thrownStatusesOf(
   frameworks: readonly PatternPack[],
-): Record<string, number> {
-  return Object.assign(
-    {},
-    ...frameworks.flatMap((pack) =>
-      pack.terminals.flatMap((terminal) => {
-        const status = terminal.extraction.statusCode;
-        return terminal.kind === "throw" &&
-          terminal.producesResponse === true &&
-          status?.from === "constructor"
-          ? [status.codes]
-          : [];
-      }),
-    ),
+): ThrownStatuses {
+  const stated = frameworks.flatMap((pack) =>
+    pack.terminals.flatMap((terminal) => {
+      const status = terminal.extraction.statusCode;
+      return terminal.kind === "throw" &&
+        terminal.producesResponse === true &&
+        status?.from === "constructor"
+        ? [status]
+        : [];
+    }),
   );
+  return {
+    from: "constructor",
+    codes: Object.assign({}, ...stated.map((one) => one.codes)),
+    statusArgument: Object.assign(
+      {},
+      ...stated.map((one) => one.statusArgument),
+    ),
+    statusConstants: stated.flatMap((one) => one.statusConstants ?? []),
+  };
 }
 
 /**
@@ -243,11 +255,11 @@ export function thrownStatusesOf(
  * it on the way to the route.
  */
 function reachablePackFor(
-  thrownStatuses: Readonly<Record<string, number>> | undefined,
+  thrownStatuses: ThrownStatuses | undefined,
 ): PatternPack {
   if (
     thrownStatuses === undefined ||
-    Object.keys(thrownStatuses).length === 0
+    Object.keys(thrownStatuses.codes).length === 0
   ) {
     return reachablePack;
   }
@@ -255,12 +267,7 @@ function reachablePackFor(
     ...reachablePack,
     terminals: GENERIC_TERMINALS.map((terminal) =>
       terminal.kind === "throw"
-        ? {
-            ...terminal,
-            extraction: {
-              statusCode: { from: "constructor", codes: { ...thrownStatuses } },
-            },
-          }
+        ? { ...terminal, extraction: { statusCode: thrownStatuses } }
         : terminal,
     ),
   };
@@ -1273,7 +1280,7 @@ export interface ClosureRecognizers {
   /** What a pack applies in every unit, such as the runtime's own exit. */
   everyUnit?: EveryUnitDeclarations;
   /** The status the run's frameworks send for each thrown class they list, from `thrownStatusesOf`. */
-  thrownStatuses?: Readonly<Record<string, number>>;
+  thrownStatuses?: ThrownStatuses;
 }
 
 const NO_RECOGNIZERS: ClosureRecognizers = { invocation: [], access: [] };

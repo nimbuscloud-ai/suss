@@ -15,7 +15,7 @@
 
 import { Node } from "ts-morph";
 
-import { force, hole, text, type Value } from "@suss/values";
+import { force, hole, isUndefined, text, type Value } from "@suss/values";
 
 import { ResolutionStore } from "../facts/store.js";
 import { createAnswersPerRun } from "../readOnce.js";
@@ -175,7 +175,7 @@ function clientValueOf(
     return undefined;
   }
   const field = forced.fields.get(property);
-  if (field === undefined || isUndefined(force(field.value))) {
+  if (field === undefined || isUndefined(field.value)) {
     return undefined;
   }
   return force(field.value);
@@ -192,13 +192,6 @@ function unreadChain(
   return optionWritten(written.node, written.property, store) === null
     ? undefined
     : hole("client");
-}
-
-function isUndefined(value: Value): boolean {
-  return (
-    value.kind === "constant" &&
-    value.options.every((option) => option === undefined)
-  );
 }
 
 /** Which constructions a value can be, or null when it can be anything else too. */

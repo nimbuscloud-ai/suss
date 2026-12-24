@@ -13,7 +13,13 @@ import {
   fastifyStatusWrites,
 } from "@suss/framework-fastify";
 
-import { HTTP_STATUS_CONSTANTS } from "./httpStatus.js";
+import { HTTP_STATUS_CONSTANTS, NEST_EXCEPTIONS } from "./httpStatus.js";
+import { NEST_PIPES } from "./libraryPipes.js";
+import {
+  NEST_APPLICATION,
+  NEST_ROUTE_WRAPPERS,
+  REQUEST_METHODS,
+} from "./routeWrappers.js";
 
 import type { ParameterAddress, PatternPack } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
@@ -36,52 +42,9 @@ export const optionsSchema = z
 
 export type NestjsRestPackOptions = z.infer<typeof optionsSchema>;
 
-const NEST_APPLICATION = {
-  importModule: "@nestjs/core",
-  importName: "NestFactory",
-  factory: "create",
-};
-
-// The numbers `RequestMethod` in `@nestjs/common` gives each verb.
-const REQUEST_METHODS: Record<number, string> = {
-  0: "GET",
-  1: "POST",
-  2: "PUT",
-  3: "DELETE",
-  4: "PATCH",
-  5: "*",
-  6: "OPTIONS",
-  7: "HEAD",
-};
-
 // `@Res()` hands a handler the response object of the library Nest runs
 // on, wherever the parameter is.
 const RES: ParameterAddress = { parameterRole: "response" };
-
-// The status each exception class `@nestjs/common` exports sends.
-const NEST_EXCEPTION_STATUSES: Record<string, number> = {
-  BadRequestException: 400,
-  UnauthorizedException: 401,
-  ForbiddenException: 403,
-  NotFoundException: 404,
-  MethodNotAllowedException: 405,
-  NotAcceptableException: 406,
-  RequestTimeoutException: 408,
-  ConflictException: 409,
-  GoneException: 410,
-  PreconditionFailedException: 412,
-  PayloadTooLargeException: 413,
-  UnsupportedMediaTypeException: 415,
-  ImATeapotException: 418,
-  MisdirectedException: 421,
-  UnprocessableEntityException: 422,
-  InternalServerErrorException: 500,
-  NotImplementedException: 501,
-  BadGatewayException: 502,
-  ServiceUnavailableException: 503,
-  GatewayTimeoutException: 504,
-  HttpVersionNotSupportedException: 505,
-};
 
 // The status each response decorator `@nestjs/swagger` exports declares.
 // `ApiResponse` reads it from its options.
@@ -146,6 +109,12 @@ export function nestjsRestFramework(
           defaultStatusCodes: { Post: 201 },
           statusCodeDecorator: "HttpCode",
           statusCodeConstants: HTTP_STATUS_CONSTANTS,
+          redirect: {
+            decorator: "Redirect",
+            statusPosition: 1,
+            defaultStatus: 302,
+            statusKey: "statusCode",
+          },
           globalPrefix: {
             method: "setGlobalPrefix",
             application: NEST_APPLICATION,
@@ -189,6 +158,7 @@ export function nestjsRestFramework(
             pathPrefix: { key: "prefix", default: "v" },
             defaultVersionKey: "defaultVersion",
           },
+          wrappers: NEST_ROUTE_WRAPPERS,
         },
         requiresImport: ["@nestjs/common"],
       },
@@ -214,7 +184,13 @@ export function nestjsRestFramework(
         kind: "throw",
         match: { type: "throwExpression" },
         extraction: {
-          statusCode: { from: "constructor", codes: NEST_EXCEPTION_STATUSES },
+          statusCode: {
+            from: "constructor",
+            ...NEST_EXCEPTIONS,
+            statusConstants: [
+              { modules: ["@nestjs/common"], values: HTTP_STATUS_CONSTANTS },
+            ],
+          },
         },
         producesResponse: true,
       },
@@ -230,6 +206,8 @@ export function nestjsRestFramework(
         whenFrameworkResponds: true,
       },
     ],
+
+    libraryWrappers: NEST_PIPES,
 
     // Nest runs on Express unless the app installs its Fastify platform.
     platforms: [

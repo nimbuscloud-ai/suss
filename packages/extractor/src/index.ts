@@ -141,6 +141,16 @@ export {
   type LibraryEnvVars,
   libraryEnvReadMarkers,
 } from "./libraryEnvReads.js";
+export {
+  doubtedOutcomes,
+  type LibraryRefusal,
+  type LibraryRefusals,
+  type LibraryWrapper,
+  type LibraryWrapperReading,
+  libraryOutcomes,
+  type PassedArgument,
+  type PassedValue,
+} from "./libraryWrappers.js";
 export { stampModuleImports } from "./moduleImports.js";
 export { type ModuleInitOptions, moduleInitStructure } from "./moduleInit.js";
 export {
@@ -198,6 +208,7 @@ export {
 export { commonDirectoryOf, runRootOf } from "./projectRoot.js";
 export {
   type CaughtTest,
+  caughtByAnyOf,
   classTestsOn,
   type HandlerBody,
   type RaiseAfter,
@@ -248,6 +259,7 @@ export {
 
 export type {
   AccessRecognizer,
+  ApplicationMiddlewareForm,
   ArgumentParser,
   ArgumentPlace,
   AssociationMeaning,
@@ -266,6 +278,7 @@ export type {
   ClassBodyFields,
   ClassBodyMeaning,
   ClassCases,
+  ClassCheck,
   ClassNaming,
   ClientResponse,
   ContractPattern,
@@ -300,6 +313,7 @@ export type {
   HookValue,
   InputMappingPattern,
   InvocationRecognizer,
+  LibraryStatusConstants,
   LibraryVersions,
   ManifestEntry,
   ManifestMatch,
@@ -329,9 +343,13 @@ export type {
   ResponsePropertyMapping,
   ResponsePropertyMeaning,
   RouteHook,
+  RouteMiddlewareForm,
   RouteOptions,
+  RouteRedirect,
   RouteTableMatch,
   RouteVersioning,
+  RouteWrapperForm,
+  RouteWrapperForms,
   RpcClaim,
   RpcRecognizer,
   RunnerCalls,

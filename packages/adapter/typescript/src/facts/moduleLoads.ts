@@ -39,6 +39,8 @@ export interface LoadedName {
   readonly canonical: string;
   /** The declaration that introduces `local`. */
   readonly declaration: Node;
+  /** Set for an import written with `type`, which gives the running code nothing. */
+  readonly typeOnly?: true;
 }
 
 /** One place a file loads a module. */
@@ -263,6 +265,8 @@ function importedNamesIn(statement: Node): readonly LoadedName[] {
   const clause = statement.getImportClause();
   const whole = clause?.getDefaultImport();
   const namespace = clause?.getNamespaceImport();
+  const erased = (typeOnly: boolean) =>
+    typeOnly ? { typeOnly: true as const } : {};
   return [
     ...(clause === undefined || whole === undefined
       ? []
@@ -271,6 +275,7 @@ function importedNamesIn(statement: Node): readonly LoadedName[] {
             local: whole.getText(),
             canonical: DEFAULT_IMPORT_NAME,
             declaration: clause,
+            ...erased(statement.isTypeOnly()),
           },
         ]),
     ...(namespace === undefined
@@ -280,12 +285,14 @@ function importedNamesIn(statement: Node): readonly LoadedName[] {
             local: namespace.getText(),
             canonical: NAMESPACE_IMPORT_NAME,
             declaration: namespace.getParentOrThrow(),
+            ...erased(statement.isTypeOnly()),
           },
         ]),
     ...statement.getNamedImports().map((named) => ({
       local: named.getAliasNode()?.getText() ?? named.getName(),
       canonical: named.getName(),
       declaration: named,
+      ...erased(statement.isTypeOnly() || named.isTypeOnly()),
     })),
   ];
 }

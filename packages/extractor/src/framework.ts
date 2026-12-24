@@ -26,6 +26,7 @@ import type {
   StatusBounds,
 } from "@suss/behavioral-ir";
 import type { LibraryEnvVars } from "./libraryEnvReads.js";
+import type { LibraryWrapper } from "./libraryWrappers.js";
 import type {
   CallScope,
   Global,
@@ -34,6 +35,7 @@ import type {
   ModuleMemberName,
   ReceiverOrigin,
   SubUnitOpsCarrier,
+  Typed,
   UrlTarget,
   ValueOps,
 } from "./ops.js";
@@ -235,15 +237,14 @@ export type DiscoveryMatch =
        * Methods with one of `methodDecorators` on a class with one of
        * `classDecorators`, the way NestJS declares resolvers. At least one
        * method decorator has to be imported from `importModule`, so a
-       * project decorator that only shares a name does not match. A NestJS
-       * GraphQL pack sets `classDecorators: ["Resolver"]` and
-       * `methodDecorators: ["Query", "Mutation", "ResolveField", "Subscription"]`.
+       * project decorator that only shares a name does not match.
        *
        * The binding comes out as `graphql-resolver(typeName, fieldName)`.
        * `typeName` comes from `methodDecoratorTypeMap` when the method
        * decorator is in it, and otherwise from the class decorator's first
        * argument (`@Resolver(() => User)` gives `"User"`). `fieldName` comes
-       * from the method decorator's `{ name }` option, or the method name.
+       * from the method decorator's string or `{ name }` option, or the
+       * method name.
        */
       type: "decoratedMethod";
       /**
@@ -270,6 +271,12 @@ export type DiscoveryMatch =
        * than claiming a field the schema does not have.
        */
       methodDecoratorTypeMap: Record<string, string>;
+      /**
+       * The decorators that make a class a type of the schema, such as
+       * NestJS's `@ObjectType("Recipe")`. A string as the first argument
+       * is the type's name, and without one the class's own name is.
+       */
+      typeDecorators?: string[];
     }
   | {
       /**
@@ -333,6 +340,10 @@ export type DiscoveryMatch =
        * path to produce them.
        */
       declaredStatuses?: DeclaredStatusDecorators;
+      /** A decorator that makes a route redirect, NestJS's `@Redirect`. */
+      redirect?: RouteRedirect;
+      /** What the framework runs around a route, NestJS's guards and the like. */
+      wrappers?: RouteWrapperForms;
     }
   | {
       /**
@@ -611,8 +622,8 @@ export interface FileMiddleware {
 }
 
 /**
- * The versions of a library that a rule was checked against. suss
- * doesn't compare them with the version a project uses.
+ * The versions of a library that a rule was checked against. Only
+ * `libraryWrappers` compares them with the version a project uses.
  */
 export interface LibraryVersions {
   library: string;
@@ -1324,6 +1335,144 @@ export interface RouteVersioning {
   defaultVersionKey: string;
 }
 
+/**
+ * What a framework runs around a decorated route besides its handler:
+ * NestJS's middleware, guards, interceptors, pipes and exception
+ * filters. Any of them may respond in the handler's place, and nothing in
+ * the handler's body says so.
+ */
+export interface RouteWrapperForms {
+  /** In the order they run. The middleware runs before all of them. */
+  forms: RouteWrapperForm[];
+  /** How the application is made, as for a global prefix, and the method that looks up something it built. */
+  application: GlobalPrefixCall["application"] & { lookup: string };
+  /** How a module registers one for every route, `{ provide: APP_GUARD, useClass: RolesGuard }`. */
+  provider: {
+    /** The module that exports the tokens. */
+    importModule: string;
+    tokenKey: string;
+    /** The keys whose value is what gets registered. */
+    valueKeys: string[];
+  };
+  middleware: RouteMiddlewareForm;
+}
+
+/** One kind of thing a framework runs around a route. */
+export interface RouteWrapperForm {
+  /** What a reader calls one, "guard". */
+  what: string;
+  /**
+   * When it runs. `before` may respond and stop the request there,
+   * `around` may also change what the handler sends, and `onThrow` runs
+   * only after something threw, as an exception filter does.
+   */
+  runs: "before" | "around" | "onThrow";
+  /** The decorator that lists them on a method or a class, NestJS's `UseGuards`. */
+  decorator: string;
+  /** The method on the application that registers them for every route, NestJS's `useGlobalGuards`. */
+  applicationMethod: string;
+  /** The provider token that registers one for every route, NestJS's `APP_GUARD`. */
+  token: string;
+  /** The decorator on its class that lists the errors it takes, NestJS's `Catch`. Without one it takes any. */
+  catchesDecorator?: string;
+  /**
+   * Set for one that runs on the handler's parameters, as a pipe does. A
+   * parameter's own decorator lists them too, `@Param("id", ParseIntPipe)`.
+   */
+  onParameters?: {
+    /** The library's parameter decorators whose value goes through it. So does the value of any other package's or a project's own. */
+    on: string[];
+    /** Its others, `Req` for one. */
+    notOn: string[];
+    checksClass?: ClassCheck;
+  };
+}
+
+/**
+ * The library's own that checks a value against the rules on a class, the
+ * one the parameter's type says: NestJS's `ValidationPipe`. It lets any
+ * other value through.
+ */
+export interface ClassCheck {
+  /** Its export, from the module the framework's decorators come from. */
+  name: string;
+  /** The parameter decorators whose value it checks. */
+  on: string[];
+  /** The packages whose decorators put a rule on a field, class-validator's `IsString`. */
+  rulesFrom: string[];
+  /**
+   * Decorators that put none on it: every one a package has, or the ones
+   * in `names`. A decorator from anywhere else may be a rule, so what the
+   * check sends for a class with only that one is low confidence.
+   */
+  noRulesFrom: { module: string; names?: string[] }[];
+  /** Functions that make a class with the rules of the classes they take, `PartialType(CreateCatDto)`. */
+  copyRules: { modules: string[]; names: string[] };
+  /**
+   * The options that turn some values away for a class without rules too.
+   * Each entry is options that do so together, such as `whitelist` and
+   * `forbidNonWhitelisted`.
+   */
+  evenWithoutRules: ArgumentPlace[][];
+  /** The options that make it check other values as well. suss doesn't read what it does with one of these. */
+  checksMoreWith: ArgumentPlace[];
+}
+
+/** How a module puts middleware in front of routes, `consumer.apply(log).exclude("health").forRoutes(CatsController)`. */
+export interface RouteMiddlewareForm {
+  /** What a reader calls one, "middleware". */
+  what: string;
+  /** The method that lists the middleware, NestJS's `apply`. */
+  registers: string;
+  /**
+   * The method that lists what it covers: a controller, a path that also
+   * covers everything under it, or an object with one path and its method.
+   */
+  covers: string;
+  /** The method that lists the routes to leave out. */
+  leavesOut: string;
+  pathKey: string;
+  methodKey: string;
+  /** Where an object gives its version. One without a version covers the unversioned routes and the ones at the default version. */
+  versionKey: string;
+  /** The verb each member of the library's method enum means, by its number, with `*` for every verb. */
+  methods: Record<number, string>;
+  onApplication: ApplicationMiddlewareForm;
+}
+
+/**
+ * How the application itself takes middleware, NestJS's
+ * `app.use(path?, ...middleware)`. It runs before what a module puts in
+ * front of routes. A path covers what is under it, and it is the whole
+ * path of a request, with the global prefix.
+ */
+export interface ApplicationMiddlewareForm {
+  method: string;
+  /**
+   * The methods that give back the application or the server under it,
+   * which takes middleware the same way, `app.getHttpAdapter().use(log)`.
+   */
+  passedOnBy: string[];
+  /** The types code declares for an application it didn't make itself, NestJS's `INestApplication`. */
+  types: Pick<Typed, "importedFrom" | "named">;
+  /** The number of parameters that makes a function an error handler in place of middleware. None of these gets what a route throws, since the framework responds to that. */
+  errorHandlerParameters: number;
+}
+
+/**
+ * A decorator that makes a route redirect whatever its handler returns,
+ * NestJS's `@Redirect("/docs", 301)`. A handler that returns an object
+ * with `statusKey` in it sends that status instead.
+ */
+export interface RouteRedirect {
+  decorator: string;
+  /** Which of the decorator's arguments is the status, from 0. */
+  statusPosition: number;
+  /** The status when neither gives one. */
+  defaultStatus: number;
+  statusKey: string;
+}
+
 /** A wrapper handed to the routable's constructor as an option. */
 export interface WrapperOptionRegistration extends WrapperFunctionShape {
   /** The option the wrapper is under, e.g. "defaultHook". */
@@ -1596,11 +1745,32 @@ export type TerminalMatch =
       ofEnclosingFunction?: boolean;
     };
 
+/** The number each of a library's status constants is, by export path (`HttpStatus.NO_CONTENT`), and the modules that export them. */
+export interface LibraryStatusConstants {
+  modules: string[];
+  values: Readonly<Record<string, number>>;
+}
+
 export interface TerminalExtraction {
   statusCode?:
     | { from: "property"; name: string } // { status: 200 } → name: "status"
     | { from: "argument"; position: number; minArgs?: number } // res.status(200) → position: 0
-    | { from: "constructor"; codes: Record<string, number> } // throw new NotFound() → 404 via { NotFound: 404 }
+    | {
+        // throw new NotFound() → 404 via { NotFound: 404 }
+        from: "constructor";
+        codes: Record<string, number>;
+        /**
+         * The classes given their status when they are made, by which
+         * argument it is: `new HttpException(body, 403)` is
+         * `{ HttpException: 1 }`.
+         */
+        statusArgument?: Record<string, number>;
+        /**
+         * The library's own constants a status can be written with, such as
+         * `HttpStatus.FORBIDDEN`, for when the library isn't installed.
+         */
+        statusConstants?: LibraryStatusConstants[];
+      }
     | {
         // NextResponse.json(body, { status: 404 }): the status is on a
         // property of the argument at `position`, rather than being the
@@ -1633,6 +1803,20 @@ export interface TerminalExtraction {
    * was set.
    */
   sendsWrittenStatus?: boolean;
+  /**
+   * What the source writes for the default status, when a decorator on
+   * the route sets one that doesn't settle to a number, as
+   * `@HttpCode(config.created)` does. The adapter sets this, and a pack
+   * leaves it out.
+   */
+  unreadStatus?: string;
+  /**
+   * The field of a returned object that is sent as the status in place of
+   * the default, as `{ url, statusCode: 301 }` is from a NestJS handler
+   * with `@Redirect()`. The adapter sets this on the routes it applies
+   * to, and a pack leaves it out.
+   */
+  statusInReturned?: string;
   /**
    * The response is sent by code suss didn't read, such as a helper the
    * handler handed its response object to. It comes out with `statusText`
@@ -2425,12 +2609,6 @@ export interface OtherMethods {
   optionsOnRoutes?: LibraryVersions;
 }
 
-export interface LibraryVersions {
-  library: string;
-  /** As a version range, `>=4.0.0 <6.0.0`. */
-  versions: string;
-}
-
 export interface ServedPages {
   filePattern: string;
   path: Extract<BindingExtraction["path"], { type: "fromFilename" }>;
@@ -2666,6 +2844,12 @@ export interface PatternPack {
    * argument. See `TransparentWrapper`.
    */
   transparentWrappers?: TransparentWrapper[];
+  /**
+   * Guards, pipes and middleware from a library that turn requests away,
+   * such as Hono's `basicAuth`, with the statuses they send. See
+   * `LibraryWrapper`.
+   */
+  libraryWrappers?: readonly LibraryWrapper[];
   /**
    * Where the framework hands a handler's rejected promise to the error
    * handlers only from some version on. A throw in an async route leaves

@@ -2,19 +2,36 @@
 // resolvers / handlers (`@Resolver()` class with `@Query` / `@Mutation`
 // / `@ResolveField` / `@Subscription` methods).
 
-import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
+import { type Identifier, Node, type SourceFile } from "ts-morph";
 
-import { propertyWrittenAs } from "../walk/propertyName.js";
+import { force, literalOf, type Value } from "@suss/values";
+
+import { evaluatedValue } from "../values/evaluator.js";
+import { boundValue, passedFor } from "./boundExpression.js";
 import {
   decoratedCallablesOf,
   importedDecoratorLocals,
 } from "./decoratedMembers.js";
 import { classDecoratorStandingFor } from "./decoratorComposition.js";
-import { stringValueOf } from "./resolveValue.js";
+import {
+  couldResolveToFunction,
+  isFunctionRoot,
+  parameterBinding,
+} from "./shared.js";
 
 import type { DiscoveryPattern } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
+import type { BoundExpression } from "./boundExpression.js";
+import type { DecoratedCallable } from "./decoratedMembers.js";
 import type { DiscoveredUnit } from "./shared.js";
+
+type DecoratedMethodMatch = Extract<
+  DiscoveryPattern["match"],
+  { type: "decoratedMethod" }
+>;
+
+const FIELD_NOT_READ =
+  "The name this resolver's decorator gives the field does not come to one string, so the binding has no field and doesn't pair with anything";
 
 /**
  * The type whose field this method implements, or null when the source
@@ -26,8 +43,8 @@ import type { DiscoveredUnit } from "./shared.js";
  * `@ResolveField` members hang off and nothing about the query. Reading
  * it the other way files every root operation under the wrong type.
  *
- * A decorator the map leaves out needs the class to name a type, and a
- * class that names none leaves nowhere to read it from.
+ * A decorator the map leaves out needs the class to say which type, and
+ * a class that doesn't leaves nowhere to read it from.
  */
 function resolverTypeName(args: {
   classTypeName: string | null;
@@ -38,77 +55,119 @@ function resolverTypeName(args: {
 }
 
 /**
- * The first argument to `@Resolver(() => Foo)` is an arrow function
- * returning a class identifier. Walk the AST to recover the class
- * name. Returns null for shapes the adapter doesn't know how to
- * resolve (`@Resolver(() => "Foo")`, `@Resolver(forwardRef(() => Foo))`,
- * etc.): the caller falls back to a decorator-driven default.
+ * The type a class decorator's first argument gives, as in
+ * `@Resolver(() => Foo)`, `@Resolver(Foo)` and `@Resolver("Foo")`. Null
+ * for a shape this doesn't read, such as `forwardRef(() => Foo)`.
  */
-function resolveResolverClassTypeName(decoratorArg: Node): string | null {
-  if (Node.isArrowFunction(decoratorArg)) {
-    const body = decoratorArg.getBody();
-    if (Node.isIdentifier(body)) {
-      return body.getText();
-    }
+function resolverClassTypeName(
+  decoratorArg: BoundExpression | undefined,
+  match: DecoratedMethodMatch,
+  resolution: ResolutionStore | undefined,
+): string | null {
+  if (decoratorArg === undefined) {
     return null;
   }
-  if (Node.isStringLiteral(decoratorArg)) {
-    return decoratorArg.getLiteralValue();
+  const written = literalOf(boundValue(decoratorArg, resolution));
+  if (written !== null) {
+    return written;
   }
-  if (Node.isIdentifier(decoratorArg)) {
-    return decoratorArg.getText();
-  }
-  return null;
+
+  const { node, calls } = decoratorArg;
+  const type = passedFor(
+    { node: Node.isArrowFunction(node) ? node.getBody() : node, calls },
+    resolution,
+  )?.node;
+  // The name of a parameter nothing was passed for is no type.
+  return Node.isIdentifier(type) && parameterBinding(type) === null
+    ? schemaTypeName(type, match, resolution)
+    : null;
 }
 
 /**
- * Read the `name` option from a method decorator's options-object arg
- * (`@Query(() => User, { name: "foo" })`). Returns null when no override
- * is present so the caller can fall back to the method's declared name.
+ * The name a class has in the schema: the one its own decorator gives,
+ * as `@ObjectType("Recipe")` does, else the name it is declared under.
+ * Null when its decorator gives a name that isn't read. A class the run
+ * can't see goes by the name the resolver writes.
  */
-function resolveOperationNameOverride(
-  decorator: Node,
+function schemaTypeName(
+  type: Identifier,
+  match: DecoratedMethodMatch,
   resolution: ResolutionStore | undefined,
 ): string | null {
-  if (!Node.isDecorator(decorator)) {
-    return null;
+  const cls = resolution?.resolveWrittenClass(type) ?? undefined;
+  if (!Node.isClassDeclaration(cls)) {
+    return type.getText();
   }
-  const args = decorator.getArguments();
-  for (const arg of args) {
-    if (!Node.isObjectLiteralExpression(arg)) {
+
+  const locals = importedDecoratorLocals(
+    cls.getSourceFile(),
+    [match.importModule].flat(),
+    match.typeDecorators ?? [],
+  );
+  const decorator = cls
+    .getDecorators()
+    .find((one) => locals.has(one.getName()));
+  const [first] = decorator?.getArguments() ?? [];
+  const given =
+    first === undefined ? undefined : evaluatedValue(first, resolution);
+  return given === undefined || given.kind === "record"
+    ? (cls.getName() ?? type.getText())
+    : literalOf(given);
+}
+
+/**
+ * The field a handler implements: the name its decorator gives, as in
+ * `@Query("user")` or `@Query(() => User, { name: "user" })`, else the
+ * method's own. Null when the decorator gives one that isn't read.
+ */
+function fieldNameOf(
+  { decorator, name }: DecoratedCallable,
+  resolution: ResolutionStore | undefined,
+): string | null {
+  for (const arg of decorator.getArguments()) {
+    if (isTypeFunction(arg, resolution)) {
       continue;
     }
-    const prop = propertyWrittenAs(arg, "name");
-    if (prop === undefined || !Node.isPropertyAssignment(prop)) {
-      continue;
-    }
-    const init = prop.getInitializer();
-    if (init === undefined) {
-      continue;
-    }
-    const name = stringValueOf(init, resolution);
-    if (name !== null) {
-      return name;
+    const given = nameGivenBy(evaluatedValue(arg, resolution));
+    if (given !== undefined) {
+      return given;
     }
   }
-  return null;
+  return name;
+}
+
+/** Whether an argument is the function that says which type the field returns, such as `() => User`. */
+function isTypeFunction(
+  arg: Node,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  return (
+    isFunctionRoot(arg) ||
+    (couldResolveToFunction(arg) && resolution?.resolveCallable(arg) != null)
+  );
+}
+
+/** The name a string or an options object gives, null when it isn't read, and undefined when there is none. */
+function nameGivenBy(value: Value): string | null | undefined {
+  if (value.kind !== "record") {
+    return literalOf(value);
+  }
+  const name = value.fields.get("name");
+  if (name === undefined) {
+    return value.open ? null : undefined;
+  }
+  return literalOf(force(name.value));
 }
 
 export function discoverDecoratedMethods(
   sourceFile: SourceFile,
-  match: Extract<DiscoveryPattern["match"], { type: "decoratedMethod" }>,
+  match: DecoratedMethodMatch,
   kind: string,
   resolution?: ResolutionStore,
 ): DiscoveredUnit[] {
-  // Gate on at least one method decorator (e.g. `@Query`, `@Mutation`)
-  // being imported from one of the pack-declared modules: that's the
-  // signal that this file is operating in the target framework's
-  // semantics.
-  // Method decorators stay strict to avoid false positives: without
-  // an import from the framework module, this file isn't a target.
-  const acceptedModules = Array.isArray(match.importModule)
-    ? match.importModule
-    : [match.importModule];
+  // A file that imports none of the method decorators from the framework
+  // isn't written against it, whatever its own decorators are called.
+  const acceptedModules = [match.importModule].flat();
   const localMethodDecorators = importedDecoratorLocals(
     sourceFile,
     acceptedModules,
@@ -121,7 +180,7 @@ export function discoverDecoratedMethods(
   const results: DiscoveredUnit[] = [];
   for (const cls of sourceFile.getClasses()) {
     const marker = classDecoratorStandingFor(
-      cls as ClassDeclaration,
+      cls,
       match.classDecorators,
       acceptedModules,
       resolution,
@@ -129,18 +188,17 @@ export function discoverDecoratedMethods(
     if (marker === null) {
       continue;
     }
-    const classTypeName =
-      marker.args.length > 0
-        ? resolveResolverClassTypeName(marker.args[0] as Node)
-        : null;
+    const classTypeName = resolverClassTypeName(
+      marker.args?.[0],
+      match,
+      resolution,
+    );
 
     const className = cls.getName() ?? "<anon-class>";
     for (const handler of decoratedCallablesOf(cls, [
       ...localMethodDecorators.keys(),
     ])) {
-      const fieldName =
-        resolveOperationNameOverride(handler.decorator, resolution) ??
-        handler.name;
+      const fieldName = fieldNameOf(handler, resolution);
       const typeName = resolverTypeName({
         classTypeName,
         decoratorName:
@@ -151,11 +209,10 @@ export function discoverDecoratedMethods(
       results.push({
         func: handler.func,
         kind,
-        // `<ClassName>.<memberName>` keeps the summary identity
-        // unique within the file and meaningful when read out of
-        // context. Same shape as React sub-units (`Comp.handler`).
+        // The class's name keeps two methods of one name in a file apart.
         name: `${className}.${handler.name}`,
-        resolverInfo: { typeName, fieldName },
+        resolverInfo: { typeName, fieldName: fieldName ?? "" },
+        ...(fieldName === null ? { unreadBinding: FIELD_NOT_READ } : {}),
       });
     }
   }

@@ -162,7 +162,7 @@ export function applicationsMadeIn(
  * Whether the receiver is an application the factory made: written as
  * the factory's call, or a parameter every caller passes one to.
  */
-function isApplication(
+export function isApplication(
   receiver: Node,
   call: Pick<GlobalPrefixCall, "application">,
   resolution: ResolutionStore,
@@ -192,7 +192,7 @@ function madeByFactory(
   return written !== null && isFactoryCall(written, call, resolution);
 }
 
-function isFactoryCall(
+export function isFactoryCall(
   value: Node,
   call: Pick<GlobalPrefixCall, "application">,
   resolution: ResolutionStore,
@@ -259,33 +259,60 @@ function excludedRoute(
   entry: Value,
   exclude: ExcludeOption,
 ): ExcludedRoute | null {
-  const path = literalOf(entry);
-  if (path !== null) {
-    return { path, method: null };
-  }
-  const pathValue = fieldValue(entry, exclude.pathKey);
-  const routePath = pathValue === null ? null : literalOf(pathValue);
-  if (routePath === null) {
-    return null;
-  }
-  const methodField = fieldValueOf(entry, exclude.methodKey);
-  if (methodField.kind === "absent") {
-    return { path: routePath, method: null };
-  }
-  const code =
-    methodField.kind === "set" &&
-    !methodField.orAbsent &&
-    !mayBeReplaced(methodField.value)
-      ? constantOf(methodField.value)
-      : undefined;
-  const method = typeof code === "number" ? exclude.methods[code] : undefined;
+  const listed = routeListed(entry, exclude);
   // Reading an unknown method as every verb would unprefix routes the
   // entry never named, so the entry is dropped and the route keeps the
-  // prefix. A method a later spread may replace counts as unknown here.
-  if (method === undefined) {
+  // prefix.
+  if (listed === null || listed.method === null) {
     return null;
   }
-  return { path: routePath, method: method === "*" ? null : method };
+  return {
+    path: listed.path,
+    method: listed.method === ANY_METHOD ? null : listed.method,
+  };
+}
+
+const ANY_METHOD = "*";
+
+/** How a list of routes spells one that is an object instead of a path. */
+export type RouteListKeys = Pick<
+  ExcludeOption,
+  "pathKey" | "methodKey" | "methods"
+>;
+
+/** A route in such a list. Its method is `*` for every verb, and null for one suss couldn't read. */
+export interface ListedRoute {
+  path: string;
+  method: string | null;
+}
+
+/** The route an entry gives, `"health"` or `{ path: "health", method: RequestMethod.GET }`, or null when its path doesn't read. */
+export function routeListed(
+  entry: Value,
+  keys: RouteListKeys,
+): ListedRoute | null {
+  const path = literalOf(entry);
+  if (path !== null) {
+    return { path, method: ANY_METHOD };
+  }
+  const pathValue = fieldValue(entry, keys.pathKey);
+  const routePath = pathValue === null ? null : literalOf(pathValue);
+  return routePath === null
+    ? null
+    : { path: routePath, method: methodListed(entry, keys) };
+}
+
+/** A method a later spread may replace counts as one suss couldn't read. */
+function methodListed(entry: Value, keys: RouteListKeys): string | null {
+  const field = fieldValueOf(entry, keys.methodKey);
+  if (field.kind === "absent") {
+    return ANY_METHOD;
+  }
+  const code =
+    field.kind === "set" && !field.orAbsent && !mayBeReplaced(field.value)
+      ? constantOf(field.value)
+      : undefined;
+  return typeof code === "number" ? (keys.methods[code] ?? null) : null;
 }
 
 function fieldValue(record: Value, key: string): Value | null {
@@ -296,8 +323,23 @@ function fieldValue(record: Value, key: string): Value | null {
   return field === undefined ? null : force(field.value);
 }
 
-// Nest has spelled a trailing wildcard several ways across its versions.
-const WILDCARD_TAIL = /\/?(?:\(\.\*\)|\{\*[^}]*\}|\*\w*)$/;
+// Nest has spelled a trailing wildcard several ways across its versions. One
+// with a name is a whole segment, since `c*s` is a pattern that matches `cats`.
+const WILDCARD_TAIL = /\/?(?:\(\.\*\)|\{\*[^}]*\}|\*)$|(?:^|\/)\*\w+$/;
+
+/** A listed path's segments, with a trailing wildcard taken off. */
+export function segmentsListed(path: string): {
+  segments: string[];
+  andBelow: boolean;
+} {
+  const wildcard = WILDCARD_TAIL.exec(path);
+  return {
+    segments: segmentsOf(
+      wildcard === null ? path : path.slice(0, wildcard.index),
+    ),
+    andBelow: wildcard !== null,
+  };
+}
 
 function excludes(
   route: ExcludedRoute,
@@ -308,14 +350,10 @@ function excludes(
     return false;
   }
   const served = segmentsOf(path);
-  const wildcard = WILDCARD_TAIL.exec(route.path);
-  const listed = segmentsOf(
-    wildcard === null ? route.path : route.path.slice(0, wildcard.index),
-  );
-  const lengthFits =
-    wildcard === null
-      ? listed.length === served.length
-      : listed.length <= served.length;
+  const { segments: listed, andBelow } = segmentsListed(route.path);
+  const lengthFits = andBelow
+    ? listed.length <= served.length
+    : listed.length === served.length;
   if (!lengthFits) {
     return false;
   }
@@ -336,7 +374,7 @@ function segmentsMatch(listed: string, served: string | undefined): boolean {
   );
 }
 
-function segmentsOf(path: string): string[] {
+export function segmentsOf(path: string): string[] {
   return trimSlashes(path)
     .split("/")
     .filter((segment) => segment !== "");

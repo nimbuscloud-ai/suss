@@ -13,6 +13,7 @@ import {
 
 import { settledConstantOf } from "@suss/values";
 
+import { libraryConstantOf } from "../discovery/resolveValue.js";
 import { passedFor } from "../helperArguments.js";
 import { extractShape, extractShapeWithArguments } from "../shapes/shapes.js";
 import { encodedIn } from "../values/encoded.js";
@@ -23,6 +24,7 @@ import { statusFromError } from "./errorStatus.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
 import type {
+  LibraryStatusConstants,
   RawTerminal,
   TerminalExtraction,
   TerminalPattern,
@@ -167,6 +169,9 @@ export function declaredStatusCode(
   if (extraction.unreadSend !== undefined) {
     return { type: "dynamic", sourceText: extraction.unreadSend.statusText };
   }
+  if (extraction.unreadStatus !== undefined) {
+    return { type: "dynamic", sourceText: extraction.unreadStatus };
+  }
   return extraction.defaultStatusCode !== undefined
     ? { type: "literal", value: extraction.defaultStatusCode }
     : null;
@@ -189,18 +194,15 @@ function matchConstructorCode(
   ctorText: string,
   codes: Record<string, number>,
 ): RawTerminal["statusCode"] {
-  const fullMatch = codes[ctorText];
-  if (fullMatch !== undefined) {
-    return { type: "literal", value: fullMatch };
-  }
-  const lastSegment = ctorText.split(".").pop();
-  if (lastSegment !== undefined && lastSegment !== ctorText) {
-    const segMatch = codes[lastSegment];
-    if (segMatch !== undefined) {
-      return { type: "literal", value: segMatch };
-    }
-  }
-  return null;
+  const value = entryForClass(ctorText, codes);
+  return value === undefined ? null : { type: "literal", value };
+}
+
+function entryForClass(
+  ctorText: string,
+  table: Readonly<Record<string, number>>,
+): number | undefined {
+  return table[ctorText] ?? table[ctorText.split(".").pop() ?? ctorText];
 }
 
 /**
@@ -230,6 +232,24 @@ export function statusWrittenAs(
     return { type: "literal", value: status };
   }
   return { type: "dynamic", sourceText: unwrapAs(value).getText() };
+}
+
+/** The status an error is made with, written out or as one of the library's own constants. */
+function statusGivenTo(
+  value: Expression,
+  ctx: ExtractionContext,
+  constants: readonly LibraryStatusConstants[] = [],
+): RawTerminal["statusCode"] {
+  const written = statusWrittenAs(value, ctx);
+  if (written?.type === "literal") {
+    return written;
+  }
+  const constant = constants
+    .map((one) => libraryConstantOf(value, one, ctx.resolution))
+    .find((status) => status !== null);
+  return constant === undefined
+    ? written
+    : { type: "literal", value: constant };
 }
 
 /** The status under a named property of an object literal. */
@@ -274,6 +294,12 @@ function extractStatusCodeFromRule(
     // it gives null, whatever its arguments are.
     if (ctx.exceptionType === undefined) {
       return null;
+    }
+    const position = entryForClass(ctx.exceptionType, sc.statusArgument ?? {});
+    const given =
+      position === undefined ? undefined : ctx.throwCallArgs?.[position];
+    if (given !== undefined) {
+      return statusGivenTo(substituted(given, ctx), ctx, sc.statusConstants);
     }
     const mapped = matchConstructorCode(ctx.exceptionType, sc.codes);
     if (mapped === null) {

@@ -4,38 +4,10 @@
       "row": {
         "kind": "route",
         "method": "GET",
-        "path": "/api/exhibits/featured"
-      },
-      "instead": { "statuses": [200] },
-      "bug": "@Redirect(url, 301) sends 301. suss says the route sends 200."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/api/exhibits/archive"
-      },
-      "removes": { "statuses": [410] },
-      "bug": "throw new HttpException(body, HttpStatus.GONE) sends 410. suss records a throw without a status, which the pack's README states."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
         "path": "/api/exhibits/storage"
       },
       "instead": { "statuses": [403] },
       "bug": "@UseFilters(StaffOnlyFilter) turns the exception into 451. suss gives the 403 of the exception."
-    },
-    {
-      "row": { "kind": "route", "method": "GET", "path": "/api/exhibits/{}" },
-      "removes": { "statuses": [400] },
-      "bug": "ParseIntPipe sends 400 for a parameter that isn't a number. suss leaves out what a pipe sends."
-    },
-    {
-      "row": { "kind": "route", "method": "POST", "path": "/api/exhibits" },
-      "removes": { "statuses": [400] },
-      "bug": "app.useGlobalPipes(new ValidationPipe()) sends 400 for a body that doesn't fit its class. suss leaves out what a pipe sends."
     },
     {
       "row": { "kind": "route", "method": "PUT", "path": "/api/exhibits/{}" },
@@ -57,22 +29,9 @@
         "kind": "finding",
         "from": "client",
         "finding": "deadConsumerBranch",
-        "boundary": "GET /api/exhibits/archive",
-        "severity": "warning",
-        "confidence": "low",
-        "unit": "openArchive",
-        "statuses": [410]
-      },
-      "bug": "The 410 of the HttpException is missing, so the client's 410 branch is reported as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
         "boundary": "GET /api/exhibits/storage",
         "severity": "warning",
-        "confidence": "high",
+        "confidence": "low",
         "unit": "openStorage",
         "statuses": [451]
       },
@@ -85,7 +44,7 @@
         "finding": "unhandledProviderCase",
         "boundary": "GET /api/exhibits/storage",
         "severity": "warning",
-        "confidence": "high",
+        "confidence": "low",
         "unit": "openStorage",
         "statuses": [403]
       },
@@ -96,35 +55,9 @@
         "kind": "finding",
         "from": "client",
         "finding": "deadConsumerBranch",
-        "boundary": "GET /api/exhibits/{}",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "loadExhibit",
-        "statuses": [400]
-      },
-      "bug": "The 400 from ParseIntPipe is missing, so the client's 400 branch is reported as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "POST /api/exhibits",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "addExhibit",
-        "statuses": [400]
-      },
-      "bug": "The 400 from ValidationPipe is missing, so the client's 400 branch is reported as dead."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
         "boundary": "PUT /api/exhibits/{}",
         "severity": "warning",
-        "confidence": "high",
+        "confidence": "low",
         "unit": "renameExhibit",
         "statuses": [401, 403]
       },
@@ -137,7 +70,7 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /api/tours",
         "severity": "warning",
-        "confidence": "high",
+        "confidence": "low",
         "unit": "listTours",
         "statuses": [503]
       },

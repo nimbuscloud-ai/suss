@@ -5,9 +5,10 @@
 
 import { type ClassDeclaration, Node, type SourceFile } from "ts-morph";
 
-import { force, literalOf } from "@suss/values";
+import { constantOf, force, isUndefined, literalOf } from "@suss/values";
 
-import { evaluatedValue } from "../values/evaluator.js";
+import { AppliedDecorators } from "./appliedDecorators.js";
+import { boundValue } from "./boundExpression.js";
 import { declaredChannelOf } from "./declaredChannel.js";
 import {
   decoratedCallablesOf,
@@ -19,21 +20,32 @@ import {
   globalPrefixOf,
   pathUnderGlobalPrefix,
 } from "./globalPrefix.js";
+import { wrapperReadingFor } from "./listedWrappers.js";
 import {
-  libraryExportPathsOf,
+  libraryConstantOf,
   numberValueOf,
   objectLiteralOf,
   propertyOf,
 } from "./resolveValue.js";
-import { routeVersionSegments, routeVersionsIn } from "./routeVersioning.js";
+import {
+  mayBeDefaultVersion,
+  routeVersionSegments,
+  routeVersionsIn,
+} from "./routeVersioning.js";
+import { routeWrappersIn, type ServedPath } from "./routeWrappers.js";
 
 import type {
   DeclaredBinding,
   DeclaredStatusDecorators,
   DiscoveryPattern,
+  LibraryStatusConstants,
+  LibraryWrapper,
+  RouteRedirect,
 } from "@suss/extractor";
 import type { Decorator, MethodDeclaration } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+import type { BoundExpression } from "./boundExpression.js";
+import type { AppliedDecorator } from "./decoratorComposition.js";
 import type { MountPrefixIndex } from "./registrationCall.js";
 import type { DiscoveredUnit } from "./shared.js";
 
@@ -45,11 +57,12 @@ function resolveRoutePathArg(
   if (!Node.isDecorator(decorator)) {
     return "";
   }
-  return routePathOf(decorator.getArguments(), resolution);
+  const [first] = decorator.getArguments();
+  return routePathOf(first && { node: first, calls: [] }, resolution);
 }
 
 /**
- * The path a decorator's argument list states. No argument mounts at
+ * The path a decorator's first argument states. No argument mounts at
  * the root, and so does an options object with no `path`, such as
  * `@Controller({ host })`. `@Controller({ path, version })` states it
  * in the object. A constant passed by name resolves to its written
@@ -60,14 +73,13 @@ function resolveRoutePathArg(
  * claims no path, since at the root it would pair with the wrong client.
  */
 function routePathOf(
-  args: Node[],
+  first: BoundExpression | undefined,
   resolution: ResolutionStore | undefined,
 ): string | null {
-  const [first] = args;
   if (first === undefined) {
     return "";
   }
-  const value = evaluatedValue(first, resolution);
+  const value = boundValue(first, resolution);
   if (value.kind !== "record") {
     return literalOf(value);
   }
@@ -75,7 +87,7 @@ function routePathOf(
   if (path === undefined) {
     return value.open ? null : "";
   }
-  return literalOf(force(path.value));
+  return isUndefined(path.value) ? "" : literalOf(force(path.value));
 }
 
 const PREFIX_NOT_READ =
@@ -102,64 +114,76 @@ function joinRoutePath(prefix: string, suffix: string): string {
   return `/${segments.join("/")}`;
 }
 
+type RouteStatus = Pick<
+  DiscoveredUnit,
+  "defaultStatusCode" | "unreadStatus" | "redirectStatusKey"
+>;
+
+/** What every route in one file needs to read the status its decorators set. */
+interface RouteStatuses {
+  /** The decorator that sets a status, `@HttpCode(204)`, when the framework has one. */
+  statusDecorator: string | undefined;
+  redirect: RouteRedirect | undefined;
+  applied: AppliedDecorators;
+  constants: LibraryStatusConstants;
+  resolution: ResolutionStore | undefined;
+}
+
 /**
- * The status a decorator such as `@HttpCode(204)` sets on the member
- * the route decorator is on. `HttpStatus.NO_CONTENT` and a named
- * constant resolve through the evaluator the way a path does.
+ * The status the decorators on a route's member set. A redirect's wins,
+ * since the framework writes it last. `HttpStatus.NO_CONTENT` and a
+ * named constant resolve through the evaluator the way a path does. A
+ * status that doesn't settle to a number comes back as it is written.
  */
-function statusCodeDecoratedOn(
-  routeDecorator: Node,
-  statusDecorators: readonly string[],
-  constants: LibraryConstants,
-  resolution: ResolutionStore | undefined,
-): number | undefined {
+function statusDecoratedOn(
+  routeDecorator: Decorator,
+  statuses: RouteStatuses,
+): RouteStatus {
   const member = routeDecorator.getParent();
-  if (
-    member === undefined ||
-    !(Node.isMethodDeclaration(member) || Node.isPropertyDeclaration(member))
-  ) {
-    return undefined;
+  const { statusDecorator, redirect } = statuses;
+  const applied = Node.isDecoratable(member) ? statuses.applied.on(member) : [];
+  const setBy = (name: string): AppliedDecorator[] =>
+    applied.filter((one) => one.name === name);
+
+  const redirects = redirect === undefined ? [] : setBy(redirect.decorator);
+  if (redirect !== undefined && redirects.length > 0) {
+    return {
+      defaultStatusCode: redirect.defaultStatus,
+      ...lastStatus(redirects, redirect.statusPosition, statuses),
+      redirectStatusKey: redirect.statusKey,
+    };
   }
-  for (const name of statusDecorators) {
-    const argument = member.getDecorator(name)?.getArguments()[0];
-    if (argument === undefined) {
-      continue;
-    }
-    return (
-      numberValueOf(argument, resolution) ??
-      libraryConstantOf(argument, constants, resolution) ??
-      undefined
-    );
-  }
-  return undefined;
+  return statusDecorator === undefined
+    ? {}
+    : lastStatus(setBy(statusDecorator), 0, statuses);
 }
 
-/** The constants a library exports, by export path, and the modules that export them. */
-interface LibraryConstants {
-  modules: string[];
-  values: Readonly<Record<string, number>>;
-}
-
-/**
- * The number a library constant is equal to, when the value is one of the
- * library's exports the pack lists.
- */
-function libraryConstantOf(
-  value: Node,
-  constants: LibraryConstants,
-  resolution: ResolutionStore | undefined,
-): number | null {
-  for (const path of libraryExportPathsOf(
-    value,
-    constants.modules,
-    resolution,
-  )) {
-    const found = constants.values[path];
-    if (found !== undefined) {
-      return found;
-    }
+/** What the last of these decorators to run sets, from its argument at `position`. */
+function lastStatus(
+  setting: readonly AppliedDecorator[],
+  position: number,
+  { constants, resolution }: RouteStatuses,
+): RouteStatus {
+  const last = setting.at(-1);
+  if (last === undefined) {
+    return {};
   }
-  return null;
+  // A project decorator that has the call twice may choose between them.
+  if (setting.filter((one) => one.from === last.from).length > 1) {
+    return { unreadStatus: last.from.getText() };
+  }
+  const written = last.args[position];
+  if (written === undefined) {
+    return {};
+  }
+  const settled = constantOf(boundValue(written, resolution));
+  const status =
+    typeof settled === "number"
+      ? settled
+      : libraryConstantOf(written.node, constants, resolution);
+  return status === null
+    ? { unreadStatus: written.node.getText() }
+    : { defaultStatusCode: status };
 }
 
 /** What every route in one file needs to read the statuses its decorators declare. */
@@ -167,14 +191,14 @@ interface DeclaredStatuses {
   declared: DeclaredStatusDecorators;
   /** The decorators this file imports, by local name, to the name the pack lists. */
   locals: ReadonlyMap<string, string>;
-  constants: LibraryConstants;
+  constants: LibraryStatusConstants;
   resolution: ResolutionStore | undefined;
 }
 
 function declaredStatusesIn(
   sourceFile: SourceFile,
   declared: DeclaredStatusDecorators,
-  constants: LibraryConstants,
+  constants: LibraryStatusConstants,
   resolution: ResolutionStore | undefined,
 ): DeclaredStatuses {
   const locals = importedDecoratorLocals(
@@ -230,7 +254,7 @@ function statusesDecoratedOn(
 function statusInOptions(
   decorator: Decorator,
   statusKey: string,
-  constants: LibraryConstants,
+  constants: LibraryStatusConstants,
   resolution: ResolutionStore | undefined,
 ): number | null {
   const [options] = decorator.getArguments();
@@ -254,6 +278,7 @@ export function discoverDecoratedRoutes(
   resolution?: ResolutionStore,
   binding?: DeclaredBinding,
   mountPrefixes?: MountPrefixIndex,
+  libraryWrappers: readonly LibraryWrapper[] = [],
 ): DiscoveredUnit[] {
   // Same gate as decoratedMethod: at least one method-route decorator
   // must be imported from the framework module.
@@ -269,14 +294,24 @@ export function discoverDecoratedRoutes(
   if (localRouteDecorators.size === 0) {
     return [];
   }
-  const statusDecorators =
-    match.statusCodeDecorator === undefined
-      ? []
-      : [
-          ...importedDecoratorLocals(sourceFile, acceptedModules, [
-            match.statusCodeDecorator,
-          ]).keys(),
-        ];
+  const constants = {
+    modules: acceptedModules,
+    values: match.statusCodeConstants ?? {},
+  };
+  const statuses: RouteStatuses = {
+    statusDecorator: match.statusCodeDecorator,
+    redirect: match.redirect,
+    applied: new AppliedDecorators(
+      sourceFile,
+      [match.statusCodeDecorator, match.redirect?.decorator].filter(
+        (name) => name !== undefined,
+      ),
+      acceptedModules,
+      resolution,
+    ),
+    constants,
+    resolution,
+  };
   const globalPrefix =
     match.globalPrefix === undefined
       ? null
@@ -297,12 +332,17 @@ export function discoverDecoratedRoutes(
       : declaredStatusesIn(
           sourceFile,
           match.declaredStatuses,
-          {
-            modules: acceptedModules,
-            values: match.statusCodeConstants ?? {},
-          },
+          constants,
           resolution,
         );
+  const wrapperReading =
+    resolution === undefined
+      ? null
+      : wrapperReadingFor(match, libraryWrappers, resolution);
+  const wrappersOf =
+    wrapperReading === null
+      ? () => ({})
+      : routeWrappersIn(sourceFile, wrapperReading, mountPrefixes);
 
   const results: DiscoveredUnit[] = [];
   for (const cls of sourceFile.getClasses()) {
@@ -315,7 +355,8 @@ export function discoverDecoratedRoutes(
     if (marker === null) {
       continue;
     }
-    const pathPrefix = routePathOf(marker.args, resolution);
+    const pathPrefix =
+      marker.args === null ? null : routePathOf(marker.args[0], resolution);
 
     const className = cls.getName() ?? "<anon-class>";
     for (const handler of decoratedCallablesOf(cls, [
@@ -345,13 +386,7 @@ export function discoverDecoratedRoutes(
         localRouteDecorators.get(handler.standsFor) ?? handler.standsFor;
       const httpMethod = match.methodDecoratorRouteMap[verbDecorator];
       const pathSuffix = resolveRoutePathArg(handler.decorator, resolution);
-      const status =
-        statusCodeDecoratedOn(
-          handler.decorator,
-          statusDecorators,
-          { modules: acceptedModules, values: match.statusCodeConstants ?? {} },
-          resolution,
-        ) ?? match.defaultStatusCodes?.[verbDecorator];
+      const verbStatus = match.defaultStatusCodes?.[verbDecorator];
       const declared =
         declaredStatuses === null
           ? []
@@ -364,13 +399,23 @@ export function discoverDecoratedRoutes(
         func: handler.func,
         kind,
         name: `${className}.${handler.name}`,
-        ...(status === undefined ? {} : { defaultStatusCode: status }),
+        ...(verbStatus === undefined ? {} : { defaultStatusCode: verbStatus }),
+        ...statusDecoratedOn(handler.decorator, statuses),
         ...(declared.length === 0 ? {} : { declaredStatuses: declared }),
       };
+      const wrappersAt = (path: ServedPath | null) =>
+        wrappersOf({
+          controller: cls,
+          member: handler.decorator.getParent(),
+          func: handler.func,
+          method: httpMethod ?? "*",
+          path,
+        });
 
       if (pathPrefix === null || pathSuffix === null) {
         results.push({
           ...unit,
+          ...wrappersAt(null),
           routeInfo: { method: httpMethod, path: null },
           unreadBinding: PREFIX_NOT_READ,
         });
@@ -381,10 +426,16 @@ export function discoverDecoratedRoutes(
       const segments =
         versions === null
           ? [null]
-          : routeVersionSegments(versions, marker.args, handler.decorator);
+          : routeVersionSegments(versions, marker.args?.[0], handler.decorator);
       if (segments === null) {
         results.push({
           ...unit,
+          ...wrappersAt({
+            served: path,
+            declared: path,
+            atDefaultVersion: true,
+            whole: null,
+          }),
           routeInfo: { method: httpMethod, path: null },
           unreadBinding: VERSION_NOT_READ,
         });
@@ -392,13 +443,21 @@ export function discoverDecoratedRoutes(
       }
 
       for (const segment of segments) {
+        const served = joinRoutePath(segment ?? "", path);
         const routePath = pathUnderGlobalPrefix(
           globalPrefix,
           httpMethod,
-          joinRoutePath(segment ?? "", path),
+          served,
         );
         results.push({
           ...unit,
+          ...wrappersAt({
+            served,
+            declared: path,
+            atDefaultVersion:
+              versions === null || mayBeDefaultVersion(versions, segment),
+            whole: routePath,
+          }),
           routeInfo: { method: httpMethod, path: routePath },
         });
       }

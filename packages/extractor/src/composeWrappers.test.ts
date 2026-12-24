@@ -1044,6 +1044,59 @@ describe("composeWrappers and the classes an error handler catches", () => {
       ]);
     });
 
+    /** The error handler has no summary, so nothing says what it sends. */
+    function besideUnread(
+      thrown: Transition,
+      caught: Partial<WrapperReference>,
+    ): unknown[] {
+      const filter: WrapperReference = {
+        file: "app/filters.rb",
+        name: "Problems",
+        onThrow: true,
+        ...caught,
+      };
+      const route = unit("show", "app/controllers/posts.rb", [thrown], {
+        path: "/posts",
+        wrappers: [filter],
+      });
+      const [composed] = composeWrappers([route]);
+      return (composed?.transitions ?? []).map(({ output, confidence }) => [
+        output.type,
+        confidence?.level ?? "high",
+        confidence?.reason,
+      ]);
+    }
+
+    const mayChange =
+      "suss didn't read Problems, which may catch this error and send something else";
+
+    it("doubts the status where an error handler the run didn't read may catch the throw", () => {
+      expect(besideUnread(notFound, {})).toEqual([
+        ["throw", "high", undefined],
+        ["response", "low", mayChange],
+      ]);
+    });
+
+    it("doubts a response the framework sends for a raise the same way", () => {
+      const sent: Transition = {
+        ...responds("gone", 404),
+        raised: { exceptionType: "NotFound", exceptionAncestors: ["Error"] },
+      };
+      expect(besideUnread(sent, { mayCatchAny: true })).toEqual([
+        ["response", "low", mayChange],
+        ["throw", "high", undefined],
+      ]);
+      expect(besideUnread(sent, { catches: ["Timeout"] })).toEqual([
+        ["response", "high", undefined],
+      ]);
+    });
+
+    it("keeps the status sure where that error handler lists only other classes", () => {
+      expect(besideUnread(notFound, { catches: ["Timeout"] })).toEqual([
+        ["response", "high", undefined],
+      ]);
+    });
+
     /** Whether each throw left on the composed route is marked as caught. */
     function throwsCaught(handlers: WrapperReference[]): boolean[] {
       const route = unit(
@@ -1700,5 +1753,37 @@ describe("composeWrappers and what the framework does with a throw nothing catch
     ]);
 
     expect(outcomes(composed)).toEqual(["throw", "response 418 low"]);
+  });
+
+  it("gives what a handler sends for a throw of a wrapper that may not run low confidence", () => {
+    const unreadStatus: Transition = {
+      ...thrown(READ),
+      confidence: {
+        source: "inferred_static",
+        level: "low",
+        reason: "the status it throws with is unread",
+      },
+    };
+    const composedWith = (guard: WrapperReference) =>
+      composeWrappers([
+        route(responds("ok", 200), { applied: [guard, ON_ERROR] }),
+        unit("requireCaller", AUTH.file, [unreadStatus]),
+        HANDLER,
+      ])[0];
+
+    const sometimes = composedWith({
+      ...AUTH,
+      mayNotRun: "one mount registers it",
+    });
+    expect(outcomes(sometimes)).toEqual(["response 200", "response 418 low"]);
+    expect(sometimes?.transitions.at(-1)?.confidence?.reason).toBe(
+      "one mount registers it",
+    );
+
+    // The handler responds whatever the thrown error's status is.
+    expect(outcomes(composedWith(AUTH))).toEqual([
+      "response 200",
+      "response 418",
+    ]);
   });
 });

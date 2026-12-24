@@ -1,6 +1,6 @@
 /**
- * declaredVersion.ts, the major version of a package the project says
- * it depends on.
+ * declaredVersion.ts, the version of a package the project says it
+ * depends on.
  *
  * Express 4 and 5 treat a rejected promise differently, so which one a
  * project runs decides what a throw in an async route does. A checkout
@@ -14,6 +14,7 @@
 
 import path from "node:path";
 
+import semver from "semver";
 import { parse } from "yaml";
 
 import { recordFileDependency } from "./depTracking.js";
@@ -243,11 +244,7 @@ const VERSION_TOKEN =
  * bound, or points somewhere other than the registry.
  */
 export function majorOf(range: string): number | null {
-  const written = range.trim();
-  const unaliased = written.startsWith("npm:")
-    ? written.slice(written.lastIndexOf("@") + 1)
-    : written;
-  const tokens = unaliased
+  const tokens = unaliased(range)
     .split(/\s+|\|\|/)
     .filter((token) => token !== "" && token !== "-");
   const majors = new Set<number>();
@@ -259,6 +256,36 @@ export function majorOf(range: string): number | null {
     majors.add(Number(version[1]));
   }
   return majors.size === 1 ? ([...majors][0] as number) : null;
+}
+
+/** `^5.0.0` in `npm:express@^5.0.0`, and any other range as it is. */
+function unaliased(range: string): string {
+  const written = range.trim();
+  return written.startsWith("npm:")
+    ? written.slice(written.lastIndexOf("@") + 1)
+    : written;
+}
+
+/**
+ * Whether a project that declares this runs one of `versions`, an npm
+ * range. Unknown for a range that admits others too, for one that isn't
+ * a range, as `workspace:*`, and for a package no package.json lists.
+ */
+export function runsOneOf(
+  declared: DeclaredVersion | null,
+  versions: string,
+): "yes" | "no" | "unknown" {
+  const range =
+    declared === null ? null : semver.validRange(unaliased(declared.range));
+  if (range === null) {
+    return "unknown";
+  }
+
+  const options = { includePrerelease: true };
+  if (semver.subset(range, versions, options)) {
+    return "yes";
+  }
+  return semver.intersects(range, versions, options) ? "unknown" : "no";
 }
 
 function stringAt(value: unknown, keys: readonly string[]): string | undefined {

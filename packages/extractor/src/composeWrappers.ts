@@ -17,11 +17,13 @@ import {
   exchangesHttpResponses,
   readHttpMetadata,
   readWrapperMetadata,
+  unfollowedCallGap,
   withAppliedWrappers,
   withinScope,
   withWrapperMetadata,
   wrapperFor,
   wrapperIndex,
+  wrapperOutcomesFor,
 } from "@suss/behavioral-ir";
 
 import {
@@ -116,11 +118,16 @@ function composeOne(
         };
 
   const wrappers = covering.flatMap((reference): ResolvedWrapper[] => {
-    const found = wrapperFor(chain, reference);
+    const found = wrapperOutcomesFor(chain, reference);
     return found === undefined ? [] : [{ reference, summary: found }];
   });
   const settling: Settling = {
     wrappers,
+    unreadHandlers: covering.filter(
+      (reference) =>
+        reference.onThrow === true &&
+        !wrappers.some((wrapper) => wrapper.reference === reference),
+    ),
     sentUncaught: (thrown, raised) =>
       uncaughtStatusOn(summary, thrown, raised, options),
     rejections: recorded?.rejections,
@@ -139,14 +146,32 @@ function composeOne(
       ? narrowed
       : { ...narrowed, transitions };
   }
-  const gaps = withContractStatusGaps(summary, own, [
+  const compared = withContractStatusGaps(summary, own, [
     ...everyHandlerOutcome(wrappers),
     ...handled,
   ]);
+  const unlisted = unlistedLibraryGaps(covering);
+  const gaps = unlisted.length === 0 ? compared : [...compared, ...unlisted];
   if (transitions === summary.transitions && gaps === summary.gaps) {
     return narrowed;
   }
   return { ...narrowed, transitions, gaps };
+}
+
+/** A gap for each library wrapper that may send something its pack doesn't list. */
+function unlistedLibraryGaps(applied: readonly WrapperReference[]): Gap[] {
+  const gaps = applied.flatMap(({ name, library }) =>
+    library?.mayAlso === undefined
+      ? []
+      : [
+          unfollowedCallGap({
+            callee: name,
+            reason: "unlistedInPack",
+            because: library.mayAlso,
+          }),
+        ],
+  );
+  return [...new Map(gaps.map((gap) => [gapKey(gap), gap])).values()];
 }
 
 /**
@@ -176,7 +201,9 @@ function beside(
  * throw the framework responds to by itself, such as a missing record
  * Rails sends as 404, is turned into that response where no handler
  * catches it. Where a handler only may catch it, the throw and the
- * response both stay. The same array comes back when nothing changed.
+ * response both stay, and the response is low confidence if the run has
+ * no summary of that handler. The same array comes back when nothing
+ * changed.
  */
 function settledUncaught(
   transitions: Transition[],
@@ -187,7 +214,11 @@ function settledUncaught(
   );
   let changed = false;
   const settled = transitions.flatMap((transition): Transition[] => {
-    const handled = raisedResponseSettled(transition, handlers);
+    const handled = raisedResponseSettled(
+      transition,
+      handlers,
+      settling.unreadHandlers,
+    );
     if (handled !== null) {
       changed = true;
       return handled;
@@ -217,7 +248,9 @@ function settledUncaught(
       return [markedCaught(transition)];
     }
 
-    const caught = caughtOnRoute(handlers, exceptionOf(transition));
+    const exception = exceptionOf(transition);
+    const caught = caughtOnRoute(handlers, exception);
+    const unread = unreadHandlerFor(settling.unreadHandlers, exception);
     if (caught === "sure") {
       changed = true;
       return [withDoubt(markedCaught(transition), doubt)];
@@ -232,14 +265,13 @@ function settledUncaught(
     }
 
     changed = true;
-    const response = withDoubt(
-      withDoubt(
-        { ...transition, output: uncaughtResponse(uncaught.status) },
-        uncaught.doubt,
-      ),
-      doubt,
-    );
-    return caught === "uncertain" ? [transition, response] : [response];
+    const response = [uncaught.doubt, doubt, unread].reduce(withDoubt, {
+      ...transition,
+      output: uncaughtResponse(uncaught.status),
+    });
+    return caught === "uncertain" || unread !== undefined
+      ? [transition, response]
+      : [response];
   });
   return changed ? settled : transitions;
 }
@@ -247,6 +279,8 @@ function settledUncaught(
 /** What settling a unit's throws needs: its wrappers, the status the framework sends for one nothing catches, and what the unit says of rejections. */
 interface Settling {
   wrappers: readonly ResolvedWrapper[];
+  /** The error handlers the run has no summary for. */
+  unreadHandlers: readonly WrapperReference[];
   sentUncaught: (
     thrown: ThrowOutput,
     raised: Transition["raised"],
@@ -303,13 +337,15 @@ function settledWithoutWrappers(
 function raisedResponseSettled(
   transition: Transition,
   handlers: readonly ResolvedWrapper[],
+  unreadHandlers: readonly WrapperReference[],
 ): Transition[] | null {
   const { output, raised } = transition;
   if (output.type !== "response" || raised === undefined) {
     return null;
   }
   const caught = caughtOnRoute(handlers, raised);
-  if (caught === "no") {
+  const unread = unreadHandlerFor(unreadHandlers, raised);
+  if (caught === "no" && unread === undefined) {
     return null;
   }
   const status = output.statusCode;
@@ -324,7 +360,28 @@ function raisedResponseSettled(
         : {}),
     },
   };
-  return caught === "sure" ? [markedCaught(thrown)] : [transition, thrown];
+  return caught === "sure"
+    ? [markedCaught(thrown)]
+    : [withDoubt(transition, unread), thrown];
+}
+
+/**
+ * Why a status the framework sends for this exception is in doubt, when
+ * the route has an error handler that may catch it and the run has no
+ * summary of what that one sends.
+ */
+function unreadHandlerFor(
+  handlers: readonly WrapperReference[],
+  exception: ExceptionRead,
+): ConfidenceInfo | undefined {
+  const catching = handlers.find(
+    (handler) => catchMatch(handler, exception) !== "no",
+  );
+  return catching === undefined
+    ? undefined
+    : lowConfidence(
+        `suss didn't read ${catching.name}, which may catch this error and send something else`,
+      );
 }
 
 /** The response the framework sends for a throw nothing catches. */
@@ -498,8 +555,8 @@ function thrownBy(
 
 /**
  * Why a handler's outcome for this throw may not happen: the framework
- * may not hand the throw on, or a handler before it may catch it, for
- * the reason the throw already gives.
+ * may not hand the throw on, the wrapper that throws may not run, or a
+ * handler before it may catch it, for the reason the throw already gives.
  */
 function doubtOfThrow(
   transition: Transition,
@@ -507,6 +564,10 @@ function doubtOfThrow(
 ): ConfidenceInfo | undefined {
   if (rejections !== undefined) {
     return lowConfidence(rejections.reason);
+  }
+  const mayNotRun = readWrapperMetadata(transition)?.from?.mayNotRun;
+  if (mayNotRun !== undefined) {
+    return lowConfidence(mayNotRun);
   }
   return mayBeCaught(transition) && transition.confidence?.level === "low"
     ? transition.confidence
@@ -918,12 +979,10 @@ function attributed(
   catchUncertain: boolean,
   rejections?: RejectionReach,
 ): Transition {
-  // The conditions are on the outcome, so this copy leaves them out.
-  const { conditions: _conditions, ...registered } = reference;
   const marked: Transition = {
     ...underRegistration(transition, reference),
     metadata: withWrapperMetadata(transition.metadata, {
-      from: registered,
+      from: producerOf(transition, reference),
       ...(catchUncertain || mayBeCaught(transition)
         ? { catchUncertain: true }
         : {}),
@@ -945,6 +1004,22 @@ function otherPathsDoubt(
   return test === undefined
     ? undefined
     : `${name} tests the request's path first, in \`${test}\`, and suss didn't work out whether this route passes that test`;
+}
+
+/**
+ * The wrapper as an outcome of it records it. A library's list is left
+ * out, since the outcome is one of the list's. A refusal the library may
+ * not send counts as one from a wrapper that may not run, so an error
+ * handler's response to it is in doubt too.
+ */
+function producerOf(
+  { confidence }: Transition,
+  // The outcome has the conditions already, so this copy leaves them out.
+  { library, conditions: _conditions, ...reference }: WrapperReference,
+): WrapperReference {
+  return library !== undefined && confidence?.level === "low"
+    ? { ...reference, mayNotRun: confidence.reason }
+    : reference;
 }
 
 /** The transition at low confidence for this reason, unless it is low for another already. */

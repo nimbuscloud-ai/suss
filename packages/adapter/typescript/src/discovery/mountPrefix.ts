@@ -32,6 +32,7 @@ import {
   isGlobalPrefixKey,
 } from "./globalPrefix.js";
 import { mayChange, placeFrom } from "./listChanges.js";
+import { wrapperReadingFor } from "./listedWrappers.js";
 import { packageValuesIn } from "./packageValues.js";
 import {
   describePluginApps,
@@ -39,6 +40,13 @@ import {
   type PluginApps,
   type PluginMount,
 } from "./pluginApps.js";
+import {
+  describeRegistrationsFor,
+  isWrapperRegistrationsKey,
+  type WrapperRegistrations,
+  wrapperRegistrationsIn,
+  wrapperRegistrationsKey,
+} from "./registeredWrappers.js";
 import {
   discoverMountCalls,
   type MountCall,
@@ -73,6 +81,7 @@ import type {
 } from "@suss/extractor";
 import type { SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+import type { WrapperReading } from "./listedWrappers.js";
 import type { MountBeside } from "./mountBeside.js";
 
 export type { MountBeside } from "./mountBeside.js";
@@ -117,6 +126,11 @@ interface VersioningWork {
   sourceFile: SourceFile;
   versioning: RouteVersioning;
   modules: string[];
+}
+
+interface WrapperWork {
+  reading: WrapperReading;
+  files: Set<SourceFile>;
 }
 
 interface MountPattern {
@@ -172,6 +186,7 @@ export function buildMountPrefixIndex(
   const servingCallsByPack = new Map<string, readonly ServingCall[]>();
   const globalPrefixWork: GlobalPrefixWork[] = [];
   const versioningWork: VersioningWork[] = [];
+  const wrapperWork = new Map<string, WrapperWork>();
   const onlyMountedByPack = new Map<string, Set<string>>();
 
   for (const [sourceFile, packs] of packsByFile) {
@@ -203,6 +218,23 @@ export function buildMountPrefixIndex(
             versioning: pattern.match.versioning,
             modules: [pattern.match.importModule].flat(),
           });
+        }
+        const reading =
+          pattern.match.type === "decoratedRoute"
+            ? wrapperReadingFor(
+                pattern.match,
+                pack.libraryWrappers ?? [],
+                resolution,
+              )
+            : null;
+        if (reading !== null) {
+          const key = wrapperRegistrationsKey(reading.forms);
+          const work = wrapperWork.get(key) ?? {
+            reading,
+            files: new Set<SourceFile>(),
+          };
+          work.files.add(sourceFile);
+          wrapperWork.set(key, work);
         }
         if (pattern.match.type !== "registrationCall") {
           continue;
@@ -336,6 +368,13 @@ export function buildMountPrefixIndex(
   const pluginsFollowed = plugins?.followed;
   const globalPrefixes = agreedGlobalPrefixes(globalPrefixWork, resolution);
   const versionings = agreedVersionings(versioningWork, resolution);
+  const wrapperRegistrations = new Map<string, WrapperRegistrations>();
+  for (const [key, { files, reading }] of wrapperWork) {
+    const found = wrapperRegistrationsIn([...files], reading);
+    if (found !== null) {
+      wrapperRegistrations.set(key, found);
+    }
+  }
   const mountedRouters = new Map<Node, Set<number>>();
   for (const calls of callsByChild.values()) {
     for (const { call, position } of calls) {
@@ -367,7 +406,8 @@ export function buildMountPrefixIndex(
     callsByChild.size === 0 &&
     mayBeMounted.size === 0 &&
     globalPrefixes.size === 0 &&
-    versionings.size === 0
+    versionings.size === 0 &&
+    wrapperRegistrations.size === 0
   ) {
     const none: MountPrefixIndex = {
       ...NO_MOUNTS,
@@ -410,6 +450,7 @@ export function buildMountPrefixIndex(
     pathsForId: (id) => byId(id).paths,
     globalPrefixes,
     versionings,
+    wrapperRegistrations,
     servedBeside,
     servers,
     pluginsFollowed,
@@ -465,6 +506,9 @@ export function buildMountPrefixIndex(
     }
     if (isPluginAppsKey(id)) {
       return describePluginApps(id, resolution);
+    }
+    if (isWrapperRegistrationsKey(id)) {
+      return describeRegistrationsFor(id, wrapperRegistrations);
     }
     return describeMounts(byId(id));
   }
