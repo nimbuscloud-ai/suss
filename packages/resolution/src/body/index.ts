@@ -1,0 +1,22 @@
+/**
+ * `@suss/resolution/body`: the form every adapter turns a function, a
+ * class and a file into, and what reads it.
+ */
+
+export { counted, keyOfPlace, keyOfVariable } from "./body.js";
+export {
+  type BodyOptions,
+  type Contents,
+  type FilePlaces,
+  MadeBody,
+} from "./madeBody.js";
+export {
+  type Fragment,
+  type Visitor,
+  visitExpression,
+  visitStep,
+  visitTarget,
+  visitTest,
+} from "./visit.js";
+
+export type * from "./body.js";

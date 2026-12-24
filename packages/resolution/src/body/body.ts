@@ -9,31 +9,27 @@
  * the statement. The README beside this file has examples.
  */
 
-/**
- * Where something is written, counted from the start of its body, so that
- * an edit elsewhere in the file changes nothing. The lines and the text a
- * summary prints are worked out from it when they're needed.
- */
+/** Every step, every expression and every part of one has a number and a place. */
 export interface Place {
+  /**
+   * Its number in the body, in the order the body runs. The adapter writes
+   * 0, and shared code counts. What's in an inner body doesn't count, so an
+   * edit there or a comment changes no number.
+   */
+  readonly number: number;
+  /** Where it's written, as offsets into the file, to print lines and text. No fact may contain them. */
   readonly start: number;
   readonly end: number;
 }
 
-/** Where a step is. A step nobody wrote has the place of the syntax it's from. */
 export interface StepPlace extends Place {
-  /**
-   * 0 for a step in the source. The ones nobody wrote are counted from 1
-   * for each piece of syntax, and the count is part of their key.
-   */
-  readonly added: number;
+  /** False for a step nobody wrote. It has the place of the syntax it's from. */
+  readonly isWritten: boolean;
 }
 
-/** `src/orders.ts#sendAll:20-64`, or `src/orders.ts#sendAll:20-64~2` for the second step nobody wrote there. */
-export function keyOfStep(
-  { key }: Body,
-  { start, end, added }: StepPlace,
-): string {
-  return `${key}:${start}-${end}${counted(added)}`;
+/** `src/orders.ts#sendAll:17`, for a step or an expression. */
+export function keyOfPlace({ key }: Body, { number }: Place): string {
+  return `${key}:${number}`;
 }
 
 /** `src/orders.ts#sendAll/url`, or null for a variable the file can't place, which nothing can be said about. */
@@ -46,11 +42,12 @@ export function keyOfVariable({
     return null;
   }
   const around = declaredBy === "outside" ? "" : declaredBy.key;
-  return `${around}/${name ?? ""}${counted(nth)}`;
+  return `${around}/${counted(name ?? "", nth)}`;
 }
 
-function counted(count: number): string {
-  return count === 0 ? "" : `~${count}`;
+/** The name, with `~1` for the second one of it. */
+export function counted(name: string, nth: number): string {
+  return nth === 0 ? name : `${name}~${nth}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -60,13 +57,8 @@ function counted(count: number): string {
 /** What runs when a function is called, a class is made or a file is loaded. */
 export interface Body {
   readonly kind: "function" | "class" | "file";
-  /**
-   * The file and the names around it: `src/orders.ts#OrderService.reserve`.
-   * A function without a name has the one it's assigned to, or that of the
-   * call it's passed to. Two with one key in a file are counted, `~1`.
-   */
+  /** The file and the names around it: `src/orders.ts#OrderService>reserve`. The README says which name a callback has. */
   readonly key: string;
-  /** Where it starts in the file, to print lines and text. No fact may contain it. */
   readonly startsAt: number;
   /** The body this one is written in, or null for a file. */
   readonly around: Body | null;
@@ -99,7 +91,7 @@ export interface Variable {
    * `unknown` when the file can't say, as inside JavaScript's `with`.
    */
   readonly declaredBy: Body | "outside" | "unknown";
-  /** 0 for the first one with its name in the body, in the order of the source. `let url` in an inner block is another one. */
+  /** 0 for the first one with its name in the body, in the order of the source. `let url` in an inner block is another one. Shared code counts. */
   readonly nth: number;
   /** Whether a class body makes it a member. In Ruby `LIMIT = 3` does, and `count = 1` is only a local. */
   readonly isMember: boolean;
@@ -466,8 +458,8 @@ export interface Wait extends Place {
 
 /**
  * Which variables of the bodies around it a function or a class uses, or
- * something in it does. Known before any steps are made, so that nobody
- * has to make a body to find out that it writes a variable.
+ * something in it does. Known before the steps of its body are made, so
+ * nobody has to make them to find out that it writes a variable.
  */
 export interface Captures {
   readonly reads: readonly Variable[];
@@ -476,7 +468,6 @@ export interface Captures {
 
 export interface FunctionValue extends Place, Captures {
   readonly kind: "function";
-  /** Made when somebody reads it for the first time. */
   readonly body: Body;
   /** A getter runs when its name is read, and a setter when it's written. */
   readonly runsOn: "call" | "read" | "write";
