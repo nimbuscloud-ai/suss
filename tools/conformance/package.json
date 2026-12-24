@@ -11,7 +11,8 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "responses": "tsx src/responses.ts"
+    "responses": "tsx src/responses.ts",
+    "client-helpers:record": "tsx src/recordClientHelpers.ts"
   },
   "dependencies": {
     "@suss/behavioral-ir": "*",
