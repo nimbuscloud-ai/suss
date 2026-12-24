@@ -233,6 +233,78 @@
       "language": "ruby",
       "verdict": "wrong",
       "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "dict-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users users silent"
+    },
+    {
+      "case": "dict-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra orders on publish"
+    },
+    {
+      "case": "dict-caller",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "library-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users users silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra orders on publish"
+    },
+    {
+      "case": "library-caller",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "spread-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users users silent"
+    },
+    {
+      "case": "spread-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra orders on publish"
+    },
+    {
+      "case": "spread-caller",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra WorkJob on publish"
+    },
+    {
+      "case": "exported-helper",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing"
+    },
+    {
+      "case": "exported-helper",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "fabricated orders on unknown caller publish"
+    },
+    {
+      "case": "exported-helper",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "fabricated WorkJob on unknown caller publish"
     }
   ]
 }
