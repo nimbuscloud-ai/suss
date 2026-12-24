@@ -6,7 +6,7 @@ import { Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
-import { resolutionProgram, resolutionUnderProgram } from "@suss/resolution";
+import { resolutionProgram } from "@suss/resolution";
 
 import { jsxTagOf } from "./directives.js";
 import { createNodeTable, extractFileFacts } from "./extract.js";
@@ -75,17 +75,15 @@ describe("the elements a body renders", () => {
   });
 
   it("is read by no rule but the one that lists a function's elements", () => {
-    const readers = [resolutionProgram(), resolutionUnderProgram()]
-      .flatMap((program) => program.rules)
-      .filter(
-        (rule) =>
-          rule.head.relation !== "runsElement" &&
-          rule.body.some(
-            (literal) =>
-              "relation" in literal &&
-              ["rendersElement", "jsxAttribute"].includes(literal.relation),
-          ),
-      );
+    const readers = resolutionProgram().rules.filter(
+      (rule) =>
+        rule.head.relation !== "runsElement" &&
+        rule.body.some(
+          (literal) =>
+            "relation" in literal &&
+            ["rendersElement", "jsxAttribute"].includes(literal.relation),
+        ),
+    );
 
     expect(readers).toEqual([]);
   });

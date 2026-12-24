@@ -1313,22 +1313,28 @@ describe("resolveWrittenValue", () => {
     expect(again.profile.evaluations).toBe(0);
   });
 
-  it("asks again about a parameter it found nothing for after the store reads more files", () => {
+  it("asks again about a parameter it found nothing for after the store reads a caller", () => {
     const project = projectOf({
       "/mod.ts": `
         declare function run(doc: unknown): void;
         export function go(param: unknown) { run(param); }
       `,
-      "/other.ts": OTHER_FILE,
+      "/main.ts": `
+        import { go } from "./mod";
+        declare function run(doc: unknown): void;
+        const NAME = "from main";
+        run(NAME);
+        go(NAME);
+      `,
     });
     const store = new ResolutionStore();
+    store.notePossibleCallers([project.getSourceFileOrThrow("/mod.ts")]);
     const param = usageOf(project, "/mod.ts", "param");
     const first = store.resolveWrittenValue(param);
-    store.resolveWrittenValue(usageOf(project, "/other.ts", "NAME"));
-    const again = profileEvaluation(() => store.resolveWrittenValue(param));
+    store.resolveWrittenValue(usageOf(project, "/main.ts", "NAME"));
 
     expect(first).toBeNull();
-    expect(again.profile.evaluations).toBeGreaterThan(0);
+    expect(store.resolveWrittenValue(param)?.getText()).toBe('"from main"');
   });
 
   // The type checker settles both member reads by itself. A member read

@@ -4,6 +4,7 @@ import { Database } from "@suss/datalog";
 
 import {
   type Changes,
+  type Dependencies,
   DependencyLedger,
   FactLog,
   hashString,
@@ -23,7 +24,9 @@ import {
   noteKeyRead,
   noteLookup,
   observeDemand,
+  underQuestionSpend,
 } from "./program.js";
+import { closeGroup } from "./questionGroup.js";
 
 const ORDERS = "/project/orders.rb";
 const BILLING = "/project/billing.rb";
@@ -55,6 +58,7 @@ describe("DependencyLedger", () => {
     const charge = noDependencies();
 
     ledger.charging(charge, () => askResolution(db, [`${ORDERS}#load`]));
+    closeGroup(db);
 
     expect(charge.values).toContain(`${ORDERS}#load`);
     expect(charge.values).toContain(`${BILLING}:10-40`);
@@ -63,17 +67,82 @@ describe("DependencyLedger", () => {
     );
   });
 
-  it("charges a question asked a second time with what it touched the first time", () => {
+  it("charges a question asked again with what it touched the first time, before its rows go and after", () => {
     const db = boundProject();
     const ledger = new DependencyLedger([ORDERS, BILLING]);
     observeDemand(db, ledger);
+    const [first, second, afterClosing] = [1, 2, 3].map(noDependencies);
+    const ask = () => askResolution(db, [`${ORDERS}#load`]);
+
+    ledger.charging(first as Dependencies, ask);
+    ledger.charging(second as Dependencies, ask);
+    closeGroup(db);
+    ledger.charging(afterClosing as Dependencies, ask);
+
+    expect(db.facts("wanted")).toEqual([]);
+    const touched = [...(first as Dependencies).values].sort();
+    expect(touched).toContain(`${BILLING}:10-40`);
+    expect([...(second as Dependencies).values].sort()).toEqual(touched);
+    expect([...(afterClosing as Dependencies).values].sort()).toEqual(touched);
+  });
+
+  it("asks a question again when it led to too many rows to remember", () => {
+    const db = boundProject();
+    const names = Array.from({ length: 1_200 }, (_, at) => `${REPORTS}#a${at}`);
+    names.forEach((name, at) => {
+      db.add("binds", [name, names[at + 1] ?? `${ORDERS}#load`]);
+    });
+    const ledger = new DependencyLedger([ORDERS, BILLING, REPORTS]);
+    observeDemand(db, ledger);
     const first = noDependencies();
-    const second = noDependencies();
+    const later = noDependencies();
+    const ask = () => askResolution(db, [names[0] as string]);
 
-    ledger.charging(first, () => askResolution(db, [`${ORDERS}#load`]));
-    ledger.charging(second, () => askResolution(db, [`${ORDERS}#load`]));
+    ledger.charging(first, ask);
+    closeGroup(db);
+    ledger.charging(later, ask);
 
-    expect([...second.values].sort()).toEqual([...first.values].sort());
+    expect(db.facts("wanted")).toEqual([[names[0]]]);
+    closeGroup(db);
+    expect(first.values).toContain(`${BILLING}:10-40`);
+    expect(later.values).toEqual(first.values);
+  });
+
+  it("stores what a question touched while its rows are still there", () => {
+    const db = boundProject();
+    const ledger = new DependencyLedger([ORDERS, BILLING]);
+    observeDemand(db, ledger);
+    const early = noDependencies();
+    const late = noDependencies();
+
+    ledger.charging(early, () => askResolution(db, [`${ORDERS}#load`]));
+    ledger.charging(late, () => askResolution(db, [`${ORDERS}#load`]));
+    const stored = ledger.store(early);
+    closeGroup(db);
+
+    expect(unpackHashes(stored.values)).toContain(
+      hashString(`${BILLING}:10-40`),
+    );
+    expect(ledger.store(late)).toEqual(stored);
+  });
+
+  it("charges nothing of the questions other work asked in the same group", () => {
+    const db = boundProject();
+    db.add("func", [`${REPORTS}:1-9`]);
+    db.add("binds", [`${ORDERS}#report`, `${REPORTS}:1-9`]);
+    const ledger = new DependencyLedger([ORDERS, BILLING, REPORTS]);
+    observeDemand(db, ledger);
+    const load = noDependencies();
+    const report = noDependencies();
+
+    ledger.charging(load, () => askResolution(db, [`${ORDERS}#load`]));
+    ledger.charging(report, () => askResolution(db, [`${ORDERS}#report`]));
+    closeGroup(db);
+
+    expect(load.values).toContain(`${BILLING}:10-40`);
+    expect(load.values).not.toContain(`${REPORTS}:1-9`);
+    expect(report.values).toContain(`${REPORTS}:1-9`);
+    expect(report.values).not.toContain(`${BILLING}:10-40`);
   });
 
   it("charges nothing for a question asked while no work is being charged", () => {
@@ -85,6 +154,7 @@ describe("DependencyLedger", () => {
     const later = noDependencies();
 
     ledger.charging(later, () => askResolution(db, [`${ORDERS}#load`]));
+    closeGroup(db);
 
     expect(later.values).toContain(`${BILLING}:10-40`);
   });
@@ -99,6 +169,7 @@ describe("DependencyLedger", () => {
     await ledger.chargingAsync(outer, async () => {
       ledger.charging(inner, () => askResolution(db, [`${ORDERS}#load`]));
     });
+    closeGroup(db);
 
     expect(outer.values).toContain(`${BILLING}:10-40`);
     expect(inner.values).toContain(`${BILLING}:10-40`);
@@ -149,43 +220,63 @@ describe("DependencyLedger", () => {
     expect(isObserved(db)).toBe(false);
   });
 
-  it("hears about a question under an allocation site, answered or given up", () => {
-    const db = boundProject();
-    const heard: string[] = [];
-    class Listening extends DependencyLedger {
-      override evaluated(
-        asking: string,
-        keys: readonly string[],
-        values: ReadonlySet<string>,
-      ): void {
-        heard.push(`${asking} ${keys.length}`);
-        super.evaluated(asking, keys, values);
-      }
+  describe("a question under an allocation site", () => {
+    const SITE = `${ORDERS}:1-2`;
+    const underSite = (db: Database, questionBudget?: number) =>
+      askResolutionUnder(
+        db,
+        [[`${ORDERS}#load`, SITE]],
+        undefined,
+        questionBudget,
+      );
 
-      override reasked(asking: string, keys: readonly string[]): void {
-        heard.push(`again ${asking} ${keys.length}`);
-        super.reasked(asking, keys);
-      }
-    }
-    observeDemand(db, new Listening([ORDERS]));
+    it("is charged with what it touched", () => {
+      const db = boundProject();
+      const ledger = new DependencyLedger([ORDERS, BILLING]);
+      observeDemand(db, ledger);
+      const charge = noDependencies();
 
-    askResolutionUnder(db, [[`${ORDERS}#load`, `${ORDERS}:1-2`]]);
-    askResolutionUnder(db, [[`${ORDERS}#load`, `${ORDERS}:1-2`]]);
-    askResolutionUnder(db, [[`${ORDERS}#load`, `${ORDERS}:3-4`]], undefined, 1);
-    askResolutionUnder(
-      db,
-      [[`${ORDERS}#load`, `${ORDERS}:5-6`]],
-      undefined,
-      undefined,
-      0,
-    );
+      ledger.charging(charge, () => underSite(db));
+      closeGroup(db);
 
-    expect(heard).toEqual([
-      "wantedUnder 1",
-      "again wantedUnder 1",
-      "wantedUnder 1",
-      "wantedUnder 1",
-    ]);
+      expect(charge.values).toContain(SITE);
+      expect(charge.values).toContain(`${BILLING}:10-40`);
+    });
+
+    it("is charged with its own keys when it was given up, and costs nothing later", () => {
+      const db = boundProject();
+      const ledger = new DependencyLedger([ORDERS, BILLING]);
+      observeDemand(db, ledger);
+      const first = noDependencies();
+      const later = noDependencies();
+
+      ledger.charging(first, () => underSite(db, 1));
+      closeGroup(db);
+      const spent = underQuestionSpend(db);
+      ledger.charging(later, () => underSite(db));
+      closeGroup(db);
+
+      expect(spent.abandoned).toBe(1);
+      expect(first.values).toEqual(new Set([SITE, `${ORDERS}#load`]));
+      expect(later.values).toEqual(first.values);
+      expect(underQuestionSpend(db)).toEqual(spent);
+    });
+
+    it("costs the run nothing when it is asked again to charge it", () => {
+      const db = boundProject();
+      const ledger = new DependencyLedger([ORDERS, BILLING]);
+      observeDemand(db, ledger);
+      underSite(db);
+      closeGroup(db);
+      const spent = underQuestionSpend(db);
+      const later = noDependencies();
+
+      ledger.charging(later, () => underSite(db));
+      closeGroup(db);
+
+      expect(later.values).toContain(`${BILLING}:10-40`);
+      expect(underQuestionSpend(db)).toEqual(spent);
+    });
   });
 
   it("stores dependencies by hash, hashing each value once", () => {
@@ -294,10 +385,11 @@ describe("WatchedMap", () => {
   });
 });
 
-/** One run's facts: each file's own rows, then the rows that join files. */
+/** One run's facts: each file's own rows, then the rows that join files, with a question asked after them. */
 function loggedRun(
   own: Record<string, [string, string[]][]>,
   joined: [string, string[]][],
+  asked: string[] = [],
 ): FactLog {
   const db = new Database();
   const log = new FactLog(db, new DependencyLedger([ORDERS, BILLING, REPORTS]));
@@ -312,6 +404,7 @@ function loggedRun(
   for (const [relation, row] of joined) {
     db.add(relation, row);
   }
+  askResolution(db, asked);
   log.endJoined();
   return log;
 }
@@ -416,6 +509,21 @@ describe("FactLog", () => {
     expect(changed.has(hashString(`${ORDERS}:5-9`))).toBe(true);
     expect(changed.has(hashString("render"))).toBe(false);
     expect(changed.has(hashString(`${ORDERS}#Invoice`))).toBe(false);
+  });
+
+  it("leaves out the rows a question leads to while files are joined", () => {
+    // Those rows stay until the group closes. A definition that moved is in
+    // them, so every key it was reached through would count as changed.
+    const question = [`${ORDERS}#Invoice`];
+    const stored = loggedRun(before, bindings, question).stored(
+      files,
+      new Map(),
+      new Set(),
+    );
+
+    expect(stored).toEqual(
+      loggedRun(before, bindings).stored(files, new Map(), new Set()),
+    );
   });
 
   it("marks a key whose joining rows are gone", () => {

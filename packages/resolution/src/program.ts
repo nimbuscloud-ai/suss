@@ -12,10 +12,10 @@ import {
   BudgetExhausted,
   chargeAbandoned,
   chargeQuestion,
-  clearRelations,
+  derivedUnasked,
   deriveOnDemand,
-  evaluate,
   rowBudget,
+  settledBefore,
   tupleKey,
 } from "@suss/datalog";
 
@@ -23,10 +23,10 @@ import {
   ANSWER_RELATIONS,
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
-  UNDER_ANSWER_RELATIONS,
 } from "./index.js";
+import { closeIfFull, openGroup, type Question } from "./questionGroup.js";
 
-import type { Database, OnDemandRules, Rule, Tuple } from "@suss/datalog";
+import type { Database, OnDemandRules, Rule } from "@suss/datalog";
 import type { DependencyLedger } from "./dependencyLedger.js";
 
 /**
@@ -67,11 +67,10 @@ export const ASKING_RELATIONS: readonly string[] = [
 ];
 
 /**
- * Relations the rules derive that keep one question's rows only. Each
- * is taken back with the question, so a rule joining one reads what
- * this question found instead of what every earlier question left.
- * The forwards a question derives are new to it each time, and joined
- * against every chain ever asked they reread rows that add nothing.
+ * Relations the rules derive in full whose rows go with the questions
+ * that led to them. A rule joins the forwards a question derives against
+ * every row in here, and the rows of every chain ever asked about would
+ * add nothing to that but reading.
  */
 export const QUESTION_SCOPED_RELATIONS: readonly string[] = [
   "callOriginImportAsked",
@@ -80,77 +79,25 @@ export const QUESTION_SCOPED_RELATIONS: readonly string[] = [
 const NO_LANGUAGE_RULES: readonly Rule[] = [];
 
 const programs = new WeakMap<readonly Rule[], OnDemandRules>();
-const underPrograms = new WeakMap<readonly Rule[], OnDemandRules>();
-
-// Read when a program is built rather than when this module loads,
-// since the module it comes from re-exports this one.
-const contextFreeAnswers = (): readonly string[] =>
-  ANSWER_RELATIONS.filter(
-    (relation) => !UNDER_ANSWER_RELATIONS.includes(relation),
-  );
-
-function builtProgram(
-  languageRules: readonly Rule[],
-  cache: WeakMap<readonly Rule[], OnDemandRules>,
-  complete: readonly string[],
-): OnDemandRules {
-  const built = cache.get(languageRules);
-  if (built !== undefined) {
-    return built;
-  }
-  const rules = [
-    ...RESOLUTION_RULES,
-    ...languageRules,
-    ...RESOLUTION_QUESTIONS,
-  ];
-  const program = deriveOnDemand(rules, complete);
-  refuseClearedRowsFromSource(program);
-  cache.set(languageRules, program);
-  return program;
-}
 
 /**
- * A relation a question takes back has to come from the question.
- * Clearing drops its rows after every question, and a resumed
- * evaluation derives only from facts added since, so a row the rules
- * derive from facts read from source alone comes back only while those
- * facts are new. The question that first read a file would see it, and
- * every later question would go without. DESIGN.md's section on
+ * A relation that is cleared with a group of questions has to come from
+ * a question. A resumed evaluation derives only from facts added since,
+ * so a row the rules derive from facts read from source alone comes back
+ * only while those facts are new. The group that first read a file would
+ * see it, and every later group would go without. DESIGN.md's section on
  * changing a rule shows the rule body that does this.
  */
 function refuseClearedRowsFromSource(program: OnDemandRules): void {
-  const derived = clearedRelationsFromSource(program);
+  const unasked = derivedUnasked(program.rules, new Set(ASKING_RELATIONS));
+  const derived = queryFacts(program).filter((one) => unasked.has(one));
   if (derived.length === 0) {
     return;
   }
   throw new Error(
-    `These relations are cleared after every question but derived from facts read from source alone, so a question after the first would not see them: ${derived.join(", ")}. ` +
+    `These relations are cleared with every group of questions but derived from facts read from source alone, so a group after the first would not see them: ${derived.join(", ")}. ` +
       "Put the literal a question fills first in the rule that passes the demand on.",
   );
-}
-
-/** The relations a question takes back that the rules can derive with no question asked. */
-function clearedRelationsFromSource(program: OnDemandRules): string[] {
-  const asking = new Set(ASKING_RELATIONS);
-  const derived = new Set(program.rules.map((one) => one.head.relation));
-  const fromSource = new Set<string>();
-  const readFromSource = (relation: string): boolean =>
-    fromSource.has(relation) ||
-    (!derived.has(relation) && !asking.has(relation));
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const one of program.rules) {
-      if (
-        !fromSource.has(one.head.relation) &&
-        one.body.every((literal) => readFromSource(literal.relation))
-      ) {
-        fromSource.add(one.head.relation);
-        grew = true;
-      }
-    }
-  }
-  return queryFacts(program).filter((relation) => fromSource.has(relation));
 }
 
 /**
@@ -159,33 +106,29 @@ function clearedRelationsFromSource(program: OnDemandRules): string[] {
  * reaches it. Built once per language and kept, because the rewrite
  * does not depend on the facts.
  *
- * The questions asked under an allocation site are left out, which
- * drops every rule behind them, so a caller that never mentions a
- * context pays nothing for the second closure.
+ * The questions under an allocation site are in it too, although few
+ * callers ask one. A second program for those would derive the same rows
+ * again, and each program would lose its place whenever the other ran.
  */
 export function resolutionProgram(
   languageRules: readonly Rule[] = NO_LANGUAGE_RULES,
 ): OnDemandRules {
-  return builtProgram(languageRules, programs, contextFreeAnswers());
+  const built = programs.get(languageRules);
+  if (built !== undefined) {
+    return built;
+  }
+  const program = deriveOnDemand(
+    [...RESOLUTION_RULES, ...languageRules, ...RESOLUTION_QUESTIONS],
+    ANSWER_RELATIONS,
+  );
+  refuseClearedRowsFromSource(program);
+  programs.set(languageRules, program);
+  return program;
 }
 
 /**
- * The same rules with the three questions under an allocation site
- * added, which is what `askResolutionUnder` evaluates.
- *
- * Running both programs over one database costs the context-free one
- * its resume state, so a caller with many context-free questions and a
- * few under a site is better off asking the context-free ones first.
- */
-export function resolutionUnderProgram(
-  languageRules: readonly Rule[] = NO_LANGUAGE_RULES,
-): OnDemandRules {
-  return builtProgram(languageRules, underPrograms, ANSWER_RELATIONS);
-}
-
-/**
- * What a caller takes back once it has read an answer: the question and
- * every relation derived under it.
+ * The relations whose rows go when a group of questions closes: the
+ * questions, and every relation derived under one.
  */
 export function queryFacts(program: OnDemandRules): readonly string[] {
   const known = queryFactsByProgram.get(program);
@@ -197,7 +140,7 @@ export function queryFacts(program: OnDemandRules): readonly string[] {
     ...ASKING_RELATIONS,
     ...QUESTION_SCOPED_RELATIONS,
   ];
-  const all = [...cleared, ...keptRowsFeedingCleared(program, cleared)];
+  const all = [...new Set([...cleared, ...filledAndRead(program, cleared)])];
   queryFactsByProgram.set(program, all);
   return all;
 }
@@ -205,40 +148,22 @@ export function queryFacts(program: OnDemandRules): readonly string[] {
 const queryFactsByProgram = new WeakMap<OnDemandRules, readonly string[]>();
 
 /**
- * The relations a question fills that a relation cleared with it reads,
- * so they have to be cleared too. Asked again, the question derives a
- * kept row a second time, which is no change, so nothing it led to
- * before the clear is derived again. A chain kept from the first ask
- * would leave the demand at its end cleared for good, and the answer
- * would miss every fact read since.
+ * The relations a question fills that another rule reads, so they have to
+ * be cleared too, and only what no rule reads stays. Asked again, the
+ * question derives a kept row a second time, which is no change, so
+ * nothing it led to is derived or noted again. A chain kept from the
+ * first ask would leave the demand at its end cleared for good, the
+ * answer would miss every fact read since, and the work that asked again
+ * would not be charged for the rest of the chain.
  */
-function keptRowsFeedingCleared(
+function filledAndRead(
   program: OnDemandRules,
   cleared: readonly string[],
 ): string[] {
   const fromQuestion = relationsDerivedFrom(program.rules, cleared);
-  const scoped = new Set(cleared);
-  const added: string[] = [];
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const one of program.rules) {
-      if (!scoped.has(one.head.relation)) {
-        continue;
-      }
-      for (const literal of one.body) {
-        if (
-          fromQuestion.has(literal.relation) &&
-          !scoped.has(literal.relation)
-        ) {
-          scoped.add(literal.relation);
-          added.push(literal.relation);
-          grew = true;
-        }
-      }
-    }
-  }
-  return added;
+  return program.rules
+    .flatMap(({ body }) => body.map(({ relation }) => relation))
+    .filter((relation) => fromQuestion.has(relation));
 }
 
 /** Every relation the rules derive, at any distance, from one of `seeds`. */
@@ -319,64 +244,6 @@ export function observeDemand(
   };
 }
 
-const completeByProgram = new WeakMap<OnDemandRules, readonly string[]>();
-
-/**
- * The relations a program derives in full. They keep their rows between
- * questions, so what one question added is read from the rows past the
- * count taken before it.
- */
-function completeRelations(program: OnDemandRules): readonly string[] {
-  const known = completeByProgram.get(program);
-  if (known !== undefined) {
-    return known;
-  }
-  const driven = new Set(program.demandDriven);
-  const complete = [
-    ...new Set(program.rules.map((one) => one.head.relation)),
-  ].filter((relation) => !driven.has(relation));
-  completeByProgram.set(program, complete);
-  return complete;
-}
-
-/** How many rows each complete relation has, before a question adds to them. */
-function rowCounts(
-  db: Database,
-  relations: readonly string[],
-): readonly number[] {
-  return relations.map((relation) => db.size(relation));
-}
-
-function addStrings(into: Set<string>, rows: readonly Tuple[]): void {
-  for (const row of rows) {
-    for (const atom of row) {
-      if (typeof atom === "string") {
-        into.add(atom);
-      }
-    }
-  }
-}
-
-/**
- * Every value one evaluation touched: the rows of each relation the
- * question derived only for itself, read before they are cleared, and the
- * rows it added to the relations whose rows stay between questions.
- */
-function valuesTouched(
-  db: Database,
-  program: OnDemandRules,
-  countsBefore: readonly number[],
-): Set<string> {
-  const values = new Set<string>();
-  for (const relation of queryFacts(program)) {
-    addStrings(values, db.facts(relation));
-  }
-  completeRelations(program).forEach((relation, at) => {
-    addStrings(values, db.facts(relation).slice(countsBefore[at] ?? 0));
-  });
-  return values;
-}
-
 /** Which keys have been asked about under which relation, per database. */
 const askedByDb = new WeakMap<Database, Map<string, Set<string>>>();
 
@@ -394,16 +261,31 @@ function askedOf(db: Database, asking: string): Set<string> {
   return asked;
 }
 
+/** Mark these as asked, and split off the ones that already were. */
+function splitByAsked(
+  db: Database,
+  asking: string,
+  questions: readonly Question[],
+): { fresh: Question[]; again: Question[] } {
+  const asked = askedOf(db, asking);
+  const fresh = questions.filter(({ key }) => !asked.has(key));
+  const again = questions.filter(({ key }) => asked.has(key));
+  for (const { key } of fresh) {
+    asked.add(key);
+  }
+  return { fresh, again };
+}
+
 /**
- * Ask about these values, derive, and take the question back.
+ * Ask about these values, and derive their answers.
  *
  * Asking about everything in a project costs seconds on a large one and
  * settles questions nobody has, so a caller lists the keys it needs. The
- * answers stay in the database; the question and the chain that settled
- * it go, so the next question does not derive over every question asked
- * before it. What has already been asked is remembered, so asking twice
- * costs nothing. That wants every fact in the database before the first
- * question, which is how each adapter reads a project.
+ * answers stay in the database. The rows that led to them stay for the
+ * next questions, until there are too many. What has already been asked
+ * is remembered, so asking twice costs nothing. That wants every fact in
+ * the database before the first question, which is how each adapter reads
+ * a project.
  */
 export function askResolution(
   db: Database,
@@ -411,32 +293,19 @@ export function askResolution(
   asking = "wanted",
   program: OnDemandRules = resolutionProgram(),
 ): void {
-  const asked = askedOf(db, asking);
-  const all = [...keys];
-  const fresh = all.filter((key) => !asked.has(key));
   const observer = observersByDb.get(db);
-  if (observer !== undefined && fresh.length < all.length) {
-    observer.reasked(
-      asking,
-      all.filter((key) => asked.has(key)),
-    );
-  }
-  if (fresh.length === 0) {
+  const { fresh, again } = splitByAsked(
+    db,
+    asking,
+    [...keys].map((key) => ({ key, row: [key] })),
+  );
+  const needed = [...fresh, ...(observer?.askedAgain(asking, again) ?? [])];
+  if (needed.length === 0) {
     return;
   }
-  for (const key of fresh) {
-    asked.add(key);
-    db.add(asking, [key]);
-  }
-  const complete = observer === undefined ? [] : completeRelations(program);
-  const countsBefore = rowCounts(db, complete);
-  evaluate(db, program.rules);
-  observer?.evaluated(asking, fresh, valuesTouched(db, program, countsBefore));
-  clearRelations(db, program.rules, queryFacts(program));
+  openGroup(db, program, observer).ask(asking, needed);
+  closeIfFull(db);
 }
-
-/** Which value-and-site pairs have been asked about, per database. */
-const askedUnderByDb = new WeakMap<Database, Set<string>>();
 
 /**
  * How many rows the joins may read for one question under a site.
@@ -511,61 +380,58 @@ export function underQuestionSpend(db: Database): Readonly<UnderSpend> {
 export function askResolutionUnder(
   db: Database,
   pairs: Iterable<readonly [string, string]>,
-  program: OnDemandRules = resolutionUnderProgram(),
+  program: OnDemandRules = resolutionProgram(),
   questionBudget: number = UNDER_QUESTION_ROW_BUDGET,
   runBudget: number = UNDER_RUN_ROW_BUDGET,
 ): UnderOutcome {
-  let asked = askedUnderByDb.get(db);
-  if (asked === undefined) {
-    asked = new Set();
-    askedUnderByDb.set(db, asked);
-  }
-  const all = [...pairs].map((pair) => ({ pair, key: tupleKey([...pair]) }));
-  const fresh = all.filter(({ key }) => !asked.has(key));
+  const asking = "wantedUnder";
   const observer = observersByDb.get(db);
-  if (observer !== undefined && fresh.length < all.length) {
-    observer.reasked(
-      "wantedUnder",
-      all.filter(({ key }) => asked.has(key)).map(({ key }) => key),
-    );
+  const { fresh, again } = splitByAsked(
+    db,
+    asking,
+    [...pairs].map(([node, site]) => ({
+      key: tupleKey([node, site]),
+      row: [node, site],
+    })),
+  );
+  // These were answered within the budget before, and a run that has no
+  // ledger never asks them again, so what they read isn't counted.
+  const uncharged = observer?.askedAgain(asking, again) ?? [];
+  if (uncharged.length > 0) {
+    openGroup(db, program, observer).ask(asking, uncharged);
   }
-  if (fresh.length === 0) {
-    return "answered";
-  }
+  const outcome =
+    fresh.length === 0
+      ? "answered"
+      : askWithinBudget(db, asking, fresh, program, questionBudget, runBudget);
+  closeIfFull(db);
+  return outcome;
+}
+
+function askWithinBudget(
+  db: Database,
+  asking: string,
+  fresh: readonly Question[],
+  program: OnDemandRules,
+  questionBudget: number,
+  runBudget: number,
+): UnderOutcome {
+  const observer = observersByDb.get(db);
   const spend = spendOf(db);
-  for (const { key } of fresh) {
-    asked.add(key);
-  }
   spend.asked += 1;
   // Nothing is added to the database when the run is out, so there is
   // nothing to take back and the question costs a comparison.
   if (spend.rows >= runBudget) {
     spend.skipped += 1;
     chargeQuestion("skipped");
-    observer?.evaluated(
-      "wantedUnder",
-      fresh.map(({ key }) => key),
-      new Set(),
-    );
+    observer?.gaveUp(asking, fresh);
     return "abandoned";
   }
-  for (const { pair } of fresh) {
-    db.add("wantedUnder", [pair[0], pair[1]]);
-  }
-  const complete = observer === undefined ? [] : completeRelations(program);
-  const countsBefore = rowCounts(db, complete);
-  const clearDerived = (): void => {
-    observer?.evaluated(
-      "wantedUnder",
-      fresh.map(({ key }) => key),
-      valuesTouched(db, program, countsBefore),
-    );
-    clearRelations(db, program.rules, queryFacts(program));
-  };
-
+  const group = openGroup(db, program, observer);
+  const resumeFromBefore = settledBefore(db);
   const budget = rowBudget(questionBudget);
   try {
-    evaluate(db, program.rules, undefined, budget);
+    group.ask(asking, fresh, budget);
   } catch (error) {
     if (!(error instanceof BudgetExhausted)) {
       throw error;
@@ -573,15 +439,19 @@ export function askResolutionUnder(
     spend.rows += error.examined;
     spend.abandoned += 1;
     chargeQuestion("abandoned");
-    clearDerived();
+    db.retract(
+      asking,
+      fresh.map(({ row }) => row),
+    );
+    resumeFromBefore();
+    observer?.gaveUp(asking, fresh);
     chargeAbandoned(
-      fresh.map(({ pair }) => `${pair[0]} under ${pair[1]}`).join(", "),
+      fresh.map(({ row }) => row.join(" under ")).join(", "),
       error.examined,
     );
     return "abandoned";
   }
   spend.rows += budget.examined;
   chargeQuestion();
-  clearDerived();
   return "answered";
 }

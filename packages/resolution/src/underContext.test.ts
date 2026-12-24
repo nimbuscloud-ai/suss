@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { Database, notLit, rule, variable } from "@suss/datalog";
+import {
+  Database,
+  notLit,
+  profileEvaluation,
+  rule,
+  variable,
+} from "@suss/datalog";
 
 import {
   askResolution,
   askResolutionUnder,
-  resolutionUnderProgram,
+  resolutionProgram,
   UNDER_QUESTION_ROW_BUDGET,
   underQuestionSpend,
 } from "./program.js";
@@ -52,7 +58,7 @@ function askedDb(pairs: Array<[string, string]>): Database {
   for (const [relation, ...tuple] of TWO_CLIENTS) {
     db.add(relation, tuple);
   }
-  askResolutionUnder(db, pairs, resolutionUnderProgram());
+  askResolutionUnder(db, pairs);
   return db;
 }
 
@@ -88,7 +94,7 @@ describe("reading an answer under one allocation site", () => {
         ["base", "v1Site"],
         ["base", "v2Site"],
       ],
-      resolutionUnderProgram(),
+      resolutionProgram(),
     );
 
     expect(isWrittenAsUnder(db, "base", "v1Site")).toEqual(["urlA"]);
@@ -134,7 +140,7 @@ describe("reading an answer under one allocation site", () => {
       db.add(relation, tuple);
     }
     const ask: AskUnder = (pairs) => {
-      askResolutionUnder(db, pairs, resolutionUnderProgram());
+      askResolutionUnder(db, pairs);
     };
     ask([["v1Base", "v1Site"]]);
 
@@ -159,7 +165,7 @@ describe("reading an answer under one allocation site", () => {
       db.add(relation, tuple);
     }
     const ask: AskUnder = (pairs) => {
-      askResolutionUnder(db, pairs, resolutionUnderProgram());
+      askResolutionUnder(db, pairs);
     };
     ask([["v1Base", "v1Site"]]);
 
@@ -172,7 +178,7 @@ describe("reading an answer under one allocation site", () => {
     const db = askedDb([["base", "v1Site"]]);
     const before = db.size("wantedIsWrittenAsUnder");
 
-    askResolutionUnder(db, [["base", "v1Site"]], resolutionUnderProgram());
+    askResolutionUnder(db, [["base", "v1Site"]]);
 
     expect(db.size("wantedIsWrittenAsUnder")).toBe(before);
   });
@@ -188,12 +194,7 @@ describe("a question that runs past its budget", () => {
   }
 
   const askWithin = (db: Database, rows: number): string =>
-    askResolutionUnder(
-      db,
-      [["base", "v1Site"]],
-      resolutionUnderProgram(),
-      rows,
-    );
+    askResolutionUnder(db, [["base", "v1Site"]], resolutionProgram(), rows);
 
   it("is given up on and says so", () => {
     expect(askWithin(factsDb(), 1)).toBe("abandoned");
@@ -220,17 +221,39 @@ describe("a question that runs past its budget", () => {
     const db = factsDb();
     askWithin(db, 1);
 
-    askResolutionUnder(db, [["base", "v2Site"]], resolutionUnderProgram());
+    askResolutionUnder(db, [["base", "v2Site"]]);
 
     expect(isWrittenAsUnder(db, "base", "v2Site")).toEqual(["urlB"]);
   });
 
+  it("takes back its own rows and none of an earlier question's, which the next one goes on from", () => {
+    const db = factsDb();
+    askResolution(db, ["v1Client"]);
+    const rowsOf = () =>
+      db.relations
+        .filter((relation) => relation.tuples.length > 0)
+        .map((relation) => `${relation.name} ${relation.tuples.length}`);
+    const before = rowsOf();
+
+    askWithin(db, 50);
+    expect(underQuestionSpend(db).abandoned).toBe(1);
+    expect(rowsOf()).toEqual(before);
+
+    const { profile } = profileEvaluation(() => askResolution(db, ["v1"]));
+    const alone = factsDb();
+    const fromNothing = profileEvaluation(() => askResolution(alone, ["v1"]));
+    expect(profile.examined).toBeLessThan(fromNothing.profile.examined);
+    expect(db.lookup("wantedComesTo", 0, "v1")).toEqual(
+      alone.lookup("wantedComesTo", 0, "v1"),
+    );
+  });
+
   it("charges what it read against the run, answered or not", () => {
     const db = factsDb();
-    askResolutionUnder(db, [["base", "v1Site"]], resolutionUnderProgram());
+    askResolutionUnder(db, [["base", "v1Site"]]);
     const afterOne = underQuestionSpend(db);
 
-    askResolutionUnder(db, [["base", "v2Site"]], resolutionUnderProgram());
+    askResolutionUnder(db, [["base", "v2Site"]]);
     const afterTwo = underQuestionSpend(db);
 
     expect(afterOne.rows).toBeGreaterThan(0);
@@ -265,7 +288,7 @@ describe("a run that has spent its rows on questions", () => {
     askResolutionUnder(
       db,
       [pair],
-      resolutionUnderProgram(),
+      resolutionProgram(),
       UNDER_QUESTION_ROW_BUDGET,
       rows,
     );
@@ -352,7 +375,7 @@ describe("a parameter of a method called off a construction", () => {
   }
 
   function askBody(db: Database): number {
-    askResolutionUnder(db, [["body", "sSite"]], resolutionUnderProgram());
+    askResolutionUnder(db, [["body", "sSite"]]);
     return underQuestionSpend(db).rows;
   }
 

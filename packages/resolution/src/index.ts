@@ -124,12 +124,12 @@ export {
   observeDemand,
   queryFacts,
   resolutionProgram,
-  resolutionUnderProgram,
   UNDER_QUESTION_ROW_BUDGET,
   UNDER_RUN_ROW_BUDGET,
   type UnderOutcome,
   underQuestionSpend,
 } from "./program.js";
+export { closeGroup, closeIfFull, openGroup } from "./questionGroup.js";
 export {
   keptVariants,
   plainKeyOf,
@@ -3477,19 +3477,4 @@ export const RESOLUTION_QUESTIONS = [
 /** The relations `RESOLUTION_QUESTIONS` answers into. */
 export const ANSWER_RELATIONS = [
   ...new Set(RESOLUTION_QUESTIONS.map((r) => r.head.relation)),
-];
-
-/**
- * The ones of those a caller asks under one allocation site.
- *
- * They are listed apart because leaving them out of what a program has
- * to answer drops the whole second closure from it. A run that never
- * mentions a context would otherwise carry a thousand rewritten rules
- * it can never fire, and the engine reads every rule once a round.
- */
-export const UNDER_ANSWER_RELATIONS = [
-  "wantedIsWrittenAsUnder",
-  "wantedComesToUnder",
-  "wantedObjectOfUnder",
-  "wantedFallbackBehindUnder",
 ];

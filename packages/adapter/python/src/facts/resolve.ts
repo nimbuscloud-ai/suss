@@ -22,7 +22,6 @@ import {
   heldUsesOf,
   readUses,
   resolutionProgram,
-  resolutionUnderProgram,
   writtenValueOf as sharedWrittenValueOf,
   writtenValuesOf as sharedWrittenValuesOf,
   writtenValueUnder as sharedWrittenValueUnder,
@@ -31,41 +30,14 @@ import {
   writtenValuesByKey,
 } from "@suss/resolution";
 
-import type { Database, OnDemandRules } from "@suss/datalog";
+import type { Database } from "@suss/datalog";
 import type { SourceLeaf, SourceQuestion } from "@suss/resolution";
 
 export { resolvedFunctions, settledFunction } from "@suss/resolution";
 
-/** How many evaluations under an allocation site are running over each database. */
-const evaluationsUnderSite = new WeakMap<Database, number>();
-
-/**
- * Runs `read`, an evaluation under an allocation site. Settling a callee
- * on the way asks context-free questions, and asking them through the
- * context-free program would reset the site program between one site
- * question and the next, so each would start from nothing. The site
- * program is the same rules plus the site questions, so it gives the
- * same answers to a context-free question.
- */
-export function evaluatingUnderSite<T>(db: Database, read: () => T): T {
-  evaluationsUnderSite.set(db, (evaluationsUnderSite.get(db) ?? 0) + 1);
-  try {
-    return read();
-  } finally {
-    evaluationsUnderSite.set(db, (evaluationsUnderSite.get(db) ?? 1) - 1);
-  }
-}
-
-/** The program a context-free question goes through right now. */
-function programFor(db: Database): OnDemandRules {
-  return (evaluationsUnderSite.get(db) ?? 0) > 0
-    ? resolutionUnderProgram()
-    : resolutionProgram();
-}
-
 /** Asks the rules to resolve these keys, and derives what follows. */
 export function resolveCalls(db: Database, callKeys: readonly string[]): void {
-  askResolution(db, callKeys, "wanted", programFor(db));
+  askResolution(db, callKeys, "wanted");
 }
 
 /** The keys among these whose value passes one of a function's parameters on the way to what it is written as. */
@@ -73,7 +45,7 @@ export function passingParameters(
   db: Database,
   keys: readonly string[],
 ): Set<string> {
-  askResolution(db, keys, "wantedParameters", programFor(db));
+  askResolution(db, keys, "wantedParameters");
   return new Set(
     keys.filter((key) => db.lookup("wantedParameterBehind", 0, key).length > 0),
   );
@@ -86,7 +58,7 @@ export function askSourceQuestions(
   question: SourceQuestion,
 ): void {
   if (keys.length > 0) {
-    askResolution(db, keys, question, programFor(db));
+    askResolution(db, keys, question);
   }
 }
 
@@ -97,7 +69,7 @@ export function sourcesOf(
   question: SourceQuestion = "wantedSource",
   endsAt?: (member: string) => boolean,
 ): Map<string, SourceLeaf[]> {
-  return askSources(db, keys, programFor(db), question, endsAt);
+  return askSources(db, keys, resolutionProgram(), question, endsAt);
 }
 
 /**
@@ -105,7 +77,7 @@ export function sourcesOf(
  * the walks behind every other answer `resolveCalls` would derive.
  */
 function resolveWritten(db: Database, keys: readonly string[]): void {
-  askResolution(db, keys, "wantedWritten", programFor(db));
+  askResolution(db, keys, "wantedWritten");
 }
 
 /**
@@ -118,7 +90,7 @@ export function resolveEnvObjects(
   db: Database,
   objectKeys: readonly string[],
 ): void {
-  askResolution(db, objectKeys, "wantedEnvObject", programFor(db));
+  askResolution(db, objectKeys, "wantedEnvObject");
 }
 
 /**
@@ -130,17 +102,17 @@ export function resolveStreamObjects(
   db: Database,
   objectKeys: readonly string[],
 ): void {
-  askResolution(db, objectKeys, "wantedStreamObject", programFor(db));
+  askResolution(db, objectKeys, "wantedStreamObject");
 }
 
 /** The names of the handed-in parameters the rules followed into the value at `key`. */
 export function handedNamesAt(db: Database, key: string): string[] {
-  return handedNamesReaching(db, key, programFor(db));
+  return handedNamesReaching(db, key, resolutionProgram());
 }
 
 /** The environment objects the rules followed into the value at `key`. */
 export function environmentsAt(db: Database, key: string): string[] {
-  return environmentsReaching(db, key, programFor(db));
+  return environmentsReaching(db, key, resolutionProgram());
 }
 
 /**
@@ -166,7 +138,7 @@ export function writtenValueUnder(
 
 /** Every construction of a class the run can see, as the keys to ask under. */
 export function constructionSites(db: Database, classKey: string): string[] {
-  askResolution(db, [classKey], "wantedSites", programFor(db));
+  askResolution(db, [classKey], "wantedSites");
   return allocationSitesOf(db, classKey);
 }
 
@@ -268,12 +240,12 @@ export interface SubjectOrigin {
 
 /** The calls a function's body runs, a lambda's included, by call key in source order. */
 export function callsRunBy(db: Database, functionKey: string): string[] {
-  return callsRun(db, [functionKey], programFor(db)).get(functionKey) ?? [];
+  return callsRun(db, [functionKey]).get(functionKey) ?? [];
 }
 
 /** Every call the anchor rules reach behind a value. The resolution DESIGN.md says why the caller picks among them. */
 export function anchorCallsOf(db: Database, key: string): string[] {
-  askResolution(db, [key], "wantedAnchor", programFor(db));
+  askResolution(db, [key], "wantedAnchor");
   return db.lookup("wantedAnchorCall", 0, key).map((row) => String(row[1]));
 }
 
@@ -284,7 +256,7 @@ export function anchorCallsOf(db: Database, key: string): string[] {
  * calls the name's function makes, which no Python reader asks about.
  */
 export function originsOf(db: Database, nameKey: string): SubjectOrigin[] {
-  askResolution(db, [nameKey], "wantedNameOrigin", programFor(db));
+  askResolution(db, [nameKey], "wantedNameOrigin");
   return db
     .lookup("wantedComesFrom", 0, nameKey)
     .map((row) => ({ module: String(row[1]), name: String(row[2]) }));
@@ -301,7 +273,7 @@ export function declaredTypeOrigins(
   key: string,
 ): SubjectOrigin[] {
   let shared: SubjectOrigin[] | null = null;
-  for (const typeKey of declaredTypesOf(db, key, programFor(db))) {
+  for (const typeKey of declaredTypesOf(db, key)) {
     const origins = originsOf(db, typeKey);
     shared =
       shared === null
@@ -346,7 +318,7 @@ export function subjectConstructions(
   }
 
   const askSubjects = (keys: readonly string[]): void => {
-    askResolution(db, keys, "wantedSubject", programFor(db));
+    askResolution(db, keys, "wantedSubject");
   };
   askSubjects(valueKeys);
   const written = writtenValuesByKey(
@@ -376,7 +348,7 @@ export function callConstructionOrigins(
   db: Database,
   callKey: string,
 ): SubjectOrigin[] {
-  askResolution(db, [callKey], "wantedSubject", programFor(db));
+  askResolution(db, [callKey], "wantedSubject");
   const found: SubjectOrigin[] = [];
   for (const row of db.lookup("wantedSubjectConstruction", 0, callKey)) {
     const one = { module: String(row[2]), name: String(row[3]) };
@@ -428,7 +400,7 @@ export function containedValues(db: Database, objectKey: string): string[] {
  * shares the name's key, so one question covers them all.
  */
 export function usesOf(db: Database, key: string): ValueUses {
-  askResolution(db, [key], USES_QUESTION, programFor(db));
+  askResolution(db, [key], USES_QUESTION);
   return readUses(db, key);
 }
 
@@ -437,7 +409,7 @@ export function heldUsesIn(
   db: Database,
   keys: readonly string[],
 ): Map<string, HeldUses> {
-  return heldUsesOf(db, keys, programFor(db));
+  return heldUsesOf(db, keys);
 }
 
 /** The object a call returns, when the rules settled it on one. */
