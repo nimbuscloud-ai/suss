@@ -215,6 +215,78 @@
       "language": "ruby",
       "verdict": "missing",
       "detail": "loadItem GET /orders missing; loadItem GET /invoices missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load"
+    },
+    {
+      "case": "dict-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "dict-caller",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "library-caller",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load"
+    },
+    {
+      "case": "library-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "library-caller",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "spread-caller",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is low confidence"
+    },
+    {
+      "case": "spread-caller",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on load"
+    },
+    {
+      "case": "spread-caller",
+      "language": "ruby",
+      "verdict": "silent",
+      "detail": "users GET /users silent"
+    },
+    {
+      "case": "exported-helper",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; fabricated GET /orders on unknown caller load"
+    },
+    {
+      "case": "exported-helper",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "fabricated GET /orders on unknown caller load"
+    },
+    {
+      "case": "exported-helper",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "fabricated GET /orders on unknown caller load"
     }
   ]
 }

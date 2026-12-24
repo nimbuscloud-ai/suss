@@ -353,5 +353,145 @@
         "variable": "REPLICA_URL"
       }
     ]
+  },
+  "dict-caller": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "library-caller": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "spread-caller": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "BUCKET",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "exported-helper": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "setting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "setting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "setting",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ]
   }
 }
