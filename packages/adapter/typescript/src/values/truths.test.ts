@@ -1,3 +1,4 @@
+import { SyntaxKind } from "ts-morph";
 import { describe, expect, it, vi } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
@@ -33,12 +34,17 @@ function truthsIn(source: string): string {
      import { check, open, shut } from "./other";
      ${source}`,
   );
+  const lets = file
+    .getDescendantsOfKind(SyntaxKind.FunctionDeclaration)
+    .find((one) => one.getName() === "lets");
+  if (lets === undefined) {
+    throw new Error("the source has no function called lets");
+  }
   const resolution = new ResolutionStore();
-  const [returned] = resolution.returnedValuesOf(
-    file.getFunctionOrThrow("lets"),
-  );
+  const [returned] = resolution.returnedValuesOf(lets);
   const { canBeTrue, canBeFalse, unread } = truthsOf(
     returned,
+    lets,
     resolution,
     GIVERS,
   );
@@ -144,18 +150,75 @@ describe("truthsOf", () => {
       }`,
     );
     const resolution = new ResolutionStore();
-    const [returned] = resolution.returnedValuesOf(
-      file.getClassOrThrow("Gate").getMethodOrThrow("lets"),
-    );
-    expect(truthsOf(returned, resolution)).toEqual({
+    const lets = file.getClassOrThrow("Gate").getMethodOrThrow("lets");
+    const [returned] = resolution.returnedValuesOf(lets);
+    expect(truthsOf(returned, lets, resolution)).toEqual({
       canBeTrue: false,
       canBeFalse: false,
       unread: true,
     });
   });
 
+  it.each([
+    ["one of the function around it", "return open;", "unread"],
+    ["a field of that", "return open.now;", "unread"],
+    ["a method of that", "return open.now();", "unread"],
+    ["that in a helper", "const may = () => open; return may();", "unread"],
+    ["that handed to a helper", "return same(open);", "unread"],
+    ["that or the caller's", "return open || user;", "true or unread"],
+    ["that and the caller's", "return open && user;", "false or unread"],
+    [
+      "the caller's in a helper",
+      "const may = () => user; return may();",
+      EITHER,
+    ],
+    ["the caller's handed on", "return same(user);", EITHER],
+    ["the caller's handed on twice", "return twice(user);", EITHER],
+    ["a rest of the caller's", "return first(user, user.id);", EITHER],
+    ["a rest with one of the others", "return first(user, open);", "unread"],
+    ["one after a spread", "return second(...user, user);", "unread"],
+    ["what a helper reads off it", "return same(idOf(user));", EITHER],
+    ["a field of what a helper reads", "return idOf(user).set;", EITHER],
+    [
+      "one helper handed each",
+      "return same(user) && same(open);",
+      "false or unread",
+    ],
+    [
+      "one helper handed each by turns",
+      "return swap(user, open);",
+      "true or false or unread",
+    ],
+  ])("reads a parameter: %s", (_title, body, expected) => {
+    expect(
+      truthsIn(`
+        const same = (value: any) => value;
+        const twice = (value: any) => same(value);
+        const first = (...values: any[]) => values[0];
+        const second = (_one: any, other?: any) => other;
+        const swap = (one: any, other: any): any => one.id ? one : swap(other, one);
+        const idOf = (value: any) => value.id;
+        const gate = (open: any) => {
+          function lets(user: any) { ${body} }
+          return lets;
+        };
+        export const always = gate(true);`),
+    ).toBe(expected);
+  });
+
   it("takes a return without a value as false", () => {
-    expect(truthsOf(undefined, new ResolutionStore())).toEqual({
+    const project = createTestProject();
+    const file = project.createSourceFile(
+      "/app/gate.ts",
+      "export function lets() { return; }",
+    );
+    expect(
+      truthsOf(
+        undefined,
+        file.getFunctionOrThrow("lets"),
+        new ResolutionStore(),
+      ),
+    ).toEqual({
       canBeTrue: false,
       canBeFalse: true,
       unread: false,

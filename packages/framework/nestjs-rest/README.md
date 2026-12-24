@@ -89,7 +89,7 @@ A route behind this guard can send a 401 or a 403 before its handler runs, and s
 | `return false`, or a value that can be false, or a promise or an observable of one | a 403 |
 | `throw new UnauthorizedException()`, also in a service it calls | that status |
 | `return true` on every path | nothing |
-| a returned value suss can't read | a 403 at low confidence |
+| a returned value suss can't read, or one the application passes to the guard, such as the `true` in `@UseGuards(FlagGuard(true))` | a 403 at low confidence |
 | `context.getHandler()` or `context.getClass()` | its statuses at low confidence. A guard uses these to let a route through because of a decorator such as `@Public()`, and suss doesn't read that yet. |
 | `getResponse()`, or `super.canActivate(context)` of a package's class | what it returns and throws, and a gap, since it can send something else too |
 

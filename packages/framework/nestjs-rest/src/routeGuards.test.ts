@@ -204,6 +204,40 @@ describe("what a guard of the project's sends by what it returns", () => {
       summary?.transitions.flatMap(({ confidence }) => confidence?.reason),
     ).toContain("suss couldn't tell whether `this.open` can be false");
   });
+
+  it.each<[string, string, string]>([
+    ["true", "return on;", "FlagGuard(true)"],
+    [
+      "a value from the environment",
+      "return on;",
+      'FlagGuard(process.env.CATS === "on")',
+    ],
+    ["true, read in a helper", "return (() => on)();", "FlagGuard(true)"],
+    ["true, handed to a helper", "return same(on);", "FlagGuard(true)"],
+    ["true in an object", "return on.cats;", "FlagGuard({ cats: true })"],
+  ])("can't tell for a guard made with %s", async (_, canActivate, listed) => {
+    const before = `const same = (value: any) => value;
+        const FlagGuard = (on: any) => {
+          class FlagGuardMixin implements CanActivate { canActivate(context: ExecutionContext) { ${canActivate} } }
+          return mixin(FlagGuardMixin);
+        };`;
+    expect(await sentAround(`@UseGuards(${listed})`, { before })).toEqual({
+      sent: ["403 maybe"],
+      gaps: [],
+    });
+  });
+
+  it("follows the request through the guard's own helpers", async () => {
+    const app = guard(
+      `canActivate(context: ExecutionContext) { return this.may(this.userOf(context)); }
+       private userOf(context: ExecutionContext) { return context.switchToHttp().getRequest().user; }
+       private may(user: any) { return user?.admin; }`,
+    );
+    expect(await sentAround("@UseGuards(CatGuard)", app)).toEqual({
+      sent: ["403"],
+      gaps: [],
+    });
+  });
 });
 
 describe("what a guard of the project's throws", () => {

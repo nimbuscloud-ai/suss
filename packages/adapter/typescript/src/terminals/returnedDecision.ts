@@ -47,7 +47,7 @@ export function tryMatchReturnedDecision(
   }
 
   const { value, source } = returned;
-  const truths = truthsOf(value, resolution, match.valueGivenBy);
+  const truths = truthsOf(value, func, resolution, match.valueGivenBy);
   const refuses = truths.canBeFalse || truths.unread;
   // A call that always throws gives back neither. The return still gets a
   // terminal, since the throw is recorded on the path to one.

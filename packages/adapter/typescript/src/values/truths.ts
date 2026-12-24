@@ -5,8 +5,9 @@
  *
  * The store says where the value comes from, through names, properties and
  * the project's own functions. A test can come out either way, and so can
- * anything read off the request the function was given. What code suss
- * didn't read hands back is `unread`, since that one may always be true.
+ * anything read off the request the function was given. Any other value is
+ * `unread`, such as what a package hands back or the `true` of
+ * `FlagGuard(true)`, since that one may always be the same.
  */
 
 import { Node, SyntaxKind } from "ts-morph";
@@ -18,6 +19,7 @@ import {
   TEST_METHODS,
 } from "../facts/languageWords.js";
 import { computePathConditions } from "../paths/pathConditions.js";
+import { argumentsInPlace } from "../predicates.js";
 import { hasBody, isInExternalCode } from "../resolve/unfollowedCall.js";
 import { peelValue } from "../walk/unwrap.js";
 import { soundValueOf } from "./evaluator.js";
@@ -46,15 +48,16 @@ export interface ValueGiver {
   name: string;
 }
 
-/** What the value a function returns can count as. A bare `return` gives undefined, which counts as false. */
+/** What the value `func` returns can count as. A bare `return` gives undefined, which counts as false. */
 export function truthsOf(
   value: Node | undefined,
+  func: FunctionRoot,
   resolution: ResolutionStore,
   givers: readonly ValueGiver[] = [],
 ): Truths {
   return value === undefined
     ? ALWAYS_FALSE
-    : new TruthReader(resolution, givers).read(value);
+    : new TruthReader(func, resolution, givers).read(value);
 }
 
 const COMPARISONS: ReadonlySet<SyntaxKind> = new Set([
@@ -71,17 +74,26 @@ const COMPARISONS: ReadonlySet<SyntaxKind> = new Set([
 ]);
 
 class TruthReader {
+  /** The parameters in reach, where the code is being read, that have the request or a part of it. */
+  private given: ReadonlySet<Node>;
+  // One function can be handed the request by one call and an option by the
+  // next, so what is known of it is kept by `readAs`, not by the function.
   /** The functions being read, so one that calls itself adds nothing the second time. */
-  private readonly reading = new Set<Node>();
+  private readonly reading = new Set<string>();
   /** What a function returns, once all of it was read. */
-  private readonly known = new Map<Node, Truths>();
+  private readonly known = new Map<string, Truths>();
   /** The functions still being read that the current one asked again. */
-  private askedAgain = new Set<Node>();
+  private askedAgain = new Set<string>();
+  /** Whether a call gives a part of the request, false while that is being asked. */
+  private readonly givesRequest = new Map<string, boolean>();
 
   constructor(
+    func: FunctionRoot,
     private readonly resolution: ResolutionStore,
     private readonly givers: readonly ValueGiver[],
-  ) {}
+  ) {
+    this.given = new Set(func.getParameters());
+  }
 
   read(value: Node): Truths {
     const settled = javascriptTruthiness(soundValueOf(value, this.resolution));
@@ -137,7 +149,7 @@ class TruthReader {
 
   private ofSource(source: SourceFound, from: Node): Truths {
     const { leaf, node } = source;
-    if (isGiven(source)) {
+    if (this.isGiven(source)) {
       return EITHER;
     }
 
@@ -166,7 +178,7 @@ class TruthReader {
 
     const called = this.projectFunction(callee);
     if (called !== null) {
-      return this.ofReturns(called);
+      return this.within(called, call, () => this.ofReturns(called));
     }
 
     const [tested] = call.getArguments();
@@ -196,65 +208,126 @@ class TruthReader {
   }
 
   private ofReturns(func: FunctionRoot): Truths {
-    if (this.reading.has(func)) {
-      this.askedAgain.add(func);
+    const key = this.readAs(func);
+    if (this.reading.has(key)) {
+      this.askedAgain.add(key);
       return NEITHER;
     }
-    const known = this.known.get(func);
+    const known = this.known.get(key);
     if (known !== undefined) {
       return known;
     }
 
     const askedBefore = this.askedAgain;
     this.askedAgain = new Set();
-    this.reading.add(func);
+    this.reading.add(key);
     const returned = this.resolution
       .returnedValuesOf(func)
       .map((value) => this.read(value))
       .reduce(either, fallsOffTheEnd(func) ? ALWAYS_FALSE : NEITHER);
-    this.reading.delete(func);
-    this.askedAgain.delete(func);
+    this.reading.delete(key);
+    this.askedAgain.delete(key);
     // A function that asked one still being read has part of its answer.
     if (this.askedAgain.size === 0) {
-      this.known.set(func, returned);
+      this.known.set(key, returned);
     }
     this.askedAgain = new Set([...askedBefore, ...this.askedAgain]);
     return returned;
   }
 
-  /** What a method of the request gives, `request.isAuthenticated()`, or a field of what it gives. */
-  private testOnRequest(call: CallExpression): Truths {
-    return this.isOnRequest(call) ? EITHER : UNREAD;
+  /** Reads inside a function the way this call runs it, by which of its parameters the call hands the request. */
+  private within<Found>(
+    func: FunctionRoot,
+    call: CallExpression,
+    read: () => Found,
+  ): Found {
+    const outside = this.given;
+    this.given = new Set([
+      ...[...outside].filter((one) => isAround(one.getParent(), func)),
+      ...this.handedRequest(func, call),
+    ]);
+    const found = read();
+    this.given = outside;
+    return found;
   }
 
-  private isOnRequest(call: CallExpression): boolean {
-    const callee = call.getExpression();
-    if (!Node.isPropertyAccessExpression(callee)) {
-      return false;
+  private handedRequest(func: FunctionRoot, call: CallExpression): Node[] {
+    const passed = argumentsInPlace(call);
+    return func
+      .getParameters()
+      .filter((parameter) => parameter.getName() !== "this")
+      .filter((parameter, at) => {
+        const handed = parameter.isRestParameter()
+          ? passed.slice(at)
+          : passed.slice(at, at + 1);
+        return (
+          handed.length > 0 && handed.every((one) => this.isOffRequest(one))
+        );
+      });
+  }
+
+  /** Which reading of a function or a call this is. The parameters in reach are all in the node's own file. */
+  private readAs(node: Node): string {
+    const starts = [...this.given].map((one) => one.getStart());
+    return `${node.getSourceFile().getFilePath()}:${node.getStart()}-${node.getEnd()}:${starts}`;
+  }
+
+  /** What a method of the request gives, `request.isAuthenticated()`, or a field of what it gives. */
+  private testOnRequest(call: CallExpression): Truths {
+    return this.isGivingRequest(call) ? EITHER : UNREAD;
+  }
+
+  private isGivingRequest(call: CallExpression): boolean {
+    const key = this.readAs(call);
+    const known = this.givesRequest.get(key);
+    if (known !== undefined) {
+      return known;
     }
-    const sources = this.sourcesOf(callee.getExpression());
+    this.givesRequest.set(key, false);
+    const gives = this.isReadingRequest(call);
+    this.givesRequest.set(key, gives);
+    return gives;
+  }
+
+  private isReadingRequest(call: CallExpression): boolean {
+    const callee = call.getExpression();
+    const called = this.projectFunction(callee);
+    if (called !== null) {
+      return this.within(called, call, () => {
+        const returned = this.resolution.returnedValuesOf(called);
+        return (
+          returned.length > 0 && returned.every((one) => this.isOffRequest(one))
+        );
+      });
+    }
+    return (
+      Node.isPropertyAccessExpression(callee) &&
+      this.isOffRequest(callee.getExpression())
+    );
+  }
+
+  /** Whether all a value can be is the request, a part of it, or what a method of one of those gives. */
+  private isOffRequest(value: Node): boolean {
+    const sources = this.sourcesOf(value);
     return (
       sources.length > 0 &&
       sources.every(
         (source) =>
-          isGiven(source) ||
+          this.isGiven(source) ||
           (Node.isCallExpression(source.node ?? undefined) &&
-            source.node !== call &&
-            this.isOnRequest(source.node as CallExpression)),
+            this.isGivingRequest(source.node as CallExpression)),
       )
     );
   }
+
+  private isGiven({ node }: SourceFound): boolean {
+    return node !== null && this.given.has(node);
+  }
 }
 
-/** Whether a value is read off a parameter. What a constructor was given is the application's, and has nothing to do with the request. */
-function isGiven({ leaf, node }: SourceFound): boolean {
-  if (leaf.end.is !== "parameter" || node === null) {
-    return false;
-  }
-  const parameter = Node.isParameterDeclaration(node)
-    ? node
-    : node.getFirstAncestorByKind(SyntaxKind.Parameter);
-  return !Node.isConstructorDeclaration(parameter?.getParent());
+/** Whether `inner` is written inside `outer`, so its code can read the parameters of `outer`. */
+function isAround(outer: Node | undefined, inner: Node): boolean {
+  return inner.getFirstAncestor((one) => one === outer) !== undefined;
 }
 
 /** Whether some path through the function ends without a return, which gives back undefined. */
