@@ -59,6 +59,18 @@ export interface Grounding {
     summary: BehavioralSummary,
     reference: Reference | null,
   ): string | null;
+  /** What the calls into the unit pass for the parameter a reference starts at. */
+  passedFor(
+    summary: BehavioralSummary,
+    reference: Reference | null,
+  ): PassedNames;
+}
+
+export interface PassedNames {
+  /** Each name some call passes, once. */
+  names: string[];
+  /** Whether the unit is called in this run and every call passes a name. */
+  complete: boolean;
 }
 
 /** One call a summary received, and who made it. */
@@ -99,7 +111,9 @@ export function groundReferences(summaries: BehavioralSummary[]): Grounding {
     const seen = new Set<string>();
     for (const grounded of [
       ...configured(summary, reference),
-      ...callerNames(summary, reference, callsInto),
+      ...passedByEachCall(summary, reference, callsInto).flatMap(
+        (passed) => passed ?? [],
+      ),
     ]) {
       const key = `${grounded.name}\u0000${summaryIdentifier(grounded.source)}`;
       if (seen.has(key)) {
@@ -126,15 +140,25 @@ export function groundReferences(summaries: BehavioralSummary[]): Grounding {
       }
       return variableAsked(summary, reference);
     },
+    passedFor(summary, reference) {
+      const passed =
+        reference === null
+          ? []
+          : passedByEachCall(summary, reference, callsInto);
+      return {
+        names: [...new Set(passed.flatMap((one) => one?.name ?? []))],
+        complete: passed.length > 0 && !passed.includes(null),
+      };
+    },
   };
 }
 
-/** The names a reference reaches through whoever called the unit. */
-function callerNames(
+/** The name each call into the unit passes for a reference, or null for a call that passes something else. */
+function passedByEachCall(
   summary: BehavioralSummary,
   reference: Reference,
   callsInto: ReadonlyMap<string, ReceivedCall[]>,
-): GroundedName[] {
+): Array<GroundedName | null> {
   const id = summary.identity.id;
   if (id === undefined) {
     return [];
@@ -146,8 +170,7 @@ function callerNames(
   const parameters = summary.inputs.flatMap((input) =>
     input.type === "parameter" ? [input] : [],
   );
-  const names: GroundedName[] = [];
-  for (const call of callsInto.get(id) ?? []) {
+  return (callsInto.get(id) ?? []).map((call) => {
     const passed = valueAt(
       argumentForParameter(
         call.args,
@@ -157,11 +180,10 @@ function callerNames(
       reference.fields,
     );
     const name = passed === null ? null : nameOf(passed);
-    if (name !== null) {
-      names.push({ name, source: call.caller, role: "caller" });
-    }
-  }
-  return names;
+    return name === null
+      ? null
+      : { name, source: call.caller, role: "caller" as const };
+  });
 }
 
 /**

@@ -333,16 +333,25 @@ describe("a message a client sends", () => {
   });
 
   it.each([
-    ["an object pattern", '{ cmd: "find" }'],
-    ["a topic only known at run time", "this.topic"],
-  ])("has no channel for %s", (_which, pattern) => {
+    ["has no channel for an object pattern", '{ cmd: "find" }', null],
+    [
+      "says which field a topic only known at run time is in",
+      "this.topic",
+      "{topic}",
+    ],
+    [
+      "says which parameter a wrapper takes its topic from",
+      "orderId",
+      "{orderId}",
+    ],
+  ])("%s", (_which, pattern, channel) => {
     const source = sendingWith(
       "ClientProxy",
       "constructor(private readonly client: ClientProxy, private topic: string) {}",
       `this.client.send(${pattern}, { orderId });`,
     );
 
-    expect(sendsIn(source)).toEqual([{ ...PLACED, channel: null }]);
+    expect(sendsIn(source)).toEqual([{ ...PLACED, channel }]);
   });
 
   it("isn't recorded for an emit on something else in the same file", () => {

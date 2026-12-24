@@ -136,7 +136,6 @@ export function nestjsMicroservicesFramework(
         messages: { each: "theCall" },
         channel: [{ argument: { at: 0 } }],
         body: { argument: { at: 1 } },
-        unsettledName: "nothing",
       })
         .methods({ emit: {}, send: {} })
         .example('client.emit("order.placed", { orderId })'),

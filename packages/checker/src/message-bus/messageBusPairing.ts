@@ -16,6 +16,7 @@
 import {
   deployedRefs,
   deploymentScope,
+  parameterNamed,
   placeDeclared,
   readMessageBusMetadata,
   referenceFromName,
@@ -43,6 +44,7 @@ import {
   formatPath,
   messageBodyReadSet,
 } from "../receive/inputContract.js";
+import { type Grounding, groundReferences } from "../storage/grounding.js";
 import {
   addChannel,
   type ChannelSet,
@@ -87,8 +89,10 @@ import type { ComparedPair } from "../pairing/comparedPair.js";
 import type { ReadSet } from "../receive/inputContract.js";
 
 type ProducerRecord = InteractionRecord<"message-send"> & {
-  /** Null when no env var resolved to a template resource. */
+  /** Null when no env var resolved to a template resource and no caller passed a name. */
   resolvedChannel: string | null;
+  /** What gave the resolved channel, as a finding puts it before the name the send uses. */
+  resolvedBy: "resolved from env var" | "passed by a caller as";
 };
 
 export function checkMessageBus(
@@ -136,14 +140,19 @@ export function checkMessageBus(
     }
     consumers.push(consumer);
   }
-  const producers: ProducerRecord[] = interactionsOf(
+  const sends: ProducerRecord[] = interactionsOf(
     idx,
     "message-send",
     "message-bus",
-  ).map((record) => ({ ...record, resolvedChannel: null }));
+  ).map((record) => ({
+    ...record,
+    resolvedChannel: null,
+    resolvedBy: "resolved from env var",
+  }));
 
   const deployment = deploymentScope(summaries);
-  resolveProducerChannels(producers, summaries, deployment);
+  resolveProducerChannels(sends, summaries, deployment);
+  const producers = withQueuesCallersPass(sends, summaries);
 
   // Who a send reaches by channel: providers, consumers and handlers
   // without a pattern. A rule with a pattern is matched by the pattern.
@@ -778,6 +787,51 @@ function resolveProducerChannels(
 }
 
 /**
+ * A wrapper that takes its queue as an argument records one send, and its
+ * callers record none. It counts as a producer for each queue they pass,
+ * and for the reference too unless every call passes a name.
+ */
+function withQueuesCallersPass(
+  sends: readonly ProducerRecord[],
+  summaries: BehavioralSummary[],
+): ProducerRecord[] {
+  let grounding: Grounding | null = null;
+  return sends.flatMap((send) => {
+    const semantics = send.effect.binding.semantics;
+    if (
+      send.resolvedChannel !== null ||
+      semantics.name !== "message-bus" ||
+      semantics.channel === null
+    ) {
+      return [send];
+    }
+    const { busToken, detailSuffix } = splitBusChannel(
+      semantics.messageBus,
+      semantics.channel,
+    );
+    const reference = referenceFromName(busToken);
+    if (
+      reference === null ||
+      parameterNamed(send.summary, reference.root) === null
+    ) {
+      return [send];
+    }
+
+    grounding ??= groundReferences(summaries);
+    const passed = grounding.passedFor(send.summary, reference);
+    return [
+      ...passed.names.map((name) => ({
+        ...send,
+        resolvedChannel:
+          detailSuffix === null ? name : formatChannel(name, detailSuffix),
+        resolvedBy: "passed by a caller as" as const,
+      })),
+      ...(passed.complete ? [] : [send]),
+    ];
+  });
+}
+
+/**
  * Only EventBridge writes two things into one channel. Elsewhere a `#`
  * is part of the queue or topic name.
  */
@@ -827,7 +881,7 @@ function makeOrphanProducerFinding(
   const channelDisplay =
     effectiveCh === original
       ? `"${original}"`
-      : `"${effectiveCh}" (resolved from env var "${original}")`;
+      : `"${effectiveCh}" (${producer.resolvedBy} "${original}")`;
   const description = opts.onlySubscriberDisabled
     ? `${producer.summary.identity.name} sends to ${semantics.messageBus} channel ${channelDisplay}, and the only subscription on this channel is deployed disabled, so what it sends isn't received until someone switches the subscription on.`
     : `${producer.summary.identity.name} sends to ${semantics.messageBus} channel ${channelDisplay}, but this run has no declaration of the channel and no handler that receives from it. The channel may be declared in a stack or repository this run did not read, or not be set up yet. If neither is true, the channel name is wrong.`;

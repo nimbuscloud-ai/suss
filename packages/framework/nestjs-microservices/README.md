@@ -48,6 +48,8 @@ export class OrdersController {
 
 A client is a value typed `ClientProxy`, `ClientKafka` or another of the library's client classes, one built with `new ClientTCP(...)`, or one that `ClientProxyFactory.create(...)` returns.
 
+A wrapper such as `publish(topic, data)` pairs with the handler of each topic its callers pass.
+
 ### Wildcards in a pattern
 
 `@MessagePattern("math.*")` also handles `client.send("math.sum", data)`. What a wildcard matches depends on the transport:
@@ -91,7 +93,7 @@ statements:
 
 ## What it can't read
 
-- Object-form patterns such as `{ cmd: "findOrder" }` record the handler or the send without a channel name and don't pair by channel. The same goes for a pattern only known at run time, such as `this.topic`. While a run has one, `suss check` gives low confidence to a finding that the other side is missing. It does the same in a service that only sends or only handles messages, since the other side is probably in another repository.
+- Object-form patterns such as `{ cmd: "findOrder" }` record the handler or the send without a channel name and don't pair by channel. A send to a pattern only known at run time, such as `this.topic`, is recorded as `{topic}` and doesn't pair either. While a run has one, `suss check` gives low confidence to a finding that the other side is missing. It does the same in a service that only sends or only handles messages, since the other side is probably in another repository.
 - `suss ask` pairs a send with a handler only when both have the same channel, so it doesn't follow a send into a handler with a wildcard.
 - A set of characters in a Redis pattern, such as `user:[ab]`, isn't read as a wildcard.
 - `@Payload("orderId")` records that the handler reads the message payload without narrowing to `"orderId"`.
