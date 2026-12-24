@@ -56,6 +56,7 @@ import {
   withDependencySink,
 } from "../depTracking.js";
 import { functionNameOrAnon } from "../discovery/graphqlShared.js";
+import { resolveDefaultExportName } from "../discovery/namedExport.js";
 import { functionValuesOf } from "../discovery/resolveValue.js";
 import { startLineOf } from "../lines.js";
 import { moduleInitName } from "../moduleInit.js";
@@ -1322,7 +1323,7 @@ export function recognizerOnlyRoots(
   });
 }
 
-/** An exported function under its own name, or under the export's when it has none. */
+/** An exported function, under its export's name unless that is `default` or it's declared under another. */
 function exportedRoot(
   declaration: Node,
   exportName: string,
@@ -1332,13 +1333,25 @@ function exportedRoot(
       ? { func: declaration, name: declaration.getName() ?? "<anon>" }
       : null;
   }
-  const isVariable = Node.isVariableDeclaration(declaration);
-  const written = isVariable ? declaration.getInitializer() : declaration;
-  return (Node.isArrowFunction(written) ||
-    Node.isFunctionExpression(written) ||
-    Node.isMethodDeclaration(written)) &&
-    hasBody(written)
-    ? { func: written, name: isVariable ? declaration.getName() : exportName }
+  if (Node.isVariableDeclaration(declaration)) {
+    const func = writtenFunction(declaration.getInitializer());
+    return func === null ? null : { func, name: declaration.getName() };
+  }
+  const func = writtenFunction(declaration);
+  if (func === null) {
+    return null;
+  }
+  return exportName === "default"
+    ? { func, name: resolveDefaultExportName(declaration, func) }
+    : { func, name: exportName };
+}
+
+function writtenFunction(value: Node | undefined): FunctionRoot | null {
+  return (Node.isArrowFunction(value) ||
+    Node.isFunctionExpression(value) ||
+    Node.isMethodDeclaration(value)) &&
+    hasBody(value)
+    ? value
     : null;
 }
 
