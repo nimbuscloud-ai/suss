@@ -115,6 +115,7 @@ import {
   nodeId,
   packagesDeclaring,
   type RuntimeSpellings,
+  rawNodeId,
   spelledStreamPath,
   stateRewrittenReadsIn,
   streamObjectsIn,
@@ -143,6 +144,7 @@ import {
   type ModuleLoad,
 } from "./moduleLoads.js";
 import { exportRowsInOrder, OpenQuestion } from "./openQuestion.js";
+import { unsetReadsOf } from "./rewrittenNames.js";
 
 import type { Atom, Proof, Tuple } from "@suss/datalog";
 import type {
@@ -501,6 +503,8 @@ export class ResolutionStore {
     reached: ReadonlyMap<string, ReadonlySet<string>>;
   } | null = null;
   private readonly declarations = new Map<Node, Node>();
+  /** See `mayBeUnset`. */
+  private readonly unsetReads = new Map<Node, ReadonlySet<string>>();
   private readonly graph = new ModuleGraph();
   /** See `notePossibleCallers`. */
   private readonly possibleCallers = new Set<SourceFile>();
@@ -2741,6 +2745,28 @@ export class ResolutionStore {
         ? undefined
         : this.table.byId.get(String(only[1]));
     return Node.isExpression(value) ? value : null;
+  }
+
+  /** Whether a name may read a variable that is declared without a value and still has none. */
+  mayBeUnset(name: Node): boolean {
+    const declaration = Node.isIdentifier(name)
+      ? this.declarationFor(name)
+      : undefined;
+    if (
+      !Node.isVariableDeclaration(declaration) ||
+      declaration.getVariableStatement()?.isAmbient() === true
+    ) {
+      return false;
+    }
+    let reads = this.unsetReads.get(declaration);
+    if (reads === undefined) {
+      reads = unsetReadsOf(declaration, {
+        exitCalls: this.table.exitCalls,
+        keyOf: rawNodeId,
+      });
+      this.unsetReads.set(declaration, reads);
+    }
+    return reads.has(nodeId(name));
   }
 
   private lookupImportOrigins(

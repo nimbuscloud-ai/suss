@@ -252,7 +252,7 @@ export function nodeId(node: Node): string {
 }
 
 /** `nodeId`, for a compiler node of the file. */
-function rawNodeId(raw: ts.Node, file: SourceFile): string {
+export function rawNodeId(raw: ts.Node, file: SourceFile): string {
   const known = idByNode.get(raw);
   if (known !== undefined) {
     return known;

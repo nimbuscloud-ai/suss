@@ -41,6 +41,27 @@ export function flowOf(node: ts.Node): RawFlow | undefined {
   return ts.isStatement(node) ? UNKNOWN : undefined;
 }
 
+/**
+ * What differs from `flowOf` when the question is where a variable still
+ * has no value: `let name;` writes that, and `name ||= a` always gives it
+ * another. Undefined for any other node.
+ */
+export function flowWhileUnset(
+  node: ts.Node,
+  name: string,
+): RawFlow | undefined {
+  const isName = (one: ts.Node): boolean =>
+    ts.isIdentifier(one) && one.text === name;
+  if (ts.isVariableDeclaration(node) && isName(node.name)) {
+    return declaredFlow(node, true);
+  }
+  return ts.isBinaryExpression(node) &&
+    isName(node.left) &&
+    FILLS_UNSET.has(node.operatorToken.kind)
+    ? inOrder(node.left, node.right, write(node.left))
+    : undefined;
+}
+
 /** Whether the table says how a kind of node runs. */
 export function hasFlow(kind: ts.SyntaxKind): boolean {
   return FLOWS.has(kind);
@@ -314,10 +335,14 @@ const MAY_SKIP_RIGHT: ReadonlySet<ts.SyntaxKind> = new Set([
   Kind.QuestionQuestionToken,
 ]);
 
-const MAY_SKIP_WRITE: ReadonlySet<ts.SyntaxKind> = new Set([
-  Kind.AmpersandAmpersandEqualsToken,
+const FILLS_UNSET: ReadonlySet<ts.SyntaxKind> = new Set([
   Kind.BarBarEqualsToken,
   Kind.QuestionQuestionEqualsToken,
+]);
+
+const MAY_SKIP_WRITE: ReadonlySet<ts.SyntaxKind> = new Set([
+  Kind.AmpersandAmpersandEqualsToken,
+  ...FILLS_UNSET,
 ]);
 
 function binaryFlow(node: ts.BinaryExpression): RawFlow {

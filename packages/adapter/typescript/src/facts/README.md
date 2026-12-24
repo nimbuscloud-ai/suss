@@ -587,7 +587,9 @@ A write whose value the source computes, as `count += 1` does, gives
 `writesUnstated` in place of a value. So do a loop variable, a `catch`
 variable and a name a pattern binds, which start as something no
 expression writes out. A `let` with no initializer is undefined until a
-write runs, and that start isn't counted as a write.
+write runs, and that start isn't counted as a write. A reader that needs
+to know asks `mayBeUnset`, which walks the file for that one variable and
+says whether a path gets to the read before any write.
 
 Another module reads a name after this one has run, and after any of its
 functions may have. `export { url }` leads to the declaration, so the
