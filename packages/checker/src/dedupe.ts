@@ -15,6 +15,7 @@
 
 import { eitherConfidence } from "./confidence.js";
 import { boundaryKey } from "./pairing/pairing.js";
+import { outcomesCitedAt } from "./sideSummary.js";
 import { normalizedDescription } from "./since/findingIdentity.js";
 
 import type { Finding, FindingSeverity } from "@suss/behavioral-ir";
@@ -102,8 +103,8 @@ export function findingPerConsumerPath(findings: Finding[]): Finding[] {
       continue;
     }
     const paths = new Set([
-      ...pathsOf(existing.consumer),
-      ...pathsOf(f.consumer),
+      ...outcomesCitedAt(existing.consumer),
+      ...outcomesCitedAt(f.consumer),
     ]);
     merged.set(key, {
       ...mergedInto(existing, f),
@@ -111,13 +112,6 @@ export function findingPerConsumerPath(findings: Finding[]): Finding[] {
     });
   }
   return [...merged.values()];
-}
-
-function pathsOf(side: Finding["consumer"]): string[] {
-  return (
-    side.transitionIds ??
-    (side.transitionId === undefined ? [] : [side.transitionId])
-  );
 }
 
 /**

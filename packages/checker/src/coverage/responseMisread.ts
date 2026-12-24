@@ -24,7 +24,7 @@ import {
   everyBodyRead,
   LOWEST_SENT_IN_FRONT,
   NO_WRAPPER_SUMMARIES,
-  outcomeDoubtReason,
+  neverSentReason,
   sendsUnreadInFront,
 } from "../contract/partlyRead.js";
 import {
@@ -205,22 +205,15 @@ function misreadFinding(
     outcome === "absent"
       ? null
       : `only some variants of the ${span.label} body union have "${field}", and suss couldn't tell whether this path narrows to them`;
-  const marked = [variantsDoubt, neverSentReason(provider, arrivals)]
+  // The finding cites one response, and any of them may show the misread.
+  const neverSent = neverSentReason(
+    provider,
+    cited.map(({ transitionId }) => transitionId),
+  );
+  const marked = [variantsDoubt, neverSent]
     .filter((reason) => reason !== null)
     .reduce((low, reason) => markedLow(low, reason), finding);
   return lowWhereKeysUnsettled(marked, provider, cited);
-}
-
-/** Why the provider may never send any of these responses as written, or null when it surely sends one. */
-function neverSentReason(
-  provider: BehavioralSummary,
-  arrivals: readonly Arrival[],
-): string | null {
-  const sent = new Set(arrivals.map(({ response }) => response.transitionId));
-  const reasons = provider.transitions
-    .filter(({ id }) => sent.has(id))
-    .map(outcomeDoubtReason);
-  return reasons.includes(null) ? null : (reasons[0] ?? null);
 }
 
 /** What suss says about a field none of the responses it read includes, where one it couldn't read may. */
@@ -275,7 +268,8 @@ export function checkResponseMisread(
       continue;
     }
 
-    const spans = groupBySpan(responsesOnBranch(ct, responses, reading)).map(
+    const onBranch = responsesOnBranch(ct, responses, reading);
+    const spans = groupBySpan(onBranch).map(
       (group) => group[0] as ProviderResponse,
     );
     const success = spans.find(isSuccess);
@@ -286,6 +280,7 @@ export function checkResponseMisread(
             ct,
             reads: shape,
             success,
+            successes: onBranch.filter(isSuccess),
             needed: reads.flatMap(({ container, keys }) =>
               keys.map((key) => [...container, key]),
             ),

@@ -56,6 +56,7 @@ The finding stays a warning, marked [low confidence](/reference/findings/#confid
 
 - Some of what the consumer does didn't match a pack terminal, or its read threw. The consumer may handle the status there.
 - An error handler adds the status, and the run couldn't tell whether it catches what the route throws.
+- A middleware sends the status, and suss couldn't read whether it's registered before the route.
 - The consumer may test the situation in a condition suss couldn't read.
 
 ### `misreadProviderResponse`

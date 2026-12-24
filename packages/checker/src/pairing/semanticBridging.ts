@@ -14,7 +14,7 @@ import {
   bodyAccessorsFor,
   statusAccessorsFor,
 } from "../contract/declaredContract.js";
-import { allMarkedLow } from "../contract/partlyRead.js";
+import { allMarkedLow, lowWhereNeverSent } from "../contract/partlyRead.js";
 import {
   findDistinguishingFields,
   findDistinguishingLiterals,
@@ -290,7 +290,7 @@ export function checkSemanticBridging(
     }
   }
 
-  return findings;
+  return lowWhereNeverSent(findings, provider);
 }
 
 function pathsEqual(a: string[], b: string[]): boolean {
