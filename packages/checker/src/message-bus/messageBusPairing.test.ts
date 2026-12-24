@@ -945,6 +945,44 @@ describe("eventbridge pairing", () => {
     expect(orphan?.description).toContain("ORDER_EVENT_BUS_NAME");
   });
 
+  it("doubts only the rule whose detail-type the send has, when the bus is a variable nothing sets", () => {
+    const rule = (detailType: string) =>
+      eventBridgeConsumer({
+        name: `Consumer#${detailType}`,
+        channel: `OrderEventBus#${detailType}`,
+        patternResolution: "exact",
+      });
+    const findings = checkMessageBus([
+      rule("OrderPlaced"),
+      rule("OrderShipped"),
+      eventBridgeProducer({
+        name: "OrderProducer",
+        filePath: "src/order-producer/index.ts",
+        channel: "{ORDER_EVENT_BUS_NAME}#OrderPlaced",
+      }),
+    ]);
+
+    expect(
+      findings.map((f) => [f.kind, f.consumer.summary, f.confidence?.level]),
+    ).toEqual([
+      [
+        "messageBusProducerOrphan",
+        expect.stringContaining("OrderProducer"),
+        "low",
+      ],
+      [
+        "messageBusConsumerOrphan",
+        expect.stringContaining("OrderPlaced"),
+        "low",
+      ],
+      [
+        "messageBusConsumerOrphan",
+        expect.stringContaining("OrderShipped"),
+        undefined,
+      ],
+    ]);
+  });
+
   it("flags a consumer orphan for a routed detailType no producer sends", () => {
     const summaries = [
       eventBridgeProvider("OrderEventBus#OrderShipped"),
@@ -2475,6 +2513,69 @@ describe("checkMessageBus, a background job", () => {
     expect(
       findings.filter((f) => f.kind === "messageBusConsumerOrphan"),
     ).toEqual([]);
+  });
+
+  describe("a send whose queue is a variable nothing in the run sets", () => {
+    const send = (channel: string) =>
+      producerSummary({
+        name: "enqueueOrder",
+        filePath: "src/orders.ts",
+        channel,
+      });
+    const doubts = (summaries: BehavioralSummary[]) =>
+      checkMessageBus(summaries).map((f) => [
+        f.kind,
+        f.confidence?.level,
+        ...(f.confidence?.reasons ?? []),
+      ]);
+    const maybeThis =
+      'enqueueOrder sends to "{ORDERS_QUEUE_URL}", and suss couldn\'t tell which channel that is, so it may be this one';
+
+    it("keeps the finding on each side, at low confidence with the variable in the reason", () => {
+      expect(
+        doubts([
+          send("{ORDERS_QUEUE_URL}"),
+          queueProvider("OrdersQueue"),
+          queueProvider("LeftoverQueue"),
+          consumerSummary({
+            name: "ProcessFn.Orders",
+            channel: "OrdersQueue",
+            codeScopePath: "src/",
+          }),
+        ]),
+      ).toEqual([
+        [
+          "messageBusProducerOrphan",
+          "low",
+          'suss couldn\'t tell which channel "{ORDERS_QUEUE_URL}" is, so it may be one this run declares',
+        ],
+        ["messageBusConsumerOrphan", "low", maybeThis],
+        ["messageBusUnused", "low", maybeThis],
+      ]);
+    });
+
+    it("doesn't doubt a consumer on another bus, or one beside a send that gives its queue", () => {
+      const subscriber = consumerSummary({
+        name: "Alerts.Topic",
+        channel: "AlertsTopic",
+        codeScopePath: "src/",
+        messageBus: "aws.sns",
+      });
+      const drained = consumerSummary({
+        name: "ProcessFn.Orders",
+        channel: "OrdersQueue",
+        codeScopePath: "src/",
+      });
+
+      expect(doubts([send("{ORDERS_QUEUE_URL}"), subscriber])).toContainEqual([
+        "messageBusConsumerOrphan",
+        undefined,
+      ]);
+      expect(doubts([send("AuditQueue"), drained])).toEqual([
+        ["messageBusProducerOrphan", undefined],
+        ["messageBusConsumerOrphan", undefined],
+      ]);
+    });
   });
 
   it("still reports a queue consumer on a bus that carries no jobs", () => {

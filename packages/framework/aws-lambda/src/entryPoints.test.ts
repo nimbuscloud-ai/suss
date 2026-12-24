@@ -138,6 +138,26 @@ Resources:
 `,
   );
   write("graphql-mixed/notes.py", "def handler(event, context):\n  pass\n");
+  write(
+    "inline/template.yaml",
+    `
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Ping:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: index.handler
+      InlineCode: "def handler(event, context): return 'pong'"
+  Orders:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      Handler: orders.handler
+`,
+  );
+  write("inline/index.py", "def handler(event, context):\n  pass\n");
+  write("inline/orders.py", "def handler(event, context):\n  pass\n");
 });
 
 afterAll(() => {
@@ -256,5 +276,10 @@ describe("the Python and Ruby handler entries", () => {
 
   it("finds nothing in a file no template points at", () => {
     expect(entryPoints(path.join(root, "sam/jobs/other.py"))).toEqual([]);
+  });
+
+  it("leaves a file alone when the function of that name has its code in the template", () => {
+    expect(entryPoints(path.join(root, "inline/index.py"))).toEqual([]);
+    expect(entryPoints(path.join(root, "inline/orders.py"))).toHaveLength(1);
   });
 });

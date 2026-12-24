@@ -33,7 +33,7 @@ export const handler = async (event: APIGatewayProxyEventV2) => {
 | `event.headers`, `event.queryStringParameters`, `event.pathParameters`, `event.body` | which request headers, query parameters, path parameters, and body the handler reads |
 | a test on `event.httpMethod`, `event.requestContext.http.method`, `event.routeKey`, `event.resource`, `event.path`, or `event.rawPath` | which of the function's events each response is for, so `suss check` compares a `GET /orders/{id}` client with the responses for that event alone |
 | `wrapHandler(fn)` from `@sentry/aws-serverless`, or `@aws-lambda-powertools/` / `aws_lambda_powertools` imports | unwraps Sentry `wrapHandler(fn)` (alongside project wrapper factories) and marks `POWERTOOLS_*` environment variables as read |
-| `lambda.send(new InvokeCommand({ FunctionName, Payload }))`, `InvokeAsyncCommand` | a direct Lambda invocation, stripping ARNs to function names and pairing `process.env.*` references in `suss check` when both functions set `CodeUri` |
+| `lambda.send(new InvokeCommand({ FunctionName, Payload }))`, `InvokeAsyncCommand` | a direct Lambda invocation, stripping ARNs to function names and pairing `process.env.*` references in `suss check` when the template sets the variable on the calling function |
 
 ## Options
 

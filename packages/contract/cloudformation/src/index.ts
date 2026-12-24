@@ -45,6 +45,7 @@ import {
   loadTemplateTree,
   parseHandler,
   qualifiedLogicalId,
+  readFunctionCode,
   refTarget,
   resourcesWithGlobals,
   unfollowedStackMessage,
@@ -823,7 +824,8 @@ function readHttpAuthorizer(
 // SAM Events block expansion
 // ---------------------------------------------------------------------------
 
-// Undefined when the Handler is not a `module.export` string.
+// Undefined when the Handler is not a `module.export` string, or when the
+// code isn't in a file, since a file of the same name would match it.
 function readHandlerPointer(
   fnId: string,
   resource: CloudFormationResource,
@@ -833,16 +835,16 @@ function readHandlerPointer(
     return undefined;
   }
   const parsed = parseHandler(handlerRaw);
-  if (parsed === null) {
+  const code = readFunctionCode(resource);
+  if (parsed === null || code.kind === "noFile") {
     return undefined;
   }
-  const codeUri = resource.Properties?.CodeUri;
   return {
     handler: handlerRaw,
     modulePath: parsed.modulePath,
     exportName: parsed.exportName,
     functionLogicalId: fnId,
-    ...(typeof codeUri === "string" ? { codeUri } : {}),
+    ...(code.kind === "folder" ? { codeUri: code.codeUri } : {}),
   };
 }
 

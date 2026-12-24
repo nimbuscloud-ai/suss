@@ -19,6 +19,7 @@ const tree = loadTemplateTree("template.yaml");
 | `loadTemplateTree(file)` | root and local nested stacks with `!Ref` parameters |
 | `resourcesWithGlobals(doc)` | SAM functions with `Globals.Function` defaults applied |
 | `readServerlessFunctions(doc)` | parsed SAM handler paths, routes, and event triggers |
+| `readFunctionCode(resource)` | whether a function's code is in a folder, in the template's folder, built elsewhere, or not in any file |
 | `readAppSyncResolvers(doc)` | AppSync resolver-to-Lambda mappings |
 | `resolveQueueChannel` / `readEventPattern` | normalized queue names and EventBridge match fields |
 

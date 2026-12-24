@@ -194,6 +194,10 @@ function indexForTemplate(templatePath: string): HandlerIndex {
         readAppSyncResolvers(document.template),
       );
       for (const fn of readServerlessFunctions(document.template)) {
+        if (fn.codeUri === null) {
+          continue;
+        }
+
         const resolvedModule = path.resolve(
           templateDir,
           fn.codeUri,

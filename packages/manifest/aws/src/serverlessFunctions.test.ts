@@ -70,6 +70,29 @@ describe("readServerlessFunctions", () => {
     );
   });
 
+  it("uses the template's folder when nothing gives one, and none for inline code", () => {
+    const fns = readServerlessFunctions({
+      Resources: {
+        EnqueueFn: {
+          Type: "AWS::Serverless::Function",
+          Properties: { Handler: "orders.enqueueOrder" },
+        },
+        PingFn: {
+          Type: "AWS::Serverless::Function",
+          Properties: {
+            Handler: "index.handler",
+            InlineCode: "exports.handler = async () => {};",
+          },
+        },
+      },
+    });
+
+    expect(fns.map((f) => [f.logicalId, f.codeUri])).toEqual([
+      ["EnqueueFn", "."],
+      ["PingFn", null],
+    ]);
+  });
+
   it("normalizes HTTP route methods and keeps path templating", () => {
     const item = readServerlessFunctions(template).find(
       (f) => f.logicalId === "ItemFn",

@@ -34,11 +34,11 @@ export function deployedRefs(
   summaries: BehavioralSummary[],
   scope?: DeploymentScope,
 ): (summary: BehavioralSummary, variable: string) => string | null {
-  const { placed, byFile } = scope ?? deploymentScope(summaries);
-  if (placed.length === 0) {
+  const { runtimes: every, byFile } = scope ?? deploymentScope(summaries);
+  if (every.length === 0) {
     return () => null;
   }
-  const runtimes = placed.map((runtime) => ({
+  const runtimes = every.map((runtime) => ({
     scope: runtime.scope,
     targets: readRuntimeContractMetadata(runtime.runtime)?.envVarTargets ?? {},
   }));

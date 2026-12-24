@@ -43,6 +43,7 @@ import type {
   PlacedRuntime,
   Placement,
   RuntimeConfigSemantics,
+  UnitScope,
   UnitsByFile,
 } from "@suss/behavioral-ir";
 import type {
@@ -362,9 +363,20 @@ function unreadEntryOf(
 }
 
 /**
- * Names read in files that sit under a placed runtime's directory but
+ * Whether the code may be part of what the runtime deploys: it's under
+ * the runtime's directory, or in its project when the template doesn't
+ * give a directory.
+ */
+function mayBeDeployedWith(code: BehavioralSummary, scope: UnitScope): boolean {
+  return scope.codeScope === undefined
+    ? sameProject(code.location.workspace, scope.workspace)
+    : inScopeDirectory(code, scope);
+}
+
+/**
+ * Names read in files that a placed runtime may deploy but that are
  * inside none of their scopes, which can only happen once a closure
- * narrows a scope below its directory.
+ * narrows a scope below what the runtime deploys.
  */
 function unclaimedReadNames(
   codeReads: EnvVarRead[],
@@ -384,13 +396,13 @@ function unclaimedReadNames(
       continue;
     }
 
-    const underSomeDirectory = placed.some((p) =>
-      inScopeDirectory(read.summary, p.scope),
+    const deployedSomewhere = placed.some((p) =>
+      mayBeDeployedWith(read.summary, p.scope),
     );
     const inSomeScope = placed.some((p) =>
       runsIn(read.summary, p.scope, byFile),
     );
-    if (underSomeDirectory && !inSomeScope) {
+    if (deployedSomewhere && !inSomeScope) {
       names.add(read.name);
     }
   }

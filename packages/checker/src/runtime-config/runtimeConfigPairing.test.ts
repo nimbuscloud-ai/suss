@@ -1092,6 +1092,49 @@ describe("checkRuntimeConfig", () => {
       const unknown = findings.filter((f) => f.kind === "boundaryFieldUnknown");
       expect(unknown).toHaveLength(0);
     });
+
+    it("does the same for a runtime that gives its handler's file and no directory", () => {
+      const reading = (file: string, envReads: string[]) =>
+        makeCodeSummary({ name: "lazy", file, envReads });
+      const unusedWith = (...beside: BehavioralSummary[]) =>
+        checkRuntimeConfig([
+          makeRuntimeProvider({
+            instanceName: "fnA",
+            envVars: ["A_TABLE", "LEFTOVER"],
+            codeScope: { kind: "unknown", entry: "src/a" },
+          }),
+          entryA,
+          ...beside,
+        ])
+          .filter((f) => f.kind === "boundaryFieldUnused")
+          .map((f) => f.description);
+
+      expect(
+        unusedWith(reading("src/helperA.ts", ["A_TABLE"])).join(),
+      ).not.toContain("A_TABLE");
+      expect(unusedWith(reading("src/loadedLater.ts", ["A_TABLE"]))).toEqual([
+        expect.stringContaining("LEFTOVER"),
+      ]);
+    });
+  });
+
+  it("doesn't check a runtime that gives no code, even when a handler says it runs there", () => {
+    const findings = checkRuntimeConfig([
+      makeRuntimeProvider({
+        instanceName: "EnqueueFn",
+        envVars: ["ORDERS_URL", "READ_IN_A_HELPER"],
+        codeScope: { kind: "unknown" },
+        namesUnit: true,
+      }),
+      makeCodeSummary({
+        name: "enqueueOrder",
+        file: "src/orders.ts",
+        envReads: ["ORDERS_URL"],
+        runsInUnit: "EnqueueFn",
+      }),
+    ]);
+
+    expect(findings.map((f) => f.kind)).toEqual(["runtimeScopeUnknown"]);
   });
 
   describe("a runtime whose entry file the run did not read", () => {
