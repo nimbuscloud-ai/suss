@@ -183,10 +183,42 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "loadItem", args: [false] },
     ],
   },
+  {
+    name: "dict-caller",
+    description:
+      "One caller gets the helper from an object, dict, or hash by a key it's given.",
+    helpers: ["load"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "users", args: ["load"], mayBeUnread: true },
+    ],
+  },
+  {
+    name: "library-caller",
+    description: "One caller hands the helper to a library, which calls it.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "spread-caller",
+    description: "One caller spreads a list into the helper's parameters.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "exported-helper",
+    description:
+      "The package exports the helper, so a project suss doesn't read can call it.",
+    helpers: ["load"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "load", args: ["/runtime"], unknown: true },
+    ],
+  },
 ];
 
 /**
- * Eleven helper forms for environment variable lookups (`process.env[name]`,
+ * Helper forms for environment variable lookups (`process.env[name]`,
  * `os.environ[name]`, `ENV[name]`). `method-param` is omitted because
  * environment lookups have no HTTP method or read/write verb.
  */
@@ -265,6 +297,44 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
     invocations: [
       { caller: "loadSetting", args: [true] },
       { caller: "loadSetting", args: [false] },
+    ],
+  },
+  {
+    name: "dict-caller",
+    description:
+      "One caller gets the helper from an object, dict, or hash by a key it's given.",
+    helpers: ["setting"],
+    invocations: [
+      { caller: "region" },
+      { caller: "bucket", args: ["setting"], mayBeUnread: true },
+    ],
+  },
+  {
+    name: "library-caller",
+    description: "One caller hands the helper to a library, which calls it.",
+    helpers: ["setting"],
+    invocations: [
+      { caller: "region" },
+      { caller: "bucket", mayBeUnread: true },
+    ],
+  },
+  {
+    name: "spread-caller",
+    description: "One caller spreads a list into the helper's parameters.",
+    helpers: ["setting"],
+    invocations: [
+      { caller: "region" },
+      { caller: "bucket", mayBeUnread: true },
+    ],
+  },
+  {
+    name: "exported-helper",
+    description:
+      "The package exports the helper, so a project suss doesn't read can call it.",
+    helpers: ["setting"],
+    invocations: [
+      { caller: "region" },
+      { caller: "setting", args: ["RUNTIME_KEY"], unknown: true },
     ],
   },
 ];

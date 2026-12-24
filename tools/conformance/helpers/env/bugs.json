@@ -149,6 +149,60 @@
       "language": "ruby",
       "verdict": "missing",
       "detail": "loadSetting PRIMARY_URL missing; loadSetting REPLICA_URL missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "dict-caller",
+      "language": "python",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "dict-caller",
+      "language": "ruby",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "python",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "ruby",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "spread-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "spread-caller",
+      "language": "python",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "spread-caller",
+      "language": "ruby",
+      "verdict": "silent",
+      "detail": "bucket BUCKET silent"
     }
   ]
 }
