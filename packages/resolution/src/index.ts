@@ -189,7 +189,6 @@ export {
   answersFromTestsLeftOut,
   evaluatedValueOf,
   fallbackAroundOne,
-  fallbackWrittenAs,
   settledByKey,
   writtenStepOf,
   writtenValueOf,

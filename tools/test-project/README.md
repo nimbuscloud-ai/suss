@@ -11,13 +11,15 @@ project.createSourceFile("app.ts", `export const port = 3000;`);
 
 ## Exports
 
-| Export | What it builds |
+| Export | What it is |
 |---|---|
 | `createTestProject()` | reused in-memory `Project` with loose no-`tsconfig` defaults |
 | `createStrictTestProject()` | reused in-memory `Project` with `strict: true` |
 | `createFixtureProject(dir, ...globs)` | disk-backed `Project` loading matching fixture files |
 | `createDecoratorFixtureProject(dir, ...globs)` | disk-backed `Project` with legacy TypeScript decorators |
 | `testCompilerOptions` | baseline `CompilerOptions` shared by all four builders |
+| `callsThatReturnIt` | source for each way of getting a value through project functions, such as `function made() { return make(); }` |
+| `callsThatMayReturnAnother` | the same for functions that may return something else, which a pack has to leave unread |
 
 ## Why tests share these projects
 

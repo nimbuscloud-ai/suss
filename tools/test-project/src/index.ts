@@ -29,6 +29,12 @@ import {
 
 import type { CompilerOptions } from "ts-morph";
 
+export {
+  callsThatMayReturnAnother,
+  callsThatReturnIt,
+  type ReturnedCall,
+} from "./returnedCalls.js";
+
 /** How suss reads source when the codebase gives it nothing to go on. */
 export const testCompilerOptions: CompilerOptions = {
   target: ScriptTarget.ES2022,

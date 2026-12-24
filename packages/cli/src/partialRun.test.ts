@@ -272,6 +272,51 @@ orders.get("/orders", (req, res) => {
   };
 };
 
+/** What the last of three functions returns, for a value `src/orders.ts` gets from `first()`. */
+const returnedThroughThree = (
+  value: string,
+  packs: readonly string[],
+  orders: string,
+  before: string,
+  after: string,
+): Edit => ({
+  name: `${value} that comes through three functions, each in its own file`,
+  files: {
+    "src/second.ts":
+      'import { last } from "./last";\nexport const second = () => last();\n',
+    "src/first.ts":
+      'import { second } from "./second";\nexport const first = () => second();\n',
+    "src/orders.ts": `import { first } from "./first";\n${orders}`,
+  },
+  before: { "src/last.ts": before },
+  after: { "src/last.ts": after },
+  packs,
+});
+
+const THROUGH_THREE_FUNCTIONS: readonly Edit[] = [
+  returnedThroughThree(
+    "a router",
+    ["express"],
+    `export const orders: any = first();
+orders.get("/orders", (req: any, res: any) => {
+  res.status(200).json([]);
+});
+`,
+    'import { Router } from "express";\nexport const last = (): any => Router();\n',
+    "export const last = (): any => new Map();\n",
+  ),
+  returnedThroughThree(
+    "a client",
+    ["express", "axios"],
+    `export const orders: any = undefined;
+const api: any = first();
+export const load = () => api.get("/orders");
+`,
+    'import axios from "axios";\nexport const last = () => axios.create({ baseURL: "/v1" });\n',
+    'import axios from "axios";\nexport const last = () => axios.create({ baseURL: "/v2" });\n',
+  ),
+];
+
 const EDITS: readonly Edit[] = [
   ...GUARD_EDITS,
   {
@@ -920,6 +965,7 @@ client.path = "/archive";
 `,
     },
   },
+  ...THROUGH_THREE_FUNCTIONS,
 ];
 
 afterAll(removeProjects);
