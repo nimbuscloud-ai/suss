@@ -1,0 +1,22 @@
+{
+  "requests": [
+    { "producer": "CreateOrderJob#perform", "args": ["Green Tea"] },
+    { "producer": "RenameAllJob#perform", "args": ["Black Tea"] },
+    { "producer": "CreateRefundJob#perform", "args": [5] },
+    { "producer": "CreateRefundJob#perform", "args": [500] },
+    { "producer": "CreateRefundOrRaiseJob#perform", "args": [5] },
+    { "producer": "CreateRefundOrRaiseJob#perform", "args": [500] },
+    { "producer": "ListMembersJob#perform" },
+    { "producer": "FindMembersJob#perform", "args": ["Ada"] },
+    { "producer": "ListAllMembersJob#perform" },
+    { "producer": "FillBasketJob#perform", "args": ["tea"] },
+    { "producer": "PayInvoiceJob#perform" },
+    { "producer": "BookAndFailJob#perform", "args": ["Table 4"] },
+    { "producer": "BookAndRollBackJob#perform", "args": ["Table 4"] },
+    { "producer": "BookJob#perform", "args": ["Table 4"] },
+    { "producer": "SendParcelJob#perform", "args": ["Main Street 1"] },
+    { "producer": "SendParcelAndFailJob#perform", "args": ["Main Street 1"] },
+    { "producer": "ParcelSavedJob#perform", "args": [1] },
+    { "producer": "ParcelCommittedJob#perform", "args": [1] }
+  ]
+}
