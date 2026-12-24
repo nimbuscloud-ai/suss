@@ -47,7 +47,8 @@ export class MadeBody implements Body {
   private made: Contents | null = null;
   private ownKey: string | null = null;
   private readonly timesDeclared = new Map<string, number>();
-  private temporaries = 0;
+  private readonly temporaries: Variable[] = [];
+  private temporariesInUse = 0;
 
   constructor(options: BodyOptions) {
     this.kind = options.kind;
@@ -106,11 +107,21 @@ export class MadeBody implements Body {
     return { name, declaredBy: this, nth, isMember };
   }
 
-  /** A variable nobody wrote, for the steps that `contents` makes. */
+  /**
+   * A variable nobody wrote, for the steps that `contents` makes. After
+   * `drop` the same ones come back in the same order, since an inner body
+   * may read one, as for a default that Python works out at the `def`.
+   */
   temporary(): Variable {
-    const nth = this.temporaries;
-    this.temporaries += 1;
-    return { name: null, declaredBy: this, nth, isMember: false };
+    const nth = this.temporariesInUse;
+    this.temporariesInUse += 1;
+    const known = this.temporaries[nth];
+    if (known !== undefined) {
+      return known;
+    }
+    const made = { name: null, declaredBy: this, nth, isMember: false };
+    this.temporaries.push(made);
+    return made;
   }
 
   /** Lets go of the steps. The keys and the places stay. */
@@ -124,7 +135,7 @@ export class MadeBody implements Body {
     }
     // Before the steps, since the key may need the body around it.
     const { key } = this;
-    this.temporaries = 0;
+    this.temporariesInUse = 0;
     const made = this.make(this);
     this.places.set(
       key,
