@@ -373,6 +373,35 @@ describe("where a Python app goes", () => {
     ]);
   });
 
+  it.each([
+    ["by position", "pages.mount_pages(app)"],
+    ["by keyword", "pages.mount_pages(app=app)"],
+    ["on an object a function returned", "pages.create_pages().mount(app)"],
+  ])(
+    "covers any path at a call into another module's function it can't list from the app, %s",
+    async (_name, call) => {
+      const beside = await besideOf(
+        fastapiPack,
+        [...FASTAPI_APP, "", "import pages", "", call],
+        {
+          "pages.py": [
+            "class Pages:",
+            "    def mount(self, app):",
+            "        mount_pages(app=app)",
+            "",
+            "def create_pages():",
+            "    return Pages()",
+            "",
+            "def mount_pages(app):",
+            '    app.add_api_route("/notes", list)',
+          ],
+        },
+      );
+
+      expect(beside).toContain("unread * any");
+    },
+  );
+
   it("reads a serving call on the app a module of its package imports", async () => {
     const beside = await besideOf(fastapiPack, ["from app.main import app"], {
       "app/__init__.py": [],

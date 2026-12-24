@@ -92,7 +92,7 @@ function usesWithWrites(
     store,
   );
   for (;;) {
-    const uses = settledUsesOf(keys, store);
+    const uses = settledUsesOf(keys, store, { takenOut: true });
     const places = [...uses.values()].flatMap((one) =>
       one.places.flatMap((key) => nodeOf(key) ?? []),
     );
@@ -158,7 +158,9 @@ function writesTo(
   store: ResolutionStore,
 ): Written[] {
   const places = new Set(nodesSeenBy(literal, uses.places, store));
-  const passedTo = uses.arguments.filter((key) => !uses.into.has(key));
+  const passedTo = uses.arguments.filter(
+    (key) => !uses.into.has(key) && !uses.taken.has(key),
+  );
   const changedBy = uses.calls
     .filter(({ method }) => ARRAY_RECEIVER_WRITES.has(method))
     .map(({ call }) => call);

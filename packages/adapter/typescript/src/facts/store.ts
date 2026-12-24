@@ -70,6 +70,7 @@ import {
   settledByKey,
   sourceLeavesOf,
   stateHandedIn,
+  TAKEN_OUT_QUESTION,
   type ValueUses,
   writtenAnswersFor,
   writtenStepOf,
@@ -203,7 +204,14 @@ type Question =
   | "wantedSubject"
   | "wantedUses"
   | typeof HOLDERS_QUESTION
+  | typeof TAKEN_OUT_QUESTION
   | SourceQuestion;
+
+/** How far `heldUsesOf` follows a value. */
+export interface HeldUsesOptions {
+  /** Also into a function that only the call shows, `const { setup } = helpers`. Route discovery doesn't find the calls into such a function, so a reader of routes leaves this out. */
+  takenOut?: boolean;
+}
 
 /** One place a value's walk ended, with the nodes the store keyed it by. */
 export interface SourceFound {
@@ -2072,14 +2080,21 @@ export class ResolutionStore {
    * Where the value built at each key goes, through the project code it is
    * passed to. This reads every file that can reach the value itself, since
    * a run that serves most files from the cache has read few of them.
+   * `takenOut` follows it into functions that only the call shows.
    */
-  heldUsesOf(keys: readonly string[]): Map<string, HeldUses> {
+  heldUsesOf(
+    keys: readonly string[],
+    { takenOut = false }: HeldUsesOptions = {},
+  ): Map<string, HeldUses> {
     const files = new Set(
       keys.flatMap((key) => this.table.byId.get(key)?.getSourceFile() ?? []),
     );
     try {
       for (const key of keys) {
         this.wantKey(HOLDERS_QUESTION, key);
+        if (takenOut) {
+          this.wantKey(TAKEN_OUT_QUESTION, key);
+        }
       }
       this.extractDemanded(
         [...files].flatMap((file) => this.readPossibleCallersOf(file)),

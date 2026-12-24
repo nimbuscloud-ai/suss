@@ -24,6 +24,15 @@ import type { Database, OnDemandRules, Rule, Term } from "@suss/datalog";
 /** What a caller asks through, `askResolution(db, keys, HOLDERS_QUESTION)`, to learn where the value built at each key goes. */
 export const HOLDERS_QUESTION = "wantedHolders";
 
+/**
+ * Asked beside `HOLDERS_QUESTION`, it follows the value into a function
+ * that only the call shows, as in `const { setup } = require("./setup")`.
+ * A question about the function doesn't find that call. So a reader that
+ * finds routes from the function's side must not ask this: it would count
+ * the call as followed while the routes in there are missing.
+ */
+export const TAKEN_OUT_QUESTION = "wantedTakenOut";
+
 const x = v("x");
 const y = v("y");
 const z = v("z");
@@ -77,7 +86,7 @@ export function heldByRules(namespaceImport: Term): Rule[] {
       [
         lit("heldBy", x, z),
         lit("callArg", r, v("k"), z),
-        lit("passesValueTo", r, v("f")),
+        lit("callsFunction", r, v("f")),
         lit("paramOf", v("f"), v("k"), y),
       ],
       "a parameter",
@@ -88,20 +97,28 @@ export function heldByRules(namespaceImport: Term): Rule[] {
       [
         lit("heldBy", x, z),
         lit("callKeywordArg", r, v("k"), z),
-        lit("passesValueTo", r, v("f")),
+        lit("callsFunction", r, v("f")),
         lit("paramNamed", v("f"), v("k"), y),
       ],
       "a parameter by keyword",
     ),
     // `callsFunction` starts from the function and misses a callee taken out
-    // of an object, `const { setup } = require("./setup")`. The call is known
-    // here, so what its callee comes to counts too.
-    rule("passesValueTo", [r, v("f")], [lit("callsFunction", r, v("f"))]),
+    // of an object, `const { setup } = require("./setup")`. Here the call is
+    // known, so its callee can be followed instead.
     rule(
-      "passesValueTo",
-      [r, v("f")],
-      [lit("call", r, c), lit("comesTo", c, v("f"))],
+      "heldBy",
+      [x, y],
+      [
+        lit(TAKEN_OUT_QUESTION, x),
+        lit("heldBy", x, z),
+        lit("callArg", r, v("k"), z),
+        lit("call", r, c),
+        lit("writtenAs", c, v("f")),
+        lit("paramOf", v("f"), v("k"), y),
+      ],
+      "a parameter of a function taken out of an object",
     ),
+    ...writtenAsRules(namespaceImport),
     rule(
       "heldBy",
       [x, y],
@@ -136,6 +153,38 @@ export function heldByRules(namespaceImport: Term): Rule[] {
         lit("readsProperty", y, r, n),
       ],
       "read off an object",
+    ),
+  ];
+}
+
+/**
+ * `writtenAs(x, z)`: x is the function or the object literal z under
+ * another name, or as a member of an object. It has fewer steps than
+ * `comesTo`, since calling x has to run z and nothing else, with the same
+ * arguments. A `setup.bind(null, options)` moves them, and
+ * `custom || setup` may be another function.
+ */
+function writtenAsRules(namespaceImport: Term): Rule[] {
+  const steps = [
+    [lit("binds", x, y)],
+    [lit("endsHolding", x, y)],
+    [lit("imports", x, v("m"), v("e")), lit("moduleExport", v("m"), v("e"), y)],
+    [
+      lit("readsProperty", x, v("ns"), v("e")),
+      lit("imports", v("ns"), v("m"), namespaceImport),
+      lit("moduleExport", v("m"), v("e"), y),
+    ],
+    [
+      lit("readsProperty", x, v("o"), n),
+      lit("writtenAs", v("o"), v("obj")),
+      lit("contains", v("obj"), n, y),
+    ],
+  ];
+  return [
+    rule("writtenAs", [x, x], [lit("func", x)]),
+    rule("writtenAs", [x, x], [lit("objectValue", x)]),
+    ...steps.map((step) =>
+      rule("writtenAs", [x, z], [...step, lit("writtenAs", y, z)]),
     ),
   ];
 }
@@ -181,10 +230,23 @@ export const HELD_BY_QUESTIONS: readonly Rule[] = [
         lit(HOLDERS_QUESTION, x),
         lit("heldBy", x, z),
         lit(passed ?? "", c, v("k"), z),
-        lit("passesValueTo", c, v("f")),
+        lit("callsFunction", c, v("f")),
         lit(parameter ?? "", v("f"), v("k"), y),
       ],
     ),
+  ),
+  rule(
+    "wantedHeldTaken",
+    [x, c],
+    [
+      lit(HOLDERS_QUESTION, x),
+      lit(TAKEN_OUT_QUESTION, x),
+      lit("heldBy", x, z),
+      lit("callArg", c, v("k"), z),
+      lit("call", c, r),
+      lit("writtenAs", r, v("f")),
+      lit("paramOf", v("f"), v("k"), y),
+    ],
   ),
   ...[
     lit("holdsProperty", v("o"), v("k"), z),
@@ -242,6 +304,8 @@ export interface HeldUses {
   arguments: readonly string[];
   /** The calls among `arguments` that go to a project function whose parameter takes it. */
   into: ReadonlySet<string>;
+  /** The calls among `arguments` that go to such a function too, but only the call shows it. Empty unless `TAKEN_OUT_QUESTION` was asked. */
+  taken: ReadonlySet<string>;
   /** Each object it is held by or stored on, or stored under a key of. */
   stored: readonly string[];
   /** Each method called on one of its members, `app.router.add_route(...)`, by the call and the member. */
@@ -270,6 +334,7 @@ export function heldUsesOf(
 /** What the rules derived for one key, read after the question was asked, each list by file and place. */
 export function readHeldUses(db: Database, key: string): HeldUses {
   const rows = (relation: string): string[][] => answerRows(db, relation, key);
+  const into = new Set(rows("wantedHeldInto").map(([, call = ""]) => call));
   return {
     places: rows("wantedHeldAt").map(([, place = ""]) => place),
     calls: rows("wantedHeldCall").map(([, call = "", method = ""]) => ({
@@ -277,7 +342,12 @@ export function readHeldUses(db: Database, key: string): HeldUses {
       method,
     })),
     arguments: unique(rows("wantedHeldArgument").map(([, call = ""]) => call)),
-    into: new Set(rows("wantedHeldInto").map(([, call = ""]) => call)),
+    into,
+    taken: new Set(
+      rows("wantedHeldTaken")
+        .map(([, call = ""]) => call)
+        .filter((call) => !into.has(call)),
+    ),
     stored: unique(rows("wantedHeldStored").map(([, object = ""]) => object)),
     partCalls: rows("wantedHeldPartCall").map(([, call = "", member = ""]) => ({
       call,

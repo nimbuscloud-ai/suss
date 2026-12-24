@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { heldUsesOf } from "./index.js";
+import { heldUsesOf, TAKEN_OUT_QUESTION } from "./index.js";
 
 type Facts = Array<[string, ...string[]]>;
 
@@ -28,6 +28,19 @@ const SETUP: Facts = [
   ["binds", "main#setup", "setupFn"],
   ["paramOf", "setupFn", "0", "setupFn#server"],
   ["call", "setupCall", "main#setup"],
+];
+
+/** `const { setup } = helpers`, and the app as the argument of a call whose callee each test states. */
+const TAKEN_OUT: Facts = [
+  ...BUILT,
+  ["callArg", "setupCall", "0", "main#app"],
+  ["binds", "main#setup", "main#taken"],
+  ["readsProperty", "main#taken", "main#helpers", "setup"],
+  ["binds", "main#helpers", "helpers"],
+  ["objectValue", "helpers"],
+  ["holdsProperty", "helpers", "setup", "setupFn"],
+  ["func", "setupFn"],
+  ["paramOf", "setupFn", "0", "setupFn#server"],
 ];
 
 describe("where an app goes", () => {
@@ -59,22 +72,53 @@ describe("where an app goes", () => {
     ]);
   });
 
-  it("follows it into a function taken out of an object, `const { setup } = helpers`", () => {
+  it("follows it into a function taken out of an object when that is asked, and says only the call shows it", () => {
     const uses = usesAfter([
-      ...BUILT,
-      ["callArg", "setupCall", "0", "main#app"],
+      ...TAKEN_OUT,
       ["call", "setupCall", "main#setup"],
-      ["binds", "main#setup", "main#taken"],
-      ["readsProperty", "main#taken", "main#helpers", "setup"],
-      ["binds", "main#helpers", "helpers"],
-      ["objectValue", "helpers"],
-      ["holdsProperty", "helpers", "setup", "setupFn"],
-      ["func", "setupFn"],
-      ["paramOf", "setupFn", "0", "setupFn#server"],
+      [TAKEN_OUT_QUESTION, "made"],
     ]);
 
     expect(uses.places).toContain("setupFn#server");
-    expect([...uses.into]).toEqual(["setupCall"]);
+    expect([...uses.taken]).toEqual(["setupCall"]);
+    expect([...uses.into]).toEqual([]);
+  });
+
+  it("stops at the call into such a function when it isn't asked", () => {
+    const uses = usesAfter([...TAKEN_OUT, ["call", "setupCall", "main#setup"]]);
+
+    expect(uses.places).not.toContain("setupFn#server");
+    expect(uses.arguments).toEqual(["setupCall"]);
+    expect([...uses.taken, ...uses.into]).toEqual([]);
+  });
+
+  it("doesn't follow it through a `bind`, which moves the arguments", () => {
+    const uses = usesAfter([
+      ...TAKEN_OUT,
+      [TAKEN_OUT_QUESTION, "made"],
+      ["call", "setupCall", "main#bound"],
+      ["call", "main#bound", "bindRead"],
+      ["readsProperty", "bindRead", "main#setup", "bind"],
+      ["returnsReceiver", "bind"],
+      ["callArg", "main#bound", "1", "main#options"],
+    ]);
+
+    expect(uses.places).not.toContain("setupFn#server");
+    expect(uses.arguments).toEqual(["setupCall"]);
+    expect([...uses.taken, ...uses.into]).toEqual([]);
+  });
+
+  it("doesn't follow it into the second choice of `custom || setup`", () => {
+    const uses = usesAfter([
+      ...TAKEN_OUT,
+      [TAKEN_OUT_QUESTION, "made"],
+      ["call", "setupCall", "main#either"],
+      ["fallbackBranch", "main#either", "main#custom"],
+      ["fallbackBranch", "main#either", "main#setup"],
+    ]);
+
+    expect(uses.places).not.toContain("setupFn#server");
+    expect([...uses.taken, ...uses.into]).toEqual([]);
   });
 
   it("lists a call it is passed to, by position or by keyword", () => {

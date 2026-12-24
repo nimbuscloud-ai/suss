@@ -169,6 +169,7 @@ async function statedFor(
   project.addSourceFilesAtPaths([
     path.join(root, "**/*.ts"),
     path.join(root, "**/*.tsx"),
+    ...(compilerOptions.allowJs === true ? [path.join(root, "**/*.js")] : []),
   ]);
   const adapter = createTypeScriptAdapter({
     project,
@@ -712,37 +713,130 @@ describe("where an app the pack builds goes", () => {
     expect(unread(entries)).toEqual([]);
   });
 
-  it("follows the app into a function taken out of an object, and says what it meets there", async () => {
+  // Discovery doesn't list the routes these functions add, so the call has
+  // to stay in the list, or a request to one is reported as going nowhere.
+  const PAGES = {
+    "src/pages.js": `
+      function mountPages(app) {
+        app.get("/notes.txt", (req, res) => res.status(200).json({ ok: true }));
+      }
+      function createPages(options) {
+        return { mountPages };
+      }
+      module.exports = { createPages, mountPages, pages: { mountPages } };
+    `,
+  };
+
+  const serverThat = (setup: string) => `
+    const express = require("express");
+    module.exports = function build(options) {
+      const app = express();
+      app.get("/orders", (req, res) => res.json({}));
+      ${setup}
+      return app;
+    };
+  `;
+
+  it.each([
+    [
+      "an object from a function, through a constant",
+      `const pages = require("./pages").createPages(options);
+      pages.mountPages(app);`,
+      "pages.mountPages",
+    ],
+    [
+      "an object from a function, called directly",
+      `require("./pages").createPages(options).mountPages(app);`,
+      `require("./pages").createPages(options).mountPages`,
+    ],
+    [
+      "a function taken out of a module",
+      `const { mountPages } = require("./pages");
+      mountPages(app);`,
+      "mountPages",
+    ],
+    [
+      "a function taken out of an object a module exports",
+      `const { mountPages } = require("./pages").pages;
+      mountPages(app);`,
+      "mountPages",
+    ],
+    [
+      "a function with an argument bound to it",
+      `const { mountPages } = require("./pages");
+      mountPages.bind(null)(app);`,
+      "mountPages.bind(null)",
+    ],
+  ])("covers any path at a call into %s", async (_name, setup, written) => {
+    const entries = await statedFor(
+      { "src/server.js": serverThat(setup), ...PAGES },
+      withRunner,
+      { allowJs: true },
+    );
+
+    expect(unread(entries)).toEqual([[written, null]]);
+  });
+
+  it("covers any path at each such call, and at one that is imported", async () => {
     const entries = await statedFor(
       {
         "src/server.ts": `
           import express from "express";
-          import { helpers } from "./helpers";
+          import { createPages, pages } from "./pages";
 
-          const { addHealth, addDocs } = helpers;
           const app = express();
           app.get("/orders", (req, res) => res.json({}));
-          addHealth(app);
-          addDocs(app);
+          const { mountPages } = pages;
+          mountPages(app);
+          const made = createPages();
+          made.mountPages(app);
         `,
-        "src/helpers.ts": `
+        "src/pages.ts": `
           import type { Express } from "express";
-          import { mountDocs } from "docs-kit";
 
-          function addHealth(server: Express) {
-            server.get("/health", (req, res) => res.json({ ok: true }));
+          function mountPages(app: Express) {
+            app.get("/notes.txt", (req, res) => res.json({ ok: true }));
           }
 
-          function addDocs(server: Express) {
-            mountDocs(server);
-          }
-
-          export const helpers = { addHealth, addDocs };
+          export const pages = { mountPages };
+          export const createPages = () => ({ mountPages });
         `,
       },
       withRunner,
     );
 
-    expect(unread(entries)).toEqual([["mountDocs", null]]);
+    expect(unread(entries)).toEqual([
+      ["made.mountPages", null],
+      ["mountPages", null],
+    ]);
+  });
+
+  it("keeps the mount of another app inside such a function", async () => {
+    const entries = await statedFor(
+      {
+        "src/server.js": serverThat(`
+          const { mountPages } = require("./pages");
+          mountPages(app);
+        `),
+        "src/pages.js": `
+          const express = require("express");
+
+          const mountPages = (app) => {
+            const notes = express();
+            notes.get("/today", (req, res) => res.json({ ok: true }));
+            app.use("/notes", notes);
+          };
+
+          module.exports = { mountPages };
+        `,
+      },
+      withRunner,
+      { allowJs: true },
+    );
+
+    expect(unread(entries)).toEqual([
+      ["app.use", null],
+      ["mountPages", null],
+    ]);
   });
 });

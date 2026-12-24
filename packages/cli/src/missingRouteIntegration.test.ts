@@ -394,6 +394,41 @@ describe("an Express app whose client calls a renamed route", () => {
         "}",
       ],
     ],
+    [
+      "a function taken out of an object adds the route",
+      "taken-out",
+      [
+        'import { pages } from "./legacy";',
+        "",
+        "const { addSummary } = pages;",
+        "addSummary(app);",
+      ],
+      [
+        "function addSummary(server: any) {",
+        '  server.get("/api/orders/:id/summary", (req: any, res: any) => res.json({}));',
+        "}",
+        "",
+        "export const pages = { addSummary };",
+      ],
+    ],
+    [
+      "a function of an object another function returns adds the route",
+      "made-object",
+      [
+        'import { createPages } from "./legacy";',
+        "",
+        "const pages = createPages();",
+        "pages.addSummary(app);",
+      ],
+      [
+        "export function createPages() {",
+        "  function addSummary(server: any) {",
+        '    server.get("/api/orders/:id/summary", (req: any, res: any) => res.json({}));',
+        "  }",
+        "  return { addSummary };",
+        "}",
+      ],
+    ],
   ])(
     "reports nothing once %s",
     async (_label, slug, lines, legacy = []) => {
