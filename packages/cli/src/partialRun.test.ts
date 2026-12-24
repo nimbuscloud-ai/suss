@@ -234,6 +234,29 @@ const SEND = `export function send(options: { method: string; path: string }) {
 }
 `;
 
+/** A second barrel that takes an enum from another file, and passes it on the way `written` says. */
+const enumPassedOnBy = (written: string, code = "Code"): Edit => {
+  const barrel = (from: string): string =>
+    `import * as all from "${from}";\n${written}\n`;
+  return {
+    name: `an enum that a second barrel passes on with ${JSON.stringify(written)}`,
+    files: {
+      "src/ok.ts": "export enum Code {\n  Ok = 200,\n}\n",
+      "src/accepted.ts": "export enum Code {\n  Ok = 202,\n}\n",
+      "src/codes.ts": 'export * from "./barrel";\n',
+      "src/orders.ts": `import { Router } from "express";
+import { ${code.split(".")[0]} } from "./codes";
+export const orders = Router();
+orders.get("/orders", (req, res) => {
+  res.status(${code}.Ok).json({});
+});
+`,
+    },
+    before: { "src/barrel.ts": barrel("./ok") },
+    after: { "src/barrel.ts": barrel("./accepted") },
+  };
+};
+
 const EDITS: readonly Edit[] = [
   ...GUARD_EDITS,
   {
@@ -602,6 +625,12 @@ app.listen(3000);
     before: { "src/barrel.ts": 'exports.book = require("./plain").book;\n' },
     after: { "src/barrel.ts": 'exports.book = require("./throwing").book;\n' },
   },
+  enumPassedOnBy("export import Code = all.Code;"),
+  enumPassedOnBy("import Code = all.Code;\nexport { Code };"),
+  enumPassedOnBy(
+    "export namespace Shop {\n  export import Code = all.Code;\n}",
+    "Shop.Code",
+  ),
   {
     name: "a file that a require looks for and doesn't find",
     files: { "src/orders.ts": ordersRequiring('require("./barrel")') },

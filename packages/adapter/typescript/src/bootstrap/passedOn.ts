@@ -75,7 +75,7 @@ function originsOf(
   return origins;
 }
 
-/** The file's statements, with the ones inside an `if` or a block in place of it. */
+/** The file's statements, with the ones inside an `if`, a block or a namespace in place of it. */
 function statementsRunBy(statements: Iterable<ts.Statement>): ts.Statement[] {
   return [...statements].flatMap((statement) => {
     if (ts.isBlock(statement)) {
@@ -88,8 +88,22 @@ function statementsRunBy(statements: Iterable<ts.Statement>): ts.Statement[] {
         ...(elseStatement === undefined ? [] : [elseStatement]),
       ]);
     }
+    if (ts.isModuleDeclaration(statement)) {
+      return statementsRunBy(statementsInNamespace(statement));
+    }
     return [statement];
   });
+}
+
+/** For `namespace Shop.Orders`, the body is the inner namespace. */
+function statementsInNamespace(
+  namespace: ts.ModuleDeclaration,
+): readonly ts.Statement[] {
+  const { body } = namespace;
+  if (body === undefined || ts.isIdentifier(body)) {
+    return [];
+  }
+  return ts.isModuleBlock(body) ? body.statements : [body];
 }
 
 function importedIn(sourceFile: SourceFile): Imported {
@@ -98,8 +112,9 @@ function importedIn(sourceFile: SourceFile): Imported {
   const loads = moduleLoadsOf(sourceFile).map(({ at }) => at.compilerNode);
   const imported = { byName, loads: new Set<ts.Node>(loads) };
   for (const statement of statementsRunBy(file.statements)) {
+    const names = namesAliasedBy(statement);
     for (const name of namesImportedBy(statement)) {
-      byName.set(name, { text: statement.getText(file), names: [] });
+      byName.set(name, { text: statement.getText(file), names });
     }
     for (const declaration of declarationsIn(statement)) {
       const parts = passedParts(declaration.initializer, imported);
@@ -142,6 +157,9 @@ function exportedParts(
   }
   if (ts.isExportAssignment(statement)) {
     return under("export", statement.expression);
+  }
+  if (ts.isImportEqualsDeclaration(statement) && isExported(statement)) {
+    return [{ text: statement.getText(file), names: [statement.name.text] }];
   }
   if (isExported(statement)) {
     return declarationsIn(statement).flatMap(({ name, initializer }) =>
@@ -259,7 +277,8 @@ function partsOfObject(
 
 function isExported(statement: ts.Statement): boolean {
   return (
-    ts.isVariableStatement(statement) &&
+    (ts.isVariableStatement(statement) ||
+      ts.isImportEqualsDeclaration(statement)) &&
     statement.modifiers?.some(
       ({ kind }) => kind === ts.SyntaxKind.ExportKeyword,
     ) === true
@@ -330,6 +349,21 @@ function namesImportedBy(statement: ts.Statement): string[] {
   return ts.isNamespaceImport(bindings)
     ? [...own, bindings.name.text]
     : [...own, ...bindings.elements.map((one) => one.name.text)];
+}
+
+/** `all` for `import book = all.book`, which gives a member of an import another name. */
+function namesAliasedBy(statement: ts.Statement): string[] {
+  if (
+    !ts.isImportEqualsDeclaration(statement) ||
+    ts.isExternalModuleReference(statement.moduleReference)
+  ) {
+    return [];
+  }
+  let from: ts.EntityName = statement.moduleReference;
+  while (ts.isQualifiedName(from)) {
+    from = from.left;
+  }
+  return [from.text];
 }
 
 /**
