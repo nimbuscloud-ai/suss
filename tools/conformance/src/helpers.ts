@@ -443,11 +443,9 @@ export const QUEUE_HELPER_CASES: readonly HelperCaseSpec[] = [
 ];
 
 /**
- * Fourteen helper forms for table reads and writes (DynamoDB in TypeScript,
- * SQLAlchemy in Python, `pg` in Ruby): the eleven string-target forms,
- * `access-param` (read vs write verb as a parameter), `filter-param` (filter
- * columns passed through the helper), and `env-prefix` (table prefix read from
- * `STAGE`).
+ * Helper forms for table reads and writes (DynamoDB, SQLAlchemy, `pg`).
+ * `access-param` and `filter-param` are only here, because only a table call
+ * has a read or write mode and columns to select by.
  */
 export const TABLE_HELPER_CASES: readonly HelperCaseSpec[] = [
   {
@@ -548,6 +546,38 @@ export const TABLE_HELPER_CASES: readonly HelperCaseSpec[] = [
     invocations: [
       { caller: "orders", partialSuffix: "_orders" },
       { caller: "users", partialSuffix: "_users" },
+    ],
+  },
+  {
+    name: "dict-caller",
+    description:
+      "One caller gets the helper from an object, dict, or hash by a key it's given.",
+    helpers: ["loadRow"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "users", args: ["load"], mayBeUnread: true },
+    ],
+  },
+  {
+    name: "library-caller",
+    description: "One caller hands the helper to a library, which calls it.",
+    helpers: ["loadRow"],
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "spread-caller",
+    description: "One caller spreads a list into the helper's parameters.",
+    helpers: ["loadRow"],
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "exported-helper",
+    description:
+      "The package exports the helper, so a project suss doesn't read can call it.",
+    helpers: ["loadRow"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "loadRow", args: ["runtime_items"], unknown: true },
     ],
   },
 ];

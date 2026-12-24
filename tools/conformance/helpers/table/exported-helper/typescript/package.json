@@ -1,0 +1,6 @@
+{
+  "name": "shop-tables",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": "./main.ts"
+}
