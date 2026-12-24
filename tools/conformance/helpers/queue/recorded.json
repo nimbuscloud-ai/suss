@@ -429,5 +429,145 @@
         "partialSuffix": "-users"
       }
     ]
+  },
+  "dict-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "library-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "spread-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "users",
+        "queue": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "exported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "publish",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "publish",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "queue": "orders"
+      },
+      {
+        "caller": "publish",
+        "queue": "runtime-queue",
+        "unknown": true
+      }
+    ]
   }
 }
