@@ -116,12 +116,20 @@ A stop that passes shows you the report. The baseline moves up to the current co
 
 ## CLI version
 
-The hooks run the project's suss, the one `node_modules/.bin/suss` runs, when it's the plugin's release or newer. Otherwise they run the plugin's copy:
+The hooks run the project's suss, the one `node_modules/.bin/suss` runs, when somebody installed it and it's the plugin's release or newer. Otherwise they run the plugin's copy:
 
 - a `@suss/cli` installed beside the plugin, or else
 - the release the plugin was built against, which `npx` fetches once and caches.
 
-The plugin's version is that release's version.
+The plugin's version is that release's version. `npx` uses the registry in your own `~/.npmrc` and doesn't read an `.npmrc` in the project.
+
+If your team checks `node_modules` into git, the hooks and the MCP server run the plugin's copy. You see one line about it in each session:
+
+```
+The suss plugin runs its own @suss/cli 0.42.4 here instead of the project's @suss/cli 0.43.0, because git tracks files the project's copy loads, such as node_modules/@suss/cli/dist/bin.js.
+```
+
+suss loads a [pack of your own](/reference/cli/extract#custom-packs) from the `node_modules` it is installed in, so the plugin's copy can't load one that is only in the project. The report when the agent stops then has a `readFailed` entry that says `Unknown pack` and the pack's name. Install `@suss/cli` and the pack with your package manager instead of checking them in, and the hooks run the project's copy again.
 
 ## The change list
 

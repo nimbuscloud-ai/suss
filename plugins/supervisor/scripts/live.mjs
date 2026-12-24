@@ -60,13 +60,38 @@ export async function askLiveServer(projectDir, args, timeoutMs, notBefore) {
  */
 function liveSocketOf(projectDir) {
   try {
-    const record = JSON.parse(
+    const { socket } = JSON.parse(
       fs.readFileSync(liveRecordOf(projectDir), "utf8"),
     );
-    return typeof record?.socket === "string" ? record.socket : null;
+    return typeof socket === "string" && isServersSocket(socket, projectDir)
+      ? socket
+      : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether this is the socket that this user's server for the project
+ * listens on. The server makes the name from the project's real path. Its
+ * folder isn't compared, because the server's temp folder can be another
+ * one than the hook's.
+ *
+ * @param {string} socket
+ * @param {string} projectDir
+ * @returns {boolean}
+ */
+function isServersSocket(socket, projectDir) {
+  const name = `suss-${projectDigest(projectDir)}`;
+  if (process.platform === "win32") {
+    return socket === `\\\\.\\pipe\\${name}`;
+  }
+
+  if (path.basename(socket) !== `${name}.sock`) {
+    return false;
+  }
+  const file = fs.lstatSync(socket);
+  return file.isSocket() && file.uid === process.getuid?.();
 }
 
 /**
@@ -82,11 +107,19 @@ export function liveRecordOf(projectDir) {
   if (chosen === undefined || chosen === "") {
     return path.join(projectDir, ".suss", "live", "server.json");
   }
-  const digest = createHash("sha256")
+  return path.join(
+    path.resolve(chosen),
+    "live",
+    `${projectDigest(projectDir)}.json`,
+  );
+}
+
+/** @param {string} projectDir */
+function projectDigest(projectDir) {
+  return createHash("sha256")
     .update(fs.realpathSync(path.resolve(projectDir)))
     .digest("hex")
     .slice(0, 16);
-  return path.join(path.resolve(chosen), "live", `${digest}.json`);
 }
 
 /**

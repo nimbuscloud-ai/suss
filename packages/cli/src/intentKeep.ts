@@ -37,6 +37,7 @@ import {
   unique,
 } from "./intentDraftCommand.js";
 import { draftedWhen } from "./intentWhen.js";
+import { whyDraftLeftAlone } from "./leftAlone.js";
 
 import type {
   BehavioralSummary,
@@ -311,16 +312,22 @@ export function intentKeep(options: IntentKeepOptions): number {
     options.audience,
   );
   const dir = path.resolve(options.into ?? DEFAULT_INTO);
-  fs.mkdirSync(dir, { recursive: true });
   const written: string[] = [];
   for (const doc of result.kept) {
     const target = path.join(dir, doc.file);
+    const leftAlone = whyDraftLeftAlone(target);
+    if (leftAlone !== null) {
+      result.skipped.push(`${doc.boundary}: ${leftAlone}`);
+      continue;
+    }
+
     if (fs.existsSync(target)) {
       result.skipped.push(
         `${doc.boundary}: ${target} already exists, so merge the two by hand.`,
       );
       continue;
     }
+    fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(target, doc.yaml);
     written.push(target);
   }

@@ -2,22 +2,30 @@
  * Which suss the hooks run, and running it.
  *
  * The project's own suss comes first, the one `node_modules/.bin/suss`
- * runs, provided it is the release this plugin was built against or a
- * newer one, because the hooks use flags older releases lack. Then the
- * plugin's own copy: a `@suss/cli` installed beside the plugin, or else
- * the pinned release fetched once through npx. The pin is the plugin's
- * version, which moves in step with suss.
+ * runs, provided somebody installed it and it is the release this plugin
+ * was built against or a newer one, because the hooks use flags older
+ * releases lack. Then the plugin's own copy: a `@suss/cli` installed
+ * beside the plugin, or else the pinned release fetched once through
+ * npx. The pin is the plugin's version, which moves in step with suss.
  */
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
+import { whyNotInstalled } from "./checkedIn.mjs";
 import { askLiveServer } from "./live.mjs";
-import { readJson } from "./session.mjs";
+import { foldersUp, readJson } from "./session.mjs";
 
+/** @typedef {import("./types.js").GitMemory} GitMemory */
 /** @typedef {import("./types.js").SussCommand} SussCommand */
 /** @typedef {import("./types.js").SussRun} SussRun */
+
+const SCRIPTS = path.dirname(fileURLToPath(import.meta.url));
+
+/** The variable that tells a fetched suss which project to run in. */
+export const PROJECT_VARIABLE = "SUSS_PLUGIN_PROJECT";
 
 /**
  * The suss release this plugin was built against.
@@ -34,97 +42,168 @@ export function pinnedVersion(pluginRoot) {
 }
 
 /**
- * How to run one of suss's executables: the project's copy, the
- * plugin's, or the pinned release through npx.
+ * How to run one of suss's executables: the copy installed in the
+ * project, the plugin's, or the pinned release through npx.
  *
- * @param {{ pkg: string, bin: string, projectDir: string, pluginRoot: string }} where
+ * @param {{ pkg: string, bin: string, projectDir: string, pluginRoot: string, memory?: GitMemory | undefined }} where
  * @returns {SussCommand}
  */
-export function findExecutable({ pkg, bin, projectDir, pluginRoot }) {
+export function findExecutable(where) {
+  const { pkg, bin, projectDir, pluginRoot, memory } = where;
+  const own = pluginsOwn(where);
+  const project = findPackage(pkg, bin, projectDir);
   const pinned = pinnedVersion(pluginRoot);
-  const project = installedBin(pkg, bin, projectDir, "project");
-  if (project !== null && atLeast(project.version, pinned)) {
-    return project;
-  }
-
-  const own = installedBin(pkg, bin, pluginRoot, "plugin");
-  if (own !== null) {
+  if (project === null || !atLeast(project.version, pinned)) {
     return own;
   }
+
+  // Both are the same file when somebody works on the plugin itself.
+  if (own.prefix[0] === project.file) {
+    return own;
+  }
+
+  const why = whyNotInstalled(project.dir, SCRIPTS, memory);
+  if (why === null) {
+    return runWithNode(project, "project");
+  }
   return {
-    command: process.platform === "win32" ? "npx.cmd" : "npx",
-    prefix: ["--yes", `--package=${pkg}@${pinned ?? "latest"}`, bin],
-    from: "npx",
-    version: pinned,
-    shell: process.platform === "win32",
+    ...own,
+    leftOut: `The suss plugin runs its own ${named(pkg, own.version)} here instead of the project's ${named(pkg, project.version)}, because ${why}.`,
   };
 }
 
 /**
+ * The package with as much of its version as looks like one, because a
+ * manifest can have any text there.
+ *
+ * @param {string} pkg
+ * @param {string | null} version
+ */
+function named(pkg, version) {
+  const [shown] = /^\d+\.\d+\.\d+[\w.+-]*/.exec(version ?? "") ?? [];
+  return shown === undefined ? pkg : `${pkg} ${shown}`;
+}
+
+/**
+ * npm takes a package, settings and programs from the folder it starts
+ * in, and this has to be the plugin's own suss. So npx starts beside
+ * this script, and the script it runs there goes back to the project.
+ *
+ * @param {{ pkg: string, bin: string, projectDir: string, pluginRoot: string }} where
+ * @returns {SussCommand}
+ */
+function pluginsOwn({ pkg, bin, projectDir, pluginRoot }) {
+  const beside = findPackage(pkg, bin, pluginRoot);
+  if (beside !== null) {
+    return runWithNode(beside, "plugin");
+  }
+  const pinned = pinnedVersion(pluginRoot);
+  return {
+    command: process.platform === "win32" ? "npx.cmd" : "npx",
+    prefix: [
+      "--yes",
+      `--package=${pkg}@${pinned ?? "latest"}`,
+      "node",
+      "runFetched.mjs",
+      pkg,
+      bin,
+    ],
+    from: "npx",
+    version: pinned,
+    shell: process.platform === "win32",
+    cwd: SCRIPTS,
+    env: { [PROJECT_VARIABLE]: projectDir },
+  };
+}
+
+/**
+ * The suss the hooks run in this project. With a session, git's answer
+ * and the line about a copy that is left out go into its record.
+ *
  * @param {string} projectDir
  * @param {string} pluginRoot
+ * @param {import("./types.js").SussMemory} [session]
  */
-export function findSuss(projectDir, pluginRoot) {
-  return findExecutable({
+export function findSuss(projectDir, pluginRoot, session) {
+  const suss = findExecutable({
     pkg: "@suss/cli",
     bin: "suss",
     projectDir,
     pluginRoot,
+    memory: session,
   });
+  if (suss.leftOut !== undefined) {
+    session?.setLeftOut(suss.leftOut);
+  }
+  return suss;
 }
 
 /**
- * The package's executable, looked up the way node looks up a package:
- * in `node_modules` here and in every directory above.
+ * Starts an executable `findExecutable` found, so that it works in the
+ * project wherever it has to start.
+ *
+ * @param {SussCommand} found
+ * @param {string[]} args
+ * @param {import("node:child_process").SpawnOptions & { cwd: string }} options
+ */
+export function startExecutable(found, args, options) {
+  return spawn(found.command, [...found.prefix, ...args], {
+    ...options,
+    cwd: found.cwd ?? options.cwd,
+    env: { ...(options.env ?? process.env), ...found.env },
+    shell: found.shell,
+  });
+}
+
+/** @typedef {{ dir: string, file: string, version: string | null }} FoundPackage */
+
+/**
+ * @param {FoundPackage} found
+ * @param {SussCommand["from"]} from
+ * @returns {SussCommand}
+ */
+function runWithNode({ file, version }, from) {
+  return {
+    command: process.execPath,
+    prefix: [file],
+    from,
+    version,
+    shell: false,
+  };
+}
+
+/**
+ * The package and its executable, looked up the way node looks up a
+ * package: in `node_modules` here and in every directory above.
  *
  * @param {string} pkg
  * @param {string} bin
  * @param {string} fromDir
- * @param {SussCommand["from"]} from
- * @returns {SussCommand | null}
+ * @returns {FoundPackage | null}
  */
-function installedBin(pkg, bin, fromDir, from) {
-  for (const dir of directoriesUp(path.resolve(fromDir))) {
-    const manifestPath = path.join(dir, "node_modules", pkg, "package.json");
+export function findPackage(pkg, bin, fromDir) {
+  for (const above of foldersUp(path.resolve(fromDir))) {
+    const dir = path.join(above, "node_modules", pkg);
     const manifest =
-      /** @type {{ bin?: string | Record<string, string>, version?: string } | null} */ (
-        readJson(manifestPath, null)
+      /** @type {{ bin?: Record<string, string>, version?: string } | null} */ (
+        readJson(path.join(dir, "package.json"), null)
       );
-    if (manifest === null) {
-      continue;
-    }
-
-    const relative =
-      typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.[bin];
-    const file =
-      typeof relative === "string"
-        ? path.join(path.dirname(manifestPath), relative)
-        : null;
+    const relative = manifest?.bin?.[bin];
+    const file = typeof relative === "string" ? path.join(dir, relative) : null;
     // A workspace checkout that was never built has the manifest and no
     // executable, so keep looking.
     if (file === null || !fs.existsSync(file)) {
       continue;
     }
+
+    const version = manifest?.version;
     return {
-      command: process.execPath,
-      prefix: [file],
-      from,
-      version: typeof manifest.version === "string" ? manifest.version : null,
-      shell: false,
+      dir,
+      file,
+      version: typeof version === "string" ? version : null,
     };
   }
   return null;
-}
-
-/** @param {string} start */
-function directoriesUp(start) {
-  const dirs = [start];
-  let dir = start;
-  while (path.dirname(dir) !== dir) {
-    dir = path.dirname(dir);
-    dirs.push(dir);
-  }
-  return dirs;
 }
 
 /**
@@ -213,9 +292,8 @@ function runCli(suss, args, options) {
     });
   }
   return new Promise((resolve) => {
-    const child = spawn(suss.command, [...suss.prefix, ...args], {
+    const child = startExecutable(suss, args, {
       cwd: options.cwd,
-      shell: suss.shell,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, SUSS_NO_UPDATE_NOTICE: "1" },
     });

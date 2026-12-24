@@ -66,7 +66,26 @@ export async function handleEvent(event, input, context) {
   if (recordOutOfReach(context.projectDir)) {
     return event === "session-start" ? RECORD_OUT_OF_REACH : null;
   }
-  return handler(input, context);
+  const output = await handler(input, context);
+  return alsoSay(sessionOf(input, context).takeLeftOut(), output);
+}
+
+/**
+ * Adds a line for the developer to what a hook prints.
+ *
+ * @param {string | null} line
+ * @param {HookOutput} output
+ * @returns {HookOutput}
+ */
+function alsoSay(line, output) {
+  if (line === null) {
+    return output;
+  }
+  const said = output?.systemMessage;
+  return {
+    ...output,
+    systemMessage: typeof said === "string" ? `${line}\n${said}` : line,
+  };
 }
 
 /** Said once, at the start, because no record can say that it was said. */
@@ -287,7 +306,7 @@ async function sessionEnded(input, context) {
  * @returns {Promise<HookOutput>}
  */
 async function stopReport(session, context, deadline) {
-  const suss = findSuss(context.projectDir, context.pluginRoot);
+  const suss = findSuss(context.projectDir, context.pluginRoot, session);
   const run = (/** @type {string[]} */ args) =>
     runSuss(suss, args, {
       cwd: context.projectDir,

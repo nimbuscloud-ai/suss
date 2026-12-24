@@ -756,6 +756,26 @@ describe("check --base", () => {
     ]);
   });
 
+  it("reads a folder of the same repository that the project lists, without a word about the cache", async () => {
+    const config = JSON.parse(
+      fs.readFileSync(path.join(project, "suss.json"), "utf8"),
+    );
+    config.read[0].dir = "../..";
+    config.read[0].project = "../../tsconfig.json";
+    const api = path.join(project, "services", "api");
+    writeFiles(api, { "suss.json": JSON.stringify(config) });
+    commit("base");
+    edit(ADD_409);
+
+    const run = await quietly(["check", "--base", "HEAD", "--json"], api);
+
+    expect(run.exit, run.stderr).toBe(0);
+    expect(
+      JSON.parse(run.stdout).findings.map((f: { kind: string }) => f.kind),
+    ).toEqual(["unhandledProviderCase"]);
+    expect(run.stderr).not.toContain("extraction cache off");
+  });
+
   it("refuses a project --dir names that is not in a git repository", async () => {
     fs.rmSync(path.join(project, ".git"), { recursive: true, force: true });
 

@@ -18,7 +18,12 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { checkoutOf } from "./checkout.js";
-import { obstacleOnTheWay } from "./linkedFolders.js";
+import {
+  isInRepositoryOf,
+  linkOutOnTheWayTo,
+  type Obstacle,
+  obstacleOnTheWay,
+} from "./linkedFolders.js";
 
 export const CACHE_DIR_ENV = "SUSS_CACHE_DIR";
 
@@ -66,13 +71,7 @@ export function extractionCacheDirFor(projectDir: string): string | null {
   const shared = placeInRepository(projectDir);
   const root = chosenCacheRoot();
   if (root !== null) {
-    return path.join(
-      root,
-      "cache",
-      shared === null
-        ? projectKey(projectDir)
-        : hashKey(`${shared.commonDir}\u0000${shared.relative}`),
-    );
+    return cacheInChosen(root, projectDir, shared);
   }
   if (shared === null || shared.main === null) {
     return cacheUnder(projectDir, []);
@@ -80,6 +79,66 @@ export function extractionCacheDirFor(projectDir: string): string | null {
   return cacheUnder(
     shared.main,
     shared.relative.split(path.sep).filter((part) => part !== ""),
+  );
+}
+
+/** Where the cache of one read goes. */
+export type CachePlace =
+  /** Where `extractionCacheDirFor` puts it. */
+  | { kind: "own" }
+  /** In `dir`, which is also where it goes with `--cache-dir` set to `root`. */
+  | { kind: "inProject"; root: string; dir: string }
+  | { kind: "none" };
+
+/**
+ * Where the cache goes when the project at `project` has suss read
+ * `folder`. What a project says to read can be in another repository, and
+ * suss writes only into the one it was pointed at, so that cache goes
+ * beside the project's own. It's none, after saying why, when the way to
+ * the project itself or to that place leads through a link out of the
+ * repository. For a folder the user typed, both are that folder.
+ */
+export function cachePlaceFor(folder: string, project: string): CachePlace {
+  if (chosenCacheRoot() !== null) {
+    return { kind: "own" };
+  }
+
+  const linkOut = linkOutOnTheWayTo(project);
+  if (linkOut !== null) {
+    sayCacheIsOff(linkOut);
+    return { kind: "none" };
+  }
+
+  if (folder === project || isInRepositoryOf(project, folder)) {
+    return { kind: "own" };
+  }
+
+  const cache = extractionCacheDirFor(project);
+  if (cache === null) {
+    return { kind: "none" };
+  }
+  const root = path.dirname(cache);
+  const dir = cacheInChosen(root, folder, placeInRepository(folder));
+  const obstacle = obstacleOnTheWay(cache, [path.basename(dir)]);
+  if (obstacle !== null) {
+    sayCacheIsOff(obstacle);
+    return { kind: "none" };
+  }
+  return { kind: "inProject", root, dir };
+}
+
+/** The folder for one project under `root`, which many projects can share. */
+function cacheInChosen(
+  root: string,
+  projectDir: string,
+  shared: PlaceInRepository | null,
+): string {
+  return path.join(
+    root,
+    "cache",
+    shared === null
+      ? projectKey(projectDir)
+      : hashKey(`${shared.commonDir}\u0000${shared.relative}`),
   );
 }
 
@@ -91,21 +150,44 @@ function cacheUnder(base: string, project: readonly string[]): string | null {
     return path.join(base, ...inside);
   }
 
-  if (!obstaclesSaid.has(obstacle.at)) {
-    obstaclesSaid.add(obstacle.at);
-    process.stderr.write(
-      `[suss] extraction cache off: ${obstacle.at} ${obstacle.why}. Pass --cache-dir <path> to keep the cache somewhere else.\n`,
-    );
-  }
+  sayCacheIsOff(obstacle);
   return null;
 }
 
-const obstaclesSaid = new Set<string>();
+const CACHE_OFF = "[suss] extraction cache off:";
+
+function sayCacheIsOff({ at, why }: Obstacle): void {
+  sayOnce(
+    `${CACHE_OFF} ${at} ${why}. Pass --cache-dir <path> to keep the cache somewhere else.`,
+  );
+}
+
+/** Says again what a read in a process of its own printed about its cache, for a command that keeps the rest to itself. */
+export function repeatCacheIsOff(output: string): void {
+  for (const line of output.split("\n")) {
+    if (line.startsWith(CACHE_OFF)) {
+      sayOnce(line);
+    }
+  }
+}
+
+function sayOnce(line: string): void {
+  if (!linesSaid.has(line)) {
+    linesSaid.add(line);
+    process.stderr.write(`${line}\n`);
+  }
+}
+
+const linesSaid = new Set<string>();
+
+interface PlaceInRepository {
+  commonDir: string;
+  main: string | null;
+  relative: string;
+}
 
 /** Where `projectDir` is in its repository, the same for every worktree, or null outside git. */
-function placeInRepository(
-  projectDir: string,
-): { commonDir: string; main: string | null; relative: string } | null {
+function placeInRepository(projectDir: string): PlaceInRepository | null {
   const checkout = checkoutOf(projectDir);
   if (checkout === null) {
     return null;

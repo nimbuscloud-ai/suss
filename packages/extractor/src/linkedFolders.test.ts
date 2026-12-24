@@ -5,7 +5,12 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createCacheLayer } from "./cache.js";
-import { mayBeLink, mayHaveLinkIn, obstacleOnTheWay } from "./linkedFolders.js";
+import {
+  linkOutOnTheWayTo,
+  mayBeLink,
+  mayHaveLinkIn,
+  obstacleOnTheWay,
+} from "./linkedFolders.js";
 import { NOTHING_UNREAD } from "./runUnread.js";
 
 let work: string;
@@ -101,6 +106,32 @@ describe("a machine that ran out of something", () => {
       expect(() => mayHaveLinkIn(work)).toThrow(error);
     },
   );
+});
+
+describe("the way to a folder outside git", () => {
+  it("counts a link out of the folder suss was started in, and no other", () => {
+    const started = path.join(work, "started");
+    const elsewhere = path.join(work, "elsewhere");
+    fs.mkdirSync(path.join(started, "api"), { recursive: true });
+    fs.mkdirSync(path.join(elsewhere, "api"), { recursive: true });
+    fs.symlinkSync(elsewhere, path.join(started, "out"));
+    fs.symlinkSync("api", path.join(started, "in"));
+    fs.symlinkSync(elsewhere, path.join(work, "machine"));
+    vi.spyOn(process, "cwd").mockReturnValue(started);
+
+    expect(linkOutOnTheWayTo(path.join(started, "out", "api"))).toEqual({
+      at: path.join(started, "out"),
+      why: "is a link that leads out of the repository",
+    });
+    for (const folder of [
+      started,
+      path.join(started, "in"),
+      path.join(work, "machine", "api"),
+      path.join(started, "not-there", "api"),
+    ]) {
+      expect(linkOutOnTheWayTo(folder), folder).toBeNull();
+    }
+  });
 });
 
 it("finds no link in a folder that isn't there", () => {

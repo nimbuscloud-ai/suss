@@ -25,6 +25,7 @@ import {
   render,
   slug,
 } from "./intentDraftCommand.js";
+import { saysLeftAlone, writeDrafts } from "./leftAlone.js";
 import { UsageError } from "./usageError.js";
 
 import type { BoundaryIntentSummary, IntentSummary } from "@suss/intent-ir";
@@ -196,6 +197,9 @@ export function prdDraft(options: PrdDraftOptions): number {
     return 1;
   }
 
+  if (saysLeftAlone(dir)) {
+    return 1;
+  }
   const existing = docsIn(dir, PRD_DOC);
   if (existing.length > 0 && destination.overExisting === "refuse") {
     throw new UsageError(
@@ -203,12 +207,10 @@ export function prdDraft(options: PrdDraftOptions): number {
     );
   }
 
-  fs.mkdirSync(dir, { recursive: true });
-  for (const doc of result.drafted) {
-    fs.writeFileSync(path.join(dir, doc.file), doc.yaml);
+  const count = writeDrafts(dir, result.drafted);
+  if (count === 0) {
+    return 1;
   }
-
-  const count = result.drafted.length;
   process.stdout.write(
     `Drafted ${count} PRD${count === 1 ? "" : "s"} in ${dir}, ` +
       "each with a scenario per outcome and the words left blank. Write the " +

@@ -5,7 +5,8 @@
  * listens on a socket whose path comes from the repository root, and
  * writes that path to `.suss/live/server.json` for a hook to find. A
  * server that starts later has the first one build for it, and takes
- * the socket over if the first one goes away.
+ * the socket over if the first one goes away. When the first one is
+ * another user's, the later one builds for itself.
  *
  * A request is one line of JSON and so is the reply. A hook sends the
  * arguments it would give the CLI and gets back what the CLI would have
@@ -178,10 +179,10 @@ export class LiveSocket {
   private async readThroughOwner(
     summaryDir: string,
   ): Promise<BuildReport | null> {
-    const reply = await request(this.socketPath, {
-      kind: "read",
-      outDir: summaryDir,
-    });
+    const reply =
+      socketOwnerAt(this.socketPath) === "thisUser"
+        ? await request(this.socketPath, { kind: "read", outDir: summaryDir })
+        : null;
     if (
       reply !== null &&
       "report" in reply &&
@@ -424,6 +425,24 @@ function listens(
   });
 }
 
+/**
+ * Whose file is at the socket's path. Two users of one machine can read the
+ * same folder, and then their servers have the same path in a temp folder
+ * they share. A server only talks to a server of its own user. Windows
+ * doesn't say who a pipe belongs to.
+ */
+function socketOwnerAt(socketPath: string): "thisUser" | "otherUser" | "none" {
+  if (process.platform === "win32") {
+    return "thisUser";
+  }
+
+  const file = fs.lstatSync(socketPath, { throwIfNoEntry: false });
+  if (file === undefined) {
+    return "none";
+  }
+  return file.uid === process.getuid?.() ? "thisUser" : "otherUser";
+}
+
 /** The errors a connect gets when no server is listening at the path. */
 const NOBODY_LISTENING = new Set(["ECONNREFUSED", "ENOENT", "ENOTSOCK"]);
 
@@ -431,8 +450,13 @@ const NOBODY_LISTENING = new Set(["ECONNREFUSED", "ENOENT", "ENOTSOCK"]);
  * Whether a connect to the socket is refused. A server that accepts the
  * connection is alive, whether or not it replies in time, so a connect
  * that neither succeeds nor fails within the wait counts as alive too.
+ * Another user's socket stays theirs, so it isn't tried.
  */
 async function nobodyAccepts(socketPath: string): Promise<boolean> {
+  if (socketOwnerAt(socketPath) === "otherUser") {
+    return false;
+  }
+
   const socket = net.connect(socketPath);
   try {
     await once(socket, "connect", { signal: AbortSignal.timeout(2000) });

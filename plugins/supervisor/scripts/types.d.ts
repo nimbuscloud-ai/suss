@@ -116,6 +116,31 @@ export interface SussCommand {
   from: "project" | "plugin" | "npx";
   version: string | null;
   shell: boolean;
+  /** Where it has to start, when that isn't the project. */
+  cwd?: string;
+  /** Variables it needs beside the ones the hook has. */
+  env?: Record<string, string>;
+  /** One line that says why the project's copy doesn't run, when the project has a recent one. */
+  leftOut?: string;
+}
+
+/** What git said about the project's copy of a package. */
+export interface GitAnswer {
+  /** The folders git was asked about, and the state of its index then. */
+  askedAt: string;
+  /** Why the plugin doesn't run that copy, or null when somebody installed it. */
+  reason: string | null;
+}
+
+/** Where an answer from git is kept between two runs of the plugin. */
+export interface GitMemory {
+  gitAnswer(): GitAnswer | null;
+  setGitAnswer(answer: GitAnswer): void;
+}
+
+/** What finding suss reads from a session and writes to it. */
+export interface SussMemory extends GitMemory {
+  setLeftOut(line: string): void;
 }
 
 export interface SussRun {

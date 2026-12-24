@@ -45,6 +45,8 @@ A finding decides the run before any run finding does. A run that doesn't pair a
 | [`intent check`](/reference/cli/intent#suss-intent-check) | Every entry of the change list is done or unchecked, and every change is one an entry asked for or an `explained` line keeps. | An entry isn't done; a boundary changed without an entry asking for it; the change list doesn't fit its schema; or `--before` and `--after` are missing, are one folder and one file, or have no summaries file in common. |
 | [`intent keep`](/reference/cli/intent#suss-intent-keep) | At least one document was written. | It didn't write anything, because the entries didn't compile to any document or every document was already there; or `--dir` or `--audience` is missing. |
 
+`infer` and `intent keep` also exit `1` when every file they would write goes through a link out of the repository.
+
 ### Exit `1` from `extract`
 
 - It didn't produce anything and `--allow-empty` wasn't passed. Under `--out-dir`, that means any one extract entry didn't produce anything.

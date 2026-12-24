@@ -92,6 +92,8 @@ A command that extracts keeps a cache so the next run reads only what changed. I
 
 In a git worktree, it goes in the same folder of the main checkout instead, so every worktree of a repository shares one cache. A new worktree's first run reads again only the files that differ from what another checkout stored, as long as both have the same packages installed.
 
+A `suss.json` or a workspace file can list a folder outside the repository, such as `../shared-api`. suss reads it, and keeps its cache in a subfolder of `.suss/cache` in the project you run the command in.
+
 After you install, update or remove a package that a TypeScript project imports, the next run reads the whole project again. suss looks at the package's `package.json` to notice, so it can miss two changes:
 
 - somebody edits a file inside `node_modules`
@@ -117,6 +119,7 @@ Several projects can share one directory, because each gets a subfolder named fo
 | What | Where it goes | With the cache moved |
 |---|---|---|
 | The extraction cache | `.suss/cache` under the folder being read, or the main checkout's in a worktree | A subfolder of the cache directory |
+| The cache of a folder outside the repository that `suss.json` or a workspace file lists | A subfolder of the project's `.suss/cache` | A subfolder of the cache directory |
 | The `map` page and the summaries behind it | `.suss` in the project | A folder for the project under `map` in the cache directory |
 | What you asked for: `-o`, `--into`, `--out-dir`, and the files `init --write` creates | Where you said | Where you said |
 | The update-check stamp, the temporary summaries a bare `check` reads, and the MCP server's socket | The system temp folder | The system temp folder |
@@ -124,6 +127,8 @@ Several projects can share one directory, because each gets a subfolder named fo
 With the cache moved, a command writes into the project only where you asked it to.
 
 If `.suss` or one of the folders above is a link that leads out of the repository, suss doesn't write there. It reads without a cache and says so on stderr, and `map` stops and asks for `--cache-dir`. A link that stays in the repository works like a folder. The same happens when suss can't open `.suss`, for example because another user made it.
+
+`extract` also reads without a cache when the `--dir` or the tsconfig you pass goes through a link out of the repository. To keep a cache for it, pass the folder's own path or `--cache-dir`.
 
 ### Cache size
 

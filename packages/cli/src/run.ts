@@ -1016,6 +1016,7 @@ async function runExtract(args: string[]): Promise<number> {
   const options: ExtractOptions = {
     ...(tsconfig !== undefined ? { tsconfig } : {}),
     ...(values.dir !== undefined ? { dir: values.dir } : {}),
+    ...(tsconfig !== values.project ? { askedBy: root } : {}),
     ...(lang !== undefined && lang !== null ? { lang } : {}),
     frameworks,
     ...(files !== undefined ? { files } : {}),

@@ -517,6 +517,53 @@ describe("LiveSocket", () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
+  it.skipIf(process.getuid === undefined)(
+    "builds for itself and connects to nothing when the socket is another user's",
+    async () => {
+      const root = projectWithOneRoute("/orders");
+      const at = socketPath();
+      let connections = 0;
+      const theirs = net.createServer((socket) => {
+        connections += 1;
+        socket.destroy();
+      });
+      await new Promise<void>((resolve) => theirs.listen(at, resolve));
+      cleanups.push(() => theirs.close());
+      const inode = fs.statSync(at).ino;
+      const me = process.getuid?.() ?? 0;
+      vi.spyOn(process, "getuid").mockReturnValue(me + 1);
+      cleanups.push(() => vi.restoreAllMocks());
+
+      const { project, live } = await open(root, at);
+      await project.build();
+
+      expect(live.owner).toBe(false);
+      expect(connections).toBe(0);
+      expect(fs.statSync(at).ino).toBe(inode);
+      expect(project.lastBuild().failed).toEqual([]);
+      expect(routesIn(project.summaryDir)).toEqual(["/orders"]);
+    },
+    60_000,
+  );
+
+  it("asks the first server on Windows, which doesn't say whose pipe it is", async () => {
+    const root = projectWithOneRoute("/orders");
+    const at = socketPath();
+    const platform = process.platform;
+    cleanups.push(() =>
+      Object.defineProperty(process, "platform", { value: platform }),
+    );
+    await open(root, at);
+
+    Object.defineProperty(process, "platform", { value: "win32" });
+    const { project, live } = await open(root, at);
+    await project.start();
+
+    expect(live.owner).toBe(false);
+    expect(routesIn(project.summaryDir)).toEqual(["/orders"]);
+    expect(project.keptAdapters()).toBe(0);
+  }, 60_000);
+
   it("keeps the socket file of a server that listened after its own was removed", async () => {
     const root = projectWithOneRoute("/orders");
     const at = socketPath();

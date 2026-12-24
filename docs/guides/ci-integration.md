@@ -27,12 +27,12 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.3
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.4
 ```
 
 The action runs `suss extract` at the head of the pull request, checks the base commit out next to it, runs the same extract there, and posts `suss inspect --diff` between the two as one comment. When you push again, it edits that comment.
 
-`@v0.42.3` pins the action to a release. The job runs the same action until you change the tag. A commit SHA in place of the tag pins it to code you've read.
+`@v0.42.4` pins the action to a release. The job runs the same action until you change the tag. A commit SHA in place of the tag pins it to code you've read.
 
 ## Comment format
 
@@ -82,7 +82,7 @@ A comment stops at 65,536 characters. The action renders it with `--budget`, and
 The action reads the packs from the project's `suss.json`, the file `suss init` writes. If there's no such file, it picks the packs `init` would have picked. To choose them yourself, set `extract` to whatever you'd type after `suss extract` on your machine:
 
 ```yaml
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.3
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.4
         with:
           extract: -p tsconfig.json -f hono -f prisma
 ```
@@ -122,7 +122,7 @@ Errors and warnings print in full and info findings are counted. The whole repor
 A later step can test `changed` in its condition:
 
 ```yaml
-      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.3
+      - uses: nimbuscloud-ai/suss/.github/actions/inspect-diff@v0.42.4
         id: suss
         with:
           extract: -p tsconfig.json -f hono

@@ -13,11 +13,13 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { projectNameOf } from "@suss/behavioral-ir/files";
+import { repeatCacheIsOff } from "@suss/extractor";
 import { ADAPTER_SIDES } from "@suss/ir-core";
 
 import { contract } from "./contract.js";
 import {
   builtinDeclarations,
+  cachePlaceOf,
   extract,
   incompletenessPathFor,
   packSidesByName,
@@ -678,8 +680,9 @@ async function readInItsOwnProcess(
   limits: ReadLimits,
   overlaps: Overlaps,
 ): Promise<EntryResult> {
+  const cachePlace = cachePlaceOf(entry.language, sourceOf(entry, root));
   const { result, besideOthers } = await overlaps.during(() =>
-    readInChild(entry, root, out, limits),
+    readInChild(entry, root, out, limits, cachePlace),
   );
   const { end, output } = result;
   if (end.kind === "finished") {
@@ -778,6 +781,9 @@ export async function readProjectSaying(
     quiet,
     ...(limits === undefined ? {} : { limits }),
     onProgress: (event) => {
+      if (quiet && event.kind === "ended") {
+        repeatCacheIsOff(event.output ?? "");
+      }
       process.stderr.write(progressLine(event, quiet));
     },
   });
@@ -897,7 +903,7 @@ async function runEntry(
     });
   }
   return await extract({
-    dir: path.resolve(root, entry.dir ?? "."),
+    ...sourceOf(entry, root),
     frameworks: packSpecsOf(entry, root),
     output: out,
     quiet,
@@ -909,10 +915,20 @@ async function runEntry(
           onFilesRead: (files) => kept.filesRead.note(command, files),
         }
       : {}),
+  });
+}
+
+function sourceOf(
+  entry: ExtractEntry,
+  root: string,
+): { dir: string; tsconfig?: string; askedBy: string } {
+  return {
+    dir: path.resolve(root, entry.dir ?? "."),
     ...(entry.project !== undefined
       ? { tsconfig: path.resolve(root, entry.project) }
       : {}),
-  });
+    askedBy: root,
+  };
 }
 
 function messageOf(error: unknown): string {

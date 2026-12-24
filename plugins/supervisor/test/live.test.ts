@@ -3,9 +3,10 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { liveRecordFor } from "@suss/extractor";
+import { socketPathFor } from "@suss/mcp";
 
 import { askLiveServer, liveRecordOf } from "../scripts/live.mjs";
 import { Session } from "../scripts/session.mjs";
@@ -26,10 +27,14 @@ afterEach(() => {
   fs.rmSync(project, { recursive: true, force: true });
 });
 
+/** Where the server for the test's project listens. */
+function serversSocket(): string {
+  return socketPathFor(fs.realpathSync(project));
+}
+
 /** A stand-in for the MCP server: records each request and sends `reply`. */
-function serve(reply: unknown): { asked: unknown[] } {
+function serve(reply: unknown, socket = serversSocket()): { asked: unknown[] } {
   const asked: unknown[] = [];
-  const socket = path.join(project, "live.sock");
   const server = net.createServer((connection) => {
     let text = "";
     connection.setEncoding("utf8");
@@ -81,9 +86,50 @@ describe("asking the MCP server to run a command", () => {
   });
 
   it("returns null when the server that wrote the record has gone", async () => {
-    record(path.join(project, "gone.sock"));
+    record(serversSocket());
 
     expect(await askLiveServer(project, ["extract"], 5000)).toBeNull();
+  });
+
+  it("asks only the socket that the server for this project makes", async () => {
+    const reply = { code: 0, stdout: "{}", stderr: "" };
+    const other = path.join(project, "other.sock");
+    const servers = [serve(reply, other), serve(reply)];
+    await listening();
+    const folder = path.join(project, "links");
+    fs.mkdirSync(folder);
+    const link = path.join(folder, path.basename(serversSocket()));
+    fs.symlinkSync(serversSocket(), link);
+
+    for (const socket of [other, link]) {
+      record(socket);
+      expect(await askLiveServer(project, ["extract"], 5000)).toBeNull();
+    }
+
+    expect(servers.map((server) => server.asked)).toEqual([[], []]);
+  });
+
+  it("asks the server wherever its temp folder is", async () => {
+    const elsewhere = path.join(project, "tmp");
+    fs.mkdirSync(elsewhere);
+    const reply = { code: 0, stdout: "{}", stderr: "" };
+    serve(reply, path.join(elsewhere, path.basename(serversSocket())));
+    await listening();
+
+    expect(await askLiveServer(project, ["extract"], 5000)).toEqual(reply);
+  });
+
+  it("doesn't ask a server of another user", async () => {
+    const server = serve({ code: 0, stdout: "{}", stderr: "" });
+    await listening();
+    const me = process.getuid?.() ?? 0;
+    const getuid = vi.spyOn(process, "getuid").mockReturnValue(me + 1);
+
+    const run = await askLiveServer(project, ["extract"], 5000);
+
+    getuid.mockRestore();
+    expect(run).toBeNull();
+    expect(server.asked).toEqual([]);
   });
 
   it("returns null for a command the server does not serve", async () => {
@@ -129,7 +175,7 @@ describe("asking the MCP server to run a command", () => {
   });
 
   it("gives the CLI only what a server that never replied left of the budget", async () => {
-    const socket = path.join(project, "live.sock");
+    const socket = serversSocket();
     const held: net.Socket[] = [];
     const silent = net.createServer((connection) => held.push(connection));
     silent.listen(socket);

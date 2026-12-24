@@ -20,8 +20,8 @@ It is built for Claude Code, where the checks after each edit, the stop report, 
 
 ## What it runs, writes and sends
 
-- **What it runs.** The hooks run `suss`, and the MCP server runs `@suss/mcp`. Each is the project's own copy when it is this plugin's release or newer. Otherwise `npx` downloads that exact release from npm once and caches it.
-- **What it sends.** Nothing about your code leaves your machine, and the plugin has no telemetry. Its only network traffic is that first download from registry.npmjs.org, and a fetch of any spec your `suss.json` gives as a URL.
+- **What it runs.** The hooks run `suss`, and the MCP server runs `@suss/mcp`. Each is the project's own copy when somebody installed it and it is this plugin's release or newer. Otherwise `npx` downloads the plugin's release from npm once and caches it. A copy that is checked into git doesn't run, and the plugin tells you once in a session when it leaves one out.
+- **What it sends.** Nothing about your code leaves your machine, and the plugin has no telemetry. Its only network traffic is that first download, from registry.npmjs.org or the registry in your own `~/.npmrc`, and a fetch of any spec your `suss.json` gives as a URL.
 - **What it writes.** Everything goes under `.suss/` in the project: suss's per-file cache, and a record of each session with the messages you sent, the change list, the summaries suss read and the reports. suss keeps your messages so the stop check can compare the change list with what you asked for. When the session ends, the plugin deletes the summaries and keeps the rest.
 - **When it runs.** At session start it reads the whole project, waiting up to 90 seconds. After each Edit or Write it reads what changed, waiting up to 5 seconds before passing the result on at the next hook. At each stop it waits up to 60 seconds.
 

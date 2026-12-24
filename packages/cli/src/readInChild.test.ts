@@ -19,6 +19,7 @@ describe("a read in its own process", () => {
       path.join(os.tmpdir(), "suss-no-such-folder", "shop"),
       path.join(os.tmpdir(), "suss-no-such-folder", "out.json"),
       limits,
+      { kind: "own" },
     );
 
     expect(read.end).toEqual({ kind: "failed", exitCode: null, signal: null });

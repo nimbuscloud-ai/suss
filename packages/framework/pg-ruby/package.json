@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-pg-ruby",
-  "version": "0.42.3",
+  "version": "0.42.4",
   "type": "module",
   "description": "Pattern pack that says which Postgres tables a Ruby body reads and writes through the pg gem.",
   "keywords": [
@@ -47,9 +47,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-ruby": "0.42.3",
-    "@suss/ir-core": "0.42.3",
-    "@suss/recognize": "0.42.3"
+    "@suss/adapter-ruby": "0.42.4",
+    "@suss/ir-core": "0.42.4",
+    "@suss/recognize": "0.42.4"
   },
   "devDependencies": {
     "@suss/behavioral-ir": "*",

@@ -83,7 +83,7 @@ Each hook is a `command` hook that runs `node scripts/hook.mjs <event>`. A comma
 
 A hook has a few seconds, and reading a large project takes longer. So a hook queues what it needs, starts the session's worker if none is running, and waits for the worker's result only as long as its budget allows. The worker reads the project with `suss extract --out-dir`, compares the reading with the one before it using `suss check --since --json`, and writes the result into the session record. A hook that runs out of time prints nothing, and the next hook of any kind delivers the result first. A result is never lost, only late.
 
-The hooks run the project's own suss when it is the plugin's release or newer, then a copy installed beside the plugin, then that release through `npx`. The plugin's version moves with every suss release.
+The hooks run the project's own suss when somebody installed it and it is the plugin's release or newer, then a copy installed beside the plugin, then that release through `npx`. The plugin's version moves with every suss release.
 
 **SessionStart** takes the baseline, the summaries as they are before any edit, and waits up to 85s for it so the baseline predates the first edit. On a warm cache that is the 2.5s unchanged run; on a cold cache it is the cold run, once per project (40s on twenty-server). It never blocks. When suss cannot read the project at all, the session switches itself off and says so once.
 

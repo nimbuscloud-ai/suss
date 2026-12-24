@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { packSpecFrom } from "./extract.js";
 import { youngGenerationFlag } from "./heapSize.js";
 
+import type { CachePlace } from "@suss/extractor";
 import type { ExtractEntry } from "./projectFile.js";
 import type { ReadLimits } from "./readLimits.js";
 
@@ -44,11 +45,26 @@ const OUT_OF_HEAP = /heap out of memory|Reached heap limit/;
 /** The exit code a shell or init wrapper reports when a child died on `SIGKILL` (128 + 9). */
 const SIGKILL_EXIT_CODE = 137;
 
+const CACHE_FLAGS: {
+  [K in CachePlace["kind"]]: (
+    place: Extract<CachePlace, { kind: K }>,
+  ) => string[];
+} = {
+  own: () => [],
+  inProject: ({ root }) => ["--cache-dir", root],
+  none: () => ["--no-cache"],
+};
+
+function cacheFlagsFor(place: CachePlace): string[] {
+  return (CACHE_FLAGS[place.kind] as (place: CachePlace) => string[])(place);
+}
+
 /** The arguments `suss` takes to run this entry, writing to `out`. */
 export function childArgsFor(
   entry: ExtractEntry,
   root: string,
   out: string,
+  cachePlace: CachePlace,
 ): string[] {
   return [
     "extract",
@@ -63,6 +79,7 @@ export function childArgsFor(
     "-o",
     out,
     "--allow-empty",
+    ...cacheFlagsFor(cachePlace),
   ];
 }
 
@@ -91,12 +108,13 @@ export function readInChild(
   root: string,
   out: string,
   limits: ReadLimits,
+  cachePlace: CachePlace,
 ): Promise<ChildRead> {
   const args = [
     `--max-old-space-size=${limits.memoryMb}`,
     youngGenerationFlag(limits.memoryMb),
     sussExecutable(),
-    ...childArgsFor(entry, root, out),
+    ...childArgsFor(entry, root, out, cachePlace),
   ];
   return new Promise((resolve) => {
     // Its own process group, so a time limit stops whatever it started too.

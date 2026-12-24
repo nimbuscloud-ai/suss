@@ -25,7 +25,7 @@ if (
 }
 
 const session = new Session(projectDir, sessionId);
-const suss = findSuss(projectDir, pluginRoot);
+const suss = findSuss(projectDir, pluginRoot, session);
 /** @type {import("node:child_process").ChildProcess | null} */
 let running = null;
 

@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-grpc-js",
-  "version": "0.42.3",
+  "version": "0.42.4",
   "type": "module",
   "description": "The pack for gRPC services and clients written with @grpc/grpc-js. It has no patterns yet.",
   "keywords": [
@@ -45,7 +45,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/recognize": "0.42.3"
+    "@suss/recognize": "0.42.4"
   },
   "devDependencies": {
     "@suss/extractor": "*",

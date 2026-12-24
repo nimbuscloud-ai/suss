@@ -15,6 +15,8 @@ description: "Draft a file for a person to finish: a dependency stub, one bounda
 
 Each draft has a placeholder everywhere reading code can't tell you the answer, and suss refuses to read a file that still has one.
 
+`infer` leaves a file alone when it, or a folder it is in, is a link that leads out of the repository, and says which one. To put a draft in another repository, pass that folder's own path with `-o`.
+
 ## `suss infer stub`
 
 ```
@@ -274,5 +276,7 @@ A boundary intent a scenario already points at is left alone. Running this again
 | `infer stub` | A draft was written, or printed with `-o -`. | The project doesn't refer to the package through a call, an import, a require or a superclass. Also when the target file already exists, or `-o` points at one path for a Python package that drafts several. |
 | `infer intent` | At least one doc was written. | suss couldn't draft intent for any boundary in the summaries, or `--into` points at a folder that already has intent docs. |
 | `infer prd` | At least one PRD was written. | Every boundary intent already has a scenario pointing at it, a document in the folder is still an uncurated draft, or `--into` points at a folder that already has PRDs. |
+
+All three also exit `1` when every draft would go through a link out of the repository.
 
 [Exit codes](/reference/cli/exit-codes) lists what every command returns to the shell.
