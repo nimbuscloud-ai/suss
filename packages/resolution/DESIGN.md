@@ -2213,6 +2213,14 @@ which one is right depends on what it is going to do:
   returns, `path("a")` would read as the function's own template,
   `/api/{name}`.
 
+A helper that returns its argument makes this expensive. With a hundred
+callers that write `config = withDefaults(config)`, each of those calls
+can give what all the others give. So the readers ask about a few calls
+first and stop at the second different value, because a call with two
+values stays a call whatever the others give. They ask about more calls
+only while those didn't decide it. `writtenValuesOf` still asks about
+every call that is an answer of its own key, since it lists them all.
+
 That rule takes each return of the function on its own, and a return
 the rules read as nothing adds no answer. So a function with `return 0`
 in an `except` and `return total` after a loop over a name an augmented

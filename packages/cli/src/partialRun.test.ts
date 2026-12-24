@@ -328,6 +328,70 @@ app.route(first());
   ),
 ];
 
+const RETURNS_ITS_ARGUMENT =
+  "export const tracked = (client: any): any => client;\n";
+
+/** `src/caller<n>.ts`, which passes a client through `tracked` and sends a request with what comes back. */
+const callerPassing = (n: number, client: string): Record<string, string> => ({
+  [`src/caller${n}.ts`]: `import axios from "axios";
+import { shared } from "./shared";
+import { tracked } from "./tracked";
+const api: any = tracked(${client});
+export const load${n} = () => api.get("/rows/${n}");
+`,
+});
+
+/**
+ * suss stops at the second client it finds behind `tracked`, so the first
+ * run doesn't look at every caller. An edit can make it look at the rest.
+ */
+const callersOfOneHelper = (
+  name: string,
+  before: Record<string, string>,
+  after: Record<string, string>,
+): Edit => ({
+  name,
+  files: {
+    "src/orders.ts": "export const orders: any = undefined;\n",
+    "src/shared.ts":
+      'import axios from "axios";\nexport const shared = axios.create({ baseURL: "/shared" });\n',
+    "src/tracked.ts": RETURNS_ITS_ARGUMENT,
+    ...Object.assign(
+      {},
+      ...Array.from({ length: 12 }, (_, n) => callerPassing(n, "shared")),
+    ),
+  },
+  before,
+  after,
+  packs: ["express", "axios"],
+});
+
+const OWN_CLIENT = 'axios.create({ baseURL: "/own" })';
+
+const CALLERS_OF_ONE_HELPER: readonly Edit[] = [
+  callersOfOneHelper(
+    "the second of twelve callers passes the client the others pass",
+    callerPassing(1, OWN_CLIENT),
+    callerPassing(1, "shared"),
+  ),
+  callersOfOneHelper(
+    "the last of twelve callers passes the client the others pass",
+    callerPassing(11, OWN_CLIENT),
+    callerPassing(11, "shared"),
+  ),
+  callersOfOneHelper(
+    "a helper with twelve callers stops returning its argument",
+    { "src/tracked.ts": RETURNS_ITS_ARGUMENT, ...callerPassing(1, OWN_CLIENT) },
+    {
+      "src/tracked.ts": `import axios from "axios";
+const other = axios.create({ baseURL: "/other" });
+export const tracked = (client: any): any => other;
+`,
+      ...callerPassing(1, OWN_CLIENT),
+    },
+  ),
+];
+
 const EDITS: readonly Edit[] = [
   ...GUARD_EDITS,
   {
@@ -977,6 +1041,7 @@ client.path = "/archive";
     },
   },
   ...THROUGH_THREE_FUNCTIONS,
+  ...CALLERS_OF_ONE_HELPER,
 ];
 
 afterAll(removeProjects);
