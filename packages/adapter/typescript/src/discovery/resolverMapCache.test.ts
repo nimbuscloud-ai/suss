@@ -50,6 +50,15 @@ const PACK: PatternPack = {
   inputMapping: { type: "positionalParams", params: [] },
 };
 
+/** A pack that reads every file, as the one for Node does. A file no pack reads isn't searched for uses. */
+const FOR_EVERY_FILE: PatternPack = {
+  ...PACK,
+  name: "every-file",
+  discovery: [
+    { kind: "handler", match: { type: "namedExport", names: ["handler"] } },
+  ],
+};
+
 const SERVER = `
   import { ApolloServer } from "@apollo/server";
   import { deskQueries } from "./desk";
@@ -79,7 +88,7 @@ async function run(cached: boolean) {
     const summaries = await createTypeScriptAdapter({
       tsConfigFilePath: path.join(dir, "tsconfig.json"),
       projectRoot: dir,
-      frameworks: [PACK],
+      frameworks: [PACK, FOR_EVERY_FILE],
       cacheDir: cached ? path.join(dir, ".suss", "cache") : null,
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     }).extractAll();
@@ -139,6 +148,13 @@ describe("resolvers that a function in another file returns", () => {
       `import { load } from "loader";
        export function deskQueries() { return load("desk"); }`,
       ["Query resolvers", "Query.exhibits"],
+    ],
+    [
+      "a new file adds a field to the object it returns",
+      "slots.ts",
+      `import { hours } from "./hours";
+       (hours as any).deskSlots = () => 1;`,
+      ["Query.deskHours", "Query.deskSlots", "Query.exhibits"],
     ],
   ])("are read again when %s", async (_edit, file, text, expected) => {
     const before = await run(true);

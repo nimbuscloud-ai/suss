@@ -196,6 +196,26 @@ export function unreadSpreadsOf(
   );
 }
 
+/** The literal, and each one that it spreads, or that those spread. */
+export function literalsSpreadInto(
+  object: ObjectLiteralExpression,
+  resolution: ResolutionStore | undefined,
+  within: ReadonlySet<ObjectLiteralExpression> = new Set(),
+): ObjectLiteralExpression[] {
+  if (within.has(object)) {
+    return [];
+  }
+  const inside = new Set(within).add(object);
+  const spread = object
+    .getProperties()
+    .filter(Node.isSpreadAssignment)
+    .flatMap((one) => objectLiteralOf(one.getExpression(), resolution) ?? []);
+  return [
+    object,
+    ...spread.flatMap((one) => literalsSpreadInto(one, resolution, inside)),
+  ];
+}
+
 /** Every property written into the object, with a spread left as it is when nothing says what it spreads. */
 function propertiesReached(
   object: ObjectLiteralExpression,
