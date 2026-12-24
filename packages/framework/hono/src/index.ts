@@ -23,14 +23,24 @@ import {
 import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
-/** `app.use(fn)` applies to every route, `app.use(path, fn)` to a path. */
+/**
+ * `app.use(fn)` applies to every route, `app.use(path, fn)` to a path.
+ * Hono runs them in the order they were registered, and `app.route`
+ * copies the mounted app's routes in where it's called.
+ */
 const HONO_WRAPPERS: ReadonlyArray<NonNullable<DiscoveryPattern["wraps"]>> = [
-  { method: "use", targetPosition: 0, continuationParam: 1 },
+  {
+    method: "use",
+    targetPosition: 0,
+    continuationParam: 1,
+    inStackOrder: true,
+  },
   {
     method: "use",
     scopePosition: 0,
     targetPosition: 1,
     continuationParam: 1,
+    inStackOrder: true,
   },
   { method: "onError", targetPosition: 0, throwParam: 0 },
 ];
