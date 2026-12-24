@@ -6,14 +6,24 @@
 
 import { describe, expect, it } from "vitest";
 
-import { unitInvocationBinding } from "@suss/behavioral-ir";
+import {
+  graphqlResolverBinding,
+  messageBusBinding,
+  restBinding,
+  summaryIdentifier,
+  unitInvocationBinding,
+} from "@suss/behavioral-ir";
 
 import {
   checkUnitInvocation,
   invokersOfUnits,
 } from "./unitInvocationPairing.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  BoundaryBinding,
+  Finding,
+} from "@suss/behavioral-ir";
 import type { ComparedPair } from "../pairing/comparedPair.js";
 
 /** A Lambda whose template routes no event to it. */
@@ -35,6 +45,53 @@ function deployedUnit(instanceName: string, file: string): BehavioralSummary {
     transitions: [],
     gaps: [],
     confidence: { source: "inferred_static", level: "high" },
+  };
+}
+
+/** A Lambda the template also routes an event to, bound to that event's boundary. */
+function unitWithEvent(
+  instanceName: string,
+  boundaryBinding: BoundaryBinding,
+): BehavioralSummary {
+  const unit = deployedUnit(instanceName, "src/worker/index.ts");
+  return { ...unit, identity: { ...unit.identity, boundaryBinding } };
+}
+
+/** What a queue, a schedule or a topic leaves on the handler: the bus, with no channel. */
+const queueEvent = messageBusBinding({
+  recognition: "aws-lambda",
+  messageBus: "aws_sqs",
+  channel: null,
+});
+
+function routeEvent(method: string, path: string): BoundaryBinding {
+  return restBinding({
+    transport: "http",
+    recognition: "aws-lambda",
+    method,
+    path,
+  });
+}
+
+/** The subscription the template reader writes for a function's queue event. */
+function declaredSubscription(instanceName: string): BehavioralSummary {
+  const declared = runtimeConfigProvider({
+    instanceName,
+    codeScopePath: "src/worker/",
+    envVarTargets: {},
+  });
+  return {
+    ...declared,
+    kind: "consumer",
+    identity: {
+      ...declared.identity,
+      name: `${instanceName}.Jobs`,
+      boundaryBinding: messageBusBinding({
+        recognition: "cloudformation",
+        messageBus: "aws_sqs",
+        channel: "JobsQueue",
+      }),
+    },
   };
 }
 
@@ -114,6 +171,25 @@ function runtimeConfigProvider(opts: {
   };
 }
 
+/** Check a run in which OrderApi invokes `target`. */
+function checkInvokeOf(
+  target: string,
+  others: BehavioralSummary[],
+): { findings: Finding[]; compared: ComparedPair[] } {
+  const compared: ComparedPair[] = [];
+  const orderApi = invoker({
+    instanceName: "OrderApi",
+    file: "src/order-api/index.ts",
+    invokes: target,
+  });
+  const findings = checkUnitInvocation(
+    [orderApi, ...others],
+    undefined,
+    compared,
+  );
+  return { findings, compared };
+}
+
 describe("checkUnitInvocation", () => {
   it("pairs an invoke that names the function outright", () => {
     const compared: ComparedPair[] = [];
@@ -176,6 +252,120 @@ describe("checkUnitInvocation", () => {
     expect(findings[0]?.kind).toBe("unitInvocationTargetUnknown");
     expect(findings[0]?.severity).toBe("warning");
     expect(findings[0]?.description).toContain("legacy-pricing");
+  });
+
+  it.each<[string, BoundaryBinding]>([
+    ["a queue", queueEvent],
+    ["a route", routeEvent("POST", "/jobs")],
+    [
+      "a GraphQL field",
+      graphqlResolverBinding({
+        transport: "aws-https",
+        recognition: "aws-lambda",
+        typeName: "Mutation",
+        fieldName: "startJob",
+      }),
+    ],
+  ])("pairs an invoke with a function %s also triggers", (_event, binding) => {
+    const worker = unitWithEvent("Worker", binding);
+    const { findings, compared } = checkInvokeOf("Worker", [worker]);
+
+    expect(findings).toEqual([]);
+    expect(compared).toEqual([
+      expect.objectContaining({
+        key: "unit:lambda Worker",
+        provider: summaryIdentifier(worker),
+      }),
+    ]);
+  });
+
+  it("follows an env var to a function that has an event", () => {
+    const { findings, compared } = checkInvokeOf("{WORKER_FUNCTION}", [
+      unitWithEvent("Worker", queueEvent),
+      runtimeConfigProvider({
+        instanceName: "OrderApi",
+        codeScopePath: "src/order-api/",
+        envVarTargets: {
+          WORKER_FUNCTION: { kind: "ref", logicalId: "Worker" },
+        },
+      }),
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(compared.map((p) => p.key)).toEqual(["unit:lambda Worker"]);
+  });
+
+  it("gives one pair for a function with several routes", () => {
+    const { findings, compared } = checkInvokeOf("Worker", [
+      unitWithEvent("Worker", routeEvent("GET", "/jobs")),
+      unitWithEvent("Worker", routeEvent("POST", "/jobs")),
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(compared).toHaveLength(1);
+  });
+
+  it("pairs with the template's function when its code is not in the run", () => {
+    const declared = runtimeConfigProvider({
+      instanceName: "Worker",
+      codeScopePath: "src/worker/",
+      envVarTargets: {},
+    });
+    const { findings, compared } = checkInvokeOf("Worker", [
+      declaredSubscription("Worker"),
+      declared,
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(compared.map((p) => p.provider)).toEqual([
+      summaryIdentifier(declared),
+    ]);
+  });
+
+  it("pairs with the code when the run has both the code and the template", () => {
+    const code = unitWithEvent("Worker", queueEvent);
+    const declared = [
+      declaredSubscription("Worker"),
+      runtimeConfigProvider({
+        instanceName: "Worker",
+        codeScopePath: "src/worker/",
+        envVarTargets: {},
+      }),
+    ];
+
+    for (const run of [
+      [code, ...declared],
+      [...declared, code],
+    ]) {
+      const { findings, compared } = checkInvokeOf("Worker", run);
+      expect(findings).toEqual([]);
+      expect(compared.map((p) => p.provider)).toEqual([
+        summaryIdentifier(code),
+      ]);
+    }
+  });
+
+  it("finds a function by its binding when its identity has no deployed unit", () => {
+    const worker = deployedUnit("Worker", "src/worker/index.ts");
+    const { deployableUnit: _unit, ...identity } = worker.identity;
+    const { findings, compared } = checkInvokeOf("Worker", [
+      { ...worker, identity },
+    ]);
+
+    expect(findings).toEqual([]);
+    expect(compared).toHaveLength(1);
+  });
+
+  it("still reports a name nothing deploys when other functions have events", () => {
+    const { findings, compared } = checkInvokeOf("legacy-pricing", [
+      unitWithEvent("Worker", queueEvent),
+      declaredSubscription("Worker"),
+    ]);
+
+    expect(findings.map((f) => f.kind)).toEqual([
+      "unitInvocationTargetUnknown",
+    ]);
+    expect(compared).toEqual([]);
   });
 
   it("says nothing about an invoke whose target arrives at run time", () => {

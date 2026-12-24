@@ -173,7 +173,7 @@ Both gaps come down to the same missing piece: a summary can't yet state that a 
 
 **Severity:** warning.
 
-Code invokes a deployed unit by name, and the run's deployment sources don't declare a unit by that name. The name is read off the call: a literal, the resource segment of an ARN, or whatever the invoking unit's environment points the variable at.
+Code invokes a deployed unit by name, and the run's deployment sources don't declare a unit by that name. The name is read off the call: a literal, the resource segment of an ARN, or whatever the invoking unit's environment points the variable at. A function counts as declared when a queue, a schedule or a route also triggers it, and when only the template is in the run.
 
 ```
 [WARNING] unitInvocationTargetUnknown
