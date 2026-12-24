@@ -157,6 +157,34 @@ describe("where a FastAPI route's query values came from", () => {
     expect(unit.inputReads).toEqual([{ input: "x_tenant_id", path: [] }]);
   });
 
+  it("quotes the name for a write whose value the source doesn't write out", async () => {
+    const route = write("app/routes.py", [
+      "from fastapi import FastAPI",
+      "from sqlalchemy.orm import Session",
+      "from app.models import Order",
+      "",
+      "app = FastAPI()",
+      "",
+      '@app.get("/orders")',
+      "def list_orders(path: str, page: int, session: Session):",
+      "    page += 1",
+      '    owner, slug = path.split("/")',
+      "    if not owner:",
+      '        slug = "none"',
+      "    return session.query(Order).filter_by(page=page, owner=owner, slug=slug).all()",
+      "",
+    ]);
+    const models = write("app/models.py", [MODELS]);
+
+    const unit = await unitNamed("list_orders", [route, models], [fastapiLike]);
+
+    expect(sourcesIn(unit)).toEqual({
+      "selector owner": [{ type: "unresolved", sourceText: "owner" }],
+      "selector page": [{ type: "unresolved", sourceText: "page" }],
+      "selector slug": [{ type: "unresolved", sourceText: "slug" }],
+    });
+  });
+
   it("writes the subject of a match on a parameter as a read of that input", async () => {
     const route = write("app/routes.py", [
       "from fastapi import FastAPI, HTTPException",
