@@ -25,6 +25,7 @@ import {
   RESOLUTION_RULES,
   UNDER_ANSWER_RELATIONS,
 } from "./index.js";
+import { PACK_WORD_RELATIONS } from "./packWords.js";
 
 import type { Database, OnDemandRules, Rule, Tuple } from "@suss/datalog";
 import type { DependencyLedger } from "./dependencyLedger.js";
@@ -105,7 +106,7 @@ function builtProgram(
   const program =
     process.env.SUSS_RESOLUTION_ON_DEMAND === "0"
       ? { rules, demandDriven: [], demands: [] }
-      : deriveOnDemand(rules, complete);
+      : deriveOnDemand(rules, complete, PACK_WORD_RELATIONS);
   refuseClearedRowsFromSource(program);
   cache.set(languageRules, program);
   return program;

@@ -30,6 +30,14 @@ costs less than checking each one. The join order and the rules that
 fire are the ones a round over every rule gives, so the rows read and
 the facts derived stay the same.
 
+A rule that reads an empty base relation cannot fire, whatever else is
+new. A project uses some of the code patterns the rules know, so there
+are always such rules. Each of them waits: the lookup leaves it out
+until every base relation in its body has a row. The first row is a new
+fact like any other, and the round that sees it joins it with everything
+derived before. When a retraction empties a relation, the next run
+starts from the base facts and its rules wait again.
+
 A join uses an index whenever it can. Once a literal has any term fixed,
 either written as a constant or bound by an earlier literal, the join
 looks the value up in a per-column index instead of walking the whole
@@ -389,6 +397,29 @@ about most of a program ends up deriving more than it would without
 the rewrite. The rewrite also rejects negation. A relation derived only
 where somebody asked is smaller than the one a negated literal was
 written against, so `not p(x)` would match where it should not.
+
+### Demand that nobody can use yet
+
+A demand rule reads only the literals before the one it asks for. Take
+`unwraps(r, z) <- call(r, f), held(f, z), word(z)`. Its demand on `held`
+comes from `call`, so it asks about every call even when `word` is empty
+and `unwraps` cannot have a row. Pass `word` as the third argument, and
+that demand rule waits until `word` has a row:
+
+```ts
+deriveOnDemand(rules, ["answer"], ["word"]);
+```
+
+Two written rules can lead to the same demand rule. It then waits until
+one of them could fire, and does not wait at all when one of them reads
+none of the listed relations. The facts it skipped are no longer new
+when it wakes, so it looks at every row once.
+
+List only relations whose rows cannot depend on the demand. A caller
+that loads its facts by reading the demand would otherwise wait for a
+row in a file that only this demand makes it load. The answer would come
+out without it, and nothing would say so. suss lists the relations its
+packs fill in, because they are there before the first question.
 
 ### Taking a question back
 

@@ -105,6 +105,10 @@ export interface OnDemandRules {
 export function deriveOnDemand(
   rules: Rule[],
   complete: readonly string[],
+  // A demand rule waits for these when the rule it asks for reads one
+  // later in its body. DESIGN.md says why their rows must not depend on
+  // what the rules ask for.
+  statedFirst: readonly string[] = [],
 ): OnDemandRules {
   const negated = rules.find((r) => r.body.some((l) => l.negated));
   if (negated !== undefined) {
@@ -182,14 +186,26 @@ export function deriveOnDemand(
   const rewritten: Rule[] = [];
   const demandDriven = new Set<string>();
   const demands: Demand[] = [];
-  const already = new Set<string>();
-  const emit = (r: Rule): void => {
+  const already = new Map<string, Rule>();
+  const waits = new Map<Rule, string[][]>();
+  const emit = (r: Rule, waitsFor: string[]): void => {
     const key = JSON.stringify(r);
-    if (!already.has(key)) {
-      already.add(key);
+    const kept = already.get(key) ?? r;
+    if (kept === r) {
+      already.set(key, r);
       rewritten.push(r);
+      waits.set(r, []);
     }
+    waits.get(kept)?.push(waitsFor);
   };
+  const stated = new Set(statedFirst.filter((relation) => !derives(relation)));
+  const statedIn = (literals: readonly Literal[]): string[] => [
+    ...new Set(
+      literals
+        .map((literal) => literal.relation)
+        .filter((relation) => stated.has(relation)),
+    ),
+  ];
 
   for (const adorned of asked.values()) {
     if (anyBound(adorned.adornment)) {
@@ -222,7 +238,7 @@ export function deriveOnDemand(
           );
           const premises = [...guard, ...body];
           if (!sameLiteral(premises, demand)) {
-            emit({ head: demand, body: premises });
+            emit({ head: demand, body: premises }, statedIn(r.body.slice(at)));
           }
         }
         body.push(
@@ -234,18 +250,34 @@ export function deriveOnDemand(
               ),
         );
       });
-      emit({
-        head: {
-          relation: nameOf(adorned.relation, adorned.adornment),
-          terms: r.head.terms,
+      emit(
+        {
+          head: {
+            relation: nameOf(adorned.relation, adorned.adornment),
+            terms: r.head.terms,
+          },
+          body: [...guard, ...body],
         },
-        body: [...guard, ...body],
-      });
+        [],
+      );
     }
   }
 
-  demandRewrites.add(rewritten);
-  return { rules: rewritten, demandDriven: [...demandDriven], demands };
+  const ready = rewritten.map((r) => withWaits(r, waits.get(r) ?? []));
+  demandRewrites.add(ready);
+  return { rules: ready, demandDriven: [...demandDriven], demands };
+}
+
+/**
+ * The rule with what it waits for: one set per written rule it was made
+ * for. When one of those has nothing to wait for, neither has the rule.
+ */
+function withWaits(r: Rule, sets: readonly string[][]): Rule {
+  if (sets.some((one) => one.length === 0)) {
+    return r;
+  }
+  const distinct = new Map(sets.map((one) => [[...one].sort().join(), one]));
+  return { ...r, waitsFor: [...distinct.values()] };
 }
 
 /**

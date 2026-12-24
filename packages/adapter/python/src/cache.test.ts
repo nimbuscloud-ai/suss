@@ -343,6 +343,38 @@ describe("extractPythonProject's on-disk cache", () => {
       expect(diagnostics[1]?.kind).toBe("partial");
     });
 
+    it("gives what a run without the cache gives after an edit adds the project's first class", async () => {
+      // No file declares a class before the edit, so the rules that read a
+      // base class or a method's receiver had nothing to match.
+      const files = shopProject();
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files, diagnostics);
+      write(
+        "app/deps.py",
+        DEPS.replace("    return lookup_user()", "    return Users().find()") +
+          [
+            "",
+            "",
+            "class Store:",
+            "    def find(self):",
+            "        if self is None:",
+            "            raise ValueError()",
+            "        return lookup_user()",
+            "",
+            "",
+            "class Users(Store):",
+            "    pass",
+            "",
+          ].join("\n"),
+      );
+
+      const { cached, cold } = await bothRuns(files, diagnostics);
+
+      expect(cold).not.toBe(before.cold);
+      expect(cached).toBe(cold);
+      expect(diagnostics[1]?.kind).toBe("partial");
+    });
+
     it("keeps the number of a function when another file starts to call the first one with its name", async () => {
       shopProject();
       write(

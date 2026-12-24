@@ -577,6 +577,12 @@ suppliesParameter(mod, n)   a parameter decorated with a call of the n
                             its value (TypeScript)
 ```
 
+A rule that reads a pack's word costs nothing in a run whose packs do
+not state it. `PACK_WORD_RELATIONS` lists these relations, and until one
+of them has a row, the engine matches neither the rules that read it nor
+the demand rules that only those rules need. A new word goes in the
+list, and `addPackWords` does not compile without it.
+
 A caller asks a question by adding a row to one of the relations in
 `ASKING_RELATIONS`, such as `wanted(x)`. No rule derives those, and
 the questions in `RESOLUTION_QUESTIONS` are the rules that read them.
