@@ -30,7 +30,9 @@ const LIST = `orders.get("/list", (c: any) => c.json([]));`;
 const MOUNT = `app.route("/orders", orders);`;
 
 /** The statuses of each route, for one source file or for several. */
-async function statuses(files: Record<string, string>) {
+async function statuses(
+  files: Record<string, string>,
+): Promise<Record<string, unknown[]>> {
   const project = createTestProject();
   for (const [name, text] of Object.entries(files)) {
     project.createSourceFile(name, text);
@@ -137,5 +139,39 @@ describe("honoFramework, middleware in the order it's registered", () => {
     expect(await statuses({ "/app.ts": source })).toEqual({
       "/v1/orders/list": [401, 200],
     });
+  });
+});
+
+describe("honoFramework, the routes that app.use covers", () => {
+  const ROUTES = `
+    async function log(_c: any, next: any) { await next(); }
+
+    app.get("/users", (c: any) => c.json([]));
+    app.get("/users/:id", (c: any) => c.json([]));
+    app.get("/users/:id/notes", (c: any) => c.json([]));
+    app.get("/health", (c: any) => c.json([]));
+  `;
+
+  it.each<[string, string[]]>([
+    [
+      'app.use("*", log, requireUser)',
+      ["/users", "/users/:id", "/users/:id/notes", "/health"],
+    ],
+    [
+      "app.use(log, requireUser)",
+      ["/users", "/users/:id", "/users/:id/notes", "/health"],
+    ],
+    [
+      'app.use("/users/*", log, requireUser)',
+      ["/users", "/users/:id", "/users/:id/notes"],
+    ],
+    ['app.use("/users", log, requireUser)', ["/users"]],
+    ['app.use("/users/:id", requireUser)', ["/users/:id"]],
+  ])("reads every function and the path of %s", async (use, covered) => {
+    const found = await statuses({ "/app.ts": `${SETUP}${use};${ROUTES}` });
+    const guarded = Object.entries(found)
+      .filter(([, sent]) => sent.includes(401))
+      .map(([path]) => path);
+    expect(guarded).toEqual(covered);
   });
 });

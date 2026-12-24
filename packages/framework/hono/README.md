@@ -22,7 +22,7 @@ app.route("/admin", adminApp);
 | `app.get("/orders", handler)` | `GET /orders` (and `.post`, `.put`, `.delete`, `.patch`, `.options`, `.all` on `Hono` or `OpenAPIHono`) |
 | `app.openapi(route, handler)` | the method and path from `createRoute({ method, path, responses })`, checked against `responses` |
 | `app.route("/admin", adminApp)` | the routes in `adminApp` with `/admin` in front, including across imports and nested mounts. `adminApp.get("users")` and `adminApp.get("/users")` both give `/admin/users`, as in Hono |
-| `app.use(requireCaller)` or `app.use("/admin/*", requireCaller)` | a middleware summary, linked to the routes it runs before |
+| `app.use(logRequest, requireCaller)` or `app.use("/admin/*", requireCaller)` | a middleware summary for each function, linked to the routes registered after it, also on an app that's mounted after it. `/admin/*` covers `/admin` and everything below it, and `/admin` covers that path alone |
 | `app.get("/orders", requireCaller, handler)` | `requireCaller` as middleware on that route |
 | `app.onError(onFailure)` | an error-handler summary that runs when a route throws |
 | `new OpenAPIHono({ defaultHook })` | `defaultHook` as the validation hook when a request fails the route schema |
@@ -48,6 +48,10 @@ suss finds project functions that take a `Hono` or `OpenAPIHono` app and reads t
 ## Options
 
 This pack doesn't take any options. If an older config file still sets `registrationHelpers`, suss prints a warning telling you to delete it and keeps going. Any other key in a config file stops the run with an unknown-option error.
+
+## Hono versions
+
+The pack follows Hono 4. suss reads a project on Hono 3 by the same rules, and one of them is different there: `app.use(fn)` without a path covers the last path the app used, and in Hono 4 it covers every path.
 
 ## What it can't read
 

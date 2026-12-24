@@ -275,7 +275,7 @@ export function expressFramework(
             method: "use",
             targetPosition: 0,
             continuationParam: 2,
-            variadic: true,
+            variadic: { pathCovers: "everythingBelow" },
             runs: "inOrder",
           },
           {
@@ -284,7 +284,7 @@ export function expressFramework(
             continuationParam: 3,
             throwParam: 0,
             arity: 4,
-            variadic: true,
+            variadic: { pathCovers: "everythingBelow" },
             runs: "inOrder",
           },
         ],

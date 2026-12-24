@@ -1271,7 +1271,7 @@ function orderedPatterns(
   const use = {
     method: "use",
     targetPosition: 0,
-    variadic: true as const,
+    variadic: { pathCovers: "everythingBelow" as const },
     runs: "inOrder" as const,
   };
   return [
