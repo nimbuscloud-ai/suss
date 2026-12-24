@@ -134,6 +134,27 @@ describe("where a Rails action's values came from", () => {
     });
   });
 
+  it("quotes the name for a write whose value the source doesn't write out", async () => {
+    write("app/controllers/orders_controller.rb", [
+      "class OrdersController < ApplicationController",
+      "  def index",
+      "    ids = params[:ids]",
+      "    ids += extra",
+      '    owner, slug = params[:path].split("/")',
+      '    slug = "none" if owner.blank?',
+      "    Order.where(id: ids, owner: owner, slug: slug)",
+      "  end",
+      "end",
+      "",
+    ]);
+
+    expect(sourcesIn(await actionNamed("index"))).toEqual({
+      "selector id": [{ type: "unresolved", sourceText: "ids" }],
+      "selector owner": [{ type: "unresolved", sourceText: "owner" }],
+      "selector slug": [{ type: "unresolved", sourceText: "slug" }],
+    });
+  });
+
   it("writes a converted value as converted from the request", async () => {
     write("app/controllers/orders_controller.rb", [
       "class OrdersController < ApplicationController",
