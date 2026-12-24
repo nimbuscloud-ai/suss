@@ -33,6 +33,7 @@ import type {
   RequestClaim,
   TerminalPattern,
   UncertainPath,
+  UnreadPath,
   WrapperFunctionShape,
 } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
@@ -273,6 +274,8 @@ export interface DiscoveredUnit {
   unreadBinding?: string;
   /** Set when the path in `routeInfo` may be wrong, which gives the unit low confidence. */
   uncertainPath?: UncertainPath;
+  /** What is known of the route's path when `routeInfo` has none because suss couldn't read it. */
+  unreadPath?: UnreadPath;
   /**
    * A call the handler met and could not follow, which reaches the
    * summary as an `unfollowedCall` gap beside the ones the closure

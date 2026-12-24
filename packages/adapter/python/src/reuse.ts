@@ -269,6 +269,7 @@ export function watchRouteTables(
     // Read once a run, after every discovery, so no replay depends on them.
     unfollowed: routes.unfollowed,
     declared: routes.declared,
+    roots: routes.roots,
   };
 }
 

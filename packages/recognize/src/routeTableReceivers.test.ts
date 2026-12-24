@@ -286,6 +286,10 @@ function said(outcomes: readonly RouteOutcome[]): string[] {
   });
 }
 
+/** What an outcome in doubt says comes after the last prefix that didn't read. */
+const belowDoubt = (outcome: RouteOutcome): string | undefined =>
+  "doubt" in outcome ? outcome.doubt?.below : undefined;
+
 const app = (spec: Partial<CallSpec> = {}) => call({ name: "App", ...spec });
 
 function router(prefix?: ValueOps, spec: Partial<CallSpec> = {}): CallOps {
@@ -1530,6 +1534,13 @@ describe("a table that keeps the path below a prefix that did not read", () => {
         "doubt" in outcome ? outcome.doubt?.router?.site?.() : null,
       ),
     ).toEqual([own.site?.(), own.site?.(), outer.site?.(), replaced.site?.()]);
+    // What comes after the last prefix that didn't read. A mount's path goes in place of `/kept`.
+    expect(outcomes.map(belowDoubt)).toEqual([
+      "",
+      "",
+      "/outer/mount/items",
+      "",
+    ]);
   });
 
   it("gives no path to a router in no place, or in one a loop may take", () => {
@@ -1940,8 +1951,55 @@ describe("a root with a path of its own and a carrier", () => {
             : "router" in outcome && outcome.router?.site?.(),
         ),
       ).toEqual([root.site?.()]);
+      expect(outcomes.map(belowDoubt)).toEqual([
+        kept === undefined ? undefined : "/orders",
+      ]);
     },
   );
+
+  /** What the table says of the one root under a carrier, and what is below the doubt on its one route. */
+  function underCarrier(carrierPath: ValueOps, table: RouteTableDeclaration) {
+    const bp = group(carrierPath);
+    const root = app({
+      args: [ref(bp, "bp")],
+      keywords: { prefix: path("/v1") },
+    });
+    const ns = namespace();
+    const { outcomes, roots } = composedSet(
+      [
+        {
+          path: MAIN,
+          calls: [bp, root, ns, add(root, ref(ns, "ns"))],
+          imports: WEB,
+          decorated: [
+            under(
+              cls("Order", "get"),
+              call({ name: "route", on: ns, args: [path("/<id>")] }),
+            ),
+          ],
+        },
+      ],
+      table,
+    );
+    return {
+      root: roots.get(root.site?.() ?? ""),
+      route: belowDoubt(outcomes[0] as RouteOutcome),
+    };
+  }
+
+  it("counts the root's own path as below a carrier that didn't read", () => {
+    expect(underCarrier(opaque("computed()"), KEPT)).toEqual({
+      root: { path: null, below: "/v1" },
+      route: "/v1/orders",
+    });
+  });
+
+  it("says the path in front of a root's entries, or that it didn't read", () => {
+    expect(underCarrier(path("/api/"), KEPT).root).toEqual({ path: "/api/v1" });
+    expect(underCarrier(opaque("computed()"), CARRIED).root).toEqual({
+      path: null,
+    });
+  });
 
   it("says a namespace's own missing path ahead of a reason about the root", () => {
     const ns = call({ name: "Namespace", args: [opaque("NAME")] });

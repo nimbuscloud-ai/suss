@@ -2070,6 +2070,34 @@ describe("prefix composition through the object a mount is called on", () => {
     expect(units[0]?.uncertainPath?.why).toContain(
       "is built from one whose prefix is not a string literal",
     );
+    expect(units[0]?.unreadPath?.fits).toEqual(["/{path*}/health"]);
+  });
+
+  it("gives every end the path may have when the table reaches the route more than one way", async () => {
+    const units = await unitsOf(
+      [
+        "import os",
+        "from flask_restx import Api, Namespace",
+        "",
+        'one = Api(prefix=os.environ["ONE"])',
+        'two = Api(prefix="/v2")',
+        'ns = Namespace("orders", path="/orders")',
+        'one.add_namespace(ns, path="/v2/orders")',
+        'two.add_namespace(ns, path=os.environ["TWO"])',
+        "",
+        "",
+        '@ns.route("/list")',
+        "class Listed:",
+        "    def get(self):",
+        "        return {}",
+        "",
+      ].join("\n"),
+      [blueprintLike],
+    );
+    expect(pathOf(units, "Listed.get")).toBe("/v2/orders/list");
+    expect(units.map((unit) => unit.unreadPath?.fits)).toEqual([
+      ["/{path*}/v2/orders/list", "/{path*}/list"],
+    ]);
   });
 
   it("keeps the namespace's path, in doubt, when the Api is built from a call rather than a name", async () => {

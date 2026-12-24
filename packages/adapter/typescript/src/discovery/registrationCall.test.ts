@@ -245,6 +245,9 @@ describe("discoverRegistrationCalls: handler discovery", () => {
     expect(units).toHaveLength(1);
     expect(units[0].routeInfo).toEqual({ method: "GET", path: null });
     expect(units[0].unreadBinding).toContain("couldn't read the path");
+    expect(units[0].unreadPath).toEqual({
+      why: "suss couldn't read the path this route is registered with",
+    });
   });
 
   it("keeps the route when the handler comes from a parameter", () => {
@@ -1493,6 +1496,10 @@ describe("discoverRegistrationCalls: a helper the app was passed to", () => {
     expect(units.map((unit) => unit.routeInfo)).toEqual([
       { method: "GET", path: null },
     ]);
+    expect(units[0]?.unreadPath).toEqual({
+      why: "suss can't tell which of 2 apps this route is on",
+      fits: ["/{path*}/health"],
+    });
   });
 
   it("claims no route for a pattern asking about the parameter's own type", () => {
