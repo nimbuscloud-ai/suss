@@ -83,7 +83,7 @@ SUSS_FUZZ_NAME_PROGRAMS=5000 npx vitest run src/name-values
 npm run check:client-urls               # from the repo root, after npm run build
 ```
 
-`src/name-values` needs Ruby 3.1 or later.
+`src/name-values` needs Python 3.10 and Ruby 3.1 or later.
 `SUSS_FUZZ_RUBY` points at another Ruby. In a long run about one Ruby
 program in 15,000 fails without a mistake in suss: when a `next` goes
 through two `ensure` clauses and the outer one raises, Ruby runs the

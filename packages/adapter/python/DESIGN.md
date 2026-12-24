@@ -280,6 +280,41 @@ The order of the statements counts. A guard above the statement that changes the
 
 tree-sitter hands back a fresh wrapper object every time a child is read, so two reads of one node are never `===` and a plain `Set` or `Map` keyed on a node matches nothing. Use `NodeSet` and `NodeMap`, which key on the node id. `npm run check:style` fails a build that keys either one on a node.
 
+## What a rewritten name has at each read
+
+```python
+router = APIRouter(prefix="/v1")
+
+@router.get("/ping")      # the first router
+def ping(): ...
+
+router = APIRouter(prefix="/v2")
+app.include_router(router) # the second one
+```
+
+Each read of a name that a function or a module writes more than once is
+a key of its own, and binds to what the name has there. The resolution
+package's DESIGN.md describes the walk that works it out, and
+`facts/nameFlow.ts` is the table it reads Python through.
+
+- A method can run from the first mention of its class on, and a
+  function or a lambda from the first mention of its name. One with a
+  decorator can run from where it's written, since the decorator is
+  given it.
+- A `with` whose manager is `suppress`, `assertRaises` or
+  `assertRaisesRegex` may leave its body early. suss takes any other
+  manager to let an exception through.
+- A name keeps one key for all its reads when an `import` in the file
+  gives it a value, since the walk doesn't list imports as writes.
+- A comprehension's variable and a name a class body writes belong to
+  the comprehension and the class, so those reads aren't the function's.
+- What another file imports is still the name as a whole: the last write
+  when every write is a statement of the module, and any of them when one
+  is in a branch.
+
+`tools/differential` runs random programs under python3 and checks that
+every value a read got is one the walk lists.
+
 ## What a body calls out to
 
 A pack declares the requests its library sends with `@suss/recognize`'s `httpRequests`, which compiles to the pack's `requestRecognizers`. The recognize package's DESIGN.md, under "A request a library sends", says how a chain reads one call.

@@ -1242,7 +1242,7 @@ describe("the spellings a callee can have", () => {
     );
   });
 
-  it("keeps a reassigned parameter caller-supplied, and stops when a fresh value replaces it", async () => {
+  it("keeps a reassigned parameter caller-supplied, and follows the fresh value that replaces one", async () => {
     write("app/main.py", [
       ...APP_HEADER,
       "class Entity:",
@@ -1271,15 +1271,9 @@ describe("the spellings a callee can have", () => {
         (gap) => gap.type === "unfollowedCall",
       ),
     ).toEqual([]);
-    expect(
-      unitNamed(summaries, "replace").gaps.filter(
-        (gap) => gap.type === "unfollowedCall",
-      ),
-    ).toEqual([
-      expect.objectContaining({
-        callee: "thing.run",
-        description: expect.stringContaining("more than one possible source"),
-      }),
+    expect(calls(unitNamed(summaries, "replace"))).toContainEqual([
+      "thing.run",
+      summaryIdentifier(unitNamed(summaries, "run")),
     ]);
   });
 
