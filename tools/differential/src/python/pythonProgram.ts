@@ -61,8 +61,8 @@ export interface FastapiRouteSpec {
 
 /**
  * One registration context for a set of routes. The pack claims paths
- * for every kind except "unmounted" and "reassigned", which are the
- * abstentions the router-prefix reading documents.
+ * for every kind except "unmounted" and the first routes of
+ * "reassigned", which the app doesn't serve.
  */
 export type FastapiGroupSpec =
   | { type: "app"; routes: FastapiRouteSpec[] }
@@ -633,7 +633,7 @@ function fastapiGroupRenderers(
       ]);
       // Decoration binds to whichever object the name refers to at that
       // point, so the first construction's routes are lost once the
-      // mount only sees the second. Extraction abstains on both.
+      // mount only sees the second.
       return {
         definitionLines: [
           ...(modelName !== null ? modelLines(modelName) : []),
@@ -658,7 +658,7 @@ function fastapiGroupRenderers(
             object: `router_${gi}`,
             modelName,
             prefixes: `/m${gi}/rb${gi}`,
-            claimable: false,
+            claimable: true,
           }),
         ],
         mountLines: [`app.include_router(router_${gi}, prefix="/m${gi}")`],

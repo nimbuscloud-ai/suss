@@ -4,6 +4,7 @@
  * line of the program wrote what the caller passes.
  */
 
+import { nodeId, parsePython, rewrittenNamesOf } from "@suss/adapter-python";
 import {
   parseRuby,
   nodeId as rubyNodeId,
@@ -22,7 +23,7 @@ interface NamesRead {
   readonly parameters: ReadonlySet<string>;
 }
 
-/** Keys end in where the node starts and ends, `program.rb:31-32`. */
+/** Keys end in where the node starts and ends, `program.py:31-32`. */
 const spanOf = (key: string): [number, number] => {
   const [start = 0, end = 0] = key
     .slice(key.lastIndexOf(":") + 1)
@@ -53,6 +54,23 @@ function linesListed(
     }
   }
   return listed;
+}
+
+const PYTHON_FILE = "program.py";
+
+export async function pythonLinesListed(source: string): Promise<LinesSeen> {
+  const tree = await parsePython(source);
+  const rewritten = rewrittenNamesOf(PYTHON_FILE, tree);
+  if (rewritten === null) {
+    return new Map();
+  }
+  const parameters = [...rewritten.names.values()].flatMap(({ parameter }) =>
+    parameter === null ? [] : [nodeId(PYTHON_FILE, parameter)],
+  );
+  return linesListed(source, {
+    points: rewritten.points,
+    parameters: new Set(parameters),
+  });
 }
 
 const RUBY_FILE = "program.rb";

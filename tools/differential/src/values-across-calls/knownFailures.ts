@@ -180,10 +180,7 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
         cases: ["local that changes after a function was stored"],
       },
       python: {
-        cases: [
-          "local that changes after a function was stored",
-          "parameter that changes after a function was stored",
-        ],
+        cases: ["local that changes after a function was stored"],
       },
       ruby: {
         cases: ["local that changes after a function was stored"],
