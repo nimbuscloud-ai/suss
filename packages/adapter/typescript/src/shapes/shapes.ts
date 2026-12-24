@@ -39,6 +39,7 @@ import { recordTypeOrigins } from "../resolve/typeOrigins.js";
 import { propertyNameOf } from "../walk/propertyName.js";
 import { writesUndefined } from "../walk/undefinedValue.js";
 import { peelSyntax } from "../walk/unwrap.js";
+import { LEADS_BACK, readFromTheTop, readOnTheWay } from "./circles.js";
 import { shapeFromNodeType } from "./typeShapes.js";
 
 import type { TypeShape } from "@suss/behavioral-ir";
@@ -62,13 +63,17 @@ let extractShapeDepth = 0;
  * cannot infer anything useful: callers then fall back to a source-text ref.
  */
 export function extractShape(node: Node): TypeShape | null {
+  return readFromTheTop(() => extractShapeWithin(node));
+}
+
+function extractShapeWithin(node: Node): TypeShape | null {
   if (extractShapeDepth >= MAX_EXTRACT_DEPTH) {
     // Defer to the type checker, which has its own seen-set / depth guard.
     return shapeFromNodeType(node);
   }
   extractShapeDepth += 1;
   try {
-    return extractShapeInner(node);
+    return readOnTheWay(node, () => extractShapeInner(node));
   } finally {
     extractShapeDepth -= 1;
   }
@@ -198,6 +203,10 @@ function extractShapeInner(node: Node): TypeShape | null {
   // preserves literal narrowness that the type checker would widen), then
   // fall back to the type checker.
   const astShape = resolveNodeFromAst(unwrapped, extractShape);
+  if (astShape === LEADS_BACK) {
+    return shapeFromNodeType(unwrapped) ?? LEADS_BACK;
+  }
+
   if (astShape !== null) {
     recordTypeOrigins(unwrapped);
     return astShape;

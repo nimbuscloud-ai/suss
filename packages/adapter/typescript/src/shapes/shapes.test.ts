@@ -5,6 +5,7 @@ import { createStrictTestProject, createTestProject } from "@suss/test-project";
 
 import { extractShape } from "./shapes.js";
 
+import type { TypeShape } from "@suss/behavioral-ir";
 import type { Expression } from "ts-morph";
 
 /**
@@ -722,6 +723,100 @@ describe("extractShape", () => {
       const expr = parseExpressionWithPrelude("const a: string = a;", "a");
       // Falls through to the checker, which gives `string`.
       expect(extractShape(expr)).toEqual({ type: "text" });
+    });
+  });
+
+  describe("a function that calls itself", () => {
+    const TREE =
+      "interface Tree { name: string; left: Tree | null; right: Tree | null }";
+    const orNull = (shape: object) => ({
+      type: "union",
+      variants: [shape, { type: "null" }],
+    });
+    const record = (properties: object) => ({ type: "record", properties });
+
+    it("goes around for one call as far as the depth limit lets it", () => {
+      let shape = extractShape(
+        parseExpressionWithPrelude(
+          "const list = (n: any): any => ({ kind: 'item', next: n.next ? list(n.next) : null });",
+          "list({})",
+        ),
+      );
+      let rounds = 0;
+      while (shape?.type === "record") {
+        const { next }: Record<string, TypeShape> = shape.properties;
+        rounds += 1;
+        shape = next.type === "union" ? next.variants[0] : null;
+      }
+      expect(rounds).toBeGreaterThan(10);
+    });
+
+    it.each([
+      ["any", "any", { type: "unknown" }],
+      ["a type", "Tree", record({ name: { type: "text" } })],
+    ])(
+      "leaves both of two calls to the checker when the function returns %s",
+      (_, type, inner) => {
+        const shape = extractShape(
+          parseExpressionWithPrelude(
+            `${TREE} const copy = (n: ${type}): ${type} => ({ name: "a", left: n.left ? copy(n.left) : null, right: n.right ? copy(n.right) : null });`,
+            `copy({} as ${type})`,
+          ),
+        );
+        expect(shape).toMatchObject(
+          record({
+            name: { type: "literal", value: "a" },
+            left: orNull(inner),
+            right: orNull(inner),
+          }),
+        );
+      },
+    );
+
+    it("keeps the literals each branch returns before it calls itself", () => {
+      const expr = parseExpressionWithPrelude(
+        `const typeOf = (s: any): any =>
+          s.items ? { kind: "list", of: typeOf(s.items) }
+          : s.keys ? { kind: "map", key: typeOf(s.keys), value: typeOf(s.values) }
+          : { kind: "text" };`,
+        "typeOf({})",
+      );
+      expect(JSON.stringify(extractShape(expr))).toMatch(
+        /"list".*"map".*"text"/,
+      );
+    });
+
+    it("ends for functions that call each other", () => {
+      const expr = parseExpressionWithPrelude(
+        `const even = (n: any): any => n.a ? { at: "even", next: odd(n.a) } : odd(n.b);
+         const odd = (n: any): any => n.a ? { at: "odd", next: even(n.a) } : even(n.b);`,
+        "even({})",
+      );
+      expect(extractShape(expr)).not.toBeNull();
+    });
+
+    it("ends when each of many functions calls all the others", () => {
+      const names = Array.from({ length: 26 }, (_, at) => `f${at}`);
+      const functions = names.map((name) => {
+        const others = names.filter((other) => other !== name);
+        const calls = others.map((one) => `n.${one} ? ${one}(n.${one}) : `);
+        return `function ${name}(n: any): any { return ${calls.join("")}n; }`;
+      });
+      const expr = parseExpressionWithPrelude(functions.join("\n"), "f0({})");
+      expect(extractShape(expr)).not.toBeNull();
+    });
+
+    it("reads the next value from the start again", () => {
+      const prelude =
+        "const copy = (n: any): any => ({ left: copy(n.left), right: copy(n.right) }); const greet = () => 'hi';";
+      const read = (call: string) =>
+        extractShape(parseExpressionWithPrelude(prelude, call));
+
+      expect(read("copy({})")).toEqual(read("copy({})"));
+      expect(read("[greet(), greet()]")).toEqual({
+        type: "array",
+        items: { type: "literal", value: "hi" },
+      });
     });
   });
 
