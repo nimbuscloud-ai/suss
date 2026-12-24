@@ -1,0 +1,16 @@
+{
+  "requests": [
+    { "producer": "OrdersController.createOrder", "args": ["Green Tea"] },
+    { "producer": "OrdersController.renameOrders", "args": ["Black Tea"] },
+    { "producer": "RefundsController.createRefund", "args": [5] },
+    { "producer": "RefundsController.createRefund", "args": [500] },
+    { "producer": "MembersController.listMembers" },
+    { "producer": "MembersController.findMembers", "args": ["Ada"] },
+    { "producer": "MembersController.listAllMembers" },
+    { "producer": "BasketsController.fillBasket", "args": ["tea"] },
+    { "producer": "InvoicesController.payInvoice", "args": [1] },
+    { "producer": "InvoicesController.payInvoice", "args": [99] },
+    { "producer": "BookingsController.bookAndFail", "args": ["Table 4"] },
+    { "producer": "BookingsController.book", "args": ["Table 4"] }
+  ]
+}

@@ -61,6 +61,23 @@ describe("sqlAccesses", () => {
     },
   );
 
+  it("leaves out a column that an INSERT fills with NULL in every row", () => {
+    expect(
+      sqlAccesses([
+        'INSERT INTO "refunds"("id", "amount", "note") VALUES (NULL, 5, NULL), (NULL, ?, ?)',
+        "SELECT last_insert_rowid()",
+      ]),
+    ).toMatchObject([{ table: "refunds", columns: ["amount", "note"] }]);
+  });
+
+  it("reads a quoted column without its table", () => {
+    expect(
+      sqlAccesses([
+        'UPDATE "orders" SET "title" = ? WHERE "slug" = ? AND "id" IN (1)',
+      ]),
+    ).toMatchObject([{ columns: ["title"], filters: ["id", "slug"] }]);
+  });
+
   it("leaves a quoted question mark alone", () => {
     expect(
       sqlAccesses(['SELECT "o"."what?" FROM orders o WHERE o.name = \'a ?\'']),

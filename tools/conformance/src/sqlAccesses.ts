@@ -39,12 +39,19 @@ const QUOTED_OR_BOUND = new RegExp(
   "g",
 );
 
-/** The parser doesn't take a bound value everywhere, and takes a number wherever one can be. */
-function withNumbersForBoundValues(sql: string): string {
-  return sql.replace(
-    QUOTED_OR_BOUND,
-    (_, quoted: string | undefined) => quoted ?? "1",
-  );
+/**
+ * The statement in a spelling the parser reads. It doesn't take a bound
+ * value everywhere, and takes a number wherever one can be. It reads
+ * `"slug"` without a table as text, and always reads backticks as a name.
+ */
+function forParser(sql: string): string {
+  return sql.replace(QUOTED_OR_BOUND, (_, quoted: string | undefined) => {
+    if (quoted === undefined) {
+      return "1";
+    }
+
+    return quoted.startsWith('"') ? `\`${quoted.slice(1, -1)}\`` : quoted;
+  });
 }
 
 function isNode(value: unknown): value is Node {
@@ -133,10 +140,24 @@ function namesIn(columns: unknown): string[] {
     : [];
 }
 
+/**
+ * The columns an INSERT gives a value. A library that lists every column
+ * writes NULL for the ones the program didn't set, such as the id.
+ */
+function columnsFilled(ast: Node): string[] {
+  const rows = isNode(ast.values)
+    ? nodesOf(ast.values.values).map((row) => nodesOf(row.value))
+    : [];
+  return namesIn(ast.columns).filter(
+    (_, place) =>
+      rows.length === 0 || rows.some((row) => row[place]?.type !== "null"),
+  );
+}
+
 /** The accesses of one parsed statement, by the parser's name for its kind. */
 const ACCESSES_OF: Record<string, (ast: Node, sql: string) => Access[]> = {
-  insert: (ast, sql) => writeOf(ast, namesIn(ast.columns), sql),
-  replace: (ast, sql) => writeOf(ast, namesIn(ast.columns), sql),
+  insert: (ast, sql) => writeOf(ast, columnsFilled(ast), sql),
+  replace: (ast, sql) => writeOf(ast, columnsFilled(ast), sql),
   update: (ast, sql) =>
     writeOf(ast, namesIn(nodesOf(ast.set).map((one) => one.column)), sql),
   delete: (ast, sql) => writeOf(ast, [], sql),
@@ -152,7 +173,7 @@ const ACCESSES_OF: Record<string, (ast: Node, sql: string) => Access[]> = {
 };
 
 function accessesIn(sql: string): Access[] {
-  const { ast } = parser.parse(withNumbersForBoundValues(sql), {
+  const { ast } = parser.parse(forParser(sql), {
     database: "sqlite",
   });
   return nodesOf(Array.isArray(ast) ? ast : [ast]).flatMap((one) => {

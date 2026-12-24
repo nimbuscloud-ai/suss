@@ -123,7 +123,7 @@ GraphQL server apps (`"protocol": "graphql"` in `app.json`) expose `GET /__suss_
 
 Job queue apps (`"protocol": "queue"` in `app.json`) expose `GET /__suss_workers` and `POST /__suss_trigger` beside their producers and workers. Apps with `"redis": true` (`sidekiq` and `bullmq`) start a temporary `redis-server` on a free local port with persistence disabled (`--save "" --appendonly no`) and stop it when recording finishes, fails, or is interrupted. The recorded Redis responses were captured with Redis `8.12.2`; running the comparison tests never starts Redis.
 
-Store apps (`"protocol": "store"` in `app.json`) are about a library that writes to a database, and `activerecord` is the first one. A request runs one unit, such as `CreateOrderJob#perform`, and the app's `serve` file returns the SQL the library sent, the jobs that were queued, and the error the caller got. The recording has three lists:
+Store apps (`"protocol": "store"` in `app.json`) are about a library that writes to a database, such as `activerecord` and `typeorm`. A request runs one unit, such as `CreateOrderJob#perform`, and the app's `serve` file returns the SQL the library sent, the jobs that were queued, and the error the caller got. The recording has three lists:
 
 | list | contents |
 |---|---|
@@ -132,6 +132,8 @@ Store apps (`"protocol": "store"` in `app.json`) are about a library that writes
 | `sends` | the jobs a unit queues, as in a queue app |
 
 `sqlAccesses.ts` turns the SQL into accesses, and follows transactions to decide whether a write stays. It takes a list of statements, so any script that can log a library's SQL can use it. A table has the name suss gives it, which `GET /__suss_tables` returns beside its columns. The ActiveRecord pack uses the model's name.
+
+A read of the whole row has no columns. A write has `*` when suss says that it sets every column.
 
 suss has no way to say that a write is undone, so for `kept` a write counts on every path that lists it.
 
