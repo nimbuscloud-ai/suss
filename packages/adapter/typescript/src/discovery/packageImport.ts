@@ -20,11 +20,10 @@ import {
 } from "ts-morph";
 
 import { moduleSpecifierOf } from "../walk/moduleSpecifier.js";
-import { functionNameOf, memberNameOf } from "../walk/propertyName.js";
+import { callerNameOf, NO_NAME } from "../walk/writtenName.js";
 import { type DiscoveredUnit, findEnclosingFunction } from "./shared.js";
 
 import type { DiscoveryPattern } from "@suss/extractor";
-import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 
 /**
@@ -54,32 +53,6 @@ function splitPackageSpec(spec: string): {
     packageName: parts[0],
     subPath: parts.slice(1),
   };
-}
-
-function enclosingFunctionName(func: FunctionRoot): string {
-  if (Node.isFunctionDeclaration(func) || Node.isMethodDeclaration(func)) {
-    const n = functionNameOf(func);
-    if (typeof n === "string" && n.length > 0) {
-      return n;
-    }
-  }
-  if (Node.isFunctionExpression(func)) {
-    const n = func.getName();
-    if (typeof n === "string" && n.length > 0) {
-      return n;
-    }
-  }
-  // Arrow / anonymous: climb to the containing variable or property.
-  const parent = func.getParent();
-  if (parent !== undefined) {
-    if (Node.isVariableDeclaration(parent)) {
-      return parent.getName();
-    }
-    if (Node.isPropertyAssignment(parent)) {
-      return memberNameOf(parent);
-    }
-  }
-  return "<anon>";
 }
 
 /** The package export a call reaches, as a stub draft writes it. */
@@ -311,7 +284,7 @@ export function discoverPackageImports(
     results.push({
       func: enclosing,
       kind,
-      name: enclosingFunctionName(enclosing),
+      name: callerNameOf(enclosing) ?? NO_NAME,
       packageExportInfo: {
         packageName: one.packageName,
         exportPath: one.exportPath,

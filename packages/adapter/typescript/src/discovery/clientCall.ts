@@ -71,12 +71,11 @@ export function discoverClientCalls(
       if (func === null) {
         return;
       }
-      const methodName = methodNameOf(call);
       units.push({
         func,
         kind,
-        name: clientUnitName(func, methodName),
-        callSite: { callExpression: call, methodName },
+        name: clientUnitName(func),
+        callSite: { callExpression: call, methodName: methodNameOf(call) },
       });
     },
   );

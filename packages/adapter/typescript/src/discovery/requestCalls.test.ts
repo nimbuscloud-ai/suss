@@ -191,11 +191,10 @@ describe("a pack that declares its requests with httpRequests", () => {
       })
       .sort();
 
-    // A function passed straight to a call is named by the method it calls.
     expect(requests).toEqual([
       "both GET /orders",
       "both POST /orders",
-      "get GET /later",
+      "later GET /later",
       "readFirst GET /orders/1",
       "readFirst PUT /orders/1",
       "replace PUT /orders/1",

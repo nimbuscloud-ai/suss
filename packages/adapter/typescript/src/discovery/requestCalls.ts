@@ -16,9 +16,9 @@ import { Node, type SourceFile, SyntaxKind } from "ts-morph";
 
 import { deferredCallOps } from "../resolve/deferredCallOps.js";
 import { opsOverFactsIn } from "../resolve/opsOverFacts.js";
-import { memberNameOf } from "../walk/propertyName.js";
 import { forEachDescendantOfKinds } from "../walk/rawDescent.js";
 import { peelValue } from "../walk/unwrap.js";
+import { callerNameOf } from "../walk/writtenName.js";
 import { findEnclosingFunction } from "./shared.js";
 
 import type { CallOps, RequestRecognizer } from "@suss/extractor";
@@ -79,7 +79,7 @@ export function requestUnitsIn(
           unit: {
             func,
             kind,
-            name: clientUnitName(func, methodName),
+            name: clientUnitName(func),
             callSite: {
               callExpression: call,
               methodName,
@@ -220,28 +220,7 @@ function callGroupsOf(calls: readonly CallExpression[]): CallGroups {
   return { groups, groupOf };
 }
 
-/**
- * A stable name for a client unit, from the shape of the function the
- * call is written in: its own name, then the variable or property it is
- * bound to, then the method the call reads off the client. "anonymous"
- * is the last resort.
- */
-export function clientUnitName(
-  enclosingFunc: FunctionRoot,
-  methodName: string | null,
-): string {
-  if (Node.isFunctionDeclaration(enclosingFunc)) {
-    return enclosingFunc.getName() ?? methodName ?? "anonymous";
-  }
-  if (Node.isMethodDeclaration(enclosingFunc)) {
-    return memberNameOf(enclosingFunc);
-  }
-  const parent = enclosingFunc.getParent();
-  if (parent !== undefined && Node.isVariableDeclaration(parent)) {
-    return parent.getName();
-  }
-  if (parent !== undefined && Node.isPropertyAssignment(parent)) {
-    return memberNameOf(parent);
-  }
-  return methodName ?? "anonymous";
+/** What the unit of a function that makes a request goes by. */
+export function clientUnitName(func: FunctionRoot): string {
+  return callerNameOf(func) ?? "anonymous";
 }

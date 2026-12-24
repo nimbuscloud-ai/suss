@@ -19,7 +19,7 @@ import { factKeyOf } from "../facts/extract.js";
 import { enclosingParameterReads } from "../parameterReads.js";
 import { isInExternalCode } from "../resolve/unfollowedCall.js";
 import { returnPositionOf } from "../terminals/shared.js";
-import { functionNameOrAnon } from "./graphqlShared.js";
+import { callerNameOf, NO_NAME } from "../walk/writtenName.js";
 import { specifierImportedAs } from "./importScan.js";
 import { functionValuesOf } from "./resolveValue.js";
 import { findEnclosingFunction, toFunctionRoot } from "./shared.js";
@@ -185,7 +185,7 @@ function closureLayer(
 
   // The factory has a summary of its own under its name, so the closure
   // goes by what calling the factory writes.
-  const name = `${functionNameOrAnon(factory)}(${parameter.getName()})`;
+  const name = `${callerNameOf(factory) ?? NO_NAME}(${parameter.getName()})`;
   const reference = { file: closure.getSourceFile().getFilePath(), name };
   const options = factory
     .getParameters()

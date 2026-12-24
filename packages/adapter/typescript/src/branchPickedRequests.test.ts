@@ -73,7 +73,7 @@ describe("a request a branch before the call picks", () => {
           };
         }
       `),
-    ).toEqual(["anonymous: GET /items", "anonymous: GET /items/{id}"]);
+    ).toEqual(["save: GET /items", "save: GET /items/{id}"]);
   });
 
   it("is one client per non-falling arm of a switch, its labels as the condition", async () => {

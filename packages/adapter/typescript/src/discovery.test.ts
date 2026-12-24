@@ -3610,9 +3610,6 @@ describe("graphqlImperativeCall discovery", () => {
   });
 
   it("names an anonymous-arrow-in-IIFE caller as <anon>", () => {
-    // Exercises `functionNameOrAnon`'s fall-through branch, the
-    // enclosing function is an arrow whose parent is NOT a
-    // variable declaration (e.g. passed inline to an IIFE).
     const project = createProject();
     const file = project.createSourceFile(
       "page.ts",

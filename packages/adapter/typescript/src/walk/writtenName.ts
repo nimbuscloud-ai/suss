@@ -25,12 +25,39 @@ import type {
 } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 
-const NO_NAME = "<anon>";
+export const NO_NAME = "<anon>";
 
 /** What a default export with no name goes by, as `export default () => 1` does. */
 const DEFAULT_EXPORT = "default";
 
+type NameGiven = (around: Node) => string | null;
+
 export function writtenNameOf(func: FunctionRoot): string {
+  return nameOf(func, nameGivenBy);
+}
+
+/**
+ * What a unit goes by when a pack finds it through a call written in `func`,
+ * such as a request or a query. Null for a callback with no name anywhere
+ * around it, as in a test case. The number after `<anon>.<anon>` counts every
+ * callback in the file, so a new test case would change the ids below it.
+ *
+ * An entry in a table goes by its key alone here, as `load` in
+ * `const api = { load: () => fetch("/orders") }`. That's what the ids of
+ * these units have always had.
+ */
+export function callerNameOf(func: FunctionRoot): string | null {
+  const name = nameOf(func, callerNameGivenBy);
+  return name.split(".").every((part) => part === NO_NAME) ? null : name;
+}
+
+function callerNameGivenBy(around: Node): string | null {
+  return Node.isPropertyAssignment(around)
+    ? memberNameOf(around)
+    : nameGivenBy(around);
+}
+
+function nameOf(func: FunctionRoot, nameGiven: NameGiven): string {
   if (Node.isConstructorDeclaration(func)) {
     return `${classNameOf(func.getParent())}.constructor`;
   }
@@ -44,7 +71,9 @@ export function writtenNameOf(func: FunctionRoot): string {
   }
 
   const own = Node.isFunctionExpression(func) ? func.getName() : undefined;
-  return own === undefined ? nameOfPlace(func) : (nameSetTo(func) ?? own);
+  return own === undefined
+    ? nameOfPlace(func, nameGiven)
+    : (nameSetTo(func) ?? own);
 }
 
 /** The variable, key or field that is set to this value, as `list` in `exports.list = function run() {}`. That's the name other files know it by. */
@@ -104,7 +133,7 @@ function classNameOf(owner: Node): string {
 }
 
 /** The nearest name around a value, before the function it's written in. */
-function nameOfPlace(value: Node): string {
+function nameOfPlace(value: Node, nameGiven: NameGiven = nameGivenBy): string {
   for (const around of value.getAncestors()) {
     if (isFunctionRoot(around)) {
       return `${writtenNameOf(around)}.${NO_NAME}`;
@@ -115,7 +144,7 @@ function nameOfPlace(value: Node): string {
       return `${keyNameOf(name) ?? name.getText()}.${NO_NAME}`;
     }
 
-    const name = nameGivenBy(around);
+    const name = nameGiven(around);
     if (name !== null) {
       return name;
     }
@@ -173,7 +202,7 @@ const ASSIGNS: ReadonlySet<SyntaxKind> = new Set([
 ]);
 
 /** `find` for `api.find = () => 1`, and the default export for `module.exports = () => 1`. */
-function nameAssignedTo(assignment: BinaryExpression): string | null {
+export function nameAssignedTo(assignment: BinaryExpression): string | null {
   if (!ASSIGNS.has(assignment.getOperatorToken().getKind())) {
     return null;
   }

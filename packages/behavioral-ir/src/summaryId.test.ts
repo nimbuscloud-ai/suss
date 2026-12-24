@@ -5,6 +5,7 @@ import {
   fileReference,
   referencedFile,
   referencedFileKey,
+  writeOrdinals,
 } from "./summaryId.js";
 
 import type { BehavioralSummary } from "./index.js";
@@ -188,6 +189,45 @@ describe("the id of a function that isn't the first with its name in the file", 
       "svc::src/a.ts::read@2",
       "svc::src/a.ts::read@4",
     ]);
+  });
+});
+
+describe("writing which of a file's functions with one name a summary is about", () => {
+  const at = (line: number, name = "read", file = "src/a.ts") => ({
+    file,
+    name,
+    exportPath: [name],
+    start: line * 10,
+  });
+
+  function ordinalsOf(
+    summaries: BehavioralSummary[],
+    written: ReturnType<typeof at>[],
+  ): Array<number | undefined> {
+    writeOrdinals(summaries, written);
+    return summaries.map((summary) => summary.location.ordinal);
+  }
+
+  it("counts the functions no summary is about, by where they start", () => {
+    expect(
+      ordinalsOf(
+        [helperAt(10), helperAt(40)],
+        [at(40), at(10), at(20), at(5, "write"), at(5, "read", "src/b.ts")],
+      ),
+    ).toEqual([undefined, 3]);
+  });
+
+  it("leaves out a summary that isn't about a function in the list under its own name", () => {
+    const label = helperAt(40);
+    label.identity.nameKind = "label";
+    const written = [at(10), at(40)];
+
+    expect(
+      ordinalsOf(
+        [label, summaryAt("svc::src/a.ts::read", 40, false), helperAt(30)],
+        written,
+      ),
+    ).toEqual([undefined, undefined, undefined]);
   });
 });
 

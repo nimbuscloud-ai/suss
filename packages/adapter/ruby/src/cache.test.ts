@@ -381,6 +381,32 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(diagnostics[1]?.partial?.rootsReextracted).toBe(1);
     });
 
+    it("keeps the number of a method when another file starts to call the first one with its name", async () => {
+      const { files, packs } = shopProject();
+      write(
+        "app/services/totals.rb",
+        "class Totals\n  def self.call(order)\n    order.name\n  end\n\n  def call(order)\n    order.total\n  end\nend\n",
+      );
+      write(
+        "app/controllers/orders_controller.rb",
+        "class OrdersController < ApplicationController\n  def index\n    Totals.new.call(params)\n  end\nend\n",
+      );
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files(), packs, diagnostics);
+      write(
+        "app/controllers/items_controller.rb",
+        "class ItemsController < ApplicationController\n  def index\n    Totals.call(params)\n  end\nend\n",
+      );
+
+      const { cached, cold } = await bothRuns(files(), packs, diagnostics);
+
+      expect(before.cold).toContain("app/services/totals.rb::Totals.call@2");
+      expect(before.cold).not.toContain('app/services/totals.rb::Totals.call"');
+      expect(cold).toContain('app/services/totals.rb::Totals.call"');
+      expect(cached).toBe(cold);
+      expect(diagnostics[1]?.kind).toBe("partial");
+    });
+
     it("gives what a run without the cache gives after a definition in another file shadows a name", async () => {
       const { files, packs } = shopProject();
       const diagnostics: CacheDiagnostic[] = [];

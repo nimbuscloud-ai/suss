@@ -8,10 +8,13 @@
  * goes with a name that another function in the file may have too.
  */
 
-import { Node } from "ts-morph";
+import { type BinaryExpression, Node } from "ts-morph";
 
 import { memberNameOf } from "../walk/propertyName.js";
+import { peelSyntax } from "../walk/unwrap.js";
+import { nameAssignedTo, writtenNameOf } from "../walk/writtenName.js";
 import { functionNameOrAnon } from "./graphqlShared.js";
+import { isFunctionRoot } from "./shared.js";
 
 import type { FunctionRoot } from "../conditions.js";
 
@@ -94,9 +97,18 @@ function declaredName(node: Node): string | undefined {
   if (Node.isFunctionDeclaration(node) || Node.isVariableDeclaration(node)) {
     return node.getName();
   }
-  // exports.requires = (role) => (req, res, next) => ...
-  const assigned = Node.isBinaryExpression(node) ? node.getLeft() : undefined;
-  return Node.isPropertyAccessExpression(assigned)
-    ? assigned.getName()
-    : undefined;
+  return Node.isBinaryExpression(node) ? assignedName(node) : undefined;
+}
+
+/**
+ * `requires` for `exports.requires = (role) => (req, res, next) => ...`. A
+ * function that is the whole module goes by its own name first, as one after
+ * `export default` does.
+ */
+function assignedName(assignment: BinaryExpression): string | undefined {
+  const name = nameAssignedTo(assignment) ?? undefined;
+  const value = peelSyntax(assignment.getRight());
+  return name !== undefined && isFunctionRoot(value)
+    ? writtenNameOf(value)
+    : name;
 }

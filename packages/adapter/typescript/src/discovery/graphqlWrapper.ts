@@ -13,9 +13,9 @@
 import { Node } from "ts-morph";
 
 import { peelSyntax } from "../walk/unwrap.js";
+import { callerNameOf, NO_NAME } from "../walk/writtenName.js";
 import {
   enclosingFunctionRoot,
-  functionNameOrAnon,
   type GraphqlOperationType,
   operationInfoFromResolution,
   resolveGraphqlDocument,
@@ -221,7 +221,7 @@ function callerUnit(
   return {
     func: caller,
     kind: context.kind,
-    name: `${functionNameOrAnon(caller)}.${nameToken}`,
+    name: `${callerNameOf(caller) ?? NO_NAME}.${nameToken}`,
     // A wrapper handing back something of its own leaves the caller
     // none of the library's result to read.
     ...(forwardsResult

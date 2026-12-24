@@ -25,6 +25,7 @@ import {
   recordParameterGaps,
   summaryIdFromParts,
   unfollowedCallGap,
+  writeOrdinals,
 } from "@suss/behavioral-ir";
 import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
@@ -109,6 +110,7 @@ import { pythonTestIndex } from "./testCases.js";
 import { bindEvaluator, forgetEvaluations } from "./values/evaluator.js";
 import { adapterStamp } from "./version.js";
 import { buildWrapperIndex } from "./wrappers.js";
+import { writtenFunctions } from "./writtenFunctions.js";
 
 import type { BehavioralSummary, Effect } from "@suss/behavioral-ir";
 import type {
@@ -1166,6 +1168,7 @@ async function runPython(
       exportPath: summary.identity.exportPath,
     });
   }
+  writeOrdinals(summaries, writtenFunctions(definitions, filesByPath));
   disambiguateSummaryIds(summaries);
   linkCallsToSummaries(summaries);
   const composed = timer.time("summarize", () => {

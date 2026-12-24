@@ -567,6 +567,48 @@ describe("wrapper registrations, end to end", () => {
     expect(unfollowedOn(summaries, "/orders")).toEqual([]);
   });
 
+  it.each([
+    ["module.exports = MIDDLEWARE;", "default"],
+    ["module.exports = function guard GUARD;", "guard"],
+    ["exports.guard = MIDDLEWARE;", "guard"],
+    ["exports.guard = function check GUARD;", "guard"],
+    ["exports['guard'] = MIDDLEWARE;", "guard"],
+    ["module.exports = { guard: MIDDLEWARE };", "guard"],
+  ])(
+    "gives middleware the same name as any other function in %s",
+    async (spelling, name) => {
+      const body =
+        "{ if (!req.user) { res.status(401).json({}); return; } next(); }";
+      const project = createTestProject();
+      project.createSourceFile(
+        "/guard.js",
+        spelling
+          .replace("MIDDLEWARE", `(req, res, next) => ${body}`)
+          .replace("GUARD", `(req, res, next) ${body}`),
+      );
+      project.createSourceFile(
+        "/app.js",
+        `
+        const express = require("express");
+        const loaded = require("./guard");
+        const app = express();
+        app.use(${spelling.startsWith("module.exports = {") || spelling.startsWith("exports") ? "loaded.guard" : "loaded"});
+        app.get("/orders", (req, res) => { res.status(200).json({}); });
+      `,
+      );
+      const summaries = await createTypeScriptAdapter({
+        project,
+        frameworks: [expressLikePack],
+        cacheDir: null,
+      }).extractAll();
+
+      expect(wrappersOf(summaries, "/orders")).toEqual([
+        { file: "/guard.js", name, line: 1 },
+      ]);
+      expect(statusesOf(summaryNamedAt(summaries, name, 1))).toEqual([401]);
+    },
+  );
+
   it("leaves a gap on each route when the factory has no body to follow", async () => {
     const project = createTestProject();
     project.createSourceFile(
