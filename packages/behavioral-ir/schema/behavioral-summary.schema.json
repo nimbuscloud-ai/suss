@@ -62,6 +62,9 @@
             "required": ["start", "end"],
             "additionalProperties": false
           },
+          "ordinal": {
+            "type": "number"
+          },
           "exportName": {
             "anyOf": [
               {

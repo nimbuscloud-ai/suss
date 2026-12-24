@@ -88,6 +88,13 @@ export const SourceLocationSchema = z.object({
    * with no source position, such as one read from a contract.
    */
   span: z.object({ start: z.number(), end: z.number() }).optional(),
+  /**
+   * 2 for the second function with the unit's name in the file, 3 for
+   * the third. It counts every function that is written there, also one
+   * no summary describes, so a new call to one of them doesn't change
+   * the number the id takes from here. Absent for the first.
+   */
+  ordinal: z.number().optional(),
   exportName: z.string().nullable(),
   /**
    * The project the extract ran on, by the name the project gives

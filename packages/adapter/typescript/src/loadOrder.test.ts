@@ -141,6 +141,73 @@ describe("summaries", () => {
   });
 });
 
+const STORE: [string, string] = [
+  "src/store.ts",
+  [
+    "export function openStore(rows: Map<string, string>) {",
+    "  return { find: (id: string) => rows.get(id) ?? null };",
+    "}",
+  ].join("\n"),
+];
+
+const pageFinding = (page: string, store: string): [string, string] => [
+  `src/${page}.ts`,
+  [
+    'import express from "express";',
+    'import { openStore } from "./store";',
+    "const app = express();",
+    `const ${store} = openStore(new Map());`,
+    `app.get("/${page}/:id", (req, res) => {`,
+    `  res.status(200).json({ found: ${store}.find(req.params.id) });`,
+    "});",
+  ].join("\n"),
+];
+
+describe("a function with no name of its own", () => {
+  it("keeps its name when an earlier file starts to call it", async () => {
+    const orders = pageFinding("orders", "store");
+    const about = pageFinding("about", "pages");
+    const before: BehavioralSummary[] = JSON.parse(
+      await summariesFrom([STORE, orders]),
+    );
+    const after: BehavioralSummary[] = JSON.parse(
+      await summariesFrom([about, STORE, orders]),
+    );
+
+    expect(after.filter((one) => one.location.file !== about[0])).toEqual(
+      before,
+    );
+    expect(before.map((one) => one.identity.name)).toContain("find");
+  });
+});
+
+describe("the second function with a name in its file", () => {
+  it("keeps its number when something starts to call the first", async () => {
+    const [file, openStore] = STORE;
+    const stores: [string, string] = [
+      file,
+      `${openStore.replace("openStore", "openShelf")}\n${openStore}`,
+    ];
+    const orders = pageFinding("orders", "store");
+    const [page, source] = pageFinding("about", "shelf");
+    const about: [string, string] = [
+      page,
+      source.replaceAll("openStore", "openShelf"),
+    ];
+    const findsIn = async (files: Array<[string, string]>) =>
+      (JSON.parse(await summariesFrom(files)) as BehavioralSummary[])
+        .filter((one) => one.identity.name === "find")
+        .map((one) => [one.identity.id, one.location.range.start]);
+
+    const second = ["src::store.ts::find@2", 5];
+    expect(await findsIn([stores, orders])).toEqual([second]);
+    expect(await findsIn([about, stores, orders])).toEqual([
+      ["src::store.ts::find", 2],
+      second,
+    ]);
+  });
+});
+
 // The menu's only caller is a function nothing exports, run from a block
 // at the top of its file. The comment is what sends the listener pack
 // through the module's calls, though it does not find a listener there.

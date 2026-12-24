@@ -10,6 +10,7 @@ import { createTestProject } from "@suss/test-project";
 
 import { ResolutionStore } from "../facts/store.js";
 import { recognizerOnlyRoots } from "../resolve/reachableClosure.js";
+import { writtenNameOf } from "../walk/writtenName.js";
 import { discoverUnits } from "./index.js";
 
 import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
@@ -158,7 +159,7 @@ function namesReadByRecognizersAlone(files: Files): string[] {
   return recognizerOnlyRoots(
     new Map([[projectWith(files).getSourceFileOrThrow(FILE), [sdkPack]]]),
     new ResolutionStore(),
-  ).map((root) => root.name);
+  ).map((root) => writtenNameOf(root.func));
 }
 
 /** Which spellings a reader misses, or finds more than one unit in. */
@@ -257,20 +258,30 @@ describe("a unit found by the name its file exports", () => {
     expect(names).toEqual(named.map((source) => [source, "run", "run"]));
   });
 
-  it("goes by its export's name when its function has none, or is exported as a member", () => {
-    const namesOf = (source: string) =>
-      namesReadByRecognizersAlone({ [FILE]: source });
+  it.each([
+    ["default", `export default ${RUN};`],
+    ["default", "export default function (input) { return input; }"],
+    ["default", `module.exports = ${RUN};`],
+    ["default", `module.exports = exports = ${RUN};`],
+    ["default", "module.exports = function (input) { return input; };"],
+    ["list", "export const list = function run(input) { return input; };"],
+    ["list", "exports.list = function run(input) { return input; };"],
+    ["list", `exports.list = ${RUN};`],
+    ["list", "module.exports = { list(input) { return input; } };"],
+    ["list", `module.exports = { list: ${RUN} };`],
+    [
+      "list",
+      "module.exports = { list: function run(input) { return input; } };",
+    ],
+    ["list", `Object.assign(module.exports, { list: ${RUN} });`],
+  ])("is called %s by both kinds of packs in %s", (name, source) => {
+    const { fileConvention } = readersOf(name);
+    const files = { [FILE]: source };
 
-    expect(namesOf(`module.exports = ${RUN};`)).toEqual(["default"]);
     expect(
-      namesOf("module.exports = function (input) { return input; };"),
-    ).toEqual(["default"]);
-    expect(
-      namesOf("export const list = function run(input) { return input; };"),
-    ).toEqual(["list"]);
-    expect(
-      namesOf("exports.list = function run(input) { return input; };"),
-    ).toEqual(["list"]);
+      unitsIn(files, fileConvention as never).map((one) => one.name),
+    ).toEqual([name]);
+    expect(namesReadByRecognizersAlone(files)).toEqual([name]);
   });
 
   it("ends when two files require each other", () => {

@@ -7,8 +7,8 @@
  * lives here: alias-following through imports, shorthand properties
  * resolved to the binding they read, overload signatures routed to
  * the declaration with the body, and external code refused. Callers
- * that need only the file and name take `functionTargetOf`; the
- * closure takes `resolveDecl` for the function root itself.
+ * that have an identifier take `functionTargetOf`; the closure takes
+ * `resolveDecl` for a declaration.
  */
 
 import { Node, SyntaxKind } from "ts-morph";
@@ -16,7 +16,6 @@ import { Node, SyntaxKind } from "ts-morph";
 import { normalizeCalleeText } from "@suss/behavioral-ir";
 
 import { toFunctionRoot } from "../discovery/index.js";
-import { functionNameOf } from "../walk/propertyName.js";
 import { hasSeveralValues, readsVaryingModule } from "./severalWrites.js";
 import {
   declarationsBehind,
@@ -36,7 +35,6 @@ import type { TsSubclass } from "./receiverClass.js";
 
 export interface ReachableCandidate {
   func: FunctionRoot;
-  name: string;
   /** The subclass the method runs on, when the call reached it through a class that inherits it. */
   receiverClass?: TsSubclass;
 }
@@ -44,13 +42,12 @@ export interface ReachableCandidate {
 /** The first of these declarations the walk can follow into, or null when they give the name several values. */
 export function functionAmong(
   declarations: readonly Node[],
-  calleeName: string,
 ): ReachableCandidate | null {
   if (hasSeveralValues(declarations)) {
     return null;
   }
   for (const decl of declarations) {
-    const resolved = resolveDecl(decl, calleeName);
+    const resolved = resolveDecl(decl);
     if (resolved !== null) {
       return resolved;
     }
@@ -77,10 +74,7 @@ export function functionCalledAt(
   if (readsVaryingModule(callee)) {
     return null;
   }
-  return functionAmong(
-    declarationsBehind(callee.getSymbol()),
-    normalizeCalleeText(callee.getText()),
-  );
+  return functionAmong(declarationsBehind(callee.getSymbol()));
 }
 
 /** The methods the language gives every function. */
@@ -251,7 +245,7 @@ function constructorOf(cls: ClassDeclaration): ReachableCandidate | null {
     }
     const written = at.getConstructors().find(hasBody);
     if (written !== undefined) {
-      return { func: written, name: declName(written) ?? "constructor" };
+      return { func: written };
     }
     at = at.getBaseClass();
   }
@@ -272,24 +266,20 @@ export function symbolBehind(node: Identifier): TsSymbol | undefined {
 }
 
 /**
- * The function an identifier refers to, as its declaration's file and
- * name, for joins that never walk the body. Null when the reference
- * does not land on a project function.
+ * The function an identifier refers to and the file it's declared in, for
+ * joins that never walk the body. Null when the reference does not land
+ * on a project function.
  */
 export function functionTargetOf(
   node: Identifier,
-): { func: FunctionRoot; file: string; name: string } | null {
-  const resolved = functionAmong(
-    declarationsBehind(symbolBehind(node)),
-    node.getText(),
-  );
+): { func: FunctionRoot; file: string } | null {
+  const resolved = functionAmong(declarationsBehind(symbolBehind(node)));
   if (resolved === null) {
     return null;
   }
   return {
     func: resolved.func,
     file: resolved.func.getSourceFile().getFilePath(),
-    name: resolved.name,
   };
 }
 
@@ -299,61 +289,18 @@ export function functionTargetOf(
  * (namespaces, classes without a called method, external-module imports,
  * parameters, etc.): the closure skips those.
  */
-export function resolveDecl(
-  decl: Node,
-  calleeName: string,
-): ReachableCandidate | null {
+export function resolveDecl(decl: Node): ReachableCandidate | null {
   if (isInExternalCode(decl.getSourceFile())) {
     return null;
   }
   const fn = toFunctionRoot(decl);
   if (fn !== null) {
-    if (!hasBody(fn)) {
-      return null;
-    }
-    return { func: fn, name: declName(decl) ?? calleeName };
+    return hasBody(fn) ? { func: fn } : null;
   }
-  if (Node.isVariableDeclaration(decl)) {
-    const init = decl.getInitializer();
-    if (
-      init !== undefined &&
-      (Node.isArrowFunction(init) || Node.isFunctionExpression(init))
-    ) {
-      return { func: init as FunctionRoot, name: decl.getName() };
-    }
-    return null;
-  }
-  return null;
-}
-
-/**
- * Best-effort name extraction for a reached declaration: used for
- * `summary.identity.name`. FunctionDeclaration / MethodDeclaration have
- * a direct name. Arrow/function expressions bound to a variable borrow
- * the variable name.
- */
-function declName(decl: Node): string | null {
-  if (Node.isConstructorDeclaration(decl)) {
-    const owner = decl.getParent();
-    return Node.isClassDeclaration(owner)
-      ? `${owner.getName() ?? "<anon>"}.constructor`
-      : null;
-  }
-  if (Node.isFunctionDeclaration(decl) || Node.isMethodDeclaration(decl)) {
-    const n = functionNameOf(decl);
-    if (typeof n === "string" && n.length > 0) {
-      return n;
-    }
-  }
-  if (Node.isFunctionExpression(decl)) {
-    const n = decl.getName();
-    if (typeof n === "string" && n.length > 0) {
-      return n;
-    }
-  }
-  const parent = decl.getParent();
-  if (parent !== undefined && Node.isVariableDeclaration(parent)) {
-    return parent.getName();
-  }
-  return null;
+  const init = Node.isVariableDeclaration(decl)
+    ? decl.getInitializer()
+    : undefined;
+  return Node.isArrowFunction(init) || Node.isFunctionExpression(init)
+    ? { func: init }
+    : null;
 }

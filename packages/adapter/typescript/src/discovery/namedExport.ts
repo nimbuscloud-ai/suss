@@ -47,7 +47,7 @@ function nameWrittenAt(expression: Node): string | null {
  * back to `"default"` for genuinely anonymous defaults
  * (`export default () => ...` or `export default function() {}`).
  */
-export function resolveDefaultExportName(decl: Node, fn: FunctionRoot): string {
+function resolveDefaultExportName(decl: Node, fn: FunctionRoot): string {
   // FunctionDeclaration and named FunctionExpression both expose
   // getName(); ArrowFunction does not. Prefer the explicit name when
   // present.

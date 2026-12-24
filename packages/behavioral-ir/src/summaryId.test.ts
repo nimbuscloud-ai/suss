@@ -144,6 +144,53 @@ describe("settling an id whose boundary has no key", () => {
   });
 });
 
+describe("the id of a function that isn't the first with its name in the file", () => {
+  const nth = (ordinal: number, summary: BehavioralSummary) => {
+    summary.location.ordinal = ordinal;
+    return summary;
+  };
+
+  it("has its number when the first one has no summary", () => {
+    const alone = [nth(2, helperAt(40))];
+    const both = [helperAt(10), nth(2, helperAt(40))];
+    disambiguateSummaryIds(alone);
+    disambiguateSummaryIds(both);
+    expect(idsOf(alone)).toEqual(["svc::src/a.ts::read@2"]);
+    expect(idsOf(both)).toEqual([
+      "svc::src/a.ts::read",
+      "svc::src/a.ts::read@2",
+    ]);
+  });
+
+  it("has its boundary when that has a key, and leaves the first one's id alone", () => {
+    const alone = [nth(2, clientAt("/b", 40))];
+    const both = [clientAt("/a", 10), nth(2, helperAt(40))];
+    disambiguateSummaryIds(alone);
+    disambiguateSummaryIds(both);
+    expect(idsOf(alone)).toEqual(["svc::src/a.ts::read#GET /b"]);
+    expect(idsOf(both)).toEqual([
+      "svc::src/a.ts::read",
+      "svc::src/a.ts::read@2",
+    ]);
+  });
+
+  it("keeps its number when summaries without one share the id", () => {
+    const summaries = [
+      helperAt(10),
+      helperAt(20),
+      nth(2, helperAt(30)),
+      helperAt(40),
+    ];
+    disambiguateSummaryIds(summaries);
+    expect(idsOf(summaries)).toEqual([
+      "svc::src/a.ts::read",
+      "svc::src/a.ts::read@3",
+      "svc::src/a.ts::read@2",
+      "svc::src/a.ts::read@4",
+    ]);
+  });
+});
+
 describe("the id of a summary named by a label", () => {
   /** An Express handler, which discovery names after its method. */
   function route(path: string, line: number): BehavioralSummary {
