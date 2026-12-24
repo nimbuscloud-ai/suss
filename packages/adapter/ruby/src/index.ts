@@ -50,7 +50,14 @@ export {
   collectFileConstants,
   emitConstantBindings,
 } from "./facts/constants.js";
-export { emitValueFacts, nodeId, readKey } from "./facts/values.js";
+// The names a file writes more than once, for a check that runs programs
+// and compares what each read got.
+export {
+  emitValueFacts,
+  nodeId,
+  readKey,
+  rewrittenNamesOf,
+} from "./facts/values.js";
 export { RubyWhySession } from "./facts/why.js";
 export { readGemfileLock } from "./gemfileLock.js";
 export { pluralize, singularize } from "./inflect.js";

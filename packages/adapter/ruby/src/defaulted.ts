@@ -22,7 +22,7 @@ import {
   stringLiteralValue,
 } from "./ast.js";
 import { ownerOfName } from "./facts/locals.js";
-import { readKey } from "./facts/values.js";
+import { sharedNameKey } from "./facts/values.js";
 import {
   environmentReadAt,
   spellsEnvironment,
@@ -804,7 +804,7 @@ function localNamedBy(read: RbNode): Local | null {
  * an empty path is enough.
  */
 function bindingKeyOf(name: RbNode): string {
-  return readKey("", name, enclosingDefinition(name));
+  return sharedNameKey("", name, enclosingDefinition(name));
 }
 
 function refersTo(identifier: RbNode, local: Local): boolean {
