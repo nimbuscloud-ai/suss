@@ -623,19 +623,20 @@ describe("a local written more than once", () => {
     ]);
   });
 
-  it("states only the last write for another module when the writes run in order", () => {
-    expect(
-      writesOf([
+  it("binds the declaration to the last write, which another module gets", () => {
+    const { db, table } = factsFor({
+      "/mod.ts": [
+        ...HEADER,
         "let retries = first();",
+        "console.log(retries);",
         "retries = second();",
         "export { retries };",
-      ]),
-    ).toEqual({
-      endsHolding: [["retries = first()", "second()"]],
-      mayHold: [],
-      writesAllStated: [],
-      writesUnstated: [],
+      ].join("\n"),
     });
+
+    expect(
+      rows(db, table, "binds").filter(([name]) => name === "retries = first()"),
+    ).toEqual([["retries = first()", "second()"]]);
   });
 
   it("leads a call through the local to each function a write gives it", () => {
