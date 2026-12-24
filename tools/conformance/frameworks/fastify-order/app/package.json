@@ -1,0 +1,17 @@
+{
+  "name": "fastify-order",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "fastify": "5.12.10",
+    "fastify-plugin": "5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}
