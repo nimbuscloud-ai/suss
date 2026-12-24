@@ -12,6 +12,9 @@
       "path": "../../packages/adapter/python/tsconfig.typecheck.json"
     },
     {
+      "path": "../../packages/adapter/ruby/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../packages/adapter/typescript/tsconfig.typecheck.json"
     },
     {
@@ -19,6 +22,15 @@
     },
     {
       "path": "../../packages/checker/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/client/faraday/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/client/httpx/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/client/web/tsconfig.typecheck.json"
     },
     {
       "path": "../../packages/extractor/tsconfig.typecheck.json"
@@ -55,6 +67,9 @@
     },
     {
       "path": "../../packages/runtime/node/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../test-project/tsconfig.typecheck.json"
     }
   ]
 }
