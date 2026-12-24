@@ -804,13 +804,16 @@ export function payloadKeysOf(body: unknown): string[] {
 }
 
 /** The message-bus sends suss read across all units outside the mismatch client. */
-export function sendRows(summaries: readonly BehavioralSummary[]): SendRow[] {
+export function sendRows(
+  summaries: readonly BehavioralSummary[],
+  producerOf: (name: string) => string = unitName,
+): SendRow[] {
   const rows = summaries.flatMap((summary): SendRow[] => {
     if (inMismatchClient(summary.location.file)) {
       return [];
     }
 
-    const producer = unitName(summary.identity.name);
+    const producer = producerOf(summary.identity.name);
     return effectsOf(summary).flatMap((effect): SendRow[] => {
       if (
         effect.type !== "interaction" ||

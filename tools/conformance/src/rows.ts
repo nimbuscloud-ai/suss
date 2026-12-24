@@ -97,6 +97,26 @@ export interface StoreRow {
   columns: string[];
 }
 
+/** What one unit of a store app does to one table. */
+export interface AccessRow {
+  kind: "access";
+  unit: string;
+  table: string;
+  access: "read" | "write";
+  /** The columns a write sets or a read asks for. Empty when a read takes the whole row. */
+  columns: string[];
+  filters: string[];
+  /** How often a write is still there after the unit ran. Left out for a read. */
+  kept?: "always" | "sometimes" | "never";
+}
+
+/** How a unit of a store app can end: `returns`, or `raises` and the error's class. */
+export interface EndRow {
+  kind: "end";
+  unit: string;
+  ends: string[];
+}
+
 export interface EnvRow {
   kind: "env";
   name: string;
@@ -136,6 +156,8 @@ export type ConformanceRow =
   | SendRow
   | WorkerRow
   | StoreRow
+  | AccessRow
+  | EndRow
   | EnvRow
   | FindingRow
   | AskRow;
@@ -170,6 +192,8 @@ const KEY_OF: KeyOf = {
     `send ${row.messageBus} ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
   worker: (row) => `worker ${row.messageBus} ${row.channel} ${row.handler}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
+  access: (row) => `access ${row.unit} ${row.access} ${row.table}`,
+  end: (row) => `end ${row.unit}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,
   ask: (row) => `ask "${row.question}"`,

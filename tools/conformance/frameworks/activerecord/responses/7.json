@@ -1,0 +1,171 @@
+{
+  "packages": { "activerecord": "7.2.3.1", "activejob": "7.2.3.1" },
+  "routes": [],
+  "accesses": [
+    {
+      "unit": "CreateOrderJob#perform",
+      "table": "Order",
+      "access": "write",
+      "columns": ["slug", "title"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "RenameAllJob#perform",
+      "table": "Order",
+      "access": "write",
+      "columns": ["title"],
+      "filters": ["status"],
+      "kept": "always"
+    },
+    {
+      "unit": "CreateRefundJob#perform",
+      "table": "Refund",
+      "access": "write",
+      "columns": ["amount"],
+      "filters": [],
+      "kept": "sometimes"
+    },
+    {
+      "unit": "CreateRefundOrRaiseJob#perform",
+      "table": "Refund",
+      "access": "write",
+      "columns": ["amount"],
+      "filters": [],
+      "kept": "sometimes"
+    },
+    {
+      "unit": "ListMembersJob#perform",
+      "table": "Member",
+      "access": "read",
+      "columns": [],
+      "filters": ["deleted_at"]
+    },
+    {
+      "unit": "FindMembersJob#perform",
+      "table": "Member",
+      "access": "read",
+      "columns": [],
+      "filters": ["deleted_at", "name"]
+    },
+    {
+      "unit": "ListAllMembersJob#perform",
+      "table": "Member",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "FillBasketJob#perform",
+      "table": "Basket",
+      "access": "write",
+      "columns": ["owner"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "FillBasketJob#perform",
+      "table": "BasketItem",
+      "access": "write",
+      "columns": ["basket_id", "sku"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "PayInvoiceJob#perform",
+      "table": "Invoice",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "PayInvoiceJob#perform",
+      "table": "Invoice",
+      "access": "write",
+      "columns": ["status"],
+      "filters": ["id"],
+      "kept": "always"
+    },
+    {
+      "unit": "BookAndFailJob#perform",
+      "table": "Booking",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "never"
+    },
+    {
+      "unit": "BookAndRollBackJob#perform",
+      "table": "Booking",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "never"
+    },
+    {
+      "unit": "BookJob#perform",
+      "table": "Booking",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "SendParcelJob#perform",
+      "table": "Parcel",
+      "access": "write",
+      "columns": ["address"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "SendParcelAndFailJob#perform",
+      "table": "Parcel",
+      "access": "write",
+      "columns": ["address"],
+      "filters": [],
+      "kept": "never"
+    }
+  ],
+  "ends": [
+    { "unit": "CreateOrderJob#perform", "ends": ["returns"] },
+    { "unit": "RenameAllJob#perform", "ends": ["returns"] },
+    { "unit": "CreateRefundJob#perform", "ends": ["returns"] },
+    {
+      "unit": "CreateRefundOrRaiseJob#perform",
+      "ends": ["raises ActiveRecord::RecordNotSaved", "returns"]
+    },
+    { "unit": "ListMembersJob#perform", "ends": ["returns"] },
+    { "unit": "FindMembersJob#perform", "ends": ["returns"] },
+    { "unit": "ListAllMembersJob#perform", "ends": ["returns"] },
+    { "unit": "FillBasketJob#perform", "ends": ["returns"] },
+    { "unit": "PayInvoiceJob#perform", "ends": ["returns"] },
+    { "unit": "BookAndFailJob#perform", "ends": ["raises FullyBooked"] },
+    { "unit": "BookAndRollBackJob#perform", "ends": ["returns"] },
+    { "unit": "BookJob#perform", "ends": ["returns"] },
+    { "unit": "SendParcelJob#perform", "ends": ["returns"] },
+    { "unit": "SendParcelAndFailJob#perform", "ends": ["raises LostParcel"] },
+    { "unit": "ParcelSavedJob#perform", "ends": ["returns"] },
+    { "unit": "ParcelCommittedJob#perform", "ends": ["returns"] }
+  ],
+  "sends": [
+    {
+      "messageBus": "activejob",
+      "producer": "SendParcelAndFailJob#perform",
+      "channel": "ParcelSavedJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "activejob",
+      "producer": "SendParcelJob#perform",
+      "channel": "ParcelCommittedJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "activejob",
+      "producer": "SendParcelJob#perform",
+      "channel": "ParcelSavedJob",
+      "payload": ["$0"]
+    }
+  ]
+}

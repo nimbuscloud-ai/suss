@@ -19,11 +19,17 @@ import { expectedRows, readJson } from "./expectations.js";
 
 import type { RowChange } from "./expectations.js";
 import type { LanguageRunner } from "./languages.js";
-import type { ConformanceRow, FindingRow, ResolverOutcome } from "./rows.js";
+import type {
+  AccessRow,
+  ConformanceRow,
+  EndRow,
+  FindingRow,
+  ResolverOutcome,
+} from "./rows.js";
 
 /** `app.json`: how suss reads the app, and how the script runs it. */
 export interface AppConfig extends LanguageRunner {
-  readonly protocol?: "http" | "graphql" | "queue";
+  readonly protocol?: "http" | "graphql" | "queue" | "store";
   readonly endpoint?: string;
   readonly redis?: boolean;
   /** Any part of the framework's runtime behavior the recording harness does not cover. */
@@ -71,7 +77,9 @@ export interface GraphqlRequest extends OnVersions {
   readonly url?: string;
 }
 
+/** One call of a unit in a queue app or a store app. */
 export interface QueueRequest extends OnVersions {
+  /** In a store app, the unit's name the way its summary has it, such as `CreateOrderJob#perform`. */
   readonly producer: string;
   readonly args?: readonly unknown[];
   readonly url?: string;
@@ -130,6 +138,10 @@ export interface Responses {
   readonly resolvers?: readonly ResolverResponses[];
   readonly sends?: readonly SendResponses[];
   readonly workers?: readonly WorkerResponses[];
+  /** What the units of a store app did to its tables. */
+  readonly accesses?: ReadonlyArray<Omit<AccessRow, "kind">>;
+  /** How the units of a store app ended. */
+  readonly ends?: ReadonlyArray<Omit<EndRow, "kind">>;
 }
 
 export interface FrameworkBug extends RowChange, OnVersions {
@@ -240,10 +252,18 @@ export const GRAPHQL_FRAMEWORK_ROWS = [
 
 export const QUEUE_FRAMEWORK_ROWS = ["send", "worker", "finding"] as const;
 
+export const STORE_FRAMEWORK_ROWS = [
+  "access",
+  "end",
+  "send",
+  "finding",
+] as const;
+
 export type FrameworkRow =
   | (typeof FRAMEWORK_ROWS)[number]
   | (typeof GRAPHQL_FRAMEWORK_ROWS)[number]
-  | (typeof QUEUE_FRAMEWORK_ROWS)[number];
+  | (typeof QUEUE_FRAMEWORK_ROWS)[number]
+  | (typeof STORE_FRAMEWORK_ROWS)[number];
 
 export function frameworkRowsFor(app: FrameworkApp): readonly FrameworkRow[] {
   if (app.config.protocol === "graphql") {
@@ -252,6 +272,10 @@ export function frameworkRowsFor(app: FrameworkApp): readonly FrameworkRow[] {
 
   if (app.config.protocol === "queue") {
     return QUEUE_FRAMEWORK_ROWS;
+  }
+
+  if (app.config.protocol === "store") {
+    return STORE_FRAMEWORK_ROWS;
   }
 
   return FRAMEWORK_ROWS;
@@ -330,6 +354,13 @@ const WITHOUT_BUGS: Record<
       kind: "worker",
       ...worker,
     })),
+  access: (app) =>
+    (app.responses.accesses ?? []).map((access) => ({
+      kind: "access",
+      ...access,
+    })),
+  end: (app) =>
+    (app.responses.ends ?? []).map((end) => ({ kind: "end", ...end })),
   finding: (app) =>
     (app.config.expectedFindings ?? [])
       .filter(isFor(app.version))
@@ -512,6 +543,17 @@ export function routesOutOfStep(app: FrameworkApp): string[] {
     return sortedOutOfStep([
       ...[...requested].filter((producer) => !recordedSends.has(producer)),
       ...[...recordedSends].filter((producer) => !requested.has(producer)),
+    ]);
+  }
+
+  if (app.config.protocol === "store") {
+    const requested = new Set(
+      app.requests.filter(isQueueRequest).map((request) => request.producer),
+    );
+    const ended = new Set((app.responses.ends ?? []).map((end) => end.unit));
+    return sortedOutOfStep([
+      ...[...requested].filter((unit) => !ended.has(unit)),
+      ...[...ended].filter((unit) => !requested.has(unit)),
     ]);
   }
 

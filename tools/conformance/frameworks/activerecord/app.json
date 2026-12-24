@@ -1,0 +1,9 @@
+{
+  "protocol": "store",
+  "lang": "ruby",
+  "packs": ["activerecord=suss.activerecord.json", "activejob"],
+  "install": "bundler",
+  "start": ["bundle", "exec", "ruby", "serve.rb"],
+  "packages": ["activerecord", "activejob"],
+  "versions": ["7", "8"]
+}

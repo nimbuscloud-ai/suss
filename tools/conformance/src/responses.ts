@@ -29,12 +29,16 @@ import {
 } from "./frameworkApps.js";
 import { INSTALLERS } from "./installers.js";
 import { sortedSet } from "./rows.js";
+import { sqlAccesses } from "./sqlAccesses.js";
+import { accessRows, endRows } from "./storeApps.js";
 import { removeRunDirectory, runDirectory } from "./suss.js";
 
 import type { ChildProcess } from "node:child_process";
 import type {
+  AppRequest,
   FrameworkApp,
   GraphqlRequest,
+  QueueRequest,
   ResolverResponses,
   Responses,
   RouteRequest,
@@ -43,6 +47,8 @@ import type {
   WorkerResponses,
 } from "./frameworkApps.js";
 import type { ResolverOutcome } from "./rows.js";
+import type { SqlAccess } from "./sqlAccesses.js";
+import type { UnitRun } from "./storeApps.js";
 
 const HOST = "127.0.0.1";
 const START_TIMEOUT_MS = 120_000;
@@ -595,6 +601,68 @@ async function sendAllGraphql(
     });
 }
 
+function unitRequest(request: AppRequest): QueueRequest {
+  if (!isQueueRequest(request)) {
+    throw new Error(
+      `Request doesn't give a producer to run: ${JSON.stringify(request)}`,
+    );
+  }
+
+  return request;
+}
+
+/** Runs one unit of a queue or store app, and returns what the app's `serve` file reports about it. */
+async function triggerUnit(
+  request: QueueRequest,
+  port: number,
+): Promise<unknown> {
+  const response = await fetch(
+    `http://${HOST}:${port}${request.url ?? "/__suss_trigger"}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        producer: request.producer,
+        args: request.args ?? [],
+      }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(
+      `POST /__suss_trigger for ${request.producer} exited with status ${response.status}: ${await response.text()}`,
+    );
+  }
+  return response.json();
+}
+
+/** Adds the sends of one request. Requests that send the same job share an entry with the payload fields of both. */
+function addSends(
+  bySend: Map<string, SendResponses>,
+  sends: readonly SendResponses[],
+): void {
+  for (const send of sends) {
+    const key = `${send.messageBus}|${send.producer}|${send.channel}|${send.job ?? ""}`;
+    const earlier = bySend.get(key);
+    bySend.set(key, {
+      messageBus: send.messageBus,
+      producer: send.producer,
+      channel: send.channel,
+      ...(send.job === undefined ? {} : { job: send.job }),
+      payload: sortedSet([...(earlier?.payload ?? []), ...send.payload]),
+    });
+    console.log(
+      `${send.producer}  ${send.channel}${send.job === undefined ? "" : ` (${send.job})`}  ${JSON.stringify(send.payload)}`,
+    );
+  }
+}
+
+function inKeyOrder<T>(byKey: ReadonlyMap<string, T>): T[] {
+  return [...byKey.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([, one]) => one);
+}
+
 interface QueueTriggerResult {
   broker?: string;
   sends: SendResponses[];
@@ -637,48 +705,15 @@ async function sendAllQueue(
 
   const bySend = new Map<string, SendResponses>();
   for (const request of app.requests) {
-    if (!isQueueRequest(request)) {
-      throw new Error(
-        `Request is not a queue trigger in a queue app: ${JSON.stringify(request)}`,
-      );
-    }
-
-    const triggerResponse = await fetch(
-      `http://${HOST}:${port}${request.url ?? "/__suss_trigger"}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          producer: request.producer,
-          args: request.args ?? [],
-        }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      },
-    );
-    if (!triggerResponse.ok) {
-      throw new Error(
-        `POST /__suss_trigger for ${request.producer} exited with status ${triggerResponse.status}: ${await triggerResponse.text()}`,
-      );
-    }
-    const result = (await triggerResponse.json()) as QueueTriggerResult;
+    const result = (await triggerUnit(
+      unitRequest(request),
+      port,
+    )) as QueueTriggerResult;
     if (broker === undefined && result.broker !== undefined) {
       broker = result.broker;
     }
 
-    for (const send of result.sends) {
-      const key = `${send.messageBus}|${send.producer}|${send.channel}|${send.job ?? ""}`;
-      const earlier = bySend.get(key);
-      bySend.set(key, {
-        messageBus: send.messageBus,
-        producer: send.producer,
-        channel: send.channel,
-        ...(send.job === undefined ? {} : { job: send.job }),
-        payload: sortedSet([...(earlier?.payload ?? []), ...send.payload]),
-      });
-      console.log(
-        `${send.producer}  ${send.channel}${send.job === undefined ? "" : ` (${send.job})`}  ${JSON.stringify(send.payload)}`,
-      );
-    }
+    addSends(bySend, result.sends);
 
     for (const delivered of result.delivered ?? []) {
       const placeholderKey = `${delivered.channel}|`;
@@ -699,16 +734,86 @@ async function sendAllQueue(
     }
   }
 
-  const sends = [...bySend.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, send]) => send);
-  const workers = [...byWorker.entries()]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([, worker]) => worker);
   return {
     ...(broker === undefined ? {} : { broker }),
-    sends,
-    workers,
+    sends: inKeyOrder(bySend),
+    workers: inKeyOrder(byWorker),
+  };
+}
+
+interface StoreTriggerResult {
+  /** The statements the unit sent, in their order, the ones about transactions included. */
+  sql: string[];
+  sends: SendResponses[];
+  /** The class of the error the caller got, or null. */
+  error: string | null;
+}
+
+interface StoreTable {
+  /** What a summary calls the table. Some packs use the model's name. */
+  name: string;
+  columns: string[];
+}
+
+async function tablesOf(port: number): Promise<Record<string, StoreTable>> {
+  const response = await fetch(`http://${HOST}:${port}/__suss_tables`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(
+      `GET /__suss_tables exited with status ${response.status}.`,
+    );
+  }
+  const { tables } = (await response.json()) as {
+    tables: Record<string, StoreTable>;
+  };
+  return tables;
+}
+
+/** The access as a summary has it: under the summary's name for the table, and without columns when a read asks for all of them. */
+function asSummarised(
+  access: SqlAccess,
+  tables: Readonly<Record<string, StoreTable>>,
+): SqlAccess {
+  const table = tables[access.table];
+  if (table === undefined) {
+    throw new Error(`/__suss_tables doesn't list ${access.table}.`);
+  }
+
+  const readsAll =
+    access.access === "read" &&
+    table.columns.every((column) => access.columns.includes(column));
+  return {
+    ...access,
+    table: table.name,
+    columns: readsAll ? [] : access.columns,
+  };
+}
+
+async function runAllStore(
+  app: FrameworkApp,
+  port: number,
+): Promise<Required<Pick<Responses, "accesses" | "ends" | "sends">>> {
+  const tables = await tablesOf(port);
+  const bySend = new Map<string, SendResponses>();
+  const runs: UnitRun[] = [];
+  for (const request of app.requests) {
+    const trigger = unitRequest(request);
+    const unit = trigger.producer;
+    const result = (await triggerUnit(trigger, port)) as StoreTriggerResult;
+    addSends(bySend, result.sends);
+    const accesses = sqlAccesses(result.sql).map((access) =>
+      asSummarised(access, tables),
+    );
+    runs.push({ unit, accesses, error: result.error });
+    console.log(
+      `${unit}  ${result.error ?? "returns"}  ${result.sql.join("; ")}`,
+    );
+  }
+  return {
+    accesses: accessRows(runs).map(({ kind: _, ...access }) => access),
+    ends: endRows(runs).map(({ kind: _, ...end }) => end),
+    sends: inKeyOrder(bySend),
   };
 }
 
@@ -786,6 +891,10 @@ export async function responsesOf(
       };
     }
 
+    if (app.config.protocol === "store") {
+      return { packages, routes: [], ...(await runAllStore(app, port)) };
+    }
+
     const { routes, unserved } = await sendAll(app, port);
     return {
       packages,
@@ -812,6 +921,13 @@ function writeResponses(app: FrameworkApp, responses: Responses): void {
     fs.writeFileSync(
       file,
       `{\n"packages": ${JSON.stringify(responses.packages)},\n"routes": [],\n"resolvers": [\n${lines.join(",\n")}\n]\n}\n`,
+    );
+  } else if (responses.accesses !== undefined) {
+    const list = (rows: readonly unknown[] = []) =>
+      `[\n${rows.map((row) => JSON.stringify(row)).join(",\n")}\n]`;
+    fs.writeFileSync(
+      file,
+      `{\n"packages": ${JSON.stringify(responses.packages)},\n"routes": [],\n"accesses": ${list(responses.accesses)},\n"ends": ${list(responses.ends)},\n"sends": ${list(responses.sends)}\n}\n`,
     );
   } else if (responses.sends !== undefined || responses.workers !== undefined) {
     const brokerLine =

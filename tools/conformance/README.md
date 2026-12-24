@@ -2,7 +2,7 @@
 
 Each small app is written once per language, and every adapter has to describe its copy the same way: the same routes and statuses, the same client calls, the same store accesses and environment reads, the same findings from `check`, and the same answers from `suss ask`. A new adapter passes when `check` finds the same planted bug in its copy that it finds in the others.
 
-A second set of apps, one per HTTP framework, GraphQL server, or job queue, is compared with [what each framework does when it runs](#the-framework-apps).
+A second set of apps, one per HTTP framework, GraphQL server, job queue, or database library, is compared with [what each framework does when it runs](#the-framework-apps).
 
 ```bash
 npm run test:conformance
@@ -122,6 +122,18 @@ React Router in data mode runs in a browser, and API Gateway is a service, so th
 GraphQL server apps (`"protocol": "graphql"` in `app.json`) expose `GET /__suss_resolvers` from their running schema (`field.resolve` in Apollo, `ResolversExplorerService` in NestJS, and methods or wired resolvers on the type classes in `graphql-ruby`) alongside their `/graphql` endpoint. `responses` reads the fields and arguments from introspection, filters to those resolvers, runs every probe in `requests.json`, and records `"value"`, `"null"`, and `"error"` outcomes (counting `null` at a parent with an error at a non-null field's path as `"error"` for that field) together with the error messages in `errors[]`. Subscription resolvers are listed from the schema without recorded outcomes because probes run over HTTP.
 
 Job queue apps (`"protocol": "queue"` in `app.json`) expose `GET /__suss_workers` and `POST /__suss_trigger` beside their producers and workers. Apps with `"redis": true` (`sidekiq` and `bullmq`) start a temporary `redis-server` on a free local port with persistence disabled (`--save "" --appendonly no`) and stop it when recording finishes, fails, or is interrupted. The recorded Redis responses were captured with Redis `8.12.2`; running the comparison tests never starts Redis.
+
+Store apps (`"protocol": "store"` in `app.json`) are about a library that writes to a database, and `activerecord` is the first one. A request runs one unit, such as `CreateOrderJob#perform`, and the app's `serve` file returns the SQL the library sent, the jobs that were queued, and the error the caller got. The recording has three lists:
+
+| list | contents |
+|---|---|
+| `accesses` | each table a unit reads or writes, with the columns, the filters, and whether a write is `kept` `always`, `sometimes` or `never` over the unit's requests |
+| `ends` | `returns`, or `raises` and the class of the error |
+| `sends` | the jobs a unit queues, as in a queue app |
+
+`sqlAccesses.ts` turns the SQL into accesses, and follows transactions to decide whether a write stays. It takes a list of statements, so any script that can log a library's SQL can use it. A table has the name suss gives it, which `GET /__suss_tables` returns beside its columns. The ActiveRecord pack uses the model's name.
+
+suss has no way to say that a write is undone, so for `kept` a write counts on every path that lists it.
 
 ### Adding a framework
 
