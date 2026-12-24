@@ -14,4 +14,7 @@ fixtures/
 packages/adapter/python/src/__fixtures__/
 packages/adapter/ruby/src/__fixtures__/
 tools/conformance/apps/
+tools/conformance/client-helpers/
+tools/conformance/frameworks/
+tools/conformance/helpers/
 tools/differential/fixtures/
