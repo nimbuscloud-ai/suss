@@ -140,6 +140,126 @@ describe("where a plugin's routes are served", () => {
   });
 });
 
+describe("an app whose one use is a register call that isn't a statement of the file", () => {
+  const REGISTER = `app.register(plugin, { prefix: "/v1" })`;
+  it.each([
+    ["in a loop", `for (const _ of ["a"]) { ${REGISTER}; }`],
+    ["in a while loop", `while (process.env.MORE) { ${REGISTER}; }`],
+    ["kept in a variable", `const ready = ${REGISTER};`],
+    ["behind a condition", `process.env.V1 && ${REGISTER};`],
+    ["in a conditional value", `process.env.V1 ? ${REGISTER} : undefined;`],
+  ])("is read %s", async (_where, app) => {
+    expect(await routesIn(`${PLUGIN}\n${app}`)).toEqual(["GET /v1/a"]);
+  });
+});
+
+describe("a plugin registered in a loop", () => {
+  const PLUGINS = `
+    async function orders(one: any) { one.get("/orders", async () => ({})); }
+    async function users(one: any) { one.get("/users", async () => ({})); }
+  `;
+  const LIST = `const list = [
+    { plugin: orders, prefix: "/v1" }, { plugin: users, prefix: "/v2" }
+  ];`;
+  const BOTH = ["GET /v1/orders", "GET /v2/users"];
+
+  async function placed(app: string): Promise<[string, string][]> {
+    return (await summariesOf(`${PLUGIN}\n${PLUGINS}\n${app}`))
+      .flatMap((one) =>
+        pathOf(one).map((path): [string, string] => [
+          path,
+          one.confidence.level,
+        ]),
+      )
+      .sort(([a], [b]) => (a < b ? -1 : 1));
+  }
+
+  it.each([
+    [
+      "a prefix built from a list of names",
+      `for (const name of ["alpha", "beta"]) { app.register(plugin, { prefix: \`/\${name}\` }); }`,
+      ["GET /alpha/a", "GET /beta/a"],
+    ],
+    [
+      "a prefix with no slash",
+      `for (const name of ["alpha", "beta"]) { app.register(plugin, { prefix: name }); }`,
+      ["GET /alpha/a", "GET /beta/a"],
+    ],
+    [
+      "a plugin written in the loop",
+      `for (const name of ["alpha", "beta"]) { app.register(async (one) => { ${GET_A} }, { prefix: "/" + name }); }`,
+      ["GET /alpha/a", "GET /beta/a"],
+    ],
+    [
+      "a list of plugins and prefixes",
+      `${LIST} for (const one of list) { app.register(one.plugin, { prefix: one.prefix }); }`,
+      BOTH,
+    ],
+    [
+      "an entry taken apart",
+      `${LIST} for (const { plugin, prefix } of list) { app.register(plugin, { prefix }); }`,
+      BOTH,
+    ],
+    [
+      "forEach",
+      `${LIST} list.forEach((one) => app.register(one.plugin, { prefix: one.prefix }));`,
+      BOTH,
+    ],
+    [
+      "a list with the options in it",
+      `const list = [{ plugin: orders, options: { prefix: "/v1" } }, { plugin: users, options: { prefix: "/v2" } }];
+       for (const one of list) { app.register(one.plugin, one.options); }`,
+      BOTH,
+    ],
+    [
+      "the entries of an object",
+      `for (const [prefix, plugin] of Object.entries({ "/v1": orders, "/v2": users })) { app.register(plugin, { prefix }); }`,
+      BOTH,
+    ],
+    [
+      "a list of plugins with no prefix",
+      "for (const one of [orders, users]) { app.register(one); }",
+      ["GET /orders", "GET /users"],
+    ],
+    [
+      "fastify-plugin around the entry's plugin",
+      `${LIST} for (const one of list) { app.register(fp(one.plugin), { prefix: one.prefix }); }`,
+      ["GET /orders", "GET /users"],
+    ],
+    [
+      "a loop in a plugin",
+      `${LIST} app.register(async (outer) => {
+        for (const one of list) { outer.register(one.plugin, { prefix: one.prefix }); }
+      }, { prefix: "/api" });`,
+      ["GET /api/v1/orders", "GET /api/v2/users"],
+    ],
+  ])("reads %s", async (_case, app, expected) => {
+    const routes = await placed(app);
+    expect(routes.map(([path]) => path)).toEqual(expected);
+    expect(routes.map(([, level]) => level)).not.toContain("low");
+  });
+
+  it("doubts the prefix when something may change the list first", async () => {
+    expect(
+      await placed(`
+        declare const extra: any;
+        ${LIST}
+        list.push(extra);
+        for (const one of list) { app.register(one.plugin, { prefix: one.prefix }); }
+      `),
+    ).toEqual(BOTH.map((path) => [path, "low"]));
+  });
+
+  it("doubts the written path when it can't read the list", async () => {
+    expect(
+      await placed(`
+        declare const names: string[];
+        for (const name of names) { app.register(plugin, { prefix: name }); }
+      `),
+    ).toEqual([["GET /a", "low"]]);
+  });
+});
+
 describe("a plugin in another file", () => {
   const typed = `import type { FastifyInstance } from "fastify";`;
   it.each([
