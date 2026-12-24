@@ -99,8 +99,7 @@ function versionReaderOf(
   resolution: ResolutionStore,
 ): VersionReader {
   const reader =
-    versionReaders.get(resolution) ??
-    createVersionReader(node.getProject().getFileSystem());
+    versionReaders.get(resolution) ?? createVersionReader(node.getProject());
   versionReaders.set(resolution, reader);
   return reader;
 }

@@ -9,14 +9,18 @@ import {
   yamlCatalogEntry,
 } from "./declaredVersion.js";
 import { createDependencySink, withDependencySink } from "./depTracking.js";
+import { runReadsOf } from "./runReads.js";
 
-function readerOver(files: Record<string, string>) {
-  const host = createTestProject().getFileSystem();
+function projectWith(files: Record<string, string>) {
+  const project = createTestProject();
   for (const [filePath, text] of Object.entries(files)) {
-    host.writeFileSync(filePath, text);
+    project.getFileSystem().writeFileSync(filePath, text);
   }
-  return createVersionReader(host);
+  return project;
 }
+
+const readerOver = (files: Record<string, string>) =>
+  createVersionReader(projectWith(files));
 
 const manifest = (fields: object) => JSON.stringify(fields);
 
@@ -172,6 +176,20 @@ describe("createVersionReader", () => {
       "/repo/pnpm-workspace.yaml",
       "/repo/.yarnrc.yml",
       "/repo/package.json",
+    ]);
+  });
+
+  it("keeps every place it looked among the run's own reads while no summary is being built", () => {
+    const project = projectWith({
+      "/shop/package.json": manifest({ dependencies: { express: "^5.0.0" } }),
+    });
+    createVersionReader(project)("/shop/api/src", "express");
+    const read = [...runReadsOf(project).files];
+    // The other tests share this project, and what they read with it.
+    expect(read.filter((file) => file.startsWith("/shop/"))).toEqual([
+      "/shop/api/src/package.json",
+      "/shop/api/package.json",
+      "/shop/package.json",
     ]);
   });
 

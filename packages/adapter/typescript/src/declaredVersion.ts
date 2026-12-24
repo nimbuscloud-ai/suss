@@ -8,8 +8,10 @@
  * the nearest package.json listing the package declares. A range written
  * `catalog:` is looked up in the workspace catalog, which pnpm keeps in
  * pnpm-workspace.yaml, Yarn in .yarnrc.yml and Bun in the root
- * package.json. Files are read through the project's file system, and
- * each is recorded as a dependency of the summary being built.
+ * package.json. Files are read through the project's file system. The
+ * cache hears of each one as a dependency of the summary being built, and
+ * as one of the run's own reads, since a version is also looked up while
+ * no summary is being built.
  */
 
 import path from "node:path";
@@ -18,8 +20,9 @@ import semver from "semver";
 import { parse } from "yaml";
 
 import { recordFileDependency } from "./depTracking.js";
+import { runReadsOf } from "./runReads.js";
 
-import type { FileSystemHost } from "ts-morph";
+import type { FileSystemHost, Project } from "ts-morph";
 
 export interface DeclaredVersion {
   /** The range as written, after a catalog lookup. */
@@ -41,7 +44,8 @@ interface Lookup {
   files: string[];
 }
 
-export function createVersionReader(host: FileSystemHost): VersionReader {
+export function createVersionReader(project: Project): VersionReader {
+  const host = project.getFileSystem();
   const looked = new Map<string, Lookup>();
   const files: Files = {
     text: (filePath) => readText(host, filePath),
@@ -51,8 +55,10 @@ export function createVersionReader(host: FileSystemHost): VersionReader {
     const key = `${pkg}\u0000${fromDir}`;
     const lookup = looked.get(key) ?? declaredFrom(files, fromDir, pkg);
     looked.set(key, lookup);
+    const readByRun = runReadsOf(project);
     for (const file of lookup.files) {
       recordFileDependency(file);
+      readByRun.file(file);
     }
     return lookup.found;
   };

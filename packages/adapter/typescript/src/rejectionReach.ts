@@ -19,8 +19,8 @@ import path from "node:path";
 
 import {
   type CallExpression,
-  type FileSystemHost,
   Node,
+  type Project,
   type SourceFile,
   SyntaxKind,
 } from "ts-morph";
@@ -48,11 +48,11 @@ export interface RejectionReader {
 }
 
 export function createRejectionReader(
-  host: FileSystemHost,
+  project: Project,
   sourceFiles: readonly SourceFile[],
   resolution: ResolutionStore | undefined,
 ): RejectionReader {
-  const versionOf = createVersionReader(host);
+  const versionOf = createVersionReader(project);
   const importers = new Map<string, string[]>();
   const importersOf = (modules: readonly string[]): string[] => {
     const key = modules.join("\u0000");

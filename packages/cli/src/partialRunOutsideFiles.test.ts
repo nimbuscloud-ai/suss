@@ -1,7 +1,8 @@
 /**
- * Edits to what a run reads outside the program: a folder it lists, or a
- * file that no import leads to. Each edit is made and undone over a cache
- * filled before it, and compared with runs that had an empty cache.
+ * Edits to what a run reads besides the files it walks: a folder it lists,
+ * a file that no import leads to, a package.json or a declaration file.
+ * Each edit is made and undone over a cache filled before it, and compared
+ * with runs that had an empty cache.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -89,6 +90,96 @@ const SERVED_BESIDE_ROUTES: readonly Case[] = [
   ...one,
   files: { ...NEXT_APP, ...one.files },
   packs: ["nextjs", "node"],
+}));
+
+const nestPackage = (name: string, range: string): string =>
+  json({
+    name,
+    dependencies: { "@nestjs/common": range, "class-validator": "^0.14.0" },
+  });
+
+const ruled = (
+  name: string,
+): string => `import { IsString } from "class-validator";
+export class ${name} {
+  @IsString()
+  name!: string;
+}
+`;
+
+/** A NestJS application with its controller in another package of the workspace. */
+const NEST_APP: Files = {
+  "package.json": json({ name: "shop", private: true }),
+  "tsconfig.json": json({
+    compilerOptions: { ...compilerOptions, experimentalDecorators: true },
+    include: ["apps", "libs"],
+  }),
+  "libs/cats/package.json": nestPackage("cats", "^10.0.0"),
+  "libs/cats/cat.ts": ruled("CreateCat"),
+  "libs/cats/cats.controller.ts": `import { Body, Controller, Post } from "@nestjs/common";
+import { CreateCat } from "./cat";
+@Controller("cats")
+export class CatsController {
+  @Post()
+  add(@Body() cat: CreateCat) {
+    return { id: 1 };
+  }
+}
+`,
+  "apps/api/package.json": nestPackage("api", "^10.0.0"),
+  "apps/api/src/app.module.ts": `import { Module } from "@nestjs/common";
+import { CatsController } from "../../../libs/cats/cats.controller";
+@Module({ controllers: [CatsController] })
+export class AppModule {}
+`,
+  "apps/api/src/main.ts": `import { ValidationPipe } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import { AppModule } from "./app.module";
+async function start() {
+  const app = await NestFactory.create(AppModule);
+  app.useGlobalPipes(new ValidationPipe());
+  await app.listen(3000);
+}
+start();
+`,
+};
+
+const catalogWith = (range: string): string =>
+  `catalog:\n  "@nestjs/common": ${range}\n`;
+
+const BEHIND_AN_APPLICATION_WIDE_PIPE: readonly Case[] = [
+  {
+    name: "the range in the application's package.json",
+    before: { "apps/api/package.json": nestPackage("api", "^10.0.0") },
+    after: { "apps/api/package.json": nestPackage("api", "^6.0.0") },
+  },
+  {
+    name: "a package.json nearer to where the application is made",
+    before: { "apps/api/src/package.json": null },
+    after: { "apps/api/src/package.json": nestPackage("server", "^6.0.0") },
+  },
+  {
+    name: "the range in a pnpm catalog",
+    files: { "apps/api/package.json": nestPackage("api", "catalog:") },
+    before: { "pnpm-workspace.yaml": catalogWith("^10.0.0") },
+    after: { "pnpm-workspace.yaml": catalogWith("^6.0.0") },
+  },
+  {
+    name: "what a class in a declaration file extends",
+    files: { "libs/cats/cat.ts": null, "libs/cats/animal.ts": ruled("Animal") },
+    before: {
+      "libs/cats/cat.d.ts":
+        "export declare class CreateCat {\n  name: string;\n}\n",
+    },
+    after: {
+      "libs/cats/cat.d.ts":
+        'import { Animal } from "./animal";\nexport declare class CreateCat extends Animal {}\n',
+    },
+  },
+].map((one) => ({
+  ...one,
+  files: { ...NEST_APP, ...one.files },
+  packs: ["nestjs-rest"],
 }));
 
 const hookFor = (setup: string): string =>
@@ -407,24 +498,25 @@ describe("a .graphql file with a fragment no query spreads", () => {
   });
 });
 
-describe.each(SERVED_BESIDE_ROUTES.map((one) => [one.name, one] as const))(
-  "%s",
-  (_name, change) => {
-    let empty: BothWays["empty"];
-    let reused: BothWays["reused"];
+describe.each(
+  [...SERVED_BESIDE_ROUTES, ...BEHIND_AN_APPLICATION_WIDE_PIPE].map(
+    (one) => [one.name, one] as const,
+  ),
+)("%s", (_name, change) => {
+  let empty: BothWays["empty"];
+  let reused: BothWays["reused"];
 
-    beforeAll(async () => {
-      ({ empty, reused } = await runBothWays(change, []));
-    });
+  beforeAll(async () => {
+    ({ empty, reused } = await runBothWays(change, []));
+  });
 
-    it("changes what a run with an empty cache says", () => {
-      expect(empty.after.text).not.toBe(empty.before.text);
-    });
+  it("changes what a run with an empty cache says", () => {
+    expect(empty.after.text).not.toBe(empty.before.text);
+  });
 
-    it("gives the same summaries over a cache filled before the edit", () => {
-      expect(reused.made.text).toBe(empty.after.text);
-      expect(reused.undone.text).toBe(empty.before.text);
-      expect(reused.again.text).toBe(empty.after.text);
-    });
-  },
-);
+  it("gives the same summaries over a cache filled before the edit", () => {
+    expect(reused.made.text).toBe(empty.after.text);
+    expect(reused.undone.text).toBe(empty.before.text);
+    expect(reused.again.text).toBe(empty.after.text);
+  });
+});
