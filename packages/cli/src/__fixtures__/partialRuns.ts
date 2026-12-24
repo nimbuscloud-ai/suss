@@ -7,13 +7,13 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { vi } from "vitest";
 
 import { restoreCacheDir, setCacheDir } from "../cacheDirFlag.js";
 import { extract } from "../extract.js";
 import { readSummaries } from "../summaryFile.js";
+import { packagesSettled } from "./packagesSettled.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
@@ -153,9 +153,7 @@ export async function runIn(
   packs: readonly string[] = PACKS,
   { checkout = "shop", folder = "" } = {},
 ): Promise<Run> {
-  // A run takes a package installed in the 10 ms before it for one
-  // installed while it runs, and the next run then starts over.
-  await sleep(20);
+  await packagesSettled();
   setCacheDir(path.join(root, cache));
   const output = path.join(root, `${cache}.json`);
   const tsconfig = path.join(root, checkout, "tsconfig.json");
