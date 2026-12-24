@@ -66,6 +66,10 @@ The `release-anyway` input takes a reason, and the release goes on with
 the problem and the reason in its log. A dry run prints the problem and
 goes on.
 
+Fuzz also fails when suss now reads something that a `knownGaps.json`
+still lists as missed. Take that entry out and publish after that.
+`release-anyway` is for when nobody can do that first.
+
 A Corpus count that rose waits for somebody to read what was added and
 record it, by starting the Corpus workflow with `refresh-baseline`. Every
 Corpus run keeps its summaries for 90 days in an artifact called
