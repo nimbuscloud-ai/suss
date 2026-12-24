@@ -47,6 +47,22 @@ describe("pathsMeet", () => {
     expect(pathsMeet("/api/orders/*", "/api/users/{id}")).toBe(false);
   });
 
+  // Asked of Express 4.22, Hono 4.13 and Fastify 5.12, which all serve these for "/files*".
+  it("lets a star after text run past the slash", () => {
+    for (const request of ["/files", "/files2", "/files/a", "/files2/a/b"]) {
+      expect(pathsMeet("/files*", request)).toBe(true);
+    }
+    expect(pathsMeet("/files*", "/file")).toBe(false);
+    expect(pathsMeet("/files*", "/a/files")).toBe(false);
+  });
+
+  it("lets a star before text run past the slash, as Express 4 does", () => {
+    expect(pathsMeet("/files/*.js", "/files/a.js")).toBe(true);
+    expect(pathsMeet("/files/*.js", "/files/a/b.js")).toBe(true);
+    expect(pathsMeet("/files/*.js", "/files/a/b.css")).toBe(false);
+    expect(pathsMeet("/files/*.js", "/files")).toBe(false);
+  });
+
   it("reads a set piece as any one of its options, a slash included", () => {
     expect(pathsMeet("/api/(v1|v2)/orders", "/api/v2/orders")).toBe(true);
     expect(pathsMeet("/api/(v1|v2)/orders", "/api/v3/orders")).toBe(false);
@@ -104,7 +120,7 @@ describe("patternAdmits", () => {
 });
 
 describe("pathSpansShapes", () => {
-  it("is true for a range, a set, or a bare star, and false otherwise", () => {
+  it("is true for a range, a set, or a star at either end of a segment, and false otherwise", () => {
     expect(pathSpansShapes("/orders/{id}")).toBe(false);
     expect(pathSpansShapes("/files/{name}.json")).toBe(false);
     expect(pathSpansShapes("/orders/{id?}")).toBe(true);
@@ -112,6 +128,9 @@ describe("pathSpansShapes", () => {
     expect(pathSpansShapes("/api/(v1|v2)/orders")).toBe(true);
     expect(pathSpansShapes("/api/orders/*")).toBe(true);
     expect(pathSpansShapes("*")).toBe(true);
+    expect(pathSpansShapes("/files*")).toBe(true);
+    expect(pathSpansShapes("/files/*.js")).toBe(true);
+    expect(pathSpansShapes("/a*b/orders")).toBe(false);
   });
 });
 

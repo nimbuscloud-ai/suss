@@ -23,6 +23,7 @@
     { "route": "GET /{}.txt", "url": "/hours.txt" },
     { "route": "GET /loans/{}-{}", "url": "/loans/may-june" },
     { "route": "GET /scans/{}", "url": "/scans/atlas/3" },
+    { "route": "GET /maps/{}", "url": "/maps/leiden/1850" },
     { "route": "GET /stock", "url": "/stock?branch=main" },
     {
       "route": "GET /stock",

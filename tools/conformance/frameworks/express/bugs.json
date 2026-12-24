@@ -38,6 +38,18 @@
       "bug": "The same wildcard as Express 4 spells it, /scans/*."
     },
     {
+      "versions": ["5"],
+      "row": { "kind": "route", "path": "/maps/{}" },
+      "instead": { "path": "/maps/*sheet" },
+      "bug": "maps.get(\"*sheet\") on a router at /maps keeps Express's spelling, as /scans/*page does."
+    },
+    {
+      "versions": ["4"],
+      "row": { "kind": "route", "path": "/maps/{}" },
+      "instead": { "path": "/maps/*" },
+      "bug": "maps.get(\"*\") on a router at /maps keeps Express's spelling, as /scans/* does."
+    },
+    {
       "row": { "kind": "route", "path": "/export" },
       "removes": { "statuses": [500] },
       "bug": "next(err) goes to the app's error handler, which sends 500. suss has a gap about next and leaves the status out."

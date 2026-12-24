@@ -14,6 +14,7 @@
     { "method": "GET", "path": "/health", "statuses": [200] },
     { "method": "POST", "path": "/holds", "statuses": [201] },
     { "method": "GET", "path": "/loans/{}-{}", "statuses": [200] },
+    { "method": "GET", "path": "/maps/{}", "statuses": [200] },
     { "method": "GET", "path": "/members/{}", "statuses": [200] },
     { "method": "GET", "path": "/report", "statuses": [500] },
     { "method": "GET", "path": "/scans/{}", "statuses": [200] },

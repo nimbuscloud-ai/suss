@@ -509,7 +509,9 @@ function prefixOf(chain: readonly StackStep[]): string {
     if (mount === undefined) {
       return prefix;
     }
-    return mount.prefix === null ? "" : joinMountedPath(prefix, mount.prefix);
+    return mount.prefix === null
+      ? ""
+      : joinMountedPath(prefix, mount.prefix, mount.slashBefore);
   }, "");
 }
 
@@ -1144,10 +1146,12 @@ function scopesWhenMounted(
   mountPrefixes: MountPrefixIndex | undefined,
   scope: string,
 ): string[] {
-  const paths = mountPrefixes?.pathsForId?.(subjectId) ?? [];
-  return paths.length === 0
+  const mounts = mountPrefixes?.mountsForId?.(subjectId);
+  return mounts === undefined || mounts.paths.length === 0
     ? [scope]
-    : paths.map((prefix) => joinMountedPath(prefix, scope));
+    : mounts.paths.map((prefix) =>
+        joinMountedPath(prefix, scope, mounts.slashBefore),
+      );
 }
 
 /**

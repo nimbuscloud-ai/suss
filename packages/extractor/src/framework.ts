@@ -1628,6 +1628,14 @@ export interface DiscoveryPattern {
      * may be its mount, so its routes get no path.
      */
     servesOnlyMounted?: readonly string[];
+    /**
+     * Which paths the framework puts a slash in front of when they're
+     * written without one: all of them, as Hono does, or only the ones
+     * that start with a wildcard, the only ones that match below an
+     * Express mount. When this is left out, a prefix and a path are
+     * joined as they're written.
+     */
+    slashBefore?: "everyPath" | "wildcard";
   };
   /**
    * How this framework registers a function that runs around a

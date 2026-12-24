@@ -72,6 +72,7 @@ export {
   type MountEdges,
   type MountedPaths,
   mountedPathsOf,
+  type SlashBefore,
 } from "./mount.js";
 export {
   type ChainReads,

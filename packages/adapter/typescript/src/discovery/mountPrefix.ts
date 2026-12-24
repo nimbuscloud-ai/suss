@@ -100,7 +100,7 @@ const NO_MOUNTS: MountPrefixIndex = {
     return UNMOUNTED;
   },
   prefixForId: () => describeMounts(UNMOUNTED),
-  pathsForId: () => UNMOUNTED.paths,
+  mountsForId: () => UNMOUNTED,
 };
 
 /** One string per set of mounts. A router with one mount is described by its prefix. */
@@ -447,7 +447,7 @@ export function buildMountPrefixIndex(
     },
     manifestsReadFor,
     prefixForId: (id) => recordedPrefixFor(id),
-    pathsForId: (id) => byId(id).paths,
+    mountsForId: byId,
     globalPrefixes,
     versionings,
     wrapperRegistrations,
@@ -695,6 +695,9 @@ function edgeFrom(
   return {
     parentId: parentKeyOf(mounted),
     prefix,
+    ...(mounted.slashBefore !== undefined
+      ? { slashBefore: mounted.slashBefore }
+      : {}),
     ...(doubt !== undefined ? { doubt } : {}),
   };
 }

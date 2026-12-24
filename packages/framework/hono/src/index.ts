@@ -66,6 +66,14 @@ const METHODS = [
   ".all",
 ];
 
+/** `app.route(prefix, sub)`. Hono reads `sub.get("orders")` as `/orders`. */
+const HONO_MOUNT: NonNullable<DiscoveryPattern["mount"]> = {
+  method: "route",
+  prefixPosition: 0,
+  targetPosition: 1,
+  slashBefore: "everyPath",
+};
+
 /** The hono pack takes no options, so the CLI refuses any key. */
 export const optionsSchema = z.object({}).strict();
 
@@ -92,13 +100,13 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
         importModule: "hono",
         importNames: ["Hono", "OpenAPIHono"],
         methods: METHODS,
-        mount: { method: "route", prefixPosition: 0, targetPosition: 1 },
+        mount: HONO_MOUNT,
       }),
       ...httpRouteDiscovery({
         importModule: "@hono/zod-openapi",
         importNames: ["OpenAPIHono"],
         methods: METHODS,
-        mount: { method: "route", prefixPosition: 0, targetPosition: 1 },
+        mount: HONO_MOUNT,
       }),
       {
         // `app.openapi(route, handler)`, where the route is often a

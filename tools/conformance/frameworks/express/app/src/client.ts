@@ -87,6 +87,12 @@ export async function loadScan(page: string) {
   return scan.page;
 }
 
+export async function loadMap(town: string, year: string) {
+  const response = await fetch(`${base}/maps/${town}/${year}`);
+  const map = await response.json();
+  return map.sheet;
+}
+
 export async function loadStock(branch: string) {
   const response = await fetch(`${base}/stock?branch=${branch}`);
   if (!response.ok) {
