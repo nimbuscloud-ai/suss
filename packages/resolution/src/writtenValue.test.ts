@@ -6,7 +6,9 @@ import { stateCallsOutsideTests } from "./handWrittenFacts.js";
 import { askResolution } from "./program.js";
 import {
   answersFromTestsLeftOut,
+  evaluatedValueOf,
   fallbackAroundOne,
+  writtenStepOf,
   writtenValueOf,
   writtenValuesByKey,
   writtenValuesOf,
@@ -322,6 +324,158 @@ describe("the expression each of a batch of keys was written as", () => {
     expect([
       ...writtenValuesByKey(db, ["f.py#app", "f.py#api"], () => {}),
     ]).toEqual([["f.py#api", "f.py:21-26"]]);
+  });
+});
+
+describe("a function that returns another function's call", () => {
+  /** The functions of a program, each with what it returns: `name()` for a call, `a || b` for a fallback, and anything else is a literal, or a name nothing writes when it starts with `request`. */
+  function program(
+    functions: Readonly<Record<string, readonly string[]>>,
+  ): Database {
+    const db = new Database();
+    const state = (value: string): void => {
+      const [first, second] = value.split(" || ");
+      if (first !== undefined && second !== undefined) {
+        for (const branch of [first, second]) {
+          state(branch);
+          db.add("fallbackBranch", [value, branch]);
+        }
+        return;
+      }
+
+      const callee = /^(\w+)\(.*\)$/.exec(value)?.[1];
+      if (callee !== undefined) {
+        db.add("call", [value, `${value}#callee`]);
+        db.add("binds", [`${value}#callee`, callee]);
+      }
+
+      if (!value.startsWith("request")) {
+        db.add("writtenValue", [value]);
+      }
+    };
+    for (const [name, returned] of Object.entries(functions)) {
+      db.add("func", [name]);
+      for (const value of returned) {
+        db.add("returnsValue", [name, value]);
+        state(value);
+      }
+      state(`${name}()`);
+      db.add("binds", [`${name}#made`, `${name}()`]);
+    }
+    stateCallsOutsideTests(db);
+    return db;
+  }
+
+  /** What `read` gives for a call to `name`, and for a name set to that call. */
+  function both(
+    functions: Readonly<Record<string, readonly string[]>>,
+    name: string,
+    read: typeof writtenValueOf | typeof writtenStepOf = writtenValueOf,
+  ): { call: string | null; name: string | null } {
+    const db = program(functions);
+    const ask = (keys: readonly string[]): void => {
+      askResolution(db, keys, "wanted");
+    };
+    const of = (key: string): string | null => {
+      ask([key]);
+      return read(db, key, ask);
+    };
+    return { call: of(`${name}()`), name: of(`${name}#made`) };
+  }
+
+  const FOUR = {
+    build: ["lit"],
+    second: ["build(2)"],
+    third: ["second(3)"],
+    fourth: ["third(4)"],
+  };
+
+  it("is written as what the last function returns, however many there are", () => {
+    for (const name of Object.keys(FOUR)) {
+      expect(both(FOUR, name)).toEqual({ call: "lit", name: "lit" });
+    }
+  });
+
+  it("is one call further on for a reader that needs the call", () => {
+    expect(both(FOUR, "fourth", writtenStepOf)).toEqual({
+      call: "third(4)",
+      name: "fourth()",
+    });
+    expect(both(FOUR, "build", writtenStepOf)).toEqual({
+      call: "lit",
+      name: "build()",
+    });
+  });
+
+  it("ends at a library's call", () => {
+    const functions = { build: ["library(1)"], second: ["build(2)"] };
+    expect(both(functions, "second")).toEqual({
+      call: "library(1)",
+      name: "library(1)",
+    });
+  });
+
+  it("stays the call when another return gives something else", () => {
+    const functions = {
+      build: ["lit"],
+      second: ["build(2)", "other"],
+      third: ["second(3)"],
+    };
+    expect(both(functions, "second")).toEqual({
+      call: null,
+      name: "second()",
+    });
+    expect(both(functions, "third")).toEqual({
+      call: "second(3)",
+      name: "third()",
+    });
+  });
+
+  it("stays the call when nothing says what another return is", () => {
+    const functions = {
+      build: ["lit", "request.body"],
+      second: ["build(2)"],
+    };
+    expect(both(functions, "second")).toEqual({
+      call: null,
+      name: "second()",
+    });
+  });
+
+  it("is one value when both returns make the same call", () => {
+    const functions = {
+      build: ["lit"],
+      second: ["build(2)", "build(3)"],
+    };
+    expect(both(functions, "second")).toEqual({ call: "lit", name: "lit" });
+  });
+
+  it("is what a function that calls itself returns in the end", () => {
+    const functions = { again: ["again(1)", "lit"] };
+    expect(both(functions, "again")).toEqual({ call: "lit", name: "lit" });
+  });
+
+  it("stays one of the calls for two functions that only return each other", () => {
+    const functions = { ping: ["pong(1)"], pong: ["ping(1)"] };
+    expect(both(functions, "ping").name).toMatch(/^p[io]ng\(1?\)$/);
+  });
+
+  it("leaves a fallback in the last function to the call that reads it", () => {
+    const functions = {
+      build: ["request.host || lit"],
+      second: ["build(2)"],
+    };
+    const db = program(functions);
+    const ask = (keys: readonly string[]): void => {
+      askResolution(db, keys, "wanted");
+    };
+    const evaluated = (key: string): string | null => {
+      ask([key]);
+      return evaluatedValueOf(db, key, ask);
+    };
+    expect(evaluated("second#made")).toBe("second()");
+    expect(evaluated("second()")).toBe("build(2)");
+    expect(evaluated("build(2)")).toBe("request.host || lit");
   });
 });
 

@@ -187,8 +187,11 @@ export {
 export { type NameWrite, valueLeftByWrites } from "./writes.js";
 export {
   answersFromTestsLeftOut,
+  evaluatedValueOf,
   fallbackAroundOne,
   fallbackWrittenAs,
+  settledByKey,
+  writtenStepOf,
   writtenValueOf,
   writtenValuesByKey,
   writtenValuesOf,

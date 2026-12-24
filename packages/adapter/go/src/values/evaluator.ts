@@ -32,6 +32,7 @@ import { goLowering, WITHOUT_FACTS } from "./lowering.js";
 import { derived, isDerived, peelParens } from "./nodes.js";
 import {
   calledFunctionKey,
+  evaluatedAs,
   evaluatingUnderSite,
   everyWrittenAs,
   mayGiveNil,
@@ -374,31 +375,33 @@ function projectOver(db: Database, project: GoEvaluatedProject): BoundProject {
     return nodeOfKey(roots, answer);
   };
 
-  const writtenTo = (node: GoNode, site?: string): GoValueNode | null => {
-    const names = namesOf(node);
-    if (names === null) {
-      return null;
-    }
-    const key = valueKeyOf(names, node);
-    if (node.type === "call_expression" && mayGiveNil(db, key)) {
-      return null;
-    }
-    if (site !== undefined) {
-      const under = writtenAsUnder(db, key, site);
-      return under === null ? null : nodeAt(under);
-    }
-    const keep = answersFromTestsLeftOut(key, (file) => tests.has(file));
-    const answer = writtenAs(db, key, keep);
-    if (answer !== null) {
-      return nodeAt(answer);
-    }
-    const variants = buildVariants(
-      everyWrittenAs(db, key).filter(keep),
-      roots,
-      fileOf,
-    );
-    return variants === null ? null : derived("oneOf", null, 0, variants);
-  };
+  const lookupThrough =
+    (read: typeof writtenAs) =>
+    (node: GoNode, site?: string): GoValueNode | null => {
+      const names = namesOf(node);
+      if (names === null) {
+        return null;
+      }
+      const key = valueKeyOf(names, node);
+      if (node.type === "call_expression" && mayGiveNil(db, key)) {
+        return null;
+      }
+      if (site !== undefined) {
+        const under = writtenAsUnder(db, key, site);
+        return under === null ? null : nodeAt(under);
+      }
+      const keep = answersFromTestsLeftOut(key, (file) => tests.has(file));
+      const answer = read(db, key, keep);
+      if (answer !== null) {
+        return nodeAt(answer);
+      }
+      const variants = buildVariants(
+        everyWrittenAs(db, key).filter(keep),
+        roots,
+        fileOf,
+      );
+      return variants === null ? null : derived("oneOf", null, 0, variants);
+    };
 
   const calledFunction = (call: GoNode): GoNode | null => {
     const callee = call.childForFieldName("function");
@@ -433,7 +436,8 @@ function projectOver(db: Database, project: GoEvaluatedProject): BoundProject {
     packageTypes: (scope) => typesByScope.get(scope) ?? null,
     declaredTypeOf,
     calledFunction,
-    writtenTo,
+    writtenTo: lookupThrough(writtenAs),
+    evaluatedAs: lookupThrough(evaluatedAs),
   };
   return { keyOf, roots, context };
 }

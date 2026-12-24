@@ -51,11 +51,14 @@ import type { RbNode } from "../parser.js";
 
 export interface EvaluationContext {
   /**
-   * The expression a name or call resolves to through the facts, or
-   * null. With a site, only what it resolves to when the receiver
-   * behind it is the instance that site made.
+   * The expression a name or call resolves to through the facts, with
+   * each project call followed, or null. With a site, only what it
+   * resolves to when the receiver behind it is the instance that site
+   * made.
    */
   writtenTo(node: RbNode, site?: string): RbNode | null;
+  /** `writtenTo` for the evaluator, which runs a call itself, so a name set to one comes to the call. */
+  evaluatedAs(node: RbNode, site?: string): RbNode | null;
   /** The method definition a call's callee resolves to, or null. */
   callable(call: RbNode): RbNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
@@ -138,7 +141,7 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     siteOf,
     functionOf,
     writtenTo: (node, site) =>
-      context === null ? null : context.writtenTo(node, site),
+      context === null ? null : context.evaluatedAs(node, site),
     callable,
     mutatedInNestedFunction: (root, name) => {
       let mutated = mutatedByRoot.get(root.id);

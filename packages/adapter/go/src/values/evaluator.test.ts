@@ -185,6 +185,36 @@ func Read() {
     expect(valueAt(at, "shop/kinds.go", "Second)", "identifier")).toBe("2");
   });
 
+  it("runs the function a package variable is set to with the arguments of that call", async () => {
+    const at = await project({
+      "shop/paths.go": `package shop
+
+func join(name string) string { return "/api/" + name }
+
+func outer(name string) string { return join(name) }
+
+var First = join("a")
+var Second = join("b")
+var Third = outer("c")
+var Fourth = outer("d")
+`,
+      "shop/read.go": `package shop
+
+func use(values ...any) {}
+
+func Read() {
+	use(First, Second, Third, Fourth)
+}
+`,
+    });
+
+    expect(
+      ["First,", "Second,", "Third,", "Fourth)"].map((text) =>
+        valueAt(at, "shop/read.go", text, "identifier"),
+      ),
+    ).toEqual(["/api/a", "/api/b", "/api/c", "/api/d"]);
+  });
+
   it("gives a constant both values when build constraints pick between two files", async () => {
     const at = await project({
       "shop/mode_linux.go": `//go:build linux

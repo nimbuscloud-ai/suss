@@ -28,6 +28,7 @@ import {
   evaluatedAsUnder,
   resolveValues,
   settledFunction,
+  writtenOrFallbackOf,
   writtenValuesOf,
 } from "../facts/resolve.js";
 import { nodeId, readKey } from "../facts/values.js";
@@ -601,24 +602,31 @@ function contextOver(db: Database, nodes: ProjectNodes): EvaluationContext {
   const fileOf = (node: RbNode): string | null =>
     filesByRoot.get(node.tree.rootNode.id)?.file ?? null;
 
+  const answerFor = (
+    node: RbNode,
+    site: string | undefined,
+    readAnySite: (db: Database, key: string) => string | null,
+  ): RbNode | null => {
+    const file = fileOf(node);
+    if (file === null) {
+      return null;
+    }
+    const key = readKey(file, node, enclosingDefinition(node));
+    const answer =
+      site === undefined
+        ? readAnySite(db, key)
+        : evaluatedAsUnder(db, key, site);
+    if (answer === null) {
+      return null;
+    }
+    // The reader goes on to read the syntax around the answer.
+    noteKeyRead(db, answer);
+    return rubyNodeOfKey(rootsByFile, answer);
+  };
+
   return {
-    writtenTo: (node, site) => {
-      const file = fileOf(node);
-      if (file === null) {
-        return null;
-      }
-      const key = readKey(file, node, enclosingDefinition(node));
-      const answer =
-        site === undefined
-          ? evaluatedAsOf(db, key)
-          : evaluatedAsUnder(db, key, site);
-      if (answer === null) {
-        return null;
-      }
-      // The evaluator goes on to read the syntax around the answer.
-      noteKeyRead(db, answer);
-      return rubyNodeOfKey(rootsByFile, answer);
-    },
+    writtenTo: (node, site) => answerFor(node, site, writtenOrFallbackOf),
+    evaluatedAs: (node, site) => answerFor(node, site, evaluatedAsOf),
     callable: (call) => {
       const file = fileOf(call);
       const method = field(call, "method");
