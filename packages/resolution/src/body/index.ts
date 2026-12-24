@@ -19,6 +19,17 @@ export {
   MadeBody,
 } from "./madeBody.js";
 export {
+  added,
+  at,
+  BodyMaking,
+  Exit,
+  isTrue,
+  not,
+  readOf,
+  testValue,
+  written,
+} from "./making.js";
+export {
   type Fragment,
   type Visitor,
   visitExpression,
