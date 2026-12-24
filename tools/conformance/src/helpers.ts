@@ -201,7 +201,7 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
 ];
 
 /**
- * Eleven helper forms for environment variable lookups (`process.env[name]`,
+ * Helper forms for environment variable lookups (`process.env[name]`,
  * `os.environ[name]`, `ENV[name]`). `method-param` is omitted because
  * environment lookups have no HTTP method or read/write verb.
  */
