@@ -21,6 +21,44 @@ export const KEEPS_ELEMENTS: ReadonlySet<string> = new Set([
   "reverse",
 ]);
 
+/** The methods of `Array` and `Hash` that change what they are called on, beside the ones whose name ends in `!`. */
+export const COLLECTION_CHANGES: ReadonlySet<string> = new Set([
+  "<<",
+  "append",
+  "clear",
+  "concat",
+  "delete",
+  "delete_at",
+  "delete_if",
+  "fill",
+  "insert",
+  "keep_if",
+  "pop",
+  "prepend",
+  "push",
+  "replace",
+  "shift",
+  "store",
+  "unshift",
+  "update",
+]);
+
+/** `Hash`'s methods that read the entry under the key they are passed first, and whether the entry stays. */
+export const HASH_ENTRY_METHODS: Readonly<
+  Record<string, { readonly takesOut: boolean }>
+> = {
+  delete: { takesOut: true },
+  dig: { takesOut: false },
+  fetch: { takesOut: false },
+};
+
+/** `Array`'s method for its first entry, `args.first`. */
+export const FIRST_ENTRY_METHOD = "first";
+
+/** The names a method's unnamed `*` and `**` are known under, which no Ruby parameter can have. */
+export const UNNAMED_REST = "*";
+export const UNNAMED_KEYWORDS = "**";
+
 /**
  * `tap` runs its block on the receiver before it hands the receiver back,
  * so `report.tap(&:read!)` calls `read!` on `report`.

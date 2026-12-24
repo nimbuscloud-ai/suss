@@ -1031,6 +1031,53 @@ describe("where each piece of a value written out goes", () => {
   });
 });
 
+describe("a call that spreads a list", () => {
+  const argumentsIn = (body: string) => {
+    const { db, table } = factsFor({
+      "/f.ts": `declare function send(...all: unknown[]): void;\nexport function pull(first: string, ...rest: string[]) { ${body} }\n`,
+    });
+    const passed = (relation: string) =>
+      rows(db, table, relation).map((row) =>
+        row.slice(1).map((key) => key.replace(/^.*(?=\[\d+\]$)/, "rest")),
+      );
+    return { placed: passed("callArg"), spread: passed("callSpreadAt") };
+  };
+
+  it("passes the arguments the function was given, each at its position", () => {
+    const { placed, spread } = argumentsIn("send(first, ...rest, first);");
+    expect(placed.slice(0, 3)).toEqual([
+      ["0", expect.stringContaining("first")],
+      ["1", "rest[0]"],
+      ["2", "rest[1]"],
+    ]);
+    expect(placed).toHaveLength(9);
+    expect(spread).toEqual([]);
+  });
+
+  it("says from which position on nothing is known about any other list", () => {
+    const { placed, spread } = argumentsIn(
+      "rest.shift(); send(first, ...rest, first);",
+    );
+    expect(placed.map(([position]) => position)).toEqual(["0", "1"]);
+    expect(spread.map(([position]) => position)).toEqual(["1"]);
+  });
+});
+
+describe("a name taken out of a list", () => {
+  it("reads the entry at its place, up to the first one that takes the others", () => {
+    const { db, table } = factsFor({
+      "/f.ts":
+        "declare const pair: [string, string, string];\nexport const [verb, , ...more] = pair;\nexport const [, url = '/'] = pair;\n",
+    });
+    expect(
+      rows(db, table, "readsProperty").map(([name, , place]) => [name, place]),
+    ).toEqual([
+      ["verb", "0"],
+      ["url = '/'", "1"],
+    ]);
+  });
+});
+
 describe("finding the environment objects in a file", () => {
   function objectsIn(
     source: string,

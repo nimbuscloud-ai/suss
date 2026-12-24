@@ -63,6 +63,7 @@ import {
   readUses,
   resolutionProgram,
   resolutionUnderProgram,
+  restEntryKeys,
   RESOLUTION_RULES as SHARED_RULES,
   type SourceLeaf,
   type SourceQuestion,
@@ -317,13 +318,13 @@ export interface DispatchedCall {
 export interface EnvironmentNamers {
   /**
    * The environment reads that take their variable's name from this
-   * parameter, however many helpers forward it along the way. Empty for
-   * a parameter no read ever takes a name from, and null where the
-   * rules had nothing to go on: a file that exports nothing states no
-   * facts, so their silence about its parameters means neither yes nor
-   * no, and the asker settles what it can by reading the syntax.
+   * parameter, or from one entry of a rest parameter, however many
+   * helpers forward it along the way. Empty for a parameter no read ever
+   * takes a name from, and null where the rules had nothing to go on: a
+   * file that exports nothing states no facts, and then the asker settles
+   * what it can by reading the syntax.
    */
-  sitesNaming(parameter: Node): readonly Node[] | null;
+  sitesNaming(parameter: Node, entry?: number): readonly Node[] | null;
 }
 
 /** What a memo keeps beside its answer, for `stillTrue` to weigh. */
@@ -1391,8 +1392,8 @@ export class ResolutionStore {
     const siteFilePaths = new Set(siteFiles.map((one) => one.getFilePath()));
     this.envAnswers = {
       namers: {
-        sitesNaming: (parameter: Node) =>
-          this.sitesNamedBy(byParameter, siteFilePaths, parameter),
+        sitesNaming: (parameter, entry) =>
+          this.sitesNamedBy(byParameter, siteFilePaths, parameter, entry),
       },
       namedAt: byParameter,
       receivers,
@@ -1475,8 +1476,14 @@ export class ResolutionStore {
     answered: ReadonlyMap<string, Node[]>,
     siteFilePaths: ReadonlySet<string>,
     parameter: Node,
+    entry?: number,
   ): readonly Node[] | null {
-    const key = nodeId(parameter);
+    const declared = nodeId(parameter);
+    const key = entry === undefined ? declared : restEntryKeys(declared)[entry];
+    if (key === undefined) {
+      return [];
+    }
+
     const sites = answered.get(key);
     if (sites !== undefined) {
       return sites;

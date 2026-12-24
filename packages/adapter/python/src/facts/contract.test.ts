@@ -118,6 +118,14 @@ const SOURCES: Record<string, CaseFiles> = {
   "a function comparing its two parameters": {
     "f.py": "def same(left, right):\n    return left == right\n",
   },
+  "arguments taken as a list and passed on": {
+    "f.py":
+      "def pull(first, *rest):\n    send(first, *rest)\n    return rest[1]\n",
+  },
+  "keyword arguments taken as a dictionary and passed on": {
+    "f.py":
+      'def pull(**options):\n    send(**options)\n    return options["url"]\n',
+  },
 };
 
 /**

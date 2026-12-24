@@ -1101,6 +1101,154 @@ describe("a call to a helper that reads the environment", () => {
   });
 });
 
+describe("a helper that takes any number of arguments", () => {
+  const read = "def read(key):\n    return os.environ[key]\n\n\n";
+
+  it.each<[string, string, string]>([
+    [
+      "reads one by its position",
+      "def pull(*args):\n    return os.environ[args[0]]\n",
+      'pull("KEY")',
+    ],
+    [
+      "declares a type for them",
+      "def pull(*args: str):\n    return os.environ[args[0]]\n",
+      'pull("KEY")',
+    ],
+    [
+      "takes the list apart",
+      "def pull(*args):\n    first, key = args\n    return os.environ[key]\n",
+      'pull("other", "KEY")',
+    ],
+    [
+      "takes the first one out of the list",
+      "def pull(*args):\n    key, *more = args\n    return os.environ[key]\n",
+      'pull("KEY", "other")',
+    ],
+    [
+      "has another parameter first",
+      "def pull(first, *rest):\n    return os.environ[rest[0]]\n",
+      'pull("other", "KEY")',
+    ],
+    [
+      "passes them all on",
+      `${read}def pull(*args):\n    return read(*args)\n`,
+      'pull("KEY")',
+    ],
+    [
+      "passes them on after an argument of its own",
+      "def second(first, key):\n    return os.environ[key]\n\n\ndef pull(*args):\n    return second(1, *args)\n",
+      'pull("KEY")',
+    ],
+    [
+      "passes one of them on",
+      `${read}def pull(*args):\n    return read(args[1])\n`,
+      'pull("other", "KEY")',
+    ],
+    [
+      "is a method",
+      "class Reader:\n    def pull(self, *args):\n        return os.environ[args[0]]\n",
+      'Reader().pull("KEY")',
+    ],
+    [
+      "has a parameter that is passed by name",
+      "def pull(*args, key):\n    return os.environ[key]\n",
+      'pull("other", key="KEY")',
+    ],
+    [
+      "has a typed list before the one passed by name",
+      "def pull(*args: str, key):\n    return os.environ[key]\n",
+      'pull("other", "another", key="KEY")',
+    ],
+  ])("%s", async (_name, helper, call) => {
+    expect(
+      await moduleReads(`import os\n\n\n${helper}\n\nVALUE = ${call}\n`),
+    ).toEqual([{ name: "KEY", defaulted: false }]);
+  });
+
+  it.each<[string, string]>([
+    ["another list", '    args = ["B"]\n'],
+    ["a slice", "    args = args[1:]\n"],
+    ["a name taken out of the list", "    first, *args = args\n"],
+  ])("says nothing about an entry after %s", async (_name, change) => {
+    expect(
+      await moduleReads(
+        `import os\n\n\ndef pull(*args):\n${change}    return os.environ[args[0]]\n\n\nVALUE = pull("A", "C")\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each<[string, string, string]>([
+    ["reads one by name", 'os.environ[options["key"]]', 'pull(key="KEY")'],
+    ["reads one with get", 'os.environ[options.get("key")]', 'pull(key="KEY")'],
+    ["takes one out", 'os.environ[options.pop("key")]', 'pull(key="KEY")'],
+    [
+      "reads one in a function inside it",
+      '(lambda: os.environ[options["key"]])()',
+      'pull(key="KEY")',
+    ],
+    [
+      "passes one of them on",
+      'read(options["key"])',
+      'pull(key="KEY", other="B")',
+    ],
+    [
+      "passes one of them on by name",
+      'read(key=options["key"])',
+      'pull(key="KEY")',
+    ],
+    [
+      "is called with a dictionary written in the call",
+      'os.environ[options["key"]]',
+      'pull(**{"key": "KEY", "other": "B"})',
+    ],
+  ])("takes any keyword and %s", async (_name, value, call) => {
+    expect(
+      await moduleReads(
+        `import os\n\n\n${read}def pull(**options):\n    return ${value}\n\n\nVALUE = ${call}\n`,
+      ),
+    ).toEqual([{ name: "KEY", defaulted: false }]);
+  });
+
+  it("reads a parameter that a dictionary in the call fills", async () => {
+    expect(
+      await moduleReads(
+        `import os\n\n\n${read}VALUE = read(**{"key": "KEY"})\n`,
+      ),
+    ).toEqual([{ name: "KEY", defaulted: false }]);
+  });
+
+  it.each<[string, string]>([
+    ["a write to it", 'options["key"] = "B"'],
+    ["an update", 'options.update(key="B")'],
+    ["a default it sets", 'options.setdefault("key", "B")'],
+    ["another dictionary", 'options = {"key": "B"}'],
+    ["a deletion", 'del options["other"]'],
+  ])("says nothing about a keyword after %s", async (_name, change) => {
+    expect(
+      await moduleReads(
+        `import os\n\n\ndef pull(**options):\n    ${change}\n    return os.environ[options["key"]]\n\n\nVALUE = pull(key="A", other="C")\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("gives a keyword to the parameter of that name first", async () => {
+    expect(
+      await moduleReads(
+        'import os\n\n\ndef pull(key, **options):\n    return os.environ[options["key"]]\n\n\nVALUE = pull(key="A")\n',
+      ),
+    ).toEqual([]);
+  });
+
+  it("says nothing about an entry that a function inside it may write", async () => {
+    expect(
+      await moduleReads(
+        'import os\n\n\ndef pull(*args):\n    def change():\n        nonlocal args\n        args = ["B"]\n\n    change()\n    return os.environ[args[0]]\n\n\nVALUE = pull("A")\n',
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("a project whose environment reads go through a helper", () => {
   let tmpDir: string;
 

@@ -894,6 +894,76 @@ describe("node runtime pack — env-var wiring", () => {
   });
 });
 
+describe("a helper that takes any number of arguments", () => {
+  const read = "function read(key) { return process.env[key]; }";
+
+  it.each<[string, string, string]>([
+    [
+      "reads one by its position",
+      "function pull(...args) { return process.env[args[0]]; }",
+      'pull("KEY")',
+    ],
+    [
+      "takes one out of the list",
+      "function pull(...args) { const [first, key] = args; return process.env[key]; }",
+      'pull("other", "KEY")',
+    ],
+    [
+      "takes one out where the parameter is written",
+      "function pull(...[first, key]) { return process.env[key]; }",
+      'pull("other", "KEY")',
+    ],
+    [
+      "has another parameter first",
+      "function pull(first, ...rest) { return process.env[rest[0]]; }",
+      'pull("other", "KEY")',
+    ],
+    [
+      "passes them all on",
+      `${read}\nfunction pull(...args) { return read(...args); }`,
+      'pull("KEY")',
+    ],
+    [
+      "passes them on after an argument of its own",
+      "function second(first, key) { return process.env[key]; }\nfunction pull(...args) { return second(1, ...args); }",
+      'pull("KEY")',
+    ],
+    [
+      "passes one of them on",
+      `${read}\nfunction pull(...args) { return read(args[1]); }`,
+      'pull("other", "KEY")',
+    ],
+    [
+      "reads one in a function inside it",
+      "function pull(...args) { return () => process.env[args[0]]; }",
+      'pull("KEY")()',
+    ],
+  ])("%s", (_name, helper, call) => {
+    const sourceFile = makeProject(`${helper}\nexport const value = ${call};`);
+    expect(namesReadIn(sourceFile)).toEqual(["KEY"]);
+  });
+
+  it.each<[string, string]>([
+    ["shift", "args.shift(); return process.env[args[0]];"],
+    ["a write to an entry", 'args[0] = "B"; return process.env[args[0]];'],
+    ["another list", 'args = ["B"]; return process.env[args[0]];'],
+    ["unshift", 'args.unshift("B"); return process.env[args[0]];'],
+  ])("says nothing about an entry after %s", (_name, body) => {
+    const sourceFile = makeProject(
+      `function pull(...args) { ${body} }\nexport const value = pull("A", "C");`,
+    );
+    expect(namesReadIn(sourceFile)).not.toContain("A");
+  });
+
+  it("gives no position to an argument after a spread", () => {
+    const sourceFile = makeProject(`
+      function pull(first, key, last) { return process.env[key]; }
+      export const value = pull(...["other", "KEY"], "LAST");
+    `);
+    expect(namesReadIn(sourceFile)).not.toContain("LAST");
+  });
+});
+
 /** The variables a file reads, by name. */
 function namesReadIn(file: SourceFile): string[] {
   return configReadEffectsOf(recognizeWithStore(file))

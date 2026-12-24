@@ -150,6 +150,15 @@ const SOURCES: Record<string, CaseFiles> = {
       "}",
     ),
   },
+  "arguments taken as a list and passed on": {
+    "f.go": goFile(
+      "func pull(first string, rest ...string) string {",
+      "\tsend(first, rest...)",
+      "\treturn rest[1]",
+      "}",
+    ),
+  },
+  "keyword arguments taken as a dictionary and passed on": {},
 };
 
 /** The cases Go's facts do not satisfy, each with why. */
@@ -166,6 +175,10 @@ const KNOWN_GAPS: Record<string, string> = {
     "a range clause gives a key and an element, and Go cannot take an element apart into names",
   "a value another file declares":
     "every file of a package declares into one scope keyed on the folder, so a read reaches another file through the package's name and then its declaration, two rows rather than one",
+  "arguments taken as a list and passed on":
+    "the entries of a parameter written rest ...string are not yet stated as parameters",
+  "keyword arguments taken as a dictionary and passed on":
+    "Go has no keyword arguments",
 };
 
 describe("the Go adapter satisfies the fact contract", () => {

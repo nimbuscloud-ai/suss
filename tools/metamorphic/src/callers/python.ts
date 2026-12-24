@@ -67,6 +67,22 @@ const WRITERS: Record<Way, (use: Use, values: Values) => Helper> = {
     definitions: `${block("def pull(key)", use("key"))}${GAP}${block("def forward(key)", "return pull(key)")}`,
     calls: [`forward(${first})`, `forward(${second})`],
   }),
+  rest: (use, { first, second }) => ({
+    definitions: block("def pull(*keys)", use("keys[0]")),
+    calls: [`pull(${first})`, `pull(${second})`],
+  }),
+  restPassedOn: (use, { first, second }) => ({
+    definitions: `${block("def pull(key)", use("key"))}${GAP}${block("def forward(*keys)", "return pull(*keys)")}`,
+    calls: [`forward(${first})`, `forward(${second})`],
+  }),
+  option: (use, { first, second }) => ({
+    definitions: block("def pull(**options)", use('options["key"]')),
+    calls: [`pull(key=${first})`, `pull(key=${second})`],
+  }),
+  optionsPassedOn: (use, { first, second }) => ({
+    definitions: `${block("def pull(key)", use("key"))}${GAP}${block("def forward(**options)", "return pull(**options)")}`,
+    calls: [`forward(key=${first})`, `forward(key=${second})`],
+  }),
   compared: (use, { first, second }) => ({
     definitions: block(
       "def pull(kind)",

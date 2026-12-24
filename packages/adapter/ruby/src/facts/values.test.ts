@@ -166,6 +166,43 @@ describe("ruby value facts", () => {
     ]);
   });
 
+  it("says which list and which hash a call spreads, and gives no position after the list", async () => {
+    const source =
+      "def run(first, items, options, last)\n  build(first, *items, last, **options)\nend\n";
+    const db = await factsFor(source);
+    const [funcKey] = rows(db, "func")[0] ?? [];
+    expect(rows(db, "callArg").map((row) => row.slice(1))).toEqual([
+      ["0", `${funcKey}#first`],
+      ["1", keyOf(source, "*items")],
+    ]);
+    expect(rows(db, "callSpreadAt").map((row) => row.slice(1))).toEqual([
+      ["1", `${funcKey}#items`],
+    ]);
+    expect(rows(db, "callSpreadNamed").map((row) => row.slice(1))).toEqual([
+      [`${funcKey}#options`],
+    ]);
+  });
+
+  it("gives a parameter that takes a keyword no position", async () => {
+    const db = await factsFor(
+      "def run(first, last = 1, key:, **options, &block)\nend\n",
+    );
+    const [funcKey] = rows(db, "func")[0] ?? [];
+    expect(rows(db, "paramOf").map((row) => row.slice(1))).toEqual([
+      ["0", `${funcKey}#first`],
+      ["1", `${funcKey}#last`],
+      ["2", `${funcKey}#block`],
+    ]);
+  });
+
+  it("states what an unnamed ... passes on, by position and by name", async () => {
+    const db = await factsFor("def run(...)\n  build(...)\nend\n");
+    const [funcKey] = rows(db, "func")[0] ?? [];
+    expect(rows(db, "callArg")[0]?.slice(1)).toEqual(["0", `${funcKey}#*[0]`]);
+    expect(rows(db, "callSpreadNamed")[0]?.[1]).toBe(`${funcKey}#**`);
+    expect(rows(db, "paramRestNamed")).toEqual([[funcKey, `${funcKey}#**`]]);
+  });
+
   it("records a keyword argument under its name", async () => {
     const source = "build(prefix: value)\n";
     const db = await factsFor(source);

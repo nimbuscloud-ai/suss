@@ -30,7 +30,7 @@ import {
   resolvedFunctions,
   resolveEnvObjects,
 } from "./facts/resolve.js";
-import { callArguments, nodeId, readKey } from "./facts/values.js";
+import { callArguments, nodeId, readKey, restEntryAt } from "./facts/values.js";
 import { ENVIRONMENT } from "./stdlib/environment.js";
 import { environmentReadAt } from "./stdlib/environmentRead.js";
 import { STREAM_PATHS } from "./stdlib/streams.js";
@@ -497,6 +497,10 @@ function argumentsByParameter(
  * give the helper its callers' names.
  */
 function handsOnParameter(argument: PyNode): boolean {
+  if (restEntryAt(argument) !== null) {
+    return true;
+  }
+
   const caller = enclosingFunction(argument);
   if (argument.type !== "identifier" || caller === null) {
     return false;

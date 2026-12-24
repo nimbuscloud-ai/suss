@@ -13,11 +13,13 @@
 import { type Identifier, Node, SyntaxKind } from "ts-morph";
 
 import { toFunctionRoot } from "../discovery/shared.js";
+import { restParameterBehind } from "../facts/restParameters.js";
 import { functionTargetOf, symbolBehind } from "./functionBehind.js";
 import { declarationsBehind } from "./unfollowedCall.js";
 
 import type { KeySupplied, RuntimeObject } from "@suss/extractor";
 import type {
+  BindingElement,
   CallExpression,
   ElementAccessExpression,
   ParameterDeclaration,
@@ -44,15 +46,14 @@ export function keysSuppliedAt(
     return [];
   }
   const namers = resolution.envNamers(callee.getProject());
-  const parameters = callee.getParameters();
-  return call.getArguments().flatMap((passed, at): KeySupplied[] => {
-    const parameter = parameters[at];
-    if (parameter === undefined) {
+  return argumentsInPlace(call).flatMap((passed, at): KeySupplied[] => {
+    const filled = parameterFilledBy(callee, at);
+    if (filled === null) {
       return [];
     }
     const sites = (
-      namers.sitesNaming(parameter) ??
-      directEnvReads(callee, parameter, resolution)
+      namers.sitesNaming(filled.parameter, filled.entry) ??
+      directEnvReads(callee, filled.parameter, resolution)
     ).filter((site) => object.paths.includes(objectReadAt(site, resolution)));
     if (sites.length === 0) {
       return [];
@@ -66,6 +67,39 @@ export function keysSuppliedAt(
       },
     ];
   });
+}
+
+/** The arguments before the first spread. Nothing says how many a spread passes, so the later ones have no position. */
+function argumentsInPlace(call: CallExpression): Node[] {
+  const passed = call.getArguments();
+  const spread = passed.findIndex(Node.isSpreadElement);
+  return spread === -1 ? passed : passed.slice(0, spread);
+}
+
+interface FilledParameter {
+  parameter: ParameterDeclaration | BindingElement;
+  /** Which entry of a rest parameter it is. */
+  entry?: number;
+}
+
+/** The parameter the argument at a position fills in. */
+function parameterFilledBy(
+  callee: FunctionRoot,
+  at: number,
+): FilledParameter | null {
+  const parameters = callee.getParameters();
+  const parameter = parameters[at] ?? parameters.at(-1);
+  if (parameter?.isRestParameter() !== true) {
+    return parameters[at] === undefined ? null : { parameter: parameters[at] };
+  }
+
+  const entry = at - parameters.length + 1;
+  const pattern = parameter.getNameNode();
+  if (!Node.isArrayBindingPattern(pattern)) {
+    return { parameter, entry };
+  }
+  const element = pattern.getElements()[entry];
+  return Node.isBindingElement(element) ? { parameter: element } : null;
 }
 
 /**
@@ -88,6 +122,10 @@ function objectReadAt(site: Node, resolution: ResolutionStore): string {
  * give the helper its callers' names.
  */
 function handsOnParameter(passed: Node): boolean {
+  if (Node.isElementAccessExpression(passed)) {
+    return restParameterBehind(passed.getExpression()) !== null;
+  }
+
   if (!Node.isIdentifier(passed)) {
     return false;
   }
@@ -147,7 +185,7 @@ function isVariableSetToCall(declaration: Node): boolean {
 
 function directEnvReads(
   fn: FunctionRoot,
-  parameter: ParameterDeclaration,
+  parameter: ParameterDeclaration | BindingElement,
   resolution: ResolutionStore,
 ): Node[] {
   const direct = directEnvRead(fn, parameter, resolution);
@@ -157,7 +195,7 @@ function directEnvReads(
 /** `process.env[name]` in the function's own body or a closure inside it. */
 function directEnvRead(
   fn: FunctionRoot,
-  parameter: ParameterDeclaration,
+  parameter: ParameterDeclaration | BindingElement,
   resolution: ResolutionStore,
 ): ElementAccessExpression | null {
   for (const access of fn.getDescendantsOfKind(

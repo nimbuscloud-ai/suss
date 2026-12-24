@@ -12,6 +12,7 @@
 import { force, hole, record, sequence } from "@suss/values";
 
 import { bodyStatements, children, field, readCallArgs } from "./ast.js";
+import { UNNAMED_KEYWORDS, UNNAMED_REST } from "./facts/languageWords.js";
 import { evaluatedValue } from "./values/evaluator.js";
 
 import type { Database } from "@suss/datalog";
@@ -51,10 +52,6 @@ const PASSES_NOTHING: PassedArguments = {
   unreadKeywords: null,
   block: null,
 };
-
-/** The names a method's unnamed `*` and `**` are bound under, which no Ruby parameter can have. */
-const UNNAMED_REST = "*";
-const UNNAMED_KEYWORDS = "**";
 
 /** What `call` passes. `bindings` are the parameters of the method the call is written in. */
 export function argumentsPassedBy(

@@ -84,6 +84,35 @@ const WRITERS: Record<Way, Writer> = {
     ),
     calls: [`${name}.forward(${first})`, `${name}.forward(${second})`],
   }),
+  rest: (use, { first, second }, name) => ({
+    definitions: inModule(name, "pull(*keys)", use("keys[0]")),
+    calls: [`${name}.pull(${first})`, `${name}.pull(${second})`],
+  }),
+  restPassedOn: (use, { first, second }, name) => ({
+    definitions: inModule(
+      name,
+      "pull(key)",
+      use("key"),
+      block("def self.forward(*keys)", "pull(*keys)"),
+    ),
+    calls: [`${name}.forward(${first})`, `${name}.forward(${second})`],
+  }),
+  option: (use, { first, second }, name) => ({
+    definitions: inModule(name, "pull(**options)", use("options[:key]")),
+    calls: [`${name}.pull(key: ${first})`, `${name}.pull(key: ${second})`],
+  }),
+  optionsPassedOn: (use, { first, second }, name) => ({
+    definitions: inModule(
+      name,
+      "pull(key:)",
+      use("key"),
+      block("def self.forward(**options)", "pull(**options)"),
+    ),
+    calls: [
+      `${name}.forward(key: ${first})`,
+      `${name}.forward(key: ${second})`,
+    ],
+  }),
   compared: (use, { first, second }, name) => ({
     definitions: inModule(name, "pull(kind)", eitherOf(use, first, second)),
     calls: [`${name}.pull("x")`, `${name}.pull("y")`],
@@ -156,6 +185,22 @@ const IN_A_CONTROLLER: Partial<
   passedOn: (use, { first, second }) => ({
     definitions: `${block("def pull(key)", use("key"))}\n\n${block("def forward(key)", "pull(key)")}`,
     calls: [`forward(${first})`, `forward(${second})`],
+  }),
+  rest: (use, { first, second }) => ({
+    definitions: block("def pull(*keys)", use("keys[0]")),
+    calls: [`pull(${first})`, `pull(${second})`],
+  }),
+  restPassedOn: (use, { first, second }) => ({
+    definitions: `${block("def pull(key)", use("key"))}\n\n${block("def forward(*keys)", "pull(*keys)")}`,
+    calls: [`forward(${first})`, `forward(${second})`],
+  }),
+  option: (use, { first, second }) => ({
+    definitions: block("def pull(**options)", use("options[:key]")),
+    calls: [`pull(key: ${first})`, `pull(key: ${second})`],
+  }),
+  optionsPassedOn: (use, { first, second }) => ({
+    definitions: `${block("def pull(key:)", use("key"))}\n\n${block("def forward(**options)", "pull(**options)")}`,
+    calls: [`forward(key: ${first})`, `forward(key: ${second})`],
   }),
   compared: (use, { first, second }) => ({
     definitions: block("def pull(kind)", eitherOf(use, first, second)),

@@ -153,6 +153,54 @@ const WRITERS: Record<Way, (pieces: Pieces) => Helper> = {
       pieces.values.second,
     );
   },
+  rest: (pieces) =>
+    calledWith(
+      pull(pieces, pieces.typed("...keys", `${pieces.keyType}[]`), "keys[0]"),
+      "pull",
+      pieces,
+      pieces.values.first,
+      pieces.values.second,
+    ),
+  restPassedOn: (pieces) => {
+    const forward = braced(
+      `function forward(${pieces.parameters(pieces.typed("...keys", `[${pieces.keyType}]`))})`,
+      `return pull(${pieces.args("...keys")});`,
+    );
+    return calledWith(
+      `${pull(pieces, pieces.typed("key", pieces.keyType), "key")}\n\n${forward}`,
+      "forward",
+      pieces,
+      pieces.values.first,
+      pieces.values.second,
+    );
+  },
+  option: (pieces) => {
+    const options = pieces.typed(
+      "{ ...options }",
+      `{ key: ${pieces.keyType} }`,
+    );
+    return calledWith(
+      pull(pieces, options, "options.key"),
+      "pull",
+      pieces,
+      `{ key: ${pieces.values.first} }`,
+      `{ key: ${pieces.values.second} }`,
+    );
+  },
+  optionsPassedOn: (pieces) => {
+    const type = `{ key: ${pieces.keyType} }`;
+    const forward = braced(
+      `function forward(${pieces.parameters(pieces.typed("options", type))})`,
+      `return pull(${pieces.args("{ ...options }")});`,
+    );
+    return calledWith(
+      `${pull(pieces, pieces.typed("{ key }", type), "key")}\n\n${forward}`,
+      "forward",
+      pieces,
+      `{ key: ${pieces.values.first} }`,
+      `{ key: ${pieces.values.second} }`,
+    );
+  },
   compared: (pieces) => {
     const { parameters, typed, use, values } = pieces;
     const isFirst = braced('if (kind === "x")', use(values.first));

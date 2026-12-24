@@ -101,6 +101,14 @@ const SOURCES: Record<string, CaseFiles> = {
   "a function comparing its two parameters": {
     "f.rb": "def same(left, right)\n  left == right\nend\n",
   },
+  "arguments taken as a list and passed on": {
+    "f.rb":
+      "def pull(first, *rest)\n  send_all(first, *rest)\n  rest[1]\nend\n",
+  },
+  "keyword arguments taken as a dictionary and passed on": {
+    "f.rb":
+      "def pull(**options)\n  send_all(**options)\n  options[:url]\nend\n",
+  },
 };
 
 /**

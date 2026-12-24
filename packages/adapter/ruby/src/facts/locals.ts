@@ -68,6 +68,8 @@ export interface LocalWrite {
   at: RbNode;
   /** A parameter's value arrives before the body runs, so no statement of the body orders it. */
   fromParameter: boolean;
+  /** The list a multiple assignment takes apart, and which entry of it the name gets. */
+  taken?: { list: RbNode; entry: number };
 }
 
 /** Every write to one name in one scope, and whether the scope's own statements order them. */
@@ -129,9 +131,24 @@ function readAssignment(node: RbNode): LocalWrite[] {
   if (left === null || right === null) {
     return [];
   }
+  if (left.type !== "left_assignment_list") {
+    return targetsOf(left).map((target) => writeOf(target, right, node, false));
+  }
+
   // `a, b = pair` gives each target a piece of the right side, and the source writes no expression for that piece.
-  const value = left.type === "left_assignment_list" ? null : right;
-  return targetsOf(left).map((target) => writeOf(target, value, node, false));
+  return targetsOf(left).map((target) => {
+    const write = writeOf(target, null, node, false);
+    const entry = entryTakenBy(target, left);
+    return entry === null ? write : { ...write, taken: { list: right, entry } };
+  });
+}
+
+/** Which entry `url` gets in `verb, url = args`. Null for a name after a starred one, whose entry can't be counted, and for a nested one. */
+function entryTakenBy(target: RbNode, targets: RbNode): number | null {
+  const parts = bodyStatements(targets);
+  const starred = parts.findIndex((part) => part.type === "rest_assignment");
+  const at = parts.findIndex((part) => part.id === target.id);
+  return at === -1 || (starred !== -1 && at > starred) ? null : at;
 }
 
 function readOperatorAssignment(node: RbNode): LocalWrite[] {

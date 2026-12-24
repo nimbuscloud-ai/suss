@@ -13,13 +13,19 @@
  *   says it leaves the value alone.
  */
 
-import { calleeOutcomeOf, memberOf, resolutionProgram } from "@suss/resolution";
+import {
+  calleeOutcomeOf,
+  memberOf,
+  resolutionProgram,
+  restOfEntry,
+} from "@suss/resolution";
 
 import {
   children,
   FUNCTION_TYPES,
   field,
   parameterIdentifier,
+  splatPatternOf,
 } from "../ast.js";
 import {
   ATTRIBUTE_WRITERS,
@@ -269,7 +275,7 @@ function parameterFor(
   const row = facts
     .lookup(relation, 0, fnKey)
     .find((one) => String(one[1]) === label);
-  return row === undefined
+  return row === undefined || restOfEntry(String(row[2])) !== null
     ? splatParameter(fn, splat)
     : parameterName(String(row[2]), fnKey);
 }
@@ -279,12 +285,10 @@ function parameterName(paramKey: string, fnKey: string): string {
 }
 
 function splatParameter(fn: PyNode, type: string): string | null {
-  const splat = children(field(fn, "parameters")).find(
-    (param) => param.type === type,
-  );
-  return splat === undefined
-    ? null
-    : (parameterIdentifier(splat)?.text ?? null);
+  const splat = children(field(fn, "parameters"))
+    .map(splatPatternOf)
+    .find((pattern) => pattern?.type === type);
+  return splat == null ? null : (parameterIdentifier(splat)?.text ?? null);
 }
 
 /** `setattr(cache, "hits", 1)` writes through `cache`. */

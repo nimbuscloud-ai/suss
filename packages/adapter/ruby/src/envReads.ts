@@ -43,7 +43,13 @@ import {
   resolveEnvObjects,
   resolveValues,
 } from "./facts/resolve.js";
-import { calleeKeyOf, invokedKeyOf, nodeId, readKey } from "./facts/values.js";
+import {
+  argumentsInPlace,
+  calleeKeyOf,
+  invokedKeyOf,
+  nodeId,
+  readKey,
+} from "./facts/values.js";
 import { ENVIRONMENT } from "./stdlib/environment.js";
 import { environmentReadAt } from "./stdlib/environmentRead.js";
 import { STREAM_PATHS } from "./stdlib/streams.js";
@@ -694,7 +700,9 @@ function namingArguments(
   call: RbNode,
   callees: readonly string[],
 ): NamingArgument[] {
-  const { positional, keyword } = readCallArgs(field(call, "arguments"));
+  const args = field(call, "arguments");
+  const positional = argumentsInPlace(args);
+  const { keyword } = readCallArgs(args);
   const found: NamingArgument[] = [];
   for (const func of callees.flatMap((key) => resolvedFunctions(db, key))) {
     for (const row of db.lookup("paramOf", 0, func)) {

@@ -1046,7 +1046,7 @@ export function readCallArgs(argumentList: RbNode | null): CallArgs {
   if (argumentList === null) {
     return { positional, keyword };
   }
-  for (const child of bodyStatements(argumentList)) {
+  for (const child of argumentsPassed(argumentList)) {
     if (child.type === "pair") {
       const keyNode = field(child, "key");
       const valueNode = pairValue(child);
@@ -1059,6 +1059,25 @@ export function readCallArgs(argumentList: RbNode | null): CallArgs {
     positional.push(child);
   }
   return { positional, keyword };
+}
+
+/** The arguments a call writes, where the pairs of a `**{ url: url }` count like `url: url`. */
+export function argumentsPassed(argumentList: RbNode | null): RbNode[] {
+  const written = argumentList === null ? [] : bodyStatements(argumentList);
+  return written.flatMap((argument) => pairsSpreadIn(argument) ?? [argument]);
+}
+
+/** Null for any other argument, and for a hash with a key that isn't written out. */
+function pairsSpreadIn(argument: RbNode): RbNode[] | null {
+  const [hash] =
+    argument.type === "hash_splat_argument" ? children(argument) : [];
+  const pairs = hash?.type === "hash" ? bodyStatements(hash) : null;
+  return pairs?.every(isNamedPair) === true ? pairs : null;
+}
+
+function isNamedPair(entry: RbNode): boolean {
+  const key = entry.type === "pair" ? field(entry, "key") : null;
+  return key !== null && hashKeySymbolName(key) !== null;
 }
 
 /** Operators whose operands run like statements, as in `redirect_to path and return`. */
