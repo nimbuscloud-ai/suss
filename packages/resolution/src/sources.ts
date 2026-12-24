@@ -10,6 +10,7 @@
  */
 
 import { answerRows } from "./answerRows.js";
+import { hasNoSource } from "./name-values/stated.js";
 import { askResolution, resolutionProgram } from "./program.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
@@ -119,7 +120,8 @@ export function sourceLeavesOf(
     const out = steps.get(place.key) ?? [];
     if (out.length === 0 || endsAt(place.key)) {
       const imported = imports.find(([, member]) => member === place.key);
-      leaves.push({ ...place, end: endOf(db, key, place.key, imported) });
+      const end = endOf(db, key, place.key, imported);
+      leaves.push({ ...place, key: keyInSource(here), end });
       continue;
     }
     for (const step of out) {
@@ -151,6 +153,20 @@ type Place = Omit<SourceLeaf, "end">;
 interface Reached {
   readonly place: Place;
   readonly from: Reached | null;
+}
+
+/**
+ * The key a reader can find in the source. A walk that ends at a write
+ * nobody wrote a value for, as `total += 1` is, or where several writes
+ * meet, ends at the read of that name.
+ */
+function keyInSource(reached: Reached): string {
+  for (let at: Reached | null = reached; at !== null; at = at.from) {
+    if (!hasNoSource(at.place.key)) {
+      return at.place.key;
+    }
+  }
+  return reached.place.key;
 }
 
 /**
