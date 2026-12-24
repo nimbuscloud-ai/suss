@@ -1419,6 +1419,13 @@ const ServedBesideEntrySchema = z.object({
    * confidence with this reason.
    */
   mayNotServe: z.string().optional(),
+  /**
+   * Why suss couldn't read the path the source writes, in whole or in
+   * part. `path` or `pattern` then allows any text for the part that went
+   * unread, and with neither it may be any path. A call that fits may
+   * still be for something else.
+   */
+  unreadPath: z.object({ why: z.string() }).optional(),
 });
 
 export type ServedBesideEntry = z.infer<typeof ServedBesideEntrySchema>;
