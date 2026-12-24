@@ -29,7 +29,7 @@ export interface Compared {
 export const RUNS = 60;
 
 export const isFailure = ({ verdict }: Compared): boolean =>
-  verdict === "misses" || verdict === "wrong";
+  verdict === "silent" || verdict === "misses" || verdict === "wrong";
 
 /**
  * suss writes a path with several possible pieces as `(/a|/b)/x`, and one
