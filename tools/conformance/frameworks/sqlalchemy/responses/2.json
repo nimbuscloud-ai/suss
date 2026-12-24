@@ -1,0 +1,159 @@
+{
+  "packages": { "sqlalchemy": "2.1.10", "celery": "5.7.0" },
+  "routes": [],
+  "accesses": [
+    {
+      "unit": "create_order",
+      "table": "orders",
+      "access": "write",
+      "columns": ["slug", "title"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "rename_orders",
+      "table": "orders",
+      "access": "write",
+      "columns": ["title"],
+      "filters": ["slug"],
+      "kept": "always"
+    },
+    {
+      "unit": "create_refund",
+      "table": "refunds",
+      "access": "write",
+      "columns": ["amount"],
+      "filters": [],
+      "kept": "sometimes"
+    },
+    {
+      "unit": "list_members",
+      "table": "members",
+      "access": "read",
+      "columns": [],
+      "filters": ["deleted_at"]
+    },
+    {
+      "unit": "find_members",
+      "table": "members",
+      "access": "read",
+      "columns": [],
+      "filters": ["deleted_at", "name"]
+    },
+    {
+      "unit": "list_all_members",
+      "table": "members",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "fill_basket",
+      "table": "baskets",
+      "access": "write",
+      "columns": ["owner"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "fill_basket",
+      "table": "basket_items",
+      "access": "write",
+      "columns": ["basket_id", "sku"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "pay_invoice",
+      "table": "invoices",
+      "access": "read",
+      "columns": [],
+      "filters": ["id"]
+    },
+    {
+      "unit": "pay_invoice",
+      "table": "invoices",
+      "access": "write",
+      "columns": ["status"],
+      "filters": ["id"],
+      "kept": "sometimes"
+    },
+    {
+      "unit": "book_and_fail",
+      "table": "bookings",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "never"
+    },
+    {
+      "unit": "book",
+      "table": "bookings",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "book_in_one_step",
+      "table": "bookings",
+      "access": "write",
+      "columns": ["place"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "send_parcel",
+      "table": "parcels",
+      "access": "write",
+      "columns": ["address"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "send_parcel_and_fail",
+      "table": "parcels",
+      "access": "write",
+      "columns": ["address"],
+      "filters": [],
+      "kept": "never"
+    }
+  ],
+  "ends": [
+    { "unit": "create_order", "ends": ["returns"] },
+    { "unit": "rename_orders", "ends": ["returns"] },
+    { "unit": "create_refund", "ends": ["raises AmountTooHigh", "returns"] },
+    { "unit": "list_members", "ends": ["returns"] },
+    { "unit": "find_members", "ends": ["returns"] },
+    { "unit": "list_all_members", "ends": ["returns"] },
+    { "unit": "fill_basket", "ends": ["returns"] },
+    { "unit": "pay_invoice", "ends": ["returns"] },
+    { "unit": "book_and_fail", "ends": ["raises FullyBooked"] },
+    { "unit": "book", "ends": ["returns"] },
+    { "unit": "book_in_one_step", "ends": ["returns"] },
+    { "unit": "send_parcel", "ends": ["returns"] },
+    { "unit": "send_parcel_and_fail", "ends": ["raises LostParcel"] },
+    { "unit": "parcel_saved", "ends": ["returns"] },
+    { "unit": "parcel_committed", "ends": ["returns"] }
+  ],
+  "sends": [
+    {
+      "messageBus": "celery",
+      "producer": "send_parcel_and_fail",
+      "channel": "store.parcel_saved",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "send_parcel",
+      "channel": "store.parcel_committed",
+      "payload": []
+    },
+    {
+      "messageBus": "celery",
+      "producer": "send_parcel",
+      "channel": "store.parcel_saved",
+      "payload": ["$0"]
+    }
+  ]
+}

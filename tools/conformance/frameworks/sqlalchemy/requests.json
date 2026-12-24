@@ -1,0 +1,21 @@
+{
+  "requests": [
+    { "producer": "create_order", "args": ["Green Tea"] },
+    { "producer": "rename_orders", "args": ["Black Tea"] },
+    { "producer": "create_refund", "args": [5] },
+    { "producer": "create_refund", "args": [500] },
+    { "producer": "list_members" },
+    { "producer": "find_members", "args": ["Ada"] },
+    { "producer": "list_all_members" },
+    { "producer": "fill_basket", "args": ["tea"] },
+    { "producer": "pay_invoice", "args": [1] },
+    { "producer": "pay_invoice", "args": [99] },
+    { "producer": "book_and_fail", "args": ["Table 4"] },
+    { "producer": "book", "args": ["Table 4"] },
+    { "producer": "book_in_one_step", "args": ["Table 5"] },
+    { "producer": "send_parcel", "args": ["Main Street 1"] },
+    { "producer": "send_parcel_and_fail", "args": ["Main Street 1"] },
+    { "producer": "parcel_saved", "args": [1] },
+    { "producer": "parcel_committed" }
+  ]
+}

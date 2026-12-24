@@ -1,0 +1,2 @@
+celery==5.7.0
+sqlalchemy==2.1.10
