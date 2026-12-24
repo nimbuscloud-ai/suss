@@ -340,10 +340,9 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
 ];
 
 /**
- * Thirteen helper forms for queues and jobs (SQS in TypeScript, Celery in
- * Python, Sidekiq in Ruby): the eleven string-target forms, `body-param`
- * (taking both queue and message body in place of `method-param`), and
- * `env-prefix` (queue prefix read from `STAGE`).
+ * Helper forms for queues and jobs (SQS, Celery, Sidekiq). `body-param`
+ * replaces `method-param`, because a send has no verb but does have a body,
+ * and `env-prefix` is here because queue names often start with the stage.
  */
 export const QUEUE_HELPER_CASES: readonly HelperCaseSpec[] = [
   {
@@ -438,6 +437,38 @@ export const QUEUE_HELPER_CASES: readonly HelperCaseSpec[] = [
     invocations: [
       { caller: "orders", partialSuffix: "-orders" },
       { caller: "users", partialSuffix: "-users" },
+    ],
+  },
+  {
+    name: "dict-caller",
+    description:
+      "One caller gets the helper from an object, dict, or hash by a key it's given.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "users", args: ["publish"], mayBeUnread: true },
+    ],
+  },
+  {
+    name: "library-caller",
+    description: "One caller hands the helper to a library, which calls it.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "spread-caller",
+    description: "One caller spreads a list into the helper's parameters.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "exported-helper",
+    description:
+      "The package exports the helper, so a project suss doesn't read can call it.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "publish", args: ["runtime-queue"], unknown: true },
     ],
   },
 ];
