@@ -15,7 +15,7 @@ import { Node, type ObjectLiteralExpression, type SourceFile } from "ts-morph";
 import { ResolutionStore } from "../facts/store.js";
 import { callsResolvingTo } from "./importedCalls.js";
 import { laterWritesTo } from "./laterWrites.js";
-import { membersOf } from "./objectMembers.js";
+import { memberFunctionOf, membersOf } from "./objectMembers.js";
 import {
   arrayLiteralOf,
   couldNameAValue,
@@ -199,27 +199,21 @@ function fieldsOfType(
     return isRoot ? [unread(type, at)] : [];
   }
   const [rest] = [...known.unread, ...(changedAt === null ? [] : [changedAt])];
-  const fields = [...known.members].map(
-    ([field, member]): MapField & { value: Node | null } => ({
-      type,
-      field,
-      func: member.func(),
-      at: member.at,
-      value: member.value,
-    }),
-  );
-  return [
-    ...fields.filter(
-      ({ func, value }) =>
-        func !== null || (isRoot && !isPlainValue(value, store)),
-    ),
-    ...(rest === undefined ? [] : [unread(type, rest)]),
-  ];
+  const fields = [...known.members].flatMap(([field, member]): MapField[] => {
+    const func = memberFunctionOf(member, store);
+    const isListed = func !== null || (isRoot && !hasPlainValue(member, store));
+    return isListed ? [{ type, field, func, at: member.at }] : [];
+  });
+  return [...fields, ...(rest === undefined ? [] : [unread(type, rest)])];
 }
 
-/** Whether it's something a server can't call or subscribe to, so a field set to it has no resolver. */
-function isPlainValue(value: Node | null, store: ResolutionStore): boolean {
-  const written = value === null ? null : writtenNodeOf(value, store);
+/** Whether it's set to something a server can't call or subscribe to, so the field has no resolver. */
+function hasPlainValue(
+  { value, isSetAgain }: ObjectMember,
+  store: ResolutionStore,
+): boolean {
+  const written =
+    value === null || isSetAgain ? null : writtenNodeOf(value, store);
   return (
     written !== null &&
     (Node.isLiteralExpression(written) ||

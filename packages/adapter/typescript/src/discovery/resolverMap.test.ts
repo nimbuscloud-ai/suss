@@ -348,6 +348,10 @@ describe("a resolver map that another file writes out", () => {
       `${MAP} resolvers.Query.hours = () => 2;`,
       ["Query.exhibits", "Query.hours"],
     ],
+    "with a field that is null until it's set": [
+      "const closed = null; const resolvers = { Query: { exhibits: () => 1, hours: closed } }; resolvers.Query.hours = () => 2;",
+      ["Query.exhibits", "Query.hours?"],
+    ],
     "with a type set later": [
       `${MAP} resolvers.Mutation = { book: () => 2 };`,
       ["Mutation.book", "Query.exhibits"],

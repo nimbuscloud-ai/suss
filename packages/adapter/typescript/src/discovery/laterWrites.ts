@@ -56,20 +56,11 @@ export function laterWritesTo(
   literals: readonly Node[],
   store: ResolutionStore,
 ): ReadonlyMap<Node, LaterWrites> {
-  const { nodeOf } = store.factAccess();
   const uses = usesWithWrites(literals, store);
-  // A test that sets a field to a mock changes nothing in the app.
-  const nodesSeenBy = (literal: Node) => (key: string) => {
-    const node = nodeOf(key);
-    return node === undefined || (inTestFile(node) && !inTestFile(literal))
-      ? []
-      : [node];
-  };
   return new Map(
     literals.map((literal) => {
       const own = uses.get(nodeId(literal));
-      const writes =
-        own === undefined ? [] : writesIn(own, nodesSeenBy(literal), store);
+      const writes = own === undefined ? [] : writesTo(literal, own, store);
       return [
         literal,
         {
@@ -161,27 +152,40 @@ function isMemberAccess(node: Node | undefined): node is MemberAccess {
   );
 }
 
-function writesIn(
+function writesTo(
+  literal: Node,
   uses: HeldUses,
-  nodesAt: (key: string) => readonly Node[],
   store: ResolutionStore,
 ): Written[] {
-  const places = new Set(uses.places.flatMap(nodesAt));
+  const places = new Set(nodesSeenBy(literal, uses.places, store));
   const passedTo = uses.arguments.filter((key) => !uses.into.has(key));
+  const changedBy = uses.calls
+    .filter(({ method }) => ARRAY_RECEIVER_WRITES.has(method))
+    .map(({ call }) => call);
   return [
     ...[...places].map((place) => writeThrough(place, store)),
-    ...passedTo
-      .flatMap(nodesAt)
-      .map((call) => writeByCall(call, places, store)),
+    ...nodesSeenBy(literal, passedTo, store).map((call) =>
+      writeByCall(call, places, store),
+    ),
     {
       reached: uses.partsPassed.flatMap(({ read, member }) =>
-        nodesAt(read).map((at) => ({ name: member, at })),
+        nodesSeenBy(literal, [read], store).map((at) => ({ name: member, at })),
       ),
-      unread: uses.calls
-        .filter(({ method }) => ARRAY_RECEIVER_WRITES.has(method))
-        .flatMap(({ call }) => nodesAt(call)),
+      unread: nodesSeenBy(literal, changedBy, store),
     },
   ];
+}
+
+/** The code at these keys, without a test's, since a test that sets a field to a mock changes nothing in the app. */
+function nodesSeenBy(
+  literal: Node,
+  keys: readonly string[],
+  store: ResolutionStore,
+): Node[] {
+  const { nodeOf } = store.factAccess();
+  return keys
+    .flatMap((key) => nodeOf(key) ?? [])
+    .filter((node) => !inTestFile(node) || inTestFile(literal));
 }
 
 /** The write in `place.name = value`, `place[key] = value` or `place.name.other = value`. */

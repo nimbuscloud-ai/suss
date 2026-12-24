@@ -7,30 +7,32 @@
  * knows whether the object may have others.
  */
 
+import { Node } from "ts-morph";
+
 import { laterWritesTo } from "./laterWrites.js";
 import {
   functionValueOf,
   literalsSpreadInto,
   objectLiteralOf,
   propertiesOf,
-  propertyFunctionOf,
   propertyKeyOf,
   propertyValueOf,
   unreadSpreadsOf,
 } from "./resolveValue.js";
 
-import type { Node, ObjectLiteralExpression } from "ts-morph";
+import type { ObjectLiteralExpression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { LaterWrites } from "./laterWrites.js";
 
 export interface ObjectMember {
-  /** What it's set to, or null for a method and for a write that gives no value. */
+  /** What it's set to first, or null for a method and for a write that gives no value. */
   readonly value: Node | null;
   readonly at: Node;
   /** Where the code may give it another value, or change the one it has, when no rule connects the two. */
   readonly changedAt: Node | null;
-  func(): FunctionRoot | null;
+  /** Whether the code sets it more than once, so that it may not have `value` any more. */
+  readonly isSetAgain: boolean;
 }
 
 export interface ObjectMembers {
@@ -42,6 +44,20 @@ export interface ObjectMembers {
 /** What the project does later to one of the literals an object is made of. */
 interface PartWrites extends LaterWrites {
   readonly part: Node;
+}
+
+/** The function a member is set to, or null when a later write may have replaced it. */
+export function memberFunctionOf(
+  { value, at, isSetAgain }: ObjectMember,
+  store: ResolutionStore,
+): FunctionRoot | null {
+  if (isSetAgain) {
+    return null;
+  }
+  if (Node.isMethodDeclaration(at)) {
+    return at;
+  }
+  return value === null ? null : functionValueOf(value, store);
 }
 
 /** The members of several objects, whose later writes are one question. */
@@ -92,7 +108,7 @@ function membersOfOne(
           value,
           at,
           changedAt: reachedAt(name, null, later),
-          func: () => (value === null ? null : functionValueOf(value, store)),
+          isSetAgain: false,
         },
       ]),
     ),
@@ -114,7 +130,7 @@ function membersOfOne(
       name,
       known === undefined
         ? member
-        : { ...known, changedAt: member.at, func: () => null },
+        : { ...known, changedAt: member.at, isSetAgain: true },
     );
   }
   return {
@@ -145,7 +161,7 @@ function membersWritten(
       value: propertyValueOf(property),
       at: property,
       changedAt: reachedAt(name, property.getParentOrThrow(), later),
-      func: () => propertyFunctionOf(property, store),
+      isSetAgain: false,
     });
   }
   return { members, unread };
