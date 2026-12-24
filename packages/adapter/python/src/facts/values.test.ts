@@ -48,6 +48,19 @@ function rows(db: Database, relation: string): string[][] {
     .map((row) => row.map((value) => String(value).replace("f.py", "")));
 }
 
+/** The tuples of one relation about one key. */
+function rowsOf(
+  db: Database,
+  relation: string,
+  key: string | undefined,
+): string[][] {
+  return rows(db, relation).filter((row) => row[0] === key);
+}
+
+function returnedKeys(db: Database): (string | undefined)[] {
+  return rows(db, "returnsValue").map((row) => row[1]);
+}
+
 /** The stores a rule puts on an object, leaving out the unplaced ones. */
 function placedStores(db: Database): string[][] {
   return rows(db, "storesProperty").filter((row) => row[3] !== "unplaced");
@@ -347,8 +360,8 @@ describe("python value facts", () => {
     );
     const [funcKey] = rows(db, "func")[0] ?? [];
     expect(rows(db, "storesProperty")).toEqual([
-      [`${funcKey}#job`, "item", `${funcKey}#second`, "name"],
       [`${funcKey}#job`, "item", `${funcKey}#first`, "unplaced"],
+      [`${funcKey}#job`, "item", `${funcKey}#second`, "name"],
     ]);
   });
 
@@ -571,7 +584,7 @@ describe("python value facts", () => {
     const secondLoop = `:${source.indexOf("for item in second")}-${source.lastIndexOf("item)") + 5}#item`;
     const [funcKey] = rows(db, "func")[0] ?? [];
     const looped = rows(db, "elementOf").filter(
-      (row) => row[0] !== `${funcKey}#item`,
+      ([key]) => key !== `${funcKey}#item` && String(key).endsWith("#item"),
     );
     expect(looped).toEqual([
       [firstLoop, "#first"],
@@ -579,7 +592,7 @@ describe("python value facts", () => {
     ]);
   });
 
-  it("reads a loop variable the body writes again on the function's key", async () => {
+  it("gives the element to the loop's own write of a variable the body writes again", async () => {
     const source = [
       "def handler(rows):",
       "    for row in rows:",
@@ -589,8 +602,10 @@ describe("python value facts", () => {
     ].join("\n");
     const db = await factsFor(source);
     const [funcKey] = rows(db, "func")[0] ?? [];
+    const at = source.indexOf("row in");
     expect(rows(db, "elementOf")).toEqual([
       [`${funcKey}#row`, `${funcKey}#rows`],
+      [`:${at}-${at + 3}=`, `${funcKey}#rows`],
     ]);
   });
 
@@ -1470,11 +1485,8 @@ describe("python value facts", () => {
       ].join("\n"),
     );
     const [funcKey] = rows(db, "func")[0] ?? [];
-    expect(rows(db, "mayHold").map((row) => row[0])).toEqual([
-      `${funcKey}#q`,
-      `${funcKey}#q`,
-    ]);
-    expect(rows(db, "writesAllStated")).toEqual([[`${funcKey}#q`]]);
+    expect(rowsOf(db, "mayHold", `${funcKey}#q`)).toHaveLength(2);
+    expect(rowsOf(db, "writesAllStated", `${funcKey}#q`)).toHaveLength(1);
   });
 
   it("says nothing about reading all of them when one write states no value", async () => {
@@ -1496,11 +1508,11 @@ describe("python value facts", () => {
         String(row[0]).startsWith(`${funcKey}#`),
       ),
     ).toEqual([[`${funcKey}#q`]]);
-    expect(db.size("mayHold")).toBe(1);
+    expect(rowsOf(db, "mayHold", `${funcKey}#q`)).toHaveLength(1);
     expect(db.size("writesAllStated")).toBe(0);
   });
 
-  it("says nothing about reading all of them for a parameter a branch writes again", async () => {
+  it("says a read of a parameter a branch writes again has either value", async () => {
     const db = await factsFor(
       [
         "def handler(thing, flag):",
@@ -1511,11 +1523,15 @@ describe("python value facts", () => {
       ].join("\n"),
     );
     const [funcKey] = rows(db, "func")[0] ?? [];
-    expect(rows(db, "mayHold").map((row) => row[0])).toEqual([
+    const [read] = returnedKeys(db);
+    const [[, join] = []] = rowsOf(db, "binds", read);
+    expect(rowsOf(db, "mayHold", join).map((row) => row[1])).toEqual([
       `${funcKey}#thing`,
+      expect.stringMatching(/:\d+-\d+$/),
     ]);
-    expect(db.size("writesUnstated")).toBe(0);
-    expect(db.size("writesAllStated")).toBe(0);
+    expect(rowsOf(db, "writesAllStated", join)).toHaveLength(1);
+    // Callers pass the parameter's own key a value, so no write goes on it.
+    expect(rowsOf(db, "mayHold", `${funcKey}#thing`)).toEqual([]);
   });
 
   it("says nothing about a parameter the body writes again", async () => {
@@ -1644,7 +1660,10 @@ describe("python value facts", () => {
       ].join("\n"),
     );
     const [funcKey] = rows(db, "func")[0] ?? [];
-    expect(rows(db, "returnsValue")[0]?.[1]).toBe(`${funcKey}#count`);
+    const [read] = returnedKeys(db);
+    expect(rowsOf(db, "readsName", read)).toEqual([[read, `${funcKey}#count`]]);
+    const [[, write] = []] = rowsOf(db, "binds", read);
+    expect(rowsOf(db, "writesUnstated", write)).toHaveLength(1);
     expect(rows(db, "binds").map((row) => row[0])).not.toContain(
       `${funcKey}#count`,
     );
@@ -1669,7 +1688,10 @@ describe("python value facts", () => {
     const [outerKey] = rows(db, "func")[0] ?? [];
     const keys = rows(db, "binds").map((row) => row[0]);
     expect(keys.filter((key) => key === `${outerKey}#total`)).toHaveLength(2);
-    expect(rows(db, "returnsValue")[0]?.[1]).toBe(`${outerKey}#total`);
+    const [read] = returnedKeys(db);
+    expect(rowsOf(db, "readsName", read)).toEqual([
+      [read, `${outerKey}#total`],
+    ]);
   });
 
   it("makes a with-target the function's own name with no value settled", async () => {

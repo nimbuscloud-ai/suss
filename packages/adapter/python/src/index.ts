@@ -26,7 +26,15 @@ export {
   objectReturnedBy,
   resolveCalls,
 } from "./facts/resolve.js";
-export { emitValueFacts, nameKeyIn, nodeId, readKey } from "./facts/values.js";
+// The names a file writes more than once, for a check that runs programs
+// and compares what each read got.
+export {
+  emitValueFacts,
+  nameKeyIn,
+  nodeId,
+  readKey,
+  rewrittenNamesOf,
+} from "./facts/values.js";
 export { PythonWhySession } from "./facts/why.js";
 export { emitModuleImportFacts } from "./facts.js";
 export {

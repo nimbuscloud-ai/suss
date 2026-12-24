@@ -231,10 +231,11 @@ describe("classifyDecorator: an object built through a module", () => {
 });
 
 describe("classifyDecorator: a name assigned more than one construction", () => {
-  it("names the module both constructions came from, and no construction", async () => {
+  it("gives the construction the name has at the decorator", async () => {
     const { decorator, module, db } = await firstDecorator(
       [
         "from fastapi import APIRouter",
+        "from flask_restx import Namespace",
         "",
         'router = APIRouter(prefix="/first")',
         "",
@@ -244,7 +245,29 @@ describe("classifyDecorator: a name assigned more than one construction", () => 
         "    pass",
         "",
         "",
-        'router = APIRouter(prefix="/second")',
+        'router = Namespace("orders")',
+        "",
+      ].join("\n"),
+    );
+    const result = classifyDecorator(decorator, module, db);
+    expect(result.module).toBe("fastapi");
+    expect(result.subjectConstruction?.constructorName).toBe("APIRouter");
+  });
+
+  it("gives the module both constructions came from, and no construction", async () => {
+    const { decorator, module, db } = await firstDecorator(
+      [
+        "from fastapi import APIRouter",
+        "",
+        "if beta:",
+        '    router = APIRouter(prefix="/first")',
+        "else:",
+        '    router = APIRouter(prefix="/second")',
+        "",
+        "",
+        '@router.get("/ping")',
+        "def ping():",
+        "    pass",
         "",
       ].join("\n"),
     );
@@ -261,15 +284,15 @@ describe("classifyDecorator: a name assigned more than one construction", () => 
         "from fastapi import APIRouter",
         "from flask_restx import Namespace",
         "",
-        'router = APIRouter(prefix="/first")',
+        "if beta:",
+        '    router = APIRouter(prefix="/first")',
+        "else:",
+        '    router = Namespace("orders")',
         "",
         "",
         '@router.get("/ping")',
         "def ping():",
         "    pass",
-        "",
-        "",
-        'router = Namespace("orders")',
         "",
       ].join("\n"),
     );
