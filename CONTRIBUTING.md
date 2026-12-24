@@ -66,6 +66,8 @@ Main's summaries of the field and extra apps are kept in `~/.cache/suss-byte-che
 
 Several inputs run at once, four on a machine with 12 cores. `--together <n>` sets another number. Fewer run when the memory they need adds up to more than a third of the machine's. That comes from what each input needed in an earlier run, and an input no run has measured counts as 8 GB. Two inputs of 5 GB or more never run together, and neither do two that read the same clone. The report lists the inputs in the same order either way. A time marked `~` comes from an input that ran beside others.
 
+Several machines can share a run. Each one reads some of the inputs with `--names <a,b>` and writes to an `--out` of its own. `--names` takes complete names, where `--only prisma` also picks `prisma-nestjs`. Copy those folders into one, and `node scripts/byteCheck.mjs --join <dir> --out <dir>` writes the folder and the `report.json` that one machine would have written. Give it the `--quick`, `--extra` and `--only` of the complete run, because they say which inputs to expect. It doesn't write anything when an input is missing, when two parts read the same one, when an app had no clone, or when the parts compared different builds.
+
 Each extract gets a V8 heap limit of 12,288 MB, whatever `NODE_OPTIONS` says, and `--heap <MB>` changes it. The first lines of the run print the limit, and an extract that reaches it is reported as out of memory.
 
 Before you trust a result:
