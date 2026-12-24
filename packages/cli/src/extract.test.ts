@@ -27,7 +27,6 @@ import {
   resolvePythonPack,
   resolveRubyPack,
   resolveSource,
-  UsageError,
 } from "./extract.js";
 import { parseLanguage } from "./language.js";
 import { stubOverlayOf } from "./stubs.js";
@@ -151,26 +150,6 @@ describe("resolveFramework", () => {
   it("takes a scoped name, which is the only way to reach a pack outside the framework- prefix", async () => {
     const pack = await resolveFramework("@suss/runtime-node");
     expect(pack.name.length).toBeGreaterThan(0);
-  });
-
-  it("stops at a pack that still has an older suss's fields, with what to change", async () => {
-    const file = path.join(makeTempDir("suss-older-pack-"), "pack.mjs");
-    fs.writeFileSync(
-      file,
-      `export default () => ({
-        name: "acme-web",
-        discovery: [{ wraps: { method: "use", targetPosition: 0, variadic: true } }],
-      });`,
-    );
-    const stopped = await resolveFramework(file).catch((err: unknown) => err);
-    expect(stopped).toBeInstanceOf(UsageError);
-    expect((stopped as Error).message.split("\n")).toEqual([
-      expect.stringContaining(
-        "The acme-web pack was written for an older version of suss",
-      ),
-      expect.stringContaining("`use`: replace `variadic: true`"),
-      expect.stringContaining('`use`: add `runs: "whereverWritten"`'),
-    ]);
   });
 
   it("hands a pack the config the flag names", async () => {

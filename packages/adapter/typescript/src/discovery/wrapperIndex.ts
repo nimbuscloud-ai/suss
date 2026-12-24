@@ -818,7 +818,7 @@ export function discoverWrapperRegistrations(
               onThrow: wraps.throwParam !== undefined,
               scope,
               place: { call: node, position },
-              inStackOrder: wraps.runs === "inOrder",
+              inStackOrder: runsInOrder(wraps),
               pathUnread: registered.pathUnread,
               argument: targetArg,
               listMayChange,
@@ -932,8 +932,9 @@ function registeredArguments(
   routers: ReadonlySet<number>,
   reading: WrapperReading,
 ): RegisteredArguments | null {
-  if (wraps.variadic !== undefined) {
-    return variadicArguments(args, wraps.variadic, routers, reading);
+  const pathCovers = pathCoversOf(wraps);
+  if (pathCovers !== undefined) {
+    return variadicArguments(args, pathCovers, routers, reading);
   }
   if (args[wraps.targetPosition] === undefined) {
     return null;
@@ -944,11 +945,28 @@ function registeredArguments(
     : { positions: [wraps.targetPosition], scope, pathUnread: false };
 }
 
+/** Whether the line a wrapper is on decides which routes it runs for, in the words of this version or of a pack written before 0.42.5. */
+function runsInOrder({
+  runs,
+  inStackOrder,
+}: WrapperMethodRegistration): boolean {
+  return runs === undefined ? inStackOrder === true : runs === "inOrder";
+}
+
+type PathCovers = Exclude<
+  WrapperMethodRegistration["variadic"],
+  true | undefined
+>["pathCovers"];
+
+/** What a path covers in a call that takes any number of functions, and undefined for a call that takes one. */
+function pathCoversOf({
+  variadic,
+}: WrapperMethodRegistration): PathCovers | undefined {
+  return variadic === true ? "everythingBelow" : variadic?.pathCovers;
+}
+
 /** The pattern of the routes that a path written ahead of the functions covers. */
-const SCOPE_OF_PATH: Record<
-  NonNullable<WrapperMethodRegistration["variadic"]>["pathCovers"],
-  (path: string) => string
-> = {
+const SCOPE_OF_PATH: Record<PathCovers, (path: string) => string> = {
   everythingBelow: (path) => joinMountedPath(path, "/*"),
   whatItMatches: (path) => path,
 };
@@ -960,7 +978,7 @@ const SCOPE_OF_PATH: Record<
  */
 function variadicArguments(
   args: readonly Node[],
-  { pathCovers }: NonNullable<WrapperMethodRegistration["variadic"]>,
+  pathCovers: PathCovers,
   routers: ReadonlySet<number>,
   reading: WrapperReading,
 ): RegisteredArguments | null {

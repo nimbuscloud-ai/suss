@@ -154,7 +154,6 @@ export {
 } from "./libraryWrappers.js";
 export { stampModuleImports } from "./moduleImports.js";
 export { type ModuleInitOptions, moduleInitStructure } from "./moduleInit.js";
-export { olderPackFields } from "./olderPackFields.js";
 export {
   httpRouteDiscovery,
   type RegistrationHelper,
