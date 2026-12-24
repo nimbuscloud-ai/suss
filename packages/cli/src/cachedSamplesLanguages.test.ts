@@ -15,6 +15,7 @@ import { extractPythonProject, findPythonFiles } from "@suss/adapter-python";
 import { extractRubyProject, findRubyFiles } from "@suss/adapter-ruby";
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
 
+import { packagesSettled } from "./__fixtures__/packagesSettled.js";
 import { ADAPTER_SAMPLES, PACK_SAMPLES } from "./__fixtures__/packSamples.js";
 import {
   inTemporaryDirectory,
@@ -144,6 +145,7 @@ async function readAgain(
     onCacheDiagnostic: (one) => diagnostics.push(one),
   };
   fs.writeFileSync(path.join(root, file), text);
+  await packagesSettled();
   await language.run(over);
   fs.rmSync(path.join(root, file));
   await language.run(over);
