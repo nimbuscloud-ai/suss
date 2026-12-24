@@ -1,0 +1,549 @@
+{
+  "plain-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ]
+  },
+  "default-param": {
+    "typescript": [
+      {
+        "caller": "defaultOrders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "defaultOrders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "defaultOrders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ]
+  },
+  "object-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ]
+  },
+  "class-method": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ]
+  },
+  "ctor-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ]
+  },
+  "chained-helpers": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ]
+  },
+  "imported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users"
+      }
+    ]
+  },
+  "two-params": {
+    "typescript": [
+      {
+        "caller": "orderItems",
+        "access": "read",
+        "table": "orders_items"
+      },
+      {
+        "caller": "userEvents",
+        "access": "read",
+        "table": "users_events"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orderItems",
+        "access": "read",
+        "table": "orders_items"
+      },
+      {
+        "caller": "userEvents",
+        "access": "read",
+        "table": "users_events"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orderItems",
+        "access": "read",
+        "table": "orders_items"
+      },
+      {
+        "caller": "userEvents",
+        "access": "read",
+        "table": "users_events"
+      }
+    ]
+  },
+  "access-param": {
+    "typescript": [
+      {
+        "caller": "readOrders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "writeOrders",
+        "access": "write",
+        "table": "orders"
+      }
+    ],
+    "python": [
+      {
+        "caller": "readOrders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "writeOrders",
+        "access": "write",
+        "table": "orders"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "readOrders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "writeOrders",
+        "access": "write",
+        "table": "orders"
+      }
+    ]
+  },
+  "filter-param": {
+    "typescript": [
+      {
+        "caller": "findOrder",
+        "access": "read",
+        "table": "orders",
+        "filters": ["order_id"]
+      },
+      {
+        "caller": "findUser",
+        "access": "read",
+        "table": "users",
+        "filters": ["email"]
+      }
+    ],
+    "python": [
+      {
+        "caller": "findOrder",
+        "access": "read",
+        "table": "orders",
+        "filters": ["order_id"]
+      },
+      {
+        "caller": "findUser",
+        "access": "read",
+        "table": "users",
+        "filters": ["email"]
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "findOrder",
+        "access": "read",
+        "table": "orders",
+        "filters": ["order_id"]
+      },
+      {
+        "caller": "findUser",
+        "access": "read",
+        "table": "users",
+        "filters": ["email"]
+      }
+    ]
+  },
+  "unknown-arg": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "dynamicLoad",
+        "access": "read",
+        "table": "runtime_items",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "dynamicLoad",
+        "access": "read",
+        "table": "runtime_items",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "dynamicLoad",
+        "access": "read",
+        "table": "runtime_items",
+        "unknown": true
+      }
+    ]
+  },
+  "reassigned-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "app_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "app_users"
+      }
+    ]
+  },
+  "conditional-param": {
+    "typescript": [
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "table": "archived_orders"
+      },
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "table": "orders"
+      }
+    ],
+    "python": [
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "table": "archived_orders"
+      },
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "table": "orders"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "table": "archived_orders"
+      },
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "table": "orders"
+      }
+    ]
+  },
+  "env-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "prod_orders",
+        "partialSuffix": "_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "prod_users",
+        "partialSuffix": "_users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "prod_orders",
+        "partialSuffix": "_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "prod_users",
+        "partialSuffix": "_users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "prod_orders",
+        "partialSuffix": "_orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "prod_users",
+        "partialSuffix": "_users"
+      }
+    ]
+  }
+}

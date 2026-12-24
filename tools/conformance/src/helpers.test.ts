@@ -417,6 +417,69 @@ describe("gradeHelperCase", () => {
       ]).verdict,
     ).toBe("wrong");
   });
+
+  it("grades table verb, filter keys, and env-prefix partial suffixes", () => {
+    const filterSpec: HelperCaseSpec = {
+      name: "filter-param",
+      description: "test",
+      helpers: ["find"],
+      invocations: [{ caller: "findOrder", recordFilters: true }],
+    };
+    const filterExpected: readonly ExpectedAccess[] = [
+      {
+        caller: "findOrder",
+        verb: "read",
+        target: "orders",
+        filters: ["order_id"],
+      },
+    ];
+    expect(
+      gradeHelperCase("table", filterSpec, "typescript", filterExpected, [
+        {
+          unit: "findOrder",
+          verb: "read",
+          target: "orders",
+          filters: ["order_id"],
+          confidence: "high",
+        },
+      ]).verdict,
+    ).toBe("right");
+
+    const missingFilter = gradeHelperCase(
+      "table",
+      filterSpec,
+      "typescript",
+      filterExpected,
+      [
+        {
+          unit: "findOrder",
+          verb: "read",
+          target: "orders",
+          confidence: "high",
+        },
+      ],
+    );
+    expect(missingFilter.verdict).toBe("in doubt");
+    expect(missingFilter.detail).toBe("findOrder read orders filters unread");
+
+    const wrongVerb = gradeHelperCase(
+      "table",
+      filterSpec,
+      "typescript",
+      filterExpected,
+      [
+        {
+          unit: "findOrder",
+          verb: "write",
+          target: "orders",
+          filters: ["order_id"],
+          confidence: "high",
+        },
+      ],
+    );
+    expect(wrongVerb.verdict).toBe("wrong");
+    expect(wrongVerb.detail).toBe("extra write orders on findOrder");
+  });
 });
 
 for (const kind of HELPER_KINDS) {
