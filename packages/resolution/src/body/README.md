@@ -8,20 +8,24 @@ In the listings below, `t1` and `t2` are variables that nobody wrote. A step mar
 
 | What | Key |
 |---|---|
-| a function | `src/orders.ts#OrderService.reserve` |
-| a callback in it | `src/orders.ts#OrderService.reserve.forEach`, and `~1` for the second one |
-| a step | `src/orders.ts#OrderService.reserve:20-64` |
-| a step nobody wrote | `src/orders.ts#OrderService.reserve:20-64~1` |
-| a variable | `src/orders.ts#OrderService.reserve/status`, and `~1` for a second one in an inner block |
+| the body of a file | `src/orders.ts#` |
+| a method | `src/orders.ts#OrderService>reserve` |
+| a callback in it | `src/orders.ts#OrderService>reserve>rows.forEach`, and `~1` for the second one |
+| a callback whose call starts with a plain text | `src/app.ts#app.get("/users")` |
+| a step or an expression | `src/orders.ts#OrderService>reserve:17` |
+| a variable | `src/orders.ts#OrderService>reserve/status`, and `~1` for a second one in an inner block |
 
-- **Places count from the start of their body.** An edit in one function changes no key in another one, so the facts of the others stay the same.
-- **A callback is named after the call it's passed to.** A new `app.get` at the top of a file still moves the count of the ones below it, and their facts are then made again.
-- **`Body.startsAt` is the only offset into the file.** It's there to print lines, and no fact contains it.
+- **A number counts what comes before it in the same body.** What's in an inner body doesn't count, so an edit in one function changes no key in another one. A comment or a new line changes no key at all.
+- **A function is named after what it's written to, passed to or returned from.** In `app.get("/users", wrap(handler))` a function in place of `handler` is `app.get("/users").wrap`. Of a chain of calls only the last one counts.
+- **Offsets into the file are only there to print lines.** `FilePlaces` has them by key, and it stays when the steps are dropped. No fact contains one.
 
-## When bodies are made and dropped
+## Making a body
 
-- **The adapter first finds out who declares each name.** That's one pass over a file, and it gives a function value its `reads` and `writes`: the variables of the bodies around it that it uses, or that a function in it uses. So "does any function write this variable?" needs no inner body.
-- **The steps of a body are made when somebody reads them,** and dropped once the facts of the function are stated. Facts and the cache only contain keys.
+An adapter makes a `MadeBody` for each function, class and file.
+
+1. **It first finds out who declares each name.** That's one pass over a file. It calls `declare` for each variable, in the order of the source, and gives a function value its `reads` and `writes`: the variables of the bodies around it that it uses, or that a function in it uses. So "does any function write this variable?" needs no steps of an inner body.
+2. **`contents` makes the steps,** when somebody reads them for the first time. It writes 0 for every number, and the shared code counts. Every step and expression is an object of its own, since one that is in two places would get two numbers.
+3. **`drop` lets go of the steps** once the facts of the body are stated. When somebody reads them again, `contents` runs again and every key comes out the same.
 
 ## A `try`, and a branch inside an expression
 
