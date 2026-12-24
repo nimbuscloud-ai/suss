@@ -34,12 +34,12 @@
     { "method": "GET", "path": "/loop-status", "statuses": [200, 202, 422] },
     { "method": "GET", "path": "/loop/alpha/ping", "statuses": [200] },
     { "method": "GET", "path": "/loop/beta/ping", "statuses": [200] },
-    { "method": "GET", "path": "/mw-after/item", "statuses": [200, 401] },
-    { "method": "GET", "path": "/mw-lifo/inner-writes", "statuses": [401] },
+    { "method": "GET", "path": "/mw-after/item", "statuses": [200, 419] },
+    { "method": "GET", "path": "/mw-lifo/inner-writes", "statuses": [419] },
     {
       "method": "GET",
       "path": "/mw-lifo/outer-writes",
-      "statuses": [200, 401]
+      "statuses": [200, 419]
     },
     { "method": "GET", "path": "/overwrite-both-arms", "statuses": [200, 201] },
     { "method": "GET", "path": "/overwrite-key", "statuses": [200] },

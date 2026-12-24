@@ -8,7 +8,7 @@ function mountByPrefix(app: Express, prefix: string) {
   app.use(prefix, router);
 }
 
-function mountCollection(app: Express, key?: string) {
+function mountDefaultCollection(app: Express, key?: string) {
   // biome-ignore lint/style/noParameterAssign: the write to the parameter is what this route is for
   key = key || "orders";
   app.get(`/default/${key}`, (_req, res) => {
@@ -16,7 +16,15 @@ function mountCollection(app: Express, key?: string) {
   });
 }
 
-export function registerPart1Routers(app: Express) {
+function mountExplicitCollection(app: Express, key?: string) {
+  // biome-ignore lint/style/noParameterAssign: the write to the parameter is what this route is for
+  key = key || "orders";
+  app.get(`/default/${key}`, (_req, res) => {
+    res.json({ key });
+  });
+}
+
+export function registerRouterVariables(app: Express) {
   // Router reassigned between two routes; only the second router is mounted.
   let dropped = express.Router();
   dropped.get("/dropped", (_req, res) => {
@@ -82,9 +90,9 @@ export function registerPart1Routers(app: Express) {
     res.json({ tail: true });
   });
 
-  // Default assignment on a route key.
-  mountCollection(app);
-  mountCollection(app, "tickets");
+  // Default assignment on a route key, one helper per call so the fallback runs in isolation.
+  mountDefaultCollection(app);
+  mountExplicitCollection(app, "tickets");
 
   // Path key written twice before registering.
   let routeKey = "stale";

@@ -156,11 +156,6 @@
       "bug": "Hono snapshots routes during app.route(), so /tail added after the loop returns 404. suss still emits unmounted GET /tail."
     },
     {
-      "row": { "kind": "route", "path": "/default/orders" },
-      "missing": true,
-      "bug": "Hono serves GET /default/orders when mountCollection(app) falls back through key = key || \"orders\". suss finds /default/tickets from the explicit call and misses the defaulted path."
-    },
-    {
       "row": { "kind": "route", "path": "/if-status" },
       "instead": { "statuses": ["unread"] },
       "bug": "Hono sends 200 or 202 depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
@@ -246,7 +241,7 @@
     {
       "row": { "kind": "route", "path": "/cross-file/early" },
       "adds": { "statuses": [401] },
-      "bug": "Hono serves GET /cross-file/early without running cross-guard.ts because cross-early.ts imports first. suss ignores cross-file sub-app middleware order and attaches 401."
+      "bug": "Hono serves GET /cross-file/early without running crossGuard.ts because crossEarly.ts imports first. suss ignores cross-file sub-app middleware order and attaches 401."
     },
     {
       "row": { "kind": "route", "path": "/cond-off/secret" },

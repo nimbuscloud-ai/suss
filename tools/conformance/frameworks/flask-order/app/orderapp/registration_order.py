@@ -18,7 +18,7 @@ class OverrideBoomError(Exception):
     pass
 
 
-def register_part2(app: Flask) -> None:
+def register_order_cases(app: Flask) -> None:
     # Blueprint before_request registered after a route still runs for that route.
     hook_after = Blueprint("hook_after", __name__)
     hook_after_api = Api(hook_after)

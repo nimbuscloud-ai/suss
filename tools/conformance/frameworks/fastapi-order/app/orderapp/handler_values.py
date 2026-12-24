@@ -19,7 +19,7 @@ class Created(Reply):
         self.status = 201
 
 
-def register_part1_handlers(app: FastAPI) -> None:
+def register_handler_values(app: FastAPI) -> None:
     @app.get("/if-status")
     async def if_status(alt: str = "0"):
         code = 200

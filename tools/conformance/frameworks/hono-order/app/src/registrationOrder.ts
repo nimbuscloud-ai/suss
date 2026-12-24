@@ -7,7 +7,7 @@ import {
   requireToken,
 } from "./guards.js";
 
-export function registerPart2(app: Hono) {
+export function registerOrderCases(app: Hono) {
   // Guards registered before, between, and after routes on a mounted sub-app.
   const orderApp = new Hono();
   orderApp.get("/before-guard", (c) => c.json({ step: "before-guard" }));

@@ -152,11 +152,6 @@
       "bug": "Express serves /tail only under /loop/beta. suss loses the mount prefix on the reassigned loop router variable and emits unmounted GET /tail."
     },
     {
-      "row": { "kind": "route", "path": "/default/orders" },
-      "missing": true,
-      "bug": "Express serves GET /default/orders when mountCollection(app) falls back through key = key || \"orders\". suss finds /default/tickets from the explicit call and misses the defaulted path."
-    },
-    {
       "row": { "kind": "route", "path": "/if-status" },
       "instead": { "statuses": ["unread"] },
       "bug": "Express sends 200 or 202 depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
@@ -227,7 +222,7 @@
     {
       "row": { "kind": "route", "path": "/cross-file/early" },
       "adds": { "statuses": [401] },
-      "bug": "Express serves GET /cross-file/early without running cross-guard.ts because cross-early.ts imports first. suss adds 401 at low confidence and notes that it did not read the cross-file order."
+      "bug": "Express serves GET /cross-file/early without running crossGuard.ts because crossEarly.ts imports first. suss adds 401 at low confidence and notes that it did not read the cross-file order."
     },
     {
       "row": { "kind": "route", "path": "/cond-off/secret" },

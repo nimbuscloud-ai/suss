@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 
-import { crossApp } from "./cross-index.js";
-import { registerPart1Apps } from "./part1-apps.js";
-import { registerPart1Handlers } from "./part1-handlers.js";
-import { registerPart2 } from "./part2-registrations.js";
+import { crossApp } from "./crossIndex.js";
+import { registerHandlerValues } from "./handlerValues.js";
+import { registerOrderCases } from "./registrationOrder.js";
+import { registerSubAppVariables } from "./subAppVariables.js";
 
 export const app = new Hono();
 
@@ -17,9 +17,9 @@ app.get("/err/before-handler", (c) => {
   return c.json({ ok: true });
 });
 
-registerPart1Apps(app);
-registerPart1Handlers(app);
-registerPart2(app);
+registerSubAppVariables(app);
+registerHandlerValues(app);
+registerOrderCases(app);
 app.route("/cross-file", crossApp);
 
 app.onError((_err, c) => c.json({ error: "late handler" }, 503));

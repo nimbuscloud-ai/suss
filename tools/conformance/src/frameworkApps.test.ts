@@ -267,6 +267,24 @@ describe("routesOutOfStep", () => {
         },
       ]),
     ).toEqual([]);
+    expect(
+      frameworkProblems(withUnserved, "route", [
+        {
+          kind: "route",
+          method: "GET",
+          path: "/widgets/{}",
+          statuses: [200, 404],
+        },
+        {
+          kind: "route",
+          method: "GET",
+          path: "/dropped",
+          statuses: [200],
+        },
+      ]),
+    ).toEqual([
+      'extra    route GET /dropped: { "method": "GET", "path": "/dropped", "statuses": [ 200 ] }',
+    ]);
 
     const servedInstead: FrameworkApp = {
       ...withUnserved,

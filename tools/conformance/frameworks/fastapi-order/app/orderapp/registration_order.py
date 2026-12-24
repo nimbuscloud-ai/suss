@@ -9,7 +9,7 @@ from .guards import (
 )
 
 
-def register_part2(app: FastAPI) -> None:
+def register_order_cases(app: FastAPI) -> None:
     # Dependencies list runs left-to-right.
     dep_order = APIRouter()
 

@@ -19,7 +19,7 @@ class Created extends Reply {
   }
 }
 
-export function registerPart1Handlers(app: Hono) {
+export function registerHandlerValues(app: Hono) {
   app.get("/if-status", (c) => {
     let code: ContentfulStatusCode = 200;
     if (c.req.query("alt") === "1") {

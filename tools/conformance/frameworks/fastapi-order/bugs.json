@@ -5,7 +5,7 @@
         "kind": "route",
         "method": "GET",
         "path": "/reassign/dropped",
-        "statuses": [200, 401]
+        "statuses": [200, 419]
       },
       "bug": "FastAPI never serves /reassign/dropped because router is reassigned before app.include_router(router, prefix=\"/reassign\"). suss attaches the /reassign prefix to both routers and reports /reassign/dropped."
     },
@@ -14,7 +14,7 @@
         "kind": "route",
         "method": "GET",
         "path": "/reassign-first/b",
-        "statuses": [200, 401]
+        "statuses": [200, 419]
       },
       "bug": "FastAPI serves /b only under /reassign-second because both is reassigned between include_router calls. suss combines every route on both with every prefix and reports /reassign-first/b."
     },
@@ -23,7 +23,7 @@
         "kind": "route",
         "method": "GET",
         "path": "/reassign-second/a",
-        "statuses": [200, 401]
+        "statuses": [200, 419]
       },
       "bug": "FastAPI serves /a only under /reassign-first because both is reassigned between include_router calls. suss combines every route on both with every prefix and reports /reassign-second/a."
     },
@@ -32,7 +32,7 @@
         "kind": "route",
         "method": "GET",
         "path": "/if-replaced/base",
-        "statuses": [200, 401]
+        "statuses": [200, 419]
       },
       "bug": "FastAPI never serves /if-replaced/base because replaced_if is reassigned inside the if before include_router. suss attaches /if-replaced to both routers and reports /if-replaced/base."
     },
@@ -49,17 +49,26 @@
     {
       "row": { "kind": "route", "path": "/loop/alpha/ping" },
       "missing": true,
-      "bug": "FastAPI includes loop_router inside the loop under /loop/alpha and serves GET /loop/alpha/ping. suss does not resolve routes included inside a loop with an f-string prefix."
+      "bug": "FastAPI includes loop_router inside the loop under /loop/alpha and serves GET /loop/alpha/ping. suss does not resolve an include_router prefix that uses a loop variable."
     },
     {
       "row": { "kind": "route", "path": "/loop/beta/ping" },
       "missing": true,
-      "bug": "FastAPI includes loop_router on the second iteration under /loop/beta and serves GET /loop/beta/ping. suss does not resolve routes included inside a loop with an f-string prefix."
+      "bug": "FastAPI includes loop_router on the second iteration under /loop/beta and serves GET /loop/beta/ping. suss does not resolve an include_router prefix that uses a loop variable."
     },
     {
       "row": { "kind": "route", "path": "/default/orders" },
       "missing": true,
-      "bug": "FastAPI serves GET /default/orders when _mount_collection(app) assigns key = \"orders\" for None. suss finds /default/tickets from the explicit call and misses the defaulted path."
+      "bug": "FastAPI serves GET /default/orders when _mount_default_collection(app) sets key = \"orders\" for None. suss leaves the omitted parameter unresolved and emits GET /default/{} instead."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/default/{}",
+        "statuses": [200, 419]
+      },
+      "bug": "FastAPI serves GET /default/orders when _mount_default_collection(app) sets key = \"orders\" for None. suss does not resolve the omitted parameter's fallback value and emits GET /default/{}."
     },
     {
       "row": { "kind": "route", "path": "/reset/b" },
@@ -109,7 +118,7 @@
     {
       "row": { "kind": "route", "path": "/subclass-field" },
       "instead": { "statuses": ["unread"] },
-      "bug": "FastAPI sends 201 because Created.__init__ overwrites self.status from 400 to 201. suss cannot read reply.status and reports unread."
+      "bug": "FastAPI sends 201 because Created.__init__ overwrites self.status from 400 to 201 after super().__init__(). suss reads reply.status when __init__ sets it once, and reports unread when a subclass sets it again after super().__init__()."
     },
     {
       "row": { "kind": "route", "path": "/dep-order/reversed" },
@@ -117,9 +126,24 @@
       "bug": "FastAPI runs check_member_dep before attach_member_dep in dependencies, so request.state.member is unset and 200 is never sent. suss still includes 200."
     },
     {
+      "row": { "kind": "route", "path": "/cond-on/secret" },
+      "removes": { "statuses": [401] },
+      "bug": "FastAPI runs require_token from cond_on_deps on GET /cond-on/secret and sends 401 without a token. suss does not read router dependencies from a conditional expression or on a router made inside a function, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-env/secret" },
+      "removes": { "statuses": [401] },
+      "bug": "FastAPI runs require_token appended to cond_env.dependencies on GET /cond-env/secret and sends 401 without a token. suss does not read router dependencies added with dependencies.append or on a router made inside a function, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/late" },
+      "removes": { "statuses": [401] },
+      "bug": "FastAPI runs require_token appended to cross_router.dependencies on GET /cross-file/late and sends 401 without a token. suss does not read router dependencies added with dependencies.append, so 401 is missing."
+    },
+    {
       "row": { "kind": "route", "path": "/mw-lifo/inner-writes" },
       "adds": { "statuses": [200] },
-      "bug": "FastAPI stacks HTTP middleware in LIFO order, so outer_middleware reads request.state.member before inner_middleware writes it and always sends 401. suss still includes 200."
+      "bug": "FastAPI stacks HTTP middleware in LIFO order, so outer_middleware reads request.state.member before inner_middleware writes it and always sends 419. suss still includes 200."
     },
     {
       "row": { "kind": "route", "path": "/twice" },
@@ -128,8 +152,8 @@
     },
     {
       "row": { "kind": "route" },
-      "adds": { "statuses": [401] },
-      "bug": "FastAPI runs @app.middleware(\"http\") on every request, and inner_middleware and outer_middleware return 401 only for paths matching their request.url.path checks. suss does not filter middleware statuses by request.url.path and attaches 401 to every route on app."
+      "adds": { "statuses": [419] },
+      "bug": "FastAPI runs @app.middleware(\"http\") on every request, and inner_middleware and outer_middleware return 419 only for paths matching their request.url.path checks. suss does not filter middleware statuses by request.url.path and attaches 419 to every route on app."
     },
     {
       "extra": {
@@ -142,6 +166,45 @@
         "unit": "getTwice"
       },
       "bug": "FastAPI always serves the first @app.get(\"/twice\") handler. suss produces two route providers for GET /twice and flags getTwice as ambiguous."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cond-env/secret",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getCondEnv",
+        "statuses": [401]
+      },
+      "bug": "FastAPI sends 401 from require_token appended to cond_env.dependencies on GET /cond-env/secret. Because suss omits router dependencies added with dependencies.append, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cond-on/secret",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getCondOn",
+        "statuses": [401]
+      },
+      "bug": "FastAPI sends 401 from require_token in cond_on_deps on GET /cond-on/secret. Because suss omits router dependencies from a conditional expression or on a router made inside a function, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cross-file/late",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getCrossLate",
+        "statuses": [401]
+      },
+      "bug": "FastAPI sends 401 from require_token appended to cross_router.dependencies on GET /cross-file/late. Because suss omits router dependencies added with dependencies.append, check flags the client's 401 branch as dead."
     },
     {
       "extra": {
@@ -165,9 +228,9 @@
         "severity": "info",
         "confidence": "low",
         "unit": "getRouterDepBoth",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI runs require_token from router_dep before require_role on GET /router-dep/both. suss marks the 401 from router_dep at low confidence, so check emits a lowConfidence finding."
+      "bug": "FastAPI runs inner_middleware on every request, and inner_middleware returns 419 only for /mw-lifo/outer-writes. suss attaches inner_middleware's 419 to GET /router-dep/both at low confidence, so check emits a lowConfidence finding."
     },
     {
       "extra": {
@@ -178,9 +241,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getCondOff",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /cond-off/secret. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getCondOff for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /cond-off/secret. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getCondOff for not handling 419."
     },
     {
       "extra": {
@@ -191,9 +254,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getCrossEarly",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /cross-file/early. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getCrossEarly for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /cross-file/early. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getCrossEarly for not handling 419."
     },
     {
       "extra": {
@@ -204,9 +267,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getDefaultTickets",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /default/tickets. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getDefaultTickets for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /default/tickets. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getDefaultTickets for not handling 419."
     },
     {
       "extra": {
@@ -217,9 +280,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getDoubleKeyFresh",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /double-key/fresh. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getDoubleKeyFresh for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /double-key/fresh. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getDoubleKeyFresh for not handling 419."
     },
     {
       "extra": {
@@ -230,9 +293,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getIfKeptAfter",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /if-kept/after-if. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getIfKeptAfter for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /if-kept/after-if. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getIfKeptAfter for not handling 419."
     },
     {
       "extra": {
@@ -243,9 +306,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getIfKeptBase",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /if-kept/base. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getIfKeptBase for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /if-kept/base. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getIfKeptBase for not handling 419."
     },
     {
       "extra": {
@@ -256,9 +319,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getIfReplacedAfter",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /if-replaced/after-if. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getIfReplacedAfter for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /if-replaced/after-if. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getIfReplacedAfter for not handling 419."
     },
     {
       "extra": {
@@ -269,9 +332,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getLateIncludeAfter",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /late-include/after-include. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getLateIncludeAfter for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /late-include/after-include. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getLateIncludeAfter for not handling 419."
     },
     {
       "extra": {
@@ -282,9 +345,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getLateIncludeBefore",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /late-include/before-include. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getLateIncludeBefore for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /late-include/before-include. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getLateIncludeBefore for not handling 419."
     },
     {
       "extra": {
@@ -295,9 +358,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getOverwriteKey",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /overwrite-key. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getOverwriteKey for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /overwrite-key. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getOverwriteKey for not handling 419."
     },
     {
       "extra": {
@@ -308,9 +371,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getReassignFirst",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /reassign-first/a. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getReassignFirst for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /reassign-first/a. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getReassignFirst for not handling 419."
     },
     {
       "extra": {
@@ -321,9 +384,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getReassignSecond",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /reassign-second/b. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getReassignSecond for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /reassign-second/b. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getReassignSecond for not handling 419."
     },
     {
       "extra": {
@@ -334,9 +397,9 @@
         "severity": "warning",
         "confidence": "high",
         "unit": "getReassignKept",
-        "statuses": [401]
+        "statuses": [419]
       },
-      "bug": "FastAPI always sends 200 from GET /reassign/kept. Because suss attaches 401 from app-level HTTP middleware to every route on app, check flags getReassignKept for not handling 401."
+      "bug": "FastAPI always sends 200 from GET /reassign/kept. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getReassignKept for not handling 419."
     }
   ]
 }

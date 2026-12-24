@@ -12,7 +12,7 @@ import {
   requireToken,
 } from "./guards.js";
 
-export function registerPart2(app: Express) {
+export function registerOrderCases(app: Express) {
   // Guards registered before, between, and after routes.
   const orderRouter = express.Router();
   orderRouter.get("/before-guard", (_req, res) => {

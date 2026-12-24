@@ -37,12 +37,12 @@
     {
       "row": { "kind": "route", "path": "/loop/alpha/ping" },
       "missing": true,
-      "bug": "Fastify registers the first loop iteration's plugin under /loop/alpha and serves GET /loop/alpha/ping. suss does not resolve a plugin registered inside a loop with a template prefix."
+      "bug": "Fastify registers the first loop iteration's plugin under /loop/alpha and serves GET /loop/alpha/ping. suss does not resolve a plugin prefix that uses a loop variable."
     },
     {
       "row": { "kind": "route", "path": "/loop/beta/ping" },
       "missing": true,
-      "bug": "Fastify registers the second loop iteration's plugin under /loop/beta and serves GET /loop/beta/ping. suss does not resolve a plugin registered inside a loop with a template prefix."
+      "bug": "Fastify registers the second loop iteration's plugin under /loop/beta and serves GET /loop/beta/ping. suss does not resolve a plugin prefix that uses a loop variable."
     },
     {
       "extra": {
@@ -51,12 +51,7 @@
         "path": "/ping",
         "statuses": [200]
       },
-      "bug": "Fastify serves /ping under /loop/alpha and /loop/beta. suss leaves the route unmounted when app.register runs inside a loop with a template prefix."
-    },
-    {
-      "row": { "kind": "route", "path": "/default/orders" },
-      "missing": true,
-      "bug": "Fastify serves GET /default/orders when mountCollection(app) falls back through key = key || \"orders\". suss finds /default/tickets from the explicit call and misses the defaulted path."
+      "bug": "Fastify serves /ping under /loop/alpha and /loop/beta. suss leaves the route unmounted when app.register's prefix uses a loop variable."
     },
     {
       "row": { "kind": "route", "path": "/reset/b" },

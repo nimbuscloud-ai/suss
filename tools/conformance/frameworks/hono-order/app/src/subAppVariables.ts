@@ -6,13 +6,19 @@ function mountByPrefix(app: Hono, prefix: string) {
   app.route(prefix, sub);
 }
 
-function mountCollection(app: Hono, key?: string) {
+function mountDefaultCollection(app: Hono, key?: string) {
   // biome-ignore lint/style/noParameterAssign: the write to the parameter is what this route is for
   key = key || "orders";
   app.get(`/default/${key}`, (c) => c.json({ key }));
 }
 
-export function registerPart1Apps(app: Hono) {
+function mountExplicitCollection(app: Hono, key?: string) {
+  // biome-ignore lint/style/noParameterAssign: the write to the parameter is what this route is for
+  key = key || "orders";
+  app.get(`/default/${key}`, (c) => c.json({ key }));
+}
+
+export function registerSubAppVariables(app: Hono) {
   // Sub-app reassigned between two routes; only the second is mounted.
   let dropped = new Hono();
   dropped.get("/dropped", (c) => c.json({ dropped: true }));
@@ -65,9 +71,9 @@ export function registerPart1Apps(app: Hono) {
   // Added after app.route() for beta; Hono already snapshotted beta's routes.
   active.get("/tail", (c) => c.json({ tail: true }));
 
-  // Default assignment on a route key.
-  mountCollection(app);
-  mountCollection(app, "tickets");
+  // Default assignment on a route key, one helper per call so the fallback runs in isolation.
+  mountDefaultCollection(app);
+  mountExplicitCollection(app, "tickets");
 
   // Path key written twice before registering.
   let routeKey = "stale";

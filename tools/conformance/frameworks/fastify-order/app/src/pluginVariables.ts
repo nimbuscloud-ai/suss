@@ -9,13 +9,19 @@ function mountByPrefix(app: FastifyInstance, prefix: string) {
   );
 }
 
-function mountCollection(app: FastifyInstance, key?: string) {
+function mountDefaultCollection(app: FastifyInstance, key?: string) {
   // biome-ignore lint/style/noParameterAssign: the write to the parameter is what this route is for
   key = key || "orders";
   app.get(`/default/${key}`, async () => ({ key }));
 }
 
-export function registerPart1Plugins(app: FastifyInstance) {
+function mountExplicitCollection(app: FastifyInstance, key?: string) {
+  // biome-ignore lint/style/noParameterAssign: the write to the parameter is what this route is for
+  key = key || "orders";
+  app.get(`/default/${key}`, async () => ({ key }));
+}
+
+export function registerPluginVariables(app: FastifyInstance) {
   // Plugin variable reassigned before register: only second plugin is mounted.
   let plugin: FastifyPluginAsync = async (instance) => {
     instance.get("/dropped", async () => ({ dropped: true }));
@@ -60,9 +66,9 @@ export function registerPart1Plugins(app: FastifyInstance) {
     );
   }
 
-  // Default assignment on a route key.
-  mountCollection(app);
-  mountCollection(app, "tickets");
+  // Default assignment on a route key, one helper per call so the fallback runs in isolation.
+  mountDefaultCollection(app);
+  mountExplicitCollection(app, "tickets");
 
   // Path key written twice before registering.
   let routeKey = "stale";

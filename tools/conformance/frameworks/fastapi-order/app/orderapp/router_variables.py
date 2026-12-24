@@ -13,16 +13,25 @@ def _mount_by_prefix(app: FastAPI, prefix: str) -> None:
     app.include_router(router, prefix=prefix)
 
 
-def _mount_collection(app: FastAPI, key: str | None = None) -> None:
+def _mount_default_collection(app: FastAPI, key: str | None = None) -> None:
     if key is None:
         key = "orders"
 
     @app.get(f"/default/{key}")
-    async def collection():
+    async def default_collection():
         return {"key": key}
 
 
-def register_part1_routers(app: FastAPI) -> None:
+def _mount_explicit_collection(app: FastAPI, key: str | None = None) -> None:
+    if key is None:
+        key = "orders"
+
+    @app.get(f"/default/{key}")
+    async def explicit_collection():
+        return {"key": key}
+
+
+def register_router_variables(app: FastAPI) -> None:
     # APIRouter reassigned between two routes; only the second is included.
     router = APIRouter()
 
@@ -113,9 +122,9 @@ def register_part1_routers(app: FastAPI) -> None:
 
         app.include_router(loop_router, prefix=f"/loop/{seg}")
 
-    # Default assignment on a route key.
-    _mount_collection(app)
-    _mount_collection(app, "tickets")
+    # Default assignment on a route key, one helper per call so the fallback runs in isolation.
+    _mount_default_collection(app)
+    _mount_explicit_collection(app, "tickets")
 
     # Path key written twice before registering.
     route_key = "stale"

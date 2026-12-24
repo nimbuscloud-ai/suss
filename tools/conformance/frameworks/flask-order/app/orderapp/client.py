@@ -174,7 +174,7 @@ def get_bp_sibling():
 
 def get_app_before(token: str):
     resp = requests.get(f"{BASE}/app-before/item", headers={"x-token": token})
-    if resp.status_code == 401:
+    if resp.status_code == 419:
         return None
     return resp.json()
 

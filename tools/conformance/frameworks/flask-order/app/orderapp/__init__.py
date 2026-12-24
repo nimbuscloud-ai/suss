@@ -2,9 +2,9 @@ from flask import Blueprint, Flask, jsonify, request
 from flask_restx import Api, Resource
 
 from .cross_index import cross_bp
-from .part1_blueprints import register_part1_blueprints
-from .part1_handlers import register_part1_handlers
-from .part2_registrations import register_part2
+from .handler_values import register_handler_values
+from .namespace_variables import register_namespace_variables
+from .registration_order import register_order_cases
 
 
 class AppBoomError(Exception):
@@ -14,9 +14,9 @@ class AppBoomError(Exception):
 def create_app() -> Flask:
     app = Flask(__name__)
     api = Api(app)
-    register_part1_blueprints(api)
-    register_part1_handlers(api)
-    register_part2(app)
+    register_namespace_variables(api)
+    register_handler_values(api)
+    register_order_cases(app)
     app.register_blueprint(cross_bp, url_prefix="/cross-file")
 
     # App-level before_request registered after route still runs for it.
@@ -29,7 +29,7 @@ def create_app() -> Flask:
     def guard_app_before():
         if request.path.startswith("/app-before/"):
             if request.headers.get("x-token") != "ok":
-                return jsonify({"error": "token required"}), 401
+                return jsonify({"error": "middleware rejected"}), 419
 
     # App-level errorhandler vs blueprint-level errorhandler for the same exception class.
     @api.errorhandler(AppBoomError)

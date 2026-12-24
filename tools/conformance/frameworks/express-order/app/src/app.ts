@@ -1,13 +1,13 @@
 import express from "express";
 
-import { crossRouter } from "./cross-index.js";
-import { registerPart1Handlers } from "./part1-handlers.js";
-import { registerPart1Routers } from "./part1-routers.js";
-import { registerPart2 } from "./part2-registrations.js";
+import { crossRouter } from "./crossIndex.js";
+import { registerHandlerValues } from "./handlerValues.js";
+import { registerOrderCases } from "./registrationOrder.js";
+import { registerRouterVariables } from "./routerVariables.js";
 
 export const app = express();
 
-registerPart1Routers(app);
-registerPart1Handlers(app);
-registerPart2(app);
+registerRouterVariables(app);
+registerHandlerValues(app);
+registerOrderCases(app);
 app.use("/cross-file", crossRouter);

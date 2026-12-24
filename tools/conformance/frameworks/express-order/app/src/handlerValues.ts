@@ -18,7 +18,7 @@ class Created extends Reply {
   }
 }
 
-export function registerPart1Handlers(app: Express) {
+export function registerHandlerValues(app: Express) {
   // Status variable updated only inside an if.
   app.get("/if-status", (req, res) => {
     let code = 200;

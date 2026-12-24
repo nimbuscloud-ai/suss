@@ -18,7 +18,7 @@ class Created extends Reply {
   }
 }
 
-export function registerPart1Handlers(app: FastifyInstance) {
+export function registerHandlerValues(app: FastifyInstance) {
   app.get<{ Querystring: { alt?: string } }>(
     "/if-status",
     async (req, reply) => {

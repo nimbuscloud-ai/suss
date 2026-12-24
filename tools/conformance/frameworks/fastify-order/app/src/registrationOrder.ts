@@ -9,7 +9,7 @@ import {
 
 import type { FastifyInstance } from "fastify";
 
-export function registerPart2(app: FastifyInstance) {
+export function registerOrderCases(app: FastifyInstance) {
   // Hook added AFTER a route in the same scope still runs for that route.
   app.register(
     async (instance) => {

@@ -1,15 +1,15 @@
 import Fastify from "fastify";
 
-import { crossScopePlugin } from "./cross-index.js";
-import { registerPart1Handlers } from "./part1-handlers.js";
-import { registerPart1Plugins } from "./part1-plugins.js";
-import { registerPart2 } from "./part2-registrations.js";
+import { crossScopePlugin } from "./crossIndex.js";
+import { registerHandlerValues } from "./handlerValues.js";
+import { registerPluginVariables } from "./pluginVariables.js";
+import { registerOrderCases } from "./registrationOrder.js";
 
 export function buildApp() {
   const app = Fastify();
-  registerPart1Plugins(app);
-  registerPart1Handlers(app);
-  registerPart2(app);
+  registerPluginVariables(app);
+  registerHandlerValues(app);
+  registerOrderCases(app);
   app.register(crossScopePlugin, { prefix: "/cross-file" });
   return app;
 }

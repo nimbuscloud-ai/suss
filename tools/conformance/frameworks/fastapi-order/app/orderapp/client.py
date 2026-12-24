@@ -203,21 +203,21 @@ def get_cond_env(token: str):
 
 def get_mw_after(token: str):
     resp = requests.get(f"{BASE}/mw-after/item", headers={"x-token": token})
-    if resp.status_code == 401:
+    if resp.status_code == 419:
         return None
     return resp.json()
 
 
 def get_mw_lifo_outer(member: str):
     resp = requests.get(f"{BASE}/mw-lifo/outer-writes", headers={"x-member": member})
-    if resp.status_code == 401:
+    if resp.status_code == 419:
         return None
     return resp.json()
 
 
 def get_mw_lifo_inner(member: str):
     resp = requests.get(f"{BASE}/mw-lifo/inner-writes", headers={"x-member": member})
-    if resp.status_code == 401:
+    if resp.status_code == 419:
         return None
     return resp.json()
 

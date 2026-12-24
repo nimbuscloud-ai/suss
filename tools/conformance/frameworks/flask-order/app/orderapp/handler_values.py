@@ -19,7 +19,7 @@ class Created(Reply):
         self.status = 201
 
 
-def register_part1_handlers(api: Api) -> None:
+def register_handler_values(api: Api) -> None:
     @api.route("/if-status")
     class IfStatus(Resource):
         def get(self):

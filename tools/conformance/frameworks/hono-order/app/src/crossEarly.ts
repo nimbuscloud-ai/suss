@@ -1,3 +1,3 @@
-import { crossApp } from "./cross-app.js";
+import { crossApp } from "./crossApp.js";
 
 crossApp.get("/early", (c) => c.json({ cross: "early" }));

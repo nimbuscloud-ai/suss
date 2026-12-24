@@ -1,6 +1,6 @@
-import { crossEarlyPlugin } from "./cross-early.js";
-import { crossGuardPlugin } from "./cross-guard.js";
-import { crossLatePlugin } from "./cross-late.js";
+import { crossEarlyPlugin } from "./crossEarly.js";
+import { crossGuardPlugin } from "./crossGuard.js";
+import { crossLatePlugin } from "./crossLate.js";
 
 import type { FastifyPluginAsync } from "fastify";
 

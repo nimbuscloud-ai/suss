@@ -6,9 +6,9 @@ from fastapi.responses import JSONResponse
 
 from .cross_index import cross_router
 from .guards import require_role, require_token
-from .part1_handlers import register_part1_handlers
-from .part1_routers import register_part1_routers
-from .part2_registrations import register_part2
+from .handler_values import register_handler_values
+from .registration_order import register_order_cases
+from .router_variables import register_router_variables
 
 
 class BeforeBoom(Exception):
@@ -25,9 +25,9 @@ class OverrideBoom(Exception):
 
 app = FastAPI()
 
-register_part1_routers(app)
-register_part1_handlers(app)
-register_part2(app)
+register_router_variables(app)
+register_handler_values(app)
+register_order_cases(app)
 app.include_router(cross_router, prefix="/cross-file")
 
 # Router-level and route-level dependencies declared at module level run router then route.
@@ -68,7 +68,7 @@ async def mw_lifo_inner_writes():
 async def inner_middleware(request: Request, call_next):
     if request.url.path == "/mw-lifo/outer-writes":
         if getattr(request.state, "member", None) is None:
-            return JSONResponse(status_code=401, content={"detail": "unauthorized"})
+            return JSONResponse(status_code=419, content={"detail": "middleware rejected"})
     if request.url.path == "/mw-lifo/inner-writes":
         if request.headers.get("x-member") == "ada":
             request.state.member = "ada"
@@ -83,10 +83,10 @@ async def outer_middleware(request: Request, call_next):
             request.state.member = "ada"
     if request.url.path == "/mw-lifo/inner-writes":
         if getattr(request.state, "member", None) is None:
-            return JSONResponse(status_code=401, content={"detail": "unauthorized"})
+            return JSONResponse(status_code=419, content={"detail": "middleware rejected"})
     if request.url.path.startswith("/mw-after/"):
         if request.headers.get("x-token") != "ok":
-            return JSONResponse(status_code=401, content={"detail": "unauthorized"})
+            return JSONResponse(status_code=419, content={"detail": "middleware rejected"})
     return await call_next(request)
 
 

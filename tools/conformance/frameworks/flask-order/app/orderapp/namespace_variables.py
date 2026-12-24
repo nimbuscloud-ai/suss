@@ -14,17 +14,27 @@ def _mount_by_prefix(api: Api, prefix: str, name: str) -> None:
     api.add_namespace(ns, path=prefix)
 
 
-def _mount_collection(api: Api, key: str | None = None) -> None:
+def _mount_default_collection(api: Api, key: str | None = None) -> None:
     if key is None:
         key = "orders"
 
     @api.route(f"/default/{key}", endpoint=f"default_{key}")
-    class Collection(Resource):
+    class DefaultCollection(Resource):
         def get(self):
             return {"key": key}
 
 
-def register_part1_blueprints(api: Api) -> None:
+def _mount_explicit_collection(api: Api, key: str | None = None) -> None:
+    if key is None:
+        key = "orders"
+
+    @api.route(f"/default/{key}", endpoint=f"default_{key}")
+    class ExplicitCollection(Resource):
+        def get(self):
+            return {"key": key}
+
+
+def register_namespace_variables(api: Api) -> None:
     # Namespace reassigned between two routes; only the second is added.
     ns = Namespace("reassign_dropped")
 
@@ -113,9 +123,9 @@ def register_part1_blueprints(api: Api) -> None:
 
         api.add_namespace(loop_ns, path=f"/loop/{seg}")
 
-    # Default assignment on a route key.
-    _mount_collection(api)
-    _mount_collection(api, "tickets")
+    # Default assignment on a route key, one helper per call so the fallback runs in isolation.
+    _mount_default_collection(api)
+    _mount_explicit_collection(api, "tickets")
 
     # Path key written twice before registering.
     route_key = "stale"
