@@ -913,6 +913,213 @@ describe("a method that calls a request method", () => {
     expect(choicesWithDefaultIn(unit)).toEqual(choices);
   });
 
+  it("drops reads off a fetch whose default can be the body, another variable, a call or a non-empty hash", async () => {
+    const units = await unitsIn(
+      [
+        "class OrderClient",
+        '  FALLBACK_HASH = { "items" => [] }',
+        '  FALLBACK_TEXT = "none"',
+        "  EMPTY_HASH = {}",
+        "",
+        "  def make_default",
+        '    { "items" => [] }',
+        "  end",
+        "",
+        "  def or_body",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body["data"] || body',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def dig_or_body",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.dig("data") || body',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def dig_nested_or_body",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.dig("data", "inner") || body',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_body",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", body)',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_body_inline",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    body.fetch("data", body)["items"]',
+        "  end",
+        "",
+        "  def fetch_block_body",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data") { body }',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_block_body_inline",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    body.fetch("data") { body }["items"]',
+        "  end",
+        "",
+        "  def fetch_do_block_body",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data") do |_key|',
+        "      body",
+        "    end",
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_other_field",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", body["payload"])',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_other_var(other)",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", other)',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_call",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", make_default)',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_block_call",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data") { make_default }',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_const_hash",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", FALLBACK_HASH)',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_empty_hash",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", {})',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def or_empty_hash",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body["data"] || {}',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_const_empty_hash",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", EMPTY_HASH)',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_empty_array",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", [])',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_nil",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", nil)',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_const_text",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data", FALLBACK_TEXT)',
+        '    out["items"]',
+        "  end",
+        "",
+        "  def fetch_raising_block",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        '    out = body.fetch("data") { raise KeyError }',
+        '    out["items"]',
+        "  end",
+        "end",
+      ].join("\n"),
+      requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
+    );
+
+    const byName = new Map(
+      units.map((unit) => [
+        unit.identity.name,
+        (
+          unit.branches.find((branch) => branch.terminal.kind === "return") ??
+          unit.branches[0]
+        )?.expectedInput ?? null,
+      ]),
+    );
+    const dataField = (name: string) => {
+      const root = byName.get(name);
+      if (root?.type !== "record") {
+        return null;
+      }
+      const body = root.properties.body;
+      const record =
+        body?.type === "union"
+          ? body.variants.find((variant) => variant.type === "record")
+          : body;
+      return record?.type === "record" ? record.properties.data : null;
+    };
+
+    const optionalUnknown = {
+      type: "union",
+      variants: [{ type: "unknown" }, { type: "undefined" }],
+    };
+    const needsItems = {
+      type: "record",
+      properties: { items: { type: "unknown" } },
+    };
+
+    for (const name of [
+      "or_body",
+      "dig_or_body",
+      "fetch_body",
+      "fetch_body_inline",
+      "fetch_block_body",
+      "fetch_block_body_inline",
+      "fetch_do_block_body",
+      "fetch_other_field",
+      "fetch_other_var",
+      "fetch_call",
+      "fetch_block_call",
+      "fetch_const_hash",
+    ]) {
+      expect(dataField(name), name).toEqual(optionalUnknown);
+    }
+    expect(byName.get("fetch_body")).toEqual(byName.get("or_body"));
+    expect(byName.get("fetch_block_body")).toEqual(byName.get("or_body"));
+    expect(byName.get("dig_or_body")).toEqual(byName.get("or_body"));
+
+    // `dig("data", "inner") || body` reads `data.inner` optionally and drops `items`.
+    expect(dataField("dig_nested_or_body")).toEqual({
+      type: "record",
+      properties: { inner: optionalUnknown },
+      nullSafe: true,
+    });
+
+    for (const name of [
+      "fetch_empty_hash",
+      "or_empty_hash",
+      "fetch_const_empty_hash",
+      "fetch_empty_array",
+      "fetch_nil",
+      "fetch_const_text",
+      "fetch_raising_block",
+    ]) {
+      expect(dataField(name), name).toEqual(needsItems);
+    }
+  });
+
   it("gives one branch per path the caller takes after the call", async () => {
     const units = await unitsIn(
       [

@@ -32,6 +32,7 @@ import {
 import { isClaimed } from "./claims.js";
 import { decodedIn } from "./encoded.js";
 import { sourcesOf } from "./facts/resolve.js";
+import { implicitReturn } from "./facts/values.js";
 import { effectSitesIn, methodBody } from "./paths/effects.js";
 import {
   nodeOfResolutionKey,
@@ -284,15 +285,18 @@ function responseReading(reads: ResponseReads): ResponseReading<RbNode> {
       return new Map(
         keyed.map(({ value, key }) => [
           idOf(value),
-          (leaves.get(key) ?? []).map((leaf) => ({
+          (leaves.get(key) ?? []).map((leaf) => {
             // A key computed on the way is missing from the path.
-            node:
+            const node =
               leaf.computedAt === null
                 ? nodeOfResolutionKey(leaf.key, facts)
-                : null,
-            path: leaf.path,
-            written: leaf.end.is === "written",
-          })),
+                : null;
+            return {
+              node,
+              path: leaf.path,
+              written: leaf.end.is === "written" || isEmptyCollection(node),
+            };
+          }),
         ]),
       );
     },
@@ -320,7 +324,53 @@ const HOPS: Record<string, Hop> = {
 
 function keyHop(node: RbNode, reads: ResponseReads): ReadHop<RbNode> | null {
   const read = keyRead(node, reads.facts);
-  return read === null ? null : { from: read.from, segments: read.keys };
+  if (read === null) {
+    return null;
+  }
+  const otherwise = fetchDefaultOf(node);
+  return otherwise === null
+    ? { from: read.from, segments: read.keys }
+    : { from: read.from, segments: read.keys, otherwise };
+}
+
+const RAISING_METHODS = new Set(["raise", "fail"]);
+
+/** What `value.fetch(key, default)` or `value.fetch(key) { default }` evaluates to when the key is missing. */
+function fetchDefaultOf(read: RbNode): RbNode | null {
+  if (methodOf(read) !== "fetch") {
+    return null;
+  }
+  const block = field(read, "block");
+  if (block !== null) {
+    const body = field(block, "body");
+    const last = body === null ? null : implicitReturn(body);
+    return last === null || isRaise(last) ? null : last;
+  }
+  return readCallArgs(field(read, "arguments")).positional[1] ?? null;
+}
+
+function isRaise(node: RbNode): boolean {
+  const peeled = peelValue(node);
+  if (peeled.type === "identifier") {
+    return RAISING_METHODS.has(peeled.text);
+  }
+  if (peeled.type !== "call") {
+    return false;
+  }
+  const receiver = field(peeled, "receiver");
+  return (
+    RAISING_METHODS.has(field(peeled, "method")?.text ?? "") &&
+    (receiver === null || receiver.text === "Kernel")
+  );
+}
+
+/** `{}` or `[]`: a literal default with no keys of its own. */
+function isEmptyCollection(node: RbNode | null): boolean {
+  return (
+    node !== null &&
+    (node.type === "hash" || node.type === "array") &&
+    children(node).every((child) => child.type === "comment")
+  );
 }
 
 /** `response.body` is the `body` of `response`, when `body` is one of the pack's body members. */

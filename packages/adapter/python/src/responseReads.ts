@@ -235,15 +235,18 @@ function responseReading(reads: ResponseReads): ResponseReading<PyNode> {
       return new Map(
         keyed.map(({ value, key }) => [
           idOf(value),
-          (leaves.get(key) ?? []).map((leaf) => ({
+          (leaves.get(key) ?? []).map((leaf) => {
             // A key computed on the way is missing from the path.
-            node:
+            const node =
               leaf.computedAt === null
                 ? nodeOfResolutionKey(leaf.key, facts)
-                : null,
-            path: leaf.path,
-            written: leaf.end.is === "written",
-          })),
+                : null;
+            return {
+              node,
+              path: leaf.path,
+              written: leaf.end.is === "written" || isEmptyCollection(node),
+            };
+          }),
         ]),
       );
     },
@@ -268,7 +271,22 @@ const HOPS: Record<string, Hop> = {
 
 function keyHop(node: PyNode, reads: ResponseReads): ReadHop<PyNode> | null {
   const read = keyRead(node, reads.facts);
-  return read === null ? null : { from: read.from, segments: [read.key] };
+  if (read === null) {
+    return null;
+  }
+  const otherwise = defaultGivenTo(node)?.otherwise;
+  return otherwise === undefined
+    ? { from: read.from, segments: [read.key] }
+    : { from: read.from, segments: [read.key], otherwise };
+}
+
+/** `{}` or `[]`: a literal default with no keys of its own. */
+function isEmptyCollection(node: PyNode | null): boolean {
+  return (
+    node !== null &&
+    (node.type === "dictionary" || node.type === "list") &&
+    children(node).every((child) => child.type === "comment")
+  );
 }
 
 /** `resp.json()` is the `json` of `resp`, and `json.loads(text)` is `text` decoded. */
