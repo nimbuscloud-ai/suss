@@ -239,6 +239,53 @@ describe("router prefix composition, one mount hop", () => {
     expect(pathOf(units, "health")).toBe("/health");
     expect(unreadTextOf(units[0])).toBe("");
   });
+
+  it("mounts each router where its own function does when their variables have one name", async () => {
+    const units = await unitsOf(
+      [
+        "from fastapi import FastAPI, APIRouter",
+        "",
+        "app = FastAPI()",
+        "router = APIRouter()",
+        "",
+        "",
+        '@router.get("/a")',
+        "def in_module():",
+        "    pass",
+        "",
+        "",
+        'app.include_router(router, prefix="/module")',
+        "",
+        "",
+        "def add_orders():",
+        "    router = APIRouter()",
+        "",
+        '    @router.get("/b")',
+        "    def in_orders():",
+        "        pass",
+        "",
+        '    app.include_router(router, prefix="/orders")',
+        "",
+        "",
+        "def add_users():",
+        "    router = APIRouter()",
+        "",
+        '    @router.get("/c")',
+        "    def in_users():",
+        "        pass",
+        "",
+        '    app.include_router(router, prefix="/users")',
+        "",
+        "",
+        "add_orders()",
+        "add_users()",
+        "",
+      ].join("\n"),
+    );
+    expect(pathOf(units, "in_module")).toBe("/module/a");
+    expect(pathOf(units, "in_orders")).toBe("/orders/b");
+    expect(pathOf(units, "in_users")).toBe("/users/c");
+  });
 });
 
 describe("router prefix composition: abstentions", () => {

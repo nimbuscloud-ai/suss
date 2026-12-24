@@ -55,7 +55,11 @@ import type {
 } from "@suss/extractor";
 import type { FunctionRoot } from "../conditions.js";
 import type { ResolutionStore } from "../facts/store.js";
-import type { MountCall, MountPrefixIndex } from "./registrationCall.js";
+import type {
+  MountCall,
+  MountPrefixIndex,
+  RegistrationSubjects,
+} from "./registrationCall.js";
 import type { DiscoveredUnit } from "./shared.js";
 
 export type { WrapperReference };
@@ -984,7 +988,7 @@ function discoverConstructorOptions(
   sourceFile: SourceFile,
   pattern: DiscoveryPattern,
   wraps: WrapperOptionRegistration,
-  subjects: ReadonlyMap<string, Node>,
+  subjects: RegistrationSubjects,
   resolution: ResolutionStore | undefined,
 ): WrapperScan {
   const candidates: WrapperCandidate[] = [];
