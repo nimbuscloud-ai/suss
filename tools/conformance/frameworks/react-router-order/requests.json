@@ -1,0 +1,113 @@
+{
+  "requests": [
+    { "route": "GET /", "url": "/" },
+    { "route": "GET /login", "url": "/login" },
+    { "route": "POST /login", "url": "/login", "form": { "email": "" } },
+    {
+      "route": "POST /login",
+      "url": "/login",
+      "form": { "email": "ada@example.com" }
+    },
+    { "route": "GET /open/item", "url": "/open/item" },
+
+    { "route": "GET /protected/item", "url": "/protected/item" },
+    {
+      "route": "GET /protected/item",
+      "url": "/protected/item",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /protected/admin", "url": "/protected/admin" },
+    {
+      "route": "GET /protected/admin",
+      "url": "/protected/admin",
+      "headers": { "x-token": "ok" }
+    },
+    {
+      "route": "GET /protected/admin",
+      "url": "/protected/admin",
+      "headers": { "x-token": "ok", "x-role": "admin" }
+    },
+
+    { "route": "GET /nested/secret", "url": "/nested/secret" },
+    {
+      "route": "GET /nested/secret",
+      "url": "/nested/secret",
+      "headers": { "x-token": "ok" }
+    },
+    {
+      "route": "GET /nested/secret",
+      "url": "/nested/secret",
+      "headers": { "x-token": "ok", "x-role": "admin" }
+    },
+
+    { "route": "GET /api/items", "url": "/api/items" },
+    { "route": "POST /api/items", "url": "/api/items", "body": {} },
+    {
+      "route": "POST /api/items",
+      "url": "/api/items",
+      "body": { "title": "Book" }
+    },
+    { "route": "GET /api/items/{}", "url": "/api/items/1" },
+    { "route": "GET /api/items/{}", "url": "/api/items/missing" },
+
+    { "route": "GET /docs/latest", "url": "/docs/latest" },
+    { "route": "GET /docs/{}", "url": "/docs/guide/intro" },
+    { "route": "GET /{}/about", "url": "/en/about" },
+    { "route": "GET /StrictCase/{}", "url": "/StrictCase/1" },
+
+    { "route": "GET /api/kept", "url": "/api/kept" },
+    { "route": "GET /api/cond-on", "url": "/api/cond-on" },
+    { "route": "GET /api/loop/alpha", "url": "/api/loop/alpha" },
+    { "route": "GET /api/loop/beta", "url": "/api/loop/beta" },
+
+    { "route": "GET /api/throw-loader", "url": "/api/throw-loader" },
+    { "route": "GET /api/throw-loader", "url": "/api/throw-loader?fail=1" },
+    { "route": "GET /api/throw-response", "url": "/api/throw-response" },
+    { "route": "GET /api/throw-response", "url": "/api/throw-response?gone=1" },
+    { "route": "GET /api/throw-data", "url": "/api/throw-data" },
+    { "route": "GET /api/throw-data", "url": "/api/throw-data?tea=1" },
+
+    { "route": "GET /api/if-status", "url": "/api/if-status?alt=0" },
+    { "route": "GET /api/if-status", "url": "/api/if-status?alt=1" },
+    { "route": "GET /api/loop-status", "url": "/api/loop-status" },
+    { "route": "GET /api/loop-status", "url": "/api/loop-status?items=warn" },
+    {
+      "route": "GET /api/loop-status",
+      "url": "/api/loop-status?items=warn,bad"
+    },
+    { "route": "GET /api/default-status", "url": "/api/default-status" },
+    {
+      "route": "GET /api/default-status",
+      "url": "/api/default-status?created=1"
+    },
+    { "route": "GET /api/overwrite-status", "url": "/api/overwrite-status" },
+    {
+      "route": "GET /api/overwrite-both-arms",
+      "url": "/api/overwrite-both-arms?mode=old"
+    },
+    {
+      "route": "GET /api/overwrite-both-arms",
+      "url": "/api/overwrite-both-arms?mode=new"
+    },
+    { "route": "GET /api/overwrite-key", "url": "/api/overwrite-key" },
+    { "route": "GET /api/arm-ends", "url": "/api/arm-ends" },
+    {
+      "route": "GET /api/arm-ends",
+      "url": "/api/arm-ends",
+      "headers": { "x-allow": "1" }
+    },
+    { "route": "GET /api/try-catch", "url": "/api/try-catch?id=1" },
+    { "route": "GET /api/try-catch", "url": "/api/try-catch?id=missing" },
+    { "route": "GET /api/try-finally", "url": "/api/try-finally?id=1" },
+    { "route": "GET /api/try-finally", "url": "/api/try-finally?id=missing" },
+    { "route": "GET /api/subclass-field", "url": "/api/subclass-field" },
+
+    {
+      "route": "GET /strictcase/1",
+      "url": "/strictcase/1",
+      "unserved": true
+    },
+    { "route": "GET /api/dropped", "url": "/api/dropped", "unserved": true },
+    { "route": "GET /api/cond-off", "url": "/api/cond-off", "unserved": true }
+  ]
+}

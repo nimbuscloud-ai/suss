@@ -1,0 +1,66 @@
+{
+  "packages": { "next": "16.5.3" },
+  "routes": [
+    { "method": "GET", "path": "/api/arm-ends", "statuses": [200, 403] },
+    { "method": "GET", "path": "/api/default-status", "statuses": [200, 201] },
+    { "method": "GET", "path": "/api/docs/latest", "statuses": [200] },
+    { "method": "GET", "path": "/api/docs/{}", "statuses": [200] },
+    { "method": "GET", "path": "/api/files/meta", "statuses": [200] },
+    { "method": "GET", "path": "/api/files/{}", "statuses": [200] },
+    { "method": "GET", "path": "/api/grouped/item", "statuses": [200] },
+    { "method": "GET", "path": "/api/if-status", "statuses": [200, 202] },
+    { "method": "GET", "path": "/api/items/{}", "statuses": [200] },
+    { "method": "GET", "path": "/api/legacy-items/{}", "statuses": [200] },
+    { "method": "*", "path": "/api/legacy/latest", "statuses": [200] },
+    { "method": "*", "path": "/api/legacy/{}", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/api/loop-status",
+      "statuses": [200, 202, 422]
+    },
+    { "method": "GET", "path": "/api/moved-docs", "statuses": [308] },
+    { "method": "GET", "path": "/api/mw-guarded/item", "statuses": [200, 401] },
+    { "method": "*", "path": "/api/mw-pages-guarded", "statuses": [200, 401] },
+    { "method": "GET", "path": "/api/mw-redirect", "statuses": [302] },
+    { "method": "GET", "path": "/api/mw-rewrite/from", "statuses": [200] },
+    { "method": "GET", "path": "/api/mw-rewrite/to", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/api/mw-scope/guarded",
+      "statuses": [200, 419]
+    },
+    { "method": "GET", "path": "/api/mw-scope/open", "statuses": [200] },
+    { "method": "GET", "path": "/api/nav-not-found", "statuses": [200, 404] },
+    { "method": "GET", "path": "/api/nav-permanent", "statuses": [308] },
+    { "method": "GET", "path": "/api/nav-redirect", "statuses": [307] },
+    { "method": "GET", "path": "/api/old-docs", "statuses": [307] },
+    { "method": "GET", "path": "/api/open/item", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/api/overwrite-both-arms",
+      "statuses": [200, 201]
+    },
+    { "method": "GET", "path": "/api/overwrite-key", "statuses": [200] },
+    { "method": "GET", "path": "/api/overwrite-status", "statuses": [201] },
+    { "method": "*", "path": "/api/pages-if-status", "statuses": [200, 202] },
+    { "method": "*", "path": "/api/pages-open", "statuses": [200] },
+    { "method": "*", "path": "/api/pages-overwrite-status", "statuses": [201] },
+    { "method": "*", "path": "/api/pages-redirect", "statuses": [307] },
+    { "method": "GET", "path": "/api/promo", "statuses": [200] },
+    { "method": "GET", "path": "/api/subclass-field", "statuses": [201] },
+    { "method": "GET", "path": "/api/throw-app", "statuses": [200, 500] },
+    { "method": "*", "path": "/api/throw-pages", "statuses": [200, 500] },
+    { "method": "GET", "path": "/api/try-catch", "statuses": [200, 500] },
+    { "method": "GET", "path": "/api/try-finally", "statuses": [202] }
+  ],
+  "unserved": [
+    { "method": "GET", "path": "/(admin)/api/grouped/item", "statuses": [404] },
+    {
+      "method": "GET",
+      "path": "/(marketing)/(promo)/api/promo",
+      "statuses": [404]
+    },
+    { "method": "GET", "path": "/api/docs", "statuses": [404] },
+    { "method": "GET", "path": "/api/legacy", "statuses": [404] }
+  ]
+}
