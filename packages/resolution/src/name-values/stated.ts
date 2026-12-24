@@ -86,6 +86,13 @@ export class NameValues {
     db.add("writesUnstated", [write]);
   }
 
+  /** States what the name has at every read, each under its own key. */
+  stateReads(db: Database): void {
+    for (const read of this.points.reads.keys()) {
+      this.stateRead(db, read, read);
+    }
+  }
+
   /** The one value a point comes down to, or null for several and for one that isn't written out. */
   private onlyValueOf(point: Point): string | null {
     const agreed = this.agreed.get(point);

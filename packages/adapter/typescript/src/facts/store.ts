@@ -112,6 +112,7 @@ import {
   packagesDeclaring,
   type RuntimeSpellings,
   spelledStreamPath,
+  stateRewrittenReadsIn,
   streamObjectsIn,
 } from "./extract.js";
 import {
@@ -1356,7 +1357,7 @@ export class ResolutionStore {
     // file's walk is under way, so the caller searches aren't recorded.
     // The next run compares `reachedByFile` instead.
     const helpers = this.followEnvironment(siteFiles).byParameter;
-    for (const helperFile of this.filesOf(helpers)) {
+    for (const helperFile of this.filesOf(helpers.keys())) {
       this.readPossibleCallersOf(helperFile);
     }
     const { byParameter, receivers, reached } =
@@ -1396,7 +1397,27 @@ export class ResolutionStore {
   }
 
   private followEnvironment(seeds: readonly SourceFile[]): EnvironmentAsked {
-    return this.followPassingCalls(() => this.askEnvironment(seeds));
+    const stated = new Set<SourceFile>();
+    const stateReadsIn = (files: Iterable<SourceFile>): boolean => {
+      let hasRewritten = false;
+      for (const file of files) {
+        if (stated.has(file)) {
+          continue;
+        }
+        stated.add(file);
+        hasRewritten =
+          stateRewrittenReadsIn(this.db, this.table, file) || hasRewritten;
+      }
+      return hasRewritten;
+    };
+    stateReadsIn(seeds);
+    return this.followPassingCalls(() => {
+      const asked = this.askEnvironment(seeds);
+      // A parameter is given the environment in a file that may not spell it.
+      return stateReadsIn(this.filesOf(asked.receivers))
+        ? this.askEnvironment(seeds)
+        : asked;
+    });
   }
 
   /**
@@ -1433,9 +1454,9 @@ export class ResolutionStore {
   }
 
   /** The files the parameters an answer is keyed by are declared in. */
-  private filesOf(byParameter: ReadonlyMap<string, Node[]>): Set<SourceFile> {
+  private filesOf(parameters: Iterable<string>): Set<SourceFile> {
     const files = new Set<SourceFile>();
-    for (const parameterId of byParameter.keys()) {
+    for (const parameterId of parameters) {
       const parameter = this.table.byId.get(parameterId);
       if (parameter !== undefined) {
         files.add(parameter.getSourceFile());
