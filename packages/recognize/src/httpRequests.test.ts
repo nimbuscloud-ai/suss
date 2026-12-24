@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compile } from "./compile.js";
-import { joinedPath, leftAloneBy } from "./compileRequests.js";
+import { joinedPath, leftAloneBy, methodsReadBy } from "./compileRequests.js";
 import { httpRequests, verbs } from "./httpRequests.js";
 import { anyOf, constructedFrom, imported, modulesOf, spelled } from "./ops.js";
 import { declarationsIn, pack, requestRecognizersOf } from "./pack.js";
@@ -2154,6 +2154,40 @@ describe("a request a branch before the call picks", () => {
         argsUnder: byId,
       }),
     ).toEqual([{ method: "GET", path: null, host: undefined }]);
+  });
+});
+
+describe("the methods a run's request hooks read", () => {
+  function hooksOf(...chains: HttpRequests[]) {
+    return requestRecognizersOf(chains);
+  }
+
+  it("are every method the tables list, and the later calls that send a request", () => {
+    const verbsOnly = httpRequests({ client: CLIENT }).methods(
+      verbs({ get: "GET", post: "POST" }, { at: 0 }),
+    );
+    const sentLater = httpRequests({ client: CLIENT }).methods({
+      get: { sends: "GET", url: { at: 0 } },
+      put: { sends: "PUT", url: { at: 0 }, sentBy: { chained: "send" } },
+      build: {
+        sends: { from: { at: 0 } },
+        url: { at: 1 },
+        sentBy: { passedTo: "transmit", at: 0 },
+      },
+    });
+
+    expect([...methodsReadBy(hooksOf(verbsOnly, sentLater))].sort()).toEqual([
+      "build",
+      "get",
+      "post",
+      "put",
+      "send",
+      "transmit",
+    ]);
+  });
+
+  it("are none for a run without a request hook", () => {
+    expect(methodsReadBy([]).size).toBe(0);
   });
 });
 

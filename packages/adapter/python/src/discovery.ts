@@ -23,7 +23,7 @@ import {
   writtenReading,
 } from "@suss/extractor";
 import { patternHole, rangedHole } from "@suss/ir-core";
-import { joinedTablePath } from "@suss/recognize";
+import { joinedTablePath, methodsReadBy } from "@suss/recognize";
 import { constantOf, literalOf, pathOf, takenOverUnread } from "@suss/values";
 
 import {
@@ -210,7 +210,10 @@ export function discoverUnits(
   options: DiscoveryOptions,
 ): RawCodeStructure[] {
   const decorated = decoratedNodes(root);
-  askWrittenValues(clientCallReceivers(root, module), options.facts);
+  const requested = methodsReadBy(
+    options.packs.flatMap((pack) => pack.requestRecognizers ?? []),
+  );
+  askWrittenValues(clientCallReceivers(root, module, requested), options.facts);
   if (options.facts !== undefined) {
     askFileSources(
       routedFunctions(decorated, options),

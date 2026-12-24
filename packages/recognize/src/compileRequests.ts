@@ -129,6 +129,17 @@ export function compileRequests(
 }
 
 /**
+ * Every method whose calls one of `hooks` reads. A hook looks a call's
+ * method up before it asks where the receiver came from, so an adapter
+ * that asks about a file's receivers together leaves out all others.
+ */
+export function methodsReadBy(
+  hooks: readonly RequestRecognizer[],
+): ReadonlySet<string> {
+  return new Set(hooks.flatMap((hook) => hook.entries));
+}
+
+/**
  * Whether one of `hooks` says the call leaves its arguments alone. Only
  * a hook whose table lists `method` is asked, or every hook for a call
  * with no receiver, and the ops are built only when one is asked.

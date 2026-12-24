@@ -17,7 +17,7 @@ import {
   restBinding,
 } from "@suss/behavioral-ir";
 import { absentReading, runPackHook, unreadableReading } from "@suss/extractor";
-import { discoverDeclared } from "@suss/recognize";
+import { discoverDeclared, methodsReadBy } from "@suss/recognize";
 import { spanOfKey } from "@suss/resolution";
 
 import {
@@ -400,10 +400,9 @@ export async function discoverUnits(
   }));
 
   const units: RawCodeStructure[] = [];
-  if (
-    options.packs.some((pack) => (pack.requestRecognizers ?? []).length > 0)
-  ) {
-    askClientCallReads(root, options.facts);
+  const hooks = options.packs.flatMap((pack) => pack.requestRecognizers ?? []);
+  if (hooks.length > 0) {
+    askClientCallReads(root, options.facts, methodsReadBy(hooks));
     units.push(
       ...clientCallUnits(root, options.packs, {
         filePath: options.filePath,

@@ -243,26 +243,31 @@ function claimsAt(
 
 /**
  * Every receiver in this file's functions whose origin the request hooks
- * may ask about. A caller settles what each was written as in one round
- * before reading any, because each round runs over the whole project's
- * facts. The receivers do not depend on the pack, so one walk covers
- * every pack in the run.
+ * may ask about: those of the calls to one of `methods`. A caller settles
+ * what each was written as in one round before reading any, because each
+ * round runs over the whole project's facts.
  */
 export function clientCallReceivers(
   root: PyNode,
   module: ModuleBinding,
+  methods: ReadonlySet<string>,
 ): PyNode[] {
+  if (methods.size === 0) {
+    return [];
+  }
+
   const found: PyNode[] = [];
   for (const definition of functionDefinitions(root)) {
     // Without facts the walk keeps a claimed lambda's requests, which its
     // own client unit asks about, and runs no pack's hook this early.
     for (const call of bodyCalls(definition, undefined)) {
       const callee = field(call, "function");
-      if (callee === null || originOf(callee, module) !== null) {
+      const method = callee === null ? null : field(callee, "attribute");
+      if (callee === null || method === null || !methods.has(method.text)) {
         continue;
       }
       const object = field(callee, "object");
-      if (object !== null && field(callee, "attribute") !== null) {
+      if (object !== null && originOf(callee, module) === null) {
         found.push(object);
       }
     }

@@ -1,10 +1,11 @@
 /**
- * How often discovery puts a question to the resolution rules.
+ * How often discovery puts a question to the resolution rules, and about
+ * how many values.
  *
- * The rules run over the whole project's facts, so what a question costs
- * does not depend on how many keys it asks about. A file with three client
- * calls on three receivers has to settle all three in one question; one
- * question per call site is what made a large project slow.
+ * Each question runs the rules over the whole project's facts, so a file
+ * with three client calls on three receivers has to settle all three in
+ * one question. Each value in it adds work of its own, so a receiver no
+ * pack can read a request on has to be left out.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,8 +86,33 @@ const SOURCE = [
   "",
 ].join("\n");
 
-async function discover() {
-  const tree = await parsePython(SOURCE);
+/** An ordinary module: one request among calls to methods no pack reads. */
+const ORDINARY = [
+  "import httpclient",
+  "",
+  "",
+  "def close_order(repository, order, mailer):",
+  "    lines = order.lines()",
+  "    total = lines.total()",
+  "    invoice = repository.invoice(total)",
+  "    invoice.save()",
+  "    mailer.deliver(invoice)",
+  "",
+  "",
+  "def cancel_order(repository, order, stock):",
+  "    stock.release(order)",
+  "    order.cancel()",
+  "    repository.save(order)",
+  "",
+  "",
+  "def load_order(order_id):",
+  "    session = httpclient.Session()",
+  '    return session.get("/orders").json()',
+  "",
+].join("\n");
+
+async function discover(source = SOURCE) {
+  const tree = await parsePython(source);
   const binding = bindModule(tree.rootNode);
   const db = new Database();
   emitModuleImportFacts(db, FILE, binding, { roots: [] });
@@ -131,5 +157,23 @@ describe("discovery over a file with three client calls", () => {
       .flat()
       .filter((key) => !settled.has(key) && /#(orders|carts|tags)$/.test(key));
     expect(perSite).toEqual([]);
+  });
+});
+
+describe("discovery over a module with one request among other calls", () => {
+  beforeEach(() => {
+    asked.length = 0;
+  });
+
+  it("asks about the request's receiver and no other call's", async () => {
+    const units = await discover(ORDINARY);
+    expect(units.map((unit) => unit.identity.name)).toEqual(["load_order"]);
+
+    const values = [...new Set(asked.flat())];
+    expect(values.flatMap((key) => key.split("#").slice(1))).toEqual([
+      "session",
+    ]);
+    // The others are what `session` was written as, the URL, and `load_order`.
+    expect(values).toHaveLength(4);
   });
 });
