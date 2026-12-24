@@ -4,6 +4,7 @@
     { "producer": "queueBulkDigests", "args": ["west"] },
     { "producer": "queueWrongBucket", "args": ["pass-2", "Sam"] },
     { "producer": "queueScan", "args": ["ex-1"] },
-    { "producer": "queueFlow", "args": ["east", "pass-3", "Ada"] }
+    { "producer": "queueFlow", "args": ["east", "pass-3", "Ada"] },
+    { "producer": "queueLabel", "args": ["pass-4"] }
   ]
 }

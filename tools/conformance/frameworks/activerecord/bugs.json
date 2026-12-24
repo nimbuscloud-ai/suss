@@ -144,6 +144,16 @@
       },
       "missing": true,
       "bug": "after_save runs before the transaction is rolled back, so ParcelSavedJob goes out for a parcel that doesn't exist. suss lists that for the callback and not for this job."
+    },
+    {
+      "extra": {
+        "kind": "send",
+        "messageBus": "activejob",
+        "producer": "AskForReportJob#perform",
+        "channel": "ReportJob",
+        "payload": ["$0"]
+      },
+      "bug": "ReportJob's before_enqueue callback throws :abort, so perform_later queues nothing. suss says ReportJob is sent."
     }
   ]
 }

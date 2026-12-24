@@ -7,6 +7,7 @@ import { deliveredJobs } from "./processors.js";
 import {
   queueBulkDigests,
   queueFlow,
+  queueLabel,
   queueReceipt,
   queueScan,
   queueWrongBucket,
@@ -138,6 +139,10 @@ const PRODUCERS: Record<
   },
   queueFlow: {
     run: (args) => queueFlow(args[0] ?? "", args[1] ?? "", args[2] ?? ""),
+    minJobs: 2,
+  },
+  queueLabel: {
+    run: (args) => queueLabel(args[0] ?? ""),
     minJobs: 2,
   },
 };

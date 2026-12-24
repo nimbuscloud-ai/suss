@@ -676,6 +676,7 @@ async function sendAllQueue(
 ): Promise<{
   broker?: string;
   sends: SendResponses[];
+  sendsNothing?: string[];
   workers: WorkerResponses[];
 }> {
   const workersResponse = await fetch(`http://${HOST}:${port}/__suss_workers`, {
@@ -704,11 +705,20 @@ async function sendAllQueue(
   }
 
   const bySend = new Map<string, SendResponses>();
-  for (const request of app.requests) {
-    const result = (await triggerUnit(
-      unitRequest(request),
-      port,
-    )) as QueueTriggerResult;
+  const silent: string[] = [];
+  for (const request of app.requests.map(unitRequest)) {
+    const result = (await triggerUnit(request, port)) as QueueTriggerResult;
+    const sentNothing = result.sends.length === 0;
+    if (sentNothing !== (request.sendsNothing === true)) {
+      throw new Error(
+        `${request.producer} sent ${result.sends.length} jobs, and its request ${request.sendsNothing ? "has" : "doesn't have"} "sendsNothing": true.`,
+      );
+    }
+
+    if (sentNothing) {
+      silent.push(request.producer);
+    }
+
     if (broker === undefined && result.broker !== undefined) {
       broker = result.broker;
     }
@@ -737,6 +747,7 @@ async function sendAllQueue(
   return {
     ...(broker === undefined ? {} : { broker }),
     sends: inKeyOrder(bySend),
+    ...(silent.length === 0 ? {} : { sendsNothing: sortedSet(silent) }),
     workers: inKeyOrder(byWorker),
   };
 }
@@ -887,6 +898,9 @@ export async function responsesOf(
         ...(queue.broker === undefined ? {} : { broker: queue.broker }),
         routes: [],
         sends: queue.sends,
+        ...(queue.sendsNothing === undefined
+          ? {}
+          : { sendsNothing: queue.sendsNothing }),
         workers: queue.workers,
       };
     }
@@ -934,13 +948,17 @@ function writeResponses(app: FrameworkApp, responses: Responses): void {
       responses.broker === undefined
         ? ""
         : `"broker": ${JSON.stringify(responses.broker)},\n`;
+    const silentLine =
+      responses.sendsNothing === undefined
+        ? ""
+        : `"sendsNothing": ${JSON.stringify(responses.sendsNothing)},\n`;
     const sendLines = (responses.sends ?? []).map((one) => JSON.stringify(one));
     const workerLines = (responses.workers ?? []).map((one) =>
       JSON.stringify(one),
     );
     fs.writeFileSync(
       file,
-      `{\n"packages": ${JSON.stringify(responses.packages)},\n${brokerLine}"routes": [],\n"sends": [\n${sendLines.join(",\n")}\n],\n"workers": [\n${workerLines.join(",\n")}\n]\n}\n`,
+      `{\n"packages": ${JSON.stringify(responses.packages)},\n${brokerLine}"routes": [],\n"sends": [\n${sendLines.join(",\n")}\n],\n${silentLine}"workers": [\n${workerLines.join(",\n")}\n]\n}\n`,
     );
   } else {
     const lines = responses.routes.map((route) => JSON.stringify(route));

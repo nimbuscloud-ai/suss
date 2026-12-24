@@ -36,3 +36,13 @@ export async function queueFlow(wing: string, passId: string, visitor: string) {
     ],
   });
 }
+
+// The label job runs after the weigh job, and reads what it returned.
+export async function queueLabel(passId: string) {
+  await flowProducer.add({
+    name: "print",
+    queueName: "labels",
+    data: { passId },
+    children: [{ name: "weigh", queueName: "scales", data: { passId } }],
+  });
+}

@@ -5,6 +5,8 @@
     { "producer": "enqueueNotice", "args": ["pass-1", "email"] },
     { "producer": "enqueueAudit", "args": ["pass-1"] },
     { "producer": "enqueueSignature", "args": ["pass-3", "Ada"] },
+    { "producer": "enqueueLabel", "args": ["pass-4"] },
+    { "producer": "enqueueCount", "args": ["pass-5"], "sendsNothing": true },
     { "producer": "enqueueArchive", "args": ["ex-1"] }
   ]
 }

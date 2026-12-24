@@ -16,6 +16,8 @@
     { "producer": "BookJob#perform", "args": ["Table 4"] },
     { "producer": "SendParcelJob#perform", "args": ["Main Street 1"] },
     { "producer": "SendParcelAndFailJob#perform", "args": ["Main Street 1"] },
+    { "producer": "AskForReportJob#perform", "args": ["May"] },
+    { "producer": "ReportJob#perform", "args": ["May"] },
     { "producer": "ParcelSavedJob#perform", "args": [1] },
     { "producer": "ParcelCommittedJob#perform", "args": [1] }
   ]

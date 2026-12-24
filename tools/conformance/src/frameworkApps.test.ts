@@ -518,6 +518,22 @@ describe("queue framework apps", () => {
     bugs: [],
   };
 
+  it("wants a recording for a producer that sends nothing", () => {
+    const requests = [
+      ...queueApp.requests,
+      { producer: "queuePaused", sendsNothing: true as const },
+    ];
+    const recorded = { ...queueApp.responses, sendsNothing: ["queuePaused"] };
+
+    expect(routesOutOfStep({ ...queueApp, requests })).toEqual(["queuePaused"]);
+    expect(
+      routesOutOfStep({ ...queueApp, requests, responses: recorded }),
+    ).toEqual([]);
+    expect(routesOutOfStep({ ...queueApp, responses: recorded })).toEqual([
+      "queuePaused",
+    ]);
+  });
+
   it("compares send and worker rows exactly, catching wrong receives, wrong messageBus, swapped handlers, and extra workers on the same channel", () => {
     const sends: SendRow[] = [
       {

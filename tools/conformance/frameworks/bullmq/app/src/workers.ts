@@ -16,12 +16,47 @@ async function processDigest(job: Job<{ wing: string }>) {
   return { wing: job.data.wing };
 }
 
+async function weighPass(job: Job<{ passId: string }>) {
+  deliveredJobs.push({
+    messageBus: "bullmq",
+    channel: job.queueName,
+    handler: path.basename(import.meta.filename),
+    job: job.name,
+    receives: Object.keys(job.data).sort(),
+  });
+  return { passId: job.data.passId, grams: 12 };
+}
+
+async function printLabel(job: Job<{ passId: string }>) {
+  const children = await job.getChildrenValues<{ grams: number }>();
+  const [weighed = { grams: 0 }] = Object.values(children);
+  deliveredJobs.push({
+    messageBus: "bullmq",
+    channel: job.queueName,
+    handler: path.basename(import.meta.filename),
+    job: job.name,
+    receives: [
+      ...Object.keys(weighed).map((key) => `children.${key}`),
+      ...Object.keys(job.data),
+    ].sort(),
+  });
+  return `${job.data.passId}: ${weighed.grams} g`;
+}
+
 export function startWorkers() {
   const receipts = new Worker("receipts", processReceipt, {
     connection: redisConnection(),
   });
 
   const digests = new Worker("digests", processDigest, {
+    connection: redisConnection(),
+  });
+
+  const scales = new Worker("scales", weighPass, {
+    connection: redisConnection(),
+  });
+
+  const labels = new Worker("labels", printLabel, {
     connection: redisConnection(),
   });
 
@@ -43,5 +78,5 @@ export function startWorkers() {
     },
   );
 
-  return [receipts, digests, scans];
+  return [receipts, digests, scales, labels, scans];
 }

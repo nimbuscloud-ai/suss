@@ -26,6 +26,20 @@
     },
     {
       "messageBus": "bullmq",
+      "producer": "queueLabel",
+      "channel": "labels",
+      "job": "print",
+      "payload": ["passId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueLabel",
+      "channel": "scales",
+      "job": "weigh",
+      "payload": ["passId"]
+    },
+    {
+      "messageBus": "bullmq",
       "producer": "queueReceipt",
       "channel": "receipts",
       "job": "issue",
@@ -55,9 +69,21 @@
     },
     {
       "messageBus": "bullmq",
+      "channel": "labels",
+      "handler": "workers.ts",
+      "receives": ["children.grams", "children.passId", "passId"]
+    },
+    {
+      "messageBus": "bullmq",
       "channel": "receipts",
       "handler": "processors.ts",
       "receives": ["passId", "visitor"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "scales",
+      "handler": "workers.ts",
+      "receives": ["passId"]
     },
     {
       "messageBus": "bullmq",
