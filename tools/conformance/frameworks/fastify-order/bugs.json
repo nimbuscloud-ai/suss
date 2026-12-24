@@ -1,0 +1,371 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/reassign/kept" },
+      "missing": true,
+      "bug": "Fastify mounts the second plugin assigned to plugin under /reassign and serves GET /reassign/kept. suss does not resolve a reassigned plugin variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/base" },
+      "missing": true,
+      "bug": "Fastify mounts the original keptIf plugin under /if-kept and serves GET /if-kept/base. suss does not resolve a conditionally reassigned plugin variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-replaced/alt" },
+      "missing": true,
+      "bug": "Fastify mounts the replacement replacedIf plugin under /if-replaced and serves GET /if-replaced/alt. suss does not resolve a conditionally reassigned plugin variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/param-a/item" },
+      "missing": true,
+      "bug": "Fastify registers the plugin from mountByPrefix under /param-a and serves GET /param-a/item. suss resolves a prefix parameter when a helper is called once, and loses it when the same helper is called twice with different prefixes."
+    },
+    {
+      "row": { "kind": "route", "path": "/param-b/item" },
+      "missing": true,
+      "bug": "Fastify registers the plugin from the second mountByPrefix call under /param-b and serves GET /param-b/item. suss loses the prefix parameter when the helper is called twice with different prefixes."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/item",
+        "statuses": [200]
+      },
+      "bug": "Fastify serves /item under /param-a and /param-b. suss loses the prefix parameter when mountByPrefix is called twice with different prefixes and emits unmounted GET /item."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/alpha/ping" },
+      "missing": true,
+      "bug": "Fastify registers the first loop iteration's plugin under /loop/alpha and serves GET /loop/alpha/ping. suss does not resolve a plugin prefix that uses a loop variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/ping" },
+      "missing": true,
+      "bug": "Fastify registers the second loop iteration's plugin under /loop/beta and serves GET /loop/beta/ping. suss does not resolve a plugin prefix that uses a loop variable."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/ping",
+        "statuses": [200]
+      },
+      "bug": "Fastify serves /ping under /loop/alpha and /loop/beta. suss leaves the route unmounted when app.register's prefix uses a loop variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/reset/b" },
+      "missing": true,
+      "bug": "Fastify mounts the plugin created by the called reset closure under /reset and serves GET /reset/b. suss does not resolve a plugin variable reassigned by a closure."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/a" },
+      "missing": true,
+      "bug": "Fastify mounts uncalledPlugin under /uncalled-reset and serves GET /uncalled-reset/a because neverCalled is never invoked. suss treats the uncalled reassignment as a write and drops the plugin."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Fastify sends 200 or 202 depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Fastify sends 200, 202, or 422 depending on assignments to code inside the loop. suss cannot read a status variable updated inside a loop and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/default-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Fastify sends 200 or 201 after falling back through code = code || 200. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-both-arms" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Fastify sends 200 or 201 because both arms of the if/else overwrite code. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-key" },
+      "adds": { "statuses": [403] },
+      "bug": "Fastify overwrites tier from \"guest\" to \"member\" before the guard check, so 403 is never sent. suss ignores the overwrite and still includes 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/try-catch" },
+      "removes": { "statuses": [500] },
+      "bug": "Fastify sends 500 when loadItem throws inside try and 200 otherwise. suss drops the 500 status from try/catch, and also loses the status when catch writes another code."
+    },
+    {
+      "row": { "kind": "route", "path": "/subclass-field" },
+      "instead": { "statuses": [400] },
+      "bug": "Fastify sends 201 because Created overrides Reply.status in its constructor. suss reads the superclass field initializer and reports 400."
+    },
+    {
+      "row": { "kind": "route", "path": "/hook-writer-reversed/item" },
+      "adds": { "statuses": [200] },
+      "bug": "Fastify runs checkMember before attachMember on preHandler, so req.member is unset and 200 is never sent. suss still includes 200."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-off/secret" },
+      "adds": { "statuses": [401] },
+      "bug": "Fastify does not register requireToken on /cond-off when ENABLE_COND_OFF is unset, so GET /cond-off/secret always sends 200. suss attaches the guarded 401 unconditionally."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-before/item" },
+      "removes": { "statuses": [502] },
+      "bug": "Fastify runs setErrorHandler registered before the route and sends 502 when the handler throws. suss does not read Fastify setErrorHandler yet."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-after/item" },
+      "removes": { "statuses": [503] },
+      "bug": "Fastify runs setErrorHandler registered after the route and sends 503 when the handler throws. suss does not read Fastify setErrorHandler yet."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-override/item" },
+      "removes": { "statuses": [503] },
+      "bug": "Fastify replaces the earlier 502 setErrorHandler with the later 503 handler in the same scope. suss does not read Fastify setErrorHandler yet."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-nested/parent-item" },
+      "removes": { "statuses": [502] },
+      "bug": "Fastify runs the parent plugin's setErrorHandler and sends 502 when /parent-item throws. suss does not read Fastify setErrorHandler yet."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-nested/child/item" },
+      "removes": { "statuses": [503] },
+      "bug": "Fastify runs the child plugin's setErrorHandler over its parent's and sends 503 when /child/item throws. suss does not read Fastify setErrorHandler yet."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /default-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getDefaultStatus",
+        "statuses": [201]
+      },
+      "bug": "Fastify sends 201 from GET /default-status when created=1. Because suss reports unread for that route, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-after/item",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrAfter",
+        "statuses": [503]
+      },
+      "bug": "Fastify sends 503 from the setErrorHandler registered after /err-after/item. Because suss omits setErrorHandler statuses, check flags the client's 503 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-before/item",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrBefore",
+        "statuses": [502]
+      },
+      "bug": "Fastify sends 502 from the setErrorHandler registered before /err-before/item. Because suss omits setErrorHandler statuses, check flags the client's 502 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-nested/child/item",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrNestedChild",
+        "statuses": [503]
+      },
+      "bug": "Fastify sends 503 from the child plugin's setErrorHandler. Because suss omits setErrorHandler statuses, check flags the client's 503 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-nested/parent-item",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrNestedParent",
+        "statuses": [502]
+      },
+      "bug": "Fastify sends 502 from the parent plugin's setErrorHandler. Because suss omits setErrorHandler statuses, check flags the client's 502 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-override/item",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrOverride",
+        "statuses": [503]
+      },
+      "bug": "Fastify sends 503 from the overriding setErrorHandler. Because suss omits setErrorHandler statuses, check flags the client's 503 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /if-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getIfStatus",
+        "statuses": [202]
+      },
+      "bug": "Fastify sends 202 from GET /if-status when alt=1. Because suss reports unread for that route, check flags the client's 202 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /loop-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": [202]
+      },
+      "bug": "Fastify sends 202 from GET /loop-status for warn items. Because suss reports unread for that route, check flags the client's 202 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /loop-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": [422]
+      },
+      "bug": "Fastify sends 422 from GET /loop-status for bad items. Because suss reports unread for that route, check flags the client's 422 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /overwrite-both-arms",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getOverwriteBothArms",
+        "statuses": [201]
+      },
+      "bug": "Fastify sends 201 from GET /overwrite-both-arms when mode=new. Because suss reports unread for that route, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /subclass-field",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getSubclassField",
+        "statuses": [201]
+      },
+      "bug": "Fastify sends 201 from GET /subclass-field. Because suss reports 400 instead of 201, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /try-catch",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTryCatch",
+        "statuses": [500]
+      },
+      "bug": "Fastify sends 500 from GET /try-catch when loadItem throws. Because suss drops the 500 status from try/catch, check flags the client's 500 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /default-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getDefaultStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Fastify sends 200 or 201 from GET /default-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /if-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getIfStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Fastify sends 200 or 202 from GET /if-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /loop-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Fastify sends 200, 202, or 422 from GET /loop-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /overwrite-both-arms",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getOverwriteBothArms",
+        "statuses": ["unread"]
+      },
+      "bug": "Fastify sends 200 or 201 from GET /overwrite-both-arms. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /cond-off/secret",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCondOff",
+        "statuses": [401]
+      },
+      "bug": "Fastify always sends 200 from GET /cond-off/secret because the conditional preHandler is not registered. Because suss attaches 401 unconditionally, check flags getCondOff for not handling 401."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /overwrite-key",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getOverwriteKey",
+        "statuses": [403]
+      },
+      "bug": "Fastify never sends 403 from GET /overwrite-key because tier is overwritten before the guard. Because suss includes 403, check flags getOverwriteKey for not handling 403."
+    }
+  ]
+}

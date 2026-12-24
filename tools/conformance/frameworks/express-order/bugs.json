@@ -1,0 +1,491 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/reassign/kept" },
+      "missing": true,
+      "bug": "Express mounts the second router assigned to dropped under /reassign and serves GET /reassign/kept. suss cannot resolve the mount prefix of a reassigned router variable and leaves /kept unmounted."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/kept",
+        "statuses": [200]
+      },
+      "bug": "Express serves /kept only under /reassign. suss cannot resolve the mount prefix of the reassigned router variable and emits an unmounted GET /kept."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/dropped",
+        "statuses": [200]
+      },
+      "bug": "Express never serves /dropped because the first router assigned to dropped is overwritten before app.use. suss still emits an unmounted GET /dropped."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-first/a" },
+      "missing": true,
+      "bug": "Express mounts the first router assigned to both under /reassign-first and serves GET /reassign-first/a. suss cannot resolve the mount prefix when the router variable is reassigned."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-second/b" },
+      "missing": true,
+      "bug": "Express mounts the second router assigned to both under /reassign-second and serves GET /reassign-second/b. suss cannot resolve the mount prefix when the router variable is reassigned."
+    },
+    {
+      "row": { "kind": "route", "path": "/reset/b" },
+      "missing": true,
+      "bug": "Express mounts the router created by the called reset closure under /reset and serves GET /reset/b. suss cannot resolve the mount prefix when a closure reassigns the router variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/a" },
+      "missing": true,
+      "bug": "Express mounts uncalled under /uncalled-reset and serves GET /uncalled-reset/a because neverCalled is never invoked. suss treats the uncalled reassignment as a write and loses the /uncalled-reset prefix."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/b" },
+      "missing": true,
+      "bug": "Express serves GET /uncalled-reset/b on uncalled because neverCalled is never invoked. suss treats the uncalled reassignment as a write and loses the /uncalled-reset prefix."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/a",
+        "statuses": [200]
+      },
+      "bug": "Express serves /a under /reassign-first and /uncalled-reset and never serves /reset/a. suss loses the mount prefixes on all three reassigned routers and collapses them into unmounted GET /a."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/b",
+        "statuses": [200]
+      },
+      "bug": "Express serves /b under /reassign-second, /reset, and /uncalled-reset. suss loses the mount prefixes on all three reassigned routers and collapses them into unmounted GET /b."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/base" },
+      "missing": true,
+      "bug": "Express keeps the original keptIf router when the if branch is not taken and serves GET /if-kept/base. suss cannot resolve the mount prefix of a conditionally reassigned router variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/after-if" },
+      "missing": true,
+      "bug": "Express serves GET /if-kept/after-if on keptIf under /if-kept. suss cannot resolve the mount prefix of a conditionally reassigned router variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-replaced/after-if" },
+      "missing": true,
+      "bug": "Express serves GET /if-replaced/after-if on the replacement router mounted under /if-replaced. suss cannot resolve the mount prefix of a conditionally reassigned router variable."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/base",
+        "statuses": [200]
+      },
+      "bug": "Express serves /if-kept/base and does not serve /if-replaced/base. suss loses the literal mount prefixes on both conditionally reassigned router variables and emits unmounted GET /base."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/after-if",
+        "statuses": [200]
+      },
+      "bug": "Express serves /after-if under /if-kept and /if-replaced. suss loses the literal mount prefixes on both conditionally reassigned router variables and emits unmounted GET /after-if."
+    },
+    {
+      "row": { "kind": "route", "path": "/param-a/item" },
+      "missing": true,
+      "bug": "Express mounts the router from mountByPrefix under /param-a and serves GET /param-a/item. suss resolves a prefix parameter when a helper is called once, and loses it when the same helper is called twice with different prefixes."
+    },
+    {
+      "row": { "kind": "route", "path": "/param-b/item" },
+      "missing": true,
+      "bug": "Express mounts the router from the second mountByPrefix call under /param-b and serves GET /param-b/item. suss loses the prefix parameter when the helper is called twice with different prefixes."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/item",
+        "statuses": [200]
+      },
+      "bug": "Express serves /item under /param-a and /param-b. suss loses the prefix parameter when mountByPrefix is called twice with different prefixes and emits unmounted GET /item."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/alpha/ping" },
+      "missing": true,
+      "bug": "Express mounts the first loop iteration's router under /loop/alpha and serves GET /loop/alpha/ping. suss finds a const router in the same loop with a template prefix, and loses the prefix when a let router variable is reassigned."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/ping" },
+      "missing": true,
+      "bug": "Express mounts the second loop iteration's router under /loop/beta and serves GET /loop/beta/ping. suss loses the mount prefix when the let router variable is reassigned inside the loop."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/tail" },
+      "missing": true,
+      "bug": "Express adds /tail after the loop to the last router mounted under /loop/beta and serves GET /loop/beta/tail. suss loses the mount prefix of the reassigned loop router and leaves /tail unmounted."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/ping",
+        "statuses": [200]
+      },
+      "bug": "Express serves /ping under /loop/alpha and /loop/beta. suss loses the mount prefix on the reassigned loop router variable and emits unmounted GET /ping."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/tail",
+        "statuses": [200]
+      },
+      "bug": "Express serves /tail only under /loop/beta. suss loses the mount prefix on the reassigned loop router variable and emits unmounted GET /tail."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Express sends 200 or 202 depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Express sends 200, 202, or 422 depending on assignments to code inside the loop. suss cannot read a status variable updated inside a loop and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/default-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Express sends 200 or 201 after falling back through code = code || 200. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-both-arms" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Express sends 200 or 201 because both arms of the if/else overwrite code. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-key" },
+      "adds": { "statuses": [403] },
+      "bug": "Express overwrites tier from \"guest\" to \"member\" before the guard check, so 403 is never sent. suss ignores the overwrite and still includes 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/try-catch" },
+      "removes": { "statuses": [500] },
+      "bug": "Express sends 500 when loadItem throws inside try and 200 otherwise. suss drops the 500 status from try/catch, and also loses the status when catch writes another code."
+    },
+    {
+      "row": { "kind": "route", "path": "/subclass-field" },
+      "instead": { "statuses": [400] },
+      "bug": "Express sends 201 because Created overrides Reply.status in its constructor. suss reads the superclass field initializer and reports 400."
+    },
+    {
+      "row": { "kind": "route", "path": "/all-guarded" },
+      "removes": { "statuses": [401] },
+      "bug": "Express runs app.all(\"/all-guarded\", requireToken) before GET /all-guarded and sends 401 when the token is missing. suss emits app.all as a separate wildcard route instead of attaching 401 to GET /all-guarded."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "*",
+        "path": "/all-guarded",
+        "statuses": [401]
+      },
+      "bug": "Express runs app.all(\"/all-guarded\", requireToken) as middleware ahead of GET /all-guarded. suss emits it as a separate wildcard route with 401."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "*",
+        "path": "/all-after",
+        "statuses": [401]
+      },
+      "bug": "Express runs app.all(\"/all-after\", requireToken) after GET /all-after, so GET never reaches it while other methods such as POST without a token receive 401. suss emits * /all-after with 401 alongside GET /all-after."
+    },
+    {
+      "row": { "kind": "route", "path": "/chain-guarded" },
+      "missing": true,
+      "bug": "Express serves GET /chain-guarded with requireToken from app.route(\"/chain-guarded\").all(requireToken).get(handler). suss does not read chained app.route() registrations."
+    },
+    {
+      "row": { "kind": "route", "path": "/chain-open" },
+      "missing": true,
+      "bug": "Express serves GET /chain-open without running the trailing .all(requireToken). suss does not read chained app.route() registrations."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/early" },
+      "adds": { "statuses": [401] },
+      "bug": "Express serves GET /cross-file/early without running crossGuard.ts because crossEarly.ts imports first. suss adds 401 at low confidence and notes that it did not read the cross-file order."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-off/secret" },
+      "adds": { "statuses": [401] },
+      "bug": "Express does not register requireToken on condOff when ENABLE_COND_OFF is unset, so GET /cond-off/secret always sends 200. suss attaches the guarded 401 unconditionally."
+    },
+    {
+      "row": { "kind": "route", "path": "/param/items/{}" },
+      "removes": { "statuses": [403] },
+      "bug": "Express runs paramRouter.param(\"id\", ...) before the route even when registered after it, sending 403 for blocked ids. suss omits statuses sent by router.param."
+    },
+    {
+      "row": { "kind": "route", "path": "/locals/before-writer" },
+      "adds": { "statuses": [200] },
+      "bug": "Express registers attachMember after /locals/before-writer, so res.locals.member is unset and 200 is never sent. suss still includes 200."
+    },
+    {
+      "row": { "kind": "route", "path": "/twice" },
+      "adds": { "statuses": [201] },
+      "bug": "Express serves only the first GET /twice handler because it responds with 200 without calling next(). suss merges both handlers and includes 201."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /all-after",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getAllAfter"
+      },
+      "bug": "Express routes GET /all-after only to the GET handler while app.all handles other methods. Because suss emits * /all-after alongside GET /all-after, getAllAfter matches two providers."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /all-guarded",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getAllGuarded"
+      },
+      "bug": "Express runs app.all(\"/all-guarded\", requireToken) as middleware ahead of GET /all-guarded. Because suss emits it as a separate wildcard route, getAllGuarded matches two providers."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /twice",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getTwice"
+      },
+      "bug": "Express always serves the first GET /twice handler. suss produces two route providers for GET /twice and flags getTwice as ambiguous."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "ambiguousProvider",
+        "boundary": "GET /twice-next",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getTwiceNext"
+      },
+      "bug": "Express chains the two GET /twice-next handlers when the first calls next(). suss emits two separate route providers and flags getTwiceNext as ambiguous."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /default-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getDefaultStatus",
+        "statuses": [201]
+      },
+      "bug": "Express sends 201 from GET /default-status when created=1. Because suss reports unread for that route, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /if-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getIfStatus",
+        "statuses": [202]
+      },
+      "bug": "Express sends 202 from GET /if-status when alt=1. Because suss reports unread for that route, check flags the client's 202 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /loop-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": [202]
+      },
+      "bug": "Express sends 202 from GET /loop-status for warn items. Because suss reports unread for that route, check flags the client's 202 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /loop-status",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": [422]
+      },
+      "bug": "Express sends 422 from GET /loop-status for bad items. Because suss reports unread for that route, check flags the client's 422 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /overwrite-both-arms",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getOverwriteBothArms",
+        "statuses": [201]
+      },
+      "bug": "Express sends 201 from GET /overwrite-both-arms when mode=new. Because suss reports unread for that route, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /param/items/{}",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getParamItem",
+        "statuses": [403]
+      },
+      "bug": "Express sends 403 from router.param for blocked items. Because suss omits router.param statuses, check flags the client's 403 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /subclass-field",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getSubclassField",
+        "statuses": [201]
+      },
+      "bug": "Express sends 201 from GET /subclass-field. Because suss reports 400 instead of 201, check flags the client's 201 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /try-catch",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTryCatch",
+        "statuses": [500]
+      },
+      "bug": "Express sends 500 from GET /try-catch when loadItem throws. Because suss drops the 500 status from try/catch, check flags the client's 500 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /default-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getDefaultStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Express sends 200 or 201 from GET /default-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /if-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getIfStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Express sends 200 or 202 from GET /if-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /loop-status",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getLoopStatus",
+        "statuses": ["unread"]
+      },
+      "bug": "Express sends 200, 202, or 422 from GET /loop-status. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /overwrite-both-arms",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getOverwriteBothArms",
+        "statuses": ["unread"]
+      },
+      "bug": "Express sends 200 or 201 from GET /overwrite-both-arms. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /cond-off/secret",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCondOff",
+        "statuses": [401]
+      },
+      "bug": "Express always sends 200 from GET /cond-off/secret because the conditional guard is not registered. Because suss attaches 401 unconditionally, check flags getCondOff for not handling 401."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /cross-file/early",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getCrossEarly",
+        "statuses": [401]
+      },
+      "bug": "Express serves GET /cross-file/early without running the later cross-file guard. Because suss adds 401 to the route at low confidence, check flags getCrossEarly for not handling 401."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /overwrite-key",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getOverwriteKey",
+        "statuses": [403]
+      },
+      "bug": "Express never sends 403 from GET /overwrite-key because tier is overwritten before the guard. Because suss includes 403, check flags getOverwriteKey for not handling 403."
+    }
+  ]
+}

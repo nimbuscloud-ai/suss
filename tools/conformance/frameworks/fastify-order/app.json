@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["fastify", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/server.ts"],
+  "packages": ["fastify"],
+  "versions": ["4", "5"]
+}

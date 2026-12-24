@@ -1,0 +1,181 @@
+{
+  "requests": [
+    { "route": "GET /reassign/kept", "url": "/reassign/kept" },
+    { "route": "GET /if-kept/base", "url": "/if-kept/base" },
+    { "route": "GET /if-replaced/alt", "url": "/if-replaced/alt" },
+    { "route": "GET /param-a/item", "url": "/param-a/item" },
+    { "route": "GET /param-b/item", "url": "/param-b/item" },
+    { "route": "GET /loop/alpha/ping", "url": "/loop/alpha/ping" },
+    { "route": "GET /loop/beta/ping", "url": "/loop/beta/ping" },
+    { "route": "GET /default/orders", "url": "/default/orders" },
+    { "route": "GET /default/tickets", "url": "/default/tickets" },
+    { "route": "GET /double-key/fresh", "url": "/double-key/fresh" },
+    { "route": "GET /reset/b", "url": "/reset/b" },
+    { "route": "GET /uncalled-reset/a", "url": "/uncalled-reset/a" },
+
+    { "route": "GET /if-status", "url": "/if-status?alt=0" },
+    { "route": "GET /if-status", "url": "/if-status?alt=1" },
+    { "route": "GET /loop-status", "url": "/loop-status" },
+    { "route": "GET /loop-status", "url": "/loop-status?items=warn" },
+    { "route": "GET /loop-status", "url": "/loop-status?items=warn,bad" },
+    { "route": "GET /default-status", "url": "/default-status" },
+    { "route": "GET /default-status", "url": "/default-status?created=1" },
+    { "route": "GET /overwrite-status", "url": "/overwrite-status" },
+    {
+      "route": "GET /overwrite-both-arms",
+      "url": "/overwrite-both-arms?mode=old"
+    },
+    {
+      "route": "GET /overwrite-both-arms",
+      "url": "/overwrite-both-arms?mode=new"
+    },
+    { "route": "GET /overwrite-key", "url": "/overwrite-key" },
+    { "route": "GET /arm-ends", "url": "/arm-ends" },
+    {
+      "route": "GET /arm-ends",
+      "url": "/arm-ends",
+      "headers": { "x-allow": "1" }
+    },
+    { "route": "GET /try-catch", "url": "/try-catch?id=1" },
+    { "route": "GET /try-catch", "url": "/try-catch?id=missing" },
+    { "route": "GET /try-finally", "url": "/try-finally?id=1" },
+    { "route": "GET /try-finally", "url": "/try-finally?id=missing" },
+    { "route": "GET /subclass-field", "url": "/subclass-field" },
+
+    { "route": "GET /hook-after/item", "url": "/hook-after/item" },
+    {
+      "route": "GET /hook-after/item",
+      "url": "/hook-after/item",
+      "headers": { "x-token": "ok" }
+    },
+
+    { "route": "GET /hook-order/item", "url": "/hook-order/item" },
+    {
+      "route": "GET /hook-order/item",
+      "url": "/hook-order/item",
+      "headers": { "x-token": "ok" }
+    },
+    {
+      "route": "GET /hook-order/item",
+      "url": "/hook-order/item",
+      "headers": { "x-token": "ok", "x-role": "admin" }
+    },
+
+    { "route": "GET /hook-writer-ok/item", "url": "/hook-writer-ok/item" },
+    {
+      "route": "GET /hook-writer-ok/item",
+      "url": "/hook-writer-ok/item",
+      "headers": { "x-member": "ada" }
+    },
+    {
+      "route": "GET /hook-writer-reversed/item",
+      "url": "/hook-writer-reversed/item",
+      "headers": { "x-member": "ada" }
+    },
+
+    { "route": "GET /scoped/parent-item", "url": "/scoped/parent-item" },
+    {
+      "route": "GET /scoped/parent-item",
+      "url": "/scoped/parent-item",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /scoped/child/item", "url": "/scoped/child/item" },
+    {
+      "route": "GET /scoped/child/item",
+      "url": "/scoped/child/item",
+      "headers": { "x-token": "ok" }
+    },
+    {
+      "route": "GET /scoped/child-extra/item",
+      "url": "/scoped/child-extra/item"
+    },
+    {
+      "route": "GET /scoped/child-extra/item",
+      "url": "/scoped/child-extra/item",
+      "headers": { "x-token": "ok" }
+    },
+    {
+      "route": "GET /scoped/child-extra/item",
+      "url": "/scoped/child-extra/item",
+      "headers": { "x-token": "ok", "x-role": "admin" }
+    },
+
+    { "route": "GET /unwrapped/before", "url": "/unwrapped/before" },
+    {
+      "route": "GET /unwrapped/before",
+      "url": "/unwrapped/before",
+      "headers": { "x-role": "admin" }
+    },
+    { "route": "GET /unwrapped/after", "url": "/unwrapped/after" },
+    {
+      "route": "GET /unwrapped/after",
+      "url": "/unwrapped/after",
+      "headers": { "x-role": "admin" }
+    },
+
+    { "route": "GET /cross-file/early", "url": "/cross-file/early" },
+    {
+      "route": "GET /cross-file/early",
+      "url": "/cross-file/early",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /cross-file/late", "url": "/cross-file/late" },
+    {
+      "route": "GET /cross-file/late",
+      "url": "/cross-file/late",
+      "headers": { "x-token": "ok" }
+    },
+
+    { "route": "GET /cond-on/secret", "url": "/cond-on/secret" },
+    {
+      "route": "GET /cond-on/secret",
+      "url": "/cond-on/secret",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /cond-off/secret", "url": "/cond-off/secret" },
+    { "route": "GET /cond-env/secret", "url": "/cond-env/secret" },
+    {
+      "route": "GET /cond-env/secret",
+      "url": "/cond-env/secret",
+      "headers": { "x-token": "ok" }
+    },
+
+    { "route": "GET /err-before/item", "url": "/err-before/item" },
+    { "route": "GET /err-before/item", "url": "/err-before/item?fail=1" },
+    { "route": "GET /err-after/item", "url": "/err-after/item" },
+    { "route": "GET /err-after/item", "url": "/err-after/item?fail=1" },
+    { "route": "GET /err-override/item", "url": "/err-override/item" },
+    { "route": "GET /err-override/item", "url": "/err-override/item?fail=1" },
+    {
+      "route": "GET /err-nested/parent-item",
+      "url": "/err-nested/parent-item"
+    },
+    {
+      "route": "GET /err-nested/parent-item",
+      "url": "/err-nested/parent-item?fail=1"
+    },
+    { "route": "GET /err-nested/child/item", "url": "/err-nested/child/item" },
+    {
+      "route": "GET /err-nested/child/item",
+      "url": "/err-nested/child/item?fail=1"
+    },
+
+    {
+      "route": "GET /reassign/dropped",
+      "url": "/reassign/dropped",
+      "unserved": true
+    },
+    { "route": "GET /if-kept/alt", "url": "/if-kept/alt", "unserved": true },
+    {
+      "route": "GET /if-replaced/base",
+      "url": "/if-replaced/base",
+      "unserved": true
+    },
+    { "route": "GET /reset/a", "url": "/reset/a", "unserved": true },
+    {
+      "route": "GET /uncalled-reset/b",
+      "url": "/uncalled-reset/b",
+      "unserved": true
+    }
+  ]
+}

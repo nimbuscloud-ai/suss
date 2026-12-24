@@ -1,0 +1,73 @@
+{
+  "packages": { "fastify": "4.29.1" },
+  "routes": [
+    { "method": "GET", "path": "/arm-ends", "statuses": [200, 403] },
+    { "method": "GET", "path": "/cond-env/secret", "statuses": [200, 401] },
+    { "method": "GET", "path": "/cond-off/secret", "statuses": [200] },
+    { "method": "GET", "path": "/cond-on/secret", "statuses": [200, 401] },
+    { "method": "GET", "path": "/cross-file/early", "statuses": [200, 401] },
+    { "method": "GET", "path": "/cross-file/late", "statuses": [200, 401] },
+    { "method": "GET", "path": "/default-status", "statuses": [200, 201] },
+    { "method": "GET", "path": "/default/orders", "statuses": [200] },
+    { "method": "GET", "path": "/default/tickets", "statuses": [200] },
+    { "method": "GET", "path": "/double-key/fresh", "statuses": [200] },
+    { "method": "GET", "path": "/err-after/item", "statuses": [200, 503] },
+    { "method": "GET", "path": "/err-before/item", "statuses": [200, 502] },
+    {
+      "method": "GET",
+      "path": "/err-nested/child/item",
+      "statuses": [200, 503]
+    },
+    {
+      "method": "GET",
+      "path": "/err-nested/parent-item",
+      "statuses": [200, 502]
+    },
+    { "method": "GET", "path": "/err-override/item", "statuses": [200, 503] },
+    { "method": "GET", "path": "/hook-after/item", "statuses": [200, 401] },
+    {
+      "method": "GET",
+      "path": "/hook-order/item",
+      "statuses": [200, 401, 403]
+    },
+    { "method": "GET", "path": "/hook-writer-ok/item", "statuses": [200, 401] },
+    {
+      "method": "GET",
+      "path": "/hook-writer-reversed/item",
+      "statuses": [401]
+    },
+    { "method": "GET", "path": "/if-kept/base", "statuses": [200] },
+    { "method": "GET", "path": "/if-replaced/alt", "statuses": [200] },
+    { "method": "GET", "path": "/if-status", "statuses": [200, 202] },
+    { "method": "GET", "path": "/loop-status", "statuses": [200, 202, 422] },
+    { "method": "GET", "path": "/loop/alpha/ping", "statuses": [200] },
+    { "method": "GET", "path": "/loop/beta/ping", "statuses": [200] },
+    { "method": "GET", "path": "/overwrite-both-arms", "statuses": [200, 201] },
+    { "method": "GET", "path": "/overwrite-key", "statuses": [200] },
+    { "method": "GET", "path": "/overwrite-status", "statuses": [201] },
+    { "method": "GET", "path": "/param-a/item", "statuses": [200] },
+    { "method": "GET", "path": "/param-b/item", "statuses": [200] },
+    { "method": "GET", "path": "/reassign/kept", "statuses": [200] },
+    { "method": "GET", "path": "/reset/b", "statuses": [200] },
+    {
+      "method": "GET",
+      "path": "/scoped/child-extra/item",
+      "statuses": [200, 401, 403]
+    },
+    { "method": "GET", "path": "/scoped/child/item", "statuses": [200, 401] },
+    { "method": "GET", "path": "/scoped/parent-item", "statuses": [200, 401] },
+    { "method": "GET", "path": "/subclass-field", "statuses": [201] },
+    { "method": "GET", "path": "/try-catch", "statuses": [200, 500] },
+    { "method": "GET", "path": "/try-finally", "statuses": [202] },
+    { "method": "GET", "path": "/uncalled-reset/a", "statuses": [200] },
+    { "method": "GET", "path": "/unwrapped/after", "statuses": [200, 403] },
+    { "method": "GET", "path": "/unwrapped/before", "statuses": [200, 403] }
+  ],
+  "unserved": [
+    { "method": "GET", "path": "/if-kept/alt", "statuses": [404] },
+    { "method": "GET", "path": "/if-replaced/base", "statuses": [404] },
+    { "method": "GET", "path": "/reassign/dropped", "statuses": [404] },
+    { "method": "GET", "path": "/reset/a", "statuses": [404] },
+    { "method": "GET", "path": "/uncalled-reset/b", "statuses": [404] }
+  ]
+}

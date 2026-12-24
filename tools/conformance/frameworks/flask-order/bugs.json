@@ -1,0 +1,390 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/reassign/kept" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts the second Namespace assigned to ns under /reassign and serves GET /reassign/kept. suss loses the route when a second Namespace is assigned to the same variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-first/a" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts the first Namespace assigned to both under /reassign-first and serves GET /reassign-first/a. suss loses the route when a second Namespace is assigned to the same variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/reassign-second/b" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts the second Namespace assigned to both under /reassign-second and serves GET /reassign-second/b. suss loses the route when a second Namespace is assigned to the same variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/base" },
+      "missing": true,
+      "bug": "Flask-RESTX keeps the original kept_if Namespace when the if branch is not taken and serves GET /if-kept/base. suss loses the route when a second Namespace is assigned to the same variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-kept/after-if" },
+      "missing": true,
+      "bug": "Flask-RESTX serves GET /if-kept/after-if on kept_if under /if-kept. suss loses the route when a second Namespace is assigned to the same variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-replaced/after-if" },
+      "missing": true,
+      "bug": "Flask-RESTX serves GET /if-replaced/after-if on the replacement Namespace mounted under /if-replaced. suss loses the route when a second Namespace is assigned to the same variable."
+    },
+    {
+      "row": { "kind": "route", "path": "/param-a/item" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts the Namespace from _mount_by_prefix under /param-a and serves GET /param-a/item. suss resolves a path parameter when a helper is called once, and loses it when the same helper is called twice with different paths."
+    },
+    {
+      "row": { "kind": "route", "path": "/param-b/item" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts the Namespace from the second _mount_by_prefix call under /param-b and serves GET /param-b/item. suss loses the path parameter when the helper is called twice with different paths."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/item",
+        "statuses": [200, 419]
+      },
+      "bug": "Flask-RESTX serves /item under /param-a and /param-b. suss loses the path parameter when _mount_by_prefix is called twice with different paths and emits unmounted GET /item."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/alpha/ping" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts loop_ns inside the loop under /loop/alpha and serves GET /loop/alpha/ping. suss does not find a Resource class declared inside a loop, an if, or a try, even with a literal path."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop/beta/ping" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts loop_ns on the second iteration under /loop/beta and serves GET /loop/beta/ping. suss does not find a Resource class declared inside a loop, an if, or a try, even with a literal path."
+    },
+    {
+      "row": { "kind": "route", "path": "/default/orders" },
+      "missing": true,
+      "bug": "Flask-RESTX serves GET /default/orders when _mount_default_collection(api) sets key = \"orders\" for None. suss leaves the omitted parameter unresolved and emits GET /default/{} instead."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/default/{}",
+        "statuses": [200, 419]
+      },
+      "bug": "Flask-RESTX serves GET /default/orders when _mount_default_collection(api) sets key = \"orders\" for None. suss does not resolve the omitted parameter's fallback value and emits GET /default/{}."
+    },
+    {
+      "row": { "kind": "route", "path": "/reset/b" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts the Namespace created by the called nonlocal reset closure under /reset and serves GET /reset/b. suss loses the route when a Namespace variable is reassigned through nonlocal."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/a" },
+      "missing": true,
+      "bug": "Flask-RESTX mounts uncalled under /uncalled-reset and serves GET /uncalled-reset/a because never_called is never invoked. suss treats the uncalled nonlocal reassignment as a write and drops the route."
+    },
+    {
+      "row": { "kind": "route", "path": "/uncalled-reset/b" },
+      "missing": true,
+      "bug": "Flask-RESTX serves GET /uncalled-reset/b on uncalled because never_called is never invoked. suss treats the uncalled nonlocal reassignment as a write and drops the route."
+    },
+    {
+      "row": { "kind": "route", "path": "/if-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Flask-RESTX sends 200 or 202 depending on whether the if branch reassigns code. suss cannot tell which statuses a conditionally reassigned local sends and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/loop-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Flask-RESTX sends 200, 202, or 422 depending on assignments to code inside the loop. suss cannot read a status variable updated inside a loop and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/default-status" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Flask-RESTX sends 200 or 201 after falling back to 200 when code is None. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-both-arms" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Flask-RESTX sends 200 or 201 because both arms of the if/else overwrite code. suss cannot read the reassigned status variable and reports unread."
+    },
+    {
+      "row": { "kind": "route", "path": "/overwrite-key" },
+      "adds": { "statuses": [403] },
+      "bug": "Flask-RESTX overwrites tier from \"guest\" to \"member\" before the guard check, so 403 is never sent. suss ignores the overwrite and still includes 403."
+    },
+    {
+      "row": { "kind": "route", "path": "/try-catch" },
+      "removes": { "statuses": [500] },
+      "bug": "Flask-RESTX sends 500 when _load_item raises inside try and 200 otherwise. suss drops the 500 status from try/except, and also loses the status when except writes another code."
+    },
+    {
+      "row": { "kind": "route", "path": "/subclass-field" },
+      "instead": { "statuses": ["unread"] },
+      "bug": "Flask-RESTX sends 201 because Created.__init__ overwrites self.status from 400 to 201 after super().__init__(). suss reads reply.status when __init__ sets it once, and reports unread when a subclass sets it again after super().__init__()."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-hook-after/item" },
+      "removes": { "statuses": [401] },
+      "bug": "Flask runs hook_after.before_request(require_token) and sends 401 without a token. suss reads no before_request hooks registered on a blueprint, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-hook-order/item" },
+      "removes": { "statuses": [401, 403] },
+      "bug": "Flask runs hook_order's blueprint before_request hooks and sends 401 or 403 when the token or admin role is missing. suss reads no before_request hooks registered on a blueprint, so 401 and 403 are missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-g-ok/item" },
+      "removes": { "statuses": [401] },
+      "bug": "Flask runs g_ok's blueprint before_request hooks and sends 401 when no member header is sent. suss reads no before_request hooks registered on a blueprint, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/bp-g-reversed/item" },
+      "instead": { "statuses": [200] },
+      "bug": "Flask runs check_member before attach_member on g_reversed, so g.member is unset and 401 is always sent instead of 200. suss reads no blueprint before_request hooks, omits 401, and reports 200."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-on/secret" },
+      "removes": { "statuses": [401] },
+      "bug": "Flask runs cond_on.before_request(require_token) and sends 401 without a token. suss reads no before_request hooks registered on a blueprint, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/cond-env/secret" },
+      "removes": { "statuses": [401] },
+      "bug": "Flask runs cond_env.before_request(require_token) and sends 401 without a token. suss reads no before_request hooks registered on a blueprint, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/early" },
+      "removes": { "statuses": [401] },
+      "bug": "Flask runs cross_bp.before_request(require_token) for GET /cross-file/early and sends 401 without a token. suss reads no before_request hooks registered on a blueprint, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/cross-file/late" },
+      "removes": { "statuses": [401] },
+      "bug": "Flask runs cross_bp.before_request(require_token) for GET /cross-file/late and sends 401 without a token. suss reads no before_request hooks registered on a blueprint, so 401 is missing."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-override/item" },
+      "instead": { "statuses": [200, 502] },
+      "bug": "Flask-RESTX replaces the earlier 502 handler for OverrideBoomError with the later 503 handler on err_override_api. suss keeps 502 instead of 503."
+    },
+    {
+      "row": { "kind": "route", "path": "/err-scope/bp" },
+      "instead": { "statuses": [200, 502] },
+      "bug": "Flask-RESTX uses err_scope_api's 503 handler for AppBoomError on /err-scope/bp rather than the app api's 502 handler. suss takes the first handler registered for an exception class on whichever Api instance it belongs to, so /err-scope/bp gets 502."
+    },
+    {
+      "row": { "kind": "route" },
+      "adds": { "statuses": [419] },
+      "bug": "Flask runs @app.before_request on every request, and guard_app_before returns 419 only when request.path starts with /app-before/. suss does not filter app-level before_request statuses by request.path and attaches 419 to every route on app."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-g-ok/item",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBpGOk",
+        "statuses": [401]
+      },
+      "bug": "Flask sends 401 from g_ok's blueprint before_request hook. Because suss reads no blueprint before_request hooks, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-g-reversed/item",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBpGReversed",
+        "statuses": [401]
+      },
+      "bug": "Flask sends 401 from g_reversed's blueprint before_request hook. Because suss reads no blueprint before_request hooks, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-hook-after/item",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBpHookAfter",
+        "statuses": [401]
+      },
+      "bug": "Flask sends 401 from hook_after's blueprint before_request hook. Because suss reads no blueprint before_request hooks, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bp-hook-order/item",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBpHookOrder",
+        "statuses": [401, 403]
+      },
+      "bug": "Flask sends 401 and 403 from hook_order's blueprint before_request hooks. Because suss reads no blueprint before_request hooks, check flags the client's 401 and 403 branches as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cond-env/secret",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCondEnv",
+        "statuses": [401]
+      },
+      "bug": "Flask sends 401 from cond_env's blueprint before_request hook. Because suss reads no blueprint before_request hooks, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cond-on/secret",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCondOn",
+        "statuses": [401]
+      },
+      "bug": "Flask sends 401 from cond_on's blueprint before_request hook. Because suss reads no blueprint before_request hooks, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cross-file/early",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCrossEarly",
+        "statuses": [401]
+      },
+      "bug": "Flask sends 401 from cross_bp's blueprint before_request hook on GET /cross-file/early. Because suss reads no blueprint before_request hooks, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cross-file/late",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCrossLate",
+        "statuses": [401]
+      },
+      "bug": "Flask sends 401 from cross_bp's blueprint before_request hook on GET /cross-file/late. Because suss reads no blueprint before_request hooks, check flags the client's 401 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-override/item",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getErrOverride",
+        "statuses": [503]
+      },
+      "bug": "Flask-RESTX sends 503 from the overriding OverrideBoomError handler on /err-override/item. Because suss keeps 502 instead of 503, check flags the client's 503 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /err-scope/bp",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getErrScopeBp",
+        "statuses": [503]
+      },
+      "bug": "Flask-RESTX sends 503 from err_scope_api's AppBoomError handler on /err-scope/bp. Because suss takes the first registered handler for AppBoomError and attaches 502 instead of 503, check flags the client's 503 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /try-catch",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTryCatch",
+        "statuses": [500]
+      },
+      "bug": "Flask-RESTX sends 500 from GET /try-catch when _load_item raises. Because suss drops the 500 status from try/except, check flags the client's 500 branch as dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /bp-sibling/item",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBpSibling",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /bp-sibling/item. Because suss attaches 419 from @app.before_request to every route on app, check flags getBpSibling for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /cond-off/secret",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCondOff",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /cond-off/secret. Because suss attaches 419 from @app.before_request to every route on app, check flags getCondOff for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /default/tickets",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getDefaultTickets",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /default/tickets. Because suss attaches 419 from @app.before_request to every route on app, check flags getDefaultTickets for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /double-key/fresh",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getDoubleKeyFresh",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /double-key/fresh. Because suss attaches 419 from @app.before_request to every route on app, check flags getDoubleKeyFresh for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /overwrite-key",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getOverwriteKey",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /overwrite-key. Because suss attaches 419 from @app.before_request to every route on app, check flags getOverwriteKey for not handling 419."
+    }
+  ]
+}

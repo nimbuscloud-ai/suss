@@ -57,6 +57,8 @@ export interface RouteRequest extends OnVersions {
   readonly body?: unknown;
   /** Sent as the fields of a form. */
   readonly form?: Readonly<Record<string, string>>;
+  /** When true, the route is expected not to be served (404), and is recorded under `unserved`. */
+  readonly unserved?: true;
 }
 
 export interface GraphqlRequest extends OnVersions {
@@ -123,6 +125,8 @@ export interface Responses {
   /** Broker version or stand-in used while recording a queue app. */
   readonly broker?: string;
   readonly routes: readonly RouteResponses[];
+  /** Routes that `requests.json` probes as unserved (expected to respond 404). */
+  readonly unserved?: readonly RouteResponses[];
   readonly resolvers?: readonly ResolverResponses[];
   readonly sends?: readonly SendResponses[];
   readonly workers?: readonly WorkerResponses[];
@@ -511,20 +515,43 @@ export function routesOutOfStep(app: FrameworkApp): string[] {
     ]);
   }
 
+  const httpRequests = app.requests.filter(
+    (request): request is RouteRequest =>
+      !isGraphqlRequest(request) && !isQueueRequest(request),
+  );
   const requested = new Set(
-    app.requests
-      .filter(
-        (request): request is RouteRequest =>
-          !isGraphqlRequest(request) && !isQueueRequest(request),
-      )
+    httpRequests
+      .filter((request) => request.unserved !== true)
       .map((request) => request.route),
   );
   const sent = new Set(
     app.responses.routes.map((route) => `${route.method} ${route.path}`),
   );
+  const requestedUnserved = new Set(
+    httpRequests
+      .filter((request) => request.unserved === true)
+      .map((request) => request.route),
+  );
+  const recordedUnserved = app.responses.unserved ?? [];
+  const sentUnserved = new Set(
+    recordedUnserved.map((route) => `${route.method} ${route.path}`),
+  );
+  const wrongUnservedStatus = recordedUnserved
+    .filter((route) => route.statuses.length !== 1 || route.statuses[0] !== 404)
+    .map(
+      (route) =>
+        `unserved ${route.method} ${route.path} (${route.statuses.join(", ")})`,
+    );
   return sortedOutOfStep([
     ...[...requested].filter((route) => !sent.has(route)),
     ...[...sent].filter((route) => !requested.has(route)),
+    ...[...requestedUnserved]
+      .filter((route) => !sentUnserved.has(route))
+      .map((route) => `unserved ${route}`),
+    ...[...sentUnserved]
+      .filter((route) => !requestedUnserved.has(route))
+      .map((route) => `unserved ${route}`),
+    ...wrongUnservedStatus,
   ]);
 }
 

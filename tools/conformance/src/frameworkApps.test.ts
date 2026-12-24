@@ -244,6 +244,60 @@ describe("routesOutOfStep", () => {
     expect(routesOutOfStep(requested)).toEqual(["POST /widgets"]);
   });
 
+  it("checks unserved routes separately from served routes and requires 404", () => {
+    const withUnserved: FrameworkApp = {
+      ...app(),
+      requests: [
+        ...app().requests,
+        { route: "GET /dropped", url: "/dropped", unserved: true },
+      ],
+      responses: {
+        ...app().responses,
+        unserved: [{ method: "GET", path: "/dropped", statuses: [404] }],
+      },
+    };
+    expect(routesOutOfStep(withUnserved)).toEqual([]);
+    expect(
+      frameworkProblems(withUnserved, "route", [
+        {
+          kind: "route",
+          method: "GET",
+          path: "/widgets/{}",
+          statuses: [200, 404],
+        },
+      ]),
+    ).toEqual([]);
+    expect(
+      frameworkProblems(withUnserved, "route", [
+        {
+          kind: "route",
+          method: "GET",
+          path: "/widgets/{}",
+          statuses: [200, 404],
+        },
+        {
+          kind: "route",
+          method: "GET",
+          path: "/dropped",
+          statuses: [200],
+        },
+      ]),
+    ).toEqual([
+      'extra    route GET /dropped: { "method": "GET", "path": "/dropped", "statuses": [ 200 ] }',
+    ]);
+
+    const servedInstead: FrameworkApp = {
+      ...withUnserved,
+      responses: {
+        ...withUnserved.responses,
+        unserved: [{ method: "GET", path: "/dropped", statuses: [200] }],
+      },
+    };
+    expect(routesOutOfStep(servedInstead)).toEqual([
+      "unserved GET /dropped (200)",
+    ]);
+  });
+
   it("flags an unprobed non-Subscription GraphQL resolver as out of step, while allowing unprobed Subscription resolvers", () => {
     const graphqlApp: FrameworkApp = {
       name: "museum-gql",

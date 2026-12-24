@@ -1,0 +1,170 @@
+{
+  "requests": [
+    { "route": "GET /reassign/kept", "url": "/reassign/kept" },
+    { "route": "GET /reassign-first/a", "url": "/reassign-first/a" },
+    { "route": "GET /reassign-second/b", "url": "/reassign-second/b" },
+    {
+      "route": "GET /late-include/before-include",
+      "url": "/late-include/before-include"
+    },
+    {
+      "route": "GET /late-include/after-include",
+      "url": "/late-include/after-include"
+    },
+    { "route": "GET /if-kept/base", "url": "/if-kept/base" },
+    { "route": "GET /if-kept/after-if", "url": "/if-kept/after-if" },
+    { "route": "GET /if-replaced/after-if", "url": "/if-replaced/after-if" },
+    { "route": "GET /param-a/item", "url": "/param-a/item" },
+    { "route": "GET /param-b/item", "url": "/param-b/item" },
+    { "route": "GET /loop/alpha/ping", "url": "/loop/alpha/ping" },
+    { "route": "GET /loop/beta/ping", "url": "/loop/beta/ping" },
+    { "route": "GET /default/orders", "url": "/default/orders" },
+    { "route": "GET /default/tickets", "url": "/default/tickets" },
+    { "route": "GET /double-key/fresh", "url": "/double-key/fresh" },
+    { "route": "GET /reset/b", "url": "/reset/b" },
+    { "route": "GET /uncalled-reset/a", "url": "/uncalled-reset/a" },
+    { "route": "GET /uncalled-reset/b", "url": "/uncalled-reset/b" },
+
+    { "route": "GET /if-status", "url": "/if-status?alt=0" },
+    { "route": "GET /if-status", "url": "/if-status?alt=1" },
+    { "route": "GET /loop-status", "url": "/loop-status" },
+    { "route": "GET /loop-status", "url": "/loop-status?items=warn" },
+    { "route": "GET /loop-status", "url": "/loop-status?items=warn,bad" },
+    { "route": "GET /default-status", "url": "/default-status" },
+    { "route": "GET /default-status", "url": "/default-status?created=1" },
+    { "route": "GET /overwrite-status", "url": "/overwrite-status" },
+    {
+      "route": "GET /overwrite-both-arms",
+      "url": "/overwrite-both-arms?mode=old"
+    },
+    {
+      "route": "GET /overwrite-both-arms",
+      "url": "/overwrite-both-arms?mode=new"
+    },
+    { "route": "GET /overwrite-key", "url": "/overwrite-key" },
+    { "route": "GET /arm-ends", "url": "/arm-ends" },
+    {
+      "route": "GET /arm-ends",
+      "url": "/arm-ends",
+      "headers": { "x-allow": "1" }
+    },
+    { "route": "GET /try-catch", "url": "/try-catch?id=1" },
+    { "route": "GET /try-catch", "url": "/try-catch?id=missing" },
+    { "route": "GET /try-finally", "url": "/try-finally?id=1" },
+    { "route": "GET /try-finally", "url": "/try-finally?id=missing" },
+    { "route": "GET /subclass-field", "url": "/subclass-field" },
+
+    { "route": "GET /router-dep/item", "url": "/router-dep/item" },
+    {
+      "route": "GET /router-dep/item",
+      "url": "/router-dep/item",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /router-dep/both", "url": "/router-dep/both" },
+    {
+      "route": "GET /router-dep/both",
+      "url": "/router-dep/both",
+      "headers": { "x-token": "ok" }
+    },
+    {
+      "route": "GET /router-dep/both",
+      "url": "/router-dep/both",
+      "headers": { "x-token": "ok", "x-role": "admin" }
+    },
+
+    { "route": "GET /dep-order/ok", "url": "/dep-order/ok" },
+    {
+      "route": "GET /dep-order/ok",
+      "url": "/dep-order/ok",
+      "headers": { "x-member": "ada" }
+    },
+    {
+      "route": "GET /dep-order/reversed",
+      "url": "/dep-order/reversed",
+      "headers": { "x-member": "ada" }
+    },
+
+    { "route": "GET /include-dep/item", "url": "/include-dep/item" },
+    {
+      "route": "GET /include-dep/item",
+      "url": "/include-dep/item",
+      "headers": { "x-token": "ok" }
+    },
+
+    { "route": "GET /cond-on/secret", "url": "/cond-on/secret" },
+    {
+      "route": "GET /cond-on/secret",
+      "url": "/cond-on/secret",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /cond-off/secret", "url": "/cond-off/secret" },
+    { "route": "GET /cond-env/secret", "url": "/cond-env/secret" },
+    {
+      "route": "GET /cond-env/secret",
+      "url": "/cond-env/secret",
+      "headers": { "x-token": "ok" }
+    },
+
+    { "route": "GET /mw-after/item", "url": "/mw-after/item" },
+    {
+      "route": "GET /mw-after/item",
+      "url": "/mw-after/item",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /mw-lifo/outer-writes", "url": "/mw-lifo/outer-writes" },
+    {
+      "route": "GET /mw-lifo/outer-writes",
+      "url": "/mw-lifo/outer-writes",
+      "headers": { "x-member": "ada" }
+    },
+    {
+      "route": "GET /mw-lifo/inner-writes",
+      "url": "/mw-lifo/inner-writes",
+      "headers": { "x-member": "ada" }
+    },
+
+    { "route": "GET /cross-file/early", "url": "/cross-file/early" },
+    {
+      "route": "GET /cross-file/early",
+      "url": "/cross-file/early",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /cross-file/late", "url": "/cross-file/late" },
+    {
+      "route": "GET /cross-file/late",
+      "url": "/cross-file/late",
+      "headers": { "x-token": "ok" }
+    },
+
+    { "route": "GET /err-before/item", "url": "/err-before/item" },
+    { "route": "GET /err-before/item", "url": "/err-before/item?fail=1" },
+    { "route": "GET /err-after/item", "url": "/err-after/item" },
+    { "route": "GET /err-after/item", "url": "/err-after/item?fail=1" },
+    { "route": "GET /err-override/item", "url": "/err-override/item" },
+    { "route": "GET /err-override/item", "url": "/err-override/item?fail=1" },
+
+    { "route": "GET /twice", "url": "/twice" },
+
+    {
+      "route": "GET /reassign/dropped",
+      "url": "/reassign/dropped",
+      "unserved": true
+    },
+    {
+      "route": "GET /reassign-first/b",
+      "url": "/reassign-first/b",
+      "unserved": true
+    },
+    {
+      "route": "GET /reassign-second/a",
+      "url": "/reassign-second/a",
+      "unserved": true
+    },
+    {
+      "route": "GET /if-replaced/base",
+      "url": "/if-replaced/base",
+      "unserved": true
+    },
+    { "route": "GET /reset/a", "url": "/reset/a", "unserved": true }
+  ]
+}

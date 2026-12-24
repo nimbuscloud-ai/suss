@@ -289,8 +289,9 @@ async function statusOfRequest(
 async function sendAll(
   app: FrameworkApp,
   port: number,
-): Promise<RouteResponses[]> {
+): Promise<{ routes: RouteResponses[]; unserved: RouteResponses[] }> {
   const byRoute = new Map<string, RouteResponses>();
+  const byUnserved = new Map<string, RouteResponses>();
   for (const request of app.requests) {
     if (isGraphqlRequest(request) || isQueueRequest(request)) {
       throw new Error(
@@ -299,6 +300,21 @@ async function sendAll(
     }
 
     const status = await statusOfRequest(request, port);
+    if (request.unserved === true) {
+      if (status !== 404) {
+        throw new Error(
+          `Unserved route ${request.route} returned ${status} for ${request.url}, expected 404.`,
+        );
+      }
+      const earlier = byUnserved.get(request.route)?.statuses ?? [];
+      byUnserved.set(request.route, {
+        ...routeOf(request),
+        statuses: sortedSet([...earlier, status]),
+      });
+      console.log(`unserved ${request.route}  ${request.url}  ${status}`);
+      continue;
+    }
+
     const earlier = byRoute.get(request.route)?.statuses ?? [];
     byRoute.set(request.route, {
       ...routeOf(request),
@@ -306,7 +322,7 @@ async function sendAll(
     });
     console.log(`${request.route}  ${request.url}  ${status}`);
   }
-  return [...byRoute.values()];
+  return { routes: [...byRoute.values()], unserved: [...byUnserved.values()] };
 }
 
 const INTROSPECTION_QUERY = `
@@ -770,10 +786,11 @@ export async function responsesOf(
       };
     }
 
-    const routes = await sendAll(app, port);
+    const { routes, unserved } = await sendAll(app, port);
     return {
       packages,
       routes: inPathOrder(routes),
+      ...(unserved.length === 0 ? {} : { unserved: inPathOrder(unserved) }),
     };
   } finally {
     process.off("SIGINT", interrupted);
@@ -811,9 +828,13 @@ function writeResponses(app: FrameworkApp, responses: Responses): void {
     );
   } else {
     const lines = responses.routes.map((route) => JSON.stringify(route));
+    const unservedBlock =
+      responses.unserved !== undefined && responses.unserved.length > 0
+        ? `,\n"unserved": [\n${responses.unserved.map((route) => JSON.stringify(route)).join(",\n")}\n]`
+        : "";
     fs.writeFileSync(
       file,
-      `{\n"packages": ${JSON.stringify(responses.packages)},\n"routes": [\n${lines.join(",\n")}\n]\n}\n`,
+      `{\n"packages": ${JSON.stringify(responses.packages)},\n"routes": [\n${lines.join(",\n")}\n]${unservedBlock}\n}\n`,
     );
   }
   const formatted = spawnSync("npx", ["biome", "format", "--write", file], {

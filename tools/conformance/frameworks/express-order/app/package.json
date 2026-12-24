@@ -1,0 +1,16 @@
+{
+  "name": "express-order",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "express": "5.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}
