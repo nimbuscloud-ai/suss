@@ -62,6 +62,7 @@ export {
   HOLDERS_QUESTION,
   heldUsesOf,
   readHeldUses,
+  TAKEN_OUT_QUESTION,
 } from "./heldBy.js";
 export { boundByImport } from "./importBinding.js";
 export { type LoopedRead, loopedReadOf } from "./loopedRead.js";

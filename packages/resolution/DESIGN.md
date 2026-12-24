@@ -1513,10 +1513,18 @@ heldBy(x, y)                     the value built at x is held at y: x
                                  own listed in returnsReceiver, or a
                                  read of it off an object it is written
                                  into, wherever that object goes
+writtenAs(x, z)                  x is the function or object literal z
+                                 under another name, or as a member of
+                                 an object, so a call of x runs z with
+                                 the same arguments
+wantedHeldAt(x, y)               each of those places
 wantedHeldCall(x, c, n)          the method n is called on it at c
 wantedHeldArgument(x, c)         it is passed to the call c
 wantedHeldInto(x, c)             c is one of those, and goes to a project
                                  function whose parameter takes it
+wantedHeldTaken(x, c)            the same, found by following what c calls
+                                 with `writtenAs`, when `wantedTakenOut(x)`
+                                 is asked too
 wantedHeldStored(x, o)           it is held by the object o, stored on
                                  it, or stored under a key of it
 wantedHeldPartCall(x, c, n)      a method is called on its member n at c
@@ -1532,6 +1540,14 @@ code, since a call whose function is in the run is one suss reads. The
 reader decides what each call means: a method the pack reads or lists
 as unable to serve, a library call the pack lists as one that runs the
 app as it is, or anything else, which may serve any path.
+
+A reader of routes doesn't ask `wantedTakenOut`. After
+`const { mountPages } = require("./pages")`, route discovery asks the
+function who calls it and doesn't find `mountPages(app)`, so the routes
+in there aren't listed. The call has to stay in the list of what wasn't
+read, or a request to one of them would be reported as going nowhere. A
+reader that looks for writes to an object finds them from the object's
+side, so it asks both.
 
 Python and TypeScript ask this question. TypeScript reads the facts of
 every file a registering pack applies to before discovery starts, so

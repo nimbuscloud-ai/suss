@@ -3,7 +3,7 @@
 import { Node, type SourceFile } from "ts-morph";
 
 import type { HeldUses } from "@suss/resolution";
-import type { ResolutionStore } from "../facts/store.js";
+import type { HeldUsesOptions, ResolutionStore } from "../facts/store.js";
 
 /**
  * Where the value built at each key goes. A function it is passed to may
@@ -13,12 +13,13 @@ import type { ResolutionStore } from "../facts/store.js";
 export function settledUsesOf(
   keys: readonly string[],
   resolution: ResolutionStore,
+  options?: HeldUsesOptions,
 ): ReadonlyMap<string, HeldUses> {
   const { nodeOf } = resolution.factAccess();
   const read = new Set<SourceFile>();
   const followed = new Set<string>();
   while (keys.length > 0) {
-    const uses = resolution.heldUsesOf(keys);
+    const uses = resolution.heldUsesOf(keys, options);
     const passedTo = [...uses.values()]
       .flatMap((one) => one.arguments)
       .filter((call) => !followed.has(call));

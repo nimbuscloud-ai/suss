@@ -5,33 +5,35 @@
  *
  * The fact layer follows the config, the map, each type's object and the
  * function under a field, so a map assembled across several modules
- * comes out the same as one written inline at the construction. The
- * evaluator says which fields the map may have besides those, since a
- * client selecting a field nobody lists is reported.
+ * comes out the same as one written inline at the construction. It also
+ * says which parts of the map it couldn't follow, since a client
+ * selecting a field nobody lists is reported.
  */
 
-import { Node, type ObjectLiteralExpression, type SourceFile } from "ts-morph";
-
-import { force } from "@suss/values";
-
-import { ResolutionStore } from "../facts/store.js";
-import { evaluatedValue } from "../values/evaluator.js";
-import { callsResolvingTo } from "./importedCalls.js";
 import {
-  arrayElementsOf,
+  Node,
+  type ObjectLiteralExpression,
+  type SourceFile,
+  SyntaxKind,
+} from "ts-morph";
+
+import { factKeyOf } from "../facts/extract.js";
+import { ResolutionStore } from "../facts/store.js";
+import { callsResolvingTo } from "./importedCalls.js";
+import { laterWritesTo } from "./laterWrites.js";
+import { memberFunctionOf, membersOf } from "./objectMembers.js";
+import {
+  arrayLiteralOf,
   couldNameAValue,
   objectLiteralOf,
-  propertiesOf,
-  propertyFunctionOf,
-  propertyKeyOf,
   propertyOf,
-  propertyValueOf,
   unreadSpreadsOf,
+  writtenNodeOf,
 } from "./resolveValue.js";
 
 import type { DiscoveryPattern } from "@suss/extractor";
-import type { Value } from "@suss/values";
 import type { FunctionRoot } from "../conditions.js";
+import type { ObjectMember, ObjectMembers } from "./objectMembers.js";
 import type { DiscoveredUnit } from "./shared.js";
 
 /**
@@ -83,10 +85,7 @@ export function discoverResolverMaps(
       return [];
     }
 
-    const fields =
-      map === null
-        ? [unread(null, server)]
-        : mapsIn(map, store).flatMap((one) => fieldsOf(one, store));
+    const fields = map === null ? [unread(null, server)] : fieldsIn(map, store);
     const schema = config === null ? {} : schemaOf(config, store);
     return fields
       .filter(({ type }) => type === null || !excluded.has(type))
@@ -145,110 +144,98 @@ function unread(type: string | null, at: Node): MapField {
   return { type, field: null, func: null, at };
 }
 
-/** The maps a server is given, which may be one map or a list of them. */
-function mapsIn(value: Node, store: ResolutionStore): Node[] {
-  return arrayElementsOf(value, store) ?? [value];
+/** The fields of what a server is given, which may be one map or a list of them. */
+function fieldsIn(value: Node, store: ResolutionStore): MapField[] {
+  const list = arrayLiteralOf(value, store);
+  if (list === null) {
+    return fieldsOf(value, store);
+  }
+  const later = laterWritesTo([list], store).get(list);
+  const [added] = [
+    ...(later?.unread ?? []),
+    ...(later?.set ?? []).map(({ at }) => at),
+  ];
+  return [
+    ...list.getElements().flatMap((one) => fieldsOf(one, store)),
+    ...(added === undefined ? [] : [unread(null, added)]),
+  ];
 }
 
 function fieldsOf(map: Node, store: ResolutionStore): MapField[] {
   const object = objectLiteralOf(map, store);
-  const written = propertiesByKey(object, store);
-  const known = recordOf(evaluatedValue(map, store));
-  const types = new Set([...written.keys(), ...(known?.fields.keys() ?? [])]);
+  const known = object === null ? null : membersOf([object], store).get(object);
+  if (known === null || known === undefined) {
+    return [unread(null, map)];
+  }
+
+  const types = [...known.members].map(([type, member]) => ({
+    type,
+    member,
+    object: member.value === null ? null : objectLiteralOf(member.value, store),
+  }));
+  const fields = membersOf(
+    types.flatMap(({ object }) => object ?? []),
+    store,
+  );
   return [
-    ...[...types].flatMap((type) =>
+    ...types.flatMap(({ type, member, object }) =>
       fieldsOfType(
         type,
-        written.get(type) ?? map,
-        known?.fields.get(type)?.value ?? null,
+        member,
+        object === null ? undefined : fields.get(object),
         store,
       ),
     ),
-    ...(known === null || known.open
-      ? [unread(null, firstUnreadSpread(object, store) ?? map)]
-      : []),
+    ...known.unread.slice(0, 1).map((part) => unread(null, part)),
   ];
 }
 
 /**
- * One type's fields: each with a function the store finds, and for a type
- * a client selects from, each one the evaluator knows of besides. `at` is
- * the type's own property, or the map when the type was added to it.
+ * One type's fields. A type that a client selects from also lists a field
+ * whose function suss didn't find, and says so when its object went unread.
  */
 function fieldsOfType(
   type: string,
-  at: Node,
-  value: Value | null,
+  { at, changedAt }: ObjectMember,
+  known: ObjectMembers | undefined,
   store: ResolutionStore,
 ): MapField[] {
-  const held = propertyValueOf(at);
-  const object = held === null ? null : objectLiteralOf(held, store);
-  const written = [...propertiesByKey(object, store)].map(
-    ([field, property]): MapField => ({
-      type,
-      field,
-      func: propertyFunctionOf(property, store),
-      at: property,
-    }),
-  );
-  const known = value === null ? null : recordOf(value);
-  const rest = unread(type, firstUnreadSpread(object, store) ?? at);
-  if (!ROOT_TYPES.has(type)) {
-    return [
-      ...written.filter(({ func }) => func !== null),
-      ...(known?.open === true ? [rest] : []),
-    ];
+  const isRoot = ROOT_TYPES.has(type);
+  if (known === undefined) {
+    return isRoot ? [unread(type, at)] : [];
   }
-
-  const fields = new Set(written.map(({ field }) => field));
-  const added = [...(known?.fields.keys() ?? [])]
-    .filter((field) => !fields.has(field))
-    .map((field): MapField => ({ type, field, func: null, at }));
-  const plain = new Set(
-    [...(known?.fields ?? [])]
-      .filter(([, given]) => PLAIN_VALUES.has(force(given.value).kind))
-      .map(([field]) => field),
-  );
-  return [
-    ...[...written, ...added].filter(
-      ({ field, func }) => func !== null || field === null || !plain.has(field),
-    ),
-    ...(known === null || known.open ? [rest] : []),
-  ];
+  const [rest] = [...known.unread, ...(changedAt === null ? [] : [changedAt])];
+  const fields = [...known.members].flatMap(([field, member]): MapField[] => {
+    const func = memberFunctionOf(member, store);
+    const isListed = func !== null || (isRoot && !hasPlainValue(member, store));
+    return isListed ? [{ type, field, func, at: member.at }] : [];
+  });
+  return [...fields, ...(rest === undefined ? [] : [unread(type, rest)])];
 }
 
 /** What a server can't call or subscribe to, so a field set to one has no resolver. */
-const PLAIN_VALUES: ReadonlySet<Value["kind"]> = new Set([
-  "string",
-  "constant",
-  "sequence",
+const PLAIN_VALUES: ReadonlySet<SyntaxKind> = new Set([
+  SyntaxKind.StringLiteral,
+  SyntaxKind.NoSubstitutionTemplateLiteral,
+  SyntaxKind.TemplateExpression,
+  SyntaxKind.NumericLiteral,
+  SyntaxKind.PrefixUnaryExpression,
+  SyntaxKind.TrueKeyword,
+  SyntaxKind.FalseKeyword,
+  SyntaxKind.NullKeyword,
+  SyntaxKind.ArrayLiteralExpression,
 ]);
 
-/** An object's properties by the key each is set under. A computed key that doesn't settle has none. */
-function propertiesByKey(
-  object: ObjectLiteralExpression | null,
+function hasPlainValue(
+  { value, isSetAgain }: ObjectMember,
   store: ResolutionStore,
-): Map<string, Node> {
-  const byKey = new Map<string, Node>();
-  for (const property of object === null ? [] : propertiesOf(object, store)) {
-    const key = propertyKeyOf(property, store);
-    if (key !== null) {
-      byKey.set(key, property);
-    }
+): boolean {
+  if (value === null || isSetAgain) {
+    return false;
   }
-  return byKey;
-}
-
-function recordOf(value: Value): Extract<Value, { kind: "record" }> | null {
-  const forced = force(value);
-  return forced.kind === "record" ? forced : null;
-}
-
-function firstUnreadSpread(
-  object: ObjectLiteralExpression | null,
-  store: ResolutionStore,
-): Node | undefined {
-  return object === null ? undefined : unreadSpreadsOf(object, store)[0];
+  // The rules follow a name or a call, and have no answer for a literal.
+  const written = writtenNodeOf(value, store) ?? factKeyOf(value);
+  return PLAIN_VALUES.has(written.getKind());
 }
 
 /**
