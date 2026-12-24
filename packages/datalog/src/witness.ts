@@ -61,6 +61,7 @@ export type Proof =
   | ProofDerived
   | { kind: "fact"; relation: string; tuple: Tuple }
   | { kind: "absence"; relation: string; tuple: Tuple }
+  | { kind: "comparison"; relation: string; tuple: Tuple }
   | {
       kind: "truncated";
       relation: string;
@@ -117,6 +118,11 @@ const premiseOf: Record<
     walk(db, match.relation, match.tuple, depth, path),
   absence: (_db, match) => ({
     kind: "absence",
+    relation: match.relation,
+    tuple: match.tuple,
+  }),
+  comparison: (_db, match) => ({
+    kind: "comparison",
     relation: match.relation,
     tuple: match.tuple,
   }),
