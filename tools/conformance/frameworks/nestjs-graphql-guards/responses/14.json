@@ -1,0 +1,33 @@
+{
+  "packages": { "@nestjs/graphql": "14.3.0", "@nestjs/core": "12.7.6" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Query",
+      "field": "auditLog",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Sign in required"]
+    },
+    {
+      "type": "Query",
+      "field": "pendingCount",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Sign in required"]
+    },
+    {
+      "type": "Query",
+      "field": "publicNote",
+      "args": [],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Query",
+      "field": "secretNote",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Sign in required"]
+    }
+  ]
+}

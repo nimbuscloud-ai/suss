@@ -1,0 +1,9 @@
+{
+  "protocol": "graphql",
+  "lang": "ruby",
+  "packs": ["graphql-ruby=suss.graphql-ruby.json"],
+  "install": "bundler",
+  "start": ["bundle", "exec", "ruby", "server.rb"],
+  "packages": ["graphql"],
+  "versions": ["2"]
+}

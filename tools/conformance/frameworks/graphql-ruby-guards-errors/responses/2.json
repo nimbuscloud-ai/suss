@@ -1,0 +1,66 @@
+{
+  "packages": { "graphql": "2.6.17" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "AdminReport",
+      "field": "auditLog",
+      "args": [],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "AdminReport",
+      "field": "pendingCount",
+      "args": [],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Order",
+      "field": "total",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Total unavailable"]
+    },
+    {
+      "type": "Query",
+      "field": "account",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Sign in required"]
+    },
+    {
+      "type": "Query",
+      "field": "adminReport",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Unauthorized access to AdminReport"]
+    },
+    {
+      "type": "Query",
+      "field": "checkCoupon",
+      "args": ["code"],
+      "outcomes": ["error", "value"],
+      "errors": ["Invalid coupon"]
+    },
+    {
+      "type": "Query",
+      "field": "order",
+      "args": ["id"],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "publicNote",
+      "args": [],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Query",
+      "field": "secretNote",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Unauthorized access to secretNote"]
+    },
+    { "type": "Query", "field": "shopName", "args": [], "outcomes": ["value"] }
+  ]
+}

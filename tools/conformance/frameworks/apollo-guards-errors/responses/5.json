@@ -1,0 +1,34 @@
+{
+  "packages": { "@apollo/server": "5.5.5", "graphql": "16.15.0" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Order",
+      "field": "total",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Total unavailable"]
+    },
+    {
+      "type": "Query",
+      "field": "account",
+      "args": [],
+      "outcomes": ["error", "value"],
+      "errors": ["Sign in required"]
+    },
+    {
+      "type": "Query",
+      "field": "checkCoupon",
+      "args": ["code"],
+      "outcomes": ["error", "value"],
+      "errors": ["Invalid coupon"]
+    },
+    {
+      "type": "Query",
+      "field": "order",
+      "args": ["id"],
+      "outcomes": ["null", "value"]
+    },
+    { "type": "Query", "field": "shopName", "args": [], "outcomes": ["value"] }
+  ]
+}

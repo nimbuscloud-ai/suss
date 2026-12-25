@@ -1,0 +1,35 @@
+{
+  "requests": [
+    {
+      "field": "Query.secretNote",
+      "query": "query { secretNote }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.secretNote",
+      "query": "query { secretNote }"
+    },
+    {
+      "field": "Query.publicNote",
+      "query": "query { publicNote }"
+    },
+    {
+      "field": "Query.auditLog",
+      "query": "query { auditLog }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.auditLog",
+      "query": "query { auditLog }"
+    },
+    {
+      "field": "Query.pendingCount",
+      "query": "query { pendingCount }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.pendingCount",
+      "query": "query { pendingCount }"
+    }
+  ]
+}
