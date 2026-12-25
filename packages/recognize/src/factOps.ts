@@ -1486,6 +1486,13 @@ class FactValue implements ValueOps {
       : each.flatMap((key) => factCallOps(key, this.facts) ?? []);
   }
 
+  earlierCalls(): readonly CallOps[] {
+    return (this.facts.builtEarlier?.(this.key) ?? []).flatMap(
+      (key) =>
+        factCallOps(constructionMadeBy(key, this.facts), this.facts) ?? [],
+    );
+  }
+
   nothing(): boolean {
     return this.facts.writesNothing?.(this.key) ?? false;
   }

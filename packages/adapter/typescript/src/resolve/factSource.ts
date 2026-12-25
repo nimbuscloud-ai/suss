@@ -160,6 +160,8 @@ export function factSourceFor(
       at(key, [], (node) =>
         store.resolveEachWritten(node).map((one) => nodeId(peelValue(one))),
       ),
+    builtEarlier: (key) =>
+      at(key, [], (node) => store.builtEarlier(node).map(nodeId)),
     propertyWritesOf: (path) => store.watchedWritesThrough(path),
     anchorCalls: (key, origin) =>
       at(key, [], (node) =>

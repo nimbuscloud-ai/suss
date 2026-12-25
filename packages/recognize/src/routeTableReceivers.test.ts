@@ -43,6 +43,8 @@ interface ValueSpec {
   readonly built?: CallOps;
   /** The calls a name assigned more than one is written as. */
   readonly writtenAs?: readonly CallOps[];
+  /** For a name that each write gives the same call, the calls before the last. */
+  readonly earlier?: readonly CallOps[];
   /** The collection a loop variable takes its elements from. */
   readonly element?: ValueOps;
   /** The collection a loop takes each element of apart, with this value one of the parts. */
@@ -64,6 +66,7 @@ function value(spec: ValueSpec): ValueOps {
     asCall: (how?: { follow: string }) =>
       how === undefined ? null : (spec.built ?? null),
     asCalls: () => spec.writtenAs ?? [],
+    earlierCalls: () => spec.earlier ?? [],
     element: () => spec.element ?? null,
     elementPart: () => spec.elementPart ?? null,
     returnedItems: () => spec.returned ?? null,
@@ -392,6 +395,27 @@ describe("a route table whose entries are made on a value", () => {
         ]),
       ),
     ).toEqual(["GET /v1/items/ list", "GET /v2/items/ list"]);
+  });
+
+  it("serves the entries of a router and of the one a branch may put in its place, each once", () => {
+    const root = app();
+    const first = router();
+    const again = router();
+    const either = value({ source: "items", built: again, earlier: [first] });
+    expect(
+      said(
+        compose([
+          {
+            path: MAIN,
+            calls: [root, first, again, include(root, either, path("/v1"))],
+            decorated: [
+              under(fn("before"), get(first, "/before")),
+              under(fn("after"), get(again, "/after")),
+            ],
+          },
+        ]),
+      ),
+    ).toEqual(["GET /v1/before before", "GET /v1/after after"]);
   });
 
   it("reads a call made on the value whose handler is an argument, and no decorator of a role whose handler is not decorated", () => {
