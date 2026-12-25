@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { partsThatSay } from "./mentions.js";
+import { type AskedName, mentionsOf, partsThatSay } from "./mentions.js";
 
 /** Whether `part` of the source says one of the words. */
 function says(
@@ -45,5 +45,51 @@ describe("partsThatSay", () => {
   it("counts from where a part of a file starts", () => {
     expect(says(["id"], SOURCE, "save(id)", 200)).toBe(true);
     expect(says(["id"], SOURCE, "done()", 200)).toBe(false);
+  });
+});
+
+describe("mentionsOf", () => {
+  /** The lines of a source, each a function with the name it starts with. */
+  const LINES = [
+    "sets: url = '/a'; return",
+    "runs: sets()",
+    "outer: runs()",
+    "logs: return 1",
+    "asks: logs()",
+  ];
+  const SOURCE = LINES.join("\n");
+  const functions = LINES.map((line) => ({
+    name: line.slice(0, line.indexOf(":")),
+    start: SOURCE.indexOf(line),
+    end: SOURCE.indexOf(line) + line.length,
+  }));
+  const asking = (...names: AskedName[]) =>
+    mentionsOf({ source: SOURCE, names, functions, leaving: ["return"] });
+  const spanOf = (name: string) => {
+    const found = functions.find((one) => one.name === name);
+    return [found?.start ?? -1, found?.end ?? -1] as const;
+  };
+
+  it("finds the functions that use the name, and the ones that call them", () => {
+    const { callable } = asking({ text: "url", owner: null });
+    expect([...callable].sort()).toEqual(["outer", "runs", "sets"]);
+  });
+
+  it("looks into a function for the name, and not for a way out of it", () => {
+    const { inPart, inFunction } = asking({ text: "url", owner: null });
+    expect(inFunction(...spanOf("outer"))).toBe(true);
+    expect(inPart(...spanOf("logs"))).toBe(true);
+    expect(inFunction(...spanOf("logs"))).toBe(false);
+    expect(inPart(...spanOf("asks"))).toBe(false);
+  });
+
+  it("leaves out the function a local belongs to, and what calls it", () => {
+    const [start, end] = spanOf("sets");
+    const { callable, inFunction } = asking({
+      text: "url",
+      owner: { start, end },
+    });
+    expect([...callable]).toEqual([]);
+    expect(inFunction(start, end)).toBe(true);
   });
 });

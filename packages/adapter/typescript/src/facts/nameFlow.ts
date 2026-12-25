@@ -12,7 +12,13 @@ import { ts } from "ts-morph";
 import { isAssignmentOperator } from "../walk/nameWrites.js";
 import { runsNothing } from "../walk/rawDescent.js";
 
-import type { Flow, InlineFlow, Part, Parts } from "@suss/resolution";
+import type {
+  Flow,
+  InlineFlow,
+  NamedFunction,
+  Part,
+  Parts,
+} from "@suss/resolution";
 
 const Kind = ts.SyntaxKind;
 
@@ -539,19 +545,19 @@ function classFlow(
   };
 }
 
-/** Every name a function or a class is called by in a file, for finding where one is first mentioned. */
-export function functionNamesIn(file: ts.SourceFile): ReadonlySet<string> {
-  const names = new Set<string>();
+/** Every function and class in a file that has a name other code calls it by. */
+export function functionsWithNamesIn(file: ts.SourceFile): NamedFunction[] {
+  const found: NamedFunction[] = [];
   const visit = (node: ts.Node): undefined => {
     const name = nameCalledBy(node);
     if (name !== null && ts.isIdentifier(name)) {
-      names.add(name.text);
+      found.push({ name: name.text, start: node.pos, end: node.end });
     }
     ts.forEachChild(node, visit);
     return undefined;
   };
   visit(file);
-  return names;
+  return found;
 }
 
 function nameCalledBy(node: ts.Node): ts.Node | null {
