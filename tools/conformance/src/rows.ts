@@ -219,7 +219,7 @@ const KEY_OF: KeyOf = {
     `send ${row.messageBus} ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
   worker: (row) => `worker ${row.messageBus} ${row.channel} ${row.handler}`,
   result: (row) => `result ${row.messageBus} ${row.channel} ${row.from}`,
-  store: (row) => `store${row.system}:${row.table} ${row.access}`,
+  store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   access: (row) => `access ${row.unit} ${row.access} ${row.table}`,
   end: (row) => `end ${row.unit}`,
   failure: (row) => `failure ${row.unit} ${row.error}`,
