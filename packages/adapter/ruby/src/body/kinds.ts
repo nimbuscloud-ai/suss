@@ -5,10 +5,47 @@
  */
 
 export const KINDS = {
-  /** Each makes steps and never has a value. */
-  statements: ["alias", "begin_block", "undef"],
+  /** Each makes steps, and its value goes where somebody asks for it. */
+  statements: [
+    "alias",
+    "assignment",
+    "begin",
+    "begin_block",
+    "operator_assignment",
+    "parenthesized_statements",
+    "undef",
 
-  /** Each has a value, and many make steps before it. An `if`, a loop and a `return` do too. */
+    "case",
+    "case_match",
+    "conditional",
+    "if",
+    "if_modifier",
+    "match_pattern",
+    "test_pattern",
+    "unless",
+    "unless_modifier",
+
+    "break",
+    "for",
+    "next",
+    "redo",
+    "rescue_modifier",
+    "retry",
+    "return",
+    "until",
+    "until_modifier",
+    "while",
+    "while_modifier",
+
+    // A `def` gives a symbol.
+    "class",
+    "method",
+    "module",
+    "singleton_class",
+    "singleton_method",
+  ],
+
+  /** Each is one value in a body. `a && b` and `a&.b` are statements all the same. */
   expressions: [
     "class_variable",
     "constant",
@@ -44,45 +81,11 @@ export const KINDS = {
     "string_array",
     "symbol_array",
 
-    "assignment",
     "binary",
     "call",
-    "operator_assignment",
-    "parenthesized_statements",
+    "lambda",
     "unary",
     "yield",
-
-    "case",
-    "case_match",
-    "conditional",
-    "if",
-    "if_modifier",
-    "match_pattern",
-    "test_pattern",
-    "unless",
-    "unless_modifier",
-
-    "break",
-    "for",
-    "next",
-    "redo",
-    "retry",
-    "return",
-    "until",
-    "until_modifier",
-    "while",
-    "while_modifier",
-
-    "begin",
-    "rescue_modifier",
-
-    // A `def` gives a symbol.
-    "class",
-    "lambda",
-    "method",
-    "module",
-    "singleton_class",
-    "singleton_method",
   ],
 
   /** Each takes a value apart, as the left side of `a, b = pair` does, or an `in`. */

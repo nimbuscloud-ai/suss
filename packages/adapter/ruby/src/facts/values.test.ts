@@ -1328,8 +1328,8 @@ describe("ruby value facts", () => {
     const [funcKey] = rows(db, "func")[0] ?? [];
     const [[, join] = []] = rowsOf(db, "binds", lastKeyOf(source, "thing"));
     expect(rowsOf(db, "mayHold", join).map((row) => row[1])).toEqual([
-      keyOf(source, "Entity.all"),
       `${funcKey}#thing`,
+      keyOf(source, "Entity.all"),
     ]);
     expect(rowsOf(db, "writesAllStated", join)).toHaveLength(1);
     // Callers pass the parameter's own key a value, so no write goes on it.
