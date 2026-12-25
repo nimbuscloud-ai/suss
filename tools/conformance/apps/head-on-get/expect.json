@@ -1,0 +1,32 @@
+{
+  "app": "head-on-get",
+  "rows": [
+    {
+      "kind": "route",
+      "method": "GET",
+      "path": "/head-check",
+      "statuses": [200],
+      "bodyRequired": [],
+      "requestRead": {},
+      "responds": { "200": ["ok"] }
+    },
+    {
+      "kind": "client",
+      "unit": "getHeadCheck",
+      "method": "GET",
+      "path": "/head-check",
+      "handles": [],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
+      "unit": "headHeadCheck",
+      "method": "HEAD",
+      "path": "/head-check",
+      "handles": [],
+      "reads": [],
+      "when": "always"
+    }
+  ]
+}

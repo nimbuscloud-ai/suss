@@ -1,0 +1,103 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/bound/secret" },
+      "removes": { "statuses": [403] },
+      "bug": "boundRouter.use(requireRole.bind(null, 'admin')) guards GET /bound/secret with 403. suss does not follow the bound middleware and reports 200 alone."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bound/secret",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBoundSecret",
+        "statuses": [403]
+      },
+      "bug": "Because suss misses the 403 from the bound guard, it warns at high confidence that getBoundSecret's 403 branch is dead."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/bound-err/fail" },
+      "adds": { "statuses": [500] },
+      "removes": { "statuses": [503] },
+      "bug": "sendBoundError.bind(null, 503) leaves four parameters so Express treats it as error middleware sending 503. suss misses the bound error handler and reports 500."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /bound-err/fail",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBoundErrorFail",
+        "statuses": [500]
+      },
+      "bug": "Because suss reports 500 instead of 503 for the bound error handler, it warns that getBoundErrorFail does not handle 500."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/table-guard/data" },
+      "removes": { "statuses": [401] },
+      "bug": "tableRouter.use(guards[mode]) selects a guard from a table by an environment value. suss reports 200 with high confidence instead of marking extra statuses in doubt."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /table-guard/data",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getTableGuardData",
+        "statuses": [401]
+      },
+      "bug": "Because suss is sure the unread table guard adds no status, it warns at high confidence that getTableGuardData's 401 branch is dead."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/unread-path/guarded-area/profile"
+      },
+      "removes": { "statuses": [401] },
+      "bug": "unreadPathRouter.use(settings.base, requireUser) mounts requireUser at an environment-configured path. suss skips the guard instead of noting it may run."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /unread-path/guarded-area/profile",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getUnreadPathProfile",
+        "statuses": [401]
+      },
+      "bug": "Because suss ignores requireUser mounted at an unread path, it warns at high confidence that getUnreadPathProfile's 401 branch is dead."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/pkg-guard/protected"
+      },
+      "removes": { "statuses": [401] },
+      "bug": "protect(app) passes the app to an unread package before registering GET /pkg-guard/protected. suss reports 200 with high confidence instead of leaving missing statuses in doubt."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /pkg-guard/protected",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getPkgProtected",
+        "statuses": [401]
+      },
+      "bug": "Because suss is sure protect(app) added no guard, it warns at high confidence that getPkgProtected's 401 branch is dead."
+    }
+  ]
+}
