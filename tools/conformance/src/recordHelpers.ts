@@ -15,10 +15,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
+import { Kind, parse } from "graphql";
+
 import {
   caseDir,
   DYNAMO_RECORD_PORT,
   ENV_HELPER_CASES,
+  GRAPHQL_HELPER_CASES,
+  GRAPHQL_RECORD_PORT,
+  graphqlDocumentFields,
   HELPER_KINDS,
   HELPER_LANGUAGES,
   HTTP_HELPER_CASES,
@@ -33,11 +38,13 @@ import {
 } from "./helpers.js";
 import { sqlAccesses } from "./sqlAccesses.js";
 
+import type { SelectionSetNode } from "graphql";
 import type {
   CallerInvocation,
   HelperKind,
   HelperLanguage,
   RecordedEnvRead,
+  RecordedGraphqlOperation,
   RecordedHttpRequest,
   RecordedQueueSend,
   RecordedTableAccess,
@@ -1067,6 +1074,182 @@ async function recordEnv(): Promise<void> {
   process.stderr.write(`Wrote ${outFile}\n`);
 }
 
+interface ObservedGraphql {
+  readonly operationType: "query" | "mutation" | "subscription";
+  readonly operationName: string;
+  readonly fields: readonly string[];
+  readonly variables: readonly string[];
+}
+
+function buildStubData(
+  selectionSet: SelectionSetNode,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const selection of selectionSet.selections) {
+    if (selection.kind === Kind.FIELD) {
+      const name = selection.alias?.value ?? selection.name.value;
+      if (name === "__typename") {
+        result[name] = "Stub";
+      } else if (selection.selectionSet !== undefined) {
+        result[name] = buildStubData(selection.selectionSet);
+      } else {
+        result[name] = "1";
+      }
+    }
+  }
+  return result;
+}
+
+function ensureApolloInstall(): string {
+  const dir = path.join(os.tmpdir(), "suss-helper-apollo");
+  const pkg = path.join(
+    dir,
+    "node_modules",
+    "@apollo",
+    "client",
+    "package.json",
+  );
+  const reactPkg = path.join(dir, "node_modules", "react", "package.json");
+  if (!fs.existsSync(pkg) || !fs.existsSync(reactPkg)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "suss-helper-apollo", private: true }),
+    );
+    const install = spawnSync(
+      "npm",
+      [
+        "install",
+        "--no-audit",
+        "--no-fund",
+        "@apollo/client@3.13.8",
+        "graphql@16.10.0",
+        "react@19.1.0",
+      ],
+      { cwd: dir, encoding: "utf8", timeout: 120_000 },
+    );
+    if (install.status !== 0) {
+      throw new Error(
+        `Failed to install @apollo/client for recording:\n${install.stderr}${install.stdout}`,
+      );
+    }
+  }
+  return dir;
+}
+
+function startGraphqlServer(): Promise<{
+  server: http.Server;
+  drain: () => ObservedGraphql[];
+}> {
+  const observed: ObservedGraphql[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      const parsed = JSON.parse(raw) as {
+        query?: string;
+        operationName?: string;
+        variables?: Record<string, unknown>;
+      };
+      const query = parsed.query ?? "";
+      const ast = parse(query);
+      let data: Record<string, unknown> = {};
+      for (const def of ast.definitions) {
+        if (def.kind === Kind.OPERATION_DEFINITION) {
+          const opName = parsed.operationName ?? def.name?.value ?? "Anonymous";
+          observed.push({
+            operationType: def.operation,
+            operationName: opName,
+            fields: graphqlDocumentFields(query),
+            variables: Object.keys(parsed.variables ?? {}).sort(),
+          });
+          data = buildStubData(def.selectionSet);
+        }
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data }));
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(GRAPHQL_RECORD_PORT, RECORD_HOST, () => {
+      resolve({
+        server,
+        drain: () => observed.splice(0, observed.length),
+      });
+    });
+  });
+}
+
+async function invokeGraphqlTypeScript(
+  dir: string,
+  invocation: CallerInvocation,
+  apolloDir: string,
+): Promise<void> {
+  const runDir = fs.mkdtempSync(path.join(apolloDir, "run-"));
+  try {
+    fs.cpSync(dir, runDir, {
+      recursive: true,
+      filter: (entry) => path.basename(entry) !== "package.json",
+    });
+    const mainFile = path.join(runDir, "main.ts");
+    const argsJson = JSON.stringify(invocation.args ?? []);
+    const runner = path.join(runDir, "invoke_graphql.mts");
+    const script = invocation.runtimeDocArg
+      ? `import * as mod from ${JSON.stringify(mainFile)};\nawait (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}]((mod as Record<string, unknown>).RUNTIME_DOC);\n`
+      : `import * as mod from ${JSON.stringify(mainFile)};\nawait (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}](...${argsJson});\n`;
+    fs.writeFileSync(runner, script);
+    await runChecked(TSX_BIN, [runner], runDir);
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+}
+
+async function recordGraphql(): Promise<void> {
+  const apolloDir = ensureApolloInstall();
+  const { server, drain } = await startGraphqlServer();
+  try {
+    const recorded: Record<string, { typescript: RecordedGraphqlOperation[] }> =
+      {};
+    for (const spec of GRAPHQL_HELPER_CASES) {
+      const dir = caseDir("graphql", spec.name, "typescript");
+      const list: RecordedGraphqlOperation[] = [];
+      for (const invocation of spec.invocations) {
+        drain();
+        await invokeGraphqlTypeScript(dir, invocation, apolloDir);
+        const observed = drain();
+        if (observed.length === 0) {
+          throw new Error(
+            `graphql/${spec.name} (typescript) caller ${invocation.caller} sent no GraphQL operations.`,
+          );
+        }
+        for (const op of observed) {
+          list.push({
+            caller: invocation.caller,
+            operationType: op.operationType,
+            operationName: op.operationName,
+            fields: op.fields,
+            ...(invocation.recordVariables ? { variables: op.variables } : {}),
+            ...(invocation.unknown ? { unknown: true as const } : {}),
+            ...(invocation.mayBeUnread ? { mayBeUnread: true as const } : {}),
+          });
+        }
+      }
+      recorded[spec.name] = { typescript: list };
+      process.stderr.write(
+        `  recorded graphql/${spec.name.padEnd(20)} ${list.map((r) => `${r.caller}:${r.operationType} ${r.operationName}[${r.fields.join(",")}]`).join(", ")}\n`,
+      );
+    }
+
+    const outFile = path.join(kindDir("graphql"), "recorded.json");
+    fs.writeFileSync(outFile, `${JSON.stringify(recorded, null, 2)}\n`);
+    process.stderr.write(`Wrote ${outFile}\n`);
+  } finally {
+    server.close();
+  }
+}
+
 const kindFlagIdx = process.argv.indexOf("--kind");
 const requested =
   kindFlagIdx === -1
@@ -1087,5 +1270,7 @@ for (const kind of requested) {
     await recordQueue();
   } else if (kind === "table") {
     await recordTable();
+  } else if (kind === "graphql") {
+    await recordGraphql();
   }
 }

@@ -13,20 +13,24 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { Kind, parse } from "graphql";
+
 import { payloadKeysOf } from "./project.js";
 import { sortedSet } from "./rows.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { SelectionSetNode } from "graphql";
 import type { LanguageRunner } from "./languages.js";
 import type { AskJson } from "./suss.js";
 
-export type HelperKind = "http" | "env" | "queue" | "table";
+export type HelperKind = "http" | "env" | "queue" | "table" | "graphql";
 
 export const HELPER_KINDS: readonly HelperKind[] = [
   "http",
   "env",
   "queue",
   "table",
+  "graphql",
 ];
 
 export type HelperLanguage = "typescript" | "python" | "ruby";
@@ -37,8 +41,19 @@ export const HELPER_LANGUAGES: readonly HelperLanguage[] = [
   "ruby",
 ];
 
+/** Languages that have a suss pack for each helper kind. */
+export const HELPER_LANGUAGES_BY_KIND: Readonly<
+  Record<HelperKind, readonly HelperLanguage[]>
+> = {
+  http: HELPER_LANGUAGES,
+  env: HELPER_LANGUAGES,
+  queue: HELPER_LANGUAGES,
+  table: HELPER_LANGUAGES,
+  graphql: ["typescript"],
+};
+
 export const HELPER_RUNNERS: Readonly<
-  Record<HelperKind, Readonly<Record<HelperLanguage, LanguageRunner>>>
+  Record<HelperKind, Readonly<Partial<Record<HelperLanguage, LanguageRunner>>>>
 > = {
   http: {
     typescript: { lang: "typescript", packs: ["fetch"] },
@@ -65,7 +80,21 @@ export const HELPER_RUNNERS: Readonly<
     },
     ruby: { lang: "ruby", packs: ["pg-ruby"] },
   },
+  graphql: {
+    typescript: { lang: "typescript", packs: ["apollo-client"] },
+  },
 };
+
+export function helperRunnerFor(
+  kind: HelperKind,
+  language: HelperLanguage,
+): LanguageRunner {
+  const runner = HELPER_RUNNERS[kind][language];
+  if (runner === undefined) {
+    throw new Error(`No suss runner configured for ${kind}/${language}`);
+  }
+  return runner;
+}
 
 export const HELPERS_DIR = path.resolve(import.meta.dirname, "../helpers");
 
@@ -73,6 +102,7 @@ export const RECORD_HOST = "127.0.0.1";
 export const RECORD_PORT = 18765;
 export const SQS_RECORD_PORT = 18766;
 export const DYNAMO_RECORD_PORT = 18767;
+export const GRAPHQL_RECORD_PORT = 18768;
 export const SQS_QUEUE_PREFIX = `http://${RECORD_HOST}:${SQS_RECORD_PORT}/000000000000/`;
 export const RECORD_STAGE = "prod";
 
@@ -91,6 +121,10 @@ export interface CallerInvocation {
   readonly recordPayload?: true;
   /** True when the case tests passing filter keys through the helper. */
   readonly recordFilters?: true;
+  /** True when the case tests passing GraphQL variables through the helper. */
+  readonly recordVariables?: true;
+  /** True when recording passes the module's exported `RUNTIME_DOC` as the argument. */
+  readonly runtimeDocArg?: true;
 }
 
 export interface HelperCaseSpec {
@@ -623,6 +657,128 @@ export const TABLE_HELPER_CASES: readonly HelperCaseSpec[] = [
   },
 ];
 
+/**
+ * Helper forms for GraphQL client operations (`@apollo/client` in TypeScript).
+ * Python (`gql`) and Ruby (`graphql-client`) are omitted because suss has no
+ * GraphQL client pack for them yet.
+ */
+export const GRAPHQL_HELPER_CASES: readonly HelperCaseSpec[] = [
+  {
+    name: "plain-param",
+    description: "Helper takes a GraphQL document parameter.",
+    helpers: ["runQuery"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "default-param",
+    description:
+      "Helper document parameter has a default that one caller omits.",
+    helpers: ["runQuery"],
+    invocations: [{ caller: "defaultOrder" }, { caller: "users" }],
+  },
+  {
+    name: "object-param",
+    description: "Helper reads the GraphQL document from an options object.",
+    helpers: ["runQuery"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "class-method",
+    description: "Helper is a method on a GraphQL API client class.",
+    helpers: ["runQuery"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "chained-helpers",
+    description: "Two helpers in a row forwarding a GraphQL document.",
+    helpers: ["sendQuery", "executeQuery"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "imported-helper",
+    description: "GraphQL helper is defined in another file and imported.",
+    helpers: ["runQuery"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "operation-kind-param",
+    description: "Helper chooses query vs mutation from a parameter.",
+    helpers: ["runOp"],
+    invocations: [{ caller: "loadOrder" }, { caller: "createOrder" }],
+  },
+  {
+    name: "variables-param",
+    description: "Helper forwards both document and variables object.",
+    helpers: ["runQuery"],
+    invocations: [
+      { caller: "orders", recordVariables: true },
+      { caller: "users", recordVariables: true },
+    ],
+  },
+  {
+    name: "unknown-arg",
+    description:
+      "One caller passes an unknown document while another passes a literal.",
+    helpers: ["runQuery"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "dynamicQuery", runtimeDocArg: true, unknown: true },
+    ],
+  },
+  {
+    name: "reassigned-param",
+    description: "Helper reassigns its document parameter before querying.",
+    helpers: ["runQuery"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "conditional-param",
+    description:
+      "Caller picks one of two documents in a conditional expression.",
+    helpers: ["runQuery"],
+    invocations: [
+      { caller: "loadItem", args: [true] },
+      { caller: "loadItem", args: [false] },
+    ],
+  },
+  {
+    name: "dict-caller",
+    description:
+      "One caller looks up the GraphQL helper in a map by a key it is given.",
+    helpers: ["runQuery"],
+    otherCallers: true,
+    invocations: [
+      { caller: "orders" },
+      { caller: "users", args: ["runQuery"], mayBeUnread: true },
+    ],
+  },
+  {
+    name: "library-caller",
+    description: "One caller hands the GraphQL helper to Promise.then.",
+    helpers: ["runQuery"],
+    otherCallers: true,
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "spread-caller",
+    description: "One caller spreads a tuple into the GraphQL helper.",
+    helpers: ["runQuery"],
+    otherCallers: true,
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "exported-helper",
+    description:
+      "The package exports the GraphQL helper, so another project can call it.",
+    helpers: ["runQuery"],
+    otherCallers: true,
+    invocations: [
+      { caller: "orders" },
+      { caller: "runQuery", runtimeDocArg: true, unknown: true },
+    ],
+  },
+];
+
 export const HELPER_CASES_BY_KIND: Readonly<
   Record<HelperKind, readonly HelperCaseSpec[]>
 > = {
@@ -630,6 +786,7 @@ export const HELPER_CASES_BY_KIND: Readonly<
   env: ENV_HELPER_CASES,
   queue: QUEUE_HELPER_CASES,
   table: TABLE_HELPER_CASES,
+  graphql: GRAPHQL_HELPER_CASES,
 };
 
 export interface RecordedHttpRequest {
@@ -666,14 +823,25 @@ export interface RecordedTableAccess {
   readonly mayBeUnread?: true;
 }
 
+export interface RecordedGraphqlOperation {
+  readonly caller: string;
+  readonly operationType: "query" | "mutation" | "subscription";
+  readonly operationName: string;
+  readonly fields: readonly string[];
+  readonly variables?: readonly string[];
+  readonly unknown?: true;
+  readonly mayBeUnread?: true;
+}
+
 export type RecordedEntry =
   | RecordedHttpRequest
   | RecordedEnvRead
   | RecordedQueueSend
-  | RecordedTableAccess;
+  | RecordedTableAccess
+  | RecordedGraphqlOperation;
 
 export type RecordedFile<T extends RecordedEntry = RecordedEntry> = Readonly<
-  Record<string, Readonly<Record<HelperLanguage, readonly T[]>>>
+  Record<string, Readonly<Partial<Record<HelperLanguage, readonly T[]>>>>
 >;
 
 export type Verdict = "right" | "in doubt" | "missing" | "silent" | "wrong";
@@ -696,6 +864,8 @@ export interface ExpectedAccess {
   readonly target: string;
   readonly payload?: readonly string[];
   readonly filters?: readonly string[];
+  readonly fields?: readonly string[];
+  readonly variables?: readonly string[];
   readonly partialSuffix?: string;
   readonly unknown?: true;
   readonly mayBeUnread?: true;
@@ -708,6 +878,8 @@ export interface ExtractedAccess {
   readonly target: string | null;
   readonly payload?: readonly string[];
   readonly filters?: readonly string[];
+  readonly fields?: readonly string[];
+  readonly variables?: readonly string[];
   readonly confidence: string;
 }
 
@@ -728,6 +900,41 @@ export function normalizeUnitName(raw: string): string {
 /** Converts camelCase (`createOrder`) to snake_case (`create_order`) for Python/Ruby invocation. */
 export function toSnakeCase(name: string): string {
   return name.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
+}
+
+function collectSelectionFields(
+  selectionSet: SelectionSetNode,
+  prefix: string,
+  out: Set<string>,
+): void {
+  for (const selection of selectionSet.selections) {
+    if (selection.kind === Kind.FIELD) {
+      const name = selection.name.value;
+      if (name === "__typename") {
+        continue;
+      }
+      const next = prefix === "" ? name : `${prefix}.${name}`;
+      if (selection.selectionSet !== undefined) {
+        collectSelectionFields(selection.selectionSet, next, out);
+      } else {
+        out.add(next);
+      }
+    } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+      collectSelectionFields(selection.selectionSet, prefix, out);
+    }
+  }
+}
+
+/** Parses a GraphQL document string and returns sorted leaf field paths (`["order.id", "order.total"]`). */
+export function graphqlDocumentFields(document: string): string[] {
+  const ast = parse(document);
+  const fields = new Set<string>();
+  for (const def of ast.definitions) {
+    if (def.kind === Kind.OPERATION_DEFINITION) {
+      collectSelectionFields(def.selectionSet, "", fields);
+    }
+  }
+  return [...fields].sort();
 }
 
 export function normalizeRecorded(
@@ -763,6 +970,17 @@ export function normalizeRecorded(
         : { partialSuffix: send.partialSuffix }),
       ...(send.unknown ? { unknown: true as const } : {}),
       ...(send.mayBeUnread ? { mayBeUnread: true as const } : {}),
+    }));
+  }
+  if (kind === "graphql") {
+    return (entries as readonly RecordedGraphqlOperation[]).map((op) => ({
+      caller: op.caller,
+      verb: op.operationType,
+      target: op.operationName,
+      fields: op.fields,
+      ...(op.variables === undefined ? {} : { variables: op.variables }),
+      ...(op.unknown ? { unknown: true as const } : {}),
+      ...(op.mayBeUnread ? { mayBeUnread: true as const } : {}),
     }));
   }
   return (entries as readonly RecordedTableAccess[]).map((entry) => ({
@@ -875,6 +1093,49 @@ export function extractHelperAccesses(
       }
     }
     return sends;
+  }
+
+  if (kind === "graphql") {
+    const ops: ExtractedAccess[] = [];
+    for (const summary of summaries) {
+      if (summary.kind !== "client") {
+        continue;
+      }
+      const semantics = summary.identity.boundaryBinding?.semantics;
+      if (semantics?.name !== "graphql-operation") {
+        continue;
+      }
+      const opName = semantics.operationName ?? null;
+      const rawName = summary.identity.name;
+      const stripped =
+        opName !== null && rawName.endsWith(`.${opName}`)
+          ? rawName.slice(0, -(opName.length + 1))
+          : rawName;
+      const meta = summary.metadata as
+        | { graphql?: { document?: string | null } }
+        | undefined;
+      const doc = meta?.graphql?.document;
+      const fields =
+        typeof doc === "string" && doc.trim() !== ""
+          ? graphqlDocumentFields(doc)
+          : [];
+      const variables = sortedSet(
+        summary.inputs.flatMap((input) =>
+          input.type === "parameter" && input.role === "variable"
+            ? [input.name]
+            : [],
+        ),
+      );
+      ops.push({
+        unit: normalizeUnitName(stripped),
+        verb: semantics.operationType ?? null,
+        target: opName === "" ? null : opName,
+        ...(fields.length === 0 ? {} : { fields }),
+        ...(variables.length === 0 ? {} : { variables }),
+        confidence: summary.confidence.level,
+      });
+    }
+    return ops;
   }
 
   const accesses: ExtractedAccess[] = [];
@@ -1054,7 +1315,9 @@ function isConcreteAccess(kind: HelperKind, access: ExtractedAccess): boolean {
   if (!hasFullTarget(access)) {
     return false;
   }
-  return kind === "http" || kind === "table" ? access.verb !== null : true;
+  return kind === "http" || kind === "table" || kind === "graphql"
+    ? access.verb !== null
+    : true;
 }
 
 function isConfidentAccess(kind: HelperKind, access: ExtractedAccess): boolean {
@@ -1254,6 +1517,46 @@ export function gradeHelperCase(
             );
           } else {
             inDoubt.push(`${item.caller} ${label} filters unread`);
+          }
+        }
+      }
+      if (item.fields !== undefined) {
+        const expectedFields = item.fields;
+        const fieldsMatched = matching.some((access) =>
+          sameSortedList(access.fields, expectedFields),
+        );
+        if (!fieldsMatched) {
+          const extraFields = matching.flatMap((access) =>
+            (access.fields ?? []).filter(
+              (field) => !expectedFields.includes(field),
+            ),
+          );
+          if (extraFields.length > 0) {
+            wrong.push(
+              `extra fields [${[...new Set(extraFields)].sort().join(", ")}] on ${item.caller} ${label}`,
+            );
+          } else {
+            inDoubt.push(`${item.caller} ${label} fields unread`);
+          }
+        }
+      }
+      if (item.variables !== undefined) {
+        const expectedVariables = item.variables;
+        const variablesMatched = matching.some((access) =>
+          sameSortedList(access.variables, expectedVariables),
+        );
+        if (!variablesMatched) {
+          const extraVars = matching.flatMap((access) =>
+            (access.variables ?? []).filter(
+              (variable) => !expectedVariables.includes(variable),
+            ),
+          );
+          if (extraVars.length > 0) {
+            wrong.push(
+              `extra variables [${[...new Set(extraVars)].sort().join(", ")}] on ${item.caller} ${label}`,
+            );
+          } else {
+            inDoubt.push(`${item.caller} ${label} variables unread`);
           }
         }
       }

@@ -1,0 +1,58 @@
+{
+  "bugs": [
+    {
+      "case": "default-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "defaultOrder query GetOrder missing"
+    },
+    {
+      "case": "object-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders query GetOrder missing; users query GetUser missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "unknown caller dynamicQuery missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders query GetOverride missing; users query GetOverride missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "loadItem query GetOrder missing; loadItem query GetUser missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users query GetUser silent; ask \"what calls runQuery\" leaves out orders, users without a caveat"
+    },
+    {
+      "case": "library-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users query GetUser silent; ask \"what calls runQuery\" leaves out orders, users without a caveat"
+    },
+    {
+      "case": "spread-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users query GetUser silent; ask \"what calls runQuery\" leaves out orders, users without a caveat"
+    },
+    {
+      "case": "exported-helper",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "unknown caller runQuery missing; ask \"what calls runQuery\" leaves out orders, other projects without a caveat"
+    }
+  ]
+}
