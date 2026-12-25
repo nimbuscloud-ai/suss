@@ -50,6 +50,15 @@ export function isStatement(type: string): boolean {
   return /_(statement|definition)$/.test(type);
 }
 
+/** Every word a path can leave by. */
+export const WORDS_THAT_LEAVE: readonly string[] = [
+  "return",
+  "raise",
+  "assert",
+  "break",
+  "continue",
+];
+
 const childrenInOrder: FlowFor = () => undefined;
 
 const runsNothing: FlowFor = () => NOTHING;
