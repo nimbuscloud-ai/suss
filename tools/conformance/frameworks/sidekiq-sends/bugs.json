@@ -1,0 +1,43 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueRoute",
+        "channel": "fast#RouteJob"
+      },
+      "missing": true,
+      "bug": "OrdersController#enqueue_route picks the queue with a conditional expression and passes it to RouteJob.set(queue: queue).perform_async(...). suss doesn't read the queue override inside set(...) and records one send to RouteJob."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueRoute",
+        "channel": "slow#RouteJob"
+      },
+      "missing": true,
+      "bug": "OrdersController#enqueue_route picks the queue with a conditional expression and passes it to RouteJob.set(queue: queue).perform_async(...). suss doesn't read the queue override inside set(...) and records one send to RouteJob."
+    },
+    {
+      "extra": {
+        "kind": "send",
+        "messageBus": "sidekiq",
+        "producer": "enqueueRoute",
+        "channel": "RouteJob",
+        "payload": ["$0"]
+      },
+      "bug": "OrdersController#enqueue_route calls RouteJob.set(queue: queue).perform_async(...). suss ignores set(queue: ...) and records RouteJob without the queue prefix."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueBuilt",
+        "channel": "RecordJob"
+      },
+      "instead": {
+        "payload": ["$0"]
+      },
+      "bug": "OrdersController#enqueue_built builds a hash in steps and passes it to RecordJob.perform_async(payload). suss records the positional slot $0 instead of the hash keys order_id and priority."
+    }
+  ]
+}

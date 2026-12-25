@@ -1,0 +1,43 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueRoute",
+        "channel": "fast#shop.route_order"
+      },
+      "missing": true,
+      "bug": "enqueue_route passes a conditional queue variable to route_order.apply_async(args=(order_id,), queue=queue). suss doesn't resolve the conditional queue and records one send to shop.route_order instead of fast#shop.route_order and slow#shop.route_order."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueRoute",
+        "channel": "slow#shop.route_order"
+      },
+      "missing": true,
+      "bug": "enqueue_route passes a conditional queue variable to route_order.apply_async(args=(order_id,), queue=queue). suss doesn't resolve the conditional queue and records one send to shop.route_order instead of fast#shop.route_order and slow#shop.route_order."
+    },
+    {
+      "extra": {
+        "kind": "send",
+        "messageBus": "celery",
+        "producer": "enqueueRoute",
+        "channel": "shop.route_order",
+        "payload": ["$0"]
+      },
+      "bug": "enqueue_route passes a conditional queue variable to route_order.apply_async(args=(order_id,), queue=queue). suss drops the queue argument and records shop.route_order."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueBuilt",
+        "channel": "shop.record_order"
+      },
+      "removes": {
+        "payload": ["order_id", "priority"]
+      },
+      "bug": "enqueue_built builds a dictionary in steps and passes kwargs=payload to record_order.apply_async. suss doesn't read dictionary keys passed through kwargs=payload and records an empty payload."
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueRoute",
+        "channel": "fast",
+        "job": "route"
+      },
+      "missing": true,
+      "bug": "enqueueRoute picks fastQueue or slowQueue with a conditional expression before calling .add(\"route\", ...). suss doesn't read sends on a conditional queue receiver."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueRoute",
+        "channel": "slow",
+        "job": "route"
+      },
+      "missing": true,
+      "bug": "enqueueRoute picks fastQueue or slowQueue with a conditional expression before calling .add(\"route\", ...). suss doesn't read sends on a conditional queue receiver."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueBuilt",
+        "channel": "built",
+        "job": "record"
+      },
+      "removes": {
+        "payload": ["priority"]
+      },
+      "bug": "enqueueBuilt assigns payload.priority inside an if branch after constructing the object literal. suss only records keys present in the initial literal."
+    }
+  ]
+}
