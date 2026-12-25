@@ -187,9 +187,6 @@
       "stored in a class field set in the constructor": "missed indirectCaller without note",
       "a list of functions called in a loop": "missed indirectCaller without note",
       "two objects across files (a.handlers.save)": "missed indirectCaller without note",
-      "receiver from a conditional expression": "missed indirectCaller on Plain.close without note",
-      "receiver from a conditional local": "missed indirectCaller on Plain.close without note",
-      "receiver set in two branches": "missed indirectCaller on Plain.close without note",
       "receiver is a subclass or its base class": "missed indirectCaller on Derived.close without note",
       "method with a same-named call on an unread receiver": "missed indirectCaller without note",
       "function passed to unread package code": "missed indirectCaller without note"
