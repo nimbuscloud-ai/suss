@@ -1423,7 +1423,7 @@ describe("suss ask what calls", () => {
       sibling,
     ]);
 
-    expect(output).toContain("There is nothing in these summaries that calls");
+    expect(output).toContain("suss didn't read a function that calls");
   });
 
   it("lists the callers with the file, the line, and the call", () => {
@@ -1461,17 +1461,30 @@ describe("suss ask what calls", () => {
     ]);
   });
 
-  it("says nothing calls a unit, plainly, when every call was followed", () => {
+  it("says another function may still call a unit without a caller here", () => {
     const { output, code } = askCalls("what calls src/orders.ts", [
       wrapper,
       handler,
     ]);
 
     expect(code).toBe(0);
-    expect(output).toContain(
-      "There is nothing in these summaries that calls repo::src/orders.ts::getOrder.",
+    expect(output).toBe(
+      [
+        "suss didn't read a function that calls repo::src/orders.ts::getOrder.",
+        "",
+        "Another function may still call it. suss starts at places such as a route, a job, a request or a file's top level, and writes a summary only for the functions that it reaches from there.",
+        "",
+      ].join("\n"),
     );
-    expect(output).not.toContain("could be hidden");
+  });
+
+  it("doesn't add that to a list with a caller in it", () => {
+    const { output } = askCalls("what calls src/orderStore.ts", [
+      wrapper,
+      handler,
+    ]);
+
+    expect(output).not.toContain("may still call it");
   });
 
   it("says a caller could be hiding behind an unfollowed call", () => {
@@ -1481,7 +1494,7 @@ describe("suss ask what calls", () => {
     ]);
 
     expect(code).toBe(0);
-    expect(output).toContain("There is nothing in these summaries that calls");
+    expect(output).toContain("suss didn't read a function that calls");
     expect(output).toContain("warning: a caller of");
     expect(output).toContain("could be hidden behind");
   });
@@ -1511,7 +1524,7 @@ describe("suss ask what calls", () => {
       stoppedAt("chart.render"),
     ]);
 
-    expect(output).toContain("There is nothing in these summaries that calls");
+    expect(output).toContain("suss didn't read a function that calls");
     expect(output).not.toContain("could be hidden");
   });
 
@@ -2926,7 +2939,7 @@ describe("suss ask over a call passed by name to a parameter", () => {
       expect(exitCode).toBe(0);
       expect(json?.items).toEqual([]);
       expect(json?.headline).toBe(
-        "There is nothing in these summaries that calls repo::src/routers.ts::recordMountStatement.",
+        "suss didn't read a function that calls repo::src/routers.ts::recordMountStatement.",
       );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

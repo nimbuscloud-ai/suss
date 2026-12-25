@@ -226,13 +226,13 @@
       "case": "dict-caller",
       "language": "python",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
+      "detail": "extra GET /orders on load"
     },
     {
       "case": "dict-caller",
       "language": "ruby",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
+      "detail": "extra GET /orders on load"
     },
     {
       "case": "library-caller",
@@ -244,13 +244,13 @@
       "case": "library-caller",
       "language": "python",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
+      "detail": "extra GET /orders on load"
     },
     {
       "case": "library-caller",
       "language": "ruby",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
+      "detail": "extra GET /orders on load"
     },
     {
       "case": "spread-caller",
@@ -262,13 +262,13 @@
       "case": "spread-caller",
       "language": "python",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
+      "detail": "extra GET /orders on load"
     },
     {
       "case": "spread-caller",
       "language": "ruby",
       "verdict": "silent",
-      "detail": "users GET /users silent; ask \"what calls load\" leaves out orders, users without a caveat"
+      "detail": "users GET /users silent"
     },
     {
       "case": "exported-helper",
@@ -280,13 +280,13 @@
       "case": "exported-helper",
       "language": "python",
       "verdict": "wrong",
-      "detail": "fabricated GET /orders on unknown caller load; ask \"what calls load\" leaves out orders, other projects without a caveat"
+      "detail": "fabricated GET /orders on unknown caller load"
     },
     {
       "case": "exported-helper",
       "language": "ruby",
       "verdict": "wrong",
-      "detail": "fabricated GET /orders on unknown caller load; ask \"what calls load\" leaves out orders, other projects without a caveat"
+      "detail": "fabricated GET /orders on unknown caller load"
     }
   ]
 }
