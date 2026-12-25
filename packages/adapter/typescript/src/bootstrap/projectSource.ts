@@ -30,11 +30,15 @@ export interface ProjectSource {
   open(): Project;
 }
 
-export function tsconfigSource(tsConfigFilePath: string): ProjectSource {
+/** `walkedDirectory` is the folder the run was pointed at, when the tsconfig is above it. */
+export function tsconfigSource(
+  tsConfigFilePath: string,
+  walkedDirectory?: string,
+): ProjectSource {
   return {
     directory: path.dirname(tsConfigFilePath),
     tsConfigFilePath,
-    read: () => readTsconfig(tsConfigFilePath),
+    read: () => readTsconfig(tsConfigFilePath, walkedDirectory),
     open: () => {
       const project = openProject({
         ...projectOptionsFor(tsConfigFilePath),

@@ -124,6 +124,10 @@ const javascriptLeftOut = {
    * starts the app does.
    */
   entry: z.enum(["app", "bin"]).optional(),
+  /** How many of the files its `exclude` matches. Absent when it doesn't match any. */
+  excluded: z.number().optional(),
+  /** Set when the tsconfig has `allowJs: false` written in it. */
+  allowJs: z.literal(false).optional(),
   serves: ServingFileSchema.optional(),
 };
 

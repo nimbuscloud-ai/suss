@@ -79,7 +79,8 @@ At a monorepo root it also reads the workspace declaration, from `package.json` 
 | Contracts left out | A file or folder where the contract reader didn't find anything it can read, such as a folder of stories whose default export has no `component`, with the reason. |
 | Contracts another file already declares | A file whose boundaries are all in another file read by the same reader. |
 | Code left out | An extract that would have no file to read, such as one for a folder whose nearest tsconfig is above it and leaves it out. |
-| JavaScript left out | How many JavaScript files the tsconfig doesn't include, and [how to read them](/guides/fix-an-empty-run#javascript-left-out). |
+| JavaScript outside the tsconfig | How many JavaScript files the commands read although the tsconfig doesn't include them, and how to leave them out. |
+| JavaScript left out | How many JavaScript files the tsconfig keeps out of the read, and [how to read them](/guides/fix-an-empty-run#javascript-left-out). |
 | Contracts for services your code may call | An OpenAPI document that a checked-in client was generated from, with the folder the client is in. |
 | Unread source | A folder with source in it that the printed commands won't read, with the reasons. |
 
@@ -140,7 +141,7 @@ Its section lists the packages whose reads follow calls into it instead, or says
 
 fetch and Net::HTTP come with the language. Manifests don't list them. Their packs alone set a project up only once a file in the project's own source calls the library, and the report says which file.
 
-For TypeScript and JavaScript, the project's own source is what its tsconfig includes. For a folder without one, it is what the nearest tsconfig above it includes there. Without a tsconfig, as in a Rails app's `app/javascript`, every file in the project counts.
+For TypeScript and JavaScript, the project's own source is what an extract reads through its tsconfig. For a folder without one, it is what an extract reads there through the nearest tsconfig above it. Without a tsconfig, as in a Rails app's `app/javascript`, every file in the project counts.
 
 In every language, these don't count as the project's own source:
 

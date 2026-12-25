@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   describeJavaScriptLeftOut,
+  describeJavaScriptRead,
   isUnreadShown,
   UNREAD_FINDING_WORDS,
   UNREAD_WORDS,
@@ -795,6 +796,8 @@ describe("the JavaScript a tsconfig leaves out", () => {
     [{ entry: "bin" as const, included: 0 }, true],
     [{ included: 0 }, true],
     [{ serves: { pack: "express", file: "a.js" } }, true],
+    [{ allowJs: false as const }, true],
+    [{ excluded: 1 }, true],
   ])("with %o, a list for people has it: %s", (facts, shown) => {
     expect(
       isUnreadShown({
@@ -832,6 +835,23 @@ describe("the JavaScript a tsconfig leaves out", () => {
         ...facts,
       }),
     ).toBe(shown);
+  });
+
+  it("says which files its exclude matches, when that isn't all of them", () => {
+    const part = { ...leftOut, count: 7, excluded: 4 };
+
+    expect(describeJavaScriptLeftOut(part).problem).toBe(
+      "tsconfig.json includes 5 files here and leaves out 7 JavaScript files, such as a.js, because its `exclude` matches 4 of them.",
+    );
+    expect(
+      unreadClause({ kind: "javascriptLeftOut", ...api, ...part }),
+    ).toContain("because the `exclude` in tsconfig.json matches 4 of them");
+  });
+
+  it("says how to leave out what suss reads anyway", () => {
+    expect(describeJavaScriptRead({ ...leftOut, count: 2551 })).toBe(
+      "suss reads 2,551 JavaScript files that tsconfig.json doesn't include, such as a.js. To leave them out, add their folder to the `exclude` in that tsconfig, or set its `allowJs` to false.",
+    );
   });
 
   it("shows every other kind of part", () => {

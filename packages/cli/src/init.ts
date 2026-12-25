@@ -21,6 +21,7 @@ import {
 } from "@suss/adapter-typescript/project-files";
 import {
   describeJavaScriptLeftOut,
+  describeJavaScriptRead,
   describeSourceOutside,
   isLeftOutWorthSaying,
 } from "@suss/behavioral-ir";
@@ -46,7 +47,10 @@ import {
 } from "./generatedClients.js";
 import { readSubmodules } from "./gitSubmodules.js";
 import { withoutIncludedPacks } from "./includedPacks.js";
-import { javascriptLeftOutOfRead } from "./javascriptLeftOut.js";
+import {
+  javascriptOutsideAt,
+  NO_JAVASCRIPT_OUTSIDE,
+} from "./javascriptLeftOut.js";
 import {
   detectLanguages,
   isSkippedDirectory,
@@ -146,7 +150,9 @@ export interface InitReport {
   coveredContracts?: CoveredContract[];
   /** Languages whose extract would have no file to read here, so no command reads them. Only `withReadableCode` fills it. */
   emptyExtracts?: EmptyExtract[];
-  /** JavaScript here that the tsconfig an extract would use doesn't include, with paths relative to the root. Only `withReadableCode` fills it. */
+  /** JavaScript here that an extract reads although its tsconfig doesn't include it, with paths relative to the root. Only `withReadableCode` fills it. */
+  javascriptRead?: JavaScriptLeftOut;
+  /** JavaScript here that an extract would leave out because of its tsconfig, with paths relative to the root. Only `withReadableCode` fills it. */
   javascriptLeftOut?: JavaScriptLeftOut;
   /** Source here that is in no folder with a manifest, by language, with paths relative to the root. Only `findInitTargets` fills it, for the folder init ran in. */
   sourceOutside?: SourceOutside[];
@@ -940,14 +946,17 @@ export function withReadableCode(
       )
       .map(languageOf),
   );
-  const leftOut = declared.has("typescript")
-    ? javascriptLeftOutOfRead(
+  const { javascriptRead, javascriptLeftOut } = declared.has("typescript")
+    ? javascriptOutsideAt(
         report.root,
         packs.filter(({ name }) => code.some((one) => one.name === name)),
       )
-    : null;
-  const read: InitReport =
-    leftOut === null ? report : { ...report, javascriptLeftOut: leftOut };
+    : NO_JAVASCRIPT_OUTSIDE;
+  const read: InitReport = {
+    ...report,
+    ...(javascriptRead === null ? {} : { javascriptRead }),
+    ...(javascriptLeftOut === null ? {} : { javascriptLeftOut }),
+  };
   if (unreadable.length === 0) {
     return read;
   }
@@ -1511,13 +1520,14 @@ function nothingToReadLines(report: InitReport): string[] {
   ];
 }
 
-/** Everything init found and prints no command for, with why. */
+/** Everything init found and prints no command for, with why, and the JavaScript a command reads although the tsconfig doesn't include it. */
 export function notReadLines(report: InitReport): string[] {
   return [
     ...recognizedWithoutPackLines(report),
     ...unreadLines(report),
     ...sharedLibraryLines(report),
     ...emptyExtractLines(report),
+    ...javascriptReadLines(report),
     ...javascriptLeftOutLines(report),
     ...sourceOutsideLines(report),
     ...emptyContractLines(report),
@@ -1872,6 +1882,16 @@ function emptyExtractLines(report: InitReport): string[] {
     ),
   );
   return lines;
+}
+
+function javascriptReadLines({ javascriptRead }: InitReport): string[] {
+  return javascriptRead === undefined
+    ? []
+    : [
+        "",
+        `  ${bold("JavaScript outside the tsconfig")}`,
+        `    ${dim(describeJavaScriptRead(javascriptRead))}`,
+      ];
 }
 
 function javascriptLeftOutLines(report: InitReport): string[] {

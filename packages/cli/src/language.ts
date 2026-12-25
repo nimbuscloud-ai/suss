@@ -15,6 +15,7 @@ import path from "node:path";
 
 import {
   isSkippedDirectory,
+  PROJECT_FILES,
   SOURCE_SUFFIXES,
 } from "@suss/adapter-typescript/project-files";
 import { LANGUAGE_LABEL } from "@suss/ir-core";
@@ -72,7 +73,7 @@ interface LanguageMarkers {
 
 const MARKERS: Record<Language, LanguageMarkers> = {
   typescript: {
-    projectFiles: ["package.json", "tsconfig.json", "jsconfig.json"],
+    projectFiles: PROJECT_FILES,
     sourceSuffixes: SOURCE_SUFFIXES,
   },
   python: {
@@ -107,8 +108,13 @@ export function languageOfFile(file: string): Language | null {
   return found ?? null;
 }
 
+/** The names of the files that make a folder a project in `language`, such as `package.json`. */
+export function projectFileNames(language: Language): readonly string[] {
+  return MARKERS[language].projectFiles;
+}
+
 export function projectFilesOf(root: string, language: Language): string[] {
-  return MARKERS[language].projectFiles.filter((name) =>
+  return projectFileNames(language).filter((name) =>
     fs.existsSync(path.join(root, name)),
   );
 }

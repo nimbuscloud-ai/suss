@@ -86,36 +86,26 @@ export function describeTsconfigProblem(problem: TsconfigProblem): {
   };
 }
 
-/** A project with more JavaScript left out than this hears about it wherever it is. */
-const LEFT_OUT_UNMENTIONED = 20;
+/** More JavaScript than this outside a tsconfig is part of the app wherever it is. */
+const STRAY_SCRIPTS = 20;
 
 /**
- * Whether to tell a user about JavaScript a tsconfig leaves out. Many
- * projects have a stray script or two outside their tsconfig, and those
- * go in the JSON alone, unless the tsconfig includes nothing else. So
- * does a single file under `bin`, which is usually a one-line launcher.
+ * Whether the JavaScript a tsconfig doesn't include is part of the app, so
+ * that a run reads it too. Many projects have a stray script or two outside
+ * their tsconfig, and those count only when the tsconfig includes nothing
+ * else. A single file under `bin` is usually a one-line launcher.
  */
-export function isLeftOutWorthSaying({
+export function isPartOfTheApp({
   included,
   count,
   entry,
-  serves,
 }: JavaScriptLeftOut): boolean {
   return (
     included === 0 ||
-    serves !== undefined ||
-    count > LEFT_OUT_UNMENTIONED ||
+    count > STRAY_SCRIPTS ||
     entry === "app" ||
     (entry === "bin" && count > 1)
   );
-}
-
-/** The same for source outside every project below a folder. */
-export function isOutsideWorthSaying({
-  count,
-  serves,
-}: Pick<SourceOutsideProjects, "count" | "serves">): boolean {
-  return serves !== undefined || count > LEFT_OUT_UNMENTIONED;
 }
 
 /** Source outside every project, worded once for `init` and the list of what a check didn't read. */
@@ -139,8 +129,30 @@ export function describeSourceOutside(
 }
 
 /**
- * What a tsconfig leaves out and how to read it, worded once for the
- * extract, `init`, and the error for a tsconfig that includes nothing.
+ * Whether to tell a user about JavaScript a run left out. When somebody
+ * wrote that into the tsconfig, or a file serves requests, it's said for a
+ * single file too. A stray script goes in the JSON alone.
+ */
+export function isLeftOutWorthSaying(leftOut: JavaScriptLeftOut): boolean {
+  return (
+    leftOut.allowJs === false ||
+    leftOut.excluded !== undefined ||
+    leftOut.serves !== undefined ||
+    isPartOfTheApp(leftOut)
+  );
+}
+
+/** The same for source outside every project below a folder. */
+export function isOutsideWorthSaying({
+  count,
+  serves,
+}: Pick<SourceOutsideProjects, "count" | "serves">): boolean {
+  return serves !== undefined || count > STRAY_SCRIPTS;
+}
+
+/**
+ * What a run left out and how to read it, worded once for the extract,
+ * `init`, and the error for a tsconfig that includes nothing.
  */
 export function describeJavaScriptLeftOut(leftOut: JavaScriptLeftOut): {
   problem: string;
@@ -148,17 +160,59 @@ export function describeJavaScriptLeftOut(leftOut: JavaScriptLeftOut): {
 } {
   const { tsconfig, included } = leftOut;
   const files = javascriptFilesOf(leftOut);
+  const { because, remedy } = whyLeftOut(leftOut);
   return {
     problem:
       included === 0
-        ? `${tsconfig} doesn't include any file here, and leaves out ${files}.`
-        : `${tsconfig} includes ${counted(included, "file")} here and leaves out ${files}.`,
-    fix: LEFT_OUT_REMEDY,
+        ? `${tsconfig} doesn't include any file here, and leaves out ${files}${because}.`
+        : `${tsconfig} includes ${counted(included, "file")} here and leaves out ${files}${because}.`,
+    fix: remedy,
   };
 }
 
-const LEFT_OUT_REMEDY =
-  "To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.";
+/** The JavaScript a run read although the tsconfig doesn't include it, and how to leave it out. */
+export function describeJavaScriptRead(outside: JavaScriptLeftOut): string {
+  const { count, tsconfig } = outside;
+  const files = javascriptFilesOf(outside, ` that ${tsconfig} doesn't include`);
+  return `suss reads ${files}. To leave ${itOrThem(count)} out, add ${count === 1 ? "the file" : "their folder"} to the \`exclude\` in that tsconfig, or set its \`allowJs\` to false.`;
+}
+
+/** `why` is a clause that can follow any subject, and `because` ends a sentence about the tsconfig. */
+function whyLeftOut({
+  tsconfig,
+  count,
+  excluded,
+  allowJs,
+}: JavaScriptLeftOut): { why: string; because: string; remedy: string } {
+  if (allowJs === false) {
+    return {
+      why: `${tsconfig} sets \`allowJs\` to false`,
+      because: ", because it sets `allowJs` to false",
+      remedy:
+        "To read JavaScript too, take that out of the tsconfig, or pass `suss extract` another one with -p.",
+    };
+  }
+
+  if (excluded !== undefined) {
+    const matched =
+      excluded === count ? itOrThem(count) : `${excluded} of them`;
+    return {
+      why: `the \`exclude\` in ${tsconfig} matches ${matched}`,
+      because: `, because its \`exclude\` matches ${matched}`,
+      remedy:
+        "To read JavaScript too, take the files out of that `exclude`, or pass `suss extract` another tsconfig with -p.",
+    };
+  }
+
+  return {
+    why: `${tsconfig} doesn't include ${itOrThem(count)}`,
+    because: "",
+    remedy:
+      "To read JavaScript too, set `allowJs` in that tsconfig and add the files to its `include`, or pass `suss extract` a tsconfig that does with -p.",
+  };
+}
+
+const itOrThem = (count: number): string => (count === 1 ? "it" : "them");
 
 /** `place` goes after the count, where it can't read as part of the example. */
 function javascriptFilesOf(
@@ -275,8 +329,8 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
     where: folderOf(part),
     what: javascriptFilesOf(part),
     object: javascriptFilesOf(part, ` in ${folderOf(part)}`),
-    why: `${part.tsconfig} doesn't include ${part.count === 1 ? "it" : "them"}`,
-    remedy: LEFT_OUT_REMEDY,
+    why: whyLeftOut(part).why,
+    remedy: whyLeftOut(part).remedy,
   }),
   fileSkipped: (part) => ({
     where: filesOf(part),

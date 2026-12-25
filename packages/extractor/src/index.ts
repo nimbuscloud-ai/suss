@@ -1948,6 +1948,7 @@ export {
 export { KeptParses } from "./keptParses.js";
 export { linkOutOnTheWayTo, obstacleOnTheWay } from "./linkedFolders.js";
 export { byOrigin, lastValueWins } from "./ops.js";
+export { type PackageEntry, packageEntriesOf } from "./packageEntries.js";
 export {
   describeMissingPath,
   describeTsconfigProblem,
@@ -1960,6 +1961,12 @@ export {
   packPathCheck,
   tsconfigCheck,
 } from "./packHealth.js";
+export {
+  filesOfOneProject,
+  isProjectSourcePath,
+  PROJECT_WALK_DEPTH,
+  TEST_DIRECTORIES,
+} from "./projectSourcePaths.js";
 export {
   firstLineOfError,
   type ManifestUnread,

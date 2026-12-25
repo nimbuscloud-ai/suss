@@ -3370,10 +3370,11 @@ function defaultCacheDir(
 /** Null for a caller that gives no place to read from, only a project of its own or none. */
 function sourceOf({
   tsConfigFilePath,
+  walkedDirectory,
   directory,
 }: TypeScriptAdapterConfig): ProjectSource | null {
   if (tsConfigFilePath !== undefined) {
-    return tsconfigSource(tsConfigFilePath);
+    return tsconfigSource(tsConfigFilePath, walkedDirectory);
   }
   return directory === undefined ? null : folderSource(directory);
 }

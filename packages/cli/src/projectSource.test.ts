@@ -4,40 +4,9 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  extractSourceMb,
-  firstSourceMatching,
-  isProjectSourcePath,
-} from "./projectSource.js";
+import { extractSourceMb, firstSourceMatching } from "./projectSource.js";
 
 const FETCH = /\bfetch\s*\(/;
-
-describe("isProjectSourcePath", () => {
-  it("counts a file the application is made of", () => {
-    expect(isProjectSourcePath("src/api/orders.ts")).toBe(true);
-    expect(isProjectSourcePath("lib/orders_client.rb")).toBe(true);
-  });
-
-  it("leaves out build scripts, tooling, config and tests", () => {
-    for (const relative of [
-      "scripts/fetch-local-schema.cjs",
-      "tools/release.ts",
-      "config/initializers/orders.rb",
-      "src/__tests__/orders.ts",
-      "src/orders.test.ts",
-      "spec/orders_spec.rb",
-      "tests/test_orders.py",
-      "vite.config.ts",
-      "src/orders.d.ts",
-      "public/vendor.min.js",
-      "app/javascript/application-bundle.js",
-      "dist/index.js",
-      "coverage/lcov-report/prettify.js",
-    ]) {
-      expect(isProjectSourcePath(relative), relative).toBe(false);
-    }
-  });
-});
 
 let dir: string;
 
