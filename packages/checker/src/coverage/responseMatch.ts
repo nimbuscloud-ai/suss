@@ -1,4 +1,5 @@
 import {
+  ownConditions,
   readHttpMetadata,
   refEndsInMember,
   summaryRef,
@@ -106,6 +107,18 @@ export function consumerExpectedStatuses(
   accessors: StatusAccessors,
 ): number[] {
   return statusesNamedIn(t.conditions, accessors);
+}
+
+/**
+ * The same, without a status that only a helper tests. Other consumers
+ * can pass their response to the helper too, and nothing says that suss
+ * read all of them, so the test doesn't show that this one expects it.
+ */
+export function statusesConsumerTests(
+  t: Transition,
+  accessors: StatusAccessors,
+): number[] {
+  return statusesNamedIn(ownConditions(t), accessors);
 }
 
 /** The same, for conditions read on their own rather than off a transition. */

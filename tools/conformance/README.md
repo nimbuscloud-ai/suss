@@ -40,6 +40,14 @@ The statuses in `expect.json` are the ones each copy sends when it runs with a `
 
 `apps/lockers/` puts the `lockers` library inside each copy, so the errors come from the project's own helpers. `find` raises `Missing`, `take` calls `find` and raises `Stuck`, and the app's error handler sends 404 for `Missing` and 409 for `Stuck`. Each route calls a helper a different way: with no handler around the call, with a handler that catches what the helper raises, with one that catches only some of it, with one that logs and raises it again, and through a helper that catches `Missing` itself. A status the helper's error would get from the error handler is in `expect.json` only when the error can get out of the route.
 
+## The shared handlers app
+
+`apps/shared-handlers/` has clients that pass their response to a function other clients use too, and that function tests the status. A status that only the function tests says nothing about one client, since another client can be what the test is for. So `readShipment` tests a 410 that neither of its two routes sends, and suss doesn't report it.
+
+suss reports two clients. `fetchLines` tests a 409 in its own body after the call to `readOrder`, and `cancelShipment` tests the same 410 as `readShipment` does. No route sends either status to them.
+
+The other routes are the ways a function can have callers suss can't list: a second caller that sends its request through a library, a function another package exports, and one that two other functions pass their response to. `getReturn` sends the request itself, and its callers give it the path.
+
 ## How a copy is compared
 
 The suite extracts the copy with the packs `languages.ts` gives, runs `check --json` and each `suss ask` question in `expect.json` over the summaries, and turns everything into rows that do not depend on the language:

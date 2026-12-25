@@ -9,17 +9,23 @@ import {
 
 import {
   consumer,
+  negated,
   opaqueResponse,
   provider,
   rangeResponse,
   response,
   statusEq,
+  testedInHandle,
   transition,
   unreadOutcomeGap,
 } from "../__fixtures__/pairs.js";
 import { checkConsumerSatisfaction } from "./consumerSatisfaction.js";
 
-import type { LibraryOutcomes, Predicate } from "@suss/behavioral-ir";
+import type {
+  LibraryOutcomes,
+  Predicate,
+  Transition,
+} from "@suss/behavioral-ir";
 
 describe("checkConsumerSatisfaction", () => {
   it("reports no findings when every consumer-expected status is produced", () => {
@@ -60,6 +66,47 @@ describe("checkConsumerSatisfaction", () => {
     expect(findings[0].severity).toBe("warning");
     expect(findings[0].description).toContain("410");
     expect(findings[0].consumer.transitionId).toBe("ct-410");
+  });
+
+  describe("a status that a function the consumer calls tests", () => {
+    const p = provider("listLines", [
+      transition("t-200", { output: response(200), isDefault: true }),
+    ]);
+    const output = { type: "return", value: null } as const;
+    const is422 = transition("ct-422", { conditions: [statusEq(422)], output });
+    const goesOn = transition("ct-default", {
+      conditions: [negated(statusEq(422))],
+      output,
+      isDefault: true,
+    });
+    const is409 = transition("ct-409", {
+      conditions: [negated(statusEq(422)), statusEq(409)],
+      output,
+    });
+    const dead = (...transitions: Transition[]) =>
+      checkConsumerSatisfaction(p, consumer("loadLines", transitions)).map(
+        ({ consumer: { transitionId }, description }) =>
+          `${transitionId} ${description.match(/\d{3}/)?.[0]}`,
+      );
+
+    it("leaves the status out, on the path that has it and on the one that doesn't", () => {
+      expect(
+        dead(
+          testedInHandle(is422, statusEq(422)),
+          testedInHandle(goesOn, negated(statusEq(422))),
+        ),
+      ).toEqual([]);
+    });
+
+    it("still reports the status the consumer tests itself on the same path", () => {
+      expect(dead(testedInHandle(is409, negated(statusEq(422))))).toEqual([
+        "ct-409 409",
+      ]);
+    });
+
+    it("reports both when the summary doesn't say what the function tests", () => {
+      expect(dead(is409)).toEqual(["ct-409 422", "ct-409 409"]);
+    });
   });
 
   it("says nothing about a branch on a 5xx, which any server can send", () => {
