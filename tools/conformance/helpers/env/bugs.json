@@ -123,8 +123,8 @@
     {
       "case": "reassigned-param",
       "language": "python",
-      "verdict": "wrong",
-      "detail": "extra BUCKET on bucket; extra REGION on region"
+      "verdict": "missing",
+      "detail": "region APP_REGION missing; bucket APP_BUCKET missing"
     },
     {
       "case": "reassigned-param",
