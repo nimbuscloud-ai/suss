@@ -1,0 +1,37 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "end", "unit": "fetch_rates" },
+      "removes": { "ends": ["skipped"] },
+      "bug": "The app's task_cls has a __call__ that leaves out every task about a closed bank. suss says the task always runs."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "fetch_rates",
+        "channel": "rates.show"
+      },
+      "instead": { "sent": "always" },
+      "bug": "For a closed bank the task never runs and sends nothing. suss says it always sends rates.show."
+    },
+    {
+      "row": { "kind": "end", "unit": "show_rates" },
+      "removes": { "ends": ["skipped"] },
+      "bug": "The app's task_cls has a __call__ that leaves out every task about a closed bank. suss says the task always runs."
+    },
+    {
+      "row": { "kind": "end", "unit": "compare_rates" },
+      "removes": { "ends": ["raises UnknownBank"] },
+      "bug": "The __call__ of the task's own base raises UnknownBank before the task runs. suss says the task always returns."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "compare_rates",
+        "channel": "rates.show"
+      },
+      "instead": { "sent": "always" },
+      "bug": "The task's base raises for an unknown bank, and then nothing is sent. suss says it always sends rates.show."
+    }
+  ]
+}

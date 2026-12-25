@@ -1,0 +1,18 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "end", "unit": "FetchRatesJob#perform" },
+      "removes": { "ends": ["skipped"] },
+      "bug": "The before_perform callback throws :abort for a closed bank, and perform never runs. suss says the job always runs."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "FetchRatesJob#perform",
+        "channel": "ShowRatesJob"
+      },
+      "instead": { "sent": "always" },
+      "bug": "The callback stops the job for a closed bank, and then it queues nothing. suss says it always queues ShowRatesJob."
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "requests": [
+    { "producer": "FetchRatesJob#perform", "args": ["open"] },
+    { "producer": "FetchRatesJob#perform", "args": ["closed"] },
+    { "producer": "FetchRatesJob#perform", "args": ["closed branch"] },
+    { "producer": "ShowRatesJob#perform", "args": ["open"] },
+    { "producer": "ShowRatesJob#perform", "args": ["closed"] },
+    { "producer": "ShowRatesJob#perform", "args": ["closed branch"] }
+  ]
+}

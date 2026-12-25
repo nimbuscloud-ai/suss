@@ -1,0 +1,10 @@
+{
+  "protocol": "store",
+  "lang": "ruby",
+  "packs": ["sidekiq"],
+  "redis": true,
+  "install": "bundler",
+  "start": ["bundle", "exec", "ruby", "serve.rb"],
+  "packages": ["sidekiq"],
+  "versions": ["7", "8"]
+}

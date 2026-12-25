@@ -1,0 +1,12 @@
+{
+  "requests": [
+    { "producer": "fetch_rates", "args": ["open"] },
+    { "producer": "fetch_rates", "args": ["closed"] },
+    { "producer": "fetch_rates", "args": ["other"] },
+    { "producer": "show_rates", "args": ["open"] },
+    { "producer": "show_rates", "args": ["closed"] },
+    { "producer": "compare_rates", "args": ["open"] },
+    { "producer": "compare_rates", "args": ["closed"] },
+    { "producer": "compare_rates", "args": ["other"] }
+  ]
+}

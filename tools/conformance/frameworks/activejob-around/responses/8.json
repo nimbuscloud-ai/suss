@@ -1,0 +1,18 @@
+{
+  "packages": { "activejob": "8.1.3.1" },
+  "routes": [],
+  "accesses": [],
+  "ends": [
+    { "unit": "FetchRatesJob#perform", "ends": ["returns", "skipped"] },
+    { "unit": "ShowRatesJob#perform", "ends": ["returns"] }
+  ],
+  "sends": [
+    {
+      "messageBus": "activejob",
+      "producer": "FetchRatesJob#perform",
+      "channel": "ShowRatesJob",
+      "payload": ["$0"],
+      "sent": "sometimes"
+    }
+  ]
+}
