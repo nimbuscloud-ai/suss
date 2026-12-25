@@ -2574,6 +2574,16 @@ the answer would miss the file. `queryFacts` therefore lists every
 relation a question fills that a cleared relation reads, and the
 answers the callers read are the only rows a closed group leaves behind.
 
+The order also decides what a new fact costs. A group keeps its demand,
+so the facts of every file read later are joined with it. The rule for
+a method called off an object, `client.get(o)`, used to read
+`holdsProperty` before `refersToObject`. For each property in a new
+file it then went through every read of that name in the project, and
+looked up last whether the two are about the same object. With
+`refersToObject` first, it goes from the receiver to its object and
+looks the property up there. So put a literal that shares a value
+before one that shares only a name.
+
 ## What is not modelled
 
 **A handler passed as one property of a config.**

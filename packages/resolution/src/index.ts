@@ -1914,12 +1914,14 @@ const STATED_RULES = [
   // A function written on an object, called off it: `client.get(o)`.
   // The receiver comes from the object through `refersToObject`, not from
   // `objectOf`: a walk from every reader of the name was most of a run.
+  // It comes before `holdsProperty`, because a question about the call
+  // would otherwise join every property of that name in the project.
   rule(
     "callsFunction",
     [v("r"), v("f")],
     [
-      lit("holdsProperty", v("obj"), v("n"), v("f")),
       lit("refersToObject", v("o"), v("obj")),
+      lit("holdsProperty", v("obj"), v("n"), v("f")),
       lit("readsProperty", v("c"), v("o"), v("n")),
       lit("call", v("r"), v("c")),
     ],
