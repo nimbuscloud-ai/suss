@@ -102,6 +102,17 @@ describe("pointsOf", () => {
     expect(joins.size).toBe(1);
   });
 
+  it("gives a place that reads a name twice what both reads get", () => {
+    // `if x is there: x.go()`, both from the one place of `x?.go()`.
+    expect(
+      answer([
+        either([write("nothing")], [write("a")]),
+        read("r"),
+        either([write("there"), read("r")]),
+      ]),
+    ).toEqual(["a", "nothing", "there"]);
+  });
+
   it("gives a read in a loop what a round before it wrote", () => {
     const statements = [
       write("a"),

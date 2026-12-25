@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { NOT_COUNTED } from "../body/body.js";
 import { type Contents, MadeBody } from "../body/madeBody.js";
-import { type KnownCalls, statementsOfBody } from "./fromBody.js";
+import {
+  type AskedNames,
+  type KnownCalls,
+  statementsOfBody,
+} from "./fromBody.js";
 import { pointsOf } from "./points.js";
 
 import type {
@@ -140,25 +144,28 @@ const functionIn = (
 function writesAt(
   steps: (x: Variable, body: MadeBody) => Step[],
   known: Partial<KnownCalls> = {},
+  asked: Partial<AskedNames> = {},
 ): string[] {
   let x: Variable | null = null;
   const body = bodyIn("a.py", { kind: "file" }, (made) =>
     steps(x as Variable, made),
   );
   x = body.declare("x");
-  return behind(body, x, known);
+  return behind(body, x, known, asked);
 }
 
 function behind(
   body: MadeBody,
   x: Variable,
   known: Partial<KnownCalls> = {},
+  asked: Partial<AskedNames> = {},
 ): string[] {
   const statements = statementsOfBody(
     body,
     {
       nameOf: (variable) => (variable === x ? "x" : null),
       keyOf: ({ start }) => keys[start] as string,
+      ...asked,
     },
     known,
   );
@@ -357,6 +364,112 @@ describe("the order of a body's reads and writes", () => {
       decorators: [],
     });
     expect(behind(body, x)).toEqual(["a", "x"]);
+  });
+
+  it("goes no further than a call that ends the run", () => {
+    const steps = (x: Variable): Step[] => [
+      write(x, "a"),
+      sometimes(write(x, "b"), run(call(text("exit"), read(x, "code")))),
+      run(read(x)),
+    ];
+    expect(writesAt(steps)).toEqual(["a", "b"]);
+    expect(writesAt(steps, { endsTheRun: () => true })).toEqual(["a"]);
+  });
+
+  it("leaves out a write that the caller has no key for", () => {
+    const steps = (x: Variable): Step[] => [
+      write(x, "a"),
+      write(x, "filled in"),
+      run(read(x)),
+    ];
+    const keyOf: AskedNames["keyOf"] = ({ start }) =>
+      keys[start] === "filled in" ? null : (keys[start] as string);
+    expect(writesAt(steps, {}, { keyOf })).toEqual(["a"]);
+  });
+});
+
+describe("where a variable still has no value", () => {
+  const asked: Partial<AskedNames> = { keyOfNoValue: () => "nothing" };
+  const declare = (variable: Variable): Step => ({
+    kind: "declare",
+    ...step(),
+    variable,
+    type: null,
+  });
+  const when = (test: Test, steps: Step[], otherwise: Step[] = []): Step => ({
+    kind: "if",
+    ...step(),
+    test,
+    steps,
+    otherwise,
+  });
+
+  it("is where a path from the declaration writes nothing to it", () => {
+    expect(
+      writesAt(
+        (x) => [declare(x), sometimes(write(x, "a")), run(read(x))],
+        {},
+        asked,
+      ),
+    ).toEqual(["a", "nothing"]);
+    expect(
+      writesAt(
+        (x) => [declare(x), write(x, "a"), sometimes(run(read(x)))],
+        {},
+        asked,
+      ),
+    ).toEqual(["a"]);
+  });
+
+  it("starts again in each round that declares a new one", () => {
+    expect(
+      writesAt(
+        (x) => [loop(declare(x), run(read(x)), write(x, "a"))],
+        {},
+        asked,
+      ),
+    ).toEqual(["nothing"]);
+  });
+
+  it.each<[string, (x: Variable) => Test, boolean]>([
+    [
+      "`!x`",
+      (x) => ({ kind: "not", ...place(), test: isTrue(read(x, "t")) }),
+      false,
+    ],
+    [
+      "`x == null`",
+      (x) => ({ kind: "isNothing", ...place(), of: read(x, "t") }),
+      false,
+    ],
+    [
+      "`x && y`",
+      (x) => ({
+        kind: "every",
+        ...place(),
+        tests: [isTrue(read(x, "t")), isTrue()],
+      }),
+      true,
+    ],
+  ])("isn't after a test like %s has seen a value", (_, test, outcome) => {
+    const leave: Step = {
+      kind: "throw",
+      ...step(),
+      value: text("e"),
+      cause: null,
+    };
+    expect(
+      writesAt(
+        (x) => [
+          declare(x),
+          sometimes(write(x, "a")),
+          outcome ? when(test(x), [], [leave]) : when(test(x), [leave]),
+          run(read(x)),
+        ],
+        {},
+        asked,
+      ),
+    ).toEqual(["t"]);
   });
 });
 
