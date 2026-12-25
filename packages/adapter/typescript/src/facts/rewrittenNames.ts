@@ -13,6 +13,7 @@ import {
   type Language,
   type NamePoints,
   NameValues,
+  partsThatSay,
   pointsOf,
   type Statement,
   statementsOf,
@@ -29,7 +30,12 @@ import {
   valuesReplacedAt,
   type Write,
 } from "./assignments.js";
-import { flowOf, flowWhileUnset, functionNamesIn } from "./nameFlow.js";
+import {
+  flowOf,
+  flowWhileUnset,
+  functionNamesIn,
+  WORDS_THAT_LEAVE,
+} from "./nameFlow.js";
 
 import type { Expression, SourceFile, VariableDeclaration } from "ts-morph";
 
@@ -273,6 +279,16 @@ function languageOf(
     byText.set(text, [...(byText.get(text) ?? []), local]);
   }
   const functionNames = functionNamesIn(file.compilerNode);
+  const saysOne = partsThatSay(
+    [
+      ...byText.keys(),
+      ...functionNames,
+      ...WORDS_THAT_LEAVE,
+      ...exitCalls.map((path) => path.slice(path.lastIndexOf(".") + 1)),
+      ESCAPE,
+    ],
+    file.compilerNode.text,
+  );
   return {
     flowOf: (node) =>
       exitCalls.length > 0 && isCallOf(exitCalls, node)
@@ -299,8 +315,12 @@ function languageOf(
     startsNew: (name, inside) => byKey.get(name)?.madeIn.has(inside) ?? false,
     functionNamed: (node) =>
       ts.isIdentifier(node) && functionNames.has(node.text) ? node.text : null,
+    matters: ({ pos, end }) => saysOne(pos, end),
   };
 }
+
+/** The start of an escape. A name can be written with one, and then the source doesn't contain its text. */
+const ESCAPE = "\\";
 
 function childrenOf(node: ts.Node): ts.Node[] {
   const children: ts.Node[] = [];

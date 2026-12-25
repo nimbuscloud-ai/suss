@@ -98,6 +98,7 @@ export {
   type Parts,
   statementsOf,
 } from "./name-values/flow.js";
+export { partsThatSay } from "./name-values/mentions.js";
 export { type NamePoints, pointsOf } from "./name-values/points.js";
 export {
   keyOfWrite,
