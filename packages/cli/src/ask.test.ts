@@ -1528,6 +1528,58 @@ describe("suss ask what calls", () => {
     expect(output).not.toContain("could be hidden");
   });
 
+  /** `wrapper` under another name, as Ruby spells a predicate or a method that changes something. */
+  function rubyMethod(name: string, line: number): BehavioralSummary {
+    return {
+      ...wrapper,
+      location: {
+        file: "app/user.rb",
+        range: { start: line, end: line + 2 },
+        exportName: "User",
+      },
+      identity: {
+        ...wrapper.identity,
+        name: `User.${name}`,
+        exportPath: ["User", name],
+        id: `app/user.rb::User.${name}`,
+      },
+    } as BehavioralSummary;
+  }
+
+  it.each([
+    ["what calls can_submit?", "can_submit?"],
+    ["what calls can_submit??", "can_submit?"],
+    ["what calls User.can_submit?", "can_submit?"],
+    ["<- can_submit?", "can_submit?"],
+    ["what calls can_submit", "can_submit"],
+    ["what calls save!", "save!"],
+    ["what calls save!?", "save!"],
+  ])("finds the method in %s", (question, name) => {
+    const { output, code } = askCalls(question, [
+      rubyMethod("can_submit", 2),
+      rubyMethod("can_submit?", 6),
+      rubyMethod("save!", 10),
+    ]);
+
+    expect(code).toBe(0);
+    expect(output).toContain(`calls app/user.rb::User.${name}.\n`);
+  });
+
+  it("takes the last question mark for the question's when no method has it", () => {
+    const { output } = askCalls("what calls can_submit?", [
+      rubyMethod("can_submit", 2),
+    ]);
+
+    expect(output).toContain("calls app/user.rb::User.can_submit.\n");
+  });
+
+  it("gives the same answer about a route with and without a question mark", () => {
+    const plain = askCalls("what calls GET /editions", [route]);
+    const asked = askCalls("what calls GET /editions?", [route]);
+
+    expect(asked).toEqual(plain);
+  });
+
   it("exits 1 for a unit no summary spells", () => {
     const { output, code } = askCalls("what calls src/nowhere.ts", [wrapper]);
 
