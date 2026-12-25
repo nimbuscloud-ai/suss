@@ -15,6 +15,7 @@ import {
   type NamePoints,
   NameValues,
   type NameWrite,
+  partsThatSay,
   pointsOf,
 } from "@suss/resolution";
 
@@ -35,6 +36,7 @@ import {
   type NamePlace,
   nameOfLambda,
   parametersGiven,
+  WORDS_THAT_LEAVE,
 } from "./nameFlow.js";
 
 import type { Database } from "@suss/datalog";
@@ -77,6 +79,9 @@ interface Group extends NameWrites {
 }
 
 const bodiesAround = new EnclosingNodes<RbNode>(OWN_BODY_TYPES);
+
+/** The start of `<<~SQL`, whose text the tree has somewhere else. */
+const HEREDOC_START = "<<";
 
 /**
  * The method a name in `enclosing` is walked with, or null for the file.
@@ -142,6 +147,10 @@ export function rewrittenNamesIn(
       const { text } = nameIn(place);
       return functionNames.has(text) ? text : null;
     },
+    matters: partsThatMatter(scope ?? tree.rootNode, [
+      ...texts,
+      ...functionNames,
+    ]),
   };
   const statements = flowStatements(
     scope === null
@@ -155,6 +164,23 @@ export function rewrittenNamesIn(
     texts,
     points: pointsOf(statements, `${start}:join`),
     nameOfRead,
+  };
+}
+
+/** Whether a node of a scope mentions one of the names, or a path can leave there. */
+function partsThatMatter(
+  scope: RbNode,
+  names: readonly string[],
+): (place: NamePlace) => boolean {
+  const saysOne = partsThatSay(
+    [...names, ...WORDS_THAT_LEAVE, HEREDOC_START],
+    scope.text,
+    scope.startIndex,
+  );
+  // A heredoc's text can come after the end of the method that starts it.
+  return (place) => {
+    const { startIndex, endIndex } = nameIn(place).node;
+    return endIndex > scope.endIndex || saysOne(startIndex, endIndex);
   };
 }
 
@@ -271,7 +297,11 @@ function lambdasWalkedWith(scope: RbNode | null, tree: RbTree): RbNode[] {
   let byScope = lambdasByTree.get(tree);
   if (byScope === undefined) {
     byScope = new NodeMap();
-    for (const lambda of tree.rootNode.descendantsOfType(LAMBDA_TYPE)) {
+    // Few files write an arrow, and finding that out from the text is quicker than looking at every node.
+    const lambdas = tree.source.includes("->")
+      ? tree.rootNode.descendantsOfType(LAMBDA_TYPE)
+      : [];
+    for (const lambda of lambdas) {
       const around = walkedScopeOf(lambda) ?? tree.rootNode;
       if (around !== lambda) {
         byScope.set(around, [...(byScope.get(around) ?? []), lambda]);
