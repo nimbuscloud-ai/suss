@@ -63,11 +63,17 @@ export interface KnownCalls {
   readonly mayCatch: (object: Expression) => boolean;
   /** Whether a call is done with its arguments once it ends, as `sum(...)` is with a generator. */
   readonly usesUpArguments: (call: Call) => boolean;
+  /** Whether a call runs the block it's given before it ends, as Ruby's `rows.each { }` does, any number of times. */
+  readonly runsItsBlock: (call: Call) => boolean;
+  /** Whether a pattern can give some of its names a value and then not fit, as in Ruby. */
+  readonly patternsWriteFirst: boolean;
 }
 
 const NOTHING_KNOWN: KnownCalls = {
   mayCatch: () => true,
   usesUpArguments: () => false,
+  runsItsBlock: () => false,
+  patternsWriteFirst: false,
 };
 
 /**
@@ -498,6 +504,11 @@ class BodyStatements implements Visitor {
           continue;
         }
         this.add(this.nested(before));
+        if (this.known.patternsWriteFirst) {
+          for (const take of takes) {
+            this.sometimes(() => this.add(this.nested([take])));
+          }
+        }
         this.test(test);
         this.sometimes(() => {
           this.add(this.nested(takes));
@@ -642,7 +653,21 @@ class BodyStatements implements Visitor {
         return;
       }
     }
-    visitExpression(call, this);
+
+    const block = args.find(({ kind }) => kind === "block")?.value;
+    if (block?.kind !== "function" || !this.known.runsItsBlock(call)) {
+      visitExpression(call, this);
+      return;
+    }
+    this.expression(callee);
+    for (const { value } of args) {
+      if (value !== block) {
+        this.expression(value);
+      }
+    }
+    if (this.matters(block)) {
+      this.anyOf([this.apart(() => this.runHere(block))]);
+    }
   }
 
   /** The object and the key of what's written run, and the variable itself isn't read. */
