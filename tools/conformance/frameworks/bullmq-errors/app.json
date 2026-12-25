@@ -1,0 +1,10 @@
+{
+  "protocol": "store",
+  "lang": "typescript",
+  "packs": ["node", "bullmq"],
+  "redis": true,
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/serve.ts"],
+  "packages": ["bullmq"],
+  "versions": ["5", "6"]
+}

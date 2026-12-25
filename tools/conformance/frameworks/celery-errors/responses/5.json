@@ -1,0 +1,64 @@
+{
+  "packages": { "celery": "5.7.0" },
+  "routes": [],
+  "accesses": [],
+  "ends": [
+    {
+      "unit": "fetch_rates",
+      "ends": ["raises Broken", "raises Busy", "returns"]
+    },
+    { "unit": "remove_rates", "ends": ["raises Ignore", "returns"] },
+    { "unit": "send_rates", "ends": ["raises Busy", "returns"] },
+    { "unit": "rates_late", "ends": ["returns"] },
+    { "unit": "remind_rates", "ends": ["raises TooLate", "returns"] },
+    {
+      "unit": "compare_rates",
+      "ends": ["raises Closed", "raises Unavailable", "returns"]
+    }
+  ],
+  "failures": [
+    {
+      "unit": "compare_rates",
+      "error": "Closed",
+      "runs": 1,
+      "outcome": "fails"
+    },
+    {
+      "unit": "compare_rates",
+      "error": "Unavailable",
+      "runs": 3,
+      "outcome": "fails"
+    },
+    { "unit": "fetch_rates", "error": "Broken", "runs": 1, "outcome": "fails" },
+    { "unit": "fetch_rates", "error": "Busy", "runs": 3, "outcome": "fails" },
+    {
+      "unit": "remind_rates",
+      "error": "TooLate",
+      "runs": 1,
+      "outcome": "fails"
+    },
+    {
+      "unit": "remove_rates",
+      "error": "Ignore",
+      "runs": 1,
+      "outcome": "dropped"
+    },
+    { "unit": "send_rates", "error": "Busy", "runs": 3, "outcome": "fails" }
+  ],
+  "sends": [
+    {
+      "messageBus": "celery",
+      "producer": "remind_rates",
+      "channel": "rates.late",
+      "payload": ["$0"],
+      "sent": "sometimes"
+    },
+    {
+      "messageBus": "celery",
+      "producer": "send_rates",
+      "channel": "rates.late",
+      "payload": ["$0"],
+      "sent": "sometimes"
+    }
+  ]
+}

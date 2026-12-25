@@ -155,19 +155,22 @@
       "messageBus": "activejob",
       "producer": "SendParcelAndFailJob#perform",
       "channel": "ParcelSavedJob",
-      "payload": ["$0"]
+      "payload": ["$0"],
+      "sent": "always"
     },
     {
       "messageBus": "activejob",
       "producer": "SendParcelJob#perform",
       "channel": "ParcelCommittedJob",
-      "payload": ["$0"]
+      "payload": ["$0"],
+      "sent": "always"
     },
     {
       "messageBus": "activejob",
       "producer": "SendParcelJob#perform",
       "channel": "ParcelSavedJob",
-      "payload": ["$0"]
+      "payload": ["$0"],
+      "sent": "always"
     }
   ]
 }

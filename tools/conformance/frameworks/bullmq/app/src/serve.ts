@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { Redis } from "ioredis";
 
-import { deliveredJobs } from "./processors.js";
+import { deliveredJobs, resultsRead } from "./processors.js";
 import {
   queueBulkDigests,
   queueFlow,
@@ -177,6 +177,7 @@ const server = createServer(async (req, res) => {
       }
 
       deliveredJobs.length = 0;
+      resultsRead.length = 0;
       const beforeKeys = new Set(await currentJobKeys());
       await entry.run(body.args ?? []);
       const addedKeys = await waitForNewJobKeys(beforeKeys, entry.minJobs);
@@ -204,6 +205,7 @@ const server = createServer(async (req, res) => {
               receives,
             }),
           ),
+          results: resultsRead,
         }),
       );
       return;

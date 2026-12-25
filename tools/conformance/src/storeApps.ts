@@ -17,6 +17,8 @@ import type { SqlAccess } from "./sqlAccesses.js";
 export interface UnitRun {
   readonly unit: string;
   readonly accesses: readonly SqlAccess[];
+  /** The channels this run sent a job to. */
+  readonly channels: readonly string[];
   /** The class of the error the caller gets, or null when the unit returns. */
   readonly error: string | null;
 }
@@ -90,6 +92,29 @@ export function endRows(runs: readonly UnitRun[]): EndRow[] {
   }));
 }
 
+/** The sends, each with whether every run of its unit makes it. */
+export function withSent<T extends { producer: string; channel: string }>(
+  sends: readonly T[],
+  runs: readonly UnitRun[],
+): Array<T & { sent: "always" | "sometimes" }> {
+  return sends.map((send) => {
+    const everyRunSends = runs
+      .filter((run) => run.unit === send.producer)
+      .every((run) => run.channels.includes(send.channel));
+    return { ...send, sent: everyRunSends ? "always" : "sometimes" };
+  });
+}
+
+function channelsIn(transition: Transition): string[] {
+  return transition.effects.flatMap((effect) =>
+    effect.type === "interaction" &&
+    effect.interaction.class === "message-send" &&
+    effect.binding.semantics.name === "message-bus"
+      ? [effect.binding.semantics.channel ?? "unread"]
+      : [],
+  );
+}
+
 function accessesIn(transition: Transition): SqlAccess[] {
   return transition.effects.flatMap((effect): SqlAccess[] => {
     if (
@@ -141,6 +166,7 @@ export function runsRead(summaries: readonly BehavioralSummary[]): UnitRun[] {
     summary.transitions.map((transition) => ({
       unit: summary.identity.name,
       accesses: accessesIn(transition),
+      channels: channelsIn(transition),
       error: errorOf(transition),
     })),
   );

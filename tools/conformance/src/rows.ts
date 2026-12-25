@@ -78,6 +78,8 @@ export interface SendRow {
   job?: string;
   /** Payload field names, or `$0`, `$1` for positional arguments. */
   payload: string[];
+  /** Whether the unit sends the job each time it runs. Store apps alone have this. */
+  sent?: "always" | "sometimes";
 }
 
 export interface WorkerRow {
@@ -87,6 +89,18 @@ export interface WorkerRow {
   handler: string;
   /** Payload field names, or `$0`, `$1` for positional arguments. */
   receives: string[];
+}
+
+/** A worker that uses what another job returned, the way a client reads a response's body. */
+export interface ResultRow {
+  kind: "result";
+  messageBus: string;
+  /** The worker's own channel. */
+  channel: string;
+  /** The channel of the job that returned the result. */
+  from: string;
+  /** The fields of what that job returned. */
+  fields: string[];
 }
 
 export interface StoreRow {
@@ -115,6 +129,17 @@ export interface EndRow {
   kind: "end";
   unit: string;
   ends: string[];
+}
+
+/** What a job library does when a job raises an error of one class. */
+export interface FailureRow {
+  kind: "failure";
+  unit: string;
+  error: string;
+  /** How often the job ran, the first time included. */
+  runs: number;
+  /** `fails` when the library counts the job as failed, and `dropped` when it forgets the error. */
+  outcome: "fails" | "dropped";
 }
 
 export interface EnvRow {
@@ -155,9 +180,11 @@ export type ConformanceRow =
   | OperationRow
   | SendRow
   | WorkerRow
+  | ResultRow
   | StoreRow
   | AccessRow
   | EndRow
+  | FailureRow
   | EnvRow
   | FindingRow
   | AskRow;
@@ -191,9 +218,11 @@ const KEY_OF: KeyOf = {
   send: (row) =>
     `send ${row.messageBus} ${row.producer} ${row.channel}${row.job === undefined ? "" : ` ${row.job}`}`,
   worker: (row) => `worker ${row.messageBus} ${row.channel} ${row.handler}`,
+  result: (row) => `result ${row.messageBus} ${row.channel} ${row.from}`,
   store: (row) => `store ${row.system}:${row.table} ${row.access}`,
   access: (row) => `access ${row.unit} ${row.access} ${row.table}`,
   end: (row) => `end ${row.unit}`,
+  failure: (row) => `failure ${row.unit} ${row.error}`,
   env: (row) => `env ${row.name}`,
   finding: findingKey,
   ask: (row) => `ask "${row.question}"`,

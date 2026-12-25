@@ -23,8 +23,10 @@ import type {
   AccessRow,
   ConformanceRow,
   EndRow,
+  FailureRow,
   FindingRow,
   ResolverOutcome,
+  ResultRow,
 } from "./rows.js";
 
 /** `app.json`: how suss reads the app, and how the script runs it. */
@@ -120,6 +122,8 @@ export interface SendResponses {
   readonly channel: string;
   readonly job?: string;
   readonly payload: string[];
+  /** Whether the unit sends the job each time it runs. Store apps alone have this. */
+  readonly sent?: "always" | "sometimes";
 }
 
 export interface WorkerResponses {
@@ -142,10 +146,14 @@ export interface Responses {
   /** Producers of a queue app that ran and sent no job. */
   readonly sendsNothing?: readonly string[];
   readonly workers?: readonly WorkerResponses[];
+  /** What the workers of a queue app got from the results of other jobs. */
+  readonly results?: ReadonlyArray<Omit<ResultRow, "kind">>;
   /** What the units of a store app did to its tables. */
   readonly accesses?: ReadonlyArray<Omit<AccessRow, "kind">>;
   /** How the units of a store app ended. */
   readonly ends?: ReadonlyArray<Omit<EndRow, "kind">>;
+  /** What the job library did about the errors of a store app's jobs. */
+  readonly failures?: ReadonlyArray<Omit<FailureRow, "kind">>;
 }
 
 export interface FrameworkBug extends RowChange, OnVersions {
@@ -256,11 +264,17 @@ export const GRAPHQL_FRAMEWORK_ROWS = [
   "finding",
 ] as const;
 
-export const QUEUE_FRAMEWORK_ROWS = ["send", "worker", "finding"] as const;
+export const QUEUE_FRAMEWORK_ROWS = [
+  "send",
+  "worker",
+  "result",
+  "finding",
+] as const;
 
 export const STORE_FRAMEWORK_ROWS = [
   "access",
   "end",
+  "failure",
   "send",
   "finding",
 ] as const;
@@ -360,6 +374,11 @@ const WITHOUT_BUGS: Record<
       kind: "worker",
       ...worker,
     })),
+  result: (app) =>
+    (app.responses.results ?? []).map((result) => ({
+      kind: "result",
+      ...result,
+    })),
   access: (app) =>
     (app.responses.accesses ?? []).map((access) => ({
       kind: "access",
@@ -367,6 +386,11 @@ const WITHOUT_BUGS: Record<
     })),
   end: (app) =>
     (app.responses.ends ?? []).map((end) => ({ kind: "end", ...end })),
+  failure: (app) =>
+    (app.responses.failures ?? []).map((failure) => ({
+      kind: "failure",
+      ...failure,
+    })),
   finding: (app) =>
     (app.config.expectedFindings ?? [])
       .filter(isFor(app.version))

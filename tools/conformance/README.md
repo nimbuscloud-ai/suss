@@ -121,7 +121,7 @@ React Router in data mode runs in a browser, and API Gateway is a service, so th
 
 GraphQL server apps (`"protocol": "graphql"` in `app.json`) expose `GET /__suss_resolvers` from their running schema (`field.resolve` in Apollo, `ResolversExplorerService` in NestJS, and methods or wired resolvers on the type classes in `graphql-ruby`) alongside their `/graphql` endpoint. `responses` reads the fields and arguments from introspection, filters to those resolvers, runs every probe in `requests.json`, and records `"value"`, `"null"`, and `"error"` outcomes (counting `null` at a parent with an error at a non-null field's path as `"error"` for that field) together with the error messages in `errors[]`. Subscription resolvers are listed from the schema without recorded outcomes because probes run over HTTP.
 
-Job queue apps (`"protocol": "queue"` in `app.json`) expose `GET /__suss_workers` and `POST /__suss_trigger` beside their producers and workers. When code stops the job before it is sent, add `"sendsNothing": true` to the producer's request. Apps with `"redis": true` (`sidekiq` and `bullmq`) start a temporary `redis-server` on a free local port with persistence disabled (`--save "" --appendonly no`) and stop it when recording finishes, fails, or is interrupted. The recorded Redis responses were captured with Redis `8.12.2`; running the comparison tests never starts Redis.
+Job queue apps (`"protocol": "queue"` in `app.json`) expose `GET /__suss_workers` and `POST /__suss_trigger` beside their producers and workers. When code stops the job before it is sent, add `"sendsNothing": true` to the producer's request. When a worker uses what another job returned, the `results` list has the worker's channel, the other job's channel in `from`, and the fields that job returned. Apps with `"redis": true` (`sidekiq` and `bullmq`) start a temporary `redis-server` on a free local port with persistence disabled (`--save "" --appendonly no`) and stop it when recording finishes, fails, or is interrupted. The recorded Redis responses were captured with Redis `8.12.2`; running the comparison tests never starts Redis.
 
 Store apps (`"protocol": "store"` in `app.json`) are about a library that writes to a database, such as `activerecord` and `typeorm`. A request runs one unit, such as `CreateOrderJob#perform`, and the app's `serve` file returns the SQL the library sent, the jobs that were queued, and the error the caller got. The recording has three lists:
 
@@ -129,7 +129,9 @@ Store apps (`"protocol": "store"` in `app.json`) are about a library that writes
 |---|---|
 | `accesses` | each table a unit reads or writes, with the columns, the filters, and whether a write is `kept` `always`, `sometimes` or `never` over the unit's requests |
 | `ends` | `returns`, or `raises` and the class of the error |
-| `sends` | the jobs a unit queues, as in a queue app |
+| `sends` | the jobs a unit queues, as in a queue app, and whether the job is `sent` `always` or `sometimes` over the unit's requests |
+
+The apps about retries, `activejob-errors`, `bullmq-errors` and `celery-errors`, use the same protocol. Their `serve` file runs a job until the library is done with it, and adds a `failure` to the reply. The recording then has a `failures` list: for each unit and class of error, how often the job ran, and whether it `fails` or the error is `dropped`. suss doesn't record retries yet, so `bugs.json` has every one of these rows.
 
 `sqlAccesses.ts` turns the SQL into accesses, and follows transactions to decide whether a write stays. It takes a list of statements, so any script that can log a library's SQL can use it. A table has the name suss gives it, which `GET /__suss_tables` returns beside its columns. The ActiveRecord pack uses the model's name.
 

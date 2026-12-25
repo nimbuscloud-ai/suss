@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { type Job, Worker } from "bullmq";
 
-import { deliveredJobs, processReceipt } from "./processors.js";
+import { deliveredJobs, processReceipt, resultsRead } from "./processors.js";
 import { redisConnection } from "./queues.js";
 
 async function processDigest(job: Job<{ wing: string }>) {
@@ -35,11 +35,17 @@ async function printLabel(job: Job<{ passId: string }>) {
     channel: job.queueName,
     handler: path.basename(import.meta.filename),
     job: job.name,
-    receives: [
-      ...Object.keys(weighed).map((key) => `children.${key}`),
-      ...Object.keys(job.data),
-    ].sort(),
+    receives: Object.keys(job.data).sort(),
   });
+  // BullMQ keys each result by the job it came from, `bull:<queue>:<id>`.
+  for (const [key, result] of Object.entries(children)) {
+    resultsRead.push({
+      messageBus: "bullmq",
+      channel: job.queueName,
+      from: key.split(":")[1] ?? "",
+      fields: Object.keys(result).sort(),
+    });
+  }
   return `${job.data.passId}: ${weighed.grams} g`;
 }
 

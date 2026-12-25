@@ -1,0 +1,22 @@
+{
+  "requests": [
+    { "producer": "Worker fetch-rates", "args": [{ "bank": "open" }] },
+    { "producer": "Worker fetch-rates", "args": [{ "bank": "busy" }] },
+    { "producer": "Worker fetch-rates", "args": [{ "bank": "broken" }] },
+    { "producer": "Worker send-rates", "args": [{ "bank": "open" }] },
+    { "producer": "Worker send-rates", "args": [{ "bank": "busy" }] },
+    {
+      "producer": "Worker remind-rates",
+      "args": [{ "bank": "open", "days": null }]
+    },
+    {
+      "producer": "Worker remind-rates",
+      "args": [{ "bank": "open", "days": 2 }]
+    },
+    {
+      "producer": "Worker remind-rates",
+      "args": [{ "bank": "open", "days": 9 }]
+    },
+    { "producer": "Worker late-rates", "args": [{ "bank": "busy" }] }
+  ]
+}

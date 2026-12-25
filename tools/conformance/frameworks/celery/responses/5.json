@@ -96,5 +96,13 @@
       "handler": "issuePass",
       "receives": ["$0", "$1"]
     }
+  ],
+  "results": [
+    {
+      "messageBus": "celery",
+      "channel": "museum.label_pass",
+      "from": "museum.weigh_pass",
+      "fields": ["grams", "pass_id"]
+    }
   ]
 }

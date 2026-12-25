@@ -5,7 +5,7 @@ import {
   frameworkRowsFor,
   routesOutOfStep,
 } from "./frameworkApps.js";
-import { accessRows, endRows } from "./storeApps.js";
+import { accessRows, endRows, withSent } from "./storeApps.js";
 
 import type { FrameworkApp } from "./frameworkApps.js";
 import type { SqlAccess } from "./sqlAccesses.js";
@@ -20,7 +20,7 @@ const WRITE: SqlAccess = {
 };
 
 function run(accesses: readonly SqlAccess[], error?: string): UnitRun {
-  return { unit: "create", accesses, error: error ?? null };
+  return { unit: "create", accesses, channels: [], error: error ?? null };
 }
 
 describe("accessRows", () => {
@@ -73,6 +73,20 @@ describe("endRows", () => {
   });
 });
 
+describe("withSent", () => {
+  it("says whether every run of the unit sends the job", () => {
+    const send = { producer: "create", channel: "Remind" };
+    const sending = { ...run([]), channels: ["Remind"] };
+    const other = { ...run([]), unit: "remove" };
+    expect(withSent([send], [sending, other])).toEqual([
+      { ...send, sent: "always" },
+    ]);
+    expect(withSent([send], [sending, run([])])).toEqual([
+      { ...send, sent: "sometimes" },
+    ]);
+  });
+});
+
 describe("a store app", () => {
   const app: FrameworkApp = {
     name: "orders",
@@ -107,7 +121,13 @@ describe("a store app", () => {
   };
 
   it("is compared by its accesses, ends and sends", () => {
-    expect(frameworkRowsFor(app)).toEqual(["access", "end", "send", "finding"]);
+    expect(frameworkRowsFor(app)).toEqual([
+      "access",
+      "end",
+      "failure",
+      "send",
+      "finding",
+    ]);
     expect(
       frameworkProblems(app, "access", accessRows([run([WRITE])])),
     ).toEqual([]);
@@ -115,6 +135,20 @@ describe("a store app", () => {
     expect(
       frameworkProblems(app, "end", endRows([run([], "OutOfStock")])),
     ).toHaveLength(1);
+  });
+
+  it("compares how often a job runs for each class of error", () => {
+    const failures = [
+      { unit: "create", error: "Busy", runs: 3, outcome: "fails" as const },
+    ];
+    const failing = { ...app, responses: { ...app.responses, failures } };
+    const once = { kind: "failure" as const, ...failures[0], runs: 1 };
+
+    expect(
+      frameworkProblems(failing, "failure", [{ ...once, runs: 3 }]),
+    ).toEqual([]);
+    expect(frameworkProblems(failing, "failure", [once])).toHaveLength(1);
+    expect(frameworkProblems(failing, "failure", [])).toHaveLength(1);
   });
 
   it("reports a unit that is requested and wasn't recorded, and the other way round", () => {

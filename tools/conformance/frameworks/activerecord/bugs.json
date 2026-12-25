@@ -88,7 +88,7 @@
     {
       "row": { "kind": "end", "unit": "BookAndFailJob#perform" },
       "instead": { "ends": ["returns"] },
-      "bug": "The error passes through the transaction, and the job fails with FullyBooked. suss says the job returns, as if every error stopped at the transaction the way ActiveRecord::Rollback does."
+      "bug": "The error passes through the transaction, and the job fails with FullyBooked. suss reads a job as one path that returns."
     },
     {
       "row": {
@@ -113,7 +113,7 @@
     {
       "row": { "kind": "end", "unit": "SendParcelAndFailJob#perform" },
       "instead": { "ends": ["returns"] },
-      "bug": "The error passes through the transaction, and the job fails with LostParcel. suss says the job returns."
+      "bug": "The error passes through the transaction, and the job fails with LostParcel. suss reads a job as one path that returns."
     },
     {
       "row": {
@@ -151,7 +151,8 @@
         "messageBus": "activejob",
         "producer": "AskForReportJob#perform",
         "channel": "ReportJob",
-        "payload": ["$0"]
+        "payload": ["$0"],
+        "sent": "always"
       },
       "bug": "ReportJob's before_enqueue callback throws :abort, so perform_later queues nothing. suss says ReportJob is sent."
     }

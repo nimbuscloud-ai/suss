@@ -1,0 +1,21 @@
+{
+  "requests": [
+    { "producer": "FetchRatesJob#perform", "args": ["open"] },
+    { "producer": "FetchRatesJob#perform", "args": ["busy"] },
+    { "producer": "FetchRatesJob#perform", "args": ["broken"] },
+    { "producer": "RemoveRatesJob#perform", "args": ["open"] },
+    { "producer": "RemoveRatesJob#perform", "args": ["gone"] },
+    { "producer": "SendRatesJob#perform", "args": ["open"] },
+    { "producer": "SendRatesJob#perform", "args": ["busy"] },
+    { "producer": "RatesLateJob#perform", "args": ["busy"] },
+    { "producer": "RemindRatesJob#perform", "args": ["open", null] },
+    { "producer": "RemindRatesJob#perform", "args": ["open", 2] },
+    { "producer": "RemindRatesJob#perform", "args": ["open", 9] },
+    { "producer": "CompareRatesJob#perform", "args": ["open"] },
+    { "producer": "CompareRatesJob#perform", "args": ["closed"] },
+    { "producer": "CompareRatesJob#perform", "args": ["unavailable"] },
+    { "producer": "CompareOldRatesJob#perform", "args": ["open"] },
+    { "producer": "CompareOldRatesJob#perform", "args": ["closed"] },
+    { "producer": "CompareOldRatesJob#perform", "args": ["unavailable"] }
+  ]
+}
