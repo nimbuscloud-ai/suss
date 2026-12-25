@@ -2840,7 +2840,7 @@ function sinkIn(
       requests: new Set(
         units.flatMap(({ func: from, callSite }) =>
           from === func && callSite !== undefined
-            ? [callSite.callExpression]
+            ? [callSite.callExpression, ...(callSite.sentAgain ?? [])]
             : [],
         ),
       ),

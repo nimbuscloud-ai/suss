@@ -41,6 +41,8 @@ import type { RouterCalls } from "./routerCalls.js";
 
 export interface ClientCallSite {
   callExpression: CallExpression;
+  /** Later calls in the function that send the same request, such as one that tries again. */
+  sentAgain?: readonly CallExpression[];
   /** Method name on the client object (e.g. "getUser"), null for bare calls like fetch() */
   methodName: string | null;
   /** The request a pack's request hook read at the call, which the unit's binding is. */

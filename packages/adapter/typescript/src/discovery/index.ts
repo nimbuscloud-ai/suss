@@ -45,7 +45,7 @@ export type { ClientCallSite, DiscoveredUnit } from "./shared.js";
 
 import { unitDedupKey } from "./shared.js";
 
-import type { DiscoveredUnit } from "./shared.js";
+import type { ClientCallSite, DiscoveredUnit } from "./shared.js";
 
 function runPattern(
   sourceFile: SourceFile,
@@ -280,16 +280,26 @@ export function discoverUnits(
 
   // Keep the first unit under each identity; a pattern that matches the
   // same boundary twice should not produce it twice.
-  const seen = new Set<string>();
-  const deduped: DiscoveredUnit[] = [];
-
+  const kept = new Map<string, DiscoveredUnit>();
   for (const unit of allResults) {
     const key = unitDedupKey(unit);
-    if (!seen.has(key)) {
-      seen.add(key);
-      deduped.push(unit);
+    const first = kept.get(key);
+    if (first === undefined) {
+      kept.set(key, unit);
+    } else {
+      noteSentAgain(first.callSite, unit.callSite);
     }
   }
 
-  return deduped;
+  return [...kept.values()];
+}
+
+/** A second call that sends the same request makes no unit of its own, and its response is still the request's. */
+function noteSentAgain(
+  first: ClientCallSite | undefined,
+  again: ClientCallSite | undefined,
+): void {
+  if (first !== undefined && again !== undefined) {
+    first.sentAgain = [...(first.sentAgain ?? []), again.callExpression];
+  }
 }

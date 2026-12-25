@@ -476,6 +476,20 @@ export async function oneOfTwo(path: string, body?: string) {
   }
   return fetch(path, { method: "PUT", body });
 }
+export async function triedAgain(path: string) {
+  let r = await fetch(path);
+  if (r.status === 503) {
+    r = await fetch(path);
+  }
+  return r;
+}
+export async function fromTwoPlaces(path: string, slowly: boolean) {
+  if (slowly) {
+    await new Promise((done) => setTimeout(done, 100));
+    return fetch(path);
+  }
+  return fetch(path);
+}
 export async function throughAnother(path: string) {
   return returned(path);
 }
@@ -516,13 +530,6 @@ export async function either(path: string, whole: boolean) {
 export async function described(path: string) {
   const r = await fetch(path);
   return { sent: r.ok, code: r.status };
-}
-export async function writtenTwice(path: string) {
-  let r = await fetch(path);
-  if (r.status === 503) {
-    r = await fetch(path);
-  }
-  return r;
 }
 `;
 
@@ -566,6 +573,8 @@ describe("what the caller of a helper reads", () => {
     "awaited",
     "checked",
     "oneOfTwo",
+    "triedAgain",
+    "fromTwoPlaces",
     "throughAnother",
     "method",
   ];
@@ -577,7 +586,7 @@ describe("what the caller of a helper reads", () => {
         "openapi.yaml": ORDERS_AND_PAGES,
         "src/api.ts": HELPERS,
         "src/orders.ts": [
-          'import { Api, awaited, checked, oneOfTwo, returned, throughAnother } from "./api";',
+          'import { Api, awaited, checked, fromTwoPlaces, oneOfTwo, returned, throughAnother, triedAgain } from "./api";',
           ...RESPONSE.map(getsResponse),
         ].join("\n"),
         "src/bodies.ts": [
@@ -623,7 +632,7 @@ export async function axiosResponseNickname(id: string) {
         "openapi.yaml": ORDERS_AND_PAGES,
         "src/api.ts": HELPERS,
         "src/orders.ts": `
-import { described, either, writtenTwice } from "./api";
+import { described, either } from "./api";
 export async function asResponse(id: string) {
   const r: any = await either(\`/orders/\${id}\`, true);
   return [r.ok, r.url];
@@ -636,17 +645,13 @@ export async function madeUp(id: string) {
   const result = await described(\`/orders/\${id}\`);
   return result.sent;
 }
-export async function lastOfTwo(id: string) {
-  const r = await writtenTwice(\`/orders/\${id}\`);
-  return [r.ok, r.url];
-}
 `,
       },
       "typescript",
       ["fetch"],
     );
 
-    // The four callers pair, and so do the two helpers with one caller.
-    expect(found).toEqual({ pairs: 6, misread: [] });
+    // The three callers pair, and so does the helper with one caller.
+    expect(found).toEqual({ pairs: 4, misread: [] });
   });
 });
