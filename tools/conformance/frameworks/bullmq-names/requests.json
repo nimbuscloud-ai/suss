@@ -1,0 +1,8 @@
+{
+  "requests": [
+    { "producer": "queueOrder", "args": ["ord-1"] },
+    { "producer": "queueBilling", "args": ["ord-1"] },
+    { "producer": "queuePack", "args": ["ord-1"] },
+    { "producer": "queueInvoice", "args": ["ord-1"] }
+  ]
+}

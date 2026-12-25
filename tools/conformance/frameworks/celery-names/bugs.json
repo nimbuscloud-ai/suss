@@ -1,0 +1,84 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "messageBus": "celery",
+        "producer": "sendShip",
+        "channel": "orders.ship"
+      },
+      "missing": true,
+      "bug": "api.py sends orders.ship through celery_app.send_task imported from worker.py. suss doesn't read send_task on an imported Celery app."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "messageBus": "celery",
+        "producer": "sendCharge",
+        "channel": "billing.charge"
+      },
+      "missing": true,
+      "bug": "api.py sends billing.charge through celery_app.send_task imported from worker.py. suss doesn't read send_task on an imported Celery app."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "messageBus": "celery",
+        "producer": "sendPack",
+        "channel": "warehouse.pack"
+      },
+      "missing": true,
+      "bug": "api.py sends warehouse.pack through celery_app.send_task imported from worker.py. suss doesn't read send_task on an imported Celery app."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "messageBus": "celery",
+        "producer": "sendInvoice",
+        "channel": "warehouse.invoice"
+      },
+      "missing": true,
+      "bug": "api.py sends warehouse.invoice through celery_app.send_task imported from worker.py. suss doesn't read send_task on an imported Celery app."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "messageBus": "celery",
+        "channel": "shipping#orders.ship",
+        "handler": "dispatchOrder"
+      },
+      "missing": true,
+      "bug": "celery_app.conf.task_routes sends orders.* to the shipping queue. suss doesn't read task_routes."
+    },
+    {
+      "extra": {
+        "kind": "worker",
+        "messageBus": "celery",
+        "channel": "orders.ship",
+        "handler": "dispatchOrder",
+        "receives": ["$0"]
+      },
+      "bug": "suss ignores task_routes and lists dispatch_order without the shipping queue."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "messageBus": "celery",
+        "channel": "warehouse.pack",
+        "handler": "packOrder"
+      },
+      "missing": true,
+      "bug": "pack_order is registered by calling celery_app.task(name=task_name)(fn) in a loop over TABLE_TASKS. suss doesn't follow tasks registered in a loop."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "messageBus": "celery",
+        "channel": "warehouse.invoice",
+        "handler": "buildInvoice"
+      },
+      "missing": true,
+      "bug": "build_invoice is registered by calling celery_app.task(name=task_name)(fn) in a loop over TABLE_TASKS. suss doesn't follow tasks registered in a loop."
+    }
+  ]
+}

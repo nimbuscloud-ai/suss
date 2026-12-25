@@ -1,0 +1,18 @@
+{
+  "name": "names-nestjs",
+  "private": true,
+  "scripts": {
+    "start": "tsc && node dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/microservices": "12.7.6",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}
