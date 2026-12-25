@@ -1,0 +1,48 @@
+{
+  "packages": { "@nestjs/core": "12.7.6" },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/changes/before-raise",
+      "statuses": [200, 409]
+    },
+    { "method": "GET", "path": "/changes/in-filter", "statuses": [200, 422] },
+    {
+      "method": "GET",
+      "path": "/changes/raised-again",
+      "statuses": [200, 500]
+    },
+    { "method": "GET", "path": "/guarded/order", "statuses": [200, 401] },
+    { "method": "GET", "path": "/raised/argument", "statuses": [200, 410] },
+    { "method": "GET", "path": "/raised/constructor", "statuses": [200, 429] },
+    { "method": "GET", "path": "/raised/ledger", "statuses": [200, 503] },
+    { "method": "GET", "path": "/raised/not-raised", "statuses": [200] },
+    { "method": "GET", "path": "/raised/plain", "statuses": [200, 500] },
+    { "method": "GET", "path": "/raised/returned", "statuses": [200] },
+    { "method": "GET", "path": "/raised/subclass", "statuses": [200, 404] },
+    { "method": "GET", "path": "/raised/table", "statuses": [200, 409, 410] },
+    { "method": "GET", "path": "/reads/http", "statuses": [200, 404] },
+    { "method": "GET", "path": "/reads/plain", "statuses": [200, 502] },
+    {
+      "method": "GET",
+      "path": "/two-filters/base-last",
+      "statuses": [200, 409]
+    },
+    { "method": "GET", "path": "/two-filters/other", "statuses": [200, 404] },
+    {
+      "method": "GET",
+      "path": "/two-filters/subclass-last",
+      "statuses": [200, 410]
+    },
+    {
+      "method": "GET",
+      "path": "/two-levels/class-filter",
+      "statuses": [200, 410]
+    },
+    {
+      "method": "GET",
+      "path": "/two-levels/own-filter",
+      "statuses": [200, 409]
+    }
+  ]
+}

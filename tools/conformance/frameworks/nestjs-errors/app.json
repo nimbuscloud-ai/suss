@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["nestjs-rest", "fetch"],
+  "install": "npm",
+  "start": ["npm", "run", "start"],
+  "packages": ["@nestjs/core"],
+  "versions": ["11", "12"]
+}
