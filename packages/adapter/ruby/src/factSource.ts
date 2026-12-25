@@ -68,6 +68,7 @@ import {
   constructionSitesOf,
   evaluatedValue,
   forksAt,
+  localWithKey,
   nodeOfResolutionKey,
   type ParameterBindings,
 } from "./values/evaluator.js";
@@ -114,9 +115,12 @@ export function rubyFactSource(
     bindings?: ParameterBindings,
     site?: string,
   ): Value => evaluatedValue(node, db, bindings, site, arms);
-  // A name has no node, so its value is what it was written as.
+  const localOf = (key: string): string | null => localWithKey(key, db);
+  // A name's value is what it was written as, and most names have no node.
   const valueNode = (key: string): RbNode | null =>
-    nodeAt(key) ?? nodeAt(writtenValueOf(db, key));
+    localOf(key) === null
+      ? (nodeAt(key) ?? nodeAt(writtenValueOf(db, key)))
+      : nodeAt(writtenValueOf(db, key) ?? key);
   // The argument as the call writes it, so a name is read at the
   // assignment that reaches the call. The call can be a construction in
   // another file, whose syntax a cached run then depends on.
@@ -169,6 +173,7 @@ export function rubyFactSource(
     readsMembersAsCalls: true,
     constructedClass: (callee) => constructedClass(nodeAt(callee)),
     textOf,
+    localOf,
     lineOf: (key) => {
       const node = nodeAt(key);
       return node === null ? null : rangeOf(node).start;
@@ -191,9 +196,8 @@ export function rubyFactSource(
       if (settled !== null || unsettled !== "reference") {
         return settled;
       }
-      return nodeAt(key) === null
-        ? referenceName({ root: nameOfKey(key), fields: [] })
-        : null;
+      const root = nodeAt(key) === null ? nameOfKey(key) : localOf(key);
+      return root === null ? null : referenceName({ root, fields: [] });
     },
     argOf: (key): EffectArg => {
       const node = valueNode(key);
