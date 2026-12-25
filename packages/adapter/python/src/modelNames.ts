@@ -59,7 +59,8 @@ export function isClassName(name: string): boolean {
  * The model an expression refers to: a class by its own name, a variable
  * by what the enclosing function of `from` declares it as, an attribute by
  * a CapWords member (`models.Item`) or what it is read off (`Item.id`),
- * and a call by its callee or its first argument (`func.count(Item.id)`).
+ * and a call by its callee, by what that gives back (`get_item(id)`), or
+ * by its first argument (`func.count(Item.id)`).
  */
 export function modelNamed(
   node: PyNode,
@@ -89,7 +90,13 @@ export function modelNamed(
     // `Item(name=...)` builds one, and `func.count(Item.id)` counts one.
     const callee = field(node, "function");
     const built = callee === null ? null : modelNamed(callee, from, naming);
-    return built ?? modelArgument(node, from, naming);
+    if (built !== null) {
+      return built;
+    }
+    // `get_order(id)` gives back what the function says it returns.
+    const returned = builtType(node, naming);
+    const behind = returned === null ? null : classBehind(returned, naming);
+    return behind ?? modelArgument(node, from, naming);
   }
   return null;
 }

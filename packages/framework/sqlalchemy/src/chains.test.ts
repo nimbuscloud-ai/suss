@@ -716,6 +716,27 @@ describe("the model a chain is charged to", () => {
     expect(found.map((one) => one.container)).toEqual(["Orders", null]);
   });
 
+  it("charges a call on what a project function returns to that class, without a local between them", async () => {
+    const found = await accessesOf(
+      [
+        "from sqlalchemy.orm import Session",
+        "from app.base import load_order",
+        "",
+        "def handler(db: Session, order_id: int):",
+        "    db.add(load_order(db, order_id))",
+      ],
+      {
+        base: [
+          "from app.models import Orders",
+          "",
+          "def load_order(db, order_id: int) -> Orders | None:",
+          "    return db.get(Orders, order_id)",
+        ],
+      },
+    );
+    expect(found.map((one) => one.container)).toEqual(["Orders"]);
+  });
+
   it("charges a statement to the model in its first argument, or to the table it selects from", async () => {
     const found = await accessesOf([
       "from sqlalchemy import func, select",

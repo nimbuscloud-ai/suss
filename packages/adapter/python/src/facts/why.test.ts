@@ -241,4 +241,34 @@ describe("PythonWhySession", () => {
       "closer (app.py:6)",
     );
   });
+
+  it("shows every local on the way with its line, though each has one value only", () => {
+    fs.writeFileSync(
+      path.join(dir, "app.py"),
+      [
+        "class Closer:",
+        "    def close(self):",
+        "        return 1",
+        "",
+        "",
+        "def run():",
+        "    made = Closer()",
+        "    close = made.close",
+        "",
+        "    def later():",
+        "        return close()",
+        "",
+        "    return later()",
+        "",
+      ].join("\n"),
+    );
+
+    const session = new PythonWhySession({ dir });
+    const value = session.findExpression("app.py", 11, "close");
+    expect(value === null ? null : session.explain(value)?.lines).toEqual([
+      "close (app.py:8) -> made.close (app.py:8) -> close (app.py:2)",
+      "  close (app.py:8) is declared as made.close (app.py:8)",
+      "  made.close (app.py:8) reads close off made (app.py:7), which contains close (app.py:2)",
+    ]);
+  });
 });

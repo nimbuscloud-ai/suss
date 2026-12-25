@@ -309,7 +309,8 @@ export interface SubjectConstruction {
 /**
  * What each of these values was built by. A value written as exactly one
  * expression, and that expression a call whose callee came out of some
- * module, is a construction; anything else is left out of the result.
+ * module, is a construction, and so is such a call itself. Anything else
+ * is left out of the result.
  *
  * A value written two different ways is left out rather than settled on
  * one of them, because keying a route on the wrong app is worse than
@@ -336,7 +337,8 @@ export function subjectConstructions(
   );
 
   const origins = originsByConstruction(db);
-  for (const [valueKey, constructionKey] of written) {
+  for (const valueKey of valueKeys) {
+    const constructionKey = written.get(valueKey) ?? valueKey;
     const from = origins.get(constructionKey);
     if (from !== undefined) {
       found.set(valueKey, { constructionKey, origins: from });
@@ -348,8 +350,8 @@ export function subjectConstructions(
 /**
  * Where the class a call makes came from, as the rules settle the call
  * itself: its callee's import, or what a pack says calling a library
- * call's result makes. `subjectConstructions` leaves a call out of its
- * own answers, so a caller holding the call asks here.
+ * call's result makes. A call into the project has none here, though
+ * `subjectConstructions` says what the function it runs builds.
  */
 export function callConstructionOrigins(
   db: Database,
