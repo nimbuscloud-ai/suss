@@ -1,0 +1,32 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/changed-in-arm/{}",
+      "statuses": [404, 410, 422]
+    },
+    {
+      "method": "GET",
+      "path": "/changed-in-loop/{}",
+      "statuses": [404, 409, 422]
+    },
+    { "method": "GET", "path": "/choice/{}", "statuses": [404, 410, 422] },
+    { "method": "GET", "path": "/finally-return/{}", "statuses": [200, 422] },
+    { "method": "GET", "path": "/for-else/{}", "statuses": [200, 404, 422] },
+    { "method": "GET", "path": "/in-list/{}", "statuses": [200, 404, 422] },
+    { "method": "GET", "path": "/match/{}", "statuses": [404, 409, 410, 422] },
+    { "method": "GET", "path": "/nonlocal/{}", "statuses": [404, 409, 422] },
+    { "method": "GET", "path": "/or-call/{}", "statuses": [200, 404, 422] },
+    { "method": "GET", "path": "/or-default/{}", "statuses": [409, 410, 422] },
+    { "method": "GET", "path": "/own-manager/{}", "statuses": [200, 422] },
+    { "method": "GET", "path": "/raise-again/{}", "statuses": [404, 422] },
+    { "method": "GET", "path": "/try-else/{}", "statuses": [404, 409, 422] },
+    { "method": "GET", "path": "/two-arms/{}", "statuses": [404, 410, 422] },
+    { "method": "GET", "path": "/two-targets/{}", "statuses": [409, 422] },
+    { "method": "GET", "path": "/unpacked/{}", "statuses": [409, 422] },
+    { "method": "GET", "path": "/walrus/{}", "statuses": [404, 410, 422] },
+    { "method": "GET", "path": "/while-true/{}", "statuses": [200, 422, 503] },
+    { "method": "GET", "path": "/with-suppress/{}", "statuses": [200, 422] }
+  ]
+}

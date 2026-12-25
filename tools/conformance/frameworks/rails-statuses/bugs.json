@@ -1,0 +1,132 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/begin-value/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [200, 404] },
+      "bug": "code gets the last value of the begin, which is 200, or 404 from its rescue. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/block-writes/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [200, 409] },
+      "bug": "code is 200, or 409 when the block of each_key changed it. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/break-value/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 410] },
+      "bug": "each gives back the 404 that break sends out of its block, and otherwise the array, for which the next line sets 410. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/case-in/{}"
+      },
+      "removes": { "statuses": [500] },
+      "bug": "Ruby raises NoMatchingPatternKeyError when no in matches and there's no else, and Rails sends 500 for it. suss leaves the 500 out."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/case-value/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [200, 409, 410] },
+      "bug": "code gets the value of a case, another status for each when. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/catch-throw/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [200, 409] },
+      "bug": "catch gives back the 409 of the throw, or 200 when nothing is thrown. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/changed-by-modifier/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 410] },
+      "bug": "code is 404, or 410 when the condition after it is true. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/changed-in-arm/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 410] },
+      "bug": "code is 404, or 410 when the if ran. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/ensure-return/{}"
+      },
+      "adds": { "statuses": [200] },
+      "bug": "head 404 has sent the response before the ensure runs, so its return doesn't change the status. suss lists a 200 as well."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/if-value-return/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [200] },
+      "bug": "code is 200, since the else sends 402 and leaves the action. suss doesn't read the value of an if, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/if-value/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [200, 402] },
+      "bug": "code gets the value of an if, 200 or 402. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/rescue-modifier/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [200, 404] },
+      "bug": "code is 200, or 404 when fetch raises an error. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/unpacked/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [409] },
+      "bug": "code gets 409 from a list, in code, why = 409, \"taken\". suss doesn't read a status that a variable gets this way, so it lists a status it couldn't read."
+    }
+  ]
+}
