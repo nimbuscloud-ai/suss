@@ -1,0 +1,14 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "order" },
+      "removes": { "args": ["id"] },
+      "bug": "suss finds the renamed field order on findOrder, but doesn't list its @Args(\"id\") argument."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Mutation", "field": "placeOrder" },
+      "removes": { "args": ["title"] },
+      "bug": "suss finds the renamed field placeOrder on createOrder, but doesn't list its @Args(\"title\") argument."
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "catalog" },
+      "missing": true,
+      "bug": "QueryType includes Types::CatalogFields, whose included hook defines the catalog field. suss doesn't follow fields added by included modules."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "invoice" },
+      "missing": true,
+      "bug": "QueryType includes Types::BillingFields, whose included hook defines the invoice field. suss doesn't follow fields added by included modules."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "order" },
+      "removes": { "args": ["id"] },
+      "bug": "suss follows resolver_method: :find_order for Query.order, but doesn't list its id argument."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "item" },
+      "missing": true,
+      "bug": "BaseObject.crud defines the item field and method dynamically. suss doesn't evaluate the class helper."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "items" },
+      "missing": true,
+      "bug": "BaseObject.crud defines the items field and method dynamically. suss doesn't evaluate the class helper."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "member" },
+      "missing": true,
+      "bug": "BaseObject.crud defines the member field and method dynamically. suss doesn't evaluate the class helper."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "members" },
+      "missing": true,
+      "bug": "BaseObject.crud defines the members field and method dynamically. suss doesn't evaluate the class helper."
+    }
+  ]
+}
