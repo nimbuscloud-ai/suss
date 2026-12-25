@@ -1,0 +1,20 @@
+{
+  "packages": { "graphql": "2.6.17" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Query",
+      "field": "refund",
+      "args": [],
+      "outcomes": ["error"],
+      "errors": ["Too late"]
+    },
+    {
+      "type": "Query",
+      "field": "ticket",
+      "args": [],
+      "outcomes": ["error"],
+      "errors": ["Come back next week"]
+    }
+  ]
+}

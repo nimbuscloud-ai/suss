@@ -1,0 +1,20 @@
+{
+  "packages": { "@nestjs/graphql": "13.4.5", "@nestjs/core": "11.2.15" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Query",
+      "field": "refund",
+      "args": [],
+      "outcomes": ["error"],
+      "errors": ["Too late"]
+    },
+    {
+      "type": "Query",
+      "field": "ticket",
+      "args": [],
+      "outcomes": ["error"],
+      "errors": ["Come back next week"]
+    }
+  ]
+}

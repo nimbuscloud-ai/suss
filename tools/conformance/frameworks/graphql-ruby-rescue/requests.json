@@ -1,0 +1,6 @@
+{
+  "requests": [
+    { "field": "Query.ticket", "query": "{ ticket }" },
+    { "field": "Query.refund", "query": "{ refund }" }
+  ]
+}
