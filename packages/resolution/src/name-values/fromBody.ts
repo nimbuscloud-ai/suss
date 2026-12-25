@@ -31,6 +31,7 @@ import type {
   FunctionValue,
   Handler,
   Place,
+  Read,
   Step,
   Steps,
   Target,
@@ -48,13 +49,22 @@ export interface AskedNames {
    * as its key, so for a parameter it has to be the key the facts use.
    */
   nameOf(variable: Variable): string | null;
-  /** The key of a read or a write. The place can be in a function inside the body asked about. */
+  /**
+   * The key of a read or a write, or null for one to leave out. The place
+   * can be in a function inside the body asked about.
+   */
   keyOf(
     place: Place,
     use: "read" | "write",
     variable: Variable,
     body: Body,
-  ): string;
+  ): string | null;
+  /**
+   * The key of what a variable has where it's declared and has no value
+   * yet, for a caller that wants to know where it still has none. Without
+   * this, a read before every write has nothing.
+   */
+  keyOfNoValue?(variable: Variable): string;
 }
 
 /** What only a language knows about its own library. */
@@ -65,6 +75,8 @@ export interface KnownCalls {
   readonly usesUpArguments: (call: Call) => boolean;
   /** Whether a call runs the block it's given before it ends, as Ruby's `rows.each { }` does, any number of times. */
   readonly runsItsBlock: (call: Call) => boolean;
+  /** Whether nothing runs after a call, as after `process.exit()`. */
+  readonly endsTheRun: (call: Call) => boolean;
   /** Whether a pattern can give some of its names a value and then not fit, as in Ruby. */
   readonly patternsWriteFirst: boolean;
 }
@@ -73,6 +85,7 @@ const NOTHING_KNOWN: KnownCalls = {
   mayCatch: () => true,
   usesUpArguments: () => false,
   runsItsBlock: () => false,
+  endsTheRun: () => false,
   patternsWriteFirst: false,
 };
 
@@ -383,10 +396,15 @@ class BodyStatements implements Visitor {
 
     declare: ({ variable }) => {
       const name = this.nameOf(variable);
-      if (name !== null) {
-        for (const round of this.inside.rounds) {
-          round.add(name);
-        }
+      if (name === null) {
+        return;
+      }
+      for (const round of this.inside.rounds) {
+        round.add(name);
+      }
+      const key = this.asked.keyOfNoValue?.(variable);
+      if (key !== undefined) {
+        this.line({ kind: "write", name, key });
       }
     },
 
@@ -404,9 +422,12 @@ class BodyStatements implements Visitor {
       // What a parameter starts with is its default too, so that write is none of its own.
       const outer = this.leftOut;
       this.leftOut = test.kind === "isLeftOut" ? test.of : outer;
-      const then = this.nested(steps);
+      const then = [...this.valuesSeenBy(test, true), ...this.nested(steps)];
       this.leftOut = outer;
-      this.either(then, this.nested(otherwise));
+      this.either(then, [
+        ...this.valuesSeenBy(test, false),
+        ...this.nested(otherwise),
+      ]);
     },
 
     switch: ({ arms }) => this.switch(arms),
@@ -638,6 +659,12 @@ class BodyStatements implements Visitor {
 
   private call(call: Call): void {
     const { callee, args, runs } = call;
+    if (this.known.endsTheRun(call)) {
+      visitExpression(call, this);
+      this.into.push(RETURN);
+      return;
+    }
+
     if (this.known.usesUpArguments(call)) {
       for (const { value } of args) {
         this.usedUp.add(value);
@@ -705,10 +732,33 @@ class BodyStatements implements Visitor {
 
   private name(kind: "read" | "write", variable: Variable, place: Place): void {
     const name = this.nameOf(variable);
-    if (name !== null) {
-      const key = this.asked.keyOf(place, kind, variable, this.inside.body);
+    if (name === null) {
+      return;
+    }
+    const key = this.asked.keyOf(place, kind, variable, this.inside.body);
+    if (key !== null) {
       this.line({ kind, name, key });
     }
+  }
+
+  /**
+   * After `if (!order) return`, `order` has a value. That counts as a
+   * write for a caller that asks where a variable still has none.
+   */
+  private valuesSeenBy(test: Test, outcome: boolean): Statement[] {
+    if (this.asked.keyOfNoValue === undefined) {
+      return [];
+    }
+    return this.apart(() => {
+      for (const value of valuesThereWhen(test, outcome)) {
+        const { variable } = value;
+        const given =
+          variable.name === null ? this.temporaries.get(variable) : value;
+        if (given?.kind === "read") {
+          this.name("write", given.variable, given);
+        }
+      }
+    });
   }
 
   private either(left: Statement[], right: Statement[]): void {
@@ -734,6 +784,33 @@ class BodyStatements implements Visitor {
     return this.left.has(label) ? [{ kind: "block", label, body }] : body;
   }
 }
+
+/** The variables that can't be without a value once a test came out this way. */
+function valuesThereWhen(test: Test, outcome: boolean): readonly Read[] {
+  if (test.kind === "not") {
+    return valuesThereWhen(test.test, !outcome);
+  }
+  if (test.kind === "every" || test.kind === "some") {
+    return outcome === (test.kind === "every")
+      ? test.tests.flatMap((one) => valuesThereWhen(one, outcome))
+      : [];
+  }
+  const isThere =
+    test.kind === "isTrue" || test.kind === "isA"
+      ? outcome
+      : test.kind === "isNothing" || isAboutNoValue(test)
+        ? !outcome
+        : false;
+  return isThere && "of" in test && isRead(test.of) ? [test.of] : [];
+}
+
+const isAboutNoValue = (test: Test): boolean =>
+  test.kind === "isEqual" &&
+  test.to.kind === "literal" &&
+  test.to.is === "undefined";
+
+const isRead = (value: Expression | Variable): value is Read =>
+  "kind" in value && value.kind === "read";
 
 const THROW: Statement = { kind: "throw" };
 const RETURN: Statement = { kind: "return" };
