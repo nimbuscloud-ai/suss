@@ -1,0 +1,215 @@
+{
+  "plain-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users"
+      }
+    ]
+  },
+  "default-param": {
+    "typescript": [
+      {
+        "caller": "defaultOrders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users"
+      }
+    ]
+  },
+  "object-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users"
+      }
+    ]
+  },
+  "class-method": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users"
+      }
+    ]
+  },
+  "ctor-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "app-orders"
+      },
+      {
+        "caller": "users",
+        "topic": "app-users"
+      }
+    ]
+  },
+  "chained-helpers": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "app-orders"
+      },
+      {
+        "caller": "users",
+        "topic": "app-users"
+      }
+    ]
+  },
+  "imported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users"
+      }
+    ]
+  },
+  "two-params": {
+    "typescript": [
+      {
+        "caller": "orderCreated",
+        "topic": "orders-created"
+      },
+      {
+        "caller": "userDeleted",
+        "topic": "users-deleted"
+      }
+    ]
+  },
+  "body-param": {
+    "typescript": [
+      {
+        "caller": "publishOrder",
+        "topic": "orders",
+        "payload": ["orderId", "total"]
+      },
+      {
+        "caller": "publishUser",
+        "topic": "users",
+        "payload": ["active", "userId"]
+      }
+    ]
+  },
+  "unknown-arg": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "dynamicPublish",
+        "topic": "runtime-topic",
+        "unknown": true
+      }
+    ]
+  },
+  "reassigned-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "app-orders"
+      },
+      {
+        "caller": "users",
+        "topic": "app-users"
+      }
+    ]
+  },
+  "conditional-param": {
+    "typescript": [
+      {
+        "caller": "emitEvent",
+        "topic": "urgent-orders"
+      },
+      {
+        "caller": "emitEvent",
+        "topic": "standard-orders"
+      }
+    ]
+  },
+  "env-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "prod-orders",
+        "partialSuffix": "-orders"
+      },
+      {
+        "caller": "users",
+        "topic": "prod-users",
+        "partialSuffix": "-users"
+      }
+    ]
+  },
+  "dict-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "library-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "spread-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "users",
+        "topic": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "exported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "publish",
+        "topic": "runtime-topic",
+        "unknown": true
+      }
+    ]
+  }
+}

@@ -23,7 +23,14 @@ import type { SelectionSetNode } from "graphql";
 import type { LanguageRunner } from "./languages.js";
 import type { AskJson } from "./suss.js";
 
-export type HelperKind = "http" | "env" | "queue" | "table" | "graphql";
+export type HelperKind =
+  | "http"
+  | "env"
+  | "queue"
+  | "table"
+  | "graphql"
+  | "bucket"
+  | "topic";
 
 export const HELPER_KINDS: readonly HelperKind[] = [
   "http",
@@ -31,6 +38,8 @@ export const HELPER_KINDS: readonly HelperKind[] = [
   "queue",
   "table",
   "graphql",
+  "bucket",
+  "topic",
 ];
 
 export type HelperLanguage = "typescript" | "python" | "ruby";
@@ -50,6 +59,8 @@ export const HELPER_LANGUAGES_BY_KIND: Readonly<
   queue: HELPER_LANGUAGES,
   table: HELPER_LANGUAGES,
   graphql: ["typescript"],
+  bucket: ["typescript"],
+  topic: ["typescript"],
 };
 
 export const HELPER_RUNNERS: Readonly<
@@ -83,6 +94,12 @@ export const HELPER_RUNNERS: Readonly<
   graphql: {
     typescript: { lang: "typescript", packs: ["apollo-client"] },
   },
+  bucket: {
+    typescript: { lang: "typescript", packs: ["aws-s3", "node"] },
+  },
+  topic: {
+    typescript: { lang: "typescript", packs: ["aws-sns", "node"] },
+  },
 };
 
 export function helperRunnerFor(
@@ -103,7 +120,10 @@ export const RECORD_PORT = 18765;
 export const SQS_RECORD_PORT = 18766;
 export const DYNAMO_RECORD_PORT = 18767;
 export const GRAPHQL_RECORD_PORT = 18768;
+export const S3_RECORD_PORT = 18769;
+export const SNS_RECORD_PORT = 18770;
 export const SQS_QUEUE_PREFIX = `http://${RECORD_HOST}:${SQS_RECORD_PORT}/000000000000/`;
+export const SNS_TOPIC_PREFIX = "arn:aws:sns:us-east-1:000000000000:";
 export const RECORD_STAGE = "prod";
 
 export interface CallerInvocation {
@@ -779,6 +799,285 @@ export const GRAPHQL_HELPER_CASES: readonly HelperCaseSpec[] = [
   },
 ];
 
+/**
+ * Helper forms for S3 bucket and key-prefix accesses (`@aws-sdk/client-s3` in
+ * TypeScript). Python and Ruby are omitted because suss has no S3/bucket pack
+ * for them yet.
+ */
+export const BUCKET_HELPER_CASES: readonly HelperCaseSpec[] = [
+  {
+    name: "plain-param",
+    description: "Helper takes a plain S3 bucket parameter.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "default-param",
+    description: "Helper bucket parameter has a default that one caller omits.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "defaultOrders" }, { caller: "users" }],
+  },
+  {
+    name: "object-param",
+    description: "Helper reads the bucket name from an options object.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "class-method",
+    description: "Helper is a method on a bucket store class.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "ctor-prefix",
+    description:
+      "Class takes a bucket prefix in constructor and suffix in method.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "chained-helpers",
+    description: "Two helpers in a row forwarding a bucket name.",
+    helpers: ["readObject", "fetchObject"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "imported-helper",
+    description: "S3 helper is defined in another file and imported.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "two-params",
+    description: "Helper builds the bucket name from two parameters.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "orderExports" }, { caller: "userAvatars" }],
+  },
+  {
+    name: "access-param",
+    description: "Helper chooses GetObject vs PutObject from a mode parameter.",
+    helpers: ["touch"],
+    invocations: [{ caller: "readOrders" }, { caller: "writeOrders" }],
+  },
+  {
+    name: "key-prefix-param",
+    description:
+      "Helper passes both bucket name and key prefix to ListObjectsV2.",
+    helpers: ["listPrefix"],
+    invocations: [
+      { caller: "listOrders", recordFilters: true },
+      { caller: "listUsers", recordFilters: true },
+    ],
+  },
+  {
+    name: "unknown-arg",
+    description:
+      "One caller passes an unknown bucket while another passes a literal.",
+    helpers: ["readObject"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "dynamicRead", args: ["runtime-bucket"], unknown: true },
+    ],
+  },
+  {
+    name: "reassigned-param",
+    description: "Helper reassigns its bucket parameter before sending.",
+    helpers: ["readObject"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "conditional-param",
+    description:
+      "Caller picks one of two buckets with a conditional expression.",
+    helpers: ["readObject"],
+    invocations: [
+      { caller: "loadItem", args: [true] },
+      { caller: "loadItem", args: [false] },
+    ],
+  },
+  {
+    name: "env-prefix",
+    description:
+      "Helper prepends STAGE from process.env before the bucket name.",
+    helpers: ["readObject"],
+    invocations: [
+      { caller: "orders", partialSuffix: "-orders" },
+      { caller: "users", partialSuffix: "-users" },
+    ],
+  },
+  {
+    name: "dict-caller",
+    description: "One caller gets the S3 helper from an object by key.",
+    helpers: ["readObject"],
+    otherCallers: true,
+    invocations: [
+      { caller: "orders" },
+      { caller: "users", args: ["readObject"], mayBeUnread: true },
+    ],
+  },
+  {
+    name: "library-caller",
+    description: "One caller hands the S3 helper to Promise.then.",
+    helpers: ["readObject"],
+    otherCallers: true,
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "spread-caller",
+    description: "One caller spreads a tuple into the S3 helper.",
+    helpers: ["readObject"],
+    otherCallers: true,
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "exported-helper",
+    description:
+      "The package exports the S3 helper so another project can call it.",
+    helpers: ["readObject"],
+    otherCallers: true,
+    invocations: [
+      { caller: "orders" },
+      { caller: "readObject", args: ["runtime-bucket"], unknown: true },
+    ],
+  },
+];
+
+/**
+ * Helper forms for SNS topic publishes (`@aws-sdk/client-sns` in TypeScript).
+ * Python and Ruby are omitted because suss has no SNS or Kafka pack for them yet.
+ */
+export const TOPIC_HELPER_CASES: readonly HelperCaseSpec[] = [
+  {
+    name: "plain-param",
+    description: "Helper takes a plain topic name parameter.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "default-param",
+    description: "Helper topic parameter has a default that one caller omits.",
+    helpers: ["publish"],
+    invocations: [{ caller: "defaultOrders" }, { caller: "users" }],
+  },
+  {
+    name: "object-param",
+    description: "Helper reads the topic name from an options object.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "class-method",
+    description: "Helper is a method on a topic bus class.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "ctor-prefix",
+    description:
+      "Class takes a topic prefix in constructor and suffix in method.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "chained-helpers",
+    description: "Two helpers in a row forwarding a topic name.",
+    helpers: ["publish", "emit"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "imported-helper",
+    description: "SNS helper is defined in another file and imported.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "two-params",
+    description: "Helper builds the topic name from two parameters.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orderCreated" }, { caller: "userDeleted" }],
+  },
+  {
+    name: "body-param",
+    description: "Helper takes both topic name and message payload.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "publishOrder", recordPayload: true },
+      { caller: "publishUser", recordPayload: true },
+    ],
+  },
+  {
+    name: "unknown-arg",
+    description:
+      "One caller passes an unknown topic while another passes a literal.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "orders" },
+      { caller: "dynamicPublish", args: ["runtime-topic"], unknown: true },
+    ],
+  },
+  {
+    name: "reassigned-param",
+    description: "Helper reassigns its topic parameter before publishing.",
+    helpers: ["publish"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "conditional-param",
+    description: "Caller picks one of two topics in a conditional expression.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "emitEvent", args: [true] },
+      { caller: "emitEvent", args: [false] },
+    ],
+  },
+  {
+    name: "env-prefix",
+    description:
+      "Helper prepends STAGE from process.env before the topic name.",
+    helpers: ["publish"],
+    invocations: [
+      { caller: "orders", partialSuffix: "-orders" },
+      { caller: "users", partialSuffix: "-users" },
+    ],
+  },
+  {
+    name: "dict-caller",
+    description: "One caller gets the SNS helper from an object by key.",
+    helpers: ["publish"],
+    otherCallers: true,
+    invocations: [
+      { caller: "orders" },
+      { caller: "users", args: ["publish"], mayBeUnread: true },
+    ],
+  },
+  {
+    name: "library-caller",
+    description: "One caller hands the SNS helper to Promise.then.",
+    helpers: ["publish"],
+    otherCallers: true,
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "spread-caller",
+    description: "One caller spreads a tuple into the SNS helper.",
+    helpers: ["publish"],
+    otherCallers: true,
+    invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
+  },
+  {
+    name: "exported-helper",
+    description:
+      "The package exports the SNS helper so another project can call it.",
+    helpers: ["publish"],
+    otherCallers: true,
+    invocations: [
+      { caller: "orders" },
+      { caller: "publish", args: ["runtime-topic"], unknown: true },
+    ],
+  },
+];
+
 export const HELPER_CASES_BY_KIND: Readonly<
   Record<HelperKind, readonly HelperCaseSpec[]>
 > = {
@@ -787,6 +1086,8 @@ export const HELPER_CASES_BY_KIND: Readonly<
   queue: QUEUE_HELPER_CASES,
   table: TABLE_HELPER_CASES,
   graphql: GRAPHQL_HELPER_CASES,
+  bucket: BUCKET_HELPER_CASES,
+  topic: TOPIC_HELPER_CASES,
 };
 
 export interface RecordedHttpRequest {
@@ -833,12 +1134,33 @@ export interface RecordedGraphqlOperation {
   readonly mayBeUnread?: true;
 }
 
+export interface RecordedBucketAccess {
+  readonly caller: string;
+  readonly access: "read" | "write";
+  readonly bucket: string;
+  readonly prefixes?: readonly string[];
+  readonly partialSuffix?: string;
+  readonly unknown?: true;
+  readonly mayBeUnread?: true;
+}
+
+export interface RecordedTopicPublish {
+  readonly caller: string;
+  readonly topic: string;
+  readonly payload?: readonly string[];
+  readonly partialSuffix?: string;
+  readonly unknown?: true;
+  readonly mayBeUnread?: true;
+}
+
 export type RecordedEntry =
   | RecordedHttpRequest
   | RecordedEnvRead
   | RecordedQueueSend
   | RecordedTableAccess
-  | RecordedGraphqlOperation;
+  | RecordedGraphqlOperation
+  | RecordedBucketAccess
+  | RecordedTopicPublish;
 
 export type RecordedFile<T extends RecordedEntry = RecordedEntry> = Readonly<
   Record<string, Readonly<Partial<Record<HelperLanguage, readonly T[]>>>>
@@ -983,6 +1305,32 @@ export function normalizeRecorded(
       ...(op.mayBeUnread ? { mayBeUnread: true as const } : {}),
     }));
   }
+  if (kind === "bucket") {
+    return (entries as readonly RecordedBucketAccess[]).map((entry) => ({
+      caller: entry.caller,
+      verb: entry.access,
+      target: entry.bucket,
+      ...(entry.prefixes === undefined ? {} : { filters: entry.prefixes }),
+      ...(entry.partialSuffix === undefined
+        ? {}
+        : { partialSuffix: entry.partialSuffix }),
+      ...(entry.unknown ? { unknown: true as const } : {}),
+      ...(entry.mayBeUnread ? { mayBeUnread: true as const } : {}),
+    }));
+  }
+  if (kind === "topic") {
+    return (entries as readonly RecordedTopicPublish[]).map((entry) => ({
+      caller: entry.caller,
+      verb: null,
+      target: entry.topic,
+      ...(entry.payload === undefined ? {} : { payload: entry.payload }),
+      ...(entry.partialSuffix === undefined
+        ? {}
+        : { partialSuffix: entry.partialSuffix }),
+      ...(entry.unknown ? { unknown: true as const } : {}),
+      ...(entry.mayBeUnread ? { mayBeUnread: true as const } : {}),
+    }));
+  }
   return (entries as readonly RecordedTableAccess[]).map((entry) => ({
     caller: entry.caller,
     verb: entry.access,
@@ -1005,6 +1353,10 @@ function normalizeQueueChannel(
   }
   if (messageBus === "aws_sqs" && raw.startsWith(SQS_QUEUE_PREFIX)) {
     const trimmed = raw.slice(SQS_QUEUE_PREFIX.length);
+    return trimmed === "" ? null : trimmed;
+  }
+  if (messageBus === "aws.sns" && raw.startsWith(SNS_TOPIC_PREFIX)) {
+    const trimmed = raw.slice(SNS_TOPIC_PREFIX.length);
     return trimmed === "" ? null : trimmed;
   }
   if (messageBus === "sidekiq" && raw.includes("#")) {
@@ -1064,7 +1416,7 @@ export function extractHelperAccesses(
     return reads;
   }
 
-  if (kind === "queue") {
+  if (kind === "queue" || kind === "topic") {
     const sends: ExtractedAccess[] = [];
     for (const summary of summaries) {
       const unit = normalizeUnitName(summary.identity.name);
@@ -1209,6 +1561,15 @@ export function askQuestionsNeeded(
   return askQuestionsFor(kind, matched, language);
 }
 
+function bucketAskQuestion(access: string, bucket: string): string {
+  const verb = access === "write" ? "writes" : "reads";
+  return `what ${verb} s3:${bucket}`;
+}
+
+function topicAskQuestion(topic: string): string {
+  return `what writes bus:aws.sns ${SNS_TOPIC_PREFIX}${topic}`;
+}
+
 /** Questions to ask `suss ask` for one kind, language, and recorded concrete accesses. */
 export function askQuestionsFor(
   kind: HelperKind,
@@ -1240,6 +1601,18 @@ export function askQuestionsFor(
         ),
       ),
     ];
+  }
+  if (kind === "bucket") {
+    return [
+      ...new Set(
+        concrete.map((item) =>
+          bucketAskQuestion(item.verb ?? "read", item.target),
+        ),
+      ),
+    ];
+  }
+  if (kind === "topic") {
+    return [...new Set(concrete.map((item) => topicAskQuestion(item.target)))];
   }
   return [];
 }
@@ -1315,7 +1688,10 @@ function isConcreteAccess(kind: HelperKind, access: ExtractedAccess): boolean {
   if (!hasFullTarget(access)) {
     return false;
   }
-  return kind === "http" || kind === "table" || kind === "graphql"
+  return kind === "http" ||
+    kind === "table" ||
+    kind === "graphql" ||
+    kind === "bucket"
     ? access.verb !== null
     : true;
 }
@@ -1508,7 +1884,7 @@ export function gradeHelperCase(
         if (!filtersMatched) {
           const extraKeys = matching.flatMap((access) =>
             (access.filters ?? []).filter(
-              (key) => !expectedFilters.includes(key),
+              (key) => !key.includes("{") && !expectedFilters.includes(key),
             ),
           );
           if (extraKeys.length > 0) {
@@ -1560,13 +1936,23 @@ export function gradeHelperCase(
           }
         }
       }
-      if (kind === "http" || kind === "queue" || kind === "table") {
+      if (
+        kind === "http" ||
+        kind === "queue" ||
+        kind === "table" ||
+        kind === "bucket" ||
+        kind === "topic"
+      ) {
         const question =
           kind === "http"
             ? `what calls ${item.verb} ${item.target}`
             : kind === "queue"
               ? queueAskQuestion(language, item.target)
-              : tableAskQuestion(language, item.verb ?? "read", item.target);
+              : kind === "table"
+                ? tableAskQuestion(language, item.verb ?? "read", item.target)
+                : kind === "bucket"
+                  ? bucketAskQuestion(item.verb ?? "read", item.target)
+                  : topicAskQuestion(item.target);
         const answer = askResults.get(question);
         if (answer !== undefined) {
           const units = answer.items

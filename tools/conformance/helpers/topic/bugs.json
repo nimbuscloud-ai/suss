@@ -1,0 +1,106 @@
+{
+  "bugs": [
+    {
+      "case": "plain-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "default-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "defaultOrders orders missing; users users missing"
+    },
+    {
+      "case": "object-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "class-method",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; users users missing"
+    },
+    {
+      "case": "two-params",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orderCreated orders-created missing; userDeleted users-deleted missing"
+    },
+    {
+      "case": "body-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "publishOrder orders missing; publishUser users missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders orders missing; unknown caller dynamicPublish missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders app-orders missing; users app-users missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "extra standard-orders on publish; extra urgent-orders on publish"
+    },
+    {
+      "case": "env-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders {*}-orders missing; users {*}-users missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users users silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users users silent; ask \"what calls publish\" leaves out users without a caveat"
+    },
+    {
+      "case": "spread-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users users silent"
+    },
+    {
+      "case": "exported-helper",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "orders orders missing; ask \"what calls publish\" leaves out other projects without a caveat"
+    }
+  ]
+}
