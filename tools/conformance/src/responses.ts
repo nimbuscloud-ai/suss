@@ -768,6 +768,8 @@ interface StoreTriggerResult {
   error: string | null;
   /** What the job library did about the error, when the app runs the unit through one. */
   failure?: Pick<FailureRow, "runs" | "outcome">;
+  /** True when code around the unit left it out, so its body never ran. */
+  skipped?: boolean;
 }
 
 interface StoreTable {
@@ -831,7 +833,8 @@ async function runAllStore(
       asSummarised(access, tables),
     );
     const channels = result.sends.map((send) => send.channel);
-    runs.push({ unit, accesses, channels, error: result.error });
+    const skipped = result.skipped === true;
+    runs.push({ unit, accesses, channels, error: result.error, skipped });
     if (result.error !== null && result.failure !== undefined) {
       const failure = { unit, error: result.error, ...result.failure };
       byFailure.set(`${unit}|${result.error}`, failure);
@@ -840,9 +843,8 @@ async function runAllStore(
       );
     }
 
-    console.log(
-      `${unit}  ${result.error ?? "returns"}  ${result.sql.join("; ")}`,
-    );
+    const end = result.error ?? (skipped ? "skipped" : "returns");
+    console.log(`${unit}  ${end}  ${result.sql.join("; ")}`);
   }
   return {
     accesses: accessRows(runs).map(({ kind: _, ...access }) => access),
