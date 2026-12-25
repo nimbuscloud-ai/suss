@@ -216,7 +216,12 @@ class Points {
       return;
     }
     if (line.kind === "read") {
-      this.reads.set(line.key, state.at.get(line.name) ?? null);
+      // `a?.b` reads `a` twice at one place, to test it and to take `b`.
+      const before = this.reads.get(line.key) ?? undefined;
+      this.reads.set(
+        line.key,
+        this.join([before, state.at.get(line.name)]) ?? null,
+      );
       return;
     }
     if (line.kind === "write") {
