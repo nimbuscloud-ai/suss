@@ -475,6 +475,11 @@ function ownDescendants(root: Node): Node[] {
 /** What the pack says about the response a client reads. */
 export interface ResponseMembers {
   responseSemantics?: ResponsePropertyMapping[] | undefined;
+  /**
+   * The members that give the body, and none when the call resolves to
+   * the body itself. Absent when the pack doesn't say which ones do.
+   */
+  body?: ReadonlySet<string>;
   /** The members a test on which decides which response a branch sees. */
   statusMembers: StatusMembers;
 }
@@ -548,14 +553,13 @@ function readsPerBranch(
   branches: readonly BranchEnding[],
   members: ResponseMembers,
 ): (TypeShape | null)[] {
-  // A status, success flag or header read off the response is not a body
-  // field. Off the parsed body, every name is one.
-  const nonBodyProps =
-    prefix.length === 0
-      ? buildNonBodyPropertySet(members.responseSemantics)
-      : new Set<string>();
+  // Off the parsed body, every name is a field of it. A read of the whole
+  // response stays, because a default made from it isn't a fixed value.
   const bodyReads = reads.filter(
-    ({ read }) => !nonBodyProps.has(read.path[0] ?? ""),
+    ({ read: { path } }) =>
+      prefix.length > 0 ||
+      path[0] === undefined ||
+      isBodyMember(path[0], members),
   );
   const decides = decidesResponse(members.statusMembers);
   return branches.map((branch) =>
@@ -573,18 +577,23 @@ function readsPerBranch(
   );
 }
 
-function buildNonBodyPropertySet(
-  semantics?: ResponsePropertyMapping[],
-): Set<string> {
-  if (semantics === undefined) {
-    // Fallback: hardcoded list for packs without response semantics
-    return new Set(["status", "statusCode", "ok", "headers"]);
+/** What a response is assumed to say about itself when its pack doesn't tell. */
+const NOT_BODY = new Set(["status", "statusCode", "ok", "headers"]);
+
+/**
+ * Whether a member read off the response gives the body. Libraries add
+ * members to their response, such as fetch's `statusText`, so one the
+ * pack doesn't list as the body's isn't a field of the body.
+ */
+function isBodyMember(
+  member: string,
+  { body, responseSemantics = [] }: ResponseMembers,
+): boolean {
+  if (body === undefined) {
+    return (
+      !NOT_BODY.has(member) &&
+      !responseSemantics.some((listed) => listed.name === member)
+    );
   }
-  const nonBody = new Set<string>();
-  for (const mapping of semantics) {
-    if (mapping.semantics.type !== "body") {
-      nonBody.add(mapping.name);
-    }
-  }
-  return nonBody;
+  return body.size === 0 || body.has(member);
 }

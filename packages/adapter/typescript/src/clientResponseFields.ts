@@ -29,6 +29,7 @@ import type {
   ValueRef,
 } from "@suss/behavioral-ir";
 import type {
+  ClientResponse,
   KeepsArms,
   PatternPack,
   RawBranch,
@@ -97,12 +98,29 @@ function setOutsideRange(mapping: ResponsePropertyMapping): boolean {
   );
 }
 
-/** What a pack says about the response a caller reads fields off, for `collectClientFieldAccesses`. */
-export function responseMembersOf(pack: PatternPack): ResponseMembers {
+/**
+ * What a pack says about the response a caller reads fields off, for
+ * `collectClientFieldAccesses`. `response` is what the pack says about
+ * this one call, when a request hook found it.
+ */
+export function responseMembersOf(
+  pack: PatternPack,
+  response?: ClientResponse,
+): ResponseMembers {
+  const body = response?.body ?? listedBodyMembers(pack);
   return {
     responseSemantics: pack.responseSemantics,
+    ...(body === undefined ? {} : { body: new Set(body) }),
     statusMembers: statusMembersOf(clientResponseFieldsOfPack(pack)),
   };
+}
+
+/** The members a pack lists as the body's, or undefined when it lists none. */
+function listedBodyMembers(pack: PatternPack): readonly string[] | undefined {
+  const listed = (pack.responseSemantics ?? [])
+    .filter((member) => member.semantics.type === "body")
+    .map((member) => member.name);
+  return listed.length === 0 ? undefined : listed;
 }
 
 /**

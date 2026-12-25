@@ -24,7 +24,7 @@ import type { PackDeclaration } from "@suss/ir-core";
 import type { RequestMethod } from "@suss/recognize";
 
 /** The build of this pack, which the extraction cache keys on. */
-const PACK_VERSION = "1";
+const PACK_VERSION = "2";
 
 /**
  * The package the generated client counts as. Newer versions of the
@@ -67,6 +67,7 @@ const RESPONSE: ClientResponse = {
  * `ApiError` for every status outside 2xx.
  */
 const REQUEST_RESPONSE: ClientResponse = {
+  body: [],
   failureDelivery: "exception",
   redirectDelivery: "followed",
 };

@@ -50,6 +50,7 @@ statements:
 
 - Calling a renamed default import directly (`import ax from "axios"; ax.get(...)`) isn't matched. Calling `ax.create(...)` on a renamed import still works.
 - When an axios instance arrives as a function parameter, suss traces it when a caller in the run passes an instance and skips it when the function isn't called with one (or when the instance comes from a branch that doesn't trace to `axios.create(...)` or a stubbed factory).
+- An interceptor that returns `response.data` isn't followed. suss still takes the result of the call for axios's response, so it doesn't compare the fields you read off it with what the route sends.
 
 ## More
 
