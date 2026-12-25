@@ -17,10 +17,10 @@ import { Project } from "ts-morph";
 import { isRefusal } from "@suss/extractor";
 
 import { projectOptionsFor } from "./tsconfigFile.js";
-import { readTsconfigFileList } from "./tsconfigRead.js";
+import { readTsconfig } from "./tsconfigRead.js";
 
 import type { SkippedFile } from "@suss/extractor";
-import type { ProjectOptions } from "ts-morph";
+import type { ProjectOptions, ts } from "ts-morph";
 
 // The one error ts-morph takes to mean that a file isn't there. It exports
 // the class and leaves it out of its types.
@@ -58,20 +58,38 @@ export function openProject(options: ProjectOptions): Project {
 }
 
 /**
- * A project with every file its tsconfig lists and what those import. When
- * ts-morph adds the files of a tsconfig itself, it throws on the first one
- * it can't load.
+ * A project with every file a run through its tsconfig reads. ts-morph
+ * throws on the first one it can't load when it adds them itself.
  */
 export function openWholeProject(tsConfigFilePath: string): Project {
+  const { fileNames, options } = readTsconfig(tsConfigFilePath);
   const project = openProject({
     ...projectOptionsFor(tsConfigFilePath),
     skipAddingFilesFromTsConfig: true,
   });
-  for (const file of readTsconfigFileList(tsConfigFilePath)) {
+  admitJavaScript(project, options);
+  for (const file of fileNames) {
     project.addSourceFileAtPathIfExists(file);
   }
   project.resolveSourceFileDependencies();
   return project;
+}
+
+/**
+ * Lets the compiler take in JavaScript when the run reads some. A tsconfig
+ * project reads its options from the tsconfig file itself, which can leave
+ * out JavaScript that a referenced tsconfig allows or that the run adds.
+ */
+export function admitJavaScript(
+  project: Project,
+  options: ts.CompilerOptions,
+): void {
+  if (
+    options.allowJs === true &&
+    project.getCompilerOptions().allowJs !== true
+  ) {
+    project.compilerOptions.set({ allowJs: true });
+  }
 }
 
 /** Every file the project was refused so far, with the system's error. */

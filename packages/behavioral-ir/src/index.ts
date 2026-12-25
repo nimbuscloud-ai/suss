@@ -393,11 +393,13 @@ export {
 } from "./unread/unreadRecord.js";
 export {
   describeJavaScriptLeftOut,
+  describeJavaScriptRead,
   describeMissingPath,
   describeSourceOutside,
   describeTsconfigProblem,
   isLeftOutWorthSaying,
   isOutsideWorthSaying,
+  isPartOfTheApp,
   isUnreadShown,
   UNREAD_FINDING_WORDS,
   UNREAD_FORMATS,

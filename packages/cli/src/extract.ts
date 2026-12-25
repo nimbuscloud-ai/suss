@@ -16,6 +16,7 @@ import {
 } from "@suss/adapter-typescript/project-files";
 import {
   describeJavaScriptLeftOut,
+  describeJavaScriptRead,
   dropIdleReceivers,
   isTestFile,
   readServedBesideMetadata,
@@ -63,7 +64,10 @@ import {
   readSubmodules,
 } from "./gitSubmodules.js";
 import { packThatIncludes } from "./includedPacks.js";
-import { javascriptLeftOut } from "./javascriptLeftOut.js";
+import {
+  javascriptOutsideOf,
+  NO_JAVASCRIPT_OUTSIDE,
+} from "./javascriptLeftOut.js";
 import { writeSummaries } from "./jsonStream.js";
 import {
   LANGUAGE_LABEL,
@@ -150,6 +154,7 @@ import type { PackDeclaration, PackLanguage, PackSide } from "@suss/ir-core";
 import type { z } from "zod";
 import type { Diagnosis } from "./diagnosis.js";
 import type { Submodule } from "./gitSubmodules.js";
+import type { JavaScriptOutsideTsconfig } from "./javascriptLeftOut.js";
 import type { KeptAdapters } from "./keptAdapters.js";
 import type { Language } from "./language.js";
 import type { NamedPack } from "./libraryUse.js";
@@ -1203,7 +1208,7 @@ export function adapterSourceOf(
       };
 }
 
-interface LanguageRun {
+interface LanguageRun extends JavaScriptOutsideTsconfig {
   summaries: BehavioralSummary[];
   /** The directory summary paths are written relative to. */
   root: string;
@@ -1224,8 +1229,6 @@ interface LanguageRun {
   packPathsMissing: PackPathMissing[];
   /** Errors TypeScript reported reading the run's tsconfig, with absolute paths so two packages' `tsconfig.json` stay apart. */
   tsconfigProblems: TsconfigProblem[];
-  /** JavaScript in the folder that the run's tsconfig doesn't include. */
-  javascriptLeftOut: JavaScriptLeftOut | null;
   /** Why the run had no file to read, when its folder has none of the tsconfig's files. */
   folderLeftOut: string | null;
   /** What the walk of the files couldn't read, reported again when the cache serves the run. */
@@ -1457,32 +1460,28 @@ function tsconfigLimits(
     kept: KeptAdapters | undefined;
     packs: readonly NamedPack[];
   },
-): Pick<
-  LanguageRun,
-  "tsconfigProblems" | "javascriptLeftOut" | "folderLeftOut"
-> {
+): Pick<LanguageRun, "tsconfigProblems" | "folderLeftOut"> &
+  JavaScriptOutsideTsconfig {
   if (source.kind === "directory") {
     return {
       tsconfigProblems: [],
-      javascriptLeftOut: null,
       folderLeftOut: null,
+      ...NO_JAVASCRIPT_OUTSIDE,
     };
   }
 
-  const read = readTsconfig(source.path);
+  const read = readTsconfig(source.path, source.walkedDirectory);
   kept?.configFiles.note(source.path, read.configFiles);
   return {
     tsconfigProblems: read.problems,
-    javascriptLeftOut: filesNamed
-      ? null
-      : javascriptLeftOut(
-          source.path,
-          source.walkedDirectory ?? source.root,
-          (file) => pathInProject(file, runRoot),
-          read,
-          packs,
-        ),
     folderLeftOut: filesNamed ? null : folderWithoutFile(source, read),
+    ...(filesNamed
+      ? NO_JAVASCRIPT_OUTSIDE
+      : javascriptOutsideOf(
+          read,
+          (file) => pathInProject(file, runRoot),
+          packs,
+        )),
   };
 }
 
@@ -1793,8 +1792,8 @@ function languageRun({
   | "packsNeedingConfig"
   | "packPathsMissing"
   | "tsconfigProblems"
-  | "javascriptLeftOut"
   | "folderLeftOut"
+  | keyof JavaScriptOutsideTsconfig
   | "packSides"
   | OfSomeLanguages
 > &
@@ -1809,8 +1808,8 @@ function languageRun({
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
     tsconfigProblems: [],
-    javascriptLeftOut: null,
     folderLeftOut: null,
+    ...NO_JAVASCRIPT_OUTSIDE,
     packSides: packConfig.sides,
   };
 }
@@ -2080,6 +2079,10 @@ async function runExtract(
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
   );
+  if (run.javascriptRead !== null) {
+    process.stderr.write(`${describeJavaScriptRead(run.javascriptRead)}\n`);
+  }
+
   const { filesSkipped, functionsUnread, handlersNotFound, manifestsUnread } =
     run.unread;
   process.stderr.write(
