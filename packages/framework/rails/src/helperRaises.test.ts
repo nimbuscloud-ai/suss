@@ -289,7 +289,7 @@ end
     ],
     [
       "begin\nfind_lost\nrescue Lost => e\ne = ArgumentError.new\nraise e\nend\nhead :ok",
-      ["200", "throw", "410 maybe"],
+      ["200", "throw"],
     ],
     ["(find_lost rescue nil)\nhead :ok", ["200"]],
     [

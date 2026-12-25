@@ -185,11 +185,15 @@ export function stateRewrittenReads(
       if (write === undefined) {
         return { isStated: false, placeholder: false, construction: null };
       }
-      if (write.fromParameter) {
-        return { isStated: true, placeholder: false, construction: null };
-      }
       const { value, placeholder, construction } = file.describe(write);
-      return { isStated: value !== null, placeholder, construction };
+      // An entry of `*args` is an argument, and the source writes no expression for it either.
+      const isArgument = write.value === null && value !== null;
+      return {
+        isStated: write.fromParameter || value !== null,
+        placeholder,
+        construction,
+        isPassed: write.fromParameter || isArgument,
+      };
     },
     // What a parameter gets is on the name's own key, where the callers and the loops state it.
     valueOf: (point) => {

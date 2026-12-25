@@ -13,6 +13,7 @@ import {
   askResolution,
   askResolutionUnder,
   askSources,
+  earlierBuildsOf,
   evaluatedValueOf,
   fallbackAroundOne,
   fallbackAroundOneUnder,
@@ -223,6 +224,12 @@ export function anchorCallsOf(db: Database, key: string): string[] {
 export function writtenValuesOf(db: Database, key: string): string[] {
   resolveValues(db, [key]);
   return sharedWrittenValuesOf(db, key, (keys) => resolveValues(db, keys));
+}
+
+/** The expressions `writtenValueOf` leaves out because a later write of the name builds the same thing. */
+export function builtEarlier(db: Database, key: string): string[] {
+  resolveValues(db, [key]);
+  return earlierBuildsOf(db, key);
 }
 
 /**

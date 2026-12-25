@@ -263,20 +263,48 @@ describe("a read of a local written more than once", () => {
       ["rescue E => x"],
     ],
     ["a shorthand key's local", ["x = 1", "x = 2", "see(x:)", "x = 3"], ["2"]],
+    [
+      "the argument it took out of `*args`",
+      [
+        "def run(*args)",
+        "  x = 1",
+        "  a, x = args",
+        "  see(x)",
+        "  x = 2",
+        "end",
+      ],
+      ["args[1]"],
+    ],
+    [
+      "the argument it took out of `*args`, or the value it had before",
+      [
+        "def run(*args)",
+        "  x = 1",
+        "  if c then a, x = args end",
+        "  see(x)",
+        "end",
+      ],
+      ["1", "args[1]"],
+    ],
   ])("has %s", async (_what, source, expected) => {
     expect(await seenIn(...source)).toEqual(expected);
   });
 
-  it("has one value when each branch builds the same thing", async () => {
+  it("says that the last branch builds what an earlier one built", async () => {
     const { db, root } = await factsOf(
       "if a\n  x = make(1)\nelse\n  x = make(1)\nend\nsee(x)\n",
     );
-    const [[, value] = []] = db.lookup(
-      "binds",
-      0,
-      nodeId(FILE, seenReadIn(root)),
-    );
-    expect(textOf(root, String(value))).toBe("make(1)");
+    const read = nodeId(FILE, seenReadIn(root));
+    const [[, join] = []] = db.lookup("binds", 0, read);
+    const built = db
+      .lookup("mayHold", 0, String(join))
+      .map((row) => String(row[1]))
+      .sort();
+    expect(built.map((one) => textOf(root, one))).toEqual([
+      "make(1)",
+      "make(1)",
+    ]);
+    expect(db.has("builtAgain", built)).toBe(true);
   });
 
   it("is walked in a lambda that a class body writes", async () => {
