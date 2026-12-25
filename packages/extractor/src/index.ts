@@ -141,7 +141,6 @@ export {
   handOffEnding,
   helperPathsOnVariables,
   MAX_HELPER_PATHS,
-  mergeReadShapes,
   onHelperNamesAsText,
   reachingEnd,
   splitAtHandOffs,
@@ -164,6 +163,7 @@ export {
   refusalRaised,
   type WrapperFound,
 } from "./libraryWrappers.js";
+export { mergeReadShapes } from "./mergedReads.js";
 export { stampModuleImports } from "./moduleImports.js";
 export { type ModuleInitOptions, moduleInitStructure } from "./moduleInit.js";
 export {
