@@ -1,0 +1,32 @@
+{
+  "packages": { "graphql": "2.6.17" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Order",
+      "field": "note",
+      "args": [],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "coupon",
+      "args": ["code"],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "order",
+      "args": ["id"],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Query",
+      "field": "search",
+      "args": ["id"],
+      "outcomes": ["error", "value"],
+      "errors": ["Types::SearchResultType::UnresolvedTypeError"],
+      "types": ["Order", "Refund"]
+    }
+  ]
+}

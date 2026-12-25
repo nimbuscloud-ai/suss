@@ -1,0 +1,55 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Order",
+        "field": "note"
+      },
+      "missing": true,
+      "bug": "Order.note has no method on OrderType and reads OrderRecord#note off the parent object, returning a string or null. suss doesn't infer outcomes for default parent-reading fields."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "coupon"
+      },
+      "removes": {
+        "args": ["code"]
+      },
+      "bug": "suss doesn't read GraphQL field arguments declared in a block on graphql-ruby fields."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "order"
+      },
+      "adds": {
+        "outcomes": ["null"]
+      },
+      "removes": {
+        "args": ["id"]
+      },
+      "bug": "suss doesn't read block-declared field arguments on graphql-ruby fields and adds a null outcome from the nullable field return type even though Store::ORDERS.fetch(id) never returns nil."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "search"
+      },
+      "adds": {
+        "outcomes": ["null"]
+      },
+      "removes": {
+        "args": ["id"],
+        "outcomes": ["error"],
+        "errors": ["Types::SearchResultType::UnresolvedTypeError"],
+        "types": ["Order", "Refund"]
+      },
+      "bug": "Query.search returns a SearchResult union resolved by SearchResultType.resolve_type into Order or Refund, and raises UnresolvedTypeError when resolve_type returns GhostType or nil. suss doesn't read union member types, resolve_type errors, or block-declared field arguments, and adds a null outcome from the nullable field return type."
+    }
+  ]
+}

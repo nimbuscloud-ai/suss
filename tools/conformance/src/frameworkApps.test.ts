@@ -772,3 +772,117 @@ describe("queue framework apps", () => {
     expect(expectedRun(mismatched)).toEqual(["nothingPaired"]);
   });
 });
+
+describe("GraphQL union types recording and comparison", () => {
+  it("extracts __typename from object and list probe values, omitting it otherwise", () => {
+    expect(
+      probeOutcomeAtPath(
+        { data: { search: { __typename: "Order", id: "1" } } },
+        "Query.search",
+        ["search"],
+      ),
+    ).toEqual({ outcome: "value", typeNames: ["Order"] });
+
+    expect(
+      probeOutcomeAtPath(
+        {
+          data: {
+            items: [
+              { __typename: "Refund", id: "2" },
+              { __typename: "Order", id: "1" },
+            ],
+          },
+        },
+        "Query.items",
+        ["items"],
+      ),
+    ).toEqual({ outcome: "value", typeNames: ["Order", "Refund"] });
+
+    expect(
+      probeOutcomeAtPath({ data: { order: { id: "1" } } }, "Query.order", [
+        "order",
+      ]),
+    ).toEqual({ outcome: "value" });
+
+    expect(
+      probeOutcomeAtPath({ data: { search: null } }, "Query.search", [
+        "search",
+      ]),
+    ).toEqual({ outcome: "null" });
+  });
+
+  it("compares types only on resolvers whose recorded response has types", () => {
+    const graphqlApp: FrameworkApp = {
+      name: "union-check",
+      version: "1",
+      dir: "/nowhere/union-check",
+      config: {
+        protocol: "graphql",
+        lang: "typescript",
+        packs: ["apollo"],
+        install: "npm",
+        start: [],
+        packages: ["graphql"],
+        versions: ["1"],
+      },
+      requests: [],
+      responses: {
+        packages: { graphql: "16.0.0" },
+        routes: [],
+        resolvers: [
+          {
+            type: "Query",
+            field: "search",
+            args: ["id"],
+            outcomes: ["value"],
+            types: ["Order", "Refund"],
+          },
+          {
+            type: "Query",
+            field: "order",
+            args: ["id"],
+            outcomes: ["value"],
+          },
+        ],
+      },
+      bugs: [],
+    };
+
+    const matched: ResolverRow[] = [
+      {
+        kind: "resolver",
+        type: "Query",
+        field: "search",
+        args: ["id"],
+        outcomes: ["value"],
+        errors: [],
+        types: ["Order", "Refund"],
+      },
+      {
+        kind: "resolver",
+        type: "Query",
+        field: "order",
+        args: ["id"],
+        outcomes: ["value"],
+        errors: [],
+        types: ["Order"],
+      },
+    ];
+    expect(frameworkProblems(graphqlApp, "resolver", matched)).toEqual([]);
+
+    const missingTypes: ResolverRow[] = [
+      {
+        kind: "resolver",
+        type: "Query",
+        field: "search",
+        args: ["id"],
+        outcomes: ["value"],
+        errors: [],
+      },
+      matched[1],
+    ];
+    expect(frameworkProblems(graphqlApp, "resolver", missingTypes)).toEqual([
+      'differs  resolver Query.search: types is [], expected [ "Order", "Refund" ]',
+    ]);
+  });
+});

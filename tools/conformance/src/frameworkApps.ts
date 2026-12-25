@@ -114,6 +114,8 @@ export interface ResolverResponses {
   /** Left out when no probe request covered this resolver. */
   readonly outcomes?: ResolverOutcome[];
   readonly errors?: string[];
+  /** Left out when no probe selected `__typename` on this resolver. */
+  readonly types?: string[];
 }
 
 export interface SendResponses {
@@ -342,10 +344,11 @@ const WITHOUT_BUGS: Record<
     })),
   resolver: (app) =>
     (app.responses.resolvers ?? []).map(
-      ({ outcomes, errors, ...resolver }) => ({
+      ({ outcomes, errors, types, ...resolver }) => ({
         kind: "resolver",
         ...resolver,
         ...(outcomes === undefined ? {} : { outcomes, errors: errors ?? [] }),
+        ...(types === undefined ? {} : { types }),
       }),
     ),
   operation: (app) =>
@@ -471,7 +474,7 @@ export function expectedRun(app: FrameworkApp): string[] {
     : ["nothingPaired"];
 }
 
-/** On GraphQL resolvers no probe covered, drops `outcomes` and `errors`. */
+/** On GraphQL resolvers, drops `outcomes`/`errors` when unprobed and `types` when no probe selected `__typename`. */
 function comparableActualRows(
   app: FrameworkApp,
   kind: FrameworkRow,
@@ -479,21 +482,29 @@ function comparableActualRows(
 ): ConformanceRow[] {
   const ofKind = rows.filter((row) => row.kind === kind);
   if (kind === "resolver") {
+    const resolvers = app.responses.resolvers ?? [];
     const unrecorded = new Set(
-      (app.responses.resolvers ?? [])
+      resolvers
         .filter((resolver) => resolver.outcomes === undefined)
         .map((resolver) => `${resolver.type}.${resolver.field}`),
     );
+    const typed = new Set(
+      resolvers
+        .filter((resolver) => resolver.types !== undefined)
+        .map((resolver) => `${resolver.type}.${resolver.field}`),
+    );
     return ofKind.map((row) => {
-      if (
-        row.kind !== "resolver" ||
-        !unrecorded.has(`${row.type}.${row.field}`)
-      ) {
+      if (row.kind !== "resolver") {
         return row;
       }
 
-      const { outcomes: _, errors: __, ...withoutRecorded } = row;
-      return withoutRecorded;
+      const key = `${row.type}.${row.field}`;
+      const { outcomes, errors, types, ...base } = row;
+      return {
+        ...base,
+        ...(unrecorded.has(key) ? {} : { outcomes, errors }),
+        ...(typed.has(key) ? { types: types ?? [] } : {}),
+      };
     });
   }
 

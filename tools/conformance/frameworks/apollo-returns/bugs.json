@@ -1,0 +1,40 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Order",
+        "field": "note"
+      },
+      "missing": true,
+      "bug": "Order.note uses GraphQL's default field resolver to read the note property off the parent Order object, returning a string or null when absent. suss doesn't emit default parent-reading fields that have no explicit resolver function."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "search"
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": [
+          "Abstract type \"SearchResult\" must resolve to an Object type at runtime for field \"Query.search\". Either the \"SearchResult\" type should provide a \"resolveType\" function or each possible type should provide an \"isTypeOf\" function.",
+          "Runtime Object type \"Ghost\" is not a possible type for \"SearchResult\"."
+        ],
+        "types": ["Order", "Refund"]
+      },
+      "bug": "Query.search returns a SearchResult union resolved by SearchResult.__resolveType into Order or Refund, or a GraphQL error when __resolveType returns Ghost (not in the union) or null. suss doesn't read union member types or __resolveType runtime errors."
+    },
+    {
+      "extra": {
+        "kind": "resolver",
+        "type": "SearchResult",
+        "field": "__resolveType",
+        "args": [],
+        "outcomes": ["null", "value"],
+        "errors": []
+      },
+      "bug": "suss records SearchResult.__resolveType as if it were an object field resolver instead of a union type resolver."
+    }
+  ]
+}

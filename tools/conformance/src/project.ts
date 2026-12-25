@@ -624,6 +624,41 @@ function resolverErrors(summary: BehavioralSummary): string[] {
   );
 }
 
+function shapeTypes(shape: TypeShape | null): string[] {
+  if (shape === null) {
+    return [];
+  }
+
+  if (shape.type === "ref") {
+    return [shape.name];
+  }
+
+  if (shape.type === "record") {
+    const tag = shape.properties.__typename;
+    if (tag?.type === "literal" && typeof tag.value === "string") {
+      return [tag.value];
+    }
+    return [];
+  }
+
+  if (shape.type === "union") {
+    return shape.variants.flatMap(shapeTypes);
+  }
+
+  return [];
+}
+
+function resolverTypes(summary: BehavioralSummary): string[] {
+  const spelledOut = summaryWithDefinitionsInlined(summary);
+  return sortedSet(
+    spelledOut.transitions.flatMap((transition): string[] =>
+      transition.output.type === "return"
+        ? shapeTypes(transition.output.value)
+        : [],
+    ),
+  );
+}
+
 /** The GraphQL resolvers suss read, with their arguments, outcomes, and error messages. */
 export function resolverRows(
   summaries: readonly BehavioralSummary[],
@@ -639,6 +674,7 @@ export function resolverRows(
     }
 
     const errors = resolverErrors(summary);
+    const types = resolverTypes(summary);
     return [
       {
         kind: "resolver",
@@ -647,6 +683,7 @@ export function resolverRows(
         args: resolverArgs(summary),
         outcomes: resolverOutcomes(summary),
         errors,
+        ...(types.length === 0 ? {} : { types }),
       },
     ];
   });
@@ -655,11 +692,13 @@ export function resolverRows(
     (row) => `${row.type}.${row.field}`,
     (a, b) => {
       const errors = sortedSet([...(a.errors ?? []), ...(b.errors ?? [])]);
+      const types = sortedSet([...(a.types ?? []), ...(b.types ?? [])]);
       return {
         ...a,
         args: sortedSet([...a.args, ...b.args]),
         outcomes: sortedSet([...(a.outcomes ?? []), ...(b.outcomes ?? [])]),
         errors,
+        ...(types.length === 0 ? {} : { types }),
       };
     },
   );
