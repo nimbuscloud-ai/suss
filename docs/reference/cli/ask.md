@@ -297,6 +297,7 @@ A question suss doesn't recognize writes `{ question, answer: null, message }` i
 - a listed unit suss couldn't fully read,
 - a request whose URL suss couldn't read, when the subject is a route,
 - a call suss couldn't follow that uses the subject's name, for `what calls <unit>`,
+- a caller without a summary, for `what calls <unit>` when the list is empty. A list with at least one caller can miss another one, and suss doesn't say so there,
 - a call it couldn't follow in the code the subject calls, for `what does <unit> reach`.
 
 ### `how is` items

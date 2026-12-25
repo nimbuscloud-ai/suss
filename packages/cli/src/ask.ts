@@ -216,10 +216,7 @@ export function answerQuestion(options: AskOptions): {
     return { exitCode: asked ? 1 : 0, answer: null };
   }
 
-  const answer =
-    question.shape === "whyReaches" || question.shape === "whyResolves"
-      ? askWhy(question, options, () => loadSummaries(options))
-      : ANSWERS[question.shape](question.subject, loadSummaries(options));
+  const answer = answerTo(question, options);
   const rendered = options.json
     ? `${JSON.stringify(asJson(options.question, answer), null, 2)}\n`
     : (RENDERERS[answer.shape] ?? renderAnswer)(answer, options.all === true);
@@ -228,6 +225,25 @@ export function answerQuestion(options: AskOptions): {
     exitCode: answer.found ? 0 : 1,
     answer: asJson(options.question, answer),
   };
+}
+
+/**
+ * The answer about the subject as written, and about the subject without
+ * the `?` at its end when these summaries don't have the first one.
+ */
+function answerTo(question: ParsedQuestion, options: AskOptions): Answer {
+  // This question reads the source again, so it's looked up only once.
+  if (question.shape === "whyResolves") {
+    return askWhy(question, options, () => loadSummaries(options));
+  }
+  const loaded = loadSummaries(options);
+  const lookUp = (one: ParsedQuestion): Answer =>
+    one.shape === "whyReaches" || one.shape === "whyResolves"
+      ? askWhy(one, options, () => loaded)
+      : ANSWERS[one.shape](one.subject, loaded);
+  const marked = withItsLastMark(options.question);
+  const first = marked === null ? null : lookUp(marked);
+  return first?.found ? first : lookUp(question);
 }
 
 /**
@@ -274,13 +290,26 @@ export function readsSummaries(raw: string): boolean {
 }
 
 export function parseQuestion(raw: string): ParsedQuestion | null {
-  // Expand symbols first, because the shorthand can end in a `?` that
-  // the written form strips as punctuation.
-  const written = looksLikeShorthand(raw) ? expandShorthand(raw) : null;
-  if (looksLikeShorthand(raw) && written === null) {
-    return null;
-  }
-  const asked = (written ?? raw).trim().replace(/\?$/, "").trim();
+  const asked = inWords(raw);
+  return asked === null ? null : readAs(asked.replace(/\?$/, "").trim());
+}
+
+/** The question with its symbols written out, or null for symbols that aren't a question. */
+function inWords(raw: string): string | null {
+  const written = looksLikeShorthand(raw) ? expandShorthand(raw) : raw;
+  return written === null ? null : written.trim();
+}
+
+/**
+ * The question with a `?` at its end kept as a part of the subject, since
+ * Ruby has methods such as `admin?`. Null when it doesn't end in one.
+ */
+function withItsLastMark(raw: string): ParsedQuestion | null {
+  const asked = inWords(raw);
+  return asked?.endsWith("?") ? readAs(asked) : null;
+}
+
+function readAs(asked: string): ParsedQuestion | null {
   for (const { pattern, read } of WHY_SHAPES) {
     const found = pattern.exec(asked);
     if (found !== null) {

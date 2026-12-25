@@ -2,10 +2,10 @@
  * `what calls <unit>`: the direct callers of one function.
  *
  * The callers come from the one-hop call facts, however the question
- * spells the function. A call suss could not follow can still hide a
- * caller when it uses the function's name, so the answer says when the
- * run recorded one, since an empty list would otherwise look like
- * "nothing calls this" even when a caller was missed.
+ * spells the function. An empty list always says that a function without
+ * a summary may still be a caller. A call suss could not follow can hide
+ * one too when it uses the function's name, so any list says when the
+ * run recorded one.
  *
  * A function that serves a route or a GraphQL field is called by the
  * clients across it, which no call fact records, so for one the answer
@@ -31,6 +31,9 @@ import type { BehavioralSummary, BoundaryBinding } from "@suss/behavioral-ir";
 import type { CallFacts, DirectCall, ReachTarget } from "@suss/checker";
 import type { Answer, AnswerItem } from "./ask.js";
 import type { LoadedSummaries } from "./loadedSummaries.js";
+
+const CALLERS_WITHOUT_A_SUMMARY =
+  "Another function may still call it. suss starts at places such as a route, a job, a request or a file's top level, and writes a summary only for the functions that it reaches from there.";
 
 export function answerCalls(subject: string, loaded: LoadedSummaries): Answer {
   const { summaries, callFacts: facts } = loaded;
@@ -66,10 +69,13 @@ export function answerCalls(subject: string, loaded: LoadedSummaries): Answer {
     return {
       shape: "calls",
       subject,
-      headline: `There is nothing in these summaries that calls ${label}.`,
+      headline: `suss didn't read a function that calls ${label}.`,
       items: [],
       needs,
-      caveats: unfollowedCaveat(summaries, label, names),
+      caveats: [
+        ...unfollowedCaveat(summaries, label, names),
+        CALLERS_WITHOUT_A_SUMMARY,
+      ],
       found: true,
     };
   }
