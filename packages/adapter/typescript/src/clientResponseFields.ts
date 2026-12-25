@@ -180,11 +180,8 @@ export function keepsStatusArms(
 }
 
 /**
- * What still applies to a caller of a wrapper around the client, whether
- * it gets the response or the body. A redirect is followed inside the client either way. A failure reaches
- * the caller the same way only when the wrapper does not catch it, and a
- * wrapper that throws on every failure hands each one to its caller as an
- * exception, whatever its client does.
+ * How a wrapper's caller hears of a failure and a redirect, whether it
+ * gets the response or the body.
  */
 export function clientResponseFieldsThroughWrapper(
   wrapper: BehavioralSummary,
