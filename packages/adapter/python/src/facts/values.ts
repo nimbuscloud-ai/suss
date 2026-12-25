@@ -2828,9 +2828,12 @@ export function rewrittenNamesOf(
   }
   let found = byPath.get(filePath);
   if (found === undefined) {
+    const [functions, imports] = functionsAndImportsIn(rootNode);
     found = rewrittenNamesIn(rootNode, {
       path: filePath,
-      written: writtenNamesIn(filePath, rootNode),
+      functions,
+      imports,
+      written: writtenNamesIn(filePath, rootNode, functions),
       keyOfName: (name) => ownedKey(filePath, functionBinding(name), name.text),
       keyOfNode: (node) => nodeId(filePath, node),
       boundInClass: bodyWrites,
@@ -2838,6 +2841,22 @@ export function rewrittenNamesOf(
     byPath.set(filePath, found);
   }
   return found;
+}
+
+const FUNCTIONS_AND_IMPORTS = [
+  ...FUNCTION_TYPES,
+  "import_statement",
+  "import_from_statement",
+];
+
+/** Every function and every import of a file, found in one look at its nodes. */
+function functionsAndImportsIn(root: PyNode): [PyNode[], PyNode[]] {
+  const functions: PyNode[] = [];
+  const imports: PyNode[] = [];
+  for (const node of root.descendantsOfType(FUNCTIONS_AND_IMPORTS)) {
+    (isFunction(node) ? functions : imports).push(node);
+  }
+  return [functions, imports];
 }
 
 /** The key a read of a rewritten name has for itself, or null for any other node. */
@@ -2871,7 +2890,11 @@ const isOfComprehension = ({ at }: RawWrite): boolean =>
   at.type === "for_in_clause";
 
 /** Every name a file writes, whichever functions the writes are in. */
-function writtenNamesIn(filePath: string, root: PyNode): WrittenName[] {
+function writtenNamesIn(
+  filePath: string,
+  root: PyNode,
+  functions: readonly PyNode[],
+): WrittenName[] {
   const found = new Map<string, WrittenName>();
   const note = (scope: PyNode | null, reading: ScopeReading): void => {
     for (const [name, all] of reading.writes) {
@@ -2896,7 +2919,7 @@ function writtenNamesIn(filePath: string, root: PyNode): WrittenName[] {
     }
   };
   note(null, moduleReadingOf(root));
-  for (const fn of root.descendantsOfType([...FUNCTION_TYPES])) {
+  for (const fn of functions) {
     note(fn, scopeReadingOf(fn));
   }
   return [...found.values()];
