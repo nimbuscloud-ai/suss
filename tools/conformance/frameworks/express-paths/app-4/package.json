@@ -1,0 +1,17 @@
+{
+  "name": "express-paths",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "express": "4.22.3",
+    "path-defs": "file:./vendor/path-defs"
+  },
+  "devDependencies": {
+    "@types/express": "4.17.25",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

@@ -183,12 +183,24 @@ export const FRAMEWORKS_DIR = path.resolve(
  * Writes the app's source for its version into a folder: `app/`, and
  * over it the files in `app-<version>/`, which are the ones that version
  * needs in another form. The manifest is always one of them.
+ * Files in `runtime/` are copied only when `includeRuntimeOnly` is true
+ * (when recording against the live server), never when handing source to suss.
  */
-export function copySource(app: FrameworkApp, to: string): void {
+export function copySource(
+  app: FrameworkApp,
+  to: string,
+  options: { readonly includeRuntimeOnly?: boolean } = {},
+): void {
   fs.cpSync(path.join(app.dir, "app"), to, { recursive: true });
   const own = path.join(app.dir, `app-${app.version}`);
   if (fs.existsSync(own)) {
     fs.cpSync(own, to, { recursive: true });
+  }
+  if (options.includeRuntimeOnly === true) {
+    const runtime = path.join(app.dir, "runtime");
+    if (fs.existsSync(runtime)) {
+      fs.cpSync(runtime, to, { recursive: true });
+    }
   }
 }
 
@@ -538,13 +550,26 @@ export function calledRows(
   app: FrameworkApp,
   calls: ReadonlyArray<{ method: string; path: string }>,
 ): ConformanceRow[] {
-  return WITHOUT_BUGS.call(app).filter(
+  const routes = WITHOUT_BUGS.call(app).filter(
+    (row): row is Extract<ConformanceRow, { kind: "call" }> =>
+      row.kind === "call",
+  );
+  const fitsDirect = (
+    row: { method: string; path: string },
+    call: { method: string; path: string },
+  ) =>
+    (row.method === "*" || row.method === call.method) &&
+    pathFits(row.path, call.path);
+  const fallbackCalls = calls.filter(
+    (call) => !routes.some((row) => fitsDirect(row, call)),
+  );
+  return routes.filter(
     (row) =>
-      row.kind === "call" &&
-      calls.some(
+      calls.some((call) => fitsDirect(row, call)) ||
+      fallbackCalls.some(
         (call) =>
           (row.method === "*" || row.method === call.method) &&
-          pathFits(row.path, call.path),
+          pathFits(call.path, row.path),
       ),
   );
 }

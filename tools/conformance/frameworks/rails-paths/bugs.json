@@ -1,0 +1,50 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/pages/home" },
+      "missing": true,
+      "bug": "add_page registers GET /pages/home from its suffix argument, and suss does not follow the helper in routes.rb."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/pages/about" },
+      "missing": true,
+      "bug": "add_page registers GET /pages/about from its suffix argument, and suss does not follow the helper in routes.rb."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/pkg/reports" },
+      "missing": true,
+      "bug": "PathDefs::PATHS[:reports] comes from an external gem, so suss cannot know /pkg/reports. Right is a POST whose path is unread; today suss leaves package_reports without a route binding."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/v2/items" },
+      "missing": true,
+      "bug": "The scope prefix comes from settings[:base] (MOUNT_BASE is only in the deployment), so suss cannot know /v2. Right is a GET that ends in /items with an unread start; today suss drops the route binding for mounted_items."
+    },
+    {
+      "row": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "restMethodOnUnknownPath",
+        "boundary": "GET /page",
+        "severity": "error",
+        "confidence": "high",
+        "unit": "badPage"
+      },
+      "missing": true,
+      "bug": "Unread route registrations in routes.rb emit unscoped servedBeside entries that suppress unknown-route findings for GET /page."
+    },
+    {
+      "row": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "restMethodOnUnknownPath",
+        "boundary": "GET /api/{}/lines",
+        "severity": "error",
+        "confidence": "high",
+        "unit": "areaLines"
+      },
+      "missing": true,
+      "bug": "Unread route registrations in routes.rb emit unscoped servedBeside entries that suppress unknown-route findings for GET /api/{}/lines."
+    }
+  ]
+}

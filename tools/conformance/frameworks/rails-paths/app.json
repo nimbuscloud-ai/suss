@@ -1,0 +1,35 @@
+{
+  "lang": "ruby",
+  "packs": ["rails", "net-http"],
+  "install": "bundler",
+  "start": ["bundle", "exec", "puma"],
+  "env": {
+    "RAILS_ENV": "production",
+    "SECRET_KEY_BASE_DUMMY": "1",
+    "MOUNT_BASE": "/v2",
+    "AREA": "sales/eu",
+    "REGION": "west"
+  },
+  "packages": ["rails"],
+  "versions": ["8"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /page",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "badPage"
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /api/{}/lines",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "areaLines"
+    }
+  ]
+}

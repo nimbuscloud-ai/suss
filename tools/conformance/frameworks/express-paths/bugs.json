@@ -1,0 +1,77 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/pages/home" },
+      "missing": true,
+      "bug": "addPage registers GET /pages/home from its suffix argument, but suss records one template route GET /pages{} instead of each caller's route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/pages/about" },
+      "missing": true,
+      "bug": "addPage registers GET /pages/about from its suffix argument, but suss records one template route GET /pages{} instead of each caller's route."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/pages{}",
+        "statuses": [200]
+      },
+      "bug": "suss leaves the template GET /pages{} on addPage instead of expanding the two calls to /pages/home and /pages/about."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/pkg/reports" },
+      "missing": true,
+      "bug": "PATHS.reports comes from an uninstalled package, so suss cannot know the path /pkg/reports. Right is a POST whose path is unread; today suss drops the HTTP binding instead."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/v2/items" },
+      "missing": true,
+      "bug": "The router is mounted at settings.base (MOUNT_BASE is only in the deployment), so suss cannot know /v2. Right is a GET that ends in /items with an unread start."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/items",
+        "statuses": [200]
+      },
+      "bug": "suss drops the unread mount prefix settings.base and reports bare GET /items instead of a GET that ends in /items with an unread start."
+    },
+    {
+      "row": {
+        "kind": "call",
+        "method": "GET",
+        "path": "/taken-apart/emea/orders"
+      },
+      "missing": true,
+      "bug": "Top-level destructuring const { TENANT = \"sales\" } = process.env makes suss treat the default \"sales\" as certain, so the call reads as /taken-apart/sales/orders and misses /taken-apart/emea/orders."
+    },
+    {
+      "row": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "restMethodOnUnknownPath",
+        "boundary": "GET /page",
+        "severity": "error",
+        "confidence": "high",
+        "unit": "getBadPage"
+      },
+      "missing": true,
+      "bug": "Mounting mounted at settings.base records an unscoped servedBeside mount entry that suppresses unknown-route findings for the whole service, hiding the error on GET /page."
+    },
+    {
+      "row": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "restMethodOnUnknownPath",
+        "boundary": "GET /api/{}/lines",
+        "severity": "error",
+        "confidence": "high",
+        "unit": "getAreaLines"
+      },
+      "missing": true,
+      "bug": "Mounting mounted at settings.base records an unscoped servedBeside mount entry that suppresses unknown-route findings for the whole service, hiding the error on GET /api/{}/lines."
+    }
+  ]
+}

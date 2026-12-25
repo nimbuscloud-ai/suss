@@ -1,0 +1,17 @@
+{
+  "packages": { "express": "5.3.0" },
+  "routes": [
+    { "method": "GET", "path": "/api/sales/eu/orders", "statuses": [200] },
+    { "method": "GET", "path": "/by-key/west/stock", "statuses": [200] },
+    { "method": "GET", "path": "/health", "statuses": [200] },
+    { "method": "GET", "path": "/pages/about", "statuses": [200] },
+    { "method": "GET", "path": "/pages/home", "statuses": [200] },
+    { "method": "POST", "path": "/pkg/reports", "statuses": [200] },
+    { "method": "GET", "path": "/taken-apart/emea/orders", "statuses": [200] },
+    { "method": "GET", "path": "/v2/items", "statuses": [200] }
+  ],
+  "unserved": [
+    { "method": "GET", "path": "/api/sales/eu/lines", "statuses": [404] },
+    { "method": "GET", "path": "/page", "statuses": [404] }
+  ]
+}

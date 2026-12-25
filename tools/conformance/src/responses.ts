@@ -1059,7 +1059,7 @@ async function record(app: FrameworkApp): Promise<void> {
   const root = path.join(os.tmpdir(), "suss-responses");
   const dir = runDirectory(root, `${app.name}-${app.version}`);
   try {
-    copySource(app, dir);
+    copySource(app, dir, { includeRuntimeOnly: true });
     writeResponses(app, await responsesOf(app, dir));
   } finally {
     removeRunDirectory(dir);

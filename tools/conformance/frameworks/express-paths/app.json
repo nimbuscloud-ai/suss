@@ -1,0 +1,34 @@
+{
+  "lang": "typescript",
+  "packs": ["express", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/server.ts"],
+  "env": {
+    "MOUNT_BASE": "/v2",
+    "AREA": "sales/eu",
+    "REGION": "west",
+    "TENANT": "emea"
+  },
+  "packages": ["express"],
+  "versions": ["4", "5"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /page",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "getBadPage"
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /api/{}/lines",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "getAreaLines"
+    }
+  ]
+}

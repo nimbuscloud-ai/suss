@@ -147,6 +147,7 @@ describe("an app with two versions", () => {
     write("app/manifest", "2");
     write("app/server", "shared");
     write("app-1/manifest", "1");
+    write("runtime/vendor/pkg.js", "export const PATH = '/pkg';\n");
   });
 
   afterAll(() => {
@@ -175,6 +176,18 @@ describe("an app with two versions", () => {
 
     expect(fs.readFileSync(path.join(to, "manifest"), "utf8")).toBe(manifest);
     expect(fs.readFileSync(path.join(to, "server"), "utf8")).toBe("shared");
+    expect(fs.existsSync(path.join(to, "vendor/pkg.js"))).toBe(false);
+  });
+
+  it("copies runtime-only files only when includeRuntimeOnly is set", () => {
+    const to = path.join(dir, "copy-runtime");
+    const app = readFrameworkApp(dir)[1];
+    expect(app).toBeDefined();
+    copySource(app as FrameworkApp, to, { includeRuntimeOnly: true });
+
+    expect(fs.readFileSync(path.join(to, "vendor/pkg.js"), "utf8")).toContain(
+      "/pkg",
+    );
   });
 });
 
@@ -458,6 +471,38 @@ describe("rootFieldsOfDocument", () => {
         }
       `),
     ).toEqual(["exhibit"]);
+  });
+  it("matches client calls with placeholders against concrete recorded routes only when no direct route fits", () => {
+    const withRoutes: FrameworkApp = {
+      ...app(),
+      responses: {
+        packages: { express: "5.3.0" },
+        routes: [
+          { method: "GET", path: "/api/sales/eu/orders", statuses: [200] },
+          { method: "GET", path: "/taken-apart/emea/orders", statuses: [200] },
+        ],
+      },
+    };
+    expect(
+      calledRows(withRoutes, [
+        { method: "GET", path: "/api/{}/orders" },
+        { method: "GET", path: "/taken-apart/sales/orders" },
+      ]),
+    ).toEqual([{ kind: "call", method: "GET", path: "/api/sales/eu/orders" }]);
+
+    const siblingStatic: FrameworkApp = {
+      ...app(),
+      responses: {
+        packages: { express: "5.3.0" },
+        routes: [
+          { method: "GET", path: "/orders/{}", statuses: [200] },
+          { method: "GET", path: "/orders/search", statuses: [200] },
+        ],
+      },
+    };
+    expect(
+      calledRows(siblingStatic, [{ method: "GET", path: "/orders/{}" }]),
+    ).toEqual([{ kind: "call", method: "GET", path: "/orders/{}" }]);
   });
 });
 
