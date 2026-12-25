@@ -182,6 +182,29 @@
     },
     "ruby, an environment variable": {
       "a function that another function returns": "not reached"
+    },
+    "typescript, stored callers": {
+      "stored in a class field set in the constructor": "missed indirectCaller without note",
+      "a list of functions called in a loop": "missed indirectCaller without note",
+      "two objects across files (a.handlers.save)": "missed indirectCaller without note"
+    },
+    "python, stored callers": {
+      "stored in a literal field alongside plain-value objects": "missed indirect_caller without note",
+      "stored in a class field set in the constructor": "missed indirect_caller without note",
+      "a list of functions called in a loop": "missed indirect_caller without note",
+      "a function bound or curried": "missed indirect_caller without note",
+      "a function called through a decorator": "missed indirect_caller without note",
+      "two objects across files (a.handlers.save)": "missed indirect_caller without note"
+    },
+    "ruby, stored callers": {
+      "stored in a literal field alongside plain-value objects": "missed indirect_caller without note",
+      "stored in a class field set in the constructor": "missed indirect_caller without note",
+      "a list of functions called in a loop": "missed indirect_caller without note",
+      "a function bound or curried": "missed indirect_caller without note",
+      "a function made by another function": "missed indirect_caller without note",
+      "a method fetched with method(:name)": "missed indirect_caller without note",
+      "two objects across files (a.handlers.save)": "missed indirect_caller without note",
+      "an unreadable value in between": "missed indirect_caller without note"
     }
   },
   "noted": {
