@@ -375,6 +375,7 @@ export {
   distinctUnreadParts,
   distinctUnreadSides,
   type JavaScriptLeftOut,
+  type JavaScriptRead,
   type PackConfigNeed,
   type PackPathMissing,
   type ServingFile,

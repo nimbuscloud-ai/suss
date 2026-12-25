@@ -15,6 +15,7 @@ export {
   TSCONFIG_NAMES,
 } from "./bootstrap/sourceFolders.js";
 export {
+  readIncludeSet,
   readTsconfig,
   readTsconfigFileList,
   type TsconfigRead,

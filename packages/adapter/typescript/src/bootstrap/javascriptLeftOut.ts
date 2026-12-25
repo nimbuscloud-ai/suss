@@ -1,15 +1,14 @@
 /**
- * The JavaScript in a folder that the folder's tsconfig doesn't include.
- *
- * TypeScript leaves JavaScript out unless `allowJs` is on, so an app
- * written in JavaScript with a tsconfig for a few typed files looks like
- * those few files. A run reads this JavaScript too, unless it's only a
- * stray script or two. It leaves out what the tsconfig says to leave out,
- * with `exclude` or a written `allowJs: false`, and says so.
+ * The JavaScript in a folder that the folder's tsconfig doesn't include. A
+ * run reads it too, unless it's only a stray script or two. It leaves out
+ * what the tsconfig says to leave out, with `exclude` or a written
+ * `allowJs: false`, and says so.
  *
  * Only JavaScript a person wrote for the app counts. Tests, tooling and
  * bundles are left out the way `init` leaves them out, and compiled code
- * is left out by the tsconfig's `outDir` and by the TypeScript beside it.
+ * by the tsconfig's `outDir`, by the TypeScript beside it, or by its text.
+ * An import still leads into a built file, as it does for a file the
+ * tsconfig includes.
  */
 
 import path from "node:path";
@@ -18,13 +17,14 @@ import { isPartOfTheApp } from "@suss/behavioral-ir";
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
 import {
   filesOfOneProject,
+  isBuiltFile,
   isProjectSourcePath,
   packageEntriesOf,
 } from "@suss/extractor";
 
 import { PROJECT_FILES } from "./sourceFolders.js";
 
-import type { JavaScriptLeftOut } from "@suss/behavioral-ir";
+import type { JavaScriptLeftOut, JavaScriptRead } from "@suss/behavioral-ir";
 
 const JAVASCRIPT = /\.[cm]?jsx?$/;
 
@@ -42,16 +42,16 @@ export interface TsconfigRules {
   wasRead: boolean;
 }
 
-interface ListedFiles {
+interface ListedFiles<Summary> {
   files: readonly string[];
-  summary: JavaScriptLeftOut;
+  summary: Summary;
 }
 
 /** The JavaScript a tsconfig doesn't include. Every path is absolute. */
 export interface JavaScriptOutside {
   /** What a run reads anyway. */
-  read: ListedFiles | null;
-  leftOut: ListedFiles | null;
+  read: ListedFiles<JavaScriptRead> | null;
+  leftOut: ListedFiles<JavaScriptLeftOut> | null;
 }
 
 export function javascriptOutside(
@@ -73,7 +73,7 @@ export function javascriptOutside(
   const listOf = (
     files: readonly string[],
     reason: Pick<JavaScriptLeftOut, "allowJs" | "excluded"> = {},
-  ): ListedFiles | null => {
+  ): ListedFiles<JavaScriptLeftOut> | null => {
     const [first] = files;
     if (first === undefined) {
       return null;
@@ -99,12 +99,28 @@ export function javascriptOutside(
   }
 
   const excluded = all.filter(rules.isExcluded);
+  const rest = all.filter((file) => !rules.isExcluded(file));
+  const built = rest.filter(isBuiltFile);
+  const files = rest.filter((file) => !built.includes(file)).sort();
+  const written = listOf(files);
   const reason = excluded.length === 0 ? {} : { excluded: excluded.length };
-  const rest = listOf(all.filter((file) => !rules.isExcluded(file)).sort());
-  if (rest === null || !rules.wasRead || !isPartOfTheApp(rest.summary)) {
-    return { read: null, leftOut: listOf(all, reason) };
+  if (written === null || !rules.wasRead || !isPartOfTheApp(written.summary)) {
+    return { read: null, leftOut: listOf([...excluded, ...files], reason) };
   }
-  return { read: rest, leftOut: listOf(excluded, reason) };
+
+  const [example] = built;
+  return {
+    read: {
+      files,
+      summary: {
+        ...written.summary,
+        ...(example === undefined
+          ? {}
+          : { built: { count: built.length, example } }),
+      },
+    },
+    leftOut: listOf(excluded, reason),
+  };
 }
 
 function writtenJavaScript(folder: string, rules: TsconfigRules): Set<string> {

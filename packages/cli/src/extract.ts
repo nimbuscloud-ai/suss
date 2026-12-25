@@ -11,7 +11,7 @@ import {
   findNearestTsconfig,
   pathFromRun,
   placeOutsideRun,
-  readTsconfig,
+  readIncludeSet,
   workspaceRootFor,
 } from "@suss/adapter-typescript/project-files";
 import {
@@ -1246,6 +1246,7 @@ interface LanguageRun extends JavaScriptOutsideTsconfig {
 interface AdapterReports {
   timing: TimingReport | null;
   cache: CacheDiagnostic | null;
+  tsconfig: TsconfigRead | null;
   extraction: ExtractionReport | null;
   unread: RunUnread | null;
   onStoredRun: OnStoredRun | undefined;
@@ -1263,6 +1264,7 @@ function clearReports(
 ): AdapterReports {
   reports.timing = null;
   reports.cache = null;
+  reports.tsconfig = null;
   reports.extraction = null;
   reports.unread = null;
   reports.onStoredRun = onStoredRun;
@@ -1378,6 +1380,9 @@ async function runTypeScript(
       onCacheDiagnostic: (diag) => {
         reports.cache = diag;
       },
+      onTsconfigRead: (read) => {
+        reports.tsconfig = read;
+      },
       onExtractionReport: (report) => {
         reports.extraction = report;
       },
@@ -1431,7 +1436,7 @@ async function runTypeScript(
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
     ...tsconfigLimits(source, runRoot, {
-      filesNamed: namedFiles.length > 0,
+      read: reports.tsconfig,
       kept,
       packs: packConfig.declared,
     }),
@@ -1444,19 +1449,19 @@ async function runTypeScript(
 }
 
 /**
- * What the run's tsconfig kept it from reading. A run given its files by
- * name read what it was asked to. `kept` gets the config files, for a
- * server to watch.
+ * What the run's tsconfig kept it from reading. `read` is null for a run
+ * given its files by name, which read what it was asked to. `kept` gets
+ * the config files, for a server to watch.
  */
 function tsconfigLimits(
   source: Source,
   runRoot: string,
   {
-    filesNamed,
+    read,
     kept,
     packs,
   }: {
-    filesNamed: boolean;
+    read: TsconfigRead | null;
     kept: KeptAdapters | undefined;
     packs: readonly NamedPack[];
   },
@@ -1470,12 +1475,12 @@ function tsconfigLimits(
     };
   }
 
-  const read = readTsconfig(source.path, source.walkedDirectory);
-  kept?.configFiles.note(source.path, read.configFiles);
+  const { problems, configFiles } = read ?? readIncludeSet(source.path);
+  kept?.configFiles.note(source.path, configFiles);
   return {
-    tsconfigProblems: read.problems,
-    folderLeftOut: filesNamed ? null : folderWithoutFile(source, read),
-    ...(filesNamed
+    tsconfigProblems: problems,
+    folderLeftOut: read === null ? null : folderWithoutFile(source, read),
+    ...(read === null
       ? NO_JAVASCRIPT_OUTSIDE
       : javascriptOutsideOf(
           read,
@@ -2080,7 +2085,8 @@ async function runExtract(
     ),
   );
   if (run.javascriptRead !== null) {
-    process.stderr.write(`${describeJavaScriptRead(run.javascriptRead)}\n`);
+    const lines = describeJavaScriptRead(run.javascriptRead);
+    process.stderr.write(`${lines.join("\n")}\n`);
   }
 
   const { filesSkipped, functionsUnread, handlersNotFound, manifestsUnread } =

@@ -44,7 +44,12 @@ export interface TsconfigRead extends IncludeSet {
   javascriptOutside: JavaScriptOutside;
 }
 
-/** Reads no source, so a cache hit never pays for the bootstrap. */
+/** What the tsconfig includes, without a look at the JavaScript next to it. A run given its files by name needs no more. */
+export function readIncludeSet(tsConfigFilePath: string): IncludeSet {
+  return parseTsconfig(tsConfigFilePath);
+}
+
+/** Doesn't parse any source, so a cache hit never pays for the bootstrap. */
 export function readTsconfigFileList(
   tsConfigFilePath: string,
   folder?: string,
@@ -54,8 +59,8 @@ export function readTsconfigFileList(
 
 /**
  * The files and the options, for a run of `folder` when that's below the
- * tsconfig. It doesn't read any source, so a run the cache serves can still
- * say what TypeScript could not read and what the tsconfig leaves out.
+ * tsconfig. It doesn't parse any source, so a run the cache serves can
+ * still say what TypeScript could not read and what the tsconfig leaves out.
  */
 export function readTsconfig(
   tsConfigFilePath: string,

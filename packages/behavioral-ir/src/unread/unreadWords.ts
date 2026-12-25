@@ -15,6 +15,7 @@ import { languageLabel } from "@suss/ir-core";
 
 import type {
   JavaScriptLeftOut,
+  JavaScriptRead,
   PackPathMissing,
   SourceOutsideProjects,
   TsconfigProblem,
@@ -170,11 +171,27 @@ export function describeJavaScriptLeftOut(leftOut: JavaScriptLeftOut): {
   };
 }
 
-/** The JavaScript a run read although the tsconfig doesn't include it, and how to leave it out. */
-export function describeJavaScriptRead(outside: JavaScriptLeftOut): string {
-  const { count, tsconfig } = outside;
+/**
+ * One line for the JavaScript a run reads although the tsconfig doesn't
+ * include it, and how to leave it out. A second one for the built files
+ * among it, when there are any.
+ */
+export function describeJavaScriptRead(outside: JavaScriptRead): string[] {
+  const { count, tsconfig, built } = outside;
   const files = javascriptFilesOf(outside, ` that ${tsconfig} doesn't include`);
-  return `suss reads ${files}. To leave ${itOrThem(count)} out, add ${count === 1 ? "the file" : "their folder"} to the \`exclude\` in that tsconfig, or set its \`allowJs\` to false.`;
+  return [
+    `suss reads ${files}. To leave ${itOrThem(count)} out, add ${count === 1 ? "the file" : "their folder"} to the \`exclude\` in that tsconfig, or set its \`allowJs\` to false.`,
+    ...(built === undefined ? [] : [describeBuilt(built)]),
+  ];
+}
+
+function describeBuilt({
+  count,
+  example,
+}: NonNullable<JavaScriptRead["built"]>): string {
+  const them = itOrThem(count);
+  const files = counted(count, "more JavaScript file");
+  return `suss leaves out ${files}, ${count === 1 ? "" : "such as "}${example}, because a build tool wrote ${them}. To read ${them}, pass ${them} to \`suss extract\` with --files.`;
 }
 
 /** `why` is a clause that can follow any subject, and `because` ends a sentence about the tsconfig. */

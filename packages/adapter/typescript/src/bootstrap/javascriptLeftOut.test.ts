@@ -67,6 +67,10 @@ const manyFiles = (folder: string, count = 21): Record<string, string> =>
     ]),
   );
 
+/** One long line of code, the way a minifier writes it. */
+const BUILT =
+  "var a=t=>t.map(n=>n.id);export function r(t){return a(t).length}".repeat(20);
+
 const TYPED = {
   "tsconfig.json": {},
   "src/types.ts": "export type Id = string;",
@@ -247,6 +251,26 @@ describe("the JavaScript a run reads anyway", () => {
 
     expect(listed(readRepo())).toEqual([]);
     expect(leftOut()?.count).toBe(21);
+  });
+
+  it("isn't a file a build tool wrote, whatever its name", () => {
+    write({ ...TYPED, ...manyFiles("web"), "web/assets/main-B0rG.js": BUILT });
+
+    const { read, leftOut: other } = readRepo().javascriptOutside;
+
+    expect(read?.files).toHaveLength(21);
+    expect(read?.summary.count).toBe(21);
+    expect(read?.summary.built).toEqual({
+      count: 1,
+      example: at("web/assets/main-B0rG.js"),
+    });
+    expect(other).toBeNull();
+  });
+
+  it("isn't there when a build tool wrote every file", () => {
+    write({ ...TYPED, "package.json": { main: "app.js" }, "app.js": BUILT });
+
+    expect(readRepo().javascriptOutside).toEqual({ read: null, leftOut: null });
   });
 
   it("is loaded with the rest when a command opens the whole project", () => {

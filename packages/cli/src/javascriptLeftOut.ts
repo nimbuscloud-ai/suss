@@ -14,12 +14,12 @@ import {
 import { firstServingFile } from "./libraryUse.js";
 
 import type { TsconfigRead } from "@suss/adapter-typescript/project-files";
-import type { JavaScriptLeftOut } from "@suss/behavioral-ir";
+import type { JavaScriptLeftOut, JavaScriptRead } from "@suss/behavioral-ir";
 import type { NamedPack } from "./libraryUse.js";
 
 /** Each is null when there are no such files. */
 export interface JavaScriptOutsideTsconfig {
-  javascriptRead: JavaScriptLeftOut | null;
+  javascriptRead: JavaScriptRead | null;
   javascriptLeftOut: JavaScriptLeftOut | null;
 }
 
@@ -38,10 +38,13 @@ export function javascriptOutsideOf(
   spell: (file: string) => string,
   packs: readonly NamedPack[],
 ): JavaScriptOutsideTsconfig {
-  const spelled = (files: JavaScriptLeftOut): JavaScriptLeftOut => ({
+  const spelled = <T extends JavaScriptRead>(files: T): T => ({
     ...files,
     tsconfig: spell(files.tsconfig),
     example: spell(files.example),
+    ...(files.built === undefined
+      ? {}
+      : { built: { ...files.built, example: spell(files.built.example) } }),
   });
   const serving =
     leftOut === null
@@ -61,11 +64,15 @@ export function javascriptOutsideOf(
   };
 }
 
-const READ_LINE = /^suss reads [\d,]+ JavaScript files? that /;
+const READ_LINE =
+  /^suss (?:reads [\d,]+ JavaScript files? that |leaves out [\d,]+ more JavaScript files?, )/;
 
 /** What an extract printed about JavaScript it read, for a command that keeps the rest of the output to itself. */
-export function javascriptReadLineIn(output: string): string | undefined {
-  return output.split("\n").find((line) => READ_LINE.test(line));
+export function javascriptReadLinesIn(output: string): string {
+  return output
+    .split("\n")
+    .filter((line) => READ_LINE.test(line))
+    .join("\n");
 }
 
 /** The same for an extract of `root` given no tsconfig, through the one it finds, with paths relative to `root`. */
