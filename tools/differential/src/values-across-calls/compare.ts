@@ -6,13 +6,14 @@
  * run sent something else.
  */
 
-import { callerClaimsOf, run, saidAt } from "./languages.js";
+import { callerClaimsOf, run, saidRequestsAt } from "./languages.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
   CallerClaimGroup,
   CallerSeen,
   Language,
+  RunRecord,
   Said,
 } from "./languages.js";
 import type { Files } from "./writer.js";
@@ -86,6 +87,44 @@ const fitsSingleRequest = (request: string, claimed: string): boolean => {
 const fitsRequest = (request: string, listed: ReadonlySet<string>): boolean =>
   [...listed].some((one) => fitsSingleRequest(request, one));
 
+/**
+ * Whether suss is sure of a `(method, path)` pair that never occurred in any
+ * run (`observedRequests`), even though both that method and a matching path
+ * occurred separately across the program's runs (for example, pairing one
+ * caller's method with another caller's path).
+ */
+export function hasNeverPairedClaim(
+  observedRequests: ReadonlySet<string>,
+  said: Said,
+  observedMethods: ReadonlySet<string>,
+  observedPaths: ReadonlySet<string>,
+): boolean {
+  if (said.isInDoubt) {
+    return false;
+  }
+  for (const claimed of said.paths) {
+    const space = claimed.indexOf(" ");
+    if (space === -1) {
+      continue;
+    }
+    const method = claimed.slice(0, space);
+    const reqPath = claimed.slice(space + 1);
+    if (method === "*") {
+      continue;
+    }
+    if ([...observedRequests].some((req) => fitsSingleRequest(req, claimed))) {
+      continue;
+    }
+    if (
+      observedMethods.has(method) &&
+      [...observedPaths].some((seenPath) => fitsPattern(seenPath, reqPath))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function verdictOn(
   sent: ReadonlySet<string>,
   said: Said | undefined,
@@ -138,12 +177,59 @@ export function callerCoverageOf(
 }
 
 /**
+ * Compares direct send-site claims against per-run `(method, path)` records.
+ */
+export function compareDirectRuns(
+  programRuns: readonly RunRecord[],
+  files: Files,
+  summaries: readonly BehavioralSummary[],
+): Compared[] {
+  const sentByAt = new Map<string, Set<string>>();
+  const allRequests = new Set<string>();
+  const allMethods = new Set<string>();
+  const allPaths = new Set<string>();
+  for (const oneRun of programRuns) {
+    for (const req of oneRun) {
+      const pair = `${req.method} ${req.path}`;
+      const pairs = sentByAt.get(req.at) ?? new Set<string>();
+      pairs.add(pair);
+      sentByAt.set(req.at, pairs);
+      allRequests.add(pair);
+      allMethods.add(req.method);
+      allPaths.add(req.path);
+    }
+  }
+
+  return [...sentByAt].map(([at, sent]) => {
+    const said = saidRequestsAt(at, files, summaries);
+    let verdict = verdictOn(sent, said, fitsRequest);
+    if (
+      verdict === "right" &&
+      said !== undefined &&
+      hasNeverPairedClaim(allRequests, said, allMethods, allPaths)
+    ) {
+      verdict = "wrong";
+    }
+    return {
+      at,
+      verdict,
+      sent: [...sent].sort(),
+      said: [...(said?.paths ?? [])].sort(),
+    };
+  });
+}
+
+/**
  * Compares caller-side (`derivedFromWrapper`) client claims against what each
- * caller actually sent through helper calls at runtime.
+ * caller actually sent through helper calls at runtime, checking both requests
+ * from other callers and method/path pairs that never occurred together in any
+ * run.
  */
 export function compareCallerClaims(
   callerSeen: CallerSeen,
   summaries: readonly BehavioralSummary[],
+  observedMethods?: ReadonlySet<string>,
+  observedPaths?: ReadonlySet<string>,
 ): Compared[] {
   const groups = callerClaimsOf(summaries);
   if (groups.length === 0) {
@@ -151,9 +237,16 @@ export function compareCallerClaims(
   }
 
   const allCallerRequests = new Set<string>();
+  const methods = new Set<string>(observedMethods);
+  const paths = new Set<string>(observedPaths);
   for (const reqs of callerSeen.values()) {
     for (const req of reqs) {
       allCallerRequests.add(req);
+      const space = req.indexOf(" ");
+      if (space !== -1) {
+        methods.add(req.slice(0, space));
+        paths.add(req.slice(space + 1));
+      }
     }
   }
 
@@ -201,6 +294,10 @@ export function compareCallerClaims(
       );
       if (takesAnotherCallers) {
         verdict = "another caller's";
+      } else if (
+        hasNeverPairedClaim(allCallerRequests, group.said, methods, paths)
+      ) {
+        verdict = "wrong";
       }
     }
     compared.push({
@@ -223,7 +320,7 @@ export async function compare(
   callerCoverage: CallerCoverage;
   strange: ReadonlyMap<number, string>;
 }> {
-  const { seen, callers, strange } = run(programs, runs, language);
+  const { runs: allRuns, callers, strange } = run(programs, runs, language);
   const results: (readonly Compared[] | null)[] = [];
   let sentThroughHelper = 0;
   let claimedBySuss = 0;
@@ -234,17 +331,23 @@ export async function compare(
     }
 
     const summaries = await language.summaries(files);
-    const direct = [...(seen[i] ?? [])].map(([at, sent]) => {
-      const said = saidAt(at, files, summaries);
-      return {
-        at,
-        verdict: verdictOn(sent, said),
-        sent: [...sent],
-        said: [...(said?.paths ?? [])],
-      };
-    });
+    const programRuns = allRuns[i] ?? [];
+    const allMethods = new Set<string>();
+    const allPaths = new Set<string>();
+    for (const oneRun of programRuns) {
+      for (const req of oneRun) {
+        allMethods.add(req.method);
+        allPaths.add(req.path);
+      }
+    }
+    const direct = compareDirectRuns(programRuns, files, summaries);
     const callerSeen = callers[i] ?? new Map<string, ReadonlySet<string>>();
-    const viaCallers = compareCallerClaims(callerSeen, summaries);
+    const viaCallers = compareCallerClaims(
+      callerSeen,
+      summaries,
+      allMethods,
+      allPaths,
+    );
     const coverage = callerCoverageOf(callerSeen, summaries);
     sentThroughHelper += coverage.sentThroughHelper;
     claimedBySuss += coverage.claimedBySuss;

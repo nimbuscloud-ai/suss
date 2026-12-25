@@ -28,6 +28,19 @@ import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { Program } from "./program.js";
 import type { Files } from "./writer.js";
 
+/** One request observed during a single run of a program. */
+export interface RunRequest {
+  /** The file and line where the HTTP library call ran, e.g. `main:12`. */
+  readonly at: string;
+  readonly method: string;
+  readonly path: string;
+  /** Caller frames above `at` in that call stack, cut off at `runKept`. */
+  readonly callers: readonly string[];
+}
+
+/** Requests sent during one run of a program. */
+export type RunRecord = readonly RunRequest[];
+
 /** The paths each request had, by `main:12`. */
 export type Seen = ReadonlyMap<string, ReadonlySet<string>>;
 
@@ -138,19 +151,21 @@ export const isInstalled = ({ command, probe }: Language): boolean => {
   );
 };
 
+type RawRunRequest = readonly [string, string, string, readonly string[]];
+
 interface Ran {
-  readonly seen: Record<string, Record<string, string[]>>;
-  readonly callers?: Record<string, Record<string, string[]>>;
+  readonly runs: Record<string, readonly (readonly RawRunRequest[])[]>;
   /** What stopped a program, by the program, when that isn't one of its own failures. */
   readonly strange: Record<string, string>;
 }
 
-/** Runs each program `runs` times. A program that isn't valid is in `strange`, by its place in the list. */
+/** Runs each program `runs` times, returning one record per run plus aggregated views. */
 export function run(
   programs: readonly Files[],
   runs: number,
   { command, runner }: Language,
 ): {
+  runs: (readonly RunRecord[])[];
   seen: Seen[];
   callers: CallerSeen[];
   strange: ReadonlyMap<number, string>;
@@ -178,24 +193,45 @@ export function run(
     }
 
     const printed = JSON.parse(ran.stdout.trimEnd()) as Ran;
+    const parsedRuns: (readonly RunRecord[])[] = programs.map((_, i) =>
+      (printed.runs[`p${i}`] ?? []).map((oneRun) =>
+        oneRun.map(([at, method, reqPath, callerFrames]) => ({
+          at,
+          method,
+          path: reqPath,
+          callers: callerFrames,
+        })),
+      ),
+    );
+    const seen: Seen[] = parsedRuns.map((programRuns) => {
+      const byAt = new Map<string, Set<string>>();
+      for (const oneRun of programRuns) {
+        for (const req of oneRun) {
+          const paths = byAt.get(req.at) ?? new Set<string>();
+          paths.add(req.path);
+          byAt.set(req.at, paths);
+        }
+      }
+      return byAt;
+    });
+    const callers: CallerSeen[] = parsedRuns.map((programRuns) => {
+      const byCaller = new Map<string, Set<string>>();
+      for (const oneRun of programRuns) {
+        for (const req of oneRun) {
+          const label = `${req.method} ${req.path}`;
+          for (const callerAt of req.callers) {
+            const reqs = byCaller.get(callerAt) ?? new Set<string>();
+            reqs.add(label);
+            byCaller.set(callerAt, reqs);
+          }
+        }
+      }
+      return byCaller;
+    });
     return {
-      seen: programs.map(
-        (_, i) =>
-          new Map(
-            Object.entries(printed.seen[`p${i}`] ?? {}).map(([at, paths]) => [
-              at,
-              new Set(paths),
-            ]),
-          ),
-      ),
-      callers: programs.map(
-        (_, i) =>
-          new Map(
-            Object.entries(printed.callers?.[`p${i}`] ?? {}).map(
-              ([at, reqs]) => [at, new Set(reqs)],
-            ),
-          ),
-      ),
+      runs: parsedRuns,
+      seen,
+      callers,
       strange: new Map(
         Object.entries(printed.strange).map(([name, said]) => [
           Number(name.slice(1)),
@@ -239,7 +275,46 @@ function claimsOf(summary: BehavioralSummary): Claim[] {
   ];
 }
 
-const METHOD = /(?:httpx|Faraday)\.(\w+)\(|method: "(\w+)"/;
+const STATIC_VERB =
+  /(?:httpx|Faraday)\.(get|post|put|delete|patch|head)\(|method:\s*"(\w+)"/;
+const FETCH_ONE_ARG = /\bfetch\([^,)]+\)/;
+
+function staticMethodOnLine(lineText: string): string | null {
+  const written = STATIC_VERB.exec(lineText);
+  if (written !== null) {
+    return (written[1] ?? written[2] ?? "get").toUpperCase();
+  }
+  return FETCH_ONE_ARG.test(lineText) ? "GET" : null;
+}
+
+function directClaimsAt(
+  at: string,
+  files: Files,
+  summaries: readonly BehavioralSummary[],
+): Claim[] {
+  const [file = "", number = "0"] = at.split(":");
+  const line = Number(number);
+  const source =
+    Object.entries(files).find(
+      ([name]) => path.parse(name).name === file,
+    )?.[1] ?? "";
+  const method = staticMethodOnLine(source.split("\n")[line - 1] ?? "");
+  const around = summaries
+    .flatMap(claimsOf)
+    .filter(
+      (one) =>
+        !one.fromWrapper &&
+        one.file === file &&
+        one.start <= line &&
+        one.end >= line &&
+        (method === null || one.method === null || one.method === method),
+    );
+  if (around.length === 0) {
+    return [];
+  }
+  const smallest = Math.min(...around.map(({ start, end }) => end - start));
+  return around.filter(({ start, end }) => end - start === smallest);
+}
 
 /**
  * What suss says about the request at a place like `main:12`, or undefined
@@ -251,26 +326,7 @@ export function saidAt(
   files: Files,
   summaries: readonly BehavioralSummary[],
 ): Said | undefined {
-  const [file = "", number = "0"] = at.split(":");
-  const line = Number(number);
-  const source =
-    Object.entries(files).find(
-      ([name]) => path.parse(name).name === file,
-    )?.[1] ?? "";
-  const written = METHOD.exec(source.split("\n")[line - 1] ?? "");
-  const method = (written?.[1] ?? written?.[2] ?? "get").toUpperCase();
-  const around = summaries
-    .flatMap(claimsOf)
-    .filter(
-      (one) =>
-        !one.fromWrapper &&
-        one.file === file &&
-        one.start <= line &&
-        one.end >= line &&
-        (one.method === null || one.method === method),
-    );
-  const smallest = Math.min(...around.map(({ start, end }) => end - start));
-  const claims = around.filter(({ start, end }) => end - start === smallest);
+  const claims = directClaimsAt(at, files, summaries);
   if (claims.length === 0) {
     return undefined;
   }
@@ -279,6 +335,30 @@ export function saidAt(
   return {
     paths: new Set(paths),
     isInDoubt: paths.length < claims.length,
+  };
+}
+
+/**
+ * What suss says about the `(method, path)` pairs sent at a place like
+ * `main:12`, each formatted as `METHOD /path` (or `* /path` when the method is
+ * unread).
+ */
+export function saidRequestsAt(
+  at: string,
+  files: Files,
+  summaries: readonly BehavioralSummary[],
+): Said | undefined {
+  const claims = directClaimsAt(at, files, summaries);
+  if (claims.length === 0) {
+    return undefined;
+  }
+
+  const requests = claims.flatMap((one) =>
+    one.path === null ? [] : [`${one.method ?? "*"} ${one.path}`],
+  );
+  return {
+    paths: new Set(requests),
+    isInDoubt: requests.length < claims.length,
   };
 }
 
