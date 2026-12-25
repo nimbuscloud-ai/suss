@@ -135,6 +135,8 @@ A client often passes its response to a function that tests the status, and suss
 
 Each entry repeats the conditions, because a wrapper or a filter can add one in front of the path later and the places would be off by one. `tested` leaves out a condition that the client tests itself as well. When a transition doesn't have the field, the client makes every test itself, or an earlier version of suss wrote the summary.
 
+When the function has more than 16 paths, suss joins the ones that end the same way. The joined transition keeps the tests on the response, with an `or` between the paths' own. Tests on anything else are left out, and one more condition says that some are missing: `unmodeled control flow (other tests in a function with more than 16 paths)`.
+
 `metadata.servedBeside` lists what else serves requests in a route's service, such as static files, a proxy or another app. Each entry has the `file` and `line`, and a `path` when suss could read which requests it takes. `routerUnread` is set on an entry where the app or a router goes into code that suss couldn't follow, so any number of routes may be added there. `check` doesn't report a route as missing when such an entry may serve it.
 
 `metadata.unsettledKeys` lists the keys of a summary's bodies that suss couldn't settle, such as a pydantic model's keys under an alias generator the project wrote:
