@@ -41,7 +41,6 @@ export {
   EntryReuse,
   type FileChanges,
   factsKeptFrom,
-  fileOfKey,
   recordsToReplay,
   replayChanges,
   type StoredFileRecord,
@@ -96,6 +95,7 @@ export {
 } from "./name-values/mentions.js";
 export { type NamePoints, pointsOf } from "./name-values/points.js";
 export {
+  hasNoSource,
   keyOfWrite,
   NameValues,
   type WrittenPoint,
@@ -113,8 +113,12 @@ export {
 export {
   byFileAndPlace,
   bySourceOrder,
+  fileOfKey,
+  type KeyParts,
   type KeySpan,
+  nameOfKey,
   nodeOfKey,
+  partsOfKey,
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";

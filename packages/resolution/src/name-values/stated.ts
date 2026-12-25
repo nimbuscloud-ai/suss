@@ -9,7 +9,7 @@
  * way they follow any name.
  */
 
-import { bySourceOrder } from "../nodeKey.js";
+import { bySourceOrder, partsOfKey } from "../nodeKey.js";
 
 import type { Database } from "@suss/datalog";
 import type { NameWrite } from "../writes.js";
@@ -31,11 +31,12 @@ export function keyOfWrite(write: Point): string {
   return `${write}=`;
 }
 
-const WITHOUT_SOURCE = /:(\d+-\d+=|join\d+)$/;
+const WITHOUT_SOURCE = /(=|join[\d.]+)$/;
 
 /** Whether a key is a join or a `keyOfWrite`, which have no expression in the source. */
 export function hasNoSource(key: string): boolean {
-  return WITHOUT_SOURCE.test(key);
+  const { place, name } = partsOfKey(key);
+  return name === null && place !== null && WITHOUT_SOURCE.test(place);
 }
 
 /** What an adapter says about the writes of one body, by the key each write has in the walk. */

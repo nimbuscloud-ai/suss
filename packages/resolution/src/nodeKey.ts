@@ -1,8 +1,52 @@
 /**
- * The tree-sitter adapters key a node by its file and byte span,
- * `file:start-end`. This finds the node a key refers to again, for an
- * evaluator that gets a key back from the facts and needs the syntax.
+ * What a key says about where it comes from. Every adapter keys a node by
+ * its file and span, `file:start-end`, and a name by what it belongs to,
+ * `file#name` or `file:start-end#name`. This takes a key apart, and finds
+ * the node it refers to again, for an evaluator that gets a key back from
+ * the facts and needs the syntax.
  */
+
+/** A key taken apart. */
+export interface KeyParts {
+  readonly file: string;
+  /**
+   * The place in the file: `12-40` for a node, `12-40=` for what a write
+   * gives, and `join3`, `join0.3` or `12-40:join3` for a point where paths
+   * meet. Null for a name of the whole file.
+   */
+  readonly place: string | null;
+  /** The key of the function, block or file a name belongs to. The key itself when it isn't a name. */
+  readonly scope: string;
+  /** The name after the `#`, or null for a key that isn't a name. */
+  readonly name: string | null;
+}
+
+const PLACE_AT_END = /:((?:\d+-\d+|join\d)[^/]*)$/;
+
+/** The one reader of a key's text, so a new kind of key is added here and nowhere else. */
+export function partsOfKey(key: string): KeyParts {
+  const hash = key.lastIndexOf("#");
+  // A folder may have a `#` in its name, and no name has a `/`.
+  const isName = hash !== -1 && !key.includes("/", hash);
+  const scope = isName ? key.slice(0, hash) : key;
+  const place = PLACE_AT_END.exec(scope);
+  return {
+    file: place === null ? scope : scope.slice(0, place.index),
+    place: place?.[1] ?? null,
+    scope,
+    name: isName ? key.slice(hash + 1) : null,
+  };
+}
+
+/** The file a key is in, whatever the key is for. */
+export function fileOfKey(key: string): string {
+  return partsOfKey(key).file;
+}
+
+/** The name a key is for, or the whole key when it isn't a name. */
+export function nameOfKey(key: string): string {
+  return partsOfKey(key).name ?? key;
+}
 
 /** What a tree-sitter node offers for finding it by span again. */
 export interface SpannedNode<N> {

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import { hasNoSource } from "./name-values/stated.js";
 import {
   byFileAndPlace,
   bySourceOrder,
+  fileOfKey,
   nodeOfKey,
+  partsOfKey,
   spanOfKey,
 } from "./nodeKey.js";
+import { variantKey } from "./receiverSelf.js";
+import { restEntryKey } from "./restParameters.js";
 
 import type { SpannedNode } from "./nodeKey.js";
 
@@ -82,6 +87,48 @@ describe("nodeOfKey", () => {
     expect(nodeOfKey(roots, "a.rb:0-5")).toBeNull();
     expect(nodeOfKey(roots, "a.rb:8-8")).toBeNull();
     expect(nodeOfKey(roots, "a.rb:10-25")).toBeNull();
+  });
+});
+
+describe("partsOfKey", () => {
+  const FILE = "/app/c#/a:b.py";
+
+  it.each([
+    ["a node", "12-40", null],
+    ["what a write gives", "12-40=", null],
+    ["a join", "join4", null],
+    ["a join of one body in the file", "join0.3", null],
+    ["a join of a method", "12-40:join3", null],
+    ["what a test group describes", "12-40:subject", null],
+    ["a name of the file", null, "Order"],
+    ["a name of a function", "12-40", "order"],
+    ["a name with a colon", "12-40", "association:items"],
+    ["an entry of a rest parameter", "12-40", restEntryKey("args", 0)],
+  ])("takes the key of %s apart", (_what, place, name) => {
+    const scope = place === null ? FILE : `${FILE}:${place}`;
+    const key = name === null ? scope : `${scope}#${name}`;
+    expect(partsOfKey(key)).toEqual({ file: FILE, place, scope, name });
+    expect(fileOfKey(key)).toBe(FILE);
+  });
+
+  it("finds the file of a method that runs on a subclass", () => {
+    const key = variantKey(`${FILE}:12-40`, {
+      file: "/app/other/sub.py:9",
+      name: "Sub#1",
+    });
+    expect(partsOfKey(key)).toMatchObject({ file: FILE, place: "12-40" });
+  });
+
+  it("tells a value the source doesn't write out from a node and a name", () => {
+    const without = ["12-40=", "join4", "join0.3", "12-40:join3"];
+    for (const place of without) {
+      expect(hasNoSource(`${FILE}:${place}`)).toBe(true);
+      expect(hasNoSource(`${FILE}:${place}#order`)).toBe(false);
+    }
+
+    expect(hasNoSource(`${FILE}:12-40`)).toBe(false);
+    expect(hasNoSource(`${FILE}:12-40:subject`)).toBe(false);
+    expect(hasNoSource(FILE)).toBe(false);
   });
 });
 
