@@ -1,0 +1,57 @@
+{
+  "packages": { "celery": "5.7.0" },
+  "broker": "memory://",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "celery",
+      "producer": "sendCharge",
+      "channel": "billing.charge",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "sendInvoice",
+      "channel": "warehouse.invoice",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "sendPack",
+      "channel": "warehouse.pack",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "sendShip",
+      "channel": "shipping#orders.ship",
+      "payload": ["$0"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "celery",
+      "channel": "billing.charge",
+      "handler": "chargeOrder",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "shipping#orders.ship",
+      "handler": "dispatchOrder",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "warehouse.invoice",
+      "handler": "buildInvoice",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "warehouse.pack",
+      "handler": "packOrder",
+      "receives": ["$0"]
+    }
+  ]
+}

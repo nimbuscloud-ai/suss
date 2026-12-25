@@ -1,0 +1,10 @@
+{
+  "protocol": "queue",
+  "lang": "typescript",
+  "packs": ["nestjs-microservices", "node"],
+  "note": "Recorded over NestJS Transport.TCP to verify pattern resolution and payload delivery.",
+  "install": "npm",
+  "start": ["npm", "run", "start"],
+  "packages": ["@nestjs/microservices", "@nestjs/core"],
+  "versions": ["11", "12"]
+}

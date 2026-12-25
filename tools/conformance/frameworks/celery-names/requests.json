@@ -1,0 +1,8 @@
+{
+  "requests": [
+    { "producer": "sendShip", "args": ["ord-1"] },
+    { "producer": "sendCharge", "args": ["ord-1"] },
+    { "producer": "sendPack", "args": ["ord-1"] },
+    { "producer": "sendInvoice", "args": ["ord-1"] }
+  ]
+}

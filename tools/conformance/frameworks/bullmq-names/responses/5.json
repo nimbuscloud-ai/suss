@@ -1,0 +1,61 @@
+{
+  "packages": { "bullmq": "5.81.6" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "bullmq",
+      "producer": "queueBilling",
+      "channel": "shop:billing",
+      "job": "charge",
+      "payload": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueInvoice",
+      "channel": "invoice",
+      "job": "run",
+      "payload": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queueOrder",
+      "channel": "orders",
+      "job": "ship",
+      "payload": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "queuePack",
+      "channel": "pack",
+      "job": "run",
+      "payload": ["orderId"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "bullmq",
+      "channel": "invoice",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "orders",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "pack",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "shop:billing",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "messageBus": "bullmq",
+        "producer": "queueBilling",
+        "channel": "shop:billing",
+        "job": "charge"
+      },
+      "missing": true,
+      "bug": "Queue sets prefix: \"shop\", so BullMQ writes the job under shop:billing. suss doesn't read the prefix option."
+    },
+    {
+      "extra": {
+        "kind": "send",
+        "messageBus": "bullmq",
+        "producer": "queueBilling",
+        "channel": "billing",
+        "job": "charge",
+        "payload": ["orderId"]
+      },
+      "bug": "suss drops prefix: \"shop\" and reports the send on billing instead of shop:billing."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "messageBus": "bullmq",
+        "channel": "shop:billing",
+        "handler": "workers.ts"
+      },
+      "missing": true,
+      "bug": "Worker sets prefix: \"shop\", so BullMQ consumes shop:billing. suss doesn't read the prefix option."
+    },
+    {
+      "extra": {
+        "kind": "worker",
+        "messageBus": "bullmq",
+        "channel": "billing",
+        "handler": "workers.ts",
+        "receives": ["orderId"]
+      },
+      "bug": "suss drops prefix: \"shop\" and reports the worker on billing instead of shop:billing."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "messageBus": "bullmq",
+        "channel": "pack",
+        "handler": "workers.ts"
+      },
+      "missing": true,
+      "bug": "The pack worker is registered inside a loop over TABLE_WORKERS. suss doesn't unroll the table of workers."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "messageBus": "bullmq",
+        "channel": "invoice",
+        "handler": "workers.ts"
+      },
+      "missing": true,
+      "bug": "The invoice worker is registered inside a loop over TABLE_WORKERS. suss doesn't unroll the table of workers."
+    }
+  ]
+}

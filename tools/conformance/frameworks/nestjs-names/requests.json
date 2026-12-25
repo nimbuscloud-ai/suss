@@ -1,0 +1,6 @@
+{
+  "requests": [
+    { "producer": "requestShipOrder", "args": ["ord-1"] },
+    { "producer": "emitCancelOrder", "args": ["ord-1"] }
+  ]
+}

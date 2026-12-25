@@ -1,0 +1,33 @@
+{
+  "packages": { "@nestjs/microservices": "11.2.15", "@nestjs/core": "11.2.15" },
+  "broker": "nestjs-tcp (pattern and payload delivery only; broker queue names not checked)",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "nats",
+      "producer": "emitCancelOrder",
+      "channel": "orders.cancel",
+      "payload": ["orderId"]
+    },
+    {
+      "messageBus": "nats",
+      "producer": "requestShipOrder",
+      "channel": "orders.ship",
+      "payload": ["orderId"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "nats",
+      "channel": "orders.cancel",
+      "handler": "haltShipment",
+      "receives": ["orderId"]
+    },
+    {
+      "messageBus": "nats",
+      "channel": "orders.ship",
+      "handler": "dispatchShipment",
+      "receives": ["orderId"]
+    }
+  ]
+}
