@@ -557,6 +557,78 @@
       "language": "ruby",
       "verdict": "missing",
       "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /v2/users missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /v2/users missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /v2/users missing"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "orders GET /orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "orders GET /orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "orders GET /orders is high confidence despite unread write"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is unread"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is unread"
+    },
+    {
+      "case": "one-write-unread-in-a-loop",
+      "language": "ruby",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is unread"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders has extra unread access"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "orders has extra unread access"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "ruby",
+      "verdict": "in doubt",
+      "detail": "orders has extra unread access"
     }
   ]
 }

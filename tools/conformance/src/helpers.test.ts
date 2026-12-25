@@ -279,6 +279,148 @@ describe("gradeHelperCase", () => {
     ).toBe("wrong");
   });
 
+  it("grades a mixed concrete and unknown caller as right only on low confidence with a reason and an unread target beside it", () => {
+    const mixedSpec: HelperCaseSpec = {
+      name: "one-write-unread",
+      description: "test",
+      helpers: [],
+      invocations: [
+        { caller: "orders" },
+        { caller: "orders", args: ["/runtime"], unknown: true },
+      ],
+    };
+    const mixedRecorded: readonly ExpectedAccess[] = [
+      { caller: "orders", verb: "GET", target: "/orders" },
+      { caller: "orders", verb: "GET", target: "/runtime", unknown: true },
+    ];
+
+    expect(
+      gradeHelperCase("http", mixedSpec, "typescript", mixedRecorded, [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          confidence: "low",
+          hasReason: true,
+        },
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "{path}",
+          confidence: "low",
+          hasReason: true,
+        },
+      ]).verdict,
+    ).toBe("right");
+
+    const highConf = gradeHelperCase(
+      "http",
+      mixedSpec,
+      "typescript",
+      mixedRecorded,
+      [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          confidence: "high",
+          hasReason: false,
+        },
+      ],
+    );
+    expect(highConf.verdict).toBe("wrong");
+    expect(highConf.detail).toBe(
+      "orders GET /orders is high confidence despite unread write",
+    );
+
+    const noReason = gradeHelperCase(
+      "http",
+      mixedSpec,
+      "typescript",
+      mixedRecorded,
+      [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          confidence: "low",
+          hasReason: false,
+        },
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "{path}",
+          confidence: "low",
+          hasReason: false,
+        },
+      ],
+    );
+    expect(noReason.verdict).toBe("in doubt");
+    expect(noReason.detail).toBe(
+      "orders GET /orders is low confidence without a reason",
+    );
+
+    const missingUnread = gradeHelperCase(
+      "http",
+      mixedSpec,
+      "typescript",
+      mixedRecorded,
+      [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          confidence: "low",
+          hasReason: true,
+        },
+      ],
+    );
+    expect(missingUnread.verdict).toBe("missing");
+    expect(missingUnread.detail).toBe("orders unread target missing");
+
+    const onlyUnread = gradeHelperCase(
+      "http",
+      mixedSpec,
+      "typescript",
+      mixedRecorded,
+      [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "{path}",
+          confidence: "low",
+          hasReason: false,
+        },
+      ],
+    );
+    expect(onlyUnread.verdict).toBe("in doubt");
+    expect(onlyUnread.detail).toBe("orders GET /orders is unread");
+  });
+
+  it("marks a spurious unread access alongside all concrete accesses on a concrete caller as in doubt", () => {
+    const emptyStartSpec: HelperCaseSpec = {
+      name: "address-starts-empty",
+      description: "test",
+      helpers: [],
+      invocations: [{ caller: "orders", args: [true] }],
+    };
+    const expected: readonly ExpectedAccess[] = [
+      { caller: "orders", verb: "GET", target: "/orders" },
+    ];
+    const extraUnread = gradeHelperCase(
+      "http",
+      emptyStartSpec,
+      "typescript",
+      expected,
+      [
+        { unit: "orders", verb: "GET", target: "/orders", confidence: "high" },
+        { unit: "orders", verb: "GET", target: null, confidence: "high" },
+      ],
+    );
+    expect(extraUnread.verdict).toBe("in doubt");
+    expect(extraUnread.detail).toBe("orders has extra unread access");
+  });
+
   it("grades mayBeUnread callers as right on value or unread, silent when absent, and wrong on another caller's value", () => {
     const unreadCallerSpec: HelperCaseSpec = {
       name: "dict-dispatch",

@@ -1,0 +1,10 @@
+{
+  "bugs": [
+    {
+      "case": "exit-with-a-new-object",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "Runner#run missing metadata.process.exitCodeFrom \"return\""
+    }
+  ]
+}

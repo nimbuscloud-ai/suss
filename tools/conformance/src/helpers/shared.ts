@@ -50,7 +50,7 @@ export interface CallerInvocation {
   /** Normalized camelCase caller name (`orders`, `defaultItems`, `region`, ...). */
   readonly caller: string;
   /** Arguments passed to the caller function when recording. */
-  readonly args?: readonly (string | boolean)[];
+  readonly args?: readonly (string | boolean | readonly string[])[];
   /** True when the caller passes a runtime value static analysis cannot know. */
   readonly unknown?: true;
   /** True when suss may leave the caller unread as long as it records an unread entry. */
@@ -117,6 +117,8 @@ export interface ExtractedAccess {
   readonly fields?: readonly string[];
   readonly variables?: readonly string[];
   readonly confidence: string;
+  /** Whether the summary gave a reason (confidence.reason or a gap) when confidence is below high. */
+  readonly hasReason?: boolean;
 }
 
 export interface GradeResult {
@@ -473,11 +475,20 @@ export function gradeHelperCaseWithSpec(
     suffixes.add(item.partialSuffix as string);
   }
   const unknownCallers = new Set(unknownItems.map((item) => item.caller));
+  const mixedUnknownCallers = new Set(
+    [...unknownCallers].filter((caller) => concreteTargetsByCaller.has(caller)),
+  );
+  const pureUnknownCallers = new Set(
+    [...unknownCallers].filter(
+      (caller) => !concreteTargetsByCaller.has(caller),
+    ),
+  );
 
   const wrong: string[] = [];
   const silent: string[] = [];
   const missing: string[] = [];
   const inDoubt: string[] = [];
+  const callersWithUnmatchedConcrete = new Set<string>();
 
   for (const access of extracted) {
     if (!hasFullTarget(access)) {
@@ -505,7 +516,7 @@ export function gradeHelperCaseWithSpec(
       kindSpec.unknownVerbLabel === true
         ? `${access.verb ?? "?"} ${target}`
         : formatTarget(access.verb, target);
-    if (unknownCallers.has(access.unit)) {
+    if (pureUnknownCallers.has(access.unit)) {
       wrong.push(`fabricated ${label} on unknown caller ${access.unit}`);
       continue;
     }
@@ -622,11 +633,23 @@ export function gradeHelperCaseWithSpec(
           }
         }
       }
-      if (lowExact && item.mayBeUnread !== true) {
+      if (mixedUnknownCallers.has(item.caller)) {
+        if (exact) {
+          wrong.push(
+            `${item.caller} ${label} is high confidence despite unread write`,
+          );
+        } else if (lowMatches.every((access) => access.hasReason === false)) {
+          inDoubt.push(
+            `${item.caller} ${label} is low confidence without a reason`,
+          );
+        }
+      } else if (lowExact && item.mayBeUnread !== true) {
         inDoubt.push(`${item.caller} ${label} is low confidence`);
       }
       continue;
     }
+
+    callersWithUnmatchedConcrete.add(item.caller);
 
     const unreadOnCaller = onCaller.some(
       (access) =>
@@ -647,6 +670,26 @@ export function gradeHelperCaseWithSpec(
     }
 
     missing.push(`${item.caller} ${label} missing`);
+  }
+
+  for (const caller of concreteTargetsByCaller.keys()) {
+    if (
+      helperNames.has(caller) ||
+      unknownCallers.has(caller) ||
+      partialSuffixesByCaller.has(caller) ||
+      callersWithUnmatchedConcrete.has(caller) ||
+      concrete.some(
+        (item) => item.caller === caller && item.mayBeUnread === true,
+      )
+    ) {
+      continue;
+    }
+    const hasExtraUnread = extracted.some(
+      (access) => access.unit === caller && !hasFullTarget(access),
+    );
+    if (hasExtraUnread) {
+      inDoubt.push(`${caller} has extra unread access`);
+    }
   }
 
   for (const item of partialItems) {
@@ -687,6 +730,17 @@ export function gradeHelperCaseWithSpec(
   for (const item of unknownItems) {
     const onCaller = extracted.filter((access) => access.unit === item.caller);
     const hasUnread = onCaller.some((access) => !hasFullTarget(access));
+    if (mixedUnknownCallers.has(item.caller)) {
+      if (!hasUnread) {
+        const hasConcrete = onCaller.some(hasFullTarget);
+        if (hasConcrete) {
+          missing.push(`${item.caller} unread target missing`);
+        } else {
+          missing.push(`unknown caller ${item.caller} missing`);
+        }
+      }
+      continue;
+    }
     const hasWrong = onCaller.some(hasFullTarget);
     if (!hasUnread && !hasWrong) {
       missing.push(`unknown caller ${item.caller} missing`);

@@ -265,6 +265,40 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "users", recordFields: true },
     ],
   },
+  {
+    name: "function-as-a-default",
+    description:
+      "Helper parameter defaults to another function, and one caller omits that parameter.",
+    helpers: ["withDefault", "plain", "prefixed"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "one-write-unread",
+    description:
+      "Path starts as a literal and an if branch overwrites it with an unread parameter.",
+    helpers: [],
+    invocations: [
+      { caller: "orders" },
+      { caller: "orders", args: ["/runtime"], unknown: true },
+    ],
+  },
+  {
+    name: "one-write-unread-in-a-loop",
+    description:
+      "Path starts as a literal and a loop overwrites it from an unread list.",
+    helpers: [],
+    invocations: [
+      { caller: "orders", args: [[]] },
+      { caller: "orders", args: [["/runtime"]], unknown: true },
+    ],
+  },
+  {
+    name: "address-starts-empty",
+    description:
+      "URL starts empty (null, None, or nil), gets a literal in a branch, and is fetched when set.",
+    helpers: [],
+    invocations: [{ caller: "orders", args: [true] }],
+  },
 ];
 
 function normalizeHttpRecorded(
@@ -318,12 +352,17 @@ function extractHttpAccesses(
       continue;
     }
     const fields = bodyFieldsOf(summary);
+    const hasReason =
+      (summary.confidence.reason !== undefined &&
+        summary.confidence.reason.trim() !== "") ||
+      summary.gaps.length > 0;
     calls.push({
       unit: normalizeUnitName(summary.identity.name),
       verb: semantics.method === null ? null : semantics.method.toUpperCase(),
       target: semantics.path === "" ? null : semantics.path,
       ...(isSummaryUnread(summary) && fields.length === 0 ? {} : { fields }),
       confidence: summary.confidence.level,
+      hasReason,
     });
   }
   return calls;
