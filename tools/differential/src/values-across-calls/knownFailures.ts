@@ -27,7 +27,7 @@ export interface LanguageFailures {
 export interface FailureCause {
   readonly id: string;
   readonly summary: string;
-  /** Title of one small program in `FOUND` or `CASES` that shows this cause. */
+  /** Title of one small fixed program that shows this cause. */
   readonly example: string;
   readonly byLanguage: Partial<
     Readonly<Record<LanguageName, LanguageFailures>>
@@ -215,6 +215,39 @@ export const FAILURE_CAUSES: readonly FailureCause[] = [
     byLanguage: {
       ruby: {
         cases: ["field of a copy"],
+      },
+    },
+  },
+  {
+    id: "inner-variable-with-an-outer-name",
+    summary:
+      "A block or a loop has its own variable with the name of one around it, and suss takes the two for one variable.",
+    example: "a loop gives each element the name",
+    byLanguage: {
+      javascript: {
+        cases: [
+          "a block has its own variable with the name",
+          "a branch has its own variable with the name",
+          "a switch has its own variable with the name",
+          "a case in braces has its own variable with the name",
+          "a try has its own variable with the name",
+          "a catch has its own variable with the name",
+          "a loop gives each element the name",
+        ],
+      },
+      python: {
+        cases: ["a loop gives each element the name"],
+      },
+    },
+  },
+  {
+    id: "variable-written-by-a-loop",
+    summary:
+      "A Python loop gives its elements to a variable from before the loop, and suss keeps the value from before.",
+    example: "a block writes the variable around it",
+    byLanguage: {
+      python: {
+        cases: ["a block writes the variable around it"],
       },
     },
   },
