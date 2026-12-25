@@ -8,8 +8,6 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { describeJavaScriptRead } from "@suss/behavioral-ir";
-
 import { partsBeside } from "./__fixtures__/unreadNote.js";
 import { checkDir } from "./check.js";
 import { emptyProjectFinding } from "./checkOutcome.js";
@@ -242,19 +240,34 @@ app.get("/health", (req, res) => { res.json(priceOf(req.query.id)); });
     },
   );
 
-  it("prints lines that a quiet command can pick out and repeat", () => {
-    for (const count of [1, 2_551]) {
-      const lines = describeJavaScriptRead({
-        tsconfig: "tsconfig.json",
-        included: 3,
-        count,
-        example: "src/App.jsx",
-        built: { count, example: "assets/main.js" },
-      }).join("\n");
+  it("prints lines that a quiet command can pick out and repeat", async () => {
+    write({ ...EXPRESS_APP, "assets/main-B0rG.js": BUILT });
 
-      expect(javascriptReadLinesIn(`before\n${lines}\nafter\n`)).toBe(lines);
-    }
-    expect(javascriptReadLinesIn("wrote 3 summaries\n")).toBe("");
+    const { stderr } = await extractRepo();
+    const lines = javascriptReadLinesIn(stderr).split("\n");
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(READ);
+    expect(lines[1]).toContain("assets/main-B0rG.js");
+  });
+
+  it("says so when the app that package.json points to is a built file", async () => {
+    write({
+      ...EXPRESS_APP,
+      "package.json": { name: "gadgets", main: "server.min.js" },
+      "server.js": "",
+      "server.min.js": BUILT,
+    });
+
+    const { stderr, output, routes } = await extractRepo();
+
+    expect(routes).toEqual(["/health"]);
+    expect(stderr).toContain(
+      "tsconfig.json includes 1 file here and leaves out 2 JavaScript files, such as server.min.js, which package.json points to, because a build tool wrote 1 of them. To read a built file, pass it to `suss extract` with --files.",
+    );
+    expect(checkReport(output).text).toContain(
+      "such as server.min.js, which package.json points to, because a build tool wrote 1 of them.",
+    );
   });
 });
 

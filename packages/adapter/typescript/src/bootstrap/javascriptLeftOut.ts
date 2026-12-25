@@ -20,11 +20,13 @@ import {
   isBuiltFile,
   isProjectSourcePath,
   packageEntriesOf,
+  sourceOfBundle,
 } from "@suss/extractor";
 
 import { PROJECT_FILES } from "./sourceFolders.js";
 
 import type { JavaScriptLeftOut, JavaScriptRead } from "@suss/behavioral-ir";
+import type { PackageEntry } from "@suss/extractor";
 
 const JAVASCRIPT = /\.[cm]?jsx?$/;
 
@@ -61,7 +63,8 @@ export function javascriptOutside(
   const included = rules.includes
     .map((file) => path.resolve(file))
     .filter((file) => isSameOrUnder(file, folder));
-  const outside = writtenJavaScript(folder, rules);
+  const entries = packageEntriesOf(folder);
+  const outside = projectJavaScript(folder, rules, entries);
   for (const file of included) {
     outside.delete(file);
   }
@@ -69,11 +72,9 @@ export function javascriptOutside(
     return { read: null, leftOut: null };
   }
 
-  const entries = packageEntriesOf(folder);
-  const listOf = (
+  const countOf = (
     files: readonly string[],
-    reason: Pick<JavaScriptLeftOut, "allowJs" | "excluded"> = {},
-  ): ListedFiles<JavaScriptLeftOut> | null => {
+  ): Pick<JavaScriptLeftOut, "count" | "example" | "entry"> | null => {
     const [first] = files;
     if (first === undefined) {
       return null;
@@ -81,16 +82,27 @@ export function javascriptOutside(
 
     const entry = entries.find(({ file }) => files.includes(file));
     return {
-      files,
-      summary: {
-        tsconfig: rules.tsconfig,
-        included: included.length,
-        count: files.length,
-        example: entry?.file ?? first,
-        ...(entry === undefined ? {} : { entry: entry.from }),
-        ...reason,
-      },
+      count: files.length,
+      example: entry?.file ?? first,
+      ...(entry === undefined ? {} : { entry: entry.from }),
     };
+  };
+  const listOf = (
+    files: readonly string[],
+    reason: Pick<JavaScriptLeftOut, "allowJs" | "excluded" | "built"> = {},
+  ): ListedFiles<JavaScriptLeftOut> | null => {
+    const counted = countOf(files);
+    return counted === null
+      ? null
+      : {
+          files,
+          summary: {
+            tsconfig: rules.tsconfig,
+            included: included.length,
+            ...counted,
+            ...reason,
+          },
+        };
   };
 
   const all = [...outside];
@@ -100,45 +112,69 @@ export function javascriptOutside(
 
   const excluded = all.filter(rules.isExcluded);
   const rest = all.filter((file) => !rules.isExcluded(file));
-  const built = rest.filter(isBuiltFile);
+  const built = rest.filter(
+    (file) => sourceOfBundle(file) !== null || isBuiltFile(file),
+  );
   const files = rest.filter((file) => !built.includes(file)).sort();
-  const written = listOf(files);
   const reason = excluded.length === 0 ? {} : { excluded: excluded.length };
-  if (written === null || !rules.wasRead || !isPartOfTheApp(written.summary)) {
-    return { read: null, leftOut: listOf([...excluded, ...files], reason) };
+  const written = listOf(files);
+  const builtFiles = countOf(built);
+  if (written !== null && rules.wasRead && isPartOfTheApp(written.summary)) {
+    return {
+      read: {
+        files,
+        summary: {
+          ...written.summary,
+          ...(builtFiles === null ? {} : { builtFiles }),
+        },
+      },
+      leftOut: listOf(excluded, reason),
+    };
   }
 
-  const [example] = built;
-  return {
-    read: {
-      files,
-      summary: {
-        ...written.summary,
-        ...(example === undefined
-          ? {}
-          : { built: { count: built.length, example } }),
-      },
-    },
-    leftOut: listOf(excluded, reason),
-  };
+  const others = [...excluded, ...files];
+  if (builtFiles?.entry === undefined) {
+    return { read: null, leftOut: listOf(others, reason) };
+  }
+
+  // Package.json points to a built file, so the app itself may be missing.
+  const leftOut = listOf([...others, ...built], {
+    ...reason,
+    built: built.length,
+  });
+  return { read: null, leftOut };
 }
 
-function writtenJavaScript(folder: string, rules: TsconfigRules): Set<string> {
+/**
+ * The JavaScript that belongs to the app in `folder`, going by its place
+ * and its name. A file named like a bundle does only when package.json
+ * points to it.
+ */
+function projectJavaScript(
+  folder: string,
+  rules: TsconfigRules,
+  entries: readonly PackageEntry[],
+): Set<string> {
   // An `outDir` at or above the folder has the source in it too, so it says
   // nothing about which files are compiled.
   const compiled = rules.outputDirectories
     .map((directory) => path.resolve(directory))
     .filter((directory) => !isSameOrUnder(folder, directory));
   const files = new Set(filesOfOneProject(folder, PROJECT_FILES));
+  const pointedTo = new Set(entries.map(({ file }) => file));
   return new Set(
-    [...files].filter(
-      (file) =>
+    [...files].filter((file) => {
+      const source = pointedTo.has(file)
+        ? (sourceOfBundle(file) ?? file)
+        : file;
+      return (
         JAVASCRIPT.test(file) &&
         !path.basename(file).startsWith(".") &&
-        isProjectSourcePath(path.relative(folder, file)) &&
+        isProjectSourcePath(path.relative(folder, source)) &&
         !compiled.some((directory) => isSameOrUnder(file, directory)) &&
-        !hasTypeScriptBeside(file, files),
-    ),
+        !hasTypeScriptBeside(source, files)
+      );
+    }),
   );
 }
 

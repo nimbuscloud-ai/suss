@@ -142,17 +142,13 @@ describe("a cached run in a project with JavaScript outside its tsconfig", () =>
     [
       "a build tool wrote over the file",
       { "server.js": `export function get(){${"f(t=>t.id);".repeat(99)}}` },
-      null,
+      { count: 1, built: 1 },
     ],
   ])("drops the JavaScript once %s", async (_when, change, leftOut) => {
     const { files, outside } = await runAfter(change);
 
     expect(files).toEqual(["src/health.ts"]);
     expect(outside?.read).toBeNull();
-    if (leftOut === null) {
-      expect(outside?.leftOut).toBeNull();
-    } else {
-      expect(outside?.leftOut).toMatchObject(leftOut);
-    }
+    expect(outside?.leftOut).toMatchObject(leftOut);
   });
 });

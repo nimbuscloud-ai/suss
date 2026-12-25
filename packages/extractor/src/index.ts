@@ -1966,6 +1966,7 @@ export {
   filesOfOneProject,
   isProjectSourcePath,
   PROJECT_WALK_DEPTH,
+  sourceOfBundle,
   TEST_DIRECTORIES,
 } from "./projectSourcePaths.js";
 export {

@@ -43,9 +43,11 @@ const TEST_FILE = /[._](test|spec)\.[a-z]+$|^test_[^.]+\.py$/;
 /** `vite.config.ts`, `jest.config.cjs`. */
 const CONFIG_FILE = /\.config\.[^.]+$/;
 
-/** A type declaration, or a minified, bundled or generated build of some code. */
-const DECLARATION_OR_BUNDLE =
-  /\.d\.[cm]?ts$|[.-](min|bundle|chunk)\.[cm]?js$|\.generated\.[cm]?[jt]sx?$/;
+/** `server.min.js`, `app-bundle.js`. */
+const BUNDLE = /[.-](?:min|bundle|chunk)(\.[cm]?js)$/;
+
+/** A type declaration, or a file some generator wrote. */
+const DECLARATION_OR_GENERATED = /\.d\.[cm]?ts$|\.generated\.[cm]?[jt]sx?$/;
 
 /** Whether a path, relative to its project, is one of the project's own source files. */
 export function isProjectSourcePath(relative: string): boolean {
@@ -55,8 +57,14 @@ export function isProjectSourcePath(relative: string): boolean {
     segments.every(isSourceDirectoryName) &&
     !TEST_FILE.test(name) &&
     !CONFIG_FILE.test(name) &&
-    !DECLARATION_OR_BUNDLE.test(name)
+    !DECLARATION_OR_GENERATED.test(name) &&
+    !BUNDLE.test(name)
   );
+}
+
+/** The file a bundle was made from, going by its name: `server.js` for `server.min.js`. Null for a file that isn't named like a bundle. */
+export function sourceOfBundle(file: string): string | null {
+  return BUNDLE.test(file) ? file.replace(BUNDLE, "$1") : null;
 }
 
 const isSourceDirectoryName = (name: string): boolean =>

@@ -8,6 +8,7 @@ import {
   filesOfOneProject,
   isProjectSourcePath,
   PROJECT_WALK_DEPTH,
+  sourceOfBundle,
 } from "./projectSourcePaths.js";
 
 describe("isProjectSourcePath", () => {
@@ -34,6 +35,14 @@ describe("isProjectSourcePath", () => {
     ]) {
       expect(isProjectSourcePath(relative), relative).toBe(false);
     }
+  });
+});
+
+describe("sourceOfBundle", () => {
+  it("takes the bundler's part out of the name", () => {
+    expect(sourceOfBundle("web/server.min.js")).toBe("web/server.js");
+    expect(sourceOfBundle("web/app-bundle.mjs")).toBe("web/app.mjs");
+    expect(sourceOfBundle("web/admin.js")).toBeNull();
   });
 });
 

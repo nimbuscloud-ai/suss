@@ -260,15 +260,68 @@ describe("the JavaScript a run reads anyway", () => {
 
     expect(read?.files).toHaveLength(21);
     expect(read?.summary.count).toBe(21);
-    expect(read?.summary.built).toEqual({
+    expect(read?.summary.builtFiles).toEqual({
       count: 1,
       example: at("web/assets/main-B0rG.js"),
     });
     expect(other).toBeNull();
   });
 
+  it("says beside the files it reads that package.json points to a built one", () => {
+    write({
+      ...TYPED,
+      ...manyFiles("web"),
+      "package.json": { main: "server.min.js" },
+      "server.min.js": BUILT,
+      "vendor/chart.min.js": BUILT,
+    });
+
+    expect(readRepo().javascriptOutside.read?.summary.builtFiles).toEqual({
+      count: 1,
+      example: at("server.min.js"),
+      entry: "app",
+    });
+  });
+
   it("isn't there when a build tool wrote every file", () => {
-    write({ ...TYPED, "package.json": { main: "app.js" }, "app.js": BUILT });
+    write({ ...TYPED, "vendor/charts.js": BUILT, "vendor/chart.min.js": "" });
+
+    expect(readRepo().javascriptOutside).toEqual({ read: null, leftOut: null });
+  });
+
+  it.each([
+    ["told from its text", { main: "app.js" }, "app.js"],
+    ["told from its name", { main: "server.min.js" }, "server.min.js"],
+    [
+      "run by a start script",
+      { scripts: { start: "node ./web/app-bundle.js" } },
+      "web/app-bundle.js",
+    ],
+  ])(
+    "is left out with a reason when package.json points to a built file, %s",
+    (_told, manifest, file) => {
+      write({ ...TYPED, "package.json": manifest, [file]: BUILT });
+
+      expect(readRepo().javascriptOutside.read).toBeNull();
+      expect(leftOut()).toEqual({
+        tsconfig: "tsconfig.json",
+        included: 1,
+        count: 1,
+        built: 1,
+        example: file,
+        entry: "app",
+      });
+    },
+  );
+
+  it("doesn't count a bundle in a build folder, or one with its TypeScript beside it", () => {
+    write({
+      ...TYPED,
+      "package.json": { main: "dist/app.min.js", exports: "./src/ui.min.js" },
+      "dist/app.min.js": BUILT,
+      "src/ui.min.js": BUILT,
+      "src/ui.ts": "export {};",
+    });
 
     expect(readRepo().javascriptOutside).toEqual({ read: null, leftOut: null });
   });
