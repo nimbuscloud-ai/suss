@@ -105,6 +105,11 @@ describe("a read of a local written more than once", () => {
       ["g", "h"],
     ],
     [
+      "no write from before the first mention of a function with two names",
+      "let x = f; const run = function again() { see(x); again(); }; x = g; run(); x = h;",
+      ["g", "h"],
+    ],
+    [
       "what a function writes, once the function exists",
       "let x = f; function set() { x = g; } set(); x = h; see(x);",
       ["g", "h"],
