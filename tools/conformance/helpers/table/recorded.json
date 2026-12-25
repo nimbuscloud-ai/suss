@@ -545,5 +545,169 @@
         "partialSuffix": "_users"
       }
     ]
+  },
+  "dict-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "library-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "spread-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "table": "users",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "exported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "loadRow",
+        "access": "read",
+        "table": "runtime_items",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "loadRow",
+        "access": "read",
+        "table": "runtime_items",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "table": "orders"
+      },
+      {
+        "caller": "loadRow",
+        "access": "read",
+        "table": "runtime_items",
+        "unknown": true
+      }
+    ]
   }
 }
