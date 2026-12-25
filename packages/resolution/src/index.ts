@@ -74,24 +74,10 @@ export {
   type SlashBefore,
 } from "./mount.js";
 export {
-  type Case,
-  type Flow,
-  type InlineFlow,
-  type Language,
-  type Part,
-  type Parts,
-  statementsOf,
-} from "./name-values/flow.js";
-export {
   type AskedNames,
   type KnownCalls,
   statementsOfBody,
 } from "./name-values/fromBody.js";
-export {
-  mentionsOf,
-  type NamedFunction,
-  partsThatSay,
-} from "./name-values/mentions.js";
 export { type NamePoints, pointsOf } from "./name-values/points.js";
 export {
   hasNoSource,
