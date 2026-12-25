@@ -12,6 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -33,6 +34,9 @@ import {
   RECORD_HOST,
   RECORD_PORT,
   RECORD_STAGE,
+  RESPONSE_HELPER_CASES,
+  responseCaseDir,
+  responseDir,
   S3_RECORD_PORT,
   SNS_RECORD_PORT,
   SNS_TOPIC_PREFIX,
@@ -41,6 +45,7 @@ import {
   TOPIC_HELPER_CASES,
   toSnakeCase,
 } from "./helpers.js";
+import { sortedSet } from "./rows.js";
 import { sqlAccesses } from "./sqlAccesses.js";
 
 import type { SelectionSetNode } from "graphql";
@@ -52,9 +57,13 @@ import type {
   RecordedEnvRead,
   RecordedGraphqlOperation,
   RecordedHttpRequest,
+  RecordedJobOutcome,
   RecordedQueueSend,
+  RecordedResponseCase,
+  RecordedRouteOutcome,
   RecordedTableAccess,
   RecordedTopicPublish,
+  ResponseHelperCaseSpec,
 } from "./helpers.js";
 
 interface ObservedHttp {
@@ -1535,16 +1544,628 @@ async function recordTopic(): Promise<void> {
   }
 }
 
+function jsonBodyWords(value: unknown): Record<string, string[]> | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (
+      typeof v === "string" ||
+      typeof v === "number" ||
+      typeof v === "boolean" ||
+      v === null
+    ) {
+      out[k] = [JSON.stringify(v)];
+    } else if (Array.isArray(v)) {
+      out[k] = ["list"];
+    } else {
+      out[k] = ["record"];
+    }
+  }
+  return out;
+}
+
+function mergeBodyWords(
+  acc: Record<string, string[]>,
+  next: Record<string, string[]> | undefined,
+): void {
+  if (next === undefined) {
+    return;
+  }
+  for (const [k, vals] of Object.entries(next)) {
+    acc[k] = sortedSet([...(acc[k] ?? []), ...vals]);
+  }
+}
+
+function ensureResponseTsInstall(): string {
+  const dir = path.join(os.tmpdir(), "suss-helper-response-ts");
+  const expressPkg = path.join(dir, "node_modules", "express", "package.json");
+  const bullmqPkg = path.join(dir, "node_modules", "bullmq", "package.json");
+  if (!fs.existsSync(expressPkg) || !fs.existsSync(bullmqPkg)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "suss-helper-response-ts", private: true }),
+    );
+    const install = spawnSync(
+      "npm",
+      ["install", "--no-audit", "--no-fund", "express@^5.0.0", "bullmq@^5.0.0"],
+      { cwd: dir, encoding: "utf8", timeout: 180_000 },
+    );
+    if (install.status !== 0) {
+      throw new Error(
+        `Failed to install express+bullmq for recording:\n${install.stderr}${install.stdout}`,
+      );
+    }
+  }
+  return dir;
+}
+
+async function ensureResponsePyInstall(): Promise<string> {
+  const venv = path.join(os.tmpdir(), "suss-helper-response-py");
+  const py = path.join(venv, "bin", "python");
+  const check = fs.existsSync(py)
+    ? spawnSync(py, ["-c", "import fastapi, httpx, celery"], {
+        encoding: "utf8",
+      })
+    : { status: 1 };
+  if (check.status !== 0) {
+    await runChecked("python3", ["-m", "venv", venv], os.tmpdir());
+    await runChecked(
+      py,
+      [
+        "-m",
+        "pip",
+        "install",
+        "--quiet",
+        "--disable-pip-version-check",
+        "fastapi",
+        "httpx",
+        "celery",
+      ],
+      os.tmpdir(),
+    );
+  }
+  return py;
+}
+
+function ensureResponseRbInstall(): string {
+  const dir = path.join(os.tmpdir(), "suss-helper-response-rb");
+  const lock = path.join(dir, "Gemfile.lock");
+  if (!fs.existsSync(lock)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "Gemfile"),
+      [
+        'source "https://rubygems.org"',
+        'gem "actionpack"',
+        'gem "activejob"',
+        'gem "rack"',
+        "",
+      ].join("\n"),
+    );
+    const cfg = spawnSync(
+      "bundle",
+      ["config", "set", "--local", "path", "vendor/bundle"],
+      { cwd: dir, encoding: "utf8" },
+    );
+    if (cfg.status !== 0) {
+      throw new Error(`bundle config failed:\n${cfg.stderr}${cfg.stdout}`);
+    }
+    const inst = spawnSync("bundle", ["install", "--quiet"], {
+      cwd: dir,
+      encoding: "utf8",
+      timeout: 180_000,
+    });
+    if (inst.status !== 0) {
+      throw new Error(`bundle install failed:\n${inst.stderr}${inst.stdout}`);
+    }
+  }
+  return dir;
+}
+
+async function freeLocalPort(): Promise<number> {
+  const srv = net.createServer();
+  await new Promise<void>((resolve, reject) => {
+    srv.once("error", reject);
+    srv.listen(0, RECORD_HOST, resolve);
+  });
+  const addr = srv.address();
+  await new Promise((resolve) => srv.close(resolve));
+  if (addr === null || typeof addr === "string") {
+    throw new Error("Could not allocate local port");
+  }
+  return addr.port;
+}
+
+async function startTempRedis(): Promise<{
+  port: number;
+  stop: () => Promise<void>;
+}> {
+  const candidates = [
+    "redis-server",
+    "/opt/homebrew/bin/redis-server",
+    "/usr/local/bin/redis-server",
+  ];
+  const bin = candidates.find(
+    (c) => spawnSync(c, ["--version"], { encoding: "utf8" }).status === 0,
+  );
+  if (bin === undefined) {
+    throw new Error("redis-server not found for BullMQ recording.");
+  }
+  const port = await freeLocalPort();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-helper-redis-"));
+  const child = spawn(
+    bin,
+    [
+      "--port",
+      String(port),
+      "--bind",
+      RECORD_HOST,
+      "--save",
+      "",
+      "--appendonly",
+      "no",
+      "--dir",
+      dir,
+    ],
+    { stdio: "ignore" },
+  );
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const ok = await new Promise<boolean>((resolve) => {
+      const s = net.connect(port, RECORD_HOST);
+      s.once("connect", () => {
+        s.destroy();
+        resolve(true);
+      });
+      s.once("error", () => {
+        s.destroy();
+        resolve(false);
+      });
+    });
+    if (ok) {
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return {
+    port,
+    stop: async () => {
+      child.kill("SIGTERM");
+      await new Promise((r) => setTimeout(r, 150));
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+interface RawRouteProbeResult {
+  method: string;
+  path: string;
+  status: number;
+  body: unknown;
+}
+
+interface RawJobProbeResult {
+  job: string;
+  error: string | null;
+  value?: unknown;
+}
+
+function aggregateRoutes(
+  spec: ResponseHelperCaseSpec,
+  probes: readonly RawRouteProbeResult[],
+): RecordedRouteOutcome[] {
+  const unknownSet = new Set(spec.unknownStatusRoutes ?? []);
+  const byKey = new Map<
+    string,
+    {
+      method: string;
+      path: string;
+      statuses: number[];
+      body: Record<string, string[]>;
+    }
+  >();
+  for (const probe of probes) {
+    const key = `${probe.method} ${probe.path}`;
+    let entry = byKey.get(key);
+    if (entry === undefined) {
+      entry = {
+        method: probe.method,
+        path: probe.path,
+        statuses: [],
+        body: {},
+      };
+      byKey.set(key, entry);
+    }
+    entry.statuses.push(probe.status);
+    if (spec.recordBody) {
+      mergeBodyWords(entry.body, jsonBodyWords(probe.body));
+    }
+  }
+  return [...byKey.values()]
+    .sort((a, b) =>
+      `${a.method} ${a.path}`.localeCompare(`${b.method} ${b.path}`),
+    )
+    .map((entry) => {
+      const key = `${entry.method} ${entry.path}`;
+      const sortedBody = Object.fromEntries(
+        Object.entries(entry.body).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      return {
+        method: entry.method,
+        path: entry.path,
+        statuses: sortedSet(entry.statuses),
+        ...(unknownSet.has(key) ? { unknownStatus: true as const } : {}),
+        ...(spec.recordBody ? { body: sortedBody } : {}),
+      };
+    });
+}
+
+function aggregateJobs(
+  spec: ResponseHelperCaseSpec,
+  language: HelperLanguage,
+  probes: readonly RawJobProbeResult[],
+): RecordedJobOutcome[] {
+  const byJob = new Map<
+    string,
+    { ends: string[]; returnBody: Record<string, string[]> }
+  >();
+  for (const probe of probes) {
+    let entry = byJob.get(probe.job);
+    if (entry === undefined) {
+      entry = { ends: [], returnBody: {} };
+      byJob.set(probe.job, entry);
+    }
+    entry.ends.push(probe.error === null ? "returns" : `raises ${probe.error}`);
+    if (spec.recordBody && language !== "ruby" && probe.error === null) {
+      mergeBodyWords(entry.returnBody, jsonBodyWords(probe.value));
+    }
+  }
+  return [...byJob.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([job, entry]) => {
+      const sortedReturn = Object.fromEntries(
+        Object.entries(entry.returnBody).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      return {
+        job,
+        ends: sortedSet(entry.ends),
+        ...(spec.recordBody && language !== "ruby"
+          ? { returnBody: sortedReturn }
+          : {}),
+      };
+    });
+}
+
+async function recordResponseTypeScript(
+  spec: ResponseHelperCaseSpec,
+  tsDir: string,
+  redisPort: number,
+): Promise<RecordedResponseCase> {
+  const dir = responseCaseDir(spec.name, "typescript");
+  const runDir = fs.mkdtempSync(path.join(tsDir, "run-"));
+  try {
+    fs.cpSync(dir, runDir, {
+      recursive: true,
+      filter: (entry) => path.basename(entry) !== "package.json",
+    });
+    const mainFile = path.join(runDir, "main.ts");
+    const runner = path.join(runDir, "invoke_response.mts");
+    if (spec.subject === "route") {
+      const probesJson = JSON.stringify(spec.routeProbes ?? []);
+      fs.writeFileSync(
+        runner,
+        [
+          `import { app } from ${JSON.stringify(mainFile)};`,
+          `const probes = ${probesJson} as Array<{ method: string; path: string; query?: string }>;`,
+          `const server = app.listen(0, "127.0.0.1");`,
+          `await new Promise<void>((resolve) => server.once("listening", resolve));`,
+          "const addr = server.address() as { port: number };",
+          "const results = [];",
+          "for (const p of probes) {",
+          `  const qs = p.query ? "?" + p.query : "";`,
+          '  const res = await fetch("http://127.0.0.1:" + addr.port + p.path + qs, { method: p.method });',
+          "  const text = await res.text();",
+          "  let body: unknown = null;",
+          "  try { body = JSON.parse(text); } catch { body = null; }",
+          "  results.push({ method: p.method, path: p.path, status: res.status, body });",
+          "}",
+          "await new Promise<void>((resolve) => server.close(() => resolve()));",
+          "console.log(JSON.stringify(results));",
+          "process.exit(0);",
+        ].join("\n"),
+      );
+      const out = await runChecked(TSX_BIN, [runner], runDir);
+      const raw = JSON.parse(
+        out.trim().split("\n").at(-1) ?? "[]",
+      ) as RawRouteProbeResult[];
+      return { routes: aggregateRoutes(spec, raw) };
+    }
+    const probesJson = JSON.stringify(spec.jobProbes ?? []);
+    fs.writeFileSync(
+      runner,
+      [
+        `import { Queue } from "bullmq";`,
+        `import type { Job, Worker } from "bullmq";`,
+        `import { ordersWorker, usersWorker } from ${JSON.stringify(mainFile)};`,
+        `const connection = { host: "127.0.0.1", port: Number(process.env.REDIS_PORT) };`,
+        "const queues: Record<string, { queue: Queue; worker: Worker }> = {",
+        `  processOrders: { queue: new Queue("process-orders", { connection }), worker: ordersWorker },`,
+        `  processUsers: { queue: new Queue("process-users", { connection }), worker: usersWorker },`,
+        "};",
+        "await Promise.all([ordersWorker.waitUntilReady(), usersWorker.waitUntilReady()]);",
+        `const probes = ${probesJson} as Array<{ job: string; args: unknown[] }>;`,
+        "const results = [];",
+        "for (const p of probes) {",
+        "  const entry = queues[p.job];",
+        "  const done = new Promise<{ error: string | null; value?: unknown }>((resolve) => {",
+        "    const onFail = (_job: Job | undefined, err: Error) => {",
+        `      entry.worker.off("failed", onFail);`,
+        `      entry.worker.off("completed", onDone);`,
+        "      resolve({ error: err.name || err.constructor.name });",
+        "    };",
+        "    const onDone = (_job: Job, value: unknown) => {",
+        `      entry.worker.off("failed", onFail);`,
+        `      entry.worker.off("completed", onDone);`,
+        "      resolve({ error: null, value });",
+        "    };",
+        `    entry.worker.on("failed", onFail);`,
+        `    entry.worker.on("completed", onDone);`,
+        "  });",
+        `  await entry.queue.add("run", p.args.length > 0 ? { fail: Boolean(p.args[0]) } : {});`,
+        "  const outcome = await done;",
+        "  results.push({ job: p.job, ...outcome });",
+        "}",
+        "await Promise.all([ordersWorker.close(), usersWorker.close(), queues.processOrders.queue.close(), queues.processUsers.queue.close()]);",
+        "console.log(JSON.stringify(results));",
+        "process.exit(0);",
+      ].join("\n"),
+    );
+    const out = await runChecked(TSX_BIN, [runner], runDir, {
+      REDIS_PORT: String(redisPort),
+    });
+    const raw = JSON.parse(
+      out.trim().split("\n").at(-1) ?? "[]",
+    ) as RawJobProbeResult[];
+    return { jobs: aggregateJobs(spec, "typescript", raw) };
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+}
+
+async function recordResponsePython(
+  spec: ResponseHelperCaseSpec,
+  pythonBin: string,
+): Promise<RecordedResponseCase> {
+  const dir = responseCaseDir(spec.name, "python");
+  if (spec.subject === "route") {
+    const probesJson = JSON.stringify(spec.routeProbes ?? []);
+    const driver = [
+      "import json, sys",
+      `sys.path.insert(0, ${JSON.stringify(dir)})`,
+      "from fastapi.testclient import TestClient",
+      "import main",
+      "client = TestClient(main.app, raise_server_exceptions=False)",
+      `probes = json.loads(${JSON.stringify(probesJson)})`,
+      "results = []",
+      "for p in probes:",
+      '    qs = ("?" + p["query"]) if p.get("query") else ""',
+      '    res = client.request(p["method"], p["path"] + qs)',
+      "    try:",
+      "        body = res.json()",
+      "    except Exception:",
+      "        body = None",
+      '    results.append({"method": p["method"], "path": p["path"], "status": res.status_code, "body": body})',
+      "print(json.dumps(results))",
+    ].join("\n");
+    const out = await runChecked(pythonBin, ["-B", "-c", driver], dir, {
+      PYTHONDONTWRITEBYTECODE: "1",
+    });
+    const raw = JSON.parse(
+      out.trim().split("\n").at(-1) ?? "[]",
+    ) as RawRouteProbeResult[];
+    return { routes: aggregateRoutes(spec, raw) };
+  }
+  const probesJson = JSON.stringify(spec.jobProbes ?? []);
+  const driver = [
+    "import json, sys",
+    `sys.path.insert(0, ${JSON.stringify(dir)})`,
+    "import main",
+    "main.celery_app.conf.task_always_eager = True",
+    "main.celery_app.conf.task_eager_propagates = True",
+    'tasks = {"processOrders": main.process_orders, "processUsers": main.process_users}',
+    `probes = json.loads(${JSON.stringify(probesJson)})`,
+    "results = []",
+    "for p in probes:",
+    '    task = tasks[p["job"]]',
+    "    try:",
+    '        res = task.apply(args=p["args"])',
+    '        results.append({"job": p["job"], "error": None, "value": res.result})',
+    "    except Exception as exc:",
+    '        results.append({"job": p["job"], "error": type(exc).__name__})',
+    "print(json.dumps(results))",
+  ].join("\n");
+  const out = await runChecked(pythonBin, ["-B", "-c", driver], dir, {
+    PYTHONDONTWRITEBYTECODE: "1",
+  });
+  const raw = JSON.parse(
+    out.trim().split("\n").at(-1) ?? "[]",
+  ) as RawJobProbeResult[];
+  return { jobs: aggregateJobs(spec, "python", raw) };
+}
+
+async function recordResponseRuby(
+  spec: ResponseHelperCaseSpec,
+  rbDir: string,
+): Promise<RecordedResponseCase> {
+  const dir = responseCaseDir(spec.name, "ruby");
+  const bundleGemfile = path.join(rbDir, "Gemfile");
+  if (spec.subject === "route") {
+    const probesJson = JSON.stringify(spec.routeProbes ?? []);
+    const driver = [
+      'require "json"',
+      'require "rack"',
+      'require "action_controller"',
+      'require "action_dispatch"',
+      "route_set = ActionDispatch::Routing::RouteSet.new",
+      "app_holder = Struct.new(:routes).new(route_set)",
+      "module Rails; end",
+      "Rails.define_singleton_method(:application) { app_holder }",
+      `case_dir = ${JSON.stringify(dir)}`,
+      'Dir[File.join(case_dir, "app/controllers/concerns/*.rb")].sort.each { |f| require f }',
+      'require File.join(case_dir, "app/controllers/application_controller.rb")',
+      'Dir[File.join(case_dir, "app/controllers/*_controller.rb")].sort.each { |f| require f unless f.end_with?("application_controller.rb") }',
+      'require File.join(case_dir, "config/routes.rb")',
+      "mock = Rack::MockRequest.new(route_set)",
+      `probes = JSON.parse(${JSON.stringify(probesJson)})`,
+      "results = probes.map do |p|",
+      '  qs = p["query"] ? "?#{p["query"]}" : ""',
+      '  res = mock.request(p["method"], "#{p["path"]}#{qs}")',
+      "  body = begin; JSON.parse(res.body); rescue; nil; end",
+      '  { method: p["method"], path: p["path"], status: res.status.to_i, body: body }',
+      "end",
+      "puts JSON.generate(results)",
+    ].join("\n");
+    const out = await runChecked(
+      "bundle",
+      ["exec", "ruby", "-e", driver],
+      rbDir,
+      { BUNDLE_GEMFILE: bundleGemfile },
+    );
+    const raw = JSON.parse(
+      out.trim().split("\n").at(-1) ?? "[]",
+    ) as RawRouteProbeResult[];
+    return { routes: aggregateRoutes(spec, raw) };
+  }
+  const probesJson = JSON.stringify(spec.jobProbes ?? []);
+  const driver = [
+    'require "json"',
+    'require "active_job"',
+    "ActiveJob::Base.logger = nil",
+    "ActiveJob::Base.queue_adapter = :test",
+    `case_dir = ${JSON.stringify(dir)}`,
+    'lib_dir = File.join(case_dir, "lib")',
+    "$LOAD_PATH.unshift(lib_dir) if Dir.exist?(lib_dir)",
+    'Dir[File.join(case_dir, "app/jobs/*.rb")].sort.each { |f| require f }',
+    'jobs = { "processOrders" => ProcessOrdersJob, "processUsers" => ProcessUsersJob }',
+    `probes = JSON.parse(${JSON.stringify(probesJson)})`,
+    "results = probes.map do |p|",
+    '  job_class = jobs.fetch(p["job"])',
+    "  begin",
+    '    job_class.perform_now(*p["args"])',
+    '    { job: p["job"], error: nil }',
+    "  rescue StandardError => e",
+    '    { job: p["job"], error: e.class.name }',
+    "  end",
+    "end",
+    "puts JSON.generate(results)",
+  ].join("\n");
+  const out = await runChecked(
+    "bundle",
+    ["exec", "ruby", "-e", driver],
+    rbDir,
+    { BUNDLE_GEMFILE: bundleGemfile },
+  );
+  const raw = JSON.parse(
+    out.trim().split("\n").at(-1) ?? "[]",
+  ) as RawJobProbeResult[];
+  return { jobs: aggregateJobs(spec, "ruby", raw) };
+}
+
+async function recordResponse(): Promise<void> {
+  const tsDir = ensureResponseTsInstall();
+  const pyBin = await ensureResponsePyInstall();
+  const rbDir = ensureResponseRbInstall();
+  const redis = await startTempRedis();
+  try {
+    const recorded: Record<
+      string,
+      Record<HelperLanguage, RecordedResponseCase>
+    > = {};
+    for (const spec of RESPONSE_HELPER_CASES) {
+      const ts = await recordResponseTypeScript(spec, tsDir, redis.port);
+      const py = await recordResponsePython(spec, pyBin);
+      const rb = await recordResponseRuby(spec, rbDir);
+      const perLanguage: Record<HelperLanguage, RecordedResponseCase> = {
+        typescript: ts,
+        python: py,
+        ruby: rb,
+      };
+      if (spec.subject === "route") {
+        const tsKey = JSON.stringify(ts.routes);
+        for (const lang of ["python", "ruby"] as const) {
+          const otherKey = JSON.stringify(perLanguage[lang].routes);
+          if (otherKey !== tsKey) {
+            throw new Error(
+              `response/${spec.name}: ${lang} recorded ${otherKey}, expected ${tsKey}`,
+            );
+          }
+        }
+      } else {
+        const tsKey = JSON.stringify(ts.jobs);
+        const pyKey = JSON.stringify(py.jobs);
+        if (pyKey !== tsKey) {
+          throw new Error(
+            `response/${spec.name}: python recorded ${pyKey}, expected ${tsKey}`,
+          );
+        }
+        const rbExpected = (ts.jobs ?? []).map(({ job, ends }) => ({
+          job,
+          ends,
+        }));
+        const rbKey = JSON.stringify(rb.jobs);
+        if (rbKey !== JSON.stringify(rbExpected)) {
+          throw new Error(
+            `response/${spec.name}: ruby recorded ${rbKey}, expected ${JSON.stringify(rbExpected)}`,
+          );
+        }
+      }
+      recorded[spec.name] = perLanguage;
+      const summary =
+        spec.subject === "route"
+          ? (ts.routes ?? [])
+              .map(
+                (r) =>
+                  `${r.method} ${r.path}:[${r.statuses.join(",")}]${r.body ? JSON.stringify(r.body) : ""}`,
+              )
+              .join(", ")
+          : (ts.jobs ?? [])
+              .map(
+                (j) =>
+                  `${j.job}:[${j.ends.join(",")}]${j.returnBody ? JSON.stringify(j.returnBody) : ""}`,
+              )
+              .join(", ");
+      process.stderr.write(
+        `  recorded response/${spec.name.padEnd(22)} ${summary}\n`,
+      );
+    }
+
+    const outFile = path.join(responseDir(), "recorded.json");
+    fs.writeFileSync(outFile, `${JSON.stringify(recorded, null, 2)}\n`);
+    process.stderr.write(`Wrote ${outFile}\n`);
+  } finally {
+    await redis.stop();
+  }
+}
+
+type RecordableKind = HelperKind | "response";
+const ALL_RECORDABLE_KINDS: readonly RecordableKind[] = [
+  ...HELPER_KINDS,
+  "response",
+];
+
 const kindFlagIdx = process.argv.indexOf("--kind");
 const requested =
   kindFlagIdx === -1
-    ? [...HELPER_KINDS]
-    : [process.argv[kindFlagIdx + 1] as HelperKind];
+    ? [...ALL_RECORDABLE_KINDS]
+    : [process.argv[kindFlagIdx + 1] as RecordableKind];
 
 for (const kind of requested) {
-  if (!HELPER_KINDS.includes(kind)) {
+  if (!ALL_RECORDABLE_KINDS.includes(kind)) {
     throw new Error(
-      `Unknown --kind "${String(kind)}". Expected one of: ${HELPER_KINDS.join(", ")}`,
+      `Unknown --kind "${String(kind)}". Expected one of: ${ALL_RECORDABLE_KINDS.join(", ")}`,
     );
   }
   if (kind === "http") {
@@ -1561,5 +2182,7 @@ for (const kind of requested) {
     await recordBucket();
   } else if (kind === "topic") {
     await recordTopic();
+  } else if (kind === "response") {
+    await recordResponse();
   }
 }

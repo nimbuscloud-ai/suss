@@ -1,0 +1,214 @@
+{
+  "bugs": [
+    {
+      "case": "status-param",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-default",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra status 409 on GET /orders"
+    },
+    {
+      "case": "status-object",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-object",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-object",
+      "language": "ruby",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-chained",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-chained",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra status 200 on GET /orders; extra status 200 on GET /users"
+    },
+    {
+      "case": "status-imported",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-set-before-send",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "extra status 200 on GET /orders; extra status 200 on GET /users"
+    },
+    {
+      "case": "status-set-before-send",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra status 200 on GET /orders; extra status 200 on GET /users"
+    },
+    {
+      "case": "status-set-before-send",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra status 200 on GET /orders; extra status 200 on GET /users"
+    },
+    {
+      "case": "status-conditional",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 200 is unread; GET /orders status 409 is unread; GET /users status 200 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-conditional",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 200 is unread; GET /orders status 409 is unread; GET /users status 200 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-conditional",
+      "language": "ruby",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 200 is unread; GET /orders status 409 is unread; GET /users status 200 is unread; GET /users status 422 is unread"
+    },
+    {
+      "case": "status-unknown",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread"
+    },
+    {
+      "case": "body-helper",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "GET /orders body.error is text; GET /orders body.kind is text; GET /users body.error is text; GET /users body.kind is text"
+    },
+    {
+      "case": "body-and-status",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "GET /orders status 409 is unread; GET /orders body.error is unread; GET /users status 422 is unread; GET /users body.error is unread"
+    },
+    {
+      "case": "body-and-status",
+      "language": "ruby",
+      "verdict": "in doubt",
+      "detail": "GET /orders body.error is unread; GET /orders body.ok is unread; GET /users body.error is unread; GET /users body.ok is unread"
+    },
+    {
+      "case": "raise-helper",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "extra status 404 on GET /users; extra status 409 on GET /orders"
+    },
+    {
+      "case": "raise-helper",
+      "language": "python",
+      "verdict": "wrong",
+      "detail": "extra status 404 on GET /users; extra status 409 on GET /orders"
+    },
+    {
+      "case": "raise-helper",
+      "language": "ruby",
+      "verdict": "wrong",
+      "detail": "extra status 404 on GET /users; extra status 409 on GET /orders"
+    },
+    {
+      "case": "raise-param",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "extra status 500 on GET /orders; extra status 500 on GET /users"
+    },
+    {
+      "case": "raise-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "GET /orders status 404 missing; GET /users status 409 missing"
+    },
+    {
+      "case": "raise-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "GET /orders status 404 missing; GET /users status 409 missing"
+    },
+    {
+      "case": "job-raise-helper",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-helper",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-helper",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-imported",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-imported",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-raise-imported",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "processOrders raises OrderConflictError missing; processUsers raises UserMissingError missing"
+    },
+    {
+      "case": "job-return-helper",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "processOrders return.kind is text; processUsers return.kind is text"
+    },
+    {
+      "case": "job-return-helper",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "processOrders return.kind is unread; processOrders return.ok is unread; processUsers return.kind is unread; processUsers return.ok is unread"
+    }
+  ]
+}
