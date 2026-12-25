@@ -72,6 +72,7 @@ import { dependenciesThroughLocalPackages } from "./workspaces.js";
 
 import type {
   JavaScriptLeftOut,
+  JavaScriptRead,
   SourceOutsideProjects,
 } from "@suss/behavioral-ir";
 import type {
@@ -151,7 +152,7 @@ export interface InitReport {
   /** Languages whose extract would have no file to read here, so no command reads them. Only `withReadableCode` fills it. */
   emptyExtracts?: EmptyExtract[];
   /** JavaScript here that an extract reads although its tsconfig doesn't include it, with paths relative to the root. Only `withReadableCode` fills it. */
-  javascriptRead?: JavaScriptLeftOut;
+  javascriptRead?: JavaScriptRead;
   /** JavaScript here that an extract would leave out because of its tsconfig, with paths relative to the root. Only `withReadableCode` fills it. */
   javascriptLeftOut?: JavaScriptLeftOut;
   /** Source here that is in no folder with a manifest, by language, with paths relative to the root. Only `findInitTargets` fills it, for the folder init ran in. */
@@ -1890,7 +1891,9 @@ function javascriptReadLines({ javascriptRead }: InitReport): string[] {
     : [
         "",
         `  ${bold("JavaScript outside the tsconfig")}`,
-        `    ${dim(describeJavaScriptRead(javascriptRead))}`,
+        ...describeJavaScriptRead(javascriptRead).map(
+          (line) => `    ${dim(line)}`,
+        ),
       ];
 }
 

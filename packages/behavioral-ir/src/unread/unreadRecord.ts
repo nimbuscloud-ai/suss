@@ -154,6 +154,13 @@ const SourceOutsideProjectsSchema = z.object(sourceOutsideProjects);
 export type ServingFile = z.infer<typeof ServingFileSchema>;
 export type JavaScriptLeftOut = z.infer<typeof JavaScriptLeftOutSchema>;
 export type SourceOutsideProjects = z.infer<typeof SourceOutsideProjectsSchema>;
+
+/** JavaScript a run reads although the tsconfig doesn't include it. No note records it, because nothing is missing. */
+export interface JavaScriptRead extends JavaScriptLeftOut {
+  /** Files among it that a build tool wrote. The run doesn't add these, and `count` doesn't have them in it. */
+  built?: Pick<JavaScriptLeftOut, "count" | "example">;
+}
+
 export type PackConfigNeed = z.infer<typeof PackConfigNeedSchema>;
 export type PackPathMissing = z.infer<typeof PackPathMissingSchema>;
 export type TsconfigProblem = z.infer<typeof TsconfigProblemSchema>;

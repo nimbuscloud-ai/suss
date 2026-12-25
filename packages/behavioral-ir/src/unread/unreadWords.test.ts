@@ -849,10 +849,28 @@ describe("the JavaScript a tsconfig leaves out", () => {
   });
 
   it("says how to leave out what suss reads anyway", () => {
-    expect(describeJavaScriptRead({ ...leftOut, count: 2551 })).toBe(
+    expect(describeJavaScriptRead({ ...leftOut, count: 2551 })).toEqual([
       "suss reads 2,551 JavaScript files that tsconfig.json doesn't include, such as a.js. To leave them out, add their folder to the `exclude` in that tsconfig, or set its `allowJs` to false.",
-    );
+    ]);
   });
+
+  it.each([
+    [
+      1,
+      "suss leaves out 1 more JavaScript file, lib/xss.js, because a build tool wrote it. To read it, pass it to `suss extract` with --files.",
+    ],
+    [
+      3,
+      "suss leaves out 3 more JavaScript files, such as lib/xss.js, because a build tool wrote them. To read them, pass them to `suss extract` with --files.",
+    ],
+  ])(
+    "says in a second line that a build tool wrote %d of them",
+    (count, line) => {
+      const built = { count, example: "lib/xss.js" };
+
+      expect(describeJavaScriptRead({ ...leftOut, built })[1]).toBe(line);
+    },
+  );
 
   it("shows every other kind of part", () => {
     expect(

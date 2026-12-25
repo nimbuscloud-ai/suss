@@ -16,7 +16,8 @@ import { emptyProjectFinding } from "./checkOutcome.js";
 import { extract } from "./extract.js";
 import { formatInitReport, inspectProject, withReadableCode } from "./init.js";
 import { initJson } from "./initReports.js";
-import { javascriptReadLineIn } from "./javascriptLeftOut.js";
+import { javascriptReadLinesIn } from "./javascriptLeftOut.js";
+import { KeptAdapters } from "./keptAdapters.js";
 import { declaredReads, readProjectInto } from "./projectRead.js";
 import { unreadRecordIn } from "./summaryFolder.js";
 
@@ -57,11 +58,21 @@ export const app = express();
 app.get("/health", (req, res) => { res.json({ ok: true }); });
 `;
 
-async function extractRepo(files?: string[]): Promise<{
+/** A route on one long line, the way a minifier writes it. */
+const BUILT = `var e=require("express"),a=e();a.get("/parts",(t,r)=>r.json([]));${"function f(t){return t.map(n=>n.id)}".repeat(20)}`;
+
+interface RepoRead {
   stderr: string;
   output: string;
   routes: string[];
-}> {
+}
+
+async function extractRepo(
+  options: Pick<
+    Parameters<typeof extract>[0],
+    "files" | "noCache" | "kept"
+  > = {},
+): Promise<RepoRead> {
   const output = path.join(repo, "summaries", "code.json");
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const original = process.stderr.write.bind(process.stderr);
@@ -76,7 +87,7 @@ async function extractRepo(files?: string[]): Promise<{
       frameworks: ["express"],
       noCache: true,
       output,
-      ...(files === undefined ? {} : { files }),
+      ...options,
     });
     return { stderr, output, routes: routesIn(output) };
   } finally {
@@ -86,7 +97,9 @@ async function extractRepo(files?: string[]): Promise<{
 
 function routesIn(output: string): string[] {
   const text = fs.readFileSync(output, "utf8");
-  return ["/gadgets", "/health"].filter((route) => text.includes(`"${route}"`));
+  return ["/gadgets", "/health", "/parts"].filter((route) =>
+    text.includes(`"${route}"`),
+  );
 }
 
 function checkReport(output: string): {
@@ -179,27 +192,116 @@ describe("an extract through a tsconfig that doesn't include the JavaScript", ()
   it("reads only the given files for a run that gets them by name", async () => {
     write(EXPRESS_APP);
 
-    const { stderr, output, routes } = await extractRepo([
-      path.join(repo, "src/app.ts"),
-    ]);
+    const { stderr, output, routes } = await extractRepo({
+      files: [path.join(repo, "src/app.ts")],
+    });
 
     expect(routes).toEqual(["/health"]);
     expect(stderr).not.toContain("JavaScript file");
     expect(partsBeside(output, "javascriptLeftOut")).toEqual([]);
   });
 
-  it("prints a line that a quiet command can pick out and repeat", () => {
+  it("leaves out a file a build tool wrote, and says how to read it", async () => {
+    write({ ...EXPRESS_APP, "assets/main-B0rG.js": BUILT });
+
+    const { stderr, routes } = await extractRepo();
+    const named = await extractRepo({
+      files: [path.join(repo, "assets/main-B0rG.js")],
+    });
+
+    expect(routes).toEqual(["/gadgets", "/health"]);
+    expect(stderr).toContain(
+      `${READ}\nsuss leaves out 1 more JavaScript file, assets/main-B0rG.js, because a build tool wrote it. To read it, pass it to \`suss extract\` with --files.\n`,
+    );
+    expect(named.routes).toEqual(["/parts"]);
+  });
+
+  it.each([
+    ["follows", EXPRESS_APP, true],
+    ["doesn't follow, once that's turned off,", TURNED_OFF, false],
+  ])(
+    "%s a call from a file the tsconfig includes into one it doesn't",
+    async (_does, app, isFollowed) => {
+      write({
+        ...app,
+        "src/app.ts": `import express from "express";
+import { priceOf } from "../lib/prices.js";
+const app = express();
+app.get("/health", (req, res) => { res.json(priceOf(req.query.id)); });
+`,
+        "lib/prices.js": "export const priceOf = (id) => ({ id, price: 3 });",
+      });
+
+      const { output, routes } = await extractRepo();
+      const text = fs.readFileSync(output, "utf8");
+
+      expect(routes).toContain("/health");
+      expect(text.includes('"summary":"gadgets::lib/prices.js::priceOf"')).toBe(
+        isFollowed,
+      );
+    },
+  );
+
+  it("prints lines that a quiet command can pick out and repeat", () => {
     for (const count of [1, 2_551]) {
-      const line = describeJavaScriptRead({
+      const lines = describeJavaScriptRead({
         tsconfig: "tsconfig.json",
         included: 3,
         count,
         example: "src/App.jsx",
-      });
+        built: { count, example: "assets/main.js" },
+      }).join("\n");
 
-      expect(javascriptReadLineIn(`before\n${line}\nafter\n`)).toBe(line);
+      expect(javascriptReadLinesIn(`before\n${lines}\nafter\n`)).toBe(lines);
     }
-    expect(javascriptReadLineIn("wrote 3 summaries\n")).toBeUndefined();
+    expect(javascriptReadLinesIn("wrote 3 summaries\n")).toBe("");
+  });
+});
+
+describe("a second extract, after a change in such a project", () => {
+  const PARTS = ROUTE.replace("/gadgets", "/parts");
+  const readTwice = async (
+    how: Parameters<typeof extractRepo>[0],
+    change: Record<string, unknown>,
+  ): Promise<{ first: RepoRead; second: RepoRead }> => {
+    write(EXPRESS_APP);
+    const first = await extractRepo(how);
+    write(change);
+    how?.kept?.startRead();
+    return { first, second: await extractRepo(how) };
+  };
+
+  it.each([
+    ["with the cache", () => ({ noCache: false })],
+    ["in a server", () => ({ kept: new KeptAdapters() })],
+  ])("reads a new JavaScript file and counts it, %s", async (_how, how) => {
+    const { first, second } = await readTwice(how(), { "parts.js": PARTS });
+
+    expect(first.routes).toEqual(["/gadgets", "/health"]);
+    expect(first.stderr).toContain("suss reads 1 JavaScript file that");
+    expect(second.routes).toEqual(["/gadgets", "/health", "/parts"]);
+    expect(second.stderr).toContain("suss reads 2 JavaScript files that");
+  });
+
+  it.each([
+    ["with the cache", () => ({ noCache: false })],
+    ["in a server", () => ({ kept: new KeptAdapters() })],
+  ])(
+    "drops the JavaScript once somebody writes allowJs false, %s",
+    async (_how, how) => {
+      const { first, second } = await readTwice(how(), TURNED_OFF);
+
+      expect(first.routes).toEqual(["/gadgets", "/health"]);
+      expect(second.routes).toEqual(["/health"]);
+      expect(second.stderr).toContain("because it sets `allowJs` to false");
+    },
+  );
+
+  it("says the same when nothing changed", async () => {
+    const { first, second } = await readTwice({ noCache: false }, {});
+
+    expect(second.routes).toEqual(first.routes);
+    expect(second.stderr).toContain(READ);
   });
 });
 

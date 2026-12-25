@@ -1895,6 +1895,7 @@ export {
   projectFileStamp,
   runDigest,
 } from "./adapterStamp.js";
+export { isBuiltFile } from "./builtJavaScript.js";
 export { createCacheLayer, ownersWhereWritten } from "./cache.js";
 export { CACHE_BUDGET_ENV, DEFAULT_CACHE_BUDGET } from "./cacheEviction.js";
 export {

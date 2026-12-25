@@ -29,7 +29,7 @@ import {
 import { withoutIncludedPacks } from "./includedPacks.js";
 import { readerFoundNothing, valuesFor } from "./init.js";
 import { findInitTargets } from "./initTargets.js";
-import { javascriptReadLineIn } from "./javascriptLeftOut.js";
+import { javascriptReadLinesIn } from "./javascriptLeftOut.js";
 import { splitSpec } from "./packSpec.js";
 import {
   PROJECT_FILE,
@@ -866,7 +866,7 @@ const PROGRESS_LINE: {
         ? `failed after ${took}\n      ${failureText(event.result.failure)}`
         : `${summaryCount(event.result.summaries)} in ${took}`;
     const output = event.output ?? "";
-    const shown = quiet ? (javascriptReadLineIn(output) ?? "") : output;
+    const shown = quiet ? javascriptReadLinesIn(output) : output;
     const printed = shown.trim() === "" ? "" : `${indented(shown)}\n`;
     return `  ${place} ${event.command}: ${outcome}\n${printed}`;
   },

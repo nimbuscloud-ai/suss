@@ -58,7 +58,7 @@ TypeScript leaves JavaScript out unless the tsconfig sets `allowJs`. In an app t
 suss reads 340 JavaScript files that tsconfig.json doesn't include, such as server.js, which package.json points to. To leave them out, add their folder to the `exclude` in that tsconfig, or set its `allowJs` to false.
 ```
 
-Neither change affects what TypeScript compiles, because it leaves these files out already.
+Adding to `exclude` doesn't change what TypeScript compiles, because it leaves these files out already. If your tsconfig sets `allowJs` to true now, setting it to false does change that.
 
 When the tsconfig says to leave JavaScript out, suss does that and tells you how many files it was:
 
@@ -88,6 +88,14 @@ A bare `suss check` uses it when the read in `suss.json` has `"project": "tsconf
 suss reads the JavaScript a tsconfig doesn't include in three cases: package.json points to one of the files, there are more than 20 of them, or the tsconfig doesn't include any file. A single launcher listed under `bin` isn't enough.
 
 A few scripts outside the tsconfig aren't read. When one of them serves requests, suss prints that it left them out. Otherwise their count is only in [the note beside the summaries](/reference/cli/extract#incomplete-reads) and in `check --json`. Tests, tooling, bundles and compiled code don't count at all.
+
+suss also leaves out a file that a bundler or a minifier wrote, whatever its name is. It looks at the text of the file for that, and prints a second line:
+
+```
+suss leaves out 3 more JavaScript files, such as assets/main-BorGl0DA.js, because a build tool wrote them. To read them, pass them to `suss extract` with --files.
+```
+
+When your own code imports one of those files, suss still follows the import into it.
 
 Without a tsconfig, suss reads all of a project's JavaScript.
 

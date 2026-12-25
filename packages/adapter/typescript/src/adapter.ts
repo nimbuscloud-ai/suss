@@ -386,7 +386,7 @@ import type {
   ValueRef,
   WrapperReference,
 } from "@suss/behavioral-ir";
-import type { ProjectRead } from "./bootstrap/tsconfigRead.js";
+import type { ProjectRead, TsconfigRead } from "./bootstrap/tsconfigRead.js";
 import type { FunctionRoot } from "./conditions.js";
 import type { RolePositions } from "./parameterRoles.js";
 import type { ReachableCandidate } from "./resolve/functionBehind.js";
@@ -3244,6 +3244,8 @@ export interface TypeScriptAdapterConfig extends CacheListeners {
   skipFailedFiles?: boolean;
   onTiming?: (report: TimingReport) => void;
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
+  /** Called with the run's read of the tsconfig, on a run the cache serves too. `extractFromFiles` doesn't read it. */
+  onTsconfigRead?: (read: TsconfigRead) => void;
   /** Not called on a cache hit, where no stage ran. */
   onExtractionReport?: (report: ExtractionReport) => void;
   /** Called with what the run could not read, on a run the cache serves too. */
@@ -3372,9 +3374,10 @@ function sourceOf({
   tsConfigFilePath,
   walkedDirectory,
   directory,
+  onTsconfigRead,
 }: TypeScriptAdapterConfig): ProjectSource | null {
   if (tsConfigFilePath !== undefined) {
-    return tsconfigSource(tsConfigFilePath, walkedDirectory);
+    return tsconfigSource(tsConfigFilePath, walkedDirectory, onTsconfigRead);
   }
   return directory === undefined ? null : folderSource(directory);
 }
