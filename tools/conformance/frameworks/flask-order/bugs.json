@@ -1,21 +1,6 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "path": "/reassign/kept" },
-      "missing": true,
-      "bug": "Flask-RESTX mounts the second Namespace assigned to ns under /reassign and serves GET /reassign/kept. suss loses the route when a second Namespace is assigned to the same variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/reassign-first/a" },
-      "missing": true,
-      "bug": "Flask-RESTX mounts the first Namespace assigned to both under /reassign-first and serves GET /reassign-first/a. suss loses the route when a second Namespace is assigned to the same variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/reassign-second/b" },
-      "missing": true,
-      "bug": "Flask-RESTX mounts the second Namespace assigned to both under /reassign-second and serves GET /reassign-second/b. suss loses the route when a second Namespace is assigned to the same variable."
-    },
-    {
       "row": { "kind": "route", "path": "/if-kept/base" },
       "missing": true,
       "bug": "Flask-RESTX keeps the original kept_if Namespace when the if branch is not taken and serves GET /if-kept/base. suss loses the route when a second Namespace is assigned to the same variable."
@@ -336,6 +321,45 @@
         "statuses": [419]
       },
       "bug": "Flask always sends 200 from GET /overwrite-key. Because suss attaches 419 from @app.before_request to every route on app, check flags getOverwriteKey for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /reassign-first/a",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getReassignFirst",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /reassign-first/a. Because suss attaches 419 from @app.before_request to every route on app, check flags getReassignFirst for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /reassign-second/b",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getReassignSecond",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /reassign-second/b. Because suss attaches 419 from @app.before_request to every route on app, check flags getReassignSecond for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /reassign/kept",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getReassignKept",
+        "statuses": [419]
+      },
+      "bug": "Flask always sends 200 from GET /reassign/kept. Because suss attaches 419 from @app.before_request to every route on app, check flags getReassignKept for not handling 419."
     }
   ]
 }
