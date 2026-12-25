@@ -20,13 +20,14 @@ import { boundaryKey, withOptionalFormat } from "@suss/ir-core";
 import { servesFormat } from "./discovery.js";
 
 import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
-import type { PackTally } from "@suss/extractor";
+import type { PackTally, RunReads } from "@suss/extractor";
 import type { ControllerActions, RubyPack } from "./pack.js";
 
 export function stampRubyServedBeside(
   summaries: readonly BehavioralSummary[],
   packs: readonly RubyPack[],
   tallyOf: (pack: string) => PackTally | undefined,
+  reads: RunReads,
 ): void {
   for (const pack of packs) {
     if (pack.servedBeside === undefined) {
@@ -41,7 +42,7 @@ export function stampRubyServedBeside(
     const served = routesServed(summaries, pack.name);
     const { staticDirectories, otherMethods } = pack.servedBeside;
     const entries = [
-      ...staticDirectoryEntries(root, staticDirectories),
+      ...staticDirectoryEntries(root, staticDirectories, reads),
       ...patterns.flatMap((pattern) => [
         ...runPackHook(
           tallyOf(pack.name),

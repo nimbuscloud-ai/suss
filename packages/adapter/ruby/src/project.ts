@@ -46,6 +46,7 @@ import {
   noopTimer,
   ownersWhereWritten,
   pooledWords,
+  RunReads,
   runDigest,
   runPackHook,
   runRootOf,
@@ -1411,7 +1412,13 @@ async function runRuby(
   const dependencies = importedFilesByFile(db, displayPathOf);
   stampModuleImports(summaries, (file) => dependencies.get(file) ?? []);
   stampModules(summaries, declaredModules, options.workspaceRoot);
-  stampRubyServedBeside(summaries, options.packs, (name) => tallies.get(name));
+  const readByRun = new RunReads();
+  stampRubyServedBeside(
+    summaries,
+    options.packs,
+    (name) => tallies.get(name),
+    readByRun,
+  );
 
   for (const summary of summaries) {
     const absoluteFile =
@@ -1466,12 +1473,9 @@ async function runRuby(
       return;
     }
     try {
-      await cache.layer.write(
-        cache.input,
-        summaries,
-        unread,
-        log === null || ledger === null || overBudget
-          ? undefined
+      await cache.layer.write(cache.input, summaries, unread, {
+        ...(log === null || ledger === null || overBudget
+          ? { roots: [], owners: summaries.map(() => []) }
           : rubyAttribution({
               summaries,
               walkedFileOf: (locationFile) => walkedFiles.get(locationFile),
@@ -1492,8 +1496,9 @@ async function runRuby(
                   changesSince,
                 ),
               ),
-            }),
-      );
+            })),
+        readByRun,
+      });
     } catch {
       // A failed cache write must not fail the extract.
     }

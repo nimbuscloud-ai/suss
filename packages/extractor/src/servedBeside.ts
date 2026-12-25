@@ -16,14 +16,13 @@ import {
   withServedBesideMetadata,
 } from "@suss/behavioral-ir";
 
-import { RunReads } from "./runReads.js";
-
 import type {
   BehavioralSummary,
   HttpMetadata,
   ServedBesideEntry,
 } from "@suss/behavioral-ir";
 import type { OtherMethods } from "./framework.js";
+import type { RunReads } from "./runReads.js";
 
 /**
  * Writes the pack's statement on each unit the pack recognized that serves
@@ -93,13 +92,13 @@ function withOtherMethods(
 /**
  * The files each static directory serves for GET: a file at the top at
  * its own path, and a directory as every path under it. A directory is
- * read against `root` unless it is absolute. An adapter that caches
- * passes the run's reads, or a new static file goes unnoticed.
+ * read against `root` unless it is absolute. `reads` has to reach the
+ * cache with the run, or the next run misses a new static file.
  */
 export function staticDirectoryEntries(
   root: string,
   directories: readonly string[],
-  reads: RunReads = new RunReads(),
+  reads: RunReads,
 ): ServedBesideEntry[] {
   return directories.flatMap((directory) =>
     reads.list(path.join(path.resolve(root, directory), "*")).map((entry) => {

@@ -383,6 +383,82 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(diagnostics[1]?.partial?.rootsReextracted).toBe(1);
     });
 
+    /** Each different list of paths that the routes say are served beside them. */
+    function servedBesideIn(json: string): Set<string> {
+      return new Set(
+        (JSON.parse(json) as BehavioralSummary[]).flatMap((summary) => {
+          const beside = readServedBesideMetadata(summary);
+          return beside === undefined
+            ? []
+            : [beside.entries.map((entry) => entry.path).join()];
+        }),
+      );
+    }
+
+    it.each<{ name: string; more: RubyPack[]; edited: string }>([
+      { name: "a run that replays files", more: [], edited: "partial" },
+      {
+        name: "a run with a pack that claims sub-units",
+        more: [
+          {
+            name: "claims",
+            protocol: "in-process",
+            discovery: [],
+            subUnits: () => [],
+          },
+        ],
+        edited: "miss",
+      },
+    ])(
+      "gives what a run without the cache gives after a static file is added and removed, in $name",
+      async ({ more, edited }) => {
+        const { files } = shopProject();
+        write("public/first.txt", "");
+        const rails = railsTestPack({
+          root: path.join(tmpDir, "app", "controllers"),
+          routesFor: (controller, action) => [
+            { method: "GET", path: `/${controller}/${action}` },
+          ],
+        });
+        const staticDirectories = [path.join(tmpDir, "public")];
+        const packs = [
+          { ...rails, servedBeside: { staticDirectories } },
+          ...more,
+        ];
+        const diagnostics: CacheDiagnostic[] = [];
+        const run = () => bothRuns(files(), packs, diagnostics);
+
+        const first = await run();
+        const unchanged = await run();
+        const second = write("public/second.txt", "");
+        const added = await run();
+        const after = await run();
+        fs.rmSync(second);
+        const removed = await run();
+
+        expect(servedBesideIn(first.cached)).toEqual(new Set(["/first.txt"]));
+        expect(servedBesideIn(added.cached)).toEqual(
+          new Set(["/first.txt,/second.txt"]),
+        );
+        expect(diagnostics.map((one) => one.kind)).toEqual([
+          "miss",
+          "hit",
+          edited,
+          "hit",
+          edited,
+        ]);
+        for (const { cached, cold } of [
+          first,
+          unchanged,
+          added,
+          after,
+          removed,
+        ]) {
+          expect(cached).toBe(cold);
+        }
+      },
+    );
+
     it("gives every route the list of what the app serves beside them, before and after an action of a declared route is removed", async () => {
       const { files } = shopProject();
       const diagnostics: CacheDiagnostic[] = [];
@@ -396,15 +472,6 @@ describe("extractRubyProject's on-disk cache", () => {
         ],
       });
       const packs = [{ ...pack, servedBeside: { staticDirectories: [] } }];
-      const listsOf = (json: string): Set<string> =>
-        new Set(
-          (JSON.parse(json) as BehavioralSummary[]).flatMap((summary) => {
-            const beside = readServedBesideMetadata(summary);
-            return beside === undefined
-              ? []
-              : [beside.entries.map((entry) => entry.path).join()];
-          }),
-        );
 
       const first = await bothRuns(files(), packs, diagnostics);
       const unchanged = await bothRuns(files(), packs, diagnostics);
@@ -421,8 +488,10 @@ describe("extractRubyProject's on-disk cache", () => {
         "partial",
         "hit",
       ]);
-      expect(listsOf(first.cold)).toEqual(new Set([""]));
-      expect(listsOf(edited.cold)).toEqual(new Set(["/OrdersController/show"]));
+      expect(servedBesideIn(first.cold)).toEqual(new Set([""]));
+      expect(servedBesideIn(edited.cold)).toEqual(
+        new Set(["/OrdersController/show"]),
+      );
       for (const { cached, cold } of [first, unchanged, edited, after]) {
         expect(cached).toBe(cold);
       }
