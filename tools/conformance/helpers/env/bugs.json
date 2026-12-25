@@ -172,19 +172,19 @@
       "case": "library-caller",
       "language": "typescript",
       "verdict": "silent",
-      "detail": "bucket BUCKET silent"
+      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out bucket without a caveat"
     },
     {
       "case": "library-caller",
       "language": "python",
       "verdict": "silent",
-      "detail": "bucket BUCKET silent"
+      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out bucket without a caveat"
     },
     {
       "case": "library-caller",
       "language": "ruby",
       "verdict": "silent",
-      "detail": "bucket BUCKET silent"
+      "detail": "bucket BUCKET silent; ask \"what calls setting\" leaves out bucket without a caveat"
     },
     {
       "case": "spread-caller",
@@ -203,6 +203,24 @@
       "language": "ruby",
       "verdict": "silent",
       "detail": "bucket BUCKET silent"
+    },
+    {
+      "case": "exported-helper",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "ask \"what calls setting\" leaves out other projects without a caveat"
+    },
+    {
+      "case": "exported-helper",
+      "language": "python",
+      "verdict": "silent",
+      "detail": "ask \"what calls setting\" leaves out other projects without a caveat"
+    },
+    {
+      "case": "exported-helper",
+      "language": "ruby",
+      "verdict": "silent",
+      "detail": "ask \"what calls setting\" leaves out other projects without a caveat"
     }
   ]
 }

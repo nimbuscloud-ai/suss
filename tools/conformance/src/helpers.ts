@@ -98,6 +98,8 @@ export interface HelperCaseSpec {
   readonly description: string;
   /** Normalized camelCase names of helper units whose unread summaries are allowed. */
   readonly helpers: readonly string[];
+  /** True when suss may miss a caller, so `what calls <helper>` needs a caveat if it leaves one out. */
+  readonly otherCallers?: true;
   /** Invocations the recorder executes to observe every access the case performs. */
   readonly invocations: readonly CallerInvocation[];
 }
@@ -188,6 +190,7 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
     description:
       "One caller gets the helper from an object, dict, or hash by a key it's given.",
     helpers: ["load"],
+    otherCallers: true,
     invocations: [
       { caller: "orders" },
       { caller: "users", args: ["load"], mayBeUnread: true },
@@ -197,12 +200,14 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
     name: "library-caller",
     description: "One caller hands the helper to a library, which calls it.",
     helpers: ["load"],
+    otherCallers: true,
     invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
   },
   {
     name: "spread-caller",
     description: "One caller spreads a list into the helper's parameters.",
     helpers: ["load"],
+    otherCallers: true,
     invocations: [{ caller: "orders" }, { caller: "users", mayBeUnread: true }],
   },
   {
@@ -210,6 +215,7 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
     description:
       "The package exports the helper, so a project suss doesn't read can call it.",
     helpers: ["load"],
+    otherCallers: true,
     invocations: [
       { caller: "orders" },
       { caller: "load", args: ["/runtime"], unknown: true },
@@ -304,6 +310,7 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
     description:
       "One caller gets the helper from an object, dict, or hash by a key it's given.",
     helpers: ["setting"],
+    otherCallers: true,
     invocations: [
       { caller: "region" },
       { caller: "bucket", args: ["setting"], mayBeUnread: true },
@@ -313,6 +320,7 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
     name: "library-caller",
     description: "One caller hands the helper to a library, which calls it.",
     helpers: ["setting"],
+    otherCallers: true,
     invocations: [
       { caller: "region" },
       { caller: "bucket", mayBeUnread: true },
@@ -322,6 +330,7 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
     name: "spread-caller",
     description: "One caller spreads a list into the helper's parameters.",
     helpers: ["setting"],
+    otherCallers: true,
     invocations: [
       { caller: "region" },
       { caller: "bucket", mayBeUnread: true },
@@ -332,6 +341,7 @@ export const ENV_HELPER_CASES: readonly HelperCaseSpec[] = [
     description:
       "The package exports the helper, so a project suss doesn't read can call it.",
     helpers: ["setting"],
+    otherCallers: true,
     invocations: [
       { caller: "region" },
       { caller: "setting", args: ["RUNTIME_KEY"], unknown: true },
@@ -886,6 +896,65 @@ export function askQuestionsFor(
     ];
   }
   return [];
+}
+
+/** Asks who calls the case's helper, by the name the helper has in that language. */
+export function callerListQuestion(
+  spec: HelperCaseSpec,
+  language: HelperLanguage,
+): string {
+  const helper = spec.helpers[0];
+  return `what calls ${language === "typescript" ? helper : toSnakeCase(helper)}`;
+}
+
+const VERDICTS_FROM_BEST: readonly Verdict[] = [
+  "right",
+  "in doubt",
+  "missing",
+  "silent",
+  "wrong",
+];
+
+function worseOf(one: Verdict, other: Verdict): Verdict {
+  return VERDICTS_FROM_BEST.indexOf(one) > VERDICTS_FROM_BEST.indexOf(other)
+    ? one
+    : other;
+}
+
+/**
+ * Grades the list of the helper's callers on top of the case's own grade.
+ * A list with every caller that ran is right, and so is one with a caveat.
+ * Any other list is `silent`, since it looks as if nobody else calls the
+ * helper. The case keeps its own mistakes in the detail, so that a fix for
+ * one of the two shows.
+ */
+export function gradeCallerList(
+  graded: GradeResult,
+  spec: HelperCaseSpec,
+  expected: readonly ExpectedAccess[],
+  answer: AskJson,
+): GradeResult {
+  const listed = new Set(
+    answer.items.map(({ unit }) => normalizeUnitName(unit ?? "")),
+  );
+  const callers = new Set(expected.map(({ caller }) => caller));
+  // The recorder calls an exported helper itself, as another project would.
+  const leftOut = [...callers]
+    .filter((caller) => !listed.has(caller))
+    .map((caller) =>
+      spec.helpers.includes(caller) ? "other projects" : caller,
+    );
+  if (leftOut.length === 0 || answer.caveats.length > 0) {
+    return graded;
+  }
+
+  const mistake = `ask "${answer.question}" leaves out ${leftOut.join(", ")} without a caveat`;
+  return {
+    ...graded,
+    verdict: worseOf(graded.verdict, "silent"),
+    detail:
+      graded.verdict === "right" ? mistake : `${graded.detail}; ${mistake}`,
+  };
 }
 
 function formatTarget(verb: string | null, target: string): string {

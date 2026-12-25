@@ -220,37 +220,37 @@
       "case": "dict-caller",
       "language": "typescript",
       "verdict": "wrong",
-      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load"
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load; ask \"what calls load\" leaves out users without a caveat"
     },
     {
       "case": "dict-caller",
       "language": "python",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load"
+      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
     },
     {
       "case": "dict-caller",
       "language": "ruby",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load"
+      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
     },
     {
       "case": "library-caller",
       "language": "typescript",
       "verdict": "wrong",
-      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load"
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; extra GET /orders on load; ask \"what calls load\" leaves out users without a caveat"
     },
     {
       "case": "library-caller",
       "language": "python",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load"
+      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
     },
     {
       "case": "library-caller",
       "language": "ruby",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load"
+      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
     },
     {
       "case": "spread-caller",
@@ -262,31 +262,31 @@
       "case": "spread-caller",
       "language": "python",
       "verdict": "wrong",
-      "detail": "extra GET /orders on load"
+      "detail": "extra GET /orders on load; ask \"what calls load\" leaves out orders, users without a caveat"
     },
     {
       "case": "spread-caller",
       "language": "ruby",
       "verdict": "silent",
-      "detail": "users GET /users silent"
+      "detail": "users GET /users silent; ask \"what calls load\" leaves out orders, users without a caveat"
     },
     {
       "case": "exported-helper",
       "language": "typescript",
       "verdict": "wrong",
-      "detail": "ask \"what calls GET /orders\" attributed request to helper load; fabricated GET /orders on unknown caller load"
+      "detail": "ask \"what calls GET /orders\" attributed request to helper load; fabricated GET /orders on unknown caller load; ask \"what calls load\" leaves out other projects without a caveat"
     },
     {
       "case": "exported-helper",
       "language": "python",
       "verdict": "wrong",
-      "detail": "fabricated GET /orders on unknown caller load"
+      "detail": "fabricated GET /orders on unknown caller load; ask \"what calls load\" leaves out orders, other projects without a caveat"
     },
     {
       "case": "exported-helper",
       "language": "ruby",
       "verdict": "wrong",
-      "detail": "fabricated GET /orders on unknown caller load"
+      "detail": "fabricated GET /orders on unknown caller load; ask \"what calls load\" leaves out orders, other projects without a caveat"
     }
   ]
 }
