@@ -2,7 +2,6 @@ export {
   type CalleeOutcome,
   calleeOutcomeOf,
   calleeOutcomes,
-  couldBeSettled,
   returnedOutcome,
   returnedValues,
   writtenSourcesOf,
@@ -197,6 +196,11 @@ export {
 } from "./runsCall.js";
 export { ELEMENTS_RUN_QUESTION, readElementsRun } from "./runsElement.js";
 export { explainResolvedKey, proofRules } from "./session.js";
+export {
+  couldBeSettled,
+  type SettlingFact,
+  settlingFacts,
+} from "./settlingFacts.js";
 export {
   answersFor,
   earlierBuildsOf,

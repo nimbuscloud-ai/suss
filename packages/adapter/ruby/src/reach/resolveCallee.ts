@@ -44,7 +44,11 @@ import {
   SENDING_METHODS,
   TAP_METHOD,
 } from "../facts/languageWords.js";
-import { RUBY_PROGRAM, resolveValues } from "../facts/resolve.js";
+import {
+  RUBY_PROGRAM,
+  RUBY_SETTLING_FACTS,
+  resolveValues,
+} from "../facts/resolve.js";
 import {
   classLocalsAt,
   nodeId,
@@ -495,7 +499,8 @@ export function mightReadAsACall(
     return true;
   }
   return (
-    spelling.kind === "receiver" && couldBeSettled(ctx.facts, spelling.key)
+    spelling.kind === "receiver" &&
+    couldBeSettled(ctx.facts, spelling.key, RUBY_SETTLING_FACTS)
   );
 }
 
