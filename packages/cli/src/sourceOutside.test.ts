@@ -1,0 +1,418 @@
+/**
+ * A project whose only manifest is in a folder of its own, such as
+ * `install/package.json` with the app in `src`, in each language. The
+ * folder above is read as the project when its own files use a library
+ * that manifest lists. Otherwise the source outside is listed as not read.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { checkDir } from "./check.js";
+import { extract } from "./extract.js";
+import { findInitTargets } from "./initTargets.js";
+import { declaredReads, readProjectInto } from "./projectRead.js";
+import { readSummaries } from "./summaryFile.js";
+import { summaryFilesAmong, unreadRecordIn } from "./summaryFolder.js";
+
+import type { UnreadPart } from "@suss/behavioral-ir";
+
+let repo: string;
+let previousExitCode: typeof process.exitCode;
+
+beforeEach(() => {
+  repo = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "suss-source-outside-")),
+  );
+  previousExitCode = process.exitCode;
+  process.exitCode = undefined;
+});
+
+afterEach(() => {
+  process.exitCode = previousExitCode;
+  fs.rmSync(repo, { recursive: true, force: true });
+});
+
+function write(files: Record<string, string>): void {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(repo, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+}
+
+interface Read {
+  /** Each route as `GET /orders src/server.js`, once for every time a read found it. */
+  routes: string[];
+  /** The operations a check calls unimplemented. */
+  unimplemented: string[];
+  contracts: unknown[];
+  notes: string[];
+  unread: UnreadPart[];
+}
+
+interface ReportedFinding {
+  kind: string;
+  boundary: { semantics: { method: string; path: string } };
+}
+
+/** What a bare `suss check` reads and says. */
+async function checked(): Promise<Read> {
+  const out = path.join(repo, ".suss");
+  fs.mkdirSync(out, { recursive: true });
+  await readProjectInto(repo, out, await declaredReads(repo), { quiet: true });
+
+  const summaries = summaryFilesAmong(fs.readdirSync(out)).flatMap((file) =>
+    readSummaries(path.join(out, file)),
+  );
+  const report = path.join(repo, "report.json");
+  checkDir({ dir: out, allowEmpty: true, json: true, output: report });
+  const { findings, unchecked, run } = JSON.parse(
+    fs.readFileSync(report, "utf8"),
+  );
+  return {
+    routes: summaries
+      .filter((summary) => summary.kind === "handler")
+      .filter((summary) => /\.(js|ts|py|rb)$/.test(summary.location.file))
+      .flatMap((summary) => {
+        const semantics = summary.identity.boundaryBinding?.semantics;
+        return semantics?.name === "rest"
+          ? [`${semantics.method} ${semantics.path} ${summary.location.file}`]
+          : [];
+      })
+      .sort(),
+    unimplemented: (findings as ReportedFinding[])
+      .filter((finding) => finding.kind === "contractOperationUnimplemented")
+      .map(({ boundary: { semantics } }) =>
+        [semantics.method, semantics.path].join(" "),
+      ),
+    contracts: unchecked?.contracts ?? [],
+    notes: ((run ?? []) as Array<{ kind: string; description: string }>)
+      .filter((note) => note.kind === "contractUnpaired")
+      .map((note) => note.description),
+    unread: unreadRecordIn(out).filter(
+      (part) => part.kind === "sourceOutsideProjects",
+    ),
+  };
+}
+
+const spec = (...paths: string[]): string =>
+  JSON.stringify({
+    openapi: "3.0.0",
+    info: { title: "Shop", version: "1" },
+    paths: Object.fromEntries(
+      paths.map((one) => [
+        one,
+        { get: { responses: { "200": { description: "ok" } } } },
+      ]),
+    ),
+  });
+
+const expressRoutes = (...paths: string[]): string =>
+  [
+    'const express = require("express");',
+    "const app = express();",
+    ...paths.map(
+      (one) =>
+        `app.get("${one}", (req, res) => res.status(200).json({ ok: true }));`,
+    ),
+    "app.listen(3000);",
+    "",
+  ].join("\n");
+
+const fastapiRoutes = (...paths: string[]): string =>
+  [
+    "from fastapi import FastAPI",
+    "",
+    "app = FastAPI()",
+    ...paths.flatMap((one) => [
+      "",
+      "",
+      `@app.get("${one}")`,
+      `def ${one.slice(1)}():`,
+      "    return []",
+    ]),
+    "",
+  ].join("\n");
+
+const controller = (name: string): string =>
+  `class ${name}Controller < ApplicationController\n  def index\n    render json: [], status: :ok\n  end\nend\n`;
+const APPLICATION_CONTROLLER =
+  "class ApplicationController < ActionController::API\nend\n";
+const RAILS_ROUTES = `Rails.application.routes.draw do
+  get "/orders", to: "orders#index"
+  get "/customers", to: "customers#index"
+end
+`;
+
+const EXPRESS_MANIFEST = JSON.stringify({
+  name: "shop",
+  dependencies: { express: "^4.18.0" },
+});
+
+/** The app outside the folder with the manifest, and a second server inside it. */
+const EXPRESS_PROJECT = {
+  "openapi.json": spec("/orders", "/customers", "/install"),
+  "install/package.json": EXPRESS_MANIFEST,
+  "install/web.js": expressRoutes("/install"),
+  "src/server.js": expressRoutes("/orders", "/customers"),
+  "src/stock.js":
+    'exports.stock = async () => fetch("https://stock.example.com/items");\n',
+};
+
+describe("a project whose manifest is in a folder below its source", () => {
+  it("reads the source of both once in TypeScript and JavaScript", async () => {
+    write(EXPRESS_PROJECT);
+
+    const read = await checked();
+
+    expect(read).toEqual({
+      routes: [
+        "GET /customers src/server.js",
+        "GET /install install/web.js",
+        "GET /orders src/server.js",
+      ],
+      unimplemented: [],
+      contracts: [],
+      notes: [],
+      unread: [],
+    });
+  }, 120_000);
+
+  it("reads the source of both once in Python", async () => {
+    write({
+      "openapi.json": spec("/orders", "/customers", "/install"),
+      "install/requirements.txt": "fastapi==0.115.0\n",
+      "install/web.py": fastapiRoutes("/install"),
+      "shop/server.py": fastapiRoutes("/orders", "/customers"),
+      "shop/stock.py": "def stock():\n    return 3\n",
+    });
+
+    const read = await checked();
+
+    expect(read).toEqual({
+      routes: [
+        "GET /customers shop/server.py",
+        "GET /install install/web.py",
+        "GET /orders shop/server.py",
+      ],
+      unimplemented: [],
+      contracts: [],
+      notes: [],
+      unread: [],
+    });
+  }, 120_000);
+
+  it("reads the source of both once in Ruby", async () => {
+    write({
+      "openapi.json": spec("/orders", "/customers"),
+      "install/Gemfile":
+        'source "https://rubygems.org"\ngem "rails", "~> 7.1"\n',
+      "install/Gemfile.lock":
+        "GEM\n  remote: https://rubygems.org/\n  specs:\n    rails (7.1.3)\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  rails (~> 7.1)\n",
+      "install/ready.rb": "def ready\n  true\nend\n",
+      "config/application.rb":
+        'require "rails/all"\n\nmodule Shop\n  class Application < Rails::Application\n  end\nend\n',
+      "config/routes.rb": RAILS_ROUTES,
+      "app/controllers/application_controller.rb": APPLICATION_CONTROLLER,
+      "app/controllers/orders_controller.rb": controller("Orders"),
+      "app/controllers/customers_controller.rb": controller("Customers"),
+    });
+
+    const read = await checked();
+
+    expect(read).toEqual({
+      routes: [
+        "GET /customers app/controllers/customers_controller.rb",
+        "GET /orders app/controllers/orders_controller.rb",
+      ],
+      unimplemented: [],
+      contracts: [],
+      notes: [],
+      unread: [],
+    });
+  }, 120_000);
+
+  it("says which manifest led to each pack, and lists the project once", async () => {
+    write(EXPRESS_PROJECT);
+
+    const targets = await findInitTargets(repo);
+
+    expect(targets.map((target) => target.directory)).toEqual(["."]);
+    expect(
+      targets[0]?.report.suggestions.map(({ name, because }) => ({
+        name,
+        because,
+      })),
+    ).toContainEqual({
+      name: "express",
+      because: expect.stringContaining("install/package.json"),
+    });
+  });
+
+  it("still reports an operation nothing implements once the whole project is read", async () => {
+    write({ ...EXPRESS_PROJECT, "openapi.json": spec("/orders", "/refunds") });
+
+    const read = await checked();
+
+    expect(read.unimplemented).toEqual(["GET /refunds"]);
+    expect(read.contracts).toEqual([]);
+  }, 120_000);
+});
+
+/** Two services with a manifest each, and less code beside them than in them. */
+const TWO_SERVICES = {
+  "openapi.json": spec("/orders", "/customers"),
+  "orders/package.json": EXPRESS_MANIFEST,
+  "orders/server.js": expressRoutes("/orders"),
+  "orders/stock.js": "exports.stock = () => 3;\n",
+  "refunds/package.json": EXPRESS_MANIFEST,
+  "refunds/server.js": expressRoutes("/refunds"),
+  "refunds/stock.js": "exports.stock = () => 3;\n",
+};
+
+describe("source beside folders that are projects of their own", () => {
+  it("leaves each service its own read, and lists the operations the code beside them may serve", async () => {
+    write({ ...TWO_SERVICES, "shared/server.js": expressRoutes("/customers") });
+
+    const read = await checked();
+
+    expect(read.routes).toEqual([
+      "GET /orders server.js",
+      "GET /refunds server.js",
+    ]);
+    expect(read.unimplemented).toEqual([]);
+    expect(read.contracts).toEqual([
+      expect.objectContaining({
+        operations: 1,
+        served: 1,
+        reason: "serverNotRead",
+        notRead: ["shared/server.js, which the express pack would read"],
+      }),
+    ]);
+    expect(read.notes).toEqual([
+      "openapi.json declares 2 operations, and suss found the code for 1. suss didn't read shared/server.js, which the express pack would read. The other 1 operation may be served there, so it isn't reported as unimplemented.",
+    ]);
+    expect(read.unread).toEqual([
+      expect.objectContaining({
+        directory: ".",
+        projects: ["orders", "refunds"],
+        count: 1,
+        example: "shared/server.js",
+        serves: { pack: "express", file: "shared/server.js" },
+      }),
+    ]);
+  }, 120_000);
+
+  const browserFiles = Object.fromEntries(
+    Array.from({ length: 41 }, (_, at) => [
+      `themes/page${at}.js`,
+      "document.title = 'Shop';\n",
+    ]),
+  );
+
+  it.each([
+    [
+      "a script for the docs",
+      { "docs/docs.js": "window.search = () => {};\n" },
+    ],
+    ["files for the browser", browserFiles],
+  ])(
+    "still reports an unimplemented operation beside %s",
+    async (_, files) => {
+      write({ ...TWO_SERVICES, ...files });
+
+      const read = await checked();
+
+      expect(read.unimplemented).toEqual(["GET /customers"]);
+      expect(read.contracts).toEqual([]);
+    },
+    120_000,
+  );
+
+  it("lists the source left out by a suss.json that reads the subfolder alone", async () => {
+    write({
+      ...EXPRESS_PROJECT,
+      "install/web.js": expressRoutes("/orders"),
+      "suss.json": JSON.stringify({
+        version: 1,
+        read: [
+          {
+            kind: "extract",
+            language: "typescript",
+            dir: "install",
+            packs: ["express"],
+          },
+          { kind: "contract", from: "openapi", file: "openapi.json" },
+        ],
+      }),
+    });
+
+    const read = await checked();
+
+    expect(read.routes).toEqual(["GET /orders web.js"]);
+    expect(read.unimplemented).toEqual([]);
+    expect(read.contracts).toEqual([
+      expect.objectContaining({ operations: 2, served: 1 }),
+    ]);
+  }, 120_000);
+});
+
+describe("a server a tsconfig leaves out", () => {
+  const LEFT_OUT = {
+    "openapi.json": spec("/orders", "/customers"),
+    "package.json": EXPRESS_MANIFEST,
+    "tsconfig.json": "{}",
+    "src/orders.ts":
+      'import express from "express";\n\nconst app = express();\napp.get("/orders", (_req, res) => { res.status(200).json([]); });\n',
+  };
+
+  it("doesn't have its operations called unimplemented", async () => {
+    write({ ...LEFT_OUT, "legacy/server.js": expressRoutes("/customers") });
+
+    const read = await checked();
+
+    expect(read.routes).toEqual(["GET /orders src/orders.ts"]);
+    expect(read.unimplemented).toEqual([]);
+    expect(read.contracts).toEqual([
+      expect.objectContaining({
+        operations: 1,
+        reason: "serverNotRead",
+        notRead: ["legacy/server.js, which the express pack would read"],
+      }),
+    ]);
+  }, 120_000);
+
+  it("leaves a finding alone when the files left out don't serve requests", async () => {
+    write({ ...LEFT_OUT, "scripts/build.js": "exports.build = () => {};\n" });
+
+    const read = await checked();
+
+    expect(read.unimplemented).toEqual(["GET /customers"]);
+    expect(read.contracts).toEqual([]);
+  }, 120_000);
+
+  it("is in the record of a run of `suss extract` too", async () => {
+    write({ ...LEFT_OUT, "legacy/server.js": expressRoutes("/customers") });
+    const out = path.join(repo, "summaries");
+    fs.mkdirSync(out);
+
+    await extract({
+      dir: repo,
+      frameworks: ["express"],
+      noCache: true,
+      output: path.join(out, "code.json"),
+    });
+
+    expect(
+      unreadRecordIn(out).filter((part) => part.kind === "javascriptLeftOut"),
+    ).toEqual([
+      expect.objectContaining({
+        serves: { pack: "express", file: "legacy/server.js" },
+      }),
+    ]);
+  }, 120_000);
+});

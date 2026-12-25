@@ -21,6 +21,7 @@ import {
 } from "@suss/adapter-typescript/project-files";
 import {
   describeJavaScriptLeftOut,
+  describeSourceOutside,
   isLeftOutWorthSaying,
 } from "@suss/behavioral-ir";
 import { describesOperations, describesTypes } from "@suss/contract-graphql";
@@ -64,7 +65,10 @@ import {
 import { bold, cyan, dim, green, yellow } from "./style.js";
 import { dependenciesThroughLocalPackages } from "./workspaces.js";
 
-import type { JavaScriptLeftOut } from "@suss/behavioral-ir";
+import type {
+  JavaScriptLeftOut,
+  SourceOutsideProjects,
+} from "@suss/behavioral-ir";
 import type {
   Ecosystem,
   PackConfiguration,
@@ -79,6 +83,7 @@ import type {
   UnreadDependencies,
 } from "./dependencyManifests.js";
 import type { Language } from "./language.js";
+import type { NamedPack } from "./libraryUse.js";
 
 export type { PackConfiguration };
 
@@ -113,6 +118,14 @@ export interface PackSuggestion {
   configuration?: PackConfiguration;
   /** True when a package of this repository the project depends on declares the library, rather than the project itself. */
   throughLocalPackage?: boolean;
+  /** The folder below the project, relative to it, whose manifest lists the library when the project has none that does. */
+  listedIn?: string;
+}
+
+/** A folder below a project, relative to it, with a manifest for `language` that the project's own code goes by. */
+export interface ManifestBelow {
+  language: Language;
+  directory: string;
 }
 
 export interface InitReport {
@@ -134,8 +147,14 @@ export interface InitReport {
   emptyExtracts?: EmptyExtract[];
   /** JavaScript here that the tsconfig an extract would use doesn't include, with paths relative to the root. Only `withReadableCode` fills it. */
   javascriptLeftOut?: JavaScriptLeftOut;
+  /** Source here that is in no folder with a manifest, by language, with paths relative to the root. Only `findInitTargets` fills it, for the folder init ran in. */
+  sourceOutside?: SourceOutside[];
   /** Set for a workspace package with no entry point of its own, which the packages that import it read. Only `withSharedLibraries` fills it. */
   sharedLibrary?: SharedLibrary;
+}
+
+export interface SourceOutside extends SourceOutsideProjects {
+  language: Language;
 }
 
 export interface SharedLibrary {
@@ -363,7 +382,11 @@ function textOf(file: string): string {
   }
 }
 
-export async function inspectProject(root: string): Promise<InitReport> {
+/** What suss can read in a project. `below` are manifests in folders below it to go by as well as its own. */
+export async function inspectProject(
+  root: string,
+  below: readonly ManifestBelow[] = [],
+): Promise<InitReport> {
   const resolved = path.resolve(root);
   const packs = await builtinDeclarations();
   const suggestions: PackSuggestion[] = [];
@@ -378,7 +401,7 @@ export async function inspectProject(root: string): Promise<InitReport> {
     suggestions.push(suggestion);
   };
 
-  const declared = declaredLibraries(resolved);
+  const declared = declaredLibraries(resolved, below);
   for (const library of declared.named) {
     for (const pack of packs) {
       const dependency = pack.declares.dependencies.find(
@@ -409,6 +432,9 @@ export async function inspectProject(root: string): Promise<InitReport> {
         ...(library.inLocalPackage === true
           ? { throughLocalPackage: true }
           : {}),
+        ...(library.listedIn === undefined
+          ? {}
+          : { listedIn: library.listedIn }),
       });
     }
   }
@@ -892,7 +918,10 @@ async function readForInit(
  * that one leaves the folder out, the extract reads nothing and fails.
  * The report also gains the JavaScript the tsconfig leaves out.
  */
-export function withReadableCode(report: InitReport): InitReport {
+export function withReadableCode(
+  report: InitReport,
+  packs: readonly NamedPack[] = [],
+): InitReport {
   const code = report.suggestions.filter(
     (suggestion) => suggestion.kind !== "contract",
   );
@@ -911,7 +940,10 @@ export function withReadableCode(report: InitReport): InitReport {
       .map(languageOf),
   );
   const leftOut = declared.has("typescript")
-    ? javascriptLeftOutOfRead(report.root)
+    ? javascriptLeftOutOfRead(
+        report.root,
+        packs.filter(({ name }) => code.some((one) => one.name === name)),
+      )
     : null;
   const read: InitReport =
     leftOut === null ? report : { ...report, javascriptLeftOut: leftOut };
@@ -960,6 +992,8 @@ interface DeclaredLibrary {
   where: string;
   /** True when a package of this repository the project depends on listed it, rather than the project itself. */
   inLocalPackage?: boolean;
+  /** The folder below the project whose manifest listed it, when that isn't the project's own. */
+  listedIn?: string;
 }
 
 interface DeclaredLibraries {
@@ -992,11 +1026,17 @@ function librariesFrom(
  * unread, because it hides its dependencies the same way an unreadable
  * manifest does.
  */
-function declaredLibraries(root: string): DeclaredLibraries {
+function declaredLibraries(
+  root: string,
+  below: readonly ManifestBelow[] = [],
+): DeclaredLibraries {
   const byLanguage = LANGUAGES.map((language) =>
     LIBRARIES_DECLARED[language](root),
   );
-  const named = byLanguage.flatMap((declared) => declared.named);
+  const named = [
+    ...byLanguage.flatMap((declared) => declared.named),
+    ...below.flatMap((manifest) => librariesBelow(root, manifest)),
+  ];
   const unread = byLanguage.flatMap((declared) => declared.unread);
 
   for (const submodule of readSubmodules(root)) {
@@ -1011,6 +1051,23 @@ function declaredLibraries(root: string): DeclaredLibraries {
   }
 
   return { named, unread };
+}
+
+/** The libraries a manifest below the project lists, with where each is written from the project. */
+export function librariesBelow(
+  root: string,
+  { language, directory }: ManifestBelow,
+): DeclaredLibrary[] {
+  return LIBRARIES_DECLARED[language](path.join(root, directory)).named.map(
+    (library) => ({
+      ...library,
+      where:
+        language === "typescript"
+          ? `${library.where} of ${path.join(directory, "package.json")}`
+          : path.join(directory, library.where),
+      listedIn: directory,
+    }),
+  );
 }
 
 /**
@@ -1249,7 +1306,8 @@ function passesItsConfig(item: PackSuggestion, projectRoot: string): boolean {
   return (
     configuration.required ||
     fs.existsSync(path.join(projectRoot, configuration.file)) ||
-    settledValues(configuration, projectRoot, item.language) !== null
+    settledValues(configuration, projectRoot, item.language, item.listedIn) !==
+      null
   );
 }
 
@@ -1460,6 +1518,7 @@ export function notReadLines(report: InitReport): string[] {
     ...sharedLibraryLines(report),
     ...emptyExtractLines(report),
     ...javascriptLeftOutLines(report),
+    ...sourceOutsideLines(report),
     ...emptyContractLines(report),
     ...coveredContractLines(report),
     ...unnamedLanguageLines(report),
@@ -1537,7 +1596,12 @@ function packConfigurationLines(
     return [`   ${cyan(item.name)} reads ${shown}, which is already here.`];
   }
 
-  const settled = settledValues(configuration, projectRoot, item.language);
+  const settled = settledValues(
+    configuration,
+    projectRoot,
+    item.language,
+    item.listedIn,
+  );
   if (settled !== null) {
     return [
       `   ${cyan(item.name)} reads ${shown}.${settled.from === undefined ? "" : ` The value comes from ${settled.from}.`}`,
@@ -1578,9 +1642,16 @@ export function settledValues(
   configuration: PackConfiguration,
   projectRoot: string,
   language?: Language,
+  /** The folder of the manifest that led to the pack, when it's below the project. */
+  listedIn?: string,
 ): SettledValues | null {
   const read = configuration.readFromProject?.(projectRoot) ?? null;
-  const database = databaseFor(configuration, projectRoot, language, read);
+  const database = databaseFor(
+    configuration,
+    projectRoot,
+    () => librariesIn(projectRoot, language, listedIn),
+    read,
+  );
   if (
     read === null &&
     database === null &&
@@ -1605,8 +1676,29 @@ export function valuesFor(
   configuration: PackConfiguration,
   projectRoot: string,
   language?: Language,
+  listedIn?: string,
 ): Record<string, unknown> | null {
-  return settledValues(configuration, projectRoot, language)?.values ?? null;
+  return (
+    settledValues(configuration, projectRoot, language, listedIn)?.values ??
+    null
+  );
+}
+
+/** The libraries the project declares in one language, or in every one. */
+function librariesIn(
+  projectRoot: string,
+  language?: Language,
+  listedIn?: string,
+): DeclaredLibrary[] {
+  if (language === undefined) {
+    return declaredLibraries(projectRoot).named;
+  }
+
+  const below =
+    listedIn === undefined ? [] : [{ language, directory: listedIn }];
+  return declaredLibraries(projectRoot, below).named.filter(
+    (library) => languageOfEcosystem(library.ecosystem) === language,
+  );
 }
 
 /**
@@ -1616,7 +1708,7 @@ export function valuesFor(
 function databaseFor(
   configuration: PackConfiguration,
   projectRoot: string,
-  language: Language | undefined,
+  libraries: () => readonly DeclaredLibrary[],
   read: ProjectValues | null,
 ): (ProjectValues & { choice?: string }) | null {
   const option = configuration.databaseOption;
@@ -1629,14 +1721,7 @@ function databaseFor(
     ...(typeof stated === "string" && read !== null
       ? [{ storageSystem: stated, from: read.from }]
       : []),
-    ...databasesDeclaredIn(
-      projectRoot,
-      declaredLibraries(projectRoot).named.filter(
-        (library) =>
-          language === undefined ||
-          languageOfEcosystem(library.ecosystem) === language,
-      ),
-    ),
+    ...databasesDeclaredIn(projectRoot, libraries()),
   ];
   const [picked, ...rest] = found;
   if (picked === undefined) {
@@ -1801,6 +1886,25 @@ function javascriptLeftOutLines(report: InitReport): string[] {
     `    ${dim(problem)}`,
     `    ${dim(fix)}`,
   ];
+}
+
+function sourceOutsideLines(report: InitReport): string[] {
+  const read = new Set(
+    report.suggestions
+      .filter((suggestion) => suggestion.kind !== "contract")
+      .map(languageOf),
+  );
+  return (report.sourceOutside ?? [])
+    .filter((outside) => !read.has(outside.language))
+    .flatMap((outside) => {
+      const said = describeSourceOutside(outside, outside.language);
+      return [
+        "",
+        `  ${yellow("!")} ${bold("Source left out")}`,
+        `    ${dim(`${said.what}, because ${said.why}.`)}`,
+        `    ${dim(said.remedy)}`,
+      ];
+    });
 }
 
 /** Languages with source in the project that no suggested pack reads. */

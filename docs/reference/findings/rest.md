@@ -308,6 +308,8 @@ When the code doesn't serve any operation of a document, its operations aren't r
 
 The document may be the contract of a service this code calls, or of a server suss couldn't read. When the code doesn't call it either, the run gets one [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about it.
 
+The code may serve some operations of a document while another server in the project wasn't read, such as JavaScript the tsconfig leaves out. The missing operations may be served there. They go in one `contractUnpaired` note together, and this finding isn't reported for them. A file counts as a server only when it uses a library that a pack reads routes from, or has a handler in it. A script or a page that wasn't read doesn't change anything.
+
 #### Route matching
 
 An operation meets a route of the same shape however each side spells the parameter. `/orders/{order_id}` is served by `/orders/:pk`.

@@ -358,6 +358,7 @@ const RUN_FINDING_OF_PART: Readonly<Record<UnreadKind, FindingPart | null>> = {
   submoduleNotCheckedOut: null,
   projectNotRead: null,
   projectNoPackRead: null,
+  sourceOutsideProjects: null,
   folderLeftOut: null,
   formatNotRead: null,
   libraryWithoutPack: null,
@@ -417,9 +418,9 @@ function findingWordsOf(
 }
 
 /**
- * A `contractUnpaired` note for each contract document whose operations
- * nothing in the run serves or calls. It is info, because suss cannot
- * tell a service this code calls from a server it could not read.
+ * A `contractUnpaired` note for each contract document with operations
+ * the run compared with nothing. It is info, because suss cannot tell
+ * whether code it didn't read serves them.
  */
 function unpairedContractFindings(
   contracts: readonly UncheckedContract[],
@@ -429,20 +430,45 @@ function unpairedContractFindings(
     const file = contract.document.startsWith(prefix)
       ? contract.document.slice(prefix.length)
       : contract.document;
-    const operations =
-      contract.operations === 1
-        ? "1 operation"
-        : `${contract.operations} operations`;
     return {
       kind: "contractUnpaired",
       severity: "info",
-      description: `${file} declares ${operations}, and suss didn't read anything that serves or calls any of them. suss didn't compare anything with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
-      remedy:
-        "If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. " +
-        "If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.",
+      ...UNPAIRED_CONTRACT_WORDS[contract.reason](file, contract),
     };
   });
 }
+
+const operationCount = (count: number): string =>
+  count === 1 ? "1 operation" : `${count} operations`;
+
+const UNPAIRED_CONTRACT_WORDS: Readonly<
+  Record<
+    UncheckedContract["reason"],
+    (
+      file: string,
+      contract: UncheckedContract,
+    ) => { description: string; remedy: string }
+  >
+> = {
+  notServedOrCalled: (file, contract) => ({
+    description: `${file} declares ${operationCount(contract.operations)}, and suss didn't read anything that serves or calls any of them. suss didn't compare anything with it. It is the contract either of a service this code calls in a way suss does not read, or of a server suss could not read, so none of its operations is reported as unimplemented.`,
+    remedy:
+      "If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. " +
+      "If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.",
+  }),
+  serverNotRead: (file, { operations, served = 0, notRead = [] }) => {
+    const [first, ...others] = notRead;
+    const more =
+      others.length === 0
+        ? ""
+        : ` There ${others.length === 1 ? "is 1 other place" : `are ${others.length} other places`} it didn't read that could serve them.`;
+    return {
+      description: `${file} declares ${operationCount(operations + served)}, and suss found the code for ${served}. suss didn't read ${first ?? "all of the server's code"}.${more} The other ${operationCount(operations)} may be served there, so ${operations === 1 ? "it isn't" : "they aren't"} reported as unimplemented.`,
+      remedy:
+        "The notes on what suss didn't read say how to have it read. Once that code is read, suss compares these operations too.",
+    };
+  },
+};
 
 /**
  * Reads a directory of summaries and runs every pass over it.

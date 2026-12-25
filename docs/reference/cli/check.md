@@ -525,7 +525,7 @@ Each finding has its `confidence` and its `causes`, as [the findings catalog](/r
 | Key | One entry for each | Fields |
 |---|---|---|
 | `unchecked.runtimeConfig` | environment read the check didn't judge | `{ runtime, reader, variable, reason }` |
-| `unchecked.contracts` | contract document the code doesn't serve or call | `{ document, source, operations, reason }` |
+| `unchecked.contracts` | contract document with operations the check didn't compare | `{ document, source, operations, reason, served?, notRead? }` |
 | `unchecked.routes` | REST call suss couldn't compare with the route it goes to | `{ consumer, name, call, reason }` |
 | `unchecked.graphqlFields` | GraphQL root field whose resolver suss didn't find, although the service may have one | `{ consumer, name, field, reason }` |
 
@@ -533,7 +533,12 @@ An environment read is listed when it's in a file the runtime loads and its hand
 
 Only a read that would otherwise have been a finding is listed. The text report prints one line for each runtime that has any.
 
-A contract document is listed when the code doesn't serve or call it, such as an OpenAPI document for another team's service. Its operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about it.
+A contract document is listed in two cases, and `operations` counts what the check didn't compare:
+
+- The code doesn't serve or call it (`notServedOrCalled`), such as an OpenAPI document for another team's service.
+- suss found the code for `served` of its operations, and didn't read a server that may have the others (`serverNotRead`). `notRead` says which one.
+
+Those operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about the document.
 
 A REST call is listed when suss couldn't tie it to a service. Without a service, suss doesn't judge whether the route it calls exists. [`restMethodOnUnknownPath`](/reference/findings/rest#restmethodonunknownpath) says when a call is judged.
 

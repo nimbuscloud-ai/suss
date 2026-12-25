@@ -7,6 +7,7 @@ import {
 } from "@suss/ir-core";
 
 import { makeSide } from "../coverage/responseMatch.js";
+import { unreadServersBeside } from "../unread/unreadServers.js";
 import { readDeclaredContract } from "./declaredContract.js";
 import { handlersServing } from "./operationMatch.js";
 
@@ -14,24 +15,31 @@ import type {
   BehavioralSummary,
   BoundaryBinding,
   Finding,
+  UnreadRecord,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "../pairing/comparedPair.js";
 
 /**
- * A contract document whose operations the run compared with nothing:
- * no extracted handler serves one and no consumer calls one. It may
- * describe a service this code calls in a way suss does not read, or a
- * server suss could not read, so its operations are not reported as
- * unimplemented.
+ * Operations of a contract document that the run compared with nothing,
+ * so they are not reported as unimplemented. With `notServedOrCalled`,
+ * no extracted handler serves any operation of the document and no
+ * consumer calls one. It may describe a service this code calls in a way
+ * suss does not read, or a server suss could not read. With
+ * `serverNotRead`, suss found handlers for the others, and code it didn't
+ * read could have the rest.
  */
 export interface UncheckedContract {
   /** The label the document's summaries have as their file, such as `openapi:openapi/ledger.json`. */
   document: string;
   /** The reader that read it, such as `openapi`. */
   source: string;
-  /** How many operations it declares. */
+  /** How many of its operations were compared with nothing. */
   operations: number;
-  reason: "notServedOrCalled";
+  reason: "notServedOrCalled" | "serverNotRead";
+  /** With `serverNotRead`, how many operations suss found a handler for. */
+  served?: number;
+  /** With `serverNotRead`, the code that could have the handlers, each worded to follow "suss didn't read". */
+  notRead?: string[];
 }
 
 /**
@@ -43,8 +51,8 @@ export interface UncheckedContract {
  * code is not in the run, so its operations are left alone, and when no
  * consumer calls one either it goes in `unchecked`. Once one operation
  * is served, the document and the code describe the same service, and a
- * declared operation with no implementation is a finding. The other
- * direction is not reported. Specs leave out routes such as health
+ * declared operation with no implementation is a finding, unless code
+ * the run didn't read could have it. The other direction is not reported. Specs leave out routes such as health
  * checks and docs on purpose, and reporting those would bury the useful
  * findings.
  */
@@ -52,6 +60,7 @@ export function checkContractCompleteness(
   summaries: BehavioralSummary[],
   compared: readonly ComparedPair[] = [],
   unchecked?: UncheckedContract[],
+  unread: UnreadRecord = [],
 ): Finding[] {
   const stubsByDocument = new Map<string, BehavioralSummary[]>();
   const implemented: BehavioralSummary[] = [];
@@ -97,17 +106,36 @@ export function checkContractCompleteness(
       continue;
     }
 
-    for (const stub of stubs) {
-      if (isServed(stub) || servedBySpanningRoute(stub, spanning)) {
-        continue;
-      }
-      const finding = unimplementedFinding(stub);
-      if (finding !== null) {
-        findings.push(finding);
-      }
+    const missing = stubs.filter(
+      (stub) => !isServed(stub) && !servedBySpanningRoute(stub, spanning),
+    );
+    const notRead = unreadServersBeside([...served.values()].flat(), unread);
+    if (missing.length > 0 && notRead.length > 0) {
+      unchecked?.push({
+        ...documentOf(document, stubs),
+        operations: missing.length,
+        reason: "serverNotRead",
+        served: stubs.length - missing.length,
+        notRead,
+      });
+      continue;
     }
+
+    findings.push(
+      ...missing.flatMap((stub) => unimplementedFinding(stub) ?? []),
+    );
   }
   return findings;
+}
+
+function documentOf(
+  document: string,
+  stubs: readonly BehavioralSummary[],
+): Pick<UncheckedContract, "document" | "source"> {
+  return {
+    document,
+    source: stubs[0]?.identity.boundaryBinding?.recognition ?? "",
+  };
 }
 
 function comparedWithNothing(
@@ -115,8 +143,7 @@ function comparedWithNothing(
   stubs: readonly BehavioralSummary[],
 ): UncheckedContract {
   return {
-    document,
-    source: stubs[0]?.identity.boundaryBinding?.recognition ?? "",
+    ...documentOf(document, stubs),
     operations: stubs.length,
     reason: "notServedOrCalled",
   };

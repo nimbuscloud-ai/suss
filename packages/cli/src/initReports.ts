@@ -147,6 +147,9 @@ export function initJson(
         ...(report.javascriptLeftOut === undefined
           ? {}
           : { javascriptLeftOut: report.javascriptLeftOut }),
+        ...(report.sourceOutside === undefined
+          ? {}
+          : { sourceOutside: report.sourceOutside }),
         unnamedLanguages: unnamedLanguages(report),
         ...(report.sharedLibrary === undefined
           ? {}
@@ -165,7 +168,12 @@ function packJson(
   const settled =
     configuration === undefined
       ? null
-      : settledValues(configuration, projectRoot, suggestion.language);
+      : settledValues(
+          configuration,
+          projectRoot,
+          suggestion.language,
+          suggestion.listedIn,
+        );
   return {
     name: suggestion.name,
     package: suggestion.packageName,

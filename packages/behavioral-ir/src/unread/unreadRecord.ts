@@ -100,6 +100,13 @@ const tsconfigProblem = {
 };
 
 /**
+ * One of the files left out that serves HTTP requests, by its text, and
+ * the pack that would read it. Absent when none shows that it does, so
+ * browser code left out never explains a route that's missing.
+ */
+const ServingFileSchema = z.object({ pack: z.string(), file: z.string() });
+
+/**
  * JavaScript in a project's folder that its tsconfig doesn't include, so
  * the read never looked for boundaries in it. Build output, tests and
  * tooling aren't counted.
@@ -117,14 +124,32 @@ const javascriptLeftOut = {
    * starts the app does.
    */
   entry: z.enum(["app", "bin"]).optional(),
+  serves: ServingFileSchema.optional(),
+};
+
+/**
+ * Source in a project's folder that is in none of the folders below it
+ * with a manifest, so `init` had no list of the libraries it uses. Tests
+ * and tooling aren't counted.
+ */
+const sourceOutsideProjects = {
+  /** The folders with a manifest in this language. */
+  projects: z.array(z.string()),
+  count: z.number(),
+  /** One of the files. */
+  example: z.string(),
+  serves: ServingFileSchema.optional(),
 };
 
 const PackConfigNeedSchema = z.object(packNeedsConfig);
 const PackPathMissingSchema = z.object(packPathMissing);
 const TsconfigProblemSchema = z.object(tsconfigProblem);
 const JavaScriptLeftOutSchema = z.object(javascriptLeftOut);
+const SourceOutsideProjectsSchema = z.object(sourceOutsideProjects);
 
+export type ServingFile = z.infer<typeof ServingFileSchema>;
 export type JavaScriptLeftOut = z.infer<typeof JavaScriptLeftOutSchema>;
+export type SourceOutsideProjects = z.infer<typeof SourceOutsideProjectsSchema>;
 export type PackConfigNeed = z.infer<typeof PackConfigNeedSchema>;
 export type PackPathMissing = z.infer<typeof PackPathMissingSchema>;
 export type TsconfigProblem = z.infer<typeof TsconfigProblemSchema>;
@@ -185,6 +210,7 @@ const RECORDED_PARTS = [
   part("projectNotRead", { packs: z.array(z.string()) }),
   /** A folder of source that suss did not find a pack for. */
   part("projectNoPackRead", {}),
+  part("sourceOutsideProjects", sourceOutsideProjects),
   /** A folder where an extract of these packs would not read anything. */
   part("folderLeftOut", { packs: z.array(z.string()), reason: z.string() }),
   /** Files in a format suss does not read, such as `.vue`. */

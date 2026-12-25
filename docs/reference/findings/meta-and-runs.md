@@ -233,13 +233,11 @@ It's a warning. A run that paired the other reads passes with this beside it. `-
 
 ### `contractUnpaired`
 
-**Severity:** info. Emitted by `suss check --dir`, by a bare `suss check`, and by the MCP `suss_check` tool, once for each contract document that the code suss read doesn't serve or call.
+**Severity:** info. Emitted by `suss check --dir`, by a bare `suss check`, and by the MCP `suss_check` tool, once for each contract document with operations that suss didn't compare with any code.
 
-suss read the document and didn't compare anything with it. The handlers suss read don't serve any of its operations, and the consumers don't call any.
+Those operations aren't reported as [`contractOperationUnimplemented`](/reference/findings/rest#contractoperationunimplemented), and `unchecked.contracts` in the JSON lists the document. There are two cases.
 
-It's the contract either of a service this code calls in a way suss doesn't read, or of a server suss couldn't read.
-
-Its operations aren't reported as [`contractOperationUnimplemented`](/reference/findings/rest#contractoperationunimplemented), and `unchecked.contracts` in the JSON lists the document.
+**Nothing serves or calls the document.** It's the contract either of a service this code calls in a way suss doesn't read, or of a server suss couldn't read.
 
 ```
 info: contractUnpaired
@@ -247,7 +245,15 @@ info: contractUnpaired
   If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.
 ```
 
-A document whose operations some consumer in the code calls doesn't get a note, because the check compared those calls with it.
+A document whose operations some consumer in the code calls doesn't get this note, because the check compared those calls with it.
+
+**A server wasn't read.** suss found handlers for some of the operations, and the project has a file that serves requests that no read covers. The others may be served there:
+
+```
+info: contractUnpaired
+  openapi/shop.json declares 14 operations, and suss found the code for 9. suss didn't read legacy/server.js, which the express pack would read. The other 5 operations may be served there, so they aren't reported as unimplemented.
+  The notes on what suss didn't read say how to have it read. Once that code is read, suss compares these operations too.
+```
 
 **Legitimate when:** the code calls the service through a client generated from the document, such as one OpenAPI Generator wrote. suss doesn't read those calls yet.
 

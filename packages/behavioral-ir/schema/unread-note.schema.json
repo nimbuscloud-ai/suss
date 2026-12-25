@@ -420,6 +420,19 @@
               "entry": {
                 "type": "string",
                 "enum": ["app", "bin"]
+              },
+              "serves": {
+                "type": "object",
+                "properties": {
+                  "pack": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  }
+                },
+                "required": ["pack", "file"],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -1170,6 +1183,102 @@
               }
             },
             "required": ["kind", "directory", "sides"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "sourceOutsideProjects"
+              },
+              "workspace": {
+                "type": "string"
+              },
+              "directory": {
+                "type": "string"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "language": {
+                "type": "string"
+              },
+              "sides": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "semantics": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": ["provider", "consumer"]
+                    },
+                    "request": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "system": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["semantics", "role"],
+                  "additionalProperties": false
+                }
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "count": {
+                "type": "number"
+              },
+              "example": {
+                "type": "string"
+              },
+              "serves": {
+                "type": "object",
+                "properties": {
+                  "pack": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  }
+                },
+                "required": ["pack", "file"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "kind",
+              "directory",
+              "sides",
+              "projects",
+              "count",
+              "example"
+            ],
             "additionalProperties": false
           },
           {

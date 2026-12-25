@@ -148,6 +148,50 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
         "suss didn't read 1 JavaScript file in the project root, setup.js, because tsconfig.json doesn't include it",
     },
   ],
+  sourceOutsideProjects: [
+    {
+      part: {
+        kind: "sourceOutsideProjects",
+        directory: ".",
+        language: "python",
+        sides: [],
+        projects: ["install"],
+        count: 1324,
+        example: "shop/server.py",
+        serves: { pack: "fastapi", file: "shop/server.py" },
+      },
+      line: "the project root: 1,324 Python source files outside install, such as shop/server.py, because suss reads a folder that has a manifest by itself. To read it too, add an entry for the root, with the packs it uses, to `read` in suss.json.",
+      clause:
+        "suss didn't read 1,324 Python source files outside install, such as shop/server.py, because suss reads a folder that has a manifest by itself",
+    },
+    {
+      part: {
+        kind: "sourceOutsideProjects",
+        directory: ".",
+        sides: [],
+        projects: ["orders", "refunds"],
+        count: 1,
+        example: "shared/server.js",
+      },
+      line: "the project root: 1 source file outside orders and refunds, shared/server.js, because suss reads a folder that has a manifest by itself. To read it too, add an entry for the root, with the packs it uses, to `read` in suss.json.",
+      clause:
+        "suss didn't read 1 source file outside orders and refunds, shared/server.js, because suss reads a folder that has a manifest by itself",
+    },
+    {
+      part: {
+        kind: "sourceOutsideProjects",
+        directory: ".",
+        language: "ruby",
+        sides: [],
+        projects: ["orders", "refunds", "stock"],
+        count: 30,
+        example: "shared/clock.rb",
+      },
+      line: "the project root: 30 Ruby source files outside orders and 2 other folders with a manifest, such as shared/clock.rb, because suss reads a folder that has a manifest by itself. To read it too, add an entry for the root, with the packs it uses, to `read` in suss.json.",
+      clause:
+        "suss didn't read 30 Ruby source files outside orders and 2 other folders with a manifest, such as shared/clock.rb, because suss reads a folder that has a manifest by itself",
+    },
+  ],
   fileSkipped: [
     {
       part: {
@@ -702,6 +746,7 @@ describe("the JavaScript a tsconfig leaves out", () => {
     [{ count: 2, entry: "bin" as const }, true],
     [{ entry: "bin" as const, included: 0 }, true],
     [{ included: 0 }, true],
+    [{ serves: { pack: "express", file: "a.js" } }, true],
   ])("with %o, a list for people has it: %s", (facts, shown) => {
     expect(
       isUnreadShown({
@@ -722,6 +767,23 @@ describe("the JavaScript a tsconfig leaves out", () => {
     ).toBe(
       "tsconfig.json doesn't include any file here, and leaves out 2 JavaScript files, such as a.js.",
     );
+  });
+
+  it.each([
+    [{ count: 20 }, false],
+    [{ count: 21 }, true],
+    [{ count: 1, serves: { pack: "express", file: "a.js" } }, true],
+  ])("source outside every project, with %o, is in it: %s", (facts, shown) => {
+    expect(
+      isUnreadShown({
+        kind: "sourceOutsideProjects",
+        directory: ".",
+        sides: [],
+        projects: ["install"],
+        example: "a.js",
+        ...facts,
+      }),
+    ).toBe(shown);
   });
 
   it("shows every other kind of part", () => {

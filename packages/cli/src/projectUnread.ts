@@ -23,7 +23,7 @@ import { sidesOfLibraryWithoutPack } from "./init.js";
 import { contractReaderSides, formatNotReadPart } from "./unreadNotes.js";
 import { unreadSourceFacts } from "./unreadSource.js";
 
-import type { UnreadPart, UnreadSide } from "@suss/behavioral-ir";
+import type { ServingFile, UnreadPart, UnreadSide } from "@suss/behavioral-ir";
 import type { ContractSource } from "./contract.js";
 import type { InitReport } from "./init.js";
 import type { InitTarget } from "./initTargets.js";
@@ -139,8 +139,20 @@ function partsOfTarget(
             ...report.javascriptLeftOut,
             tsconfig: inProject(report.javascriptLeftOut.tsconfig),
             example: inProject(report.javascriptLeftOut.example),
+            ...servesFrom(report.javascriptLeftOut.serves, inProject),
           },
         ]),
+    // Any service could use this source, so the part leaves the package's name out.
+    ...(report.sourceOutside ?? [])
+      .filter((outside) => !covered(directory, outside.language))
+      .map(
+        (outside): UnreadPart => ({
+          kind: "sourceOutsideProjects",
+          directory,
+          sides: [...EVERY_PACK_SIDE],
+          ...outside,
+        }),
+      ),
     ...(report.unread ?? [])
       .filter((manifest) => manifest.aboutRepository !== true)
       .map(
@@ -175,6 +187,15 @@ function partsOfTarget(
         }),
       ),
   ];
+}
+
+function servesFrom(
+  serves: ServingFile | undefined,
+  inProject: (file: string) => string,
+): { serves?: ServingFile } {
+  return serves === undefined
+    ? {}
+    : { serves: { ...serves, file: inProject(serves.file) } };
 }
 
 /** A project init found source in and would run no command on. */

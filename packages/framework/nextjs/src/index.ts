@@ -517,6 +517,10 @@ export const declares: PackDeclaration = {
   kind: "framework",
   package: "@suss/framework-nextjs",
   dependencies: [{ ecosystem: "npm", name: "next" }],
+  // A page imports `next/link` and serves nothing, and a handler needs no
+  // import. `res.json()` isn't listed, since a page calls it on a fetch.
+  servesWhen:
+    /\bexport\s+(?:async\s+)?(?:function|const)\s+(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\b|\bres\.status\s*\(|\breq\.(?:method|query|body)\b/,
   reads: `Next.js route handlers, pages and server actions. The route comes from where the file is on disk, and a \`"use server"\` function becomes an action unit.`,
 };
 

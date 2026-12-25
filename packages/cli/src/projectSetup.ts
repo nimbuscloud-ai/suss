@@ -126,6 +126,7 @@ function configurePack(
     configuration,
     target.report.root,
     suggestion.language,
+    suggestion.listedIn,
   );
   if (settled !== null) {
     fs.writeFileSync(file, `${JSON.stringify(settled.values, null, 2)}\n`);

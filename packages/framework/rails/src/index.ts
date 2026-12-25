@@ -469,6 +469,8 @@ export const declares: PackDeclaration = {
     { ecosystem: "rubygems", name: "rails" },
     { ecosystem: "rubygems", name: "railties" },
   ],
+  servesWhen:
+    /\broutes\.draw\b|\bActionController::(?:API|Base)\b|<\s*(?:::)?(?:\w+::)*\w*Controller\b/,
   reads:
     "Rails controller actions (Ruby), bound to the method and path \`config/routes.rb\` gives each one. An action the routes file does not reach is still discovered, without a boundary. The YAML files under \`config/\` that Rails renders through ERB at boot are read as code that runs when the app loads.",
   configuration: {

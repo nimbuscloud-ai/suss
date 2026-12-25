@@ -84,7 +84,7 @@ These are about the run itself. See [Run findings](/reference/findings/meta-and-
 | [`packPathMissing`](/reference/findings/meta-and-runs#packpathmissing) | warning | A path in a pack config points at something that doesn't exist. |
 | [`tsconfigPartlyRead`](/reference/findings/meta-and-runs#tsconfigpartlyread) | warning | TypeScript couldn't read all of a tsconfig. |
 | [`readFailed`](/reference/findings/meta-and-runs#readfailed) | warning | One of the project's reads didn't finish. |
-| [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) | info | suss didn't read anything that serves or calls a contract document. |
+| [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) | info | suss didn't compare some operations of a contract document with any code. |
 | [`noPackMatched`](/reference/findings/meta-and-runs#nopackmatched) | error | The project has source that doesn't match any pack. |
 | [`notCovered`](/reference/findings/meta-and-runs#notcovered) | info | The project has no source in a language suss reads. |
 | [`unreadableInput`](/reference/findings/meta-and-runs#unreadableinput) | error | A file in the summaries folder couldn't be read as summaries. |

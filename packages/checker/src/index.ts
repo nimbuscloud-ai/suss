@@ -595,7 +595,12 @@ export function checkAll(
   findings.push(...checkContractAgreement(production));
   const uncheckedContracts: UncheckedContract[] = [];
   findings.push(
-    ...checkContractCompleteness(production, pairInfo, uncheckedContracts),
+    ...checkContractCompleteness(
+      production,
+      pairInfo,
+      uncheckedContracts,
+      unread,
+    ),
   );
   findings.push(...checkContractImplementation(production, pairInfo));
   findings.push(...checkGraphqlContractAgreement(production));

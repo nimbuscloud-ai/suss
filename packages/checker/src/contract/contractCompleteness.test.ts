@@ -4,7 +4,7 @@ import { restBinding, summaryIdentifier } from "@suss/behavioral-ir";
 
 import { checkContractCompleteness } from "./contractCompleteness.js";
 
-import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { BehavioralSummary, UnreadPart } from "@suss/behavioral-ir";
 import type { UncheckedContract } from "./contractCompleteness.js";
 
 function stub(
@@ -212,6 +212,77 @@ describe("checkContractCompleteness", () => {
       unchecked,
     );
     expect(unchecked.map((one) => one.document)).toEqual(["openapi:spec.json"]);
+  });
+
+  describe("when a server beside the handlers wasn't read", () => {
+    const leftOut = (
+      workspace: string | undefined,
+      serves?: { pack: string; file: string },
+    ): UnreadPart => ({
+      kind: "javascriptLeftOut",
+      directory: workspace ?? ".",
+      sides: [],
+      ...(workspace === undefined ? {} : { workspace }),
+      tsconfig: "tsconfig.json",
+      included: 3,
+      count: 40,
+      example: "legacy/server.js",
+      ...(serves === undefined ? {} : { serves }),
+    });
+    const SERVER = { pack: "express", file: "legacy/server.js" };
+
+    function run(...unread: UnreadPart[]) {
+      const unchecked: UncheckedContract[] = [];
+      const handler = implemented("GET", "/orders");
+      const findings = checkContractCompleteness(
+        [
+          stub("GET", "/orders"),
+          stub("GET", "/customers"),
+          stub("GET", "/refunds"),
+          { ...handler, location: { ...handler.location, workspace: "shop" } },
+        ],
+        [],
+        unchecked,
+        unread,
+      );
+      return { reported: findings.length, unchecked };
+    }
+
+    it("lists the operations without a handler together", () => {
+      expect(run(leftOut("shop", SERVER))).toEqual({
+        reported: 0,
+        unchecked: [
+          {
+            document: "openapi:spec.json",
+            source: "openapi",
+            operations: 2,
+            reason: "serverNotRead",
+            served: 1,
+            notRead: ["legacy/server.js, which the express pack would read"],
+          },
+        ],
+      });
+    });
+
+    it.each<[string, UnreadPart]>([
+      ["the files left out don't serve requests", leftOut("shop")],
+      ["the server left out is another package's", leftOut("admin", SERVER)],
+    ])("reports them when %s", (_, part) => {
+      expect(run(part)).toEqual({ reported: 2, unchecked: [] });
+    });
+
+    it("doesn't list a document whose operations are all served", () => {
+      const unchecked: UncheckedContract[] = [];
+
+      checkContractCompleteness(
+        [stub("GET", "/orders"), implemented("GET", "/orders")],
+        [],
+        unchecked,
+        [leftOut(undefined, SERVER)],
+      );
+
+      expect(unchecked).toEqual([]);
+    });
   });
 
   it("leaves out a document nothing serves when a consumer calls one of its operations", () => {
