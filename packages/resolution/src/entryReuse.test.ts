@@ -19,7 +19,6 @@ import {
   EntryReuse,
   type FileChanges,
   factsKeptFrom,
-  fileOfKey,
   recordsToReplay,
   replayChanges,
   type StoredFileRecord,
@@ -193,7 +192,6 @@ describe("walkRecordsByFile", () => {
       "a new scan",
       "a scan nobody charged",
     ]);
-    expect(fileOfKey(`${BILLING}:10-40`)).toBe(BILLING);
   });
 });
 

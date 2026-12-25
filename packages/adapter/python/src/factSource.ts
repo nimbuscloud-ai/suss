@@ -12,6 +12,9 @@ import {
   classBodyCalls,
   fileOfKey,
   givenBackFunction,
+  hasNoSource,
+  nameOfKey,
+  partsOfKey,
   spanOfKey,
   staysInItsFunction,
 } from "@suss/resolution";
@@ -119,13 +122,24 @@ export function pythonFactSource(
       : (callArguments(call).find((argument) => writtenAt(argument, at))
           ?.node ?? null);
   };
+  /** The one class of the run that a key comes to, or null. */
+  const classBehind = (key: string): string | null => {
+    resolveCalls(db, [key]);
+    const classes = new Set(
+      answersFor(db, "wantedComesTo", key).filter(
+        (answer) => nodeAt(answer)?.type === "class_definition",
+      ),
+    );
+    const [only] = classes;
+    return classes.size === 1 && only !== undefined ? only : null;
+  };
   const classNameOf = (key: string, notFrom: readonly string[]) => {
     // A name is keyed by its scope, so it is read off a mention of it.
     const node = nodeAt(key) ?? mentionOf(db, key);
     if (node === null) {
       // A module's own name is keyed by the file. No function declares
       // it, so only its spelling can say it is a class.
-      const name = nameIn(key);
+      const name = nameOfKey(key);
       return isClassName(name) ? name : null;
     }
     return modelNamed(node, node, {
@@ -154,7 +168,7 @@ export function pythonFactSource(
     importedAs: (key, module) =>
       originsOf(db, key).flatMap((origin) => importedNameIn(origin, module)),
     shapeOf: (key) => shapeOf(nodeAt(key)),
-    textOf: (key) => nodeAt(key)?.text ?? nameIn(key),
+    textOf: (key) => nodeAt(key)?.text ?? nameOfKey(key),
     lineOf: (key) => {
       const node = nodeAt(key);
       return node === null ? null : rangeOf(node).start;
@@ -175,13 +189,13 @@ export function pythonFactSource(
         return settled;
       }
       return nodeAt(key) === null
-        ? referenceName({ root: nameIn(key), fields: [] })
+        ? referenceName({ root: nameOfKey(key), fields: [] })
         : null;
     },
     argOf: (key): EffectArg => {
       const node = valueNode(key);
       return node === null
-        ? { kind: "identifier", name: nameIn(key) }
+        ? { kind: "identifier", name: nameOfKey(key) }
         : argOf(node, db);
     },
     encodedOf: (key) => encodedBy(db, key),
@@ -258,19 +272,12 @@ export function pythonFactSource(
     classNameOf,
     classKeyOf: (key, notFrom) => {
       const name = classNameOf(key, notFrom);
-      if (name === null) {
-        return null;
+      if (name !== null) {
+        // The class the name reaches where the file binds it.
+        return classBehind(`${fileOfKey(key)}#${name}`);
       }
-      // The class the name reaches where the file binds it.
-      const named = `${fileWriting(key)}#${name}`;
-      resolveCalls(db, [named]);
-      const classes = new Set(
-        answersFor(db, "wantedComesTo", named).filter(
-          (answer) => nodeAt(answer)?.type === "class_definition",
-        ),
-      );
-      const [only] = classes;
-      return classes.size === 1 && only !== undefined ? only : null;
+      // Nobody writes a name where paths meet, so the facts alone say what it is.
+      return hasNoSource(key) ? classBehind(key) : null;
     },
     comesTo: (key) => {
       resolveCalls(db, [key]);
@@ -535,11 +542,10 @@ function mentionOf(db: Database, key: string): PyNode | null {
   if (node !== null) {
     return node.type === "identifier" ? node : null;
   }
-  const hash = key.lastIndexOf("#");
-  const scope = hash < 0 ? null : nodeOfResolutionKey(key.slice(0, hash), db);
-  const name = key.slice(hash + 1);
+  const { scope, name } = partsOfKey(key);
+  const within = name === null ? null : nodeOfResolutionKey(scope, db);
   return (
-    scope?.descendantsOfType("identifier").find((one) => one?.text === name) ??
+    within?.descendantsOfType("identifier").find((one) => one?.text === name) ??
     null
   );
 }
@@ -624,11 +630,14 @@ function droppedInItsFunction(
 ): boolean {
   const names = db.lookup("binds", 1, call).map((row) => String(row[0]));
   const [local] = names;
-  // A key without a `#` is one read of a name that is written again.
-  if (names.length !== 1 || local === undefined || !local.includes("#")) {
+  if (names.length !== 1 || local === undefined) {
     return false;
   }
-  const scope = local.slice(0, local.lastIndexOf("#"));
+  const { scope, name } = partsOfKey(local);
+  // A key that isn't a name is one read of a name that is written again.
+  if (name === null) {
+    return false;
+  }
   const writes = db.lookup("binds", 0, local);
   return (
     spanOfKey(scope) !== null &&
@@ -667,22 +676,4 @@ function literalParts(value: Value): string[] | null {
     parts.push("");
   }
   return parts;
-}
-
-/** The name at the end of a name key, `config#table` to `table`. */
-function nameIn(key: string): string {
-  return key.slice(key.lastIndexOf("#") + 1);
-}
-
-/**
- * The file a key is written in, whatever its form: a node's
- * `file:start-end`, a module name's `file#name`, or a local name's
- * `file:start-end#name`.
- */
-export function fileWriting(key: string): string {
-  const scope = key.includes("#") ? key.slice(0, key.lastIndexOf("#")) : key;
-  // A rewritten name has its value from `file:start-end=` or `file:join4`.
-  return /:(\d+-\d+=?|join\d+)$/.test(scope)
-    ? scope.slice(0, scope.lastIndexOf(":"))
-    : scope;
 }

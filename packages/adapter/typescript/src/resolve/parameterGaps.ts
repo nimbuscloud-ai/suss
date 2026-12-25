@@ -11,7 +11,7 @@
  */
 
 import { unfollowedCallGap } from "@suss/behavioral-ir";
-import { plainKeyOf, variantKey } from "@suss/resolution";
+import { fileOfKey, plainKeyOf, variantKey } from "@suss/resolution";
 
 import { offsetKeyFor, offsetKeyOf } from "../walk/nodeKeys.js";
 
@@ -95,7 +95,7 @@ export function servedSummariesByKey(
   keys: Pick<ReadonlyMap<string, unknown>, "has" | "keys">,
   lookup: SourceFileLookup,
 ): Map<string, BehavioralSummary[]> {
-  const files = new Set([...keys.keys()].map(fileOfBody));
+  const files = new Set([...keys.keys()].map(fileOfKey));
   const found = new Map<string, BehavioralSummary[]>();
   for (const summary of summaries) {
     if (!files.has(summary.location.file)) {
@@ -111,11 +111,6 @@ export function servedSummariesByKey(
     }
   }
   return found;
-}
-
-function fileOfBody(key: string): string {
-  const plain = plainKeyOf(key);
-  return plain.slice(0, plain.lastIndexOf(":"));
 }
 
 function keyFromLocation(summary: BehavioralSummary): string | null {

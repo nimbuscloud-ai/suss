@@ -11,6 +11,7 @@
  */
 
 import { noDependencies, stillValid } from "./dependencyLedger.js";
+import { fileOfKey } from "./nodeKey.js";
 import { FILE_LOOKUP } from "./program.js";
 
 import type {
@@ -36,11 +37,6 @@ export interface StoredFileRecord<Scan, Summary> {
   readonly discovery: StoredDependencies;
   readonly walked: readonly StoredWalkRecord<Scan, Summary>[];
   readonly facts: StoredFacts;
-}
-
-/** The file a node key is written in. */
-export function fileOfKey(key: string): string {
-  return key.slice(0, key.lastIndexOf(":"));
 }
 
 export class EntryReuse<
