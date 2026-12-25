@@ -1,0 +1,91 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "access",
+        "unit": "create_order",
+        "access": "write",
+        "table": "legacy_orders"
+      },
+      "removes": { "columns": ["title"] },
+      "bug": "suss finds the custom __tablename__ legacy_orders, but omits the title column because it doesn't read the arguments of Order(...)."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "create_order",
+        "access": "write",
+        "table": "unread",
+        "columns": [],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "suss treats session.commit() as an extra write to an unread table."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "create_ticket",
+        "access": "write",
+        "table": "shop_tickets"
+      },
+      "missing": true,
+      "bug": "The ShopTable mixin computes __tablename__ as shop_tickets with declared_attr. suss doesn't evaluate declared_attr."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "create_ticket",
+        "access": "write",
+        "table": "Ticket",
+        "columns": [],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "suss falls back to the class name Ticket instead of shop_tickets."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "create_ticket",
+        "access": "write",
+        "table": "unread",
+        "columns": [],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "suss treats session.commit() as an extra write to an unread table."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "list_tickets",
+        "access": "read",
+        "table": "shop_tickets"
+      },
+      "missing": true,
+      "bug": "The ShopTable mixin computes __tablename__ as shop_tickets with declared_attr. suss doesn't evaluate declared_attr."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "list_tickets",
+        "access": "read",
+        "table": "Ticket",
+        "columns": [],
+        "filters": []
+      },
+      "bug": "suss falls back to the class name Ticket instead of shop_tickets."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "list_basket_items",
+        "access": "read",
+        "table": "order_lines"
+      },
+      "missing": true,
+      "bug": "selectinload(Basket.items) queries order_lines through the relationship to OrderLine. suss lists the read of baskets alone."
+    }
+  ]
+}

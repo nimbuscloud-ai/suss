@@ -1,0 +1,9 @@
+{
+  "protocol": "store",
+  "lang": "python",
+  "packs": ["sqlalchemy=suss.sqlalchemy.json", "celery"],
+  "install": "pip",
+  "start": [".venv/bin/python", "serve.py"],
+  "packages": ["sqlalchemy", "celery"],
+  "versions": ["2"]
+}

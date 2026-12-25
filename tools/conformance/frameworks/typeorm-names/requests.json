@@ -1,0 +1,9 @@
+{
+  "requests": [
+    { "producer": "NamesController.createOrder", "args": ["Tea"] },
+    { "producer": "NamesController.listOrders" },
+    { "producer": "NamesController.createTicket", "args": ["T-2"] },
+    { "producer": "NamesController.listTickets" },
+    { "producer": "NamesController.listBasketItems" }
+  ]
+}

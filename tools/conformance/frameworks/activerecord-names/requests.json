@@ -1,0 +1,9 @@
+{
+  "requests": [
+    { "producer": "CreateOrderJob#perform", "args": ["Tea"] },
+    { "producer": "ListOrdersJob#perform" },
+    { "producer": "CreateTicketJob#perform", "args": ["T-2"] },
+    { "producer": "ListTicketsJob#perform" },
+    { "producer": "ListBasketItemsJob#perform" }
+  ]
+}

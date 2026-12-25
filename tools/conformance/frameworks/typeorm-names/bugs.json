@@ -1,0 +1,67 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "access",
+        "unit": "NamesController.createOrder",
+        "access": "write",
+        "table": "legacy_orders"
+      },
+      "instead": { "columns": ["*"] },
+      "bug": "TypeORM writes the title column of legacy_orders. suss finds the table name, but says every column is written because it doesn't follow the object through create()."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "NamesController.createTicket",
+        "access": "write",
+        "table": "shop_tickets"
+      },
+      "missing": true,
+      "bug": "The shop DataSource sets entityPrefix to shop_, so TypeORM writes to shop_tickets. suss doesn't read entityPrefix."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "NamesController.createTicket",
+        "access": "write",
+        "table": "tickets",
+        "columns": ["*"],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "suss drops entityPrefix and reports the write against tickets instead of shop_tickets, with every column."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "NamesController.listTickets",
+        "access": "read",
+        "table": "shop_tickets"
+      },
+      "missing": true,
+      "bug": "The shop DataSource sets entityPrefix to shop_, so TypeORM reads shop_tickets. suss doesn't read entityPrefix."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "NamesController.listTickets",
+        "access": "read",
+        "table": "tickets",
+        "columns": [],
+        "filters": []
+      },
+      "bug": "suss drops entityPrefix and reports the read against tickets instead of shop_tickets."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "NamesController.listBasketItems",
+        "access": "read",
+        "table": "order_lines"
+      },
+      "missing": true,
+      "bug": "Loading relations: { items: true } joins order_lines through the OneToMany association on Basket. suss lists the read of baskets alone."
+    }
+  ]
+}

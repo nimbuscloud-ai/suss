@@ -1,0 +1,58 @@
+{
+  "packages": { "activerecord": "7.2.3.1", "activejob": "7.2.3.1" },
+  "routes": [],
+  "accesses": [
+    {
+      "unit": "CreateOrderJob#perform",
+      "table": "legacy_orders",
+      "access": "write",
+      "columns": ["title"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "ListOrdersJob#perform",
+      "table": "legacy_orders",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "CreateTicketJob#perform",
+      "table": "shop_tickets",
+      "access": "write",
+      "columns": ["code"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "ListTicketsJob#perform",
+      "table": "shop_tickets",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "ListBasketItemsJob#perform",
+      "table": "baskets",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "ListBasketItemsJob#perform",
+      "table": "order_lines",
+      "access": "read",
+      "columns": [],
+      "filters": ["basket_id"]
+    }
+  ],
+  "ends": [
+    { "unit": "CreateOrderJob#perform", "ends": ["returns"] },
+    { "unit": "ListOrdersJob#perform", "ends": ["returns"] },
+    { "unit": "CreateTicketJob#perform", "ends": ["returns"] },
+    { "unit": "ListTicketsJob#perform", "ends": ["returns"] },
+    { "unit": "ListBasketItemsJob#perform", "ends": ["returns"] }
+  ],
+  "sends": []
+}

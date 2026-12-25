@@ -1,0 +1,58 @@
+{
+  "packages": { "sqlalchemy": "2.1.10", "celery": "5.7.0" },
+  "routes": [],
+  "accesses": [
+    {
+      "unit": "create_order",
+      "table": "legacy_orders",
+      "access": "write",
+      "columns": ["title"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "list_orders",
+      "table": "legacy_orders",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "create_ticket",
+      "table": "shop_tickets",
+      "access": "write",
+      "columns": ["code"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "list_tickets",
+      "table": "shop_tickets",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "list_basket_items",
+      "table": "baskets",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "list_basket_items",
+      "table": "order_lines",
+      "access": "read",
+      "columns": [],
+      "filters": ["basket_id"]
+    }
+  ],
+  "ends": [
+    { "unit": "create_order", "ends": ["returns"] },
+    { "unit": "list_orders", "ends": ["returns"] },
+    { "unit": "create_ticket", "ends": ["returns"] },
+    { "unit": "list_tickets", "ends": ["returns"] },
+    { "unit": "list_basket_items", "ends": ["returns"] }
+  ],
+  "sends": []
+}

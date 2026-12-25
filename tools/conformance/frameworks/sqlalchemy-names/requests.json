@@ -1,0 +1,9 @@
+{
+  "requests": [
+    { "producer": "create_order", "args": ["Tea"] },
+    { "producer": "list_orders" },
+    { "producer": "create_ticket", "args": ["T-2"] },
+    { "producer": "list_tickets" },
+    { "producer": "list_basket_items" }
+  ]
+}
