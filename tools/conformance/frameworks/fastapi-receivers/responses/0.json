@@ -1,0 +1,12 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    { "method": "GET", "path": "/cast/getattr", "statuses": [200, 401] },
+    { "method": "GET", "path": "/choice/item", "statuses": [200, 201] },
+    { "method": "GET", "path": "/class-member/item", "statuses": [200] },
+    { "method": "GET", "path": "/helper/attr", "statuses": [200] },
+    { "method": "GET", "path": "/helper/imported", "statuses": [200] },
+    { "method": "GET", "path": "/table/orders", "statuses": [200] },
+    { "method": "GET", "path": "/table/users", "statuses": [200] }
+  ]
+}

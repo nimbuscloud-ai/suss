@@ -1,0 +1,29 @@
+{
+  "requests": [
+    { "route": "GET /cast/as-any", "url": "/cast/as-any" },
+    {
+      "route": "GET /cast/as-any",
+      "url": "/cast/as-any",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /cast/non-null", "url": "/cast/non-null" },
+    {
+      "route": "GET /cast/non-null",
+      "url": "/cast/non-null",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /cast/bracket", "url": "/cast/bracket" },
+    {
+      "route": "GET /cast/bracket",
+      "url": "/cast/bracket",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /helper/dot", "url": "/helper/dot" },
+    { "route": "GET /helper/destructured", "url": "/helper/destructured" },
+    { "route": "GET /class-member/item", "url": "/class-member/item" },
+    { "route": "GET /table/orders", "url": "/table/orders" },
+    { "route": "GET /table/users", "url": "/table/users" },
+    { "route": "GET /choice/item", "url": "/choice/item" },
+    { "route": "GET /choice/item", "url": "/choice/item?alt=1" }
+  ]
+}

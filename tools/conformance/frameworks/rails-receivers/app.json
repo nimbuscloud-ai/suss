@@ -1,0 +1,13 @@
+{
+  "lang": "ruby",
+  "packs": ["rails", "net-http"],
+  "install": "bundler",
+  "start": ["bundle", "exec", "puma"],
+  "env": {
+    "RAILS_ENV": "production",
+    "SECRET_KEY_BASE_DUMMY": "1",
+    "USE_V2": "1"
+  },
+  "packages": ["rails"],
+  "versions": ["8"]
+}

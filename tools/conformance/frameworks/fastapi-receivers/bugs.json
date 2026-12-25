@@ -1,0 +1,29 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/cast/getattr" },
+      "missing": true,
+      "bug": "GET /cast/getattr is registered via getattr(cast_router, 'get') on a mounted guarded router. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/class-member/item" },
+      "missing": true,
+      "bug": "RouteLoader.load is assigned outside the class body and called from another file. suss misses GET /class-member/item."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/table/orders" },
+      "missing": true,
+      "bug": "GET /table/orders is registered through registry['orders'] filled in another file and read through an alias. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/table/users" },
+      "missing": true,
+      "bug": "GET /table/users is registered through registry['users'] filled in another file and read through a class field. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/choice/item" },
+      "missing": true,
+      "bug": "GET /choice/item passes a module variable conditionally assigned one of two handlers. suss misses the route."
+    }
+  ]
+}

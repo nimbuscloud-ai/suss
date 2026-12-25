@@ -1,0 +1,17 @@
+{
+  "requests": [
+    { "route": "GET /cast/public-send", "url": "/cast/public-send" },
+    {
+      "route": "GET /cast/public-send",
+      "url": "/cast/public-send",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /helper/module", "url": "/helper/module" },
+    { "route": "GET /helper/bound", "url": "/helper/bound" },
+    { "route": "GET /class-member/item", "url": "/class-member/item" },
+    { "route": "GET /table/orders", "url": "/table/orders" },
+    { "route": "GET /table/users", "url": "/table/users" },
+    { "route": "GET /choice/item", "url": "/choice/item" },
+    { "route": "GET /choice/item", "url": "/choice/item?alt=1" }
+  ]
+}

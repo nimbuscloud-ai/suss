@@ -1,0 +1,66 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/cast/as-any" },
+      "missing": true,
+      "bug": "GET /cast/as-any is registered on (castRouter as any) on a mounted router with a 401 guard. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/cast/non-null" },
+      "missing": true,
+      "bug": "GET /cast/non-null is registered on maybeRouter! on a mounted router with a 401 guard. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/cast/bracket" },
+      "missing": true,
+      "bug": "GET /cast/bracket is registered via castRouter['get'] on a mounted router with a 401 guard. suss misses the route."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/helper/destructured"
+      },
+      "missing": true,
+      "bug": "setupDestructured is destructured from helpers and called with helperRouter mounted at /helper. suss drops the /helper prefix and emits GET /destructured."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/destructured",
+        "statuses": [200]
+      },
+      "bug": "suss emits GET /destructured without the /helper mount prefix because it does not follow the destructured helper call."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/class-member/item" },
+      "missing": true,
+      "bug": "RouteLoader.load is assigned outside the class body and called from another file with classMemberRouter mounted at /class-member. suss drops the /class-member prefix and emits GET /item."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/item",
+        "statuses": [200]
+      },
+      "bug": "suss emits GET /item without the /class-member mount prefix because it does not follow RouteLoader.load across files."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/table/orders" },
+      "missing": true,
+      "bug": "GET /table/orders is registered through registry.orders filled in another file and read through an alias. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/table/users" },
+      "missing": true,
+      "bug": "GET /table/users is registered through registry.users filled in another file and read through a class field. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/choice/item" },
+      "missing": true,
+      "bug": "GET /choice/item passes an exported let variable assigned one of two handlers. suss misses the route."
+    }
+  ]
+}
