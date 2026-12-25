@@ -1757,6 +1757,80 @@ describe("reading a value under one construction", () => {
   });
 });
 
+describe("a parameter its own method writes again", () => {
+  /** What `transmit` is given, in a method its one caller passes "/orders". */
+  async function sent(
+    body: readonly string[],
+    caller = 'Client.fetch_from("/orders")',
+  ): Promise<readonly string[] | null> {
+    const { db, parsed } = await projectValues({
+      "app/client.rb": [
+        "module Client",
+        "  def self.fetch_from(url = nil)",
+        ...body.map((line) => `    ${line}`),
+        "  end",
+        "end",
+        "",
+        caller,
+      ].join("\n"),
+    });
+    const [transmit] = (parsed[0] as EvaluatedFile).root
+      .descendantsOfType("call")
+      .filter((call) => field(call, "method")?.text === "transmit");
+    const [url] = children(field(transmit as RbNode, "arguments"));
+    return literalsOf(evaluatedValue(url as RbNode, db), 16);
+  }
+
+  const DEFAULTED = 'url = "/carts" unless url';
+  const IN_A_BLOCK = "rows.each { |row| transmit(url) }";
+
+  it.each([
+    ["before it writes it", ["transmit(url)", 'url = "/carts"'], ["/orders"]],
+    ["after it writes it", ['url = "/carts"', "transmit(url)"], ["/carts"]],
+    ["after a default", [DEFAULTED, "transmit(url)"], ["/orders"]],
+    [
+      "after a default for nil",
+      ['url = "/carts" if url.nil?', "transmit(url)"],
+      ["/orders"],
+    ],
+    ["after adding to it", ['url += "/1"', "transmit(url)"], ["/orders/1"]],
+    ["in a block after a default", [DEFAULTED, IN_A_BLOCK], ["/orders"]],
+    ["in a block after a write", ['url = "/carts"', IN_A_BLOCK], ["/carts"]],
+  ])(
+    "is what the caller passed or the write gave: %s",
+    async (_when, body, paths) => {
+      expect(await sent(body)).toEqual(paths);
+    },
+  );
+
+  it.each([
+    [
+      "under a test suss can't settle",
+      ['url = "/carts" if flag', "transmit(url)"],
+    ],
+    ["in a block", ['rows.each { url = "/carts" }', "transmit(url)"]],
+    [
+      "after the lambda that reads it",
+      ["go = -> { transmit(url) }", "url = rows", "go.call"],
+    ],
+  ])(
+    "isn't taken for what the caller passed when it's written %s",
+    async (_where, body) => {
+      expect(await sent(body)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["", [DEFAULTED, "transmit(url)"]],
+    [" in a block", [DEFAULTED, IN_A_BLOCK]],
+  ])(
+    "isn't taken for the default%s when nobody calls it",
+    async (_where, body) => {
+      expect(await sent(body, "")).toBeNull();
+    },
+  );
+});
+
 describe("a parameter its callers fill", () => {
   /**
    * The `subject = ...` line inside `Picker.pick`, evaluated against the
