@@ -14,7 +14,7 @@ import type { Gaps } from "../indirection/knownGaps.js";
  * and lowers these with it. They only go up in a change that adds a
  * column or a row.
  */
-const COUNTS = { wrong: 57, missing: 73, noted: 189 };
+const COUNTS = { wrong: 57, missing: 96, noted: 191 };
 
 function knownFor(predicate: (column: string) => boolean): Gaps {
   const known = CALLER_GAPS.read();

@@ -1,5 +1,5 @@
 /**
- * Ways a function value can be stored and later called, tested across
+ * Ways a function value or method receiver can reach a call, tested across
  * seeded random programs in TypeScript, Python and Ruby.
  */
 
@@ -16,6 +16,20 @@ export const STORED_WAYS = {
   publicSend: "a method called with public_send",
   twoObjectsCrossFile: "two objects across files (a.handlers.save)",
   unreadableBetween: "an unreadable value in between",
+  receiverTernary: "receiver from a conditional expression",
+  receiverLocal: "receiver from a conditional local",
+  receiverTwoAssignments: "receiver set in two branches",
+  receiverCaseValue: "receiver from a case expression",
+  subclassOrBase: "receiver is a subclass or its base class",
+  receiverFromEntry: "receiver from a map entry by key",
+  importedConst: "imported helper stored in a constant",
+  importedObject: "imported helper stored in an object or map",
+  importedClassField: "imported helper stored in a class field",
+  importedThirdFileObject: "imported helper in an object from a third file",
+  sameMethodUnreadReceiver:
+    "method with a same-named call on an unread receiver",
+  functionGivenAway: "function passed to unread package code",
+  everyCallFollowed: "direct caller only, no unread call or escape",
 } as const;
 
 export type StoredWay = keyof typeof STORED_WAYS;

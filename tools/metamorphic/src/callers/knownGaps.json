@@ -186,7 +186,13 @@
     "typescript, stored callers": {
       "stored in a class field set in the constructor": "missed indirectCaller without note",
       "a list of functions called in a loop": "missed indirectCaller without note",
-      "two objects across files (a.handlers.save)": "missed indirectCaller without note"
+      "two objects across files (a.handlers.save)": "missed indirectCaller without note",
+      "receiver from a conditional expression": "missed indirectCaller on Plain.close without note",
+      "receiver from a conditional local": "missed indirectCaller on Plain.close without note",
+      "receiver set in two branches": "missed indirectCaller on Plain.close without note",
+      "receiver is a subclass or its base class": "missed indirectCaller on Derived.close without note",
+      "method with a same-named call on an unread receiver": "missed indirectCaller without note",
+      "function passed to unread package code": "missed indirectCaller without note"
     },
     "python, stored callers": {
       "stored in a literal field alongside plain-value objects": "missed indirect_caller without note",
@@ -194,7 +200,13 @@
       "a list of functions called in a loop": "missed indirect_caller without note",
       "a function bound or curried": "missed indirect_caller without note",
       "a function called through a decorator": "missed indirect_caller without note",
-      "two objects across files (a.handlers.save)": "missed indirect_caller without note"
+      "two objects across files (a.handlers.save)": "missed indirect_caller without note",
+      "receiver from a conditional expression": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
+      "receiver from a conditional local": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
+      "receiver is a subclass or its base class": "missed indirect_caller on Derived.close without note; missed indirect_caller on Base.close without note",
+      "receiver from a map entry by key": "missed indirect_caller without note",
+      "method with a same-named call on an unread receiver": "missed indirect_caller without note",
+      "function passed to unread package code": "missed indirect_caller without note"
     },
     "ruby, stored callers": {
       "stored in a literal field alongside plain-value objects": "missed indirect_caller without note",
@@ -204,7 +216,18 @@
       "a function made by another function": "missed indirect_caller without note",
       "a method fetched with method(:name)": "missed indirect_caller without note",
       "two objects across files (a.handlers.save)": "missed indirect_caller without note",
-      "an unreadable value in between": "missed indirect_caller without note"
+      "an unreadable value in between": "missed indirect_caller without note",
+      "receiver from a conditional expression": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
+      "receiver from a conditional local": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
+      "receiver from a case expression": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
+      "receiver is a subclass or its base class": "missed indirect_caller on Derived.close without note; missed indirect_caller on Base.close without note",
+      "receiver from a map entry by key": "missed indirect_caller without note",
+      "imported helper stored in a constant": "missed indirect_caller without note",
+      "imported helper stored in an object or map": "missed indirect_caller without note",
+      "imported helper stored in a class field": "missed indirect_caller without note",
+      "imported helper in an object from a third file": "missed indirect_caller without note",
+      "method with a same-named call on an unread receiver": "missed indirect_caller without note",
+      "function passed to unread package code": "missed indirect_caller without note"
     }
   },
   "noted": {
@@ -434,6 +457,12 @@
       "any number of options that a second helper passes on": "no value",
       "a text the helper compares its argument with": "no value",
       "a field written after the object is made": "no value"
+    },
+    "python, stored callers": {
+      "receiver set in two branches": "missed indirect_caller on Gold.close; missed indirect_caller on Plain.close"
+    },
+    "ruby, stored callers": {
+      "receiver set in two branches": "missed indirect_caller on Gold.close; missed indirect_caller on Plain.close"
     }
   }
 }
