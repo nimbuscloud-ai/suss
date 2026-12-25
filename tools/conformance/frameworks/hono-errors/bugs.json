@@ -1,0 +1,339 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/guarded/order"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [401]
+      },
+      "bug": "The middleware throws a 401, and ownStatus sends it. suss doesn't read the choice between error.status and 502, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/last-set/conflict"
+      },
+      "adds": {
+        "statuses": [409, "unread"]
+      },
+      "removes": {
+        "statuses": [502]
+      },
+      "bug": "The second onError takes the place of the first one, and sends 502. suss still lists the 409 of the first one, and doesn't read the choice between error.status and 502 in the second."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/argument"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "check throws the error it gets from the handler, and Hono sends its status, 410. suss doesn't list it, and is sure that the route only sends 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/own-status"
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "Hono sends 500 for an error that isn't an HTTPException, even when the error has a status. suss doesn't list the 500."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/subclass"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "GoneError extends HTTPException with the status 410 in its constructor, and Hono sends that. suss doesn't list it."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/table"
+      },
+      "removes": {
+        "statuses": [409, 410]
+      },
+      "bug": "The error comes out of a table, and Hono sends its status, 409 or 410. suss doesn't list either."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reads/http"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "ownStatus sends the 404 the error has. suss doesn't read the choice between error.status and 502, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reads/plain"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [502]
+      },
+      "bug": "ownStatus sends 502 for an error that isn't an HTTPException. suss doesn't read the choice between error.status and 502, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/statuses/before-next"
+      },
+      "adds": {
+        "statuses": [200]
+      },
+      "removes": {
+        "statuses": [202]
+      },
+      "bug": "The middleware calls c.status(202) and then next(), so the route's c.json sends 202. suss says 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/statuses/new-response"
+      },
+      "adds": {
+        "statuses": [200]
+      },
+      "removes": {
+        "statuses": [418]
+      },
+      "bug": "The middleware puts a new response with the status 418 into c.res after next(). suss gives the 200 that it replaces."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/stock/order"
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "Hono sends 500 for an error in an app without onError. suss doesn't list it."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/writes/order"
+      },
+      "adds": {
+        "statuses": [404]
+      },
+      "removes": {
+        "statuses": [422]
+      },
+      "bug": "The handler sets the error's status to 422 and sends that. suss says 404, the status the error had when it was thrown."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /guarded/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getGuarded",
+        "statuses": [401]
+      },
+      "bug": "suss tells getGuarded that its branch for 401 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /guarded/order",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getGuarded",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getGuarded that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /last-set/conflict",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getLastSet",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getLastSet that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /last-set/conflict",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getLastSet",
+        "statuses": [409]
+      },
+      "bug": "suss tells getLastSet to handle 409, which this route never sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/argument",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getArgument",
+        "statuses": [410]
+      },
+      "bug": "suss tells getArgument that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/subclass",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getSubclass",
+        "statuses": [410]
+      },
+      "bug": "suss tells getSubclass that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/table",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTable",
+        "statuses": [409, 410]
+      },
+      "bug": "suss tells getTable that its branch for 409 and 410 never runs, because it doesn't list those statuses for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /reads/http",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getReadsHttp",
+        "statuses": [404]
+      },
+      "bug": "suss tells getReadsHttp that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /reads/http",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getReadsHttp",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getReadsHttp that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /reads/plain",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getReadsPlain",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getReadsPlain that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /statuses/before-next",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBeforeNext",
+        "statuses": [202]
+      },
+      "bug": "suss tells getBeforeNext that its branch for 202 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /statuses/new-response",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getNewResponse",
+        "statuses": [418]
+      },
+      "bug": "suss tells getNewResponse that its branch for 418 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /writes/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getWrites",
+        "statuses": [422]
+      },
+      "bug": "suss tells getWrites that its branch for 422 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /writes/order",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getWrites",
+        "statuses": [404]
+      },
+      "bug": "suss tells getWrites to handle 404, which this route never sends."
+    }
+  ]
+}
