@@ -13,6 +13,7 @@ import {
   type Language,
   type NamePoints,
   NameValues,
+  partsThatSay,
   pointsOf,
   statementsOf,
   type WrittenPoint,
@@ -25,7 +26,13 @@ import {
   isBesideItsBody,
   parameterIdentifier,
 } from "../ast.js";
-import { flowOf, nameOfLambda, nameThatRuns, writesTo } from "./nameFlow.js";
+import {
+  flowOf,
+  nameOfLambda,
+  nameThatRuns,
+  WORDS_THAT_LEAVE,
+  writesTo,
+} from "./nameFlow.js";
 
 import type { Database } from "@suss/datalog";
 import type { Flow } from "@suss/resolution";
@@ -229,17 +236,21 @@ function languageOf(
   { keyOfName, keyOfNode, boundInClass }: NamesOfFile,
 ): Language<PyNode> {
   const functionNames = new Set(
-    root
-      .descendantsOfType(["function_definition", "lambda"])
-      .map((one) =>
-        one.type === "lambda" ? nameOfLambda(one) : nameThatRuns(one),
-      )
-      .map((name) => name?.text),
+    root.descendantsOfType(["function_definition", "lambda"]).flatMap((one) => {
+      const name =
+        one.type === "lambda" ? nameOfLambda(one) : nameThatRuns(one);
+      return name === null ? [] : [name.text];
+    }),
   );
   const madeIn = new Map<string, ReadonlySet<number>>();
   for (const { key, owner } of names.values()) {
     madeIn.set(key, around(owner));
   }
+  const saysOne = partsThatSay(
+    [...texts, ...functionNames, ...WORDS_THAT_LEAVE],
+    root.text,
+    root.startIndex,
+  );
   return {
     flowOf: (node) =>
       node.type === "function_definition" || node.type === "lambda"
@@ -260,6 +271,7 @@ function languageOf(
     keyOf: keyOfNode,
     startsNew: (name, inside) => madeIn.get(name)?.has(inside.id) ?? false,
     functionNamed: (node) => (functionNames.has(node.text) ? node.text : null),
+    matters: ({ startIndex, endIndex }) => saysOne(startIndex, endIndex),
   };
 }
 
