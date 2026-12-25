@@ -1,0 +1,9 @@
+{
+  "protocol": "graphql",
+  "lang": "typescript",
+  "packs": ["apollo"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/server.ts"],
+  "packages": ["@apollo/server", "graphql"],
+  "versions": ["4", "5"]
+}

@@ -1,0 +1,28 @@
+{
+  "packages": { "graphql": "2.6.17" },
+  "routes": [],
+  "resolvers": [
+    { "type": "Query", "field": "catalog", "args": [], "outcomes": ["value"] },
+    {
+      "type": "Query",
+      "field": "invoice",
+      "args": ["id"],
+      "outcomes": ["value"]
+    },
+    { "type": "Query", "field": "item", "args": ["id"], "outcomes": ["value"] },
+    { "type": "Query", "field": "items", "args": [], "outcomes": ["value"] },
+    {
+      "type": "Query",
+      "field": "member",
+      "args": ["id"],
+      "outcomes": ["value"]
+    },
+    { "type": "Query", "field": "members", "args": [], "outcomes": ["value"] },
+    {
+      "type": "Query",
+      "field": "order",
+      "args": ["id"],
+      "outcomes": ["null", "value"]
+    }
+  ]
+}

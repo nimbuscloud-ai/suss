@@ -1,0 +1,41 @@
+{
+  "requests": [
+    {
+      "field": "Query.catalog",
+      "query": "query { catalog }"
+    },
+    {
+      "field": "Query.invoice",
+      "query": "query ($id: ID!) { invoice(id: $id) }",
+      "variables": { "id": "inv-1" }
+    },
+    {
+      "field": "Query.order",
+      "query": "query ($id: ID!) { order(id: $id) { id label } }",
+      "variables": { "id": "ord-1" }
+    },
+    {
+      "field": "Query.order",
+      "query": "query ($id: ID!) { order(id: $id) { id label } }",
+      "variables": { "id": "missing" }
+    },
+    {
+      "field": "Query.item",
+      "query": "query ($id: ID!) { item(id: $id) { id label } }",
+      "variables": { "id": "itm-1" }
+    },
+    {
+      "field": "Query.items",
+      "query": "query { items { id label } }"
+    },
+    {
+      "field": "Query.member",
+      "query": "query ($id: ID!) { member(id: $id) { id label } }",
+      "variables": { "id": "mem-1" }
+    },
+    {
+      "field": "Query.members",
+      "query": "query { members { id label } }"
+    }
+  ]
+}

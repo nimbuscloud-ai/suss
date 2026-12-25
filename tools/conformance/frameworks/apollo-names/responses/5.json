@@ -1,0 +1,22 @@
+{
+  "packages": { "@apollo/server": "5.5.5", "graphql": "16.15.0" },
+  "routes": [],
+  "resolvers": [
+    { "type": "Query", "field": "catalog", "args": [], "outcomes": ["value"] },
+    {
+      "type": "Query",
+      "field": "invoice",
+      "args": ["id"],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Query",
+      "field": "order",
+      "args": ["id"],
+      "outcomes": ["value"]
+    },
+    { "type": "Query", "field": "orders", "args": [], "outcomes": ["value"] },
+    { "type": "Query", "field": "user", "args": ["id"], "outcomes": ["value"] },
+    { "type": "Query", "field": "users", "args": [], "outcomes": ["value"] }
+  ]
+}

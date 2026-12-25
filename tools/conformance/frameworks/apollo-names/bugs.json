@@ -1,0 +1,35 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "order" },
+      "missing": true,
+      "bug": "crud(\"Order\") adds the order resolver with computed property keys. suss doesn't evaluate the helper's computed field names."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "orders" },
+      "missing": true,
+      "bug": "crud(\"Order\") adds the orders resolver with computed property keys. suss doesn't evaluate the helper's computed field names."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "user" },
+      "missing": true,
+      "bug": "crud(\"User\") adds the user resolver with computed property keys. suss doesn't evaluate the helper's computed field names."
+    },
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "users" },
+      "missing": true,
+      "bug": "crud(\"User\") adds the users resolver with computed property keys. suss doesn't evaluate the helper's computed field names."
+    },
+    {
+      "extra": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "unread",
+        "args": [],
+        "outcomes": [],
+        "errors": []
+      },
+      "bug": "suss emits an unread placeholder for the spread of crud(\"Order\") and crud(\"User\") instead of the four fields."
+    }
+  ]
+}

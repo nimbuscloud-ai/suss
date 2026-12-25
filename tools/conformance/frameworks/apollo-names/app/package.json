@@ -1,0 +1,14 @@
+{
+  "name": "names-apollo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@apollo/server": "5.5.5",
+    "graphql": "16.15.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3"
+  }
+}

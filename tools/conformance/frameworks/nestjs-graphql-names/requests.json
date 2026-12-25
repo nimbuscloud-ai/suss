@@ -1,0 +1,25 @@
+{
+  "requests": [
+    {
+      "field": "Query.order",
+      "query": "query ($id: ID!) { order(id: $id) { id title summary } }",
+      "variables": { "id": "ord-1" }
+    },
+    {
+      "field": "Query.order",
+      "query": "query ($id: ID!) { order(id: $id) { id title } }",
+      "variables": { "id": "missing" }
+    },
+    {
+      "field": "Mutation.placeOrder",
+      "query": "mutation ($title: String!) { placeOrder(title: $title) { id title } }",
+      "variables": { "title": "Coffee" }
+    },
+    {
+      "field": "Order.summary",
+      "at": ["order", "summary"],
+      "query": "query ($id: ID!) { order(id: $id) { id summary } }",
+      "variables": { "id": "ord-1" }
+    }
+  ]
+}

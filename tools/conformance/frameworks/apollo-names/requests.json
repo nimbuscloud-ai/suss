@@ -1,0 +1,31 @@
+{
+  "requests": [
+    {
+      "field": "Query.catalog",
+      "query": "query { catalog }"
+    },
+    {
+      "field": "Query.invoice",
+      "query": "query ($id: ID!) { invoice(id: $id) }",
+      "variables": { "id": "inv-1" }
+    },
+    {
+      "field": "Query.order",
+      "query": "query ($id: ID!) { order(id: $id) { id label } }",
+      "variables": { "id": "ord-1" }
+    },
+    {
+      "field": "Query.orders",
+      "query": "query { orders { id label } }"
+    },
+    {
+      "field": "Query.user",
+      "query": "query ($id: ID!) { user(id: $id) { id label } }",
+      "variables": { "id": "usr-1" }
+    },
+    {
+      "field": "Query.users",
+      "query": "query { users { id label } }"
+    }
+  ]
+}
