@@ -1,4 +1,4 @@
-/** Runnable Ruby programs for stored-function caller tests. */
+/** Runnable Ruby programs for stored-function and receiver caller tests. */
 
 import {
   commonFieldForSeed,
@@ -8,7 +8,12 @@ import {
 } from "../storedWays.js";
 
 import type { StoredWay } from "../storedWays.js";
-import type { StoredProgram, StoredWayTable } from "./types.js";
+import type {
+  StoredProgram,
+  StoredSnippet,
+  StoredWayTable,
+  TargetSpec,
+} from "./types.js";
 
 const TRACE_RB = [
   "module Trace",
@@ -51,17 +56,98 @@ const TARGETS_RB = [
   "",
 ].join("\n");
 
-const RUNNER_RB = [
-  'require "json"',
-  'require_relative "app/entry"',
-  "",
-  'Trace.with_caller("direct_caller") { direct_caller }',
-  'Trace.with_caller("indirect_caller") { indirect_caller }',
-  'Trace.with_caller("noise_caller") { noise_caller }',
-  'Trace.with_caller("decoy_direct_caller") { decoy_direct_caller }',
-  "puts JSON.generate(Trace::CALL_LOG)",
-  "",
+const ACCOUNT_FILES_RB: Readonly<Record<string, string>> = {
+  "app/gold.rb": [
+    'require_relative "trace"',
+    "",
+    "class Gold",
+    "  def close",
+    '    Trace.record_call("Gold.close")',
+    '    "gold"',
+    "  end",
+    "end",
+    "",
+  ].join("\n"),
+  "app/plain.rb": [
+    'require_relative "trace"',
+    "",
+    "class Plain",
+    "  def close",
+    '    Trace.record_call("Plain.close")',
+    '    "plain"',
+    "  end",
+    "end",
+    "",
+  ].join("\n"),
+  "app/decoy_account.rb": [
+    'require_relative "trace"',
+    "",
+    "class DecoyAccount",
+    "  def close",
+    '    Trace.record_call("DecoyAccount.close")',
+    '    "decoy"',
+    "  end",
+    "end",
+    "",
+  ].join("\n"),
+};
+
+const ACCOUNT_IMPORTS_RB = [
+  'require_relative "decoy_account"',
+  'require_relative "gold"',
+  'require_relative "plain"',
 ].join("\n");
+
+const ACCOUNT_TARGETS_RB: readonly TargetSpec[] = [
+  {
+    logName: "Gold.close",
+    label: "Gold.close",
+    fileSuffix: "gold.rb",
+    askName: "Gold.close",
+  },
+  {
+    logName: "Plain.close",
+    label: "Plain.close",
+    fileSuffix: "plain.rb",
+    askName: "Plain.close",
+  },
+  {
+    logName: "DecoyAccount.close",
+    label: "DecoyAccount.close",
+    fileSuffix: "decoy_account.rb",
+    askName: "DecoyAccount.close",
+    decoy: true,
+  },
+];
+
+function conditionalReceiverSnippet(body: string): StoredSnippet {
+  return {
+    files: ACCOUNT_FILES_RB,
+    imports: ACCOUNT_IMPORTS_RB,
+    directBody: "Gold.new.close",
+    directSecondBody: "Plain.new.close",
+    decoyDirectBody: "DecoyAccount.new.close",
+    indirectParams: "flag",
+    indirectCalls: ["true", "false"],
+    body,
+    targets: ACCOUNT_TARGETS_RB,
+    expectedRuntime: {
+      "Gold.close": ["direct_caller", "indirect_caller"],
+      "Plain.close": ["direct_second", "indirect_caller"],
+      "DecoyAccount.close": ["decoy_direct_caller"],
+    },
+  };
+}
+
+const DEFAULT_TARGETS_RB: readonly TargetSpec[] = [
+  { logName: "target_hit", askName: "target_hit" },
+  { logName: "decoy_target", askName: "decoy_target", decoy: true },
+];
+
+const DEFAULT_EXPECTED_RB: Readonly<Record<string, readonly string[]>> = {
+  target_hit: ["direct_caller", "indirect_caller"],
+  decoy_target: ["decoy_direct_caller"],
+};
 
 const WAYS: StoredWayTable = {
   fieldLiteral: ({ field }) => ({
@@ -193,8 +279,262 @@ const WAYS: StoredWayTable = {
         "picked = JSON.parse(raw)",
         "HANDLERS[picked].call",
       ].join("\n"),
+      allowDecoyCaller: "indirect_caller",
+      noteMode: "required",
     };
   },
+  receiverTernary: () =>
+    conditionalReceiverSnippet("(flag ? Gold.new : Plain.new).close"),
+  receiverLocal: () =>
+    conditionalReceiverSnippet(
+      [
+        "acct = if flag",
+        "         Gold.new",
+        "       else",
+        "         Plain.new",
+        "       end",
+        "acct.close",
+      ].join("\n"),
+    ),
+  receiverTwoAssignments: () =>
+    conditionalReceiverSnippet(
+      [
+        "if flag",
+        "  acct = Gold.new",
+        "else",
+        "  acct = Plain.new",
+        "end",
+        "acct.close",
+      ].join("\n"),
+    ),
+  receiverCaseValue: () =>
+    conditionalReceiverSnippet(
+      [
+        "acct = case flag",
+        "       when true then Gold.new",
+        "       else Plain.new",
+        "       end",
+        "acct.close",
+      ].join("\n"),
+    ),
+  subclassOrBase: () => ({
+    files: {
+      "app/base.rb": [
+        'require_relative "trace"',
+        "",
+        "class Base",
+        "  def close",
+        '    Trace.record_call("Base.close")',
+        '    "base"',
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+      "app/derived.rb": [
+        'require_relative "base"',
+        'require_relative "trace"',
+        "",
+        "class Derived < Base",
+        "  def close",
+        '    Trace.record_call("Derived.close")',
+        '    "derived"',
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+      "app/decoy_account.rb": ACCOUNT_FILES_RB[
+        "app/decoy_account.rb"
+      ] as string,
+    },
+    imports: [
+      'require_relative "base"',
+      'require_relative "decoy_account"',
+      'require_relative "derived"',
+    ].join("\n"),
+    directBody: "Derived.new.close",
+    directSecondBody: "Base.new.close",
+    decoyDirectBody: "DecoyAccount.new.close",
+    indirectParams: "flag",
+    indirectCalls: ["true", "false"],
+    body: "(flag ? Derived.new : Base.new).close",
+    targets: [
+      {
+        logName: "Derived.close",
+        label: "Derived.close",
+        fileSuffix: "derived.rb",
+        askName: "Derived.close",
+      },
+      {
+        logName: "Base.close",
+        label: "Base.close",
+        fileSuffix: "base.rb",
+        askName: "Base.close",
+      },
+      {
+        logName: "DecoyAccount.close",
+        label: "DecoyAccount.close",
+        fileSuffix: "decoy_account.rb",
+        askName: "DecoyAccount.close",
+        decoy: true,
+      },
+    ],
+    expectedRuntime: {
+      "Derived.close": ["direct_caller", "indirect_caller"],
+      "Base.close": ["direct_second", "indirect_caller"],
+      "DecoyAccount.close": ["decoy_direct_caller"],
+    },
+  }),
+  receiverFromEntry: ({ rng }) => {
+    const entries = shuffle(rng, [
+      '"gold" => Gold.new',
+      '"plain" => Plain.new',
+    ]);
+    return {
+      files: ACCOUNT_FILES_RB,
+      imports: ACCOUNT_IMPORTS_RB,
+      setup: `ACCOUNTS = { ${entries.join(", ")} }`,
+      directBody: "Plain.new.close",
+      decoyDirectBody: "Gold.new.close",
+      body: 'ACCOUNTS["plain"].close',
+      targets: [
+        {
+          logName: "Plain.close",
+          label: "Plain.close",
+          fileSuffix: "plain.rb",
+          askName: "Plain.close",
+        },
+        {
+          logName: "Gold.close",
+          label: "Gold.close",
+          fileSuffix: "gold.rb",
+          askName: "Gold.close",
+          decoy: true,
+        },
+      ],
+      expectedRuntime: {
+        "Plain.close": ["direct_caller", "indirect_caller"],
+        "Gold.close": ["decoy_direct_caller"],
+      },
+    };
+  },
+  importedConst: () => ({
+    setup: [
+      "RUN_FN = Targets.method(:target_hit)",
+      "SKIP_FN = Targets.method(:decoy_target)",
+    ].join("\n"),
+    body: "RUN_FN.call",
+  }),
+  importedObject: () => ({
+    setup:
+      "API = { get: Targets.method(:target_hit), skip: Targets.method(:decoy_target) }",
+    body: "API[:get].call",
+  }),
+  importedClassField: () => ({
+    setup: [
+      "class ApiClient",
+      "  attr_reader :get, :skip",
+      "  def initialize",
+      "    @get = Targets.method(:target_hit)",
+      "    @skip = Targets.method(:decoy_target)",
+      "  end",
+      "end",
+      "API = ApiClient.new",
+    ].join("\n"),
+    body: "API.get.call",
+  }),
+  importedThirdFileObject: () => ({
+    files: {
+      "app/api.rb": [
+        'require_relative "targets"',
+        "",
+        "API = { get: Targets.method(:target_hit), skip: Targets.method(:decoy_target) }",
+        "",
+      ].join("\n"),
+    },
+    imports: 'require_relative "api"',
+    body: "API[:get].call",
+  }),
+  sameMethodUnreadReceiver: () => ({
+    files: {
+      "app/account.rb": [
+        'require_relative "trace"',
+        "",
+        "class Account",
+        "  def close",
+        '    Trace.record_call("Account.close")',
+        '    "closed"',
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+      "app/decoy_account.rb": ACCOUNT_FILES_RB[
+        "app/decoy_account.rb"
+      ] as string,
+    },
+    runnerFiles: {
+      "ext_thing.rb": [
+        'require_relative "app/account"',
+        "",
+        "module ExtThing",
+        "  def self.load_thing",
+        "    Account.new",
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+    },
+    imports: [
+      'require "ext_thing"',
+      'require_relative "account"',
+      'require_relative "decoy_account"',
+    ].join("\n"),
+    directBody: "Account.new.close",
+    decoyDirectBody: "DecoyAccount.new.close",
+    body: "thing = ExtThing.load_thing\nthing.close",
+    targets: [
+      {
+        logName: "Account.close",
+        label: "Account.close",
+        fileSuffix: "account.rb",
+        askName: "Account.close",
+      },
+      {
+        logName: "DecoyAccount.close",
+        label: "DecoyAccount.close",
+        fileSuffix: "decoy_account.rb",
+        askName: "DecoyAccount.close",
+        decoy: true,
+      },
+    ],
+    expectedRuntime: {
+      "Account.close": ["direct_caller", "indirect_caller"],
+      "DecoyAccount.close": ["decoy_direct_caller"],
+    },
+    noteMode: "required",
+  }),
+  functionGivenAway: () => ({
+    runnerFiles: {
+      "ext_registry.rb": [
+        "module ExtRegistry",
+        "  def self.add(fn)",
+        "    fn.call",
+        "  end",
+        "end",
+        "",
+      ].join("\n"),
+    },
+    imports: 'require "ext_registry"',
+    body: "ExtRegistry.add(Targets.method(:target_hit))",
+    noteMode: "required",
+  }),
+  everyCallFollowed: () => ({
+    body: "Targets.noop_helper",
+    expectedRuntime: {
+      target_hit: ["direct_caller"],
+      decoy_target: ["decoy_direct_caller"],
+    },
+    noteMode: "forbidden",
+  }),
 };
 
 export function rubyStoredProgram(
@@ -232,6 +572,14 @@ export function rubyStoredProgram(
     )
     .join(' + "," + ');
 
+  const entryCallers = [
+    "direct_caller",
+    ...(snippet.directSecondBody === undefined ? [] : ["direct_second"]),
+    "indirect_caller",
+    "noise_caller",
+    "decoy_direct_caller",
+  ];
+
   const files: Record<string, string> = {
     "app/trace.rb": TRACE_RB,
     "app/targets.rb": TARGETS_RB,
@@ -244,10 +592,13 @@ export function rubyStoredProgram(
       ...(snippet.setup === undefined ? [] : ["", snippet.setup]),
       "",
       "def direct_caller",
-      "  Targets.target_hit",
+      `  ${snippet.directBody ?? "Targets.target_hit"}`,
       "end",
+      ...(snippet.directSecondBody === undefined
+        ? []
+        : ["", "def direct_second", `  ${snippet.directSecondBody}`, "end"]),
       "",
-      "def indirect_caller",
+      `def indirect_caller${snippet.indirectParams === undefined ? "" : `(${snippet.indirectParams})`}`,
       ...snippet.body.split("\n").map((line) => `  ${line}`),
       "end",
       "",
@@ -256,26 +607,48 @@ export function rubyStoredProgram(
       "end",
       "",
       "def decoy_direct_caller",
-      "  Targets.decoy_target",
+      `  ${snippet.decoyDirectBody ?? "Targets.decoy_target"}`,
       "end",
       "",
     ].join("\n"),
   };
+
+  const indirectRuns = (snippet.indirectCalls ?? [""]).map((arg) =>
+    arg === ""
+      ? 'Trace.with_caller("indirect_caller") { indirect_caller }'
+      : `Trace.with_caller("indirect_caller") { indirect_caller(${arg}) }`,
+  );
+  const runnerSource = [
+    'require "json"',
+    'require_relative "app/entry"',
+    "",
+    'Trace.with_caller("direct_caller") { direct_caller }',
+    ...(snippet.directSecondBody === undefined
+      ? []
+      : ['Trace.with_caller("direct_second") { direct_second }']),
+    ...indirectRuns,
+    'Trace.with_caller("noise_caller") { noise_caller }',
+    'Trace.with_caller("decoy_direct_caller") { decoy_direct_caller }',
+    "puts JSON.generate(Trace::CALL_LOG)",
+    "",
+  ].join("\n");
 
   return {
     lang: "ruby",
     way,
     seed,
     files,
+    ...(snippet.runnerFiles === undefined
+      ? {}
+      : { runnerFiles: snippet.runnerFiles }),
     runnerFile: "__run.rb",
-    runnerSource: RUNNER_RB,
-    targetHit: "target_hit",
-    decoyTarget: "decoy_target",
-    callers: {
-      direct: "direct_caller",
-      indirect: "indirect_caller",
-      noise: "noise_caller",
-      decoyDirect: "decoy_direct_caller",
-    },
+    runnerSource,
+    targets: snippet.targets ?? DEFAULT_TARGETS_RB,
+    entryCallers,
+    expectedRuntime: snippet.expectedRuntime ?? DEFAULT_EXPECTED_RB,
+    ...(snippet.allowDecoyCaller === undefined
+      ? {}
+      : { allowDecoyCaller: snippet.allowDecoyCaller }),
+    noteMode: snippet.noteMode ?? "none",
   };
 }

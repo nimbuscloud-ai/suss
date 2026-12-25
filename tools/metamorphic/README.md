@@ -241,16 +241,21 @@ out everywhere, because a request gets one response.
 ## Callers through stored functions
 
 `src/callers/stored` generates small programs in TypeScript, Python and
-Ruby where a target function is placed in a field, list, map, closure,
-bound function or cross-file holder and called from another function.
+Ruby where a target function or method is reached through a field, list,
+map, closure, bound function, cross-file holder, conditional receiver,
+subclass/base union, map receiver entry, or imported helper alias. Three
+programs also check when `what calls <target>` must include or omit an
+incompleteness note (same-named method on an unread receiver, function
+passed to unread package code, and a direct caller with nothing unread).
 Each program also defines a decoy target and plain-value objects that
 share common field names (`id`, `name`, `user`).
 
 Each program is run with Node, Python or Ruby to record which callers
-actually invoke the target and the decoy. suss then extracts the same
-files and answers `what calls <target>` for both targets. A run is
-right when it names every caller that ran the target and none that did
-not, or notes an unreadable step in between.
+actually invoke each target and decoy. suss then extracts the source
+files (leaving out any external package stubs used only at run time) and
+answers `what calls <target>`. A run is right when it names every caller
+that ran each target and none that did not, notes an unread call or
+escape where one exists, and omits the note when every call was followed.
 
 ```sh
 npm run -w @suss/metamorphic callers        # includes the stored-callers table

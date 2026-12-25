@@ -1,7 +1,7 @@
 /**
- * Executes each stored-function program to record who called what at run
- * time, extracts it with suss, asks `what calls <target>`, and grades
- * suss against the runtime ground truth.
+ * Executes each stored-function and receiver program to record who called
+ * what at run time, extracts it with suss, asks `what calls <target>`, and
+ * grades suss against the runtime ground truth.
  */
 
 import { spawnSync } from "node:child_process";
@@ -31,7 +31,7 @@ import type { AnswerJson, LoadedSummaries } from "@suss/cli";
 import type { DeclaredDiscoveryPattern, PatternPack } from "@suss/extractor";
 import type { Cell } from "../indirection/knownGaps.js";
 import type { Outcome } from "../indirection/verdicts.js";
-import type { StoredProgram } from "./storedPrograms.js";
+import type { StoredProgram, TargetSpec } from "./stored/types.js";
 import type { StoredLanguage } from "./storedWays.js";
 
 const TS_ENTRY_PACK: PatternPack = {
@@ -45,6 +45,7 @@ const TS_ENTRY_PACK: PatternPack = {
         type: "namedExport",
         names: [
           "directCaller",
+          "directSecond",
           "indirectCaller",
           "noiseCaller",
           "decoyDirectCaller",
@@ -65,6 +66,7 @@ const TS_ENTRY_PACK: PatternPack = {
 
 const PY_RB_ENTRY_NAMES = [
   "direct_caller",
+  "direct_second",
   "indirect_caller",
   "noise_caller",
   "decoy_direct_caller",
@@ -104,15 +106,27 @@ const READERS: Record<
 
 const ORACLE_COMMANDS: Record<
   StoredLanguage,
-  (runnerFull: string) => { bin: string; args: string[] }
+  (dir: string, runnerFull: string) => { bin: string; args: string[] }
 > = {
-  typescript: (runnerFull) => ({
+  typescript: (_dir, runnerFull) => ({
     bin: process.execPath,
     args: ["--import", import.meta.resolve("tsx"), runnerFull],
   }),
-  python: (runnerFull) => ({ bin: "python3", args: [runnerFull] }),
-  ruby: (runnerFull) => ({ bin: "ruby", args: [runnerFull] }),
+  python: (_dir, runnerFull) => ({ bin: "python3", args: [runnerFull] }),
+  ruby: (dir, runnerFull) => ({ bin: "ruby", args: ["-I", dir, runnerFull] }),
 };
+
+function writeFilesToDir(
+  dir: string,
+  files: Readonly<Record<string, string>>,
+): void {
+  for (const [rel, content] of Object.entries(files)) {
+    const normalized = rel.startsWith("/app/") ? rel.slice(5) : rel;
+    const full = path.join(dir, normalized);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content);
+  }
+}
 
 /** Executes the generated program and returns the runtime caller set per target. */
 export function runProgramOracle(
@@ -120,11 +134,9 @@ export function runProgramOracle(
 ): ReadonlyMap<string, ReadonlySet<string>> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-stored-callers-"));
   try {
-    for (const [rel, content] of Object.entries(program.files)) {
-      const normalized = rel.startsWith("/app/") ? rel.slice(5) : rel;
-      const full = path.join(dir, normalized);
-      fs.mkdirSync(path.dirname(full), { recursive: true });
-      fs.writeFileSync(full, content);
+    writeFilesToDir(dir, program.files);
+    if (program.runnerFiles !== undefined) {
+      writeFilesToDir(dir, program.runnerFiles);
     }
     const runnerRel = program.runnerFile.startsWith("/app/")
       ? program.runnerFile.slice(5)
@@ -139,8 +151,7 @@ export function runProgramOracle(
       );
     }
 
-    const command = ORACLE_COMMANDS[program.lang](runnerFull);
-
+    const command = ORACLE_COMMANDS[program.lang](dir, runnerFull);
     const result = spawnSync(command.bin, command.args, {
       cwd: dir,
       encoding: "utf8",
@@ -218,8 +229,7 @@ function unitsFromAnswer(answer: AnswerJson): string[] {
 }
 
 /**
- * Resolves which top-level entry callers (`direct`, `indirect`, `noise`,
- * `decoyDirect`) reach the callers suss listed for `target`.
+ * Resolves which top-level entry callers reach the callers suss listed for `target`.
  */
 function sussCallersFor(
   answer: AnswerJson,
@@ -254,79 +264,118 @@ function sussCallersFor(
   return { callers, noted: hasIncompletenessNote(answer) };
 }
 
+function subjectForTarget(
+  target: TargetSpec,
+  summaries: readonly BehavioralSummary[],
+): string {
+  if (target.fileSuffix === undefined) {
+    return target.askName;
+  }
+  const methodLeaf = unitShortName(target.askName);
+  const match = summaries.find(
+    (summary) =>
+      summary.location.file.endsWith(target.fileSuffix as string) &&
+      unitShortName(summary.identity.name) === methodLeaf,
+  );
+  return match?.identity.id ?? target.askName;
+}
+
+function sameSet(
+  actual: ReadonlySet<string>,
+  expected: readonly string[],
+): boolean {
+  return (
+    actual.size === expected.length &&
+    expected.every((name) => actual.has(name))
+  );
+}
+
 export async function gradeStoredProgram(
   program: StoredProgram,
 ): Promise<StoredVerdict> {
   const runtime = runProgramOracle(program);
-  const hitRuntime = runtime.get(program.targetHit) ?? new Set<string>();
-  const decoyRuntime = runtime.get(program.decoyTarget) ?? new Set<string>();
 
-  if (
-    !hitRuntime.has(program.callers.direct) ||
-    !hitRuntime.has(program.callers.indirect) ||
-    hitRuntime.has(program.callers.noise) ||
-    !decoyRuntime.has(program.callers.decoyDirect) ||
-    decoyRuntime.has(program.callers.indirect)
-  ) {
-    throw new Error(
-      `Generated program ${program.lang}/${program.way} (seed ${program.seed}) did not match expected runtime call trace: hit=${JSON.stringify([...hitRuntime])}, decoy=${JSON.stringify([...decoyRuntime])}`,
-    );
+  for (const [logName, expected] of Object.entries(program.expectedRuntime)) {
+    const actual = runtime.get(logName) ?? new Set<string>();
+    if (!sameSet(actual, expected)) {
+      throw new Error(
+        `Generated program ${program.lang}/${program.way} (seed ${program.seed}) runtime callers for ${logName} were ${JSON.stringify([...actual])}, expected ${JSON.stringify(expected)}`,
+      );
+    }
   }
 
   const summaries = await READERS[program.lang]({ ...program.files });
   const loaded = loadedSummaries(summaries);
-  const entryNames = new Set(Object.values(program.callers));
+  const entryNames = new Set(program.entryCallers);
+  const nonDecoys = program.targets.filter((target) => target.decoy !== true);
+  const multiTarget = nonDecoys.length > 1;
 
-  const hitAnswer = askCalls(program.targetHit, loaded);
-  const decoyAnswer = askCalls(program.decoyTarget, loaded);
+  const wrongParts: string[] = [];
+  const missingParts: string[] = [];
+  const notedParts: string[] = [];
 
-  if (hitAnswer === null || !hitAnswer.found) {
-    return { outcome: "missing", what: `${program.targetHit} not found` };
+  for (const target of program.targets) {
+    const runtimeCallers = runtime.get(target.logName) ?? new Set<string>();
+    const subject = subjectForTarget(target, summaries);
+    const answer = askCalls(subject, loaded);
+    const nameLabel = target.label ?? target.askName;
+
+    if (answer === null || !answer.found) {
+      if (target.decoy !== true) {
+        missingParts.push(`${nameLabel} not found`);
+      }
+      continue;
+    }
+
+    const suss = sussCallersFor(answer, loaded, entryNames);
+    const wrongCallers = [...suss.callers].filter(
+      (caller) =>
+        !runtimeCallers.has(caller) &&
+        !(target.decoy === true && caller === program.allowDecoyCaller),
+    );
+    if (wrongCallers.length > 0) {
+      wrongParts.push(
+        `wrong caller ${wrongCallers.sort().join(", ")} for ${nameLabel}`,
+      );
+    }
+
+    if (target.decoy === true) {
+      continue;
+    }
+
+    if (program.noteMode === "forbidden" && suss.noted) {
+      wrongParts.push(`unexpected note on ${nameLabel}`);
+    }
+
+    const missed = [...runtimeCallers]
+      .filter((caller) => !suss.callers.has(caller))
+      .sort();
+    if (missed.length === 0) {
+      continue;
+    }
+
+    const suffix = multiTarget ? ` on ${nameLabel}` : "";
+    if (program.noteMode === "required") {
+      if (!suss.noted) {
+        missingParts.push(`missed ${missed.join(", ")}${suffix} without note`);
+      }
+    } else if (suss.noted) {
+      notedParts.push(`missed ${missed.join(", ")}${suffix}`);
+    } else {
+      missingParts.push(`missed ${missed.join(", ")}${suffix} without note`);
+    }
   }
 
-  const hitSuss = sussCallersFor(hitAnswer, loaded, entryNames);
-  const decoySuss = decoyAnswer?.found
-    ? sussCallersFor(decoyAnswer, loaded, entryNames)
-    : { callers: new Set<string>(), noted: false };
-
-  const wrongHit = [...hitSuss.callers].filter((c) => !hitRuntime.has(c));
-  const wrongDecoy = [...decoySuss.callers].filter(
-    (c) =>
-      !decoyRuntime.has(c) &&
-      !(program.way === "unreadableBetween" && c === program.callers.indirect),
-  );
-  if (wrongHit.length > 0 || wrongDecoy.length > 0) {
-    const parts = [
-      ...(wrongHit.length > 0
-        ? [`wrong caller ${wrongHit.join(", ")} for ${program.targetHit}`]
-        : []),
-      ...(wrongDecoy.length > 0
-        ? [`wrong caller ${wrongDecoy.join(", ")} for ${program.decoyTarget}`]
-        : []),
-    ];
-    return { outcome: "wrong", what: parts.join("; ") };
+  if (wrongParts.length > 0) {
+    return { outcome: "wrong", what: wrongParts.join("; ") };
   }
-
-  const missedHit = [...hitRuntime].filter((c) => !hitSuss.callers.has(c));
-  if (missedHit.length === 0) {
-    return SAME;
+  if (missingParts.length > 0) {
+    return { outcome: "missing", what: missingParts.join("; ") };
   }
-
-  if (program.way === "unreadableBetween") {
-    return hitSuss.noted
-      ? SAME
-      : {
-          outcome: "missing",
-          what: `missed ${missedHit.join(", ")} without note`,
-        };
+  if (notedParts.length > 0) {
+    return { outcome: "noted", what: notedParts.join("; ") };
   }
-
-  return hitSuss.noted
-    ? { outcome: "noted", what: `missed ${missedHit.join(", ")} (noted)` }
-    : {
-        outcome: "missing",
-        what: `missed ${missedHit.join(", ")} without note`,
-      };
+  return SAME;
 }
 
 function worstOf(verdicts: readonly StoredVerdict[]): StoredVerdict {
