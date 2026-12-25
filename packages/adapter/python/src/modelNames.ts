@@ -71,7 +71,7 @@ export function modelNamed(
     if (isClassName(node.text)) {
       return node.text;
     }
-    if (declaredAsLibraryType(node, naming)) {
+    if (hasLibraryType(node, naming)) {
       return null;
     }
     const declared = declaredTypeName(node.text, from, naming);
@@ -91,7 +91,9 @@ export function modelNamed(
     const callee = field(node, "function");
     const built = callee === null ? null : modelNamed(callee, from, naming);
     if (built !== null) {
-      return built;
+      const isLibrarys =
+        callee?.type === "identifier" && hasLibraryType(node, naming);
+      return isLibrarys ? null : built;
     }
     // `get_order(id)` gives back what the function says it returns.
     const returned = builtType(node, naming);
@@ -128,7 +130,7 @@ function builtType(call: PyNode, naming: ModelNaming): string | null {
   if (callee?.type === "identifier") {
     return isClassName(callee.text)
       ? callee.text
-      : resolvedReturnType(naming, callee);
+      : modelReturnedBy(root, callee, naming);
   }
   const object = callee?.type === "attribute" ? field(callee, "object") : null;
   if (object?.type === "identifier" && isClassName(object.text)) {
@@ -139,16 +141,23 @@ function builtType(call: PyNode, naming: ModelNaming): string | null {
   if (first?.type === "identifier" && isClassName(first.text)) {
     return first.text;
   }
-  return callee === null ? null : resolvedReturnType(naming, callee);
+  return callee === null ? null : modelReturnedBy(root, callee, naming);
 }
 
-/** What the project function a callee resolves to says it returns, or null when it resolves to none or to more than one. */
-function resolvedReturnType(
-  naming: ModelNaming,
+/**
+ * What the project function a call goes to says it returns. It's null when
+ * the callee resolves to none or to more than one, and when the function
+ * returns one of the library's own types, as `open_session() -> Session` does.
+ */
+function modelReturnedBy(
+  call: PyNode,
   callee: PyNode,
+  naming: ModelNaming,
 ): string | null {
   const settled = settledCallee(naming, callee);
-  return settled === undefined ? null : returnTypeName(naming.facts, settled);
+  const returned =
+    settled === undefined ? null : returnTypeName(naming.facts, settled);
+  return returned === null || hasLibraryType(call, naming) ? null : returned;
 }
 
 /** The one definition a callee resolves to, asking the rules. Undefined when it resolves to none or to more than one. */
@@ -202,12 +211,13 @@ function declaredTypeName(
 }
 
 /**
- * Whether a variable is declared as one of the library's own types, such
- * as `query: Select` or `column: ColumnElement` in SQLAlchemy. Those are
- * statements and columns, never one of the project's models.
+ * Whether a variable or a call has one of the library's own types, such
+ * as `query: Select`, `column: ColumnElement` or `SessionLocal()` in
+ * SQLAlchemy. Those are statements, columns and sessions, never one of
+ * the project's models.
  */
-function declaredAsLibraryType(variable: PyNode, naming: ModelNaming): boolean {
-  return receiverTypeOrigins(variable, naming).some((origin) =>
+function hasLibraryType(value: PyNode, naming: ModelNaming): boolean {
+  return receiverTypeOrigins(value, naming).some((origin) =>
     naming.libraries.has(topPackage(origin.module)),
   );
 }

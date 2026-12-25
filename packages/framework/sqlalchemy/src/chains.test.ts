@@ -737,6 +737,40 @@ describe("the model a chain is charged to", () => {
     expect(found.map((one) => one.container)).toEqual(["Orders"]);
   });
 
+  it("charges a commit to no class, however the session was made", async () => {
+    const found = await accessesOf(
+      [
+        "from app.base import ShopSession, open_session",
+        "",
+        "def handler():",
+        "    made = ShopSession()",
+        "    made.commit()",
+        "    ShopSession().commit()",
+        "    opened = open_session()",
+        "    opened.commit()",
+        "    open_session().commit()",
+        "    opened.query(Orders).first()",
+      ],
+      {
+        base: [
+          "from sqlalchemy.orm import Session, sessionmaker",
+          "",
+          "ShopSession = sessionmaker()",
+          "",
+          "def open_session() -> Session:",
+          "    return ShopSession()",
+        ],
+      },
+    );
+    expect(found.map((one) => [one.operation, one.container])).toEqual([
+      ["commit", null],
+      ["commit", null],
+      ["commit", null],
+      ["commit", null],
+      ["first", "Orders"],
+    ]);
+  });
+
   it("charges a statement to the model in its first argument, or to the table it selects from", async () => {
     const found = await accessesOf([
       "from sqlalchemy import func, select",
