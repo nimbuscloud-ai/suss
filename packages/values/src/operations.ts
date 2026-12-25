@@ -9,6 +9,7 @@ import { posix } from "node:path";
 
 import { join, joinAll } from "./lattice.js";
 import {
+  type Constant,
   concat,
   constant,
   constantOf,
@@ -16,6 +17,7 @@ import {
   hole,
   holePiece,
   type Item,
+  isUndefined,
   literalOf,
   mayHaveUnread,
   namesOpenTo,
@@ -139,25 +141,30 @@ export function plus(a: Value, b: Value): Value {
   return concat([left, right]);
 }
 
-/** Whether two values are the same, when both are one literal or constant. */
+/**
+ * Whether two values are the same, when both are one literal or
+ * constant, or when one is present and the other is null or undefined.
+ */
 export function equals(a: Value, b: Value): Value {
-  const left = literalOf(a);
-  const right = literalOf(b);
+  const left = literalOrConstant(a);
+  const right = literalOrConstant(b);
   if (left !== null && right !== null) {
-    return constant(left === right);
+    return constant(left.is === right.is);
   }
-  const lc = constantOf(a);
-  const rc = constantOf(b);
-  if (lc !== undefined && rc !== undefined) {
-    return constant(lc === rc);
+  const present = [isPresent(a), isPresent(b)];
+  return present.includes(true) && present.includes(false)
+    ? constant(false)
+    : hole("value");
+}
+
+/** The one literal or constant a value is, wrapped because the constant may be undefined. */
+function literalOrConstant(value: Value): { is: string | Constant } | null {
+  const literal = literalOf(value);
+  if (literal !== null) {
+    return { is: literal };
   }
-  if (
-    (left !== null && rc !== undefined) ||
-    (lc !== undefined && right !== null)
-  ) {
-    return constant(false);
-  }
-  return hole("value");
+  const only = constantOf(value);
+  return only !== undefined || isUndefined(value) ? { is: only } : null;
 }
 
 /**
