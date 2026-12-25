@@ -63,6 +63,8 @@ export interface CallerInvocation {
   readonly recordFilters?: true;
   /** True when the case tests passing GraphQL variables through the helper. */
   readonly recordVariables?: true;
+  /** True when the case checks which response body fields the caller reads. */
+  readonly recordFields?: true;
   /** True when recording passes the module's exported `RUNTIME_DOC` as the argument. */
   readonly runtimeDocArg?: true;
 }
@@ -150,15 +152,21 @@ export interface HelperKindSpec<T = unknown> {
   ) => string;
 }
 
-/** Converts snake_case or receiver-qualified names (`Client#create_order`, `App.region`) to camelCase. */
+/** Converts snake_case or receiver-qualified names (`Client#create_order`, `App.region`, `main.ts::loadItem#GET /orders`) to camelCase. */
 export function normalizeUnitName(raw: string): string {
-  const leaf = raw.split(/[.#:/]/).at(-1) ?? raw;
+  const withoutRoute = raw.replace(/#[^#]*\s.*$/, "");
+  const leaf = withoutRoute.split(/[.#:/]/).at(-1) ?? withoutRoute;
   return leaf.replace(/_([a-z0-9])/g, (_, ch: string) => ch.toUpperCase());
 }
 
 /** Converts camelCase (`createOrder`) to snake_case (`create_order`) for Python/Ruby invocation. */
 export function toSnakeCase(name: string): string {
   return name.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
+}
+
+/** Whether the summary itself says that something in the unit wasn't read. */
+export function isSummaryUnread(summary: BehavioralSummary): boolean {
+  return summary.gaps.length > 0 || summary.confidence.level !== "high";
 }
 
 /** Shared extraction for `storage-access` summaries (`table` and `bucket`). */
@@ -168,6 +176,7 @@ export function extractStorageAccesses(
   const accesses: ExtractedAccess[] = [];
   for (const summary of summaries) {
     const unit = normalizeUnitName(summary.identity.name);
+    const unread = isSummaryUnread(summary);
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
         if (
@@ -183,7 +192,7 @@ export function extractStorageAccesses(
           unit,
           verb: effect.interaction.kind,
           target: raw === null || raw === "" ? null : raw,
-          ...(filters.length === 0 ? {} : { filters }),
+          ...(unread && filters.length === 0 ? {} : { filters }),
           confidence: summary.confidence.level,
         });
       }
@@ -200,6 +209,7 @@ export function extractMessageSends(
   const sends: ExtractedAccess[] = [];
   for (const summary of summaries) {
     const unit = normalizeUnitName(summary.identity.name);
+    const unread = isSummaryUnread(summary);
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
         if (
@@ -218,7 +228,7 @@ export function extractMessageSends(
           unit,
           verb: null,
           target,
-          ...(payload.length === 0 ? {} : { payload }),
+          ...(unread && payload.length === 0 ? {} : { payload }),
           confidence: summary.confidence.level,
         });
       }
@@ -383,6 +393,7 @@ function gradeListProperty(
   property: "payload" | "filters" | "fields" | "variables",
   ignoreTemplatePlaceholders: boolean,
   wrong: string[],
+  missing: string[],
   inDoubt: string[],
 ): void {
   const matched = matching.some((access) =>
@@ -402,8 +413,21 @@ function gradeListProperty(
     wrong.push(
       `extra ${property} [${[...new Set(extra)].sort().join(", ")}] on ${caller} ${label}`,
     );
-  } else {
+    return;
+  }
+  const markedUnread = matching.some((access) => {
+    const list = access[property];
+    if (list === undefined) {
+      return true;
+    }
+    return (
+      ignoreTemplatePlaceholders && list.some((entry) => entry.includes("{"))
+    );
+  });
+  if (markedUnread) {
     inDoubt.push(`${caller} ${label} ${property} unread`);
+  } else {
+    missing.push(`${caller} ${label} ${property} missing`);
   }
 }
 
@@ -533,6 +557,7 @@ export function gradeHelperCaseWithSpec(
           "payload",
           false,
           wrong,
+          missing,
           inDoubt,
         );
       }
@@ -545,6 +570,7 @@ export function gradeHelperCaseWithSpec(
           "filters",
           true,
           wrong,
+          missing,
           inDoubt,
         );
       }
@@ -557,6 +583,7 @@ export function gradeHelperCaseWithSpec(
           "fields",
           false,
           wrong,
+          missing,
           inDoubt,
         );
       }
@@ -569,6 +596,7 @@ export function gradeHelperCaseWithSpec(
           "variables",
           false,
           wrong,
+          missing,
           inDoubt,
         );
       }

@@ -7,7 +7,7 @@
 import { Kind, parse } from "graphql";
 
 import { sortedSet } from "../rows.js";
-import { normalizeUnitName } from "./shared.js";
+import { isSummaryUnread, normalizeUnitName } from "./shared.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { SelectionSetNode } from "graphql";
@@ -229,12 +229,13 @@ function extractGraphqlAccesses(
           : [],
       ),
     );
+    const unread = isSummaryUnread(summary);
     ops.push({
       unit: normalizeUnitName(stripped),
       verb: semantics.operationType ?? null,
       target: opName === "" ? null : opName,
-      ...(fields.length === 0 ? {} : { fields }),
-      ...(variables.length === 0 ? {} : { variables }),
+      ...(unread && fields.length === 0 ? {} : { fields }),
+      ...(unread && variables.length === 0 ? {} : { variables }),
       confidence: summary.confidence.level,
     });
   }

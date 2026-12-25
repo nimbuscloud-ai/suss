@@ -864,5 +864,283 @@
         "path": "/users"
       }
     ]
+  },
+  "mutate-options-url": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/api/v3/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/api/v3/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/api/v3/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/api/v3/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/api/v3/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/api/v3/users"
+      }
+    ]
+  },
+  "mutate-options-url-conditional": {
+    "typescript": [
+      {
+        "caller": "loadItem",
+        "method": "POST",
+        "path": "/api/v3/admin/orders"
+      },
+      {
+        "caller": "loadItem",
+        "method": "GET",
+        "path": "/api/v3/orders"
+      }
+    ],
+    "python": [
+      {
+        "caller": "loadItem",
+        "method": "POST",
+        "path": "/api/v3/admin/orders"
+      },
+      {
+        "caller": "loadItem",
+        "method": "GET",
+        "path": "/api/v3/orders"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "loadItem",
+        "method": "POST",
+        "path": "/api/v3/admin/orders"
+      },
+      {
+        "caller": "loadItem",
+        "method": "GET",
+        "path": "/api/v3/orders"
+      }
+    ]
+  },
+  "response-interceptor": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ]
+  },
+  "response-interceptor-conditional": {
+    "typescript": [
+      {
+        "caller": "loadItem",
+        "method": "POST",
+        "path": "/admin/orders",
+        "fields": ["orderId", "status"]
+      },
+      {
+        "caller": "loadItem",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "status"]
+      }
+    ],
+    "python": [
+      {
+        "caller": "loadItem",
+        "method": "POST",
+        "path": "/admin/orders",
+        "fields": ["orderId", "status"]
+      },
+      {
+        "caller": "loadItem",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "status"]
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "loadItem",
+        "method": "POST",
+        "path": "/admin/orders",
+        "fields": ["orderId", "status"]
+      },
+      {
+        "caller": "loadItem",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "status"]
+      }
+    ]
+  },
+  "imported-helper-behind-a-name": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "imported-helper-in-a-constant": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "helper-in-a-constant": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
   }
 }

@@ -29,6 +29,7 @@ import {
   HELPER_LANGUAGES_BY_KIND,
   helperRunnerFor,
   normalizeRecorded,
+  normalizeUnitName,
   RESPONSE_HELPER_CASES,
   readHelperBugs,
   readRecordedFile,
@@ -513,6 +514,75 @@ describe("gradeHelperCase", () => {
     );
   });
 
+  it("strips route suffixes from unit names and grades HTTP body fields", () => {
+    expect(normalizeUnitName("main.ts::loadItem#GET /orders")).toBe("loadItem");
+    expect(normalizeUnitName("main.rb::load_item#POST /admin/orders")).toBe(
+      "loadItem",
+    );
+    expect(normalizeUnitName("Client#create_order")).toBe("createOrder");
+
+    const fieldsSpec: HelperCaseSpec = {
+      name: "response-interceptor",
+      description: "test",
+      helpers: ["unwrap"],
+      invocations: [{ caller: "orders", recordFields: true }],
+    };
+    const expected: readonly ExpectedAccess[] = [
+      {
+        caller: "orders",
+        verb: "GET",
+        target: "/orders",
+        fields: ["orderId", "total"],
+      },
+    ];
+    expect(
+      gradeHelperCase("http", fieldsSpec, "typescript", expected, [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          fields: ["orderId", "total"],
+          confidence: "high",
+        },
+      ]).verdict,
+    ).toBe("right");
+
+    const missingFields = gradeHelperCase(
+      "http",
+      fieldsSpec,
+      "typescript",
+      expected,
+      [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          fields: [],
+          confidence: "high",
+        },
+      ],
+    );
+    expect(missingFields.verdict).toBe("missing");
+    expect(missingFields.detail).toBe("orders GET /orders fields missing");
+
+    const unreadFields = gradeHelperCase(
+      "http",
+      fieldsSpec,
+      "typescript",
+      expected,
+      [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          confidence: "high",
+        },
+      ],
+    );
+    expect(unreadFields.verdict).toBe("in doubt");
+    expect(unreadFields.detail).toBe("orders GET /orders fields unread");
+  });
+
   it("grades GraphQL operation type, name, selected fields, and variables", () => {
     const gqlSpec: HelperCaseSpec = {
       name: "variables-param",
@@ -558,8 +628,8 @@ describe("gradeHelperCase", () => {
         },
       ],
     );
-    expect(missingFields.verdict).toBe("in doubt");
-    expect(missingFields.detail).toBe("orders query GetOrder fields unread");
+    expect(missingFields.verdict).toBe("missing");
+    expect(missingFields.detail).toBe("orders query GetOrder fields missing");
 
     const extraField = gradeHelperCase(
       "graphql",
