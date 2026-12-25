@@ -12,7 +12,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { projectNameOf } from "@suss/behavioral-ir/files";
+import { readTsconfigFileList } from "@suss/adapter-typescript/project-files";
+import { isSameOrUnder, projectNameOf } from "@suss/behavioral-ir/files";
 import { repeatCacheIsOff } from "@suss/extractor";
 import { ADAPTER_SIDES } from "@suss/ir-core";
 
@@ -38,7 +39,7 @@ import {
   readProjectFile,
 } from "./projectFile.js";
 import { setupReads } from "./projectSetup.js";
-import { extractSourceMb } from "./projectSource.js";
+import { extractSourceMb, hasFileIn } from "./projectSource.js";
 import { projectUnreadParts } from "./projectUnread.js";
 import { errorLineOf, readInChild } from "./readInChild.js";
 import { durationText, limitsForReads } from "./readLimits.js";
@@ -112,10 +113,40 @@ export interface ProjectReadReport {
 export async function declaredReads(root: string): Promise<DeclaredReads> {
   const file = readProjectFile(root);
   if (file !== null) {
-    return { ...(await withTheirFolders(root, file.read)), declared: true };
+    const reads = file.read.map((entry) => withFolderOfTsconfig(root, entry));
+    return { ...(await withTheirFolders(root, reads)), declared: true };
   }
   const targets = await findInitTargets(root);
   return { reads: detectedReads(targets), declared: false, targets };
+}
+
+/**
+ * The entry with its tsconfig's folder as `dir`, when it doesn't give one
+ * and the tsconfig is outside the root and doesn't include any file in it.
+ * Reading the root through such a tsconfig finds nothing, so the entry can
+ * only mean the project the tsconfig is for. With a file in the root it
+ * reads the root, like every entry without a `dir`.
+ */
+export function withFolderOfTsconfig(
+  root: string,
+  entry: ReadEntry,
+): ReadEntry {
+  if (
+    entry.kind !== "extract" ||
+    entry.language !== "typescript" ||
+    entry.dir !== undefined ||
+    entry.project === undefined
+  ) {
+    return entry;
+  }
+
+  const tsconfig = path.resolve(root, entry.project);
+  const folder = path.dirname(tsconfig);
+  const readsRoot =
+    isSameOrUnder(folder, root) ||
+    !fs.existsSync(tsconfig) ||
+    hasFileIn(readTsconfigFileList(tsconfig), root);
+  return readsRoot ? entry : { ...entry, dir: path.relative(root, folder) };
 }
 
 /**

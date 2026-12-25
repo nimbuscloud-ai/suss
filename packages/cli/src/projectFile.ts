@@ -26,7 +26,7 @@ export const PROJECT_FILE = "suss.json";
 export interface ExtractEntry {
   kind: "extract";
   language: string;
-  /** The folder to read, relative to the project root. Left out, the root. */
+  /** The folder to read, relative to the project root. Left out, the root, or the folder of a tsconfig that's outside it. */
   dir?: string;
   /** The tsconfig, for TypeScript, relative to the project root. */
   project?: string;

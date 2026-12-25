@@ -228,6 +228,8 @@ A project that lists both `sqlmodel` and `sqlalchemy` gets the sqlmodel pack alo
 
 Every path in `suss.json` starts from the folder the file is in. In a monorepo, each package gets its own read, with the package's folder as `dir` and its tsconfig as `project`, such as `"dir": "apps/web", "project": "apps/web/tsconfig.json"`.
 
+A path can also lead out of that folder. A Python or Ruby read of a project beside it needs a `dir`, such as `"dir": "../shop"`. For TypeScript, `"project": "../shop/tsconfig.json"` is enough, and suss reads `../shop`. If that tsconfig includes files from the folder `suss.json` is in, a read without a `dir` covers those files and leaves out the rest.
+
 A pack is listed by its package name. `packs` [doesn't take a path](/reference/cli/extract#custom-packs).
 
 suss 0.34.0 left `dir` out and wrote each tsconfig path from inside its package. A command that reads a file like that gives each read the folder of the package `init` finds with the same packs. It prints a note on stderr suggesting `suss init --write --overwrite`. That command writes the folders into the file.

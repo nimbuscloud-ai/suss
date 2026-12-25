@@ -650,37 +650,69 @@ async function runInit(args: string[]): Promise<number> {
   });
 }
 
+/** What one read goes by. Without a `dir` it reads the folder the command was given. */
+interface PickedRead {
+  frameworks: string[];
+  language?: Language | undefined;
+  tsconfig?: string | undefined;
+  dir?: string | undefined;
+}
+
 /**
- * The packs to use when the command line gave none: the project's entry
- * for the language in `suss.json`, or else what `init` would pick. Returns
- * null after printing why no packs apply.
+ * The language of every read `suss.json` lists, or null when they have
+ * several. When a read's folder is outside the root, the root's own files
+ * can't say it.
+ */
+function languageOfEvery(reads: readonly ReadEntry[]): Language | null {
+  const [language, ...others] = new Set(extractLanguagesOf(reads));
+  return language === undefined || others.length > 0
+    ? null
+    : parseLanguage(language);
+}
+
+/**
+ * The packs to use when the command line gave none, with the folder and
+ * the tsconfig they read: the project's entry for the language in
+ * `suss.json`, or else what `init` would pick. A `-p` the user typed
+ * replaces both paths, and files the user typed replace the folder.
+ * Returns null after printing why no packs apply.
  */
 async function packsFromProject(source: {
   command: "extract" | "corroborate";
   root: string;
   tsconfig?: string;
   lang?: Language;
-}): Promise<{ frameworks: string[]; tsconfig: string | undefined } | null> {
+  filesNamed?: boolean;
+}): Promise<PickedRead | null> {
+  const { reads, declared, foldersFound } = await declaredReads(source.root);
+  const sourceTyped =
+    source.tsconfig !== undefined || source.filesNamed === true;
+  const lang =
+    source.lang ?? (declared && !sourceTyped ? languageOfEvery(reads) : null);
   const language = languageOfRun({
     frameworks: [],
     dir: source.root,
     ...(source.tsconfig !== undefined ? { tsconfig: source.tsconfig } : {}),
-    ...(source.lang !== undefined ? { lang: source.lang } : {}),
+    ...(lang !== null ? { lang } : {}),
   });
-  const { reads, declared, foldersFound } = await declaredReads(source.root);
   const entry = extractEntryFor(reads, language);
   if (entry === undefined) {
     process.stderr.write(noPacksMessage(source, language, reads, declared));
     return null;
   }
 
+  const { dir: entryDir, project, ...withoutPaths } = entry;
+  // With several reads in the language, one's folder would leave out the others'.
+  const readsItsFolder =
+    !sourceTyped &&
+    extractLanguagesOf(reads).filter((one) => one === language).length === 1;
+  const dir = readsItsFolder ? entryDir : undefined;
   const tsconfig =
     source.tsconfig ??
-    (entry.project === undefined
-      ? undefined
-      : path.resolve(source.root, entry.project));
+    (project === undefined ? undefined : path.resolve(source.root, project));
   const running = {
-    ...entry,
+    ...withoutPaths,
+    ...(dir === undefined ? {} : { dir }),
     ...(tsconfig === undefined
       ? {}
       : { project: path.relative(source.root, tsconfig) || "." }),
@@ -688,7 +720,12 @@ async function packsFromProject(source: {
   process.stderr.write(
     `${whereReadsCameFrom(source.root, declared, foldersFound)}\n  ${commandFor(running)}\n`,
   );
-  return { frameworks: packSpecsOf(entry, source.root), tsconfig };
+  return {
+    frameworks: packSpecsOf(entry, source.root),
+    language,
+    tsconfig,
+    dir: dir === undefined ? undefined : path.resolve(source.root, dir),
+  };
 }
 
 function noPacksMessage(
@@ -965,19 +1002,20 @@ async function runExtract(args: string[]): Promise<number> {
   }
 
   const given = values.framework ?? [];
-  const picked =
+  const picked: PickedRead | null =
     given.length > 0
       ? { frameworks: given, tsconfig: values.project }
       : await packsFromProject({
           command: "extract",
           root: path.resolve(values.dir ?? process.cwd()),
+          filesNamed: values.files !== undefined || positionals.length > 0,
           ...(values.project !== undefined ? { tsconfig: values.project } : {}),
           ...(lang !== undefined && lang !== null ? { lang } : {}),
         });
   if (picked === null) {
     return 1;
   }
-  const { frameworks, tsconfig } = picked;
+  const { frameworks, tsconfig, dir = values.dir, language = lang } = picked;
 
   const gaps = values.gaps as "strict" | "permissive" | "silent" | undefined;
   if (
@@ -999,8 +1037,8 @@ async function runExtract(args: string[]): Promise<number> {
     return 1;
   }
 
-  if (values.dir !== undefined && !existsSync(path.resolve(values.dir))) {
-    process.stderr.write(`No directory at ${path.resolve(values.dir)}.\n`);
+  if (dir !== undefined && !existsSync(path.resolve(dir))) {
+    process.stderr.write(`No directory at ${path.resolve(dir)}.\n`);
     return 1;
   }
 
@@ -1015,9 +1053,11 @@ async function runExtract(args: string[]): Promise<number> {
 
   const options: ExtractOptions = {
     ...(tsconfig !== undefined ? { tsconfig } : {}),
-    ...(values.dir !== undefined ? { dir: values.dir } : {}),
-    ...(tsconfig !== values.project ? { askedBy: root } : {}),
-    ...(lang !== undefined && lang !== null ? { lang } : {}),
+    ...(dir !== undefined ? { dir } : {}),
+    ...(tsconfig !== values.project || dir !== values.dir
+      ? { askedBy: root }
+      : {}),
+    ...(language !== undefined && language !== null ? { lang: language } : {}),
     frameworks,
     ...(files !== undefined ? { files } : {}),
     ...(values.output !== undefined ? { output: values.output } : {}),
@@ -1600,7 +1640,7 @@ async function runCorroborate(args: string[]): Promise<number> {
   }
 
   const given = values.framework ?? [];
-  const picked =
+  const picked: PickedRead | null =
     given.length > 0
       ? { frameworks: given, tsconfig: values.project }
       : await packsFromProject({
@@ -1611,7 +1651,7 @@ async function runCorroborate(args: string[]): Promise<number> {
   if (picked === null) {
     return 1;
   }
-  const { frameworks, tsconfig } = picked;
+  const { frameworks, tsconfig, dir = values.dir } = picked;
 
   const runs = values.runs !== undefined ? Number(values.runs) : undefined;
   const attempts =
@@ -1627,7 +1667,7 @@ async function runCorroborate(args: string[]): Promise<number> {
 
   const result = await corroborate({
     ...(tsconfig !== undefined ? { tsconfig } : {}),
-    ...(values.dir !== undefined ? { dir: values.dir } : {}),
+    ...(dir !== undefined ? { dir } : {}),
     frameworks,
     ...(values.output !== undefined ? { output: values.output } : {}),
     ...(runs !== undefined ? { runs } : {}),

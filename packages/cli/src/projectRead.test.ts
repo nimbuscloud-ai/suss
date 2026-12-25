@@ -216,6 +216,86 @@ describe("reading a suss.json written from the root", () => {
   });
 });
 
+describe("reading a suss.json whose tsconfig is outside its folder", () => {
+  /** `tools` with this `read` list, beside `shop`. The tsconfig is in `at` and includes `include`. */
+  function toolsWith(read: unknown[], at: string, include: string[]): string {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "suss-beside-"));
+    copies.push(work);
+    for (const folder of ["tools/src", "shop/src", at]) {
+      fs.mkdirSync(path.join(work, folder), { recursive: true });
+    }
+    fs.writeFileSync(path.join(work, "tools/src/a.ts"), "export {};\n");
+    fs.writeFileSync(path.join(work, "shop/src/b.ts"), "export {};\n");
+    fs.writeFileSync(
+      path.join(work, at, "tsconfig.json"),
+      JSON.stringify({ include }),
+    );
+    fs.writeFileSync(
+      path.join(work, "tools/suss.json"),
+      JSON.stringify({ version: 1, read }),
+    );
+    return path.join(work, "tools");
+  }
+
+  const shop = typescript(["express"], { project: "../shop/tsconfig.json" });
+
+  it("reads the tsconfig's folder when the entry doesn't give one", async () => {
+    const found = await declaredReads(toolsWith([shop], "shop", ["src"]));
+
+    expect(found.reads).toEqual([{ ...shop, dir: "../shop" }]);
+    expect(found.foldersFound).toBe(0);
+  });
+
+  it("does so for a tsconfig above the root that doesn't include the root", async () => {
+    const above = typescript(["express"], { project: "../tsconfig.json" });
+
+    const found = await declaredReads(toolsWith([above], ".", ["shop"]));
+
+    expect(found.reads).toEqual([{ ...above, dir: ".." }]);
+  });
+
+  it("does so for an entry beside one that reads the root", async () => {
+    const root = typescript(["fetch"]);
+
+    const found = await declaredReads(toolsWith([root, shop], "shop", ["src"]));
+
+    expect(found.reads).toEqual([root, { ...shop, dir: "../shop" }]);
+  });
+
+  it("keeps a folder somebody wrote, also when the tsconfig has no file there", async () => {
+    const written = { ...shop, dir: "src" };
+
+    const found = await declaredReads(toolsWith([written], "shop", ["src"]));
+
+    expect(found.reads).toEqual([written]);
+  });
+
+  it.each([
+    { where: "above", at: ".", project: "../tsconfig.json" },
+    { where: "beside", at: "config", project: "../config/tsconfig.json" },
+  ])(
+    "reads the root when a tsconfig $where it includes the root's files",
+    async ({ at, project }) => {
+      const entry = typescript(["express"], { project });
+      const include = at === "." ? ["tools", "shop"] : ["../tools", "../shop"];
+
+      const found = await declaredReads(toolsWith([entry], at, include));
+
+      expect(found.reads).toEqual([entry]);
+    },
+  );
+
+  it("leaves an entry alone when its tsconfig isn't there", async () => {
+    const missing = typescript(["express"], {
+      project: "../gone/tsconfig.json",
+    });
+
+    const found = await declaredReads(toolsWith([missing], "shop", ["src"]));
+
+    expect(found.reads).toEqual([missing]);
+  });
+});
+
 describe("reading a project with no suss.json", () => {
   it("gives a pack the config init works out for it, in the spec", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "suss-bare-config-"));

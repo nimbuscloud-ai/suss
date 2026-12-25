@@ -15,6 +15,7 @@ import { parseSummaries } from "@suss/behavioral-ir";
 import { readSummaryFile } from "@suss/behavioral-ir/files";
 
 import { checkDirectory } from "./check.js";
+import { incompletenessPathFor } from "./extract.js";
 import { runCli } from "./run.js";
 
 const PYTHON = `from fastapi import FastAPI
@@ -32,6 +33,16 @@ const TYPESCRIPT = `export async function orderTotal(id: string): Promise<number
   return (await res.json()).total;
 }
 `;
+
+const RUBY: Record<string, string> = {
+  Gemfile: 'source "https://rubygems.org"\ngem "rails"\n',
+  "config/routes.rb":
+    'Rails.application.routes.draw do\n  get "/orders", to: "orders#index"\nend\n',
+  "app/controllers/orders_controller.rb":
+    "class OrdersController < ApplicationController\n  def index\n    render json: []\n  end\nend\n",
+};
+
+const RUBY_READ = { kind: "extract", language: "ruby", packs: ["rails"] };
 
 const PYTHON_READ = {
   kind: "extract",
@@ -210,6 +221,97 @@ describe("a bare extract with one read in suss.json", () => {
     expect(run.exit).toBe(1);
     expect(run.stderr).toContain("no-such-pack-anywhere");
   });
+
+  it.each([
+    {
+      language: "python",
+      flags: ["--lang", "python", "--dir", "shop"],
+      entry: { ...PYTHON_READ, dir: "../shop" },
+      files: { "main.py": PYTHON },
+    },
+    {
+      language: "ruby",
+      flags: ["--lang", "ruby", "--dir", "shop"],
+      entry: { ...RUBY_READ, dir: "../shop" },
+      files: RUBY,
+    },
+    {
+      language: "typescript",
+      flags: ["-p", "shop/tsconfig.json"],
+      entry: {
+        kind: "extract",
+        language: "typescript",
+        packs: ["fetch"],
+        project: "../shop/tsconfig.json",
+      },
+      files: {
+        "tsconfig.json": '{ "include": ["src"] }',
+        "src/orders.ts": TYPESCRIPT,
+      },
+    },
+  ])(
+    "reads a $language project outside the folder of suss.json, the same as its flags do",
+    async ({ entry, files, flags }) => {
+      const tools = path.join(project, "tools");
+      write(files, path.join(project, "shop"));
+      write({ "suss.json": sussJson([entry]) }, tools);
+      const typed = flags.map((flag) =>
+        flag.startsWith("shop") ? path.join(project, flag) : flag,
+      );
+
+      const listed = await quietly(["extract", "--dir", tools]);
+      const byHand = await quietly([
+        "extract",
+        ...typed,
+        ...entry.packs.flatMap((pack) => ["-f", pack]),
+      ]);
+
+      expect(listed.exit, listed.stderr).toBe(0);
+      expect(parseSummaries(JSON.parse(listed.stdout))).not.toEqual([]);
+      expect(JSON.parse(listed.stdout)).toEqual(JSON.parse(byHand.stdout));
+    },
+  );
+
+  it("reads the root through a -p the user typed, whichever folder the entry has", async () => {
+    write({
+      "tsconfig.json": '{ "include": ["scripts"] }',
+      "scripts/orders.ts": TYPESCRIPT,
+    });
+    writeReads([TYPESCRIPT_READ]);
+
+    const run = await quietly([
+      ...["extract", "--dir", project],
+      ...["-p", path.join(project, "tsconfig.json")],
+    ]);
+
+    expect(run.exit, run.stderr).toBe(0);
+    expect(run.stderr).not.toContain("--dir frontend");
+    const folders = parseSummaries(JSON.parse(run.stdout)).map((summary) =>
+      path.basename(path.dirname(summary.location.file)),
+    );
+    expect(new Set(folders)).toEqual(new Set(["scripts"]));
+  });
+
+  it("says in one line that the folder has none of the tsconfig's files, and in its note", async () => {
+    write({
+      "shop/tsconfig.json": '{ "include": ["src"] }',
+      "shop/src/orders.ts": TYPESCRIPT,
+    });
+    writeReads([{ ...TYPESCRIPT_READ, project: "shop/tsconfig.json" }]);
+    const out = path.join(project, "out.json");
+
+    const run = await quietly(["extract", "--dir", project, "-o", out]);
+
+    expect(run.exit).toBe(1);
+    expect(run.stderr).toContain(
+      "suss didn't read any file, because an extract here reads through ../shop/tsconfig.json, which doesn't include any file in this folder.",
+    );
+    expect(run.stderr).not.toContain("Where it stopped:");
+    const note = fs.readFileSync(incompletenessPathFor(out), "utf8");
+    expect(JSON.parse(note)).toMatchObject({
+      unread: [{ kind: "folderLeftOut", packs: ["fetch"] }],
+    });
+  });
 });
 
 describe("a bare ask", () => {
@@ -240,10 +342,19 @@ describe("a bare ask", () => {
 });
 
 function writeReads(read: object[]): void {
-  fs.writeFileSync(
-    path.join(project, "suss.json"),
-    JSON.stringify({ version: 1, read }),
-  );
+  write({ "suss.json": sussJson(read) });
+}
+
+function sussJson(read: object[]): string {
+  return JSON.stringify({ version: 1, read });
+}
+
+function write(files: Record<string, string>, folder = project): void {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(folder, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
 }
 
 async function quietly(
