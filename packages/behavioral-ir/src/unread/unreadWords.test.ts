@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeJavaScriptLeftOut,
   describeJavaScriptRead,
+  isJavaScriptReadLine,
   isUnreadShown,
   UNREAD_FINDING_WORDS,
   UNREAD_WORDS,
@@ -866,11 +867,64 @@ describe("the JavaScript a tsconfig leaves out", () => {
   ])(
     "says in a second line that a build tool wrote %d of them",
     (count, line) => {
-      const built = { count, example: "lib/xss.js" };
+      const builtFiles = { count, example: "lib/xss.js" };
 
-      expect(describeJavaScriptRead({ ...leftOut, built })[1]).toBe(line);
+      expect(describeJavaScriptRead({ ...leftOut, builtFiles })[1]).toBe(line);
     },
   );
+
+  it("knows each of its lines about the JavaScript suss reads", () => {
+    const counts = [1, 2, 2_551].flatMap((count) =>
+      [undefined, "app" as const, "bin" as const].map((entry) => ({
+        count,
+        example: "src/App.jsx",
+        ...(entry === undefined ? {} : { entry }),
+      })),
+    );
+    for (const read of counts) {
+      for (const builtFiles of [undefined, ...counts]) {
+        const lines = describeJavaScriptRead({
+          ...leftOut,
+          ...read,
+          ...(builtFiles === undefined ? {} : { builtFiles }),
+        });
+
+        expect(lines).toHaveLength(builtFiles === undefined ? 1 : 2);
+        expect(lines.filter((line) => !isJavaScriptReadLine(line))).toEqual([]);
+      }
+    }
+    for (const line of [
+      "Wrote 3 summaries to out.json in 1.20s",
+      describeJavaScriptLeftOut({ ...leftOut, built: 1 }).problem,
+    ]) {
+      expect(isJavaScriptReadLine(line)).toBe(false);
+    }
+  });
+
+  it.each([
+    [{ count: 1, built: 1 }, "because a build tool wrote it."],
+    [{ count: 4, built: 1 }, "because a build tool wrote 1 of them."],
+    [
+      { count: 4, built: 1, excluded: 3 },
+      "because its `exclude` matches 3 of them and a build tool wrote 1 of them.",
+    ],
+  ])("says when %o has the app in it as a built file", (facts, because) => {
+    const part = {
+      ...leftOut,
+      example: "server.min.js",
+      entry: "app" as const,
+      ...facts,
+    };
+
+    const { problem, fix } = describeJavaScriptLeftOut(part);
+    expect(problem).toContain(
+      `server.min.js, which package.json points to, ${because}`,
+    );
+    expect(fix).toContain("To read a built file, pass it to");
+    expect(isUnreadShown({ kind: "javascriptLeftOut", ...api, ...part })).toBe(
+      true,
+    );
+  });
 
   it("shows every other kind of part", () => {
     expect(

@@ -398,6 +398,7 @@ export {
   describeMissingPath,
   describeSourceOutside,
   describeTsconfigProblem,
+  isJavaScriptReadLine,
   isLeftOutWorthSaying,
   isOutsideWorthSaying,
   isPartOfTheApp,

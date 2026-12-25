@@ -177,28 +177,39 @@ export function describeJavaScriptLeftOut(leftOut: JavaScriptLeftOut): {
  * among it, when there are any.
  */
 export function describeJavaScriptRead(outside: JavaScriptRead): string[] {
-  const { count, tsconfig, built } = outside;
+  const { count, tsconfig, builtFiles } = outside;
   const files = javascriptFilesOf(outside, ` that ${tsconfig} doesn't include`);
   return [
     `suss reads ${files}. To leave ${itOrThem(count)} out, add ${count === 1 ? "the file" : "their folder"} to the \`exclude\` in that tsconfig, or set its \`allowJs\` to false.`,
-    ...(built === undefined ? [] : [describeBuilt(built)]),
+    ...(builtFiles === undefined ? [] : [describeBuiltFiles(builtFiles)]),
   ];
 }
 
-function describeBuilt({
-  count,
-  example,
-}: NonNullable<JavaScriptRead["built"]>): string {
-  const them = itOrThem(count);
-  const files = counted(count, "more JavaScript file");
-  return `suss leaves out ${files}, ${count === 1 ? "" : "such as "}${example}, because a build tool wrote ${them}. To read ${them}, pass ${them} to \`suss extract\` with --files.`;
+function describeBuiltFiles(
+  built: NonNullable<JavaScriptRead["builtFiles"]>,
+): string {
+  const files = javascriptFilesOf(built, "", "more JavaScript file");
+  const them = itOrThem(built.count);
+  return `suss leaves out ${files}, because a build tool wrote ${them}. To read ${them}, pass ${them} to \`suss extract\` with --files.`;
 }
+
+const JAVASCRIPT_READ_LINE =
+  /^suss (?:reads [\d,]+ JavaScript files? that |leaves out [\d,]+ more JavaScript files?, )/;
+
+/** Whether `describeJavaScriptRead` wrote this line, for a command that runs an extract in another process and prints only part of its output. */
+export function isJavaScriptReadLine(line: string): boolean {
+  return JAVASCRIPT_READ_LINE.test(line);
+}
+
+const READ_BUILT_FILE =
+  "To read a built file, pass it to `suss extract` with --files.";
 
 /** `why` is a clause that can follow any subject, and `because` ends a sentence about the tsconfig. */
 function whyLeftOut({
   tsconfig,
   count,
   excluded,
+  built,
   allowJs,
 }: JavaScriptLeftOut): { why: string; because: string; remedy: string } {
   if (allowJs === false) {
@@ -210,14 +221,23 @@ function whyLeftOut({
     };
   }
 
+  const them = (part: number): string =>
+    part === count ? itOrThem(count) : `${part} of them`;
+  const wrote = built === undefined ? "" : `a build tool wrote ${them(built)}`;
   if (excluded !== undefined) {
-    const matched =
-      excluded === count ? itOrThem(count) : `${excluded} of them`;
+    const matches = `matches ${them(excluded)}${wrote === "" ? "" : ` and ${wrote}`}`;
     return {
-      why: `the \`exclude\` in ${tsconfig} matches ${matched}`,
-      because: `, because its \`exclude\` matches ${matched}`,
-      remedy:
-        "To read JavaScript too, take the files out of that `exclude`, or pass `suss extract` another tsconfig with -p.",
+      why: `the \`exclude\` in ${tsconfig} ${matches}`,
+      because: `, because its \`exclude\` ${matches}`,
+      remedy: `To read JavaScript too, take the files out of that \`exclude\`, or pass \`suss extract\` another tsconfig with -p.${wrote === "" ? "" : ` ${READ_BUILT_FILE}`}`,
+    };
+  }
+
+  if (built !== undefined) {
+    return {
+      why: wrote,
+      because: `, because ${wrote}`,
+      remedy: READ_BUILT_FILE,
     };
   }
 
@@ -233,12 +253,17 @@ const itOrThem = (count: number): string => (count === 1 ? "it" : "them");
 
 /** `place` goes after the count, where it can't read as part of the example. */
 function javascriptFilesOf(
-  { count, example, entry }: JavaScriptLeftOut,
+  {
+    count,
+    example,
+    entry,
+  }: Pick<JavaScriptLeftOut, "count" | "example" | "entry">,
   place = "",
+  noun = "JavaScript file",
 ): string {
   const which =
     entry === undefined ? example : `${example}, which package.json points to`;
-  return `${counted(count, "JavaScript file")}${place}, ${count === 1 ? "" : "such as "}${which}`;
+  return `${counted(count, noun)}${place}, ${count === 1 ? "" : "such as "}${which}`;
 }
 
 function counted(count: number, noun: string): string {

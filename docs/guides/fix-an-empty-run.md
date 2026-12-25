@@ -95,7 +95,13 @@ suss also leaves out a file that a bundler or a minifier wrote, whatever its nam
 suss leaves out 3 more JavaScript files, such as assets/main-BorGl0DA.js, because a build tool wrote them. To read them, pass them to `suss extract` with --files.
 ```
 
-When your own code imports one of those files, suss still follows the import into it.
+When suss doesn't read any other JavaScript there, it doesn't mention built files, unless package.json points to one of them. Then the app itself may be missing from the run, and the pack health block has this line:
+
+```
+tsconfig.json includes 5 files here and leaves out 1 JavaScript file, server.min.js, which package.json points to, because a build tool wrote it. To read a built file, pass it to `suss extract` with --files.
+```
+
+When your own code imports a built file, suss still follows the import into it.
 
 Without a tsconfig, suss reads all of a project's JavaScript.
 

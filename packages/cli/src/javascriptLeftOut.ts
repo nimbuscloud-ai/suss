@@ -10,6 +10,7 @@ import {
   findNearestTsconfig,
   readTsconfig,
 } from "@suss/adapter-typescript/project-files";
+import { isJavaScriptReadLine } from "@suss/behavioral-ir";
 
 import { firstServingFile } from "./libraryUse.js";
 
@@ -38,25 +39,19 @@ export function javascriptOutsideOf(
   spell: (file: string) => string,
   packs: readonly NamedPack[],
 ): JavaScriptOutsideTsconfig {
-  const spelled = <T extends JavaScriptRead>(files: T): T => ({
-    ...files,
-    tsconfig: spell(files.tsconfig),
-    example: spell(files.example),
-    ...(files.built === undefined
-      ? {}
-      : { built: { ...files.built, example: spell(files.built.example) } }),
-  });
   const serving =
     leftOut === null
       ? null
       : firstServingFile(leftOut.files, "typescript", packs);
   return {
-    javascriptRead: read === null ? null : spelled(read.summary),
+    javascriptRead: read === null ? null : readWith(read.summary, spell),
     javascriptLeftOut:
       leftOut === null
         ? null
         : {
-            ...spelled(leftOut.summary),
+            ...leftOut.summary,
+            tsconfig: spell(leftOut.summary.tsconfig),
+            example: spell(leftOut.summary.example),
             ...(serving === null
               ? {}
               : { serves: { ...serving, file: spell(serving.file) } }),
@@ -64,15 +59,18 @@ export function javascriptOutsideOf(
   };
 }
 
-const READ_LINE =
-  /^suss (?:reads [\d,]+ JavaScript files? that |leaves out [\d,]+ more JavaScript files?, )/;
-
-/** What an extract printed about JavaScript it read, for a command that keeps the rest of the output to itself. */
-export function javascriptReadLinesIn(output: string): string {
-  return output
-    .split("\n")
-    .filter((line) => READ_LINE.test(line))
-    .join("\n");
+function readWith(
+  { builtFiles, ...read }: JavaScriptRead,
+  spell: (file: string) => string,
+): JavaScriptRead {
+  return {
+    ...read,
+    tsconfig: spell(read.tsconfig),
+    example: spell(read.example),
+    ...(builtFiles === undefined
+      ? {}
+      : { builtFiles: { ...builtFiles, example: spell(builtFiles.example) } }),
+  };
 }
 
 /** The same for an extract of `root` given no tsconfig, through the one it finds, with paths relative to `root`. */
@@ -88,4 +86,9 @@ export function javascriptOutsideAt(
         (file) => path.relative(root, file),
         packs,
       );
+}
+
+/** What an extract printed about JavaScript it read, for a command that keeps the rest of the output to itself. */
+export function javascriptReadLinesIn(output: string): string {
+  return output.split("\n").filter(isJavaScriptReadLine).join("\n");
 }
