@@ -1422,6 +1422,64 @@ describe("python value facts", () => {
       const [funcKey] = rows(db, "func")[0] ?? [];
       expect(returnedKeys(db)).toEqual([`${funcKey}#query`]);
     });
+
+    it.each([
+      ["the other branch", "if ready():\n    query = two()"],
+      ["another target of the same statement", "other = query = two()"],
+      ["a statement with a type", "query: Query = two()"],
+      ["an operator", "query += two()"],
+      ["an entry of a list", "query, other = two()"],
+      ["an entry in brackets", "[other, query] = two()"],
+      ["the rest of a list", "other, *query = two()"],
+      ["a list in a list", "other, (query, more) = two()"],
+      ["an import", "import query"],
+      ["an import of a module in a package", "import query.parser"],
+      ["an import with another name", "import two as query"],
+      ["a name out of a module", "from two import query"],
+      ["a name out of a module, renamed", "from two import one as query"],
+      ["a loop", "for query in two():\n    pass"],
+      ["a loop over pairs", "for other, query in two():\n    pass"],
+      ["a `with`", "with two() as query:\n    pass"],
+      ["a `with` over pairs", "with two() as (other, query):\n    pass"],
+      ["an `except`", "try:\n    two()\nexcept OSError as query:\n    pass"],
+      ["the value of a condition", "if (query := two()):\n    pass"],
+      ["a comprehension", "[query := one for one in two()]"],
+      ["a function", "def query():\n    pass"],
+      ["a decorated function", "@two\ndef query():\n    pass"],
+      ["a class", "class query:\n    pass"],
+      [
+        "a function in it",
+        "def change():\n    nonlocal query\n    query = two()\nchange()",
+      ],
+      ["a case", "match two():\n    case query:\n        pass"],
+      [
+        "a case with a key",
+        'match two():\n    case {"a": query}:\n        pass',
+      ],
+      ["the rest of a case", "match two():\n    case {**query}:\n        pass"],
+      [
+        "a case for a list",
+        "match two():\n    case [_, *query]:\n        pass",
+      ],
+      [
+        "a case with `as`",
+        "match two():\n    case str() as query:\n        pass",
+      ],
+      [
+        "a case for a class",
+        "match two():\n    case A(b=query):\n        pass",
+      ],
+    ])(
+      "keeps its own key when %s gives it a value too",
+      async (_how, second) => {
+        const body = ["query = build()", second, "return query"].join("\n");
+        const source = `def handler():\n${body.replace(/^/gm, "    ")}\n`;
+        const db = await factsFor(source);
+        const returned = rows(db, "returnsValue").map(([, key]) => key);
+        expect(returned).toHaveLength(1);
+        expect(textAt(source, returned[0] ?? "")).not.toBe("build()");
+      },
+    );
   });
 
   it("leaves a function's own name out of what the module exports", async () => {

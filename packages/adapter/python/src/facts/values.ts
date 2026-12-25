@@ -3039,13 +3039,23 @@ const TARGET_PATTERN_TYPES = new Set([
   "list_splat_pattern",
 ]);
 
+/** The same for `with pool() as (conn, cursor)`, where the grammar has expressions for the parts. */
+const PARTS_OF_TARGET = new Set([
+  ...TARGET_PATTERN_TYPES,
+  "as_pattern_target",
+  "tuple",
+  "list",
+  "list_splat",
+  "parenthesized_expression",
+]);
+
 /** Every name a target writes. */
 function targetNames(target: PyNode, found: PyNode[] = []): PyNode[] {
   if (target.type === "identifier") {
     found.push(target);
     return found;
   }
-  if (TARGET_PATTERN_TYPES.has(target.type)) {
+  if (PARTS_OF_TARGET.has(target.type)) {
     for (const child of children(target)) {
       targetNames(child, found);
     }
@@ -3153,14 +3163,6 @@ function readCaseNames(node: PyNode, sink: WriteSink): void {
   }
 }
 
-/** The identifier a node is or starts with, which is how the grammar wraps an `as` target. */
-function identifierOf(node: PyNode): PyNode | null {
-  if (node.type === "identifier") {
-    return node;
-  }
-  return children(node).find((child) => child.type === "identifier") ?? null;
-}
-
 /**
  * `with open(p) as fh` and `except E as err`: the construct decides what
  * the name gets. Only a pack knows whether `__enter__` returns the call's
@@ -3170,23 +3172,24 @@ function identifierOf(node: PyNode): PyNode | null {
 function readAsPattern(node: PyNode, sink: WriteSink): void {
   // `case Point() as found` has no such field, and `readCaseNames` reads it.
   const target = field(node, "alias");
-  const name = target === null ? null : identifierOf(target);
-  if (target === null || name === null) {
+  if (target === null) {
     return;
   }
   const opened = children(node)[0];
-  const namesOneThing = target.text === name.text;
   const handler = EXCEPT_CLAUSES.has(node.parent?.type ?? "")
     ? node.parent
     : null;
-  sink.record(name.text, {
-    value: handler,
-    given: null,
-    at: node,
-    target: name,
-    direct: false,
-    ...(namesOneThing && opened?.type === "call" ? { entered: opened } : {}),
-  });
+  for (const name of targetNames(target)) {
+    const isWhole = target.text === name.text;
+    sink.record(name.text, {
+      value: handler,
+      given: null,
+      at: node,
+      target: name,
+      direct: false,
+      ...(isWhole && opened?.type === "call" ? { entered: opened } : {}),
+    });
+  }
 }
 
 const EXCEPT_CLAUSES = new Set(["except_clause", "except_group_clause"]);
