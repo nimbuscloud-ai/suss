@@ -553,10 +553,13 @@ function readsPerBranch(
   branches: readonly BranchEnding[],
   members: ResponseMembers,
 ): (TypeShape | null)[] {
-  // Off the parsed body, every name is a field of it.
+  // Off the parsed body, every name is a field of it. A read of the whole
+  // response stays, because a default made from it isn't a fixed value.
   const bodyReads = reads.filter(
-    ({ read }) =>
-      prefix.length > 0 || isBodyMember(read.path[0] ?? "", members),
+    ({ read: { path } }) =>
+      prefix.length > 0 ||
+      path[0] === undefined ||
+      isBodyMember(path[0], members),
   );
   const decides = decidesResponse(members.statusMembers);
   return branches.map((branch) =>
