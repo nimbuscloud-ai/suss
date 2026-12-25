@@ -206,19 +206,37 @@ describe("a read of a name written more than once", () => {
       ["x = f", "match row:", "  case Point(at=x):", "    see(x)"],
       ["?"],
     ],
+    [
+      "the argument it took out of `*args`",
+      ["def run(*args):", "  x = f", "  a, x = args", "  see(x)", "  x = g"],
+      ["args[1]"],
+    ],
+    [
+      "the argument it took out of `*args`, or the value it had before",
+      ["def run(*args):", "  x = f", "  if c: a, x = args", "  see(x)"],
+      ["args[1]", "f"],
+    ],
   ])("has %s", async (_what, source, expected) => {
     expect(await seenIn(...source)).toEqual(expected);
   });
 
-  it("has one value when each branch builds the same thing", async () => {
+  it("says that the last branch builds what an earlier one built", async () => {
     const { rootNode } = await parsePython(
       "if a:\n  x = make(1)\nelse:\n  x = make(1)\nsee(x)\n",
     );
     const db = new Database();
     emitValueFacts(db, FILE, rootNode);
     const read = nodeId(FILE, seenReadIn(rootNode));
-    const [[, value] = []] = db.lookup("binds", 0, read);
-    expect(nodeAt(FILE, rootNode, String(value))?.text).toBe("make(1)");
+    const [[, join] = []] = db.lookup("binds", 0, read);
+    const built = db
+      .lookup("mayHold", 0, String(join))
+      .map((row) => String(row[1]))
+      .sort();
+    expect(built.map((one) => nodeAt(FILE, rootNode, one)?.text)).toEqual([
+      "make(1)",
+      "make(1)",
+    ]);
+    expect(db.has("builtAgain", built)).toBe(true);
   });
 
   it("has the element of the last loop that ran", async () => {

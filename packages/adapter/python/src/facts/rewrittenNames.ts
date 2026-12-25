@@ -174,7 +174,10 @@ function describeGiven(
   if (given === undefined) {
     return { ...plain, isStated: false };
   }
-  if (given.of !== "write" || given.write.entered !== undefined) {
+  if (given.of !== "write") {
+    return { ...plain, isPassed: true };
+  }
+  if (given.write.entered !== undefined) {
     return plain;
   }
   const { value, at } = given.write;

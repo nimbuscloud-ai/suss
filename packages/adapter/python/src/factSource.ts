@@ -33,6 +33,7 @@ import { copingAt, keysSuppliedAt } from "./envReads.js";
 import { decoderCalled, encoderCalled } from "./facts/languageWords.js";
 import {
   anchorCallsOf,
+  builtEarlier,
   callConstructionOrigins,
   containedValues,
   environmentsAt,
@@ -139,6 +140,7 @@ export function pythonFactSource(
     read: () => undefined,
     writtenAs: (key) => writtenValueOf(db, key),
     writtenAsEach: (key) => writtenValuesOf(db, key),
+    builtEarlier: (key) => builtEarlier(db, key),
     returnedItemsOf: (call) => {
       resolveCalls(db, [call]);
       const returned = objectReturnedBy(db, call);

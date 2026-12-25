@@ -84,7 +84,7 @@ import {
 import type { Database } from "@suss/datalog";
 import type { Splats } from "@suss/extractor";
 import type { ChainReads, NameReads, NameWrite } from "@suss/resolution";
-import type { Parameter } from "@suss/values";
+import type { Parameter, RewrittenParameter } from "@suss/values";
 import type { PyNode } from "../parser.js";
 
 /**
@@ -2848,6 +2848,23 @@ function ownReadKey(filePath: string, name: PyNode): string | null {
   }
   const key = nodeId(filePath, name);
   return rewritten.points.reads.has(key) ? key : null;
+}
+
+/** The parameter a name reads and where its function writes it again, or null for a name that isn't one of those. */
+export function parameterWrittenAgain(
+  filePath: string,
+  name: PyNode,
+): RewrittenParameter<PyNode> | null {
+  const rewritten = rewrittenNamesOf(filePath, name.tree);
+  const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
+  const found = key === undefined ? undefined : rewritten?.names.get(key);
+  return found === undefined || found.owner === null || found.parameter === null
+    ? null
+    : {
+        root: found.owner,
+        parameter: found.parameter,
+        writes: found.writes.map((write) => write.target),
+      };
 }
 
 const isOfComprehension = ({ at }: RawWrite): boolean =>
