@@ -1,0 +1,62 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/bound/secret" },
+      "removes": { "statuses": [403] },
+      "bug": "BoundController calls REQUIRE_ROLE.curry.call('admin') in before_action to guard GET /bound/secret with 403. suss does not follow the curried proc and reports 200 alone."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /bound/secret",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getBoundSecret",
+        "statuses": [403]
+      },
+      "bug": "Because suss misses the 403 from the curried before_action, it warns at high confidence that get_bound_secret's 403 branch is dead."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/table-guard/data" },
+      "removes": { "statuses": [401] },
+      "bug": "TableGuardController selects its before_action from GUARDS[ENV['GUARD_MODE']]. suss reports 200 alone instead of keeping the table's 401 or marking extra statuses in doubt."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /table-guard/data",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTableGuardData",
+        "statuses": [401]
+      },
+      "bug": "suss lowers confidence on the unread table before_action, but still warns that get_table_guard_data's 401 branch is dead."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/pkg-guard/protected"
+      },
+      "removes": { "statuses": [401] },
+      "bug": "PkgGuardController calls GuardKit.protect(self) from an unread gem before def protected. suss reports 200 with high confidence instead of leaving missing statuses in doubt."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /pkg-guard/protected",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getPkgProtected",
+        "statuses": [401]
+      },
+      "bug": "Because suss is sure GuardKit.protect(self) added no filter, it warns at high confidence that get_pkg_protected's 401 branch is dead."
+    }
+  ]
+}

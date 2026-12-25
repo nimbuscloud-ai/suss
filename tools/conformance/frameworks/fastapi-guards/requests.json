@@ -1,0 +1,22 @@
+{
+  "requests": [
+    { "route": "GET /bound/secret", "url": "/bound/secret" },
+    {
+      "route": "GET /bound/secret",
+      "url": "/bound/secret",
+      "headers": { "x-role": "admin" }
+    },
+    { "route": "GET /table-guard/data", "url": "/table-guard/data" },
+    {
+      "route": "GET /table-guard/data",
+      "url": "/table-guard/data",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /pkg-guard/protected", "url": "/pkg-guard/protected" },
+    {
+      "route": "GET /pkg-guard/protected",
+      "url": "/pkg-guard/protected",
+      "headers": { "x-api-key": "ok" }
+    }
+  ]
+}

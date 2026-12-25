@@ -1,0 +1,54 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/loop/items" },
+      "missing": true,
+      "bug": "GET /loop/items is registered with match inside a for loop in a scope block. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/loop/items" },
+      "missing": true,
+      "bug": "POST /loop/items is registered with match inside a for loop in a scope block. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/cb/notes" },
+      "missing": true,
+      "bug": "GET /cb/notes is registered with match inside Hash#each with a destructured value in a scope block. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/cb/notes-create" },
+      "missing": true,
+      "bug": "POST /cb/notes-create is registered with match inside Hash#each with a destructured value in a scope block. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/changed/first" },
+      "missing": true,
+      "bug": "GET /changed/first comes from an array that may be mutated before the loop. suss misses the route instead of keeping the written entry in doubt."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/changed/extra" },
+      "missing": true,
+      "bug": "GET /changed/extra is appended conditionally before the loop. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/wrapped/item" },
+      "removes": { "statuses": [503] },
+      "bug": "GET /wrapped/item is wrapped by around_action :wrap_route in a concern that rescues RuntimeError with 503. suss reads 200 and 404 and misses the 503."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/by-name/ping" },
+      "missing": true,
+      "bug": "GET /by-name/ping is registered via public_send in an each loop over method names. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/by-name/ping" },
+      "missing": true,
+      "bug": "POST /by-name/ping is registered via public_send in an each loop over method names. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/rest/info" },
+      "missing": true,
+      "bug": "GET /rest/info passes the route mapper and prefix through *args. suss misses the route."
+    }
+  ]
+}

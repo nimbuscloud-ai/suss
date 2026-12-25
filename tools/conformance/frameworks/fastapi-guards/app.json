@@ -1,0 +1,12 @@
+{
+  "lang": "python",
+  "packs": ["fastapi", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "-m", "guardsapp.main"],
+  "env": {
+    "PYTHONPATH": "vendor",
+    "GUARD_MODE": "strict"
+  },
+  "packages": ["fastapi"],
+  "versions": ["0"]
+}

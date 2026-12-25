@@ -1,0 +1,44 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/loop/items" },
+      "missing": true,
+      "bug": "GET /loop/items is registered in a for loop on an APIRouter mounted at /loop with a guard dependency. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/loop/items" },
+      "missing": true,
+      "bug": "POST /loop/items is registered in a for loop on an APIRouter mounted at /loop with a guard dependency. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/changed/first" },
+      "missing": true,
+      "bug": "GET /changed/first comes from a list that may be mutated before the loop. suss misses the route instead of keeping the written entry in doubt."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/changed/extra" },
+      "missing": true,
+      "bug": "GET /changed/extra is appended conditionally before the loop. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/wrapped/item" },
+      "missing": true,
+      "bug": "GET /wrapped/item passes show_wrapped_item through try_route from another file into wrapped_router.get('/item')(...). suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/by-name/ping" },
+      "missing": true,
+      "bug": "GET /by-name/ping is registered via getattr(by_name_router, name) in a loop over method names. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/by-name/ping" },
+      "missing": true,
+      "bug": "POST /by-name/ping is registered via getattr(by_name_router, name) in a loop over method names. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/rest/info" },
+      "missing": true,
+      "bug": "GET /rest/info passes the app and prefix through *args. suss misses the route."
+    }
+  ]
+}

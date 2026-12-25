@@ -1,0 +1,12 @@
+{
+  "lang": "typescript",
+  "packs": ["express", "fetch"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "src/server.ts"],
+  "env": {
+    "GUARD_MODE": "strict",
+    "GUARD_BASE": "/guarded-area"
+  },
+  "packages": ["express"],
+  "versions": ["4", "5"]
+}

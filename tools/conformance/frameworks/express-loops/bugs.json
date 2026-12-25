@@ -1,0 +1,95 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/loop/items" },
+      "missing": true,
+      "bug": "GET /loop/items is registered from a list on a router mounted at /loop with a guard. suss emits bare GET /items without the /loop prefix or the 401 guard."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/loop/items" },
+      "missing": true,
+      "bug": "POST /loop/items is registered from a list on a router mounted at /loop with a guard. suss emits bare POST /items without the /loop prefix or the 401 guard."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/items",
+        "statuses": [200]
+      },
+      "bug": "suss emits GET /items from the loop without its /loop mount prefix or the 401 guard."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "POST",
+        "path": "/items",
+        "statuses": [201]
+      },
+      "bug": "suss emits POST /items from the loop without its /loop mount prefix or the 401 guard."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/cb/notes" },
+      "missing": true,
+      "bug": "GET /cb/notes is registered inside an Object.entries().forEach callback with destructured entries. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/cb/notes-create" },
+      "missing": true,
+      "bug": "POST /cb/notes-create is registered inside an Object.entries().forEach callback with destructured entries. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/changed/first" },
+      "missing": true,
+      "bug": "GET /changed/first comes from an array that may be mutated before the loop. suss misses the route instead of keeping the written entry in doubt."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/changed/extra" },
+      "missing": true,
+      "bug": "GET /changed/extra is pushed into the array conditionally before the loop. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/wrapped/item" },
+      "adds": { "statuses": [500] },
+      "removes": { "statuses": [503] },
+      "bug": "GET /wrapped/item wraps showWrappedItem in tryRoute from another file, which catches errors and sends 503. suss reports 500 and misses the 503."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /wrapped/item",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getWrappedItem",
+        "statuses": [500]
+      },
+      "bug": "Because suss reads the thrown error inside tryRoute as an unhandled 500 instead of 503, it warns that getWrappedItem does not handle 500."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/by-name/ping" },
+      "missing": true,
+      "bug": "GET /by-name/ping is registered via byNameRouter[name] inside a forEach over method names. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "POST", "path": "/by-name/ping" },
+      "missing": true,
+      "bug": "POST /by-name/ping is registered via byNameRouter[name] inside a forEach over method names. suss misses the route."
+    },
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/rest/info" },
+      "missing": true,
+      "bug": "GET /rest/info receives the app and prefix through a rest parameter. suss loses the second argument and emits GET {}/info instead of GET /rest/info."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "{}/info",
+        "statuses": [200]
+      },
+      "bug": "suss does not bind the second element of the rest parameter to /rest, emitting GET {}/info."
+    }
+  ]
+}

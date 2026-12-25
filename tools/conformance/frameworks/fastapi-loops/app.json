@@ -1,0 +1,9 @@
+{
+  "lang": "python",
+  "packs": ["fastapi", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "-m", "loopsapp.main"],
+  "env": { "EXTRA_ROUTE": "1" },
+  "packages": ["fastapi"],
+  "versions": ["0"]
+}
