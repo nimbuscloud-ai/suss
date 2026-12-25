@@ -204,7 +204,10 @@ describe("a file that runs in front of the routes, between cached runs", () => {
 
     expect(await besideRoutes("miss")).toEqual(new Set([0]));
     expect(await besideRoutes("hit")).toEqual(new Set([0]));
+    // One that only refuses requests serves nothing, and isn't in the list.
     write("middleware.ts", refuses(401).replace("proxy", "middleware"));
+    expect(await besideRoutes("partial")).toEqual(new Set([0]));
+    write("middleware.ts", refuses(200).replace("proxy", "middleware"));
     expect(await besideRoutes("partial")).toEqual(new Set([1]));
     expect(await besideRoutes("hit")).toEqual(new Set([1]));
   });
