@@ -172,6 +172,7 @@ in one language is tried in all three.
 |---|---|
 | `generate.ts` | the random programs, one for each seed |
 | `cases.ts` | programs written by hand, each with a path that one of its runs has to send |
+| `innerNames.ts` | programs where a block, a loop or an inner function has a variable with the name of one around it |
 | `found.ts` | the smallest programs that random runs came down to |
 | `knownFailures.ts` | what suss is still wrong about, for each language |
 

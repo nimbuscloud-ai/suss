@@ -42,7 +42,9 @@ const SMALLEST_RIGHT_SHARE = 0.3;
 describe("known failure causes", () => {
   it("gives each cause one valid small program and lists no duplicates", () => {
     const validTitles = new Set(
-      fixedPrograms("javascript").map(({ title }) => title),
+      Object.keys(LANGUAGES).flatMap((name) =>
+        fixedPrograms(name as LanguageName).map(({ title }) => title),
+      ),
     );
     const ids = new Set<string>();
     const seenCases = new Map<LanguageName, Set<string>>();
