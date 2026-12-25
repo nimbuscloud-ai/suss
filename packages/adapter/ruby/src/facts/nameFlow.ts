@@ -82,6 +82,18 @@ export function hasFlow(type: string): boolean {
   return FLOWS.has(type) || RUNS_ITS_PARTS.has(type);
 }
 
+/** Every word a path can leave by. A `case` with `in` raises when nothing matches. */
+export const WORDS_THAT_LEAVE: readonly string[] = [
+  "return",
+  "next",
+  "break",
+  "redo",
+  "retry",
+  "raise",
+  "fail",
+  "in",
+];
+
 const runsNothing: FlowFor = () => NOTHING;
 
 const FLOWS: ReadonlyMap<string, FlowFor> = new Map<string, FlowFor>([
