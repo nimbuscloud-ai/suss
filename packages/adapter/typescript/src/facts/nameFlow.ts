@@ -67,6 +67,14 @@ export function hasFlow(kind: ts.SyntaxKind): boolean {
   return FLOWS.has(kind);
 }
 
+/** Every word a path can leave by. */
+export const WORDS_THAT_LEAVE: readonly string[] = [
+  "return",
+  "throw",
+  "break",
+  "continue",
+];
+
 type FlowFor = (node: ts.Node) => RawFlow | undefined;
 
 /** An entry for the nodes `is` accepts, which are all of the kind it is listed under. */
