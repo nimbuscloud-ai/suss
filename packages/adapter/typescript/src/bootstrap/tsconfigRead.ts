@@ -39,7 +39,11 @@ interface IncludeSet extends ProjectRead {
   wasRead: boolean;
 }
 
-/** What a run reads of a folder through a tsconfig, with the JavaScript it reads although the tsconfig doesn't include it. */
+/**
+ * What a run reads of a folder through a tsconfig, with the JavaScript it
+ * reads although the tsconfig doesn't include it. The folder's
+ * package.json is one of the `configFiles`.
+ */
 export interface TsconfigRead extends IncludeSet {
   javascriptOutside: JavaScriptOutside;
 }
@@ -58,18 +62,26 @@ export function readTsconfigFileList(
 }
 
 /**
- * The files and the options, for a run of `folder` when that's below the
- * tsconfig. It doesn't parse any source, so a run the cache serves can
- * still say what TypeScript could not read and what the tsconfig leaves out.
+ * The files and the options, for a run of `folder`. A folder with the
+ * tsconfig in it or below it narrows nothing. No source is parsed here, so
+ * a run the cache serves can still say what the tsconfig leaves out.
  */
 export function readTsconfig(
   tsConfigFilePath: string,
   folder?: string,
 ): TsconfigRead {
-  const listed = parseTsconfig(tsConfigFilePath);
+  const included = parseTsconfig(tsConfigFilePath);
   const directory = path.dirname(tsConfigFilePath);
-  const isBelow = folder !== undefined && !isSameOrUnder(directory, folder);
-  const outside = javascriptOutside(isBelow ? folder : directory, {
+  const root =
+    folder === undefined || isSameOrUnder(directory, folder)
+      ? directory
+      : folder;
+  const listed = {
+    ...included,
+    // It says whether the JavaScript there is part of the app.
+    configFiles: [...included.configFiles, path.join(root, "package.json")],
+  };
+  const outside = javascriptOutside(root, {
     tsconfig: tsConfigFilePath,
     includes: listed.fileNames,
     outputDirectories: listed.outputDirectories,

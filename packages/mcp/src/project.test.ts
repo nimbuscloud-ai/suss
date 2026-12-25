@@ -333,6 +333,61 @@ describe("Project", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }, 60_000);
 
+  it("starts a rebuild when the package.json beside a tsconfig outside the root points to other JavaScript", async () => {
+    const repo = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), "suss-proj-entry-")),
+    );
+    const root = path.join(repo, "tools");
+    const shop = path.join(repo, "shop");
+    const manifest = path.join(shop, "package.json");
+    projectWithOneRoute(shop, "/orders");
+    fs.mkdirSync(root);
+    fs.writeFileSync(
+      path.join(shop, "server.js"),
+      [
+        'import express from "express";',
+        "const app = express();",
+        'app.get("/couriers", (req, res) => {',
+        "  res.status(200).json({ ok: true });",
+        "});",
+      ].join("\n"),
+    );
+    fs.writeFileSync(manifest, JSON.stringify({ name: "shop" }));
+    fs.writeFileSync(
+      path.join(root, "suss.json"),
+      JSON.stringify({
+        version: 1,
+        read: [
+          {
+            kind: "extract",
+            language: "typescript",
+            dir: "../shop",
+            project: "../shop/tsconfig.json",
+            packs: ["express"],
+          },
+        ],
+      }),
+    );
+    const project = new Project({ root, watch: true, settleMs: 50 });
+    const routes = () => routesIn(project.summaries());
+
+    const first = await project.start();
+    expect(first.configFilesOutside).toContain(manifest);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await project.settled();
+    expect(routes()).toEqual(["/orders"]);
+
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({ name: "shop", main: "server.js" }),
+    );
+    await waitFor(() => routes().includes("/couriers"));
+    expect(routes()).toContain("/couriers");
+
+    project.close();
+    fs.rmSync(repo, { recursive: true, force: true });
+  }, 60_000);
+
   it.each([
     ["in a folder above the project", "../tsconfig.base.json"],
     ["in node_modules", "node_modules/@tsconfig/shop/tsconfig.json"],
