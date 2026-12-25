@@ -303,6 +303,36 @@ describe("linkCallsToSummaries", () => {
     expect(callsOf(caller)[0]?.reaches).toBe("src/h.py::load");
   });
 
+  it("keeps the link of a call that a route shares with the middleware around it", () => {
+    const redirect = summary({ name: "redirect", file: "src/helpers.js" });
+    const middleware = summary({
+      name: "trimPath",
+      file: "src/server.js",
+      calls: [
+        {
+          callee: "helpers.redirect",
+          declaredAt: {
+            file: "src/helpers.js",
+            span: { start: 10, end: 90 },
+          },
+        },
+      ],
+    });
+    const route = summary({ name: "get", file: "src/login.js" });
+    route.transitions = [...middleware.transitions];
+    const sameName = summary({
+      name: "redirect",
+      file: "src/login.js",
+      start: 30,
+    });
+
+    linkCallsToSummaries([middleware, route, redirect, sameName]);
+
+    expect(callsOf(route)).toEqual([
+      { callee: "helpers.redirect", reaches: "src/helpers.js::redirect" },
+    ]);
+  });
+
   it("never links a call to a label", () => {
     const caller = summary({
       name: "handler",

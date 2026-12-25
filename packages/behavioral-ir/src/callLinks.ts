@@ -523,12 +523,21 @@ export function recordParameterGaps(
  */
 export function linkCallsToSummaries(summaries: BehavioralSummary[]): void {
   const { byLocation, byFileAndName } = callIndexesOf(summaries);
+  // Every route a middleware runs around shares the middleware's calls. A
+  // second visit wouldn't find where the callee is declared any more, and
+  // would match it by name in the route's file.
+  const placed = new Set<InvocationEffect>();
   for (const summary of summaries) {
     for (const transition of summary.transitions) {
       for (const effect of transition.effects) {
-        if (effect.type !== "invocation") {
+        if (effect.type !== "invocation" || placed.has(effect)) {
           continue;
         }
+
+        if (effect.declaredAt !== undefined) {
+          placed.add(effect);
+        }
+
         const reached = summaryReachedBy(
           effect,
           summary.location.file,
