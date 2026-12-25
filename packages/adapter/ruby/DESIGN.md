@@ -219,6 +219,9 @@ Ruby has no local declarations. Assigning a name anywhere in a method body makes
 | a method's parameter, or any name its body assigns | `<method node>#<name>` |
 | a block's parameter | `<block node>#<name>` |
 | a name assigned at the top of a file, and any constant | `<file>#<name>` |
+| a local that one plain assignment gives its value | the key of that value |
+
+In `user = User.find(id)`, a read of `user` has the key of the call. The rules then have one step less to follow for each read, and there's no `binds` for `user`. `localWithValue` gives the local that a value's key belongs to, since a pack may ask how something is written, and there `user` is still a name. Another name for a name keeps a key of its own, as in `kept = user` or `klass = User`, because a summary may show what the source calls the value. `suss ask why` shows the step through every local, so its session keeps a key and a `binds` for each of them (`keepEveryName`).
 
 Two methods in one file that both assign `query` have two separate names. Keying both on the file would give the rules one name with every value from both methods, and the rules refuse to settle a name like that. Only a name at the top level of a file is recorded as something another file can read.
 
