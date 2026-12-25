@@ -120,6 +120,7 @@ import {
 
 import type { Database } from "@suss/datalog";
 import type { ChainReads, NameWrite } from "@suss/resolution";
+import type { RewrittenParameter } from "@suss/values";
 import type { BodyBlocks } from "../ast.js";
 import type { RbNode, RbTree } from "../parser.js";
 import type { HandedBlock } from "./handedBlocks.js";
@@ -286,6 +287,37 @@ function ownReadKey(
   }
   const key = nodeId(filePath, node);
   return rewritten.points.reads.has(key) ? key : null;
+}
+
+/**
+ * The parameter a name reads and where its method or block writes it
+ * again, or null for a name that isn't one of those. Two blocks can share
+ * a name's facts, and then nothing says which one's parameter it is.
+ */
+export function parameterWrittenAgain(
+  filePath: string,
+  name: RbNode,
+): RewrittenParameter<RbNode> | null {
+  const rewritten = rewrittenNamesOf(
+    filePath,
+    name.tree,
+    enclosingDefinition(name),
+  );
+  const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
+  const found = key === undefined ? undefined : rewritten?.names.get(key);
+  const [parameter, ...others] = (found?.writes ?? []).filter(
+    (write) => write.fromParameter,
+  );
+  if (!found?.owner || parameter === undefined || others.length > 0) {
+    return null;
+  }
+  return {
+    root: found.owner,
+    parameter: parameter.target,
+    writes: found.writes.flatMap((write) =>
+      write.fromParameter ? [] : [write.target],
+    ),
+  };
 }
 
 /** Whether this name is the method of a `receiver.method` call. */
