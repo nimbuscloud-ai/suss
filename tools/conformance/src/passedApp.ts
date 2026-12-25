@@ -25,7 +25,12 @@ import type { RouteRow, Status } from "./rows.js";
 
 export const PASSED_APP_DIR = path.join(FRAMEWORKS_DIR, "passed-app");
 
-export const PASSED_APP_FRAMEWORKS = ["express", "fastapi"] as const;
+export const PASSED_APP_FRAMEWORKS = [
+  "express",
+  "fastapi",
+  "flask-restx",
+  "hono",
+] as const;
 
 export type PassedAppFramework = (typeof PASSED_APP_FRAMEWORKS)[number];
 
@@ -83,7 +88,12 @@ export const RECORDED_FILE = path.join(PASSED_APP_DIR, "recorded.json");
 
 export function readRecorded(): Recorded {
   const none = { packages: {}, sent: {} };
-  return readJson<Recorded>(RECORDED_FILE, { express: none, fastapi: none });
+  return readJson<Recorded>(RECORDED_FILE, {
+    express: none,
+    fastapi: none,
+    "flask-restx": none,
+    hono: none,
+  });
 }
 
 export function readBugs(framework: PassedAppFramework): PassedAppBug[] {

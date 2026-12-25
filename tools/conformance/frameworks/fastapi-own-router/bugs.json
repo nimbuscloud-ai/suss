@@ -1,0 +1,24 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/notes/open" },
+      "missing": true,
+      "bug": "The router is a UserAPIRouter, a class of the project that extends APIRouter. suss doesn't list its routes and doesn't say so."
+    },
+    {
+      "row": { "kind": "route", "path": "/notes/drafts/open" },
+      "missing": true,
+      "bug": "A plain APIRouter that's included into the UserAPIRouter. suss doesn't list its routes either."
+    },
+    {
+      "row": { "kind": "finding", "boundary": "GET /notes/open" },
+      "missing": true,
+      "bug": "get_open_notes doesn't handle the 401 that UserAPIRouter adds. suss reports this for get_open_orders, whose router is a plain APIRouter. For this client the user hears nothing."
+    },
+    {
+      "row": { "kind": "finding", "boundary": "GET /notes/drafts/open" },
+      "missing": true,
+      "bug": "get_open_drafts doesn't handle the 401 of the router around its own, and suss doesn't report it."
+    }
+  ]
+}

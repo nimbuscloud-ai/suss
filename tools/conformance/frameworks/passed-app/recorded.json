@@ -375,6 +375,9 @@
         "GET /notes": [200],
         "GET /api/items": [200]
       },
+      "app_subclass": {
+        "GET /orders": [200]
+      },
       "class_method": {
         "GET /orders": [200],
         "GET /notes": [200],
@@ -435,6 +438,18 @@
         "GET /notes": [200],
         "GET /api/items": [200]
       },
+      "router_subclass": {
+        "GET /orders": [200],
+        "GET /notes": [200]
+      },
+      "router_subclass_own_prefix": {
+        "GET /orders": [200],
+        "GET /api/items": [200]
+      },
+      "router_subclass_own_routes": {
+        "GET /orders": [200],
+        "GET /notes": [200]
+      },
       "two_apps": {
         "GET /orders": [200],
         "GET /notes": [200],
@@ -444,6 +459,42 @@
         "GET /orders": [200],
         "GET /notes": [200],
         "GET /api/items": [200]
+      }
+    }
+  },
+  "flask-restx": {
+    "packages": {
+      "flask-restx": "1.3.2"
+    },
+    "sent": {
+      "api_subclass": {
+        "GET /orders": [200]
+      },
+      "namespace_subclass": {
+        "GET /orders": [200],
+        "GET /notes": [200]
+      },
+      "resource_subclass": {
+        "GET /orders": [200],
+        "GET /notes": [200]
+      }
+    }
+  },
+  "hono": {
+    "packages": {
+      "hono": "4.13.28"
+    },
+    "sent": {
+      "app-subclass": {
+        "GET /orders": [200]
+      },
+      "mounted-app-subclass": {
+        "GET /orders": [200],
+        "GET /notes": [200]
+      },
+      "mounted-app-subclass-own-routes": {
+        "GET /orders": [200],
+        "GET /notes": [200]
       }
     }
   }
