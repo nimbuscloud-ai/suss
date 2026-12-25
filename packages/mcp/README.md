@@ -75,9 +75,8 @@ until writes have stopped for 400ms, then re-runs the extract and
 contract commands listed in `suss.json`.
 
 A build can read files outside the project folder, such as those of the
-next package in a monorepo. The server watches the folders those files are
-in, and looks once a second at a tsconfig that another one extends and at
-the `package.json` beside a tsconfig.
+next package in a monorepo. The server watches their folders, and looks
+once a second at each tsconfig there and the `package.json` beside it.
 
 The server keeps each command's adapter between builds. A TypeScript
 build after an edit parses only the files whose text changed and keeps
