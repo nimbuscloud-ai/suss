@@ -1,0 +1,58 @@
+{
+  "packages": { "typeorm": "1.1.4" },
+  "routes": [],
+  "accesses": [
+    {
+      "unit": "NamesController.createOrder",
+      "table": "legacy_orders",
+      "access": "write",
+      "columns": ["title"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "NamesController.listOrders",
+      "table": "legacy_orders",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "NamesController.createTicket",
+      "table": "shop_tickets",
+      "access": "write",
+      "columns": ["code"],
+      "filters": [],
+      "kept": "always"
+    },
+    {
+      "unit": "NamesController.listTickets",
+      "table": "shop_tickets",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "NamesController.listBasketItems",
+      "table": "baskets",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    },
+    {
+      "unit": "NamesController.listBasketItems",
+      "table": "order_lines",
+      "access": "read",
+      "columns": [],
+      "filters": []
+    }
+  ],
+  "ends": [
+    { "unit": "NamesController.createOrder", "ends": ["returns"] },
+    { "unit": "NamesController.listOrders", "ends": ["returns"] },
+    { "unit": "NamesController.createTicket", "ends": ["returns"] },
+    { "unit": "NamesController.listTickets", "ends": ["returns"] },
+    { "unit": "NamesController.listBasketItems", "ends": ["returns"] }
+  ],
+  "sends": []
+}

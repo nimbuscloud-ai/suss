@@ -1,0 +1,121 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "access",
+        "unit": "CreateOrderJob#perform",
+        "access": "write",
+        "table": "legacy_orders"
+      },
+      "missing": true,
+      "bug": "Order sets self.table_name = \"legacy_orders\", so ActiveRecord writes to legacy_orders. suss doesn't read self.table_name."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "CreateOrderJob#perform",
+        "access": "write",
+        "table": "Order",
+        "columns": ["title"],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "suss uses the model name Order instead of the SQL table legacy_orders."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "ListOrdersJob#perform",
+        "access": "read",
+        "table": "legacy_orders"
+      },
+      "missing": true,
+      "bug": "Order sets self.table_name = \"legacy_orders\", so ActiveRecord reads legacy_orders. suss doesn't read self.table_name."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "ListOrdersJob#perform",
+        "access": "read",
+        "table": "Order",
+        "columns": [],
+        "filters": []
+      },
+      "bug": "suss uses the model name Order instead of the SQL table legacy_orders."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "CreateTicketJob#perform",
+        "access": "write",
+        "table": "shop_tickets"
+      },
+      "missing": true,
+      "bug": "Shop defines table_name_prefix as shop_, so ActiveRecord writes to shop_tickets. suss doesn't read table_name_prefix."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "CreateTicketJob#perform",
+        "access": "write",
+        "table": "Shop::Ticket",
+        "columns": ["code"],
+        "filters": [],
+        "kept": "always"
+      },
+      "bug": "suss uses the model name Shop::Ticket instead of the SQL table shop_tickets."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "ListTicketsJob#perform",
+        "access": "read",
+        "table": "shop_tickets"
+      },
+      "missing": true,
+      "bug": "Shop defines table_name_prefix as shop_, so ActiveRecord reads shop_tickets. suss doesn't read table_name_prefix."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "ListTicketsJob#perform",
+        "access": "read",
+        "table": "Shop::Ticket",
+        "columns": [],
+        "filters": []
+      },
+      "bug": "suss uses the model name Shop::Ticket instead of the SQL table shop_tickets."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "ListBasketItemsJob#perform",
+        "access": "read",
+        "table": "baskets"
+      },
+      "missing": true,
+      "bug": "ActiveRecord reads baskets for Basket.first. suss reports the model name Basket instead of the SQL table name."
+    },
+    {
+      "extra": {
+        "kind": "access",
+        "unit": "ListBasketItemsJob#perform",
+        "access": "read",
+        "table": "Basket",
+        "columns": [],
+        "filters": []
+      },
+      "bug": "suss uses the model name Basket instead of the SQL table baskets."
+    },
+    {
+      "row": {
+        "kind": "access",
+        "unit": "ListBasketItemsJob#perform",
+        "access": "read",
+        "table": "order_lines"
+      },
+      "missing": true,
+      "bug": "Basket declares has_many :items, class_name: \"OrderLine\", so basket.items reads order_lines. suss lists the read of Basket alone."
+    }
+  ]
+}
