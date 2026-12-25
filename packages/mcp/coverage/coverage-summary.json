@@ -1,28 +1,28 @@
 {
   "total": {
     "lines": {
-      "total": 547,
-      "covered": 536,
+      "total": 555,
+      "covered": 544,
       "skipped": 0,
-      "pct": 97.98
+      "pct": 98.01
     },
     "statements": {
-      "total": 576,
-      "covered": 561,
+      "total": 584,
+      "covered": 568,
       "skipped": 0,
-      "pct": 97.39
+      "pct": 97.26
     },
     "functions": {
-      "total": 173,
+      "total": 174,
       "covered": 168,
       "skipped": 0,
-      "pct": 97.1
+      "pct": 96.55
     },
     "branches": {
-      "total": 308,
-      "covered": 273,
+      "total": 318,
+      "covered": 283,
       "skipped": 0,
-      "pct": 88.63
+      "pct": 88.99
     },
     "branchesTrue": {
       "total": 0,
@@ -189,28 +189,28 @@
   },
   "src/liveSocket.ts": {
     "lines": {
-      "total": 174,
-      "covered": 169,
+      "total": 182,
+      "covered": 177,
       "skipped": 0,
-      "pct": 97.12
+      "pct": 97.25
     },
     "functions": {
-      "total": 49,
+      "total": 50,
       "covered": 48,
       "skipped": 0,
-      "pct": 97.95
+      "pct": 96
     },
     "statements": {
-      "total": 180,
-      "covered": 174,
+      "total": 188,
+      "covered": 181,
       "skipped": 0,
-      "pct": 96.66
+      "pct": 96.27
     },
     "branches": {
-      "total": 89,
-      "covered": 79,
+      "total": 99,
+      "covered": 89,
       "skipped": 0,
-      "pct": 88.76
+      "pct": 89.89
     }
   },
   "src/project.ts": {
