@@ -174,6 +174,12 @@ export interface Language<N extends object> {
   startsNew(name: string, inside: N): boolean;
   /** The name a function is called by when this node is one, and null for any other name. */
   functionNamed(node: N): string | null;
+  /**
+   * Whether any of this can happen in a node, or a path can leave there.
+   * The walk goes past a node where it can't, and most of a body is like
+   * that. Without this it looks into every node.
+   */
+  matters?(node: N): boolean;
 }
 
 /** Where a jump goes from inside a construct. */
@@ -227,6 +233,9 @@ class Lowering<N extends object> {
         flow: InlineFlow<N>,
       ) => readonly Statement[];
       return lower(part);
+    }
+    if (this.language.matters?.(part) === false) {
+      return NOTHING;
     }
     const flow = this.language.flowOf(part);
     if (flow === undefined) {
@@ -527,6 +536,7 @@ class Lowering<N extends object> {
   }
 }
 
+const NOTHING: readonly Statement[] = [];
 const THROW: Statement = { kind: "throw" };
 const RETURN: Statement = { kind: "return" };
 
