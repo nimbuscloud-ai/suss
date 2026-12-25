@@ -4170,22 +4170,30 @@ describe("reading a value under one construction", () => {
     ).toEqual(["nothing"]);
   });
 
-  it("follows a method call written as a statement to the argument it passes", () => {
+  it.each([
+    [
+      "a method call written as a statement",
+      `class Orders {
+         constructor(private client: Client) {}
+         list() { this.client.send("/orders"); }
+       }
+       export const client = new Client();
+       export const orders = new Orders(client);`,
+    ],
+    // The question without a site never looks for what the receiver is.
+    [
+      "a call on a receiver that only the question under the site looks for",
+      `namespace Clients { export const orders = new Client(); }
+       export function list() { Clients.orders.send("/orders"); }`,
+    ],
+  ])("follows %s to the argument it passes", (_, calling) => {
     const project = projectOf({
       "/client.ts": `
         export class Client {
           send(path: string) { return path; }
         }
       `,
-      "/app.ts": `
-        import { Client } from "./client.js";
-        class Orders {
-          constructor(private client: Client) {}
-          list() { this.client.send("/orders"); }
-        }
-        export const client = new Client();
-        export const orders = new Orders(client);
-      `,
+      "/app.ts": `import { Client } from "./client.js"; ${calling}`,
     });
     const cls = project
       .getSourceFileOrThrow("/client.ts")

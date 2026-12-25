@@ -17,9 +17,12 @@ import {
   ModuleDeclarationKind,
   Node,
   type SourceFile,
+  type Statement,
   SyntaxKind,
   type Symbol as TsSymbol,
   ts,
+  VariableDeclarationKind,
+  type VariableStatement,
 } from "ts-morph";
 
 import {
@@ -44,6 +47,7 @@ import {
   type WrittenEntry,
 } from "@suss/resolution";
 
+import { declaresGlobals } from "../bootstrap/moduleScope.js";
 import { withReadsNoted } from "../depTracking.js";
 import {
   declarationCarryingTheBody,
@@ -119,6 +123,7 @@ import type {
   BinaryExpression,
   CallExpression,
   ClassDeclaration,
+  ClassExpression,
   Decorator,
   ElementAccessExpression,
   ExportDeclaration,
@@ -138,6 +143,7 @@ import type {
   TypeReferenceNode,
   VariableDeclaration,
 } from "ts-morph";
+import type { MemberReferences } from "./memberReferences.js";
 
 /** Arity sugar over `Database.add`, which takes a tuple array. */
 function fact(db: Database, relation: string, ...tuple: string[]): void {
@@ -161,6 +167,8 @@ export interface NodeTable {
   seenClasses: Set<Node>;
   /** Import declarations whose module keys are already emitted, per store. */
   seenImports: Set<Node>;
+  /** Where each member read waits until something looks for its `binds`, or null when they are all stated at once. */
+  unasked: MemberReferences | null;
   /**
    * Dotted paths the packs call the process environment. Nothing in
    * this adapter knows which object that is; a pack says so.
@@ -216,6 +224,7 @@ export function createNodeTable(
     seenValues: new Set(),
     seenClasses: new Set(),
     seenImports: new Set(),
+    unasked: null,
     environmentObjects,
     ...runtime,
     generated,
@@ -1141,7 +1150,9 @@ export function emitValue(
     if (isStreamObject(table, expression)) {
       fact(db, "streamObject", id);
     }
-    emitReferenceFacts(db, table, expression);
+    if (table.unasked?.leave(expression) !== true) {
+      emitReferenceFacts(db, table, expression);
+    }
     return id;
   }
 
@@ -1286,6 +1297,10 @@ export function emitValue(
     const tagId = nodeId(tag);
     table.byId.set(tagId, tag);
     fact(db, "jsxElement", id, tagId);
+  }
+
+  if (Node.isClassExpression(expression)) {
+    emitValuesInFields(db, table, expression);
   }
 
   // Everything left is written out here and refers to nothing further:
@@ -1865,7 +1880,7 @@ export function referencedSymbol(nameNode: Node): TsSymbol | undefined {
  * The declaration may be an import specifier (rules follow it through
  * the imports relation), a variable declaration, or a function.
  */
-function emitReferenceFacts(
+export function emitReferenceFacts(
   db: Database,
   table: NodeTable,
   reference: Expression,
@@ -2423,9 +2438,31 @@ function settlesOnItsInitializer(declaration: PropertyDeclaration): boolean {
   return settledFieldValue(declaration) === declaration.getInitializer();
 }
 
+/**
+ * What the fields of a class written as an expression come down to. Its
+ * other facts aren't stated, and a read of a field is left until something
+ * looks for it.
+ */
+function emitValuesInFields(
+  db: Database,
+  table: NodeTable,
+  written: ClassExpression,
+): void {
+  for (const property of written.getProperties()) {
+    emitFieldValues(db, table, property);
+  }
+
+  for (const parameter of parameterProperties(written)) {
+    const settled = settledFieldValue(parameter);
+    if (settled !== null) {
+      storedKey(db, table, settled);
+    }
+  }
+}
+
 /** The parameters a constructor declares as fields: `constructor(private dao: Dao)`. */
 function parameterProperties(
-  declaration: ClassDeclaration,
+  declaration: ClassDeclaration | ClassExpression,
 ): ParameterDeclaration[] {
   return declaration
     .getConstructors()
@@ -3308,12 +3345,14 @@ function emitExports(
   emitLocalExportLists(db, table, sourceFile, filePath, emitExport);
 }
 
-/** The nodes `extractCallFacts` states: every function, every class, and every call. */
+/** The nodes `extractCallFacts` states: every function, class and call, and what a namespace exports. */
 const CALLER_FACT_KINDS: ReadonlySet<SyntaxKind> = new Set([
   ...FUNCTION_ROOT_KINDS,
   SyntaxKind.ClassDeclaration,
+  SyntaxKind.ClassExpression,
   SyntaxKind.CallExpression,
   SyntaxKind.NewExpression,
+  SyntaxKind.ModuleBlock,
 ]);
 
 /**
@@ -3327,13 +3366,24 @@ const CALLER_FACT_KINDS: ReadonlySet<SyntaxKind> = new Set([
  * functions written inside it, so the walk stops at one. It goes on into
  * a class, since a field's value can be a function the class's facts
  * leave out, and into a constructor, which only a declared class states.
+ * A variable read as `orders.list` is stated here too, since the read
+ * itself is left until something looks for it.
  */
 export function extractCallFacts(
   db: Database,
   table: NodeTable,
   sourceFile: SourceFile,
 ): void {
+  if (declaresGlobals(sourceFile)) {
+    emitVariables(db, table, sourceFile.getStatements(), declaresWithVar);
+  }
+
   forEachDescendantOfKinds(sourceFile, CALLER_FACT_KINDS, (node) => {
+    if (Node.isModuleBlock(node)) {
+      emitVariables(db, table, node.getStatements(), isExported);
+      return false;
+    }
+
     if (Node.isClassDeclaration(node)) {
       emitClassFacts(db, table, node);
       return false;
@@ -3352,6 +3402,50 @@ export function extractCallFacts(
     }
 
     return false;
+  });
+}
+
+/** What the variables come down to in the statements that `chosen` picks. */
+function emitVariables(
+  db: Database,
+  table: NodeTable,
+  statements: readonly Statement[],
+  chosen: (statement: VariableStatement) => boolean,
+): void {
+  for (const statement of statements) {
+    if (!Node.isVariableStatement(statement) || !chosen(statement)) {
+      continue;
+    }
+    for (const [, declared] of namesDeclaredIn(statement)) {
+      if (Node.isBindingElement(declared)) {
+        emitBindingElementFacts(db, table, declared);
+      } else {
+        emitBindingValues(db, table, declared);
+      }
+    }
+  }
+}
+
+const isExported = (statement: VariableStatement): boolean =>
+  statement.hasExportKeyword();
+
+/** A script's `var` is a property of the global object, and its `let` and `const` aren't. */
+const declaresWithVar = (statement: VariableStatement): boolean =>
+  statement.getDeclarationKind() === VariableDeclarationKind.Var;
+
+type DeclaredName = [string, VariableDeclaration | BindingElement];
+
+/** What a variable statement declares: each name, with the variable or the part of a pattern. */
+function namesDeclaredIn(statement: VariableStatement): DeclaredName[] {
+  return statement.getDeclarations().flatMap((declaration) => {
+    const name = declaration.getNameNode();
+    const declared = Node.isIdentifier(name)
+      ? [declaration]
+      : name.getDescendantsOfKind(SyntaxKind.BindingElement);
+    return declared.flatMap((one): DeclaredName[] => {
+      const bound = one.getNameNode();
+      return Node.isIdentifier(bound) ? [[bound.getText(), one]] : [];
+    });
   });
 }
 
@@ -3401,21 +3495,7 @@ function collectDirectExports(
     }
 
     if (Node.isVariableStatement(statement) && statement.hasExportKeyword()) {
-      for (const declaration of statement.getDeclarations()) {
-        const nameNode = declaration.getNameNode();
-        if (Node.isIdentifier(nameNode)) {
-          found.push([declaration.getName(), declaration]);
-          continue;
-        }
-        for (const element of nameNode.getDescendantsOfKind(
-          SyntaxKind.BindingElement,
-        )) {
-          const bound = element.getNameNode();
-          if (Node.isIdentifier(bound)) {
-            found.push([bound.getText(), element]);
-          }
-        }
-      }
+      found.push(...namesDeclaredIn(statement));
       continue;
     }
 
