@@ -581,6 +581,26 @@ describe("gradeHelperCase", () => {
     );
     expect(unreadFields.verdict).toBe("in doubt");
     expect(unreadFields.detail).toBe("orders GET /orders fields unread");
+
+    const wrongFields = gradeHelperCase(
+      "http",
+      fieldsSpec,
+      "typescript",
+      expected,
+      [
+        {
+          unit: "orders",
+          verb: "GET",
+          target: "/orders",
+          fields: ["data", "status"],
+          confidence: "low",
+        },
+      ],
+    );
+    expect(wrongFields.verdict).toBe("wrong");
+    expect(wrongFields.detail).toBe(
+      "extra fields [data, status] on orders GET /orders",
+    );
   });
 
   it("grades GraphQL operation type, name, selected fields, and variables", () => {

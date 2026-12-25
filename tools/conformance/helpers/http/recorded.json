@@ -1142,5 +1142,93 @@
         "path": "/users"
       }
     ]
+  },
+  "helper-makes-its-own-object": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ]
+  },
+  "helper-with-a-result-union": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders",
+        "fields": ["orderId", "total"]
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users",
+        "fields": ["email", "userId"]
+      }
+    ]
   }
 }

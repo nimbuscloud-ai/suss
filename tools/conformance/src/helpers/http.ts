@@ -245,6 +245,26 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
     helpers: ["request"],
     invocations: [{ caller: "orders" }, { caller: "users" }],
   },
+  {
+    name: "helper-makes-its-own-object",
+    description:
+      "Helper returns an object holding the parsed body and the response status, and callers read body fields and check status from it.",
+    helpers: ["getJson", "get_json"],
+    invocations: [
+      { caller: "orders", recordFields: true },
+      { caller: "users", recordFields: true },
+    ],
+  },
+  {
+    name: "helper-with-a-result-union",
+    description:
+      "Helper returns a tagged result object with either ok and the response or ok false and the error.",
+    helpers: ["safeGet", "safe_get"],
+    invocations: [
+      { caller: "orders", recordFields: true },
+      { caller: "users", recordFields: true },
+    ],
+  },
 ];
 
 function normalizeHttpRecorded(
@@ -261,6 +281,7 @@ function normalizeHttpRecorded(
 }
 
 function bodyFieldsOf(summary: BehavioralSummary): string[] {
+  const declared = readHttpMetadata(summary)?.bodyAccessors;
   const accessors = statusMembersOf(readHttpMetadata(summary) ?? {}).body;
   return sortedSet(
     summary.transitions.flatMap((transition) => {
@@ -268,9 +289,17 @@ function bodyFieldsOf(summary: BehavioralSummary): string[] {
       if (read?.type !== "record") {
         return [];
       }
-      return [...accessors].flatMap((accessor) => {
-        const shape = read.properties[accessor];
-        return shape?.type === "record" ? Object.keys(shape.properties) : [];
+      if (declared !== undefined && declared.length > 0) {
+        return [...accessors].flatMap((accessor) => {
+          const shape = read.properties[accessor];
+          return shape?.type === "record" ? Object.keys(shape.properties) : [];
+        });
+      }
+      return Object.entries(read.properties).flatMap(([key, shape]) => {
+        if (accessors.has(key)) {
+          return shape?.type === "record" ? Object.keys(shape.properties) : [];
+        }
+        return [key];
       });
     }),
   );
