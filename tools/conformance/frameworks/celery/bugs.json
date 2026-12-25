@@ -45,6 +45,15 @@
       "bug": "The chain sends label_pass once weigh_pass is done, with what weigh_pass returned as its argument. suss doesn't list that send."
     },
     {
+      "row": {
+        "kind": "result",
+        "channel": "museum.label_pass",
+        "from": "museum.weigh_pass"
+      },
+      "missing": true,
+      "bug": "In the chain label_pass gets what weigh_pass returned, and prints its grams. suss doesn't record where the argument comes from, so nobody sees that label_pass needs the grams."
+    },
+    {
       "extra": {
         "kind": "send",
         "messageBus": "celery",

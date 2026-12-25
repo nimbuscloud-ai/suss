@@ -12,6 +12,14 @@ export interface DeliveredJob {
 
 export const deliveredJobs: DeliveredJob[] = [];
 
+/** The results of other jobs that a worker got. */
+export const resultsRead: Array<{
+  messageBus: string;
+  channel: string;
+  from: string;
+  fields: string[];
+}> = [];
+
 export async function processReceipt(
   job: Job<{ passId: string; visitor: string }>,
 ) {

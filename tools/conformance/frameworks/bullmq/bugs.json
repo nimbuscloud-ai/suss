@@ -22,11 +22,12 @@
     },
     {
       "row": {
-        "kind": "worker",
-        "channel": "labels"
+        "kind": "result",
+        "channel": "labels",
+        "from": "scales"
       },
-      "removes": { "receives": ["children.grams", "children.passId"] },
-      "bug": "The worker gets what the weigh job returned from job.getChildrenValues(). suss lists the job's own data alone, so nobody sees that the label needs the grams of the other worker."
+      "missing": true,
+      "bug": "The labels worker gets what the scales worker returned from job.getChildrenValues(), and prints its grams. suss doesn't record that, so nobody sees that the label needs the grams of the other worker."
     },
     {
       "row": {

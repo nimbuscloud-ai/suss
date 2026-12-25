@@ -33,7 +33,13 @@ import {
   servedRows,
   workerRows,
 } from "./project.js";
-import { accessRows, endRows, runsRead, startableUnits } from "./storeApps.js";
+import {
+  accessRows,
+  endRows,
+  runsRead,
+  startableUnits,
+  withSent,
+} from "./storeApps.js";
 import {
   checkSummaries,
   extractCopy,
@@ -68,7 +74,10 @@ function storeAppRows(
   return [
     ...accessRows(runs),
     ...endRows(runs),
-    ...sendRows(startableUnits(summaries), (name) => name),
+    ...withSent(
+      sendRows(startableUnits(summaries), (name) => name),
+      runs,
+    ),
   ];
 }
 

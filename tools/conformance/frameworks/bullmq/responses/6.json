@@ -71,7 +71,7 @@
       "messageBus": "bullmq",
       "channel": "labels",
       "handler": "workers.ts",
-      "receives": ["children.grams", "children.passId", "passId"]
+      "receives": ["passId"]
     },
     {
       "messageBus": "bullmq",
@@ -90,6 +90,14 @@
       "channel": "scans",
       "handler": "scan-processor.mjs",
       "receives": ["exhibitId"]
+    }
+  ],
+  "results": [
+    {
+      "messageBus": "bullmq",
+      "channel": "labels",
+      "from": "scales",
+      "fields": ["grams", "passId"]
     }
   ]
 }

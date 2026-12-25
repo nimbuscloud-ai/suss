@@ -555,7 +555,12 @@ describe("queue framework apps", () => {
       },
     ];
 
-    expect(frameworkRowsFor(queueApp)).toEqual(["send", "worker", "finding"]);
+    expect(frameworkRowsFor(queueApp)).toEqual([
+      "send",
+      "worker",
+      "result",
+      "finding",
+    ]);
     expect(expectedRun(queueApp)).toEqual([]);
     expect(routesOutOfStep(queueApp)).toEqual([]);
     expect(frameworkProblems(queueApp, "send", sends)).toEqual([]);

@@ -30,7 +30,7 @@ import {
 import { INSTALLERS } from "./installers.js";
 import { sortedSet } from "./rows.js";
 import { sqlAccesses } from "./sqlAccesses.js";
-import { accessRows, endRows } from "./storeApps.js";
+import { accessRows, endRows, withSent } from "./storeApps.js";
 import { removeRunDirectory, runDirectory } from "./suss.js";
 
 import type { ChildProcess } from "node:child_process";
@@ -46,7 +46,7 @@ import type {
   SendResponses,
   WorkerResponses,
 } from "./frameworkApps.js";
-import type { FailureRow, ResolverOutcome } from "./rows.js";
+import type { FailureRow, ResolverOutcome, ResultRow } from "./rows.js";
 import type { SqlAccess } from "./sqlAccesses.js";
 import type { UnitRun } from "./storeApps.js";
 
@@ -667,6 +667,8 @@ interface QueueTriggerResult {
   broker?: string;
   sends: SendResponses[];
   delivered?: WorkerResponses[];
+  /** What the jobs that ran got from the results of other jobs. */
+  results?: Array<Omit<ResultRow, "kind">>;
 }
 
 async function sendAllQueue(
@@ -678,6 +680,7 @@ async function sendAllQueue(
   sends: SendResponses[];
   sendsNothing?: string[];
   workers: WorkerResponses[];
+  results?: Array<Omit<ResultRow, "kind">>;
 }> {
   const workersResponse = await fetch(`http://${HOST}:${port}/__suss_workers`, {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -705,6 +708,7 @@ async function sendAllQueue(
   }
 
   const bySend = new Map<string, SendResponses>();
+  const byResult = new Map<string, Omit<ResultRow, "kind">>();
   const silent: string[] = [];
   for (const request of app.requests.map(unitRequest)) {
     const result = (await triggerUnit(request, port)) as QueueTriggerResult;
@@ -724,6 +728,9 @@ async function sendAllQueue(
     }
 
     addSends(bySend, result.sends);
+    for (const one of result.results ?? []) {
+      byResult.set(`${one.channel}|${one.from}`, one);
+    }
 
     for (const delivered of result.delivered ?? []) {
       const placeholderKey = `${delivered.channel}|`;
@@ -749,6 +756,7 @@ async function sendAllQueue(
     sends: inKeyOrder(bySend),
     ...(silent.length === 0 ? {} : { sendsNothing: sortedSet(silent) }),
     workers: inKeyOrder(byWorker),
+    ...(byResult.size === 0 ? {} : { results: inKeyOrder(byResult) }),
   };
 }
 
@@ -822,7 +830,8 @@ async function runAllStore(
     const accesses = sqlAccesses(result.sql).map((access) =>
       asSummarised(access, tables),
     );
-    runs.push({ unit, accesses, error: result.error });
+    const channels = result.sends.map((send) => send.channel);
+    runs.push({ unit, accesses, channels, error: result.error });
     if (result.error !== null && result.failure !== undefined) {
       const failure = { unit, error: result.error, ...result.failure };
       byFailure.set(`${unit}|${result.error}`, failure);
@@ -839,7 +848,7 @@ async function runAllStore(
     accesses: accessRows(runs).map(({ kind: _, ...access }) => access),
     ends: endRows(runs).map(({ kind: _, ...end }) => end),
     ...(byFailure.size === 0 ? {} : { failures: inKeyOrder(byFailure) }),
-    sends: inKeyOrder(bySend),
+    sends: withSent(inKeyOrder(bySend), runs),
   };
 }
 
@@ -917,6 +926,7 @@ export async function responsesOf(
           ? {}
           : { sendsNothing: queue.sendsNothing }),
         workers: queue.workers,
+        ...(queue.results === undefined ? {} : { results: queue.results }),
       };
     }
 
@@ -975,9 +985,13 @@ function writeResponses(app: FrameworkApp, responses: Responses): void {
     const workerLines = (responses.workers ?? []).map((one) =>
       JSON.stringify(one),
     );
+    const resultBlock =
+      responses.results === undefined
+        ? ""
+        : `,\n"results": ${JSON.stringify(responses.results)}`;
     fs.writeFileSync(
       file,
-      `{\n"packages": ${JSON.stringify(responses.packages)},\n${brokerLine}"routes": [],\n"sends": [\n${sendLines.join(",\n")}\n],\n${silentLine}"workers": [\n${workerLines.join(",\n")}\n]\n}\n`,
+      `{\n"packages": ${JSON.stringify(responses.packages)},\n${brokerLine}"routes": [],\n"sends": [\n${sendLines.join(",\n")}\n],\n${silentLine}"workers": [\n${workerLines.join(",\n")}\n]${resultBlock}\n}\n`,
     );
   } else {
     const lines = responses.routes.map((route) => JSON.stringify(route));

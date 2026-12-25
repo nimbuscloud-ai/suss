@@ -14,6 +14,8 @@ LOCK = threading.Lock()
 CURRENT_PRODUCER = ""
 CURRENT_SENDS: list[dict] = []
 DELIVERED: list[dict] = []
+RESULTS: list[dict] = []
+CHANNEL_OF_JOB: dict[str, str] = {}
 
 
 def to_camel(name: str) -> str:
@@ -55,15 +57,27 @@ def on_publish(sender=None, body=None, routing_key=None, **kwargs):
 def on_prerun(task=None, args=None, kwargs=None, **extra):
     queue = getattr(task.request, "delivery_info", {}).get("routing_key") or getattr(task, "queue", None)
     handler = to_camel(task.run.__name__ if task.run.__name__ != "run" else type(task).__name__)
+    channel = channel_for(task.name, queue)
     with LOCK:
         DELIVERED.append(
             {
                 "messageBus": "celery",
-                "channel": channel_for(task.name, queue),
+                "channel": channel,
                 "handler": handler,
                 "receives": payload_slots(args, kwargs),
             }
         )
+        CHANNEL_OF_JOB[task.request.id] = channel
+        # A chain passes what the job before returned as the first argument.
+        if task.request.parent_id in CHANNEL_OF_JOB:
+            RESULTS.append(
+                {
+                    "messageBus": "celery",
+                    "channel": channel,
+                    "from": CHANNEL_OF_JOB[task.request.parent_id],
+                    "fields": sorted(args[0]),
+                }
+            )
 
 
 def registered_workers() -> list[dict]:
@@ -135,13 +149,14 @@ class Handler(BaseHTTPRequestHandler):
             CURRENT_PRODUCER = producer_name
             CURRENT_SENDS.clear()
             DELIVERED.clear()
+            RESULTS.clear()
 
         fn(*body.get("args", []))
         chained = CHAINED_JOBS.get(producer_name, 1)
         deadline = time.monotonic() + (0.4 if chained == 1 else CHAIN_TIMEOUT)
         while time.monotonic() < deadline:
             with LOCK:
-                if DELIVERED and len(CURRENT_SENDS) >= chained:
+                if len(DELIVERED) >= chained and len(CURRENT_SENDS) >= chained:
                     break
             time.sleep(0.02)
         else:
@@ -151,8 +166,9 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             sends = list(CURRENT_SENDS)
             delivered = list(DELIVERED)
+            results = list(RESULTS)
 
-        self._send_json({"broker": "memory://", "sends": sends, "delivered": delivered})
+        self._send_json({"broker": "memory://", "sends": sends, "delivered": delivered, "results": results})
 
 
 def main() -> None:

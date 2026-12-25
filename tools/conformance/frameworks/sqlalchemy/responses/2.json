@@ -141,19 +141,22 @@
       "messageBus": "celery",
       "producer": "send_parcel_and_fail",
       "channel": "store.parcel_saved",
-      "payload": ["$0"]
+      "payload": ["$0"],
+      "sent": "always"
     },
     {
       "messageBus": "celery",
       "producer": "send_parcel",
       "channel": "store.parcel_committed",
-      "payload": []
+      "payload": [],
+      "sent": "always"
     },
     {
       "messageBus": "celery",
       "producer": "send_parcel",
       "channel": "store.parcel_saved",
-      "payload": ["$0"]
+      "payload": ["$0"],
+      "sent": "always"
     }
   ]
 }

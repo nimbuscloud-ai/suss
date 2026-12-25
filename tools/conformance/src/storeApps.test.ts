@@ -5,7 +5,7 @@ import {
   frameworkRowsFor,
   routesOutOfStep,
 } from "./frameworkApps.js";
-import { accessRows, endRows } from "./storeApps.js";
+import { accessRows, endRows, withSent } from "./storeApps.js";
 
 import type { FrameworkApp } from "./frameworkApps.js";
 import type { SqlAccess } from "./sqlAccesses.js";
@@ -20,7 +20,7 @@ const WRITE: SqlAccess = {
 };
 
 function run(accesses: readonly SqlAccess[], error?: string): UnitRun {
-  return { unit: "create", accesses, error: error ?? null };
+  return { unit: "create", accesses, channels: [], error: error ?? null };
 }
 
 describe("accessRows", () => {
@@ -69,6 +69,20 @@ describe("endRows", () => {
       endRows([run([]), run([], "OutOfStock"), run([], "OutOfStock")]),
     ).toEqual([
       { kind: "end", unit: "create", ends: ["raises OutOfStock", "returns"] },
+    ]);
+  });
+});
+
+describe("withSent", () => {
+  it("says whether every run of the unit sends the job", () => {
+    const send = { producer: "create", channel: "Remind" };
+    const sending = { ...run([]), channels: ["Remind"] };
+    const other = { ...run([]), unit: "remove" };
+    expect(withSent([send], [sending, other])).toEqual([
+      { ...send, sent: "always" },
+    ]);
+    expect(withSent([send], [sending, run([])])).toEqual([
+      { ...send, sent: "sometimes" },
     ]);
   });
 });
