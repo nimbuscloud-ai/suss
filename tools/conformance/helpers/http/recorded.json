@@ -621,5 +621,248 @@
         "unknown": true
       }
     ]
+  },
+  "taken-apart-options": {
+    "typescript": [
+      {
+        "caller": "createOrder",
+        "method": "POST",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "python": [
+      {
+        "caller": "createOrder",
+        "method": "POST",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "createOrder",
+        "method": "POST",
+        "path": "/orders"
+      },
+      {
+        "caller": "deleteOrder",
+        "method": "DELETE",
+        "path": "/orders/1"
+      }
+    ]
+  },
+  "path-from-function": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "made-by-function": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "client-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "method-passed-on": {
+    "typescript": [
+      {
+        "caller": "health",
+        "method": "GET",
+        "path": "/health"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "health",
+        "method": "GET",
+        "path": "/health"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "health",
+        "method": "GET",
+        "path": "/health"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "client-in-object": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
   }
 }
