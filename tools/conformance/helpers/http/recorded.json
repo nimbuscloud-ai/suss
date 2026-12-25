@@ -1028,5 +1028,119 @@
         "fields": ["orderId", "status"]
       }
     ]
+  },
+  "imported-helper-behind-a-name": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "imported-helper-in-a-constant": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
+  },
+  "helper-in-a-constant": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/users"
+      }
+    ]
   }
 }

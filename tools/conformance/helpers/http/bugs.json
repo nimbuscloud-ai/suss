@@ -467,6 +467,60 @@
       "language": "ruby",
       "verdict": "missing",
       "detail": "loadItem POST /admin/orders fields missing; loadItem GET /orders fields missing"
+    },
+    {
+      "case": "imported-helper-behind-a-name",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "imported-helper-behind-a-name",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "imported-helper-behind-a-name",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "imported-helper-in-a-constant",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "imported-helper-in-a-constant",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "imported-helper-in-a-constant",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "helper-in-a-constant",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "orders GET /orders is low confidence; users GET /users is low confidence"
+    },
+    {
+      "case": "helper-in-a-constant",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "helper-in-a-constant",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
     }
   ]
 }

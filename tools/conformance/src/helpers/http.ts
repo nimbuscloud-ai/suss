@@ -220,6 +220,27 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "loadItem", args: [false], recordFields: true },
     ],
   },
+  {
+    name: "imported-helper-behind-a-name",
+    description:
+      "Imported helper is stored in an object, dict, or hash and called through that property.",
+    helpers: ["request"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "imported-helper-in-a-constant",
+    description:
+      "Imported helper is assigned to a constant and called through that name.",
+    helpers: ["request"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "helper-in-a-constant",
+    description:
+      "Same-file helper is assigned to a constant or method object and called through it.",
+    helpers: ["request"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
 ];
 
 function normalizeHttpRecorded(
