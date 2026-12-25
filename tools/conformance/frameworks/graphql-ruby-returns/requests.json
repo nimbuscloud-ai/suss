@@ -1,0 +1,46 @@
+{
+  "requests": [
+    {
+      "field": "Query.coupon",
+      "query": "query { coupon(code: \"SAVE10\") }"
+    },
+    {
+      "field": "Query.coupon",
+      "query": "query { coupon(code: \"NONE\") }"
+    },
+    {
+      "field": "Query.order",
+      "query": "query { order(id: \"ord-1\") { id } }"
+    },
+    {
+      "field": "Query.order",
+      "query": "query { order(id: \"ord-2\") { id } }"
+    },
+    {
+      "field": "Order.note",
+      "at": ["order", "note"],
+      "query": "query { order(id: \"ord-1\") { note } }"
+    },
+    {
+      "field": "Order.note",
+      "at": ["order", "note"],
+      "query": "query { order(id: \"ord-2\") { note } }"
+    },
+    {
+      "field": "Query.search",
+      "query": "query { search(id: \"ord-1\") { __typename ... on Order { id } ... on Refund { id } } }"
+    },
+    {
+      "field": "Query.search",
+      "query": "query { search(id: \"ref-1\") { __typename ... on Order { id } ... on Refund { id } } }"
+    },
+    {
+      "field": "Query.search",
+      "query": "query { search(id: \"ghost\") { __typename ... on Order { id } ... on Refund { id } } }"
+    },
+    {
+      "field": "Query.search",
+      "query": "query { search(id: \"untyped\") { __typename ... on Order { id } ... on Refund { id } } }"
+    }
+  ]
+}

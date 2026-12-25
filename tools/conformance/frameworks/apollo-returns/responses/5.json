@@ -1,0 +1,35 @@
+{
+  "packages": { "@apollo/server": "5.5.5", "graphql": "16.15.0" },
+  "routes": [],
+  "resolvers": [
+    {
+      "type": "Order",
+      "field": "note",
+      "args": [],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "coupon",
+      "args": ["code"],
+      "outcomes": ["null", "value"]
+    },
+    {
+      "type": "Query",
+      "field": "order",
+      "args": ["id"],
+      "outcomes": ["value"]
+    },
+    {
+      "type": "Query",
+      "field": "search",
+      "args": ["id"],
+      "outcomes": ["error", "value"],
+      "errors": [
+        "Abstract type \"SearchResult\" must resolve to an Object type at runtime for field \"Query.search\". Either the \"SearchResult\" type should provide a \"resolveType\" function or each possible type should provide an \"isTypeOf\" function.",
+        "Runtime Object type \"Ghost\" is not a possible type for \"SearchResult\"."
+      ],
+      "types": ["Order", "Refund"]
+    }
+  ]
+}
