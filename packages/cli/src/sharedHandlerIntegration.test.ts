@@ -369,6 +369,33 @@ describe.each(PROGRAMS)("a handler that $language clients share", (program) => {
   });
 });
 
+/** A TypeScript client that gives `.then` the handler's name and nothing else. */
+const BY_NAME = `
+import { handle } from "./handle";
+export function loadOrder(id: string) {
+  return fetch(\`/orders/\${id}\`).then(handle);
+}
+export function loadLines(id: string) {
+  return fetch(\`/orders/\${id}/lines\`).then(handle);
+}
+`;
+
+describe("a handler that .then gets by its name", () => {
+  it("is what makes the test, so no route is blamed for a status it doesn't send", async () => {
+    const program = PROGRAMS[0] as Program;
+    const run = await extract(program, {
+      ...program.server,
+      ...program.client,
+      "src/client.ts": BY_NAME,
+    });
+
+    expect(testsInHelpers(run, "loadOrder")).toEqual([
+      "422 in handle (src/handle.ts)",
+    ]);
+    expect(await statusFindings(run)).toEqual([]);
+  });
+});
+
 /** The program's client, with more paths through `handle` than a client takes on. */
 function withManyPaths({ client, handleIn, manyPaths }: Program) {
   const written = client[handleIn] as string;
@@ -405,6 +432,11 @@ export async function loadOrder(id: string) {
 
   it.each([
     ["a handler", withManyPaths(program), ["loadOrder"]],
+    [
+      "a handler that .then gets",
+      { ...withManyPaths(program), "src/client.ts": BY_NAME },
+      ["loadOrder"],
+    ],
     [
       "a request helper",
       { ...program.client, "src/client.ts": requestHelper },
