@@ -15,7 +15,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  askQuestionsFor,
+  askQuestionsNeeded,
   callerListQuestion,
   caseDir,
   extractHelperAccesses,
@@ -30,8 +30,8 @@ import {
   readRecordedFile,
 } from "./helpers.js";
 import {
-  askQuestion,
-  extractCopy,
+  askQuestionAsync,
+  extractCopyAsync,
   removeRunDirectory,
   runDirectory,
 } from "./suss.js";
@@ -483,6 +483,27 @@ describe("gradeHelperCase", () => {
     expect(wrongVerb.verdict).toBe("wrong");
     expect(wrongVerb.detail).toBe("extra write orders on findOrder");
   });
+
+  it("asks only the concrete questions that have a matching extracted access", () => {
+    expect(
+      askQuestionsNeeded(
+        "http",
+        recordedHttp,
+        [
+          {
+            unit: "orders",
+            verb: "GET",
+            target: "/orders",
+            confidence: "high",
+          },
+        ],
+        "typescript",
+      ),
+    ).toEqual(["what calls GET /orders"]);
+    expect(askQuestionsNeeded("http", recordedHttp, [], "typescript")).toEqual(
+      [],
+    );
+  });
 });
 
 describe("gradeCallerList", () => {
@@ -594,9 +615,9 @@ for (const kind of HELPER_KINDS) {
         const id = `${spec.name}/${language}`;
         const known = bugMap.get(id);
 
-        it(id, () => {
+        it.concurrent(id, async ({ expect: testExpect }) => {
           const raw = recorded[spec.name]?.[language];
-          expect(
+          testExpect(
             raw,
             `Missing recorded entries for ${kind}/${id} in helpers/${kind}/recorded.json`,
           ).toBeDefined();
@@ -608,15 +629,20 @@ for (const kind of HELPER_KINDS) {
           );
           const out = runDirectory(root, `${spec.name}-${language}`);
           try {
-            const summaries = extractCopy(
+            const summaries = await extractCopyAsync(
               caseDir(kind, spec.name, language),
               HELPER_RUNNERS[kind][language],
               out,
             );
             const extracted = extractHelperAccesses(kind, summaries);
             const askResults = new Map<string, AskJson>();
-            for (const question of askQuestionsFor(kind, expected, language)) {
-              askResults.set(question, askQuestion(question, out));
+            for (const question of askQuestionsNeeded(
+              kind,
+              expected,
+              extracted,
+              language,
+            )) {
+              askResults.set(question, await askQuestionAsync(question, out));
             }
 
             const graded = gradeHelperCase(
@@ -633,23 +659,26 @@ for (const kind of HELPER_KINDS) {
                     graded,
                     spec,
                     expected,
-                    askQuestion(callerListQuestion(spec, language), out),
+                    await askQuestionAsync(
+                      callerListQuestion(spec, language),
+                      out,
+                    ),
                   )
                 : graded;
 
             if (known !== undefined) {
-              expect(
+              testExpect(
                 result.verdict,
                 `${kind}/${id} is listed in bugs.json as "${known.verdict}" (${known.detail}), got "${result.verdict}" (${result.detail}). If fixed, remove it from helpers/${kind}/bugs.json.`,
               ).toBe(known.verdict);
-              expect(
+              testExpect(
                 result.detail,
                 `${kind}/${id} changed detail in bugs.json: expected "${known.detail}", got "${result.detail}". Update helpers/${kind}/bugs.json if this change is expected.`,
               ).toBe(known.detail);
               return;
             }
 
-            expect(
+            testExpect(
               result.verdict,
               `${kind}/${id} failed: ${result.verdict} (${result.detail})`,
             ).toBe("right");

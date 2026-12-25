@@ -9,7 +9,7 @@
  * nothing a person is not also told to read.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -22,6 +22,8 @@ const SUSS_BIN = path.resolve(
   import.meta.dirname,
   "../../../packages/cli/dist/bin.js",
 );
+
+const SUSS_TIMEOUT_MS = 120_000;
 
 interface Run {
   status: number | null;
@@ -38,7 +40,7 @@ function runSuss(
     cwd,
     env: { ...process.env, ...env },
     encoding: "utf8",
-    timeout: 120_000,
+    timeout: SUSS_TIMEOUT_MS,
     stdio: ["ignore", "pipe", "pipe"],
   });
   return {
@@ -48,21 +50,54 @@ function runSuss(
   };
 }
 
+function runSussAsync(
+  args: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = {},
+): Promise<Run> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [SUSS_BIN, ...args], {
+      cwd,
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, SUSS_TIMEOUT_MS);
+
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({
+        status: timedOut ? null : code,
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+      });
+    });
+  });
+}
+
 function failed(what: string, args: readonly string[], run: Run): Error {
   return new Error(
     `suss ${args.join(" ")} exited ${run.status} while ${what}.\n${run.stderr}${run.stdout}`,
   );
 }
 
-/** Extracts the whole copy into `<out>/summaries.json` and reads it back. */
-export function extractCopy(
+function extractArgs(
   copy: string,
   runner: LanguageRunner,
-  out: string,
-  env?: NodeJS.ProcessEnv,
-): BehavioralSummary[] {
-  const file = path.join(out, "summaries.json");
-  const args = [
+  file: string,
+): string[] {
+  return [
     "extract",
     "--dir",
     copy,
@@ -73,11 +108,42 @@ export function extractCopy(
     file,
     "--no-cache",
   ];
-  const run = runSuss(args, copy, env);
+}
+
+function parseExtract(
+  copy: string,
+  args: readonly string[],
+  file: string,
+  run: Run,
+): BehavioralSummary[] {
   if (run.status !== 0) {
     throw failed(`extracting ${copy}`, args, run);
   }
   return readSummaryFile(file);
+}
+
+/** Extracts the whole copy into `<out>/summaries.json` and reads it back. */
+export function extractCopy(
+  copy: string,
+  runner: LanguageRunner,
+  out: string,
+  env?: NodeJS.ProcessEnv,
+): BehavioralSummary[] {
+  const file = path.join(out, "summaries.json");
+  const args = extractArgs(copy, runner, file);
+  return parseExtract(copy, args, file, runSuss(args, copy, env));
+}
+
+/** Asynchronous form of `extractCopy` for concurrent test runs. */
+export async function extractCopyAsync(
+  copy: string,
+  runner: LanguageRunner,
+  out: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<BehavioralSummary[]> {
+  const file = path.join(out, "summaries.json");
+  const args = extractArgs(copy, runner, file);
+  return parseExtract(copy, args, file, await runSussAsync(args, copy, env));
 }
 
 export interface CheckJson {
@@ -106,14 +172,34 @@ export interface AskJson {
   caveats: string[];
 }
 
-/** One question over the same summaries. A question whose subject is not in them comes back with `found: false`. */
-export function askQuestion(question: string, dir: string): AskJson {
-  const args = ["ask", question, "--dir", dir, "--json"];
-  const run = runSuss(args, dir);
+function askArgs(question: string, dir: string): string[] {
+  return ["ask", question, "--dir", dir, "--json"];
+}
+
+function parseAsk(
+  question: string,
+  args: readonly string[],
+  run: Run,
+): AskJson {
   if (run.status !== 0 && run.status !== 1) {
     throw failed(`asking "${question}"`, args, run);
   }
   return JSON.parse(run.stdout) as AskJson;
+}
+
+/** One question over the same summaries. A question whose subject is not in them comes back with `found: false`. */
+export function askQuestion(question: string, dir: string): AskJson {
+  const args = askArgs(question, dir);
+  return parseAsk(question, args, runSuss(args, dir));
+}
+
+/** Asynchronous form of `askQuestion` for concurrent test runs. */
+export async function askQuestionAsync(
+  question: string,
+  dir: string,
+): Promise<AskJson> {
+  const args = askArgs(question, dir);
+  return parseAsk(question, args, await runSussAsync(args, dir));
 }
 
 /** A directory for one copy's run, removed by `removeRunDirectory`. */

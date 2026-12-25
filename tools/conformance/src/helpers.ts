@@ -924,6 +924,30 @@ function tableAskQuestion(
   return `what ${verb} ${system}:${table}`;
 }
 
+/**
+ * Questions `gradeHelperCase` will actually consult for one case: only concrete
+ * items where `extracted` has a matching `(caller, verb, target)` observation.
+ */
+export function askQuestionsNeeded(
+  kind: HelperKind,
+  expected: readonly ExpectedAccess[],
+  extracted: readonly ExtractedAccess[],
+  language: HelperLanguage,
+): string[] {
+  const matched = expected.filter(
+    (item) =>
+      item.unknown !== true &&
+      item.partialSuffix === undefined &&
+      extracted.some(
+        (access) =>
+          access.unit === item.caller &&
+          access.verb === item.verb &&
+          access.target === item.target,
+      ),
+  );
+  return askQuestionsFor(kind, matched, language);
+}
+
 /** Questions to ask `suss ask` for one kind, language, and recorded concrete accesses. */
 export function askQuestionsFor(
   kind: HelperKind,
