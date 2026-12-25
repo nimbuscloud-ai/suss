@@ -2629,12 +2629,16 @@ function relativizeWrapperPaths(
   }
   for (const transition of summary.transitions) {
     const recorded = readWrapperMetadata(transition);
-    if (recorded?.from === undefined) {
+    if (recorded?.from === undefined && recorded?.tested === undefined) {
       continue;
     }
+    const { from, tested } = recorded;
+    const relative = (reference: WrapperReference) =>
+      relativizeWrapper(reference, projectRoot);
     transition.metadata = withWrapperMetadata(transition.metadata, {
       ...recorded,
-      from: relativizeWrapper(recorded.from, projectRoot),
+      from: from && relative(from),
+      tested: tested?.map((one) => ({ ...one, from: relative(one.from) })),
     });
   }
 }

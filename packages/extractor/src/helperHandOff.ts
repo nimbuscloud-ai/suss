@@ -535,7 +535,7 @@ function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
     const key = JSON.stringify({
       ...branch,
       conditions: branch.conditions.map(
-        ({ handlerOf: _handlerOf, ...printed }) => printed,
+        ({ handlerOf: _handlerOf, from: _from, ...printed }) => printed,
       ),
     });
     if (seen.has(key)) {
@@ -557,11 +557,13 @@ function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
 export function helperPathsOnVariables(
   helperBranches: readonly RawBranch[],
   passed: ReadonlyMap<string, string>,
+  helper: NonNullable<RawCondition["from"]>,
 ): RawBranch[] | null {
   const renamed = helperBranches.map((branch) => ({
     ...branch,
     conditions: branch.conditions.map((condition) => ({
       ...condition,
+      from: helper,
       structured:
         condition.structured === null
           ? null

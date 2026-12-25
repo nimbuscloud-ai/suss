@@ -14,6 +14,7 @@
 
 import { statusWithin } from "@suss/behavioral-ir";
 import { handOffAt, helperPathsOnVariables } from "@suss/extractor";
+import { fileOfKey } from "@suss/resolution";
 
 import { field, rangeOf } from "./ast.js";
 import { libraryClassRaised } from "./exceptionClasses.js";
@@ -125,7 +126,12 @@ function helperBranchesAt(
     return null;
   }
   const helper = calledDefinition(call, options.facts);
-  if (helper === null || helper.type !== "function_definition") {
+  const key = helper === null ? null : resolutionKeyOf(helper, options.facts);
+  if (
+    helper === null ||
+    key === null ||
+    helper.type !== "function_definition"
+  ) {
     return null;
   }
 
@@ -147,6 +153,10 @@ function helperBranchesAt(
     : helperPathsOnVariables(
         options.readHelper(helper, new Set(passed.keys())),
         passed,
+        {
+          file: fileOfKey(key),
+          name: field(helper, "name")?.text ?? "<anon>",
+        },
       );
 }
 

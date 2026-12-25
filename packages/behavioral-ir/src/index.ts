@@ -10,6 +10,7 @@
  * by its internal path, with no promise that the path stays stable.
  */
 
+import { withoutHelperTests } from "./helperTests.js";
 import { normalizeLegacyArray, normalizeLegacySummary } from "./legacy.js";
 import {
   BehavioralSummaryArraySchema,
@@ -205,7 +206,9 @@ export {
   effectKey,
   foldRepeatedEffects,
   normalizeCalleeText,
+  stableJson,
 } from "./effectIdentity.js";
+export { helperTesting, ownConditions } from "./helperTests.js";
 export { normalizeLegacySummary, SUMMARY_SCHEMA_VERSION } from "./legacy.js";
 export {
   type CodeScopeMetadata,
@@ -215,6 +218,7 @@ export {
   type GraphqlDeclaredContract,
   type GraphqlMetadata,
   GraphqlMetadataSchema,
+  type HelperTests,
   type HttpContractProvenance,
   type HttpDeclaredContract,
   type HttpMetadata,
@@ -630,7 +634,7 @@ export function safeParseSummaries(
  * learns to ignore it.
  */
 function behaviourOf(t: Transition): string {
-  const { location: _location, ...behaviour } = t;
+  const { location: _location, ...behaviour } = withoutHelperTests(t);
   return JSON.stringify({ ...behaviour, effects: unplaced(t.effects) });
 }
 
@@ -656,7 +660,7 @@ function outcomeOf(t: Transition): string {
     conditions: _conditions,
     isDefault: _isDefault,
     ...outcome
-  } = t;
+  } = withoutHelperTests(t);
   return JSON.stringify({ ...outcome, effects: unplaced(t.effects) });
 }
 

@@ -11,6 +11,7 @@
 
 import {
   DEFAULT_SUCCESS_ACCESSORS,
+  helperTesting,
   isCatchEntry,
   readHttpMetadata,
   refEndsInMember,
@@ -186,6 +187,10 @@ export function wrapperStatusPaths(
       structured,
       polarity: "positive",
       source: "explicit",
+      from: helperTesting(transition, structured) ?? {
+        file: wrapper.location.file,
+        name: wrapper.identity.name,
+      },
     })),
     terminal: wrapperTerminal(transition),
     effects: [],

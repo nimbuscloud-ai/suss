@@ -325,9 +325,26 @@ const WrapperReferenceSchema = z.object({
   library: LibraryOutcomesSchema.optional(),
 });
 
+/**
+ * What one helper tests on a path of a unit that passed its response to
+ * it. `conditions` repeats the tests, since composition and a pairing
+ * can add to a path's own list or take from it, and a place in it moves.
+ */
+const HelperTestsSchema = z.object({
+  from: WrapperReferenceSchema,
+  conditions: z.array(PredicateSchema),
+});
+
+export type HelperTests = z.infer<typeof HelperTestsSchema>;
+
 const WrapperMetadataSchema = z.object({
   /** Every wrapper registered on the routable this unit was registered on. Set on a summary. */
   applied: z.array(WrapperReferenceSchema).optional(),
+  /**
+   * Set on a transition whose conditions include tests that a helper
+   * makes. A condition the unit tests as well isn't listed.
+   */
+  tested: z.array(HelperTestsSchema).optional(),
   /**
    * Set on a transition that composition added: the wrapper whose body
    * produced this outcome. A transition from the unit's own body has
