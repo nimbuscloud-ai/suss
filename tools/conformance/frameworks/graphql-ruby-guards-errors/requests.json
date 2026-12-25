@@ -1,0 +1,82 @@
+{
+  "requests": [
+    {
+      "field": "Query.secretNote",
+      "query": "query { secretNote }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.secretNote",
+      "query": "query { secretNote }"
+    },
+    {
+      "field": "Query.publicNote",
+      "query": "query { publicNote }"
+    },
+    {
+      "field": "Query.adminReport",
+      "at": ["adminReport"],
+      "query": "query { adminReport { auditLog pendingCount } }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.adminReport",
+      "at": ["adminReport"],
+      "query": "query { adminReport { auditLog pendingCount } }"
+    },
+    {
+      "field": "AdminReport.auditLog",
+      "at": ["adminReport", "auditLog"],
+      "query": "query { adminReport { auditLog } }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "AdminReport.pendingCount",
+      "at": ["adminReport", "pendingCount"],
+      "query": "query { adminReport { pendingCount } }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.account",
+      "query": "query { account }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.account",
+      "query": "query { account }"
+    },
+    {
+      "field": "Query.order",
+      "at": ["order"],
+      "query": "query { order(id: \"ok\") { id total } shopName }"
+    },
+    {
+      "field": "Query.order",
+      "at": ["order"],
+      "query": "query { order(id: \"broken\") { id total } shopName }"
+    },
+    {
+      "field": "Order.total",
+      "at": ["order", "total"],
+      "query": "query { order(id: \"ok\") { id total } shopName }"
+    },
+    {
+      "field": "Order.total",
+      "at": ["order", "total"],
+      "query": "query { order(id: \"broken\") { id total } shopName }"
+    },
+    {
+      "field": "Query.shopName",
+      "at": ["shopName"],
+      "query": "query { order(id: \"broken\") { id total } shopName }"
+    },
+    {
+      "field": "Query.checkCoupon",
+      "query": "query { checkCoupon(code: \"SAVE10\") }"
+    },
+    {
+      "field": "Query.checkCoupon",
+      "query": "query { checkCoupon(code: \"BAD\") }"
+    }
+  ]
+}

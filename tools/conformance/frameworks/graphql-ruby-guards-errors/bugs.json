@@ -1,0 +1,65 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "secretNote"
+      },
+      "instead": {
+        "errors": ["unread"]
+      },
+      "bug": "SecretNoteResolver#authorized? returns false when context[:user] is absent, and ShopSchema.unauthorized_field raises GraphQL::ExecutionError. suss records the error outcome but reports the message as unread."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "adminReport"
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": ["Unauthorized access to AdminReport"]
+      },
+      "bug": "AdminReportType.authorized? guards every access to AdminReport and delegates rejection to ShopSchema.unauthorized_object. suss doesn't read self.authorized? on graphql-ruby object types."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "account"
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": ["Sign in required"]
+      },
+      "bug": "Query.account attaches Extensions::SignedInExtension from another file, which raises GraphQL::ExecutionError when context[:user] is absent. suss doesn't read graphql-ruby field extensions."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "order"
+      },
+      "removes": {
+        "args": ["id"],
+        "outcomes": ["null"]
+      },
+      "bug": "Order.total is non-null and raises on broken orders, which bubbles null up to the nullable parent Query.order while sibling Query.shopName stays a value. suss omits block-declared field arguments and doesn't model non-null error bubbling onto parent fields."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "checkCoupon"
+      },
+      "removes": {
+        "args": ["code"]
+      },
+      "instead": {
+        "errors": ["unread"]
+      },
+      "bug": "Query.check_coupon returns GraphQL::ExecutionError.new(\"Invalid coupon\") instead of raising it. suss records the error outcome but omits the block-declared argument and reports the error message as unread."
+    }
+  ]
+}

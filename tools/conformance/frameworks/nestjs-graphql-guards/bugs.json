@@ -1,0 +1,40 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "secretNote"
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": ["Sign in required"]
+      },
+      "bug": "CatalogResolver#secretNote has @UseGuards(AuthGuard), which throws UnauthorizedException when x-user is absent. suss doesn't read NestJS @UseGuards on GraphQL query methods."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "auditLog"
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": ["Sign in required"]
+      },
+      "bug": "AdminResolver has @UseGuards(AuthGuard) on the resolver class, guarding every field on it. suss doesn't read class-level @UseGuards on NestJS GraphQL resolvers."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "pendingCount"
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": ["Sign in required"]
+      },
+      "bug": "AdminResolver has @UseGuards(AuthGuard) on the resolver class, guarding every field on it. suss doesn't read class-level @UseGuards on NestJS GraphQL resolvers."
+    }
+  ]
+}

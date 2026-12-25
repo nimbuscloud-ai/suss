@@ -1,0 +1,46 @@
+{
+  "requests": [
+    {
+      "field": "Query.account",
+      "query": "query { account }",
+      "headers": { "x-user": "ada" }
+    },
+    {
+      "field": "Query.account",
+      "query": "query { account }"
+    },
+    {
+      "field": "Query.order",
+      "at": ["order"],
+      "query": "query { order(id: \"ok\") { id total } shopName }"
+    },
+    {
+      "field": "Query.order",
+      "at": ["order"],
+      "query": "query { order(id: \"broken\") { id total } shopName }"
+    },
+    {
+      "field": "Order.total",
+      "at": ["order", "total"],
+      "query": "query { order(id: \"ok\") { id total } shopName }"
+    },
+    {
+      "field": "Order.total",
+      "at": ["order", "total"],
+      "query": "query { order(id: \"broken\") { id total } shopName }"
+    },
+    {
+      "field": "Query.shopName",
+      "at": ["shopName"],
+      "query": "query { order(id: \"broken\") { id total } shopName }"
+    },
+    {
+      "field": "Query.checkCoupon",
+      "query": "query { checkCoupon(code: \"SAVE10\") }"
+    },
+    {
+      "field": "Query.checkCoupon",
+      "query": "query { checkCoupon(code: \"BAD\") }"
+    }
+  ]
+}

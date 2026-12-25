@@ -1,0 +1,9 @@
+{
+  "protocol": "graphql",
+  "lang": "typescript",
+  "packs": ["nestjs-graphql"],
+  "install": "npm",
+  "start": ["npm", "run", "start"],
+  "packages": ["@nestjs/graphql", "@nestjs/core"],
+  "versions": ["13", "14"]
+}

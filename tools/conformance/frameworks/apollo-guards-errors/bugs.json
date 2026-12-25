@@ -1,0 +1,42 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "account"
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": ["Sign in required"]
+      },
+      "bug": "Query.account wraps its resolver in signedIn(...) imported from auth.ts, which throws GraphQLError when context.user is null. suss reads the inner resolver but misses the error thrown by the wrapper."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "order"
+      },
+      "removes": {
+        "outcomes": ["null"]
+      },
+      "bug": "Order.total is non-null (Int!) and throws on broken orders, which bubbles null up to the nullable parent Query.order while sibling Query.shopName stays a value. suss doesn't model non-null error bubbling onto parent fields."
+    },
+    {
+      "row": {
+        "kind": "resolver",
+        "type": "Query",
+        "field": "checkCoupon"
+      },
+      "adds": {
+        "outcomes": ["null"]
+      },
+      "removes": {
+        "outcomes": ["error"],
+        "errors": ["Invalid coupon"]
+      },
+      "bug": "Query.checkCoupon returns new GraphQLError(\"Invalid coupon\") instead of throwing it, which Apollo reports in errors[]. suss doesn't treat a returned GraphQLError as an error outcome and reports null and value instead."
+    }
+  ]
+}
