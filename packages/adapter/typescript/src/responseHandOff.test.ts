@@ -299,6 +299,93 @@ describe("a client caller that hands its response to a helper", () => {
     });
   });
 
+  it("follows a function that .then gets by its name, as one called in a callback written there", async () => {
+    const clients = await clientsIn({
+      "readOrder.ts": readOrder,
+      "client.ts": `
+        import { readOrder } from "./readOrder";
+        const readArrow = (response: Response) => {
+          if (!response.ok) {
+            throw new Error("request failed");
+          }
+          return response.json();
+        };
+        function failed(error: unknown) {
+          console.error(error);
+        }
+        export function inCallback(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then((res) => readOrder(res));
+        }
+        export function imported(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readOrder);
+        }
+        export function arrow(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readArrow);
+        }
+        export function besideFailed(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readOrder, failed);
+        }
+        export function beforeAnother(id: string) {
+          return fetch(\`/api/orders/\${id}\`)
+            .then(readOrder)
+            .then((order) => order.id);
+        }
+        export async function awaited(id: string) {
+          const order = await fetch(\`/api/orders/\${id}\`).then(readOrder);
+          return order;
+        }
+        export async function onAName(id: string) {
+          const response = fetch(\`/api/orders/\${id}\`);
+          return response.then(readOrder);
+        }
+      `,
+    });
+
+    const expected = outline(clients.get("inCallback"));
+    expect(expected.map((line) => line.split(" ")[0])).toEqual([
+      "throw",
+      "return",
+    ]);
+    for (const name of [
+      "imported",
+      "arrow",
+      "besideFailed",
+      "beforeAnother",
+      "awaited",
+      "onAName",
+    ]) {
+      expect([name, outline(clients.get(name))]).toEqual([name, expected]);
+    }
+  });
+
+  it("leaves the caller alone when the function .then gets has nothing to do with the status", async () => {
+    const clients = await clientsIn({
+      "client.ts": `
+        declare function later(): Promise<Response>;
+        function parse(response: Response) {
+          return response.json();
+        }
+        function check(response: Response) {
+          if (!response.ok) {
+            throw new Error("request failed");
+          }
+          return response;
+        }
+        export function parsed(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(parse);
+        }
+        export async function checksAnother(id: string) {
+          const response = await fetch(\`/api/orders/\${id}\`);
+          await later().then(check);
+          return response.json();
+        }
+      `,
+    });
+
+    expect(outline(clients.get("parsed"))).toEqual(["return []"]);
+    expect(outline(clients.get("checksAnother"))).toEqual(["return []"]);
+  });
+
   it("leaves the caller alone when the helper never tests the response", async () => {
     const clients = await clientsIn({
       "client.ts": `
