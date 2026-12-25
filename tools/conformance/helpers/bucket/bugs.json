@@ -1,0 +1,112 @@
+{
+  "bugs": [
+    {
+      "case": "plain-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders-bucket missing; users read users-bucket missing"
+    },
+    {
+      "case": "default-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "defaultOrders read orders-bucket missing; users read users-bucket missing"
+    },
+    {
+      "case": "object-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders-bucket missing; users read users-bucket missing"
+    },
+    {
+      "case": "class-method",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders-bucket missing; users read users-bucket missing"
+    },
+    {
+      "case": "ctor-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read app-orders missing; users read app-users missing"
+    },
+    {
+      "case": "chained-helpers",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read app-orders missing; users read app-users missing"
+    },
+    {
+      "case": "imported-helper",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders-bucket missing; users read users-bucket missing"
+    },
+    {
+      "case": "two-params",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orderExports read orders-exports missing; userAvatars read users-avatars missing"
+    },
+    {
+      "case": "access-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "readOrders read orders-bucket missing; writeOrders write orders-bucket missing"
+    },
+    {
+      "case": "key-prefix-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "listOrders read archive-bucket missing; listUsers read archive-bucket missing"
+    },
+    {
+      "case": "unknown-arg",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read orders-bucket missing; unknown caller dynamicRead missing"
+    },
+    {
+      "case": "reassigned-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read app-orders missing; users read app-users missing"
+    },
+    {
+      "case": "conditional-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "loadItem read archived-orders missing; loadItem read orders-bucket missing"
+    },
+    {
+      "case": "env-prefix",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders read {*}-orders missing; users read {*}-users missing"
+    },
+    {
+      "case": "dict-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users read users-bucket silent"
+    },
+    {
+      "case": "library-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users read users-bucket silent; ask \"what calls readObject\" leaves out users without a caveat"
+    },
+    {
+      "case": "spread-caller",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "users read users-bucket silent"
+    },
+    {
+      "case": "exported-helper",
+      "language": "typescript",
+      "verdict": "silent",
+      "detail": "orders read orders-bucket missing; ask \"what calls readObject\" leaves out other projects without a caveat"
+    }
+  ]
+}

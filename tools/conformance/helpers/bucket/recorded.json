@@ -1,0 +1,263 @@
+{
+  "plain-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket"
+      }
+    ]
+  },
+  "default-param": {
+    "typescript": [
+      {
+        "caller": "defaultOrders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket"
+      }
+    ]
+  },
+  "object-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket"
+      }
+    ]
+  },
+  "class-method": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket"
+      }
+    ]
+  },
+  "ctor-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "app-orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "app-users"
+      }
+    ]
+  },
+  "chained-helpers": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "app-orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "app-users"
+      }
+    ]
+  },
+  "imported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket"
+      }
+    ]
+  },
+  "two-params": {
+    "typescript": [
+      {
+        "caller": "orderExports",
+        "access": "read",
+        "bucket": "orders-exports"
+      },
+      {
+        "caller": "userAvatars",
+        "access": "read",
+        "bucket": "users-avatars"
+      }
+    ]
+  },
+  "access-param": {
+    "typescript": [
+      {
+        "caller": "readOrders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "writeOrders",
+        "access": "write",
+        "bucket": "orders-bucket"
+      }
+    ]
+  },
+  "key-prefix-param": {
+    "typescript": [
+      {
+        "caller": "listOrders",
+        "access": "read",
+        "bucket": "archive-bucket",
+        "prefixes": ["orders/"]
+      },
+      {
+        "caller": "listUsers",
+        "access": "read",
+        "bucket": "archive-bucket",
+        "prefixes": ["users/"]
+      }
+    ]
+  },
+  "unknown-arg": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "dynamicRead",
+        "access": "read",
+        "bucket": "runtime-bucket",
+        "unknown": true
+      }
+    ]
+  },
+  "reassigned-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "app-orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "app-users"
+      }
+    ]
+  },
+  "conditional-param": {
+    "typescript": [
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "bucket": "archived-orders"
+      },
+      {
+        "caller": "loadItem",
+        "access": "read",
+        "bucket": "orders-bucket"
+      }
+    ]
+  },
+  "env-prefix": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "prod-orders",
+        "partialSuffix": "-orders"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "prod-users",
+        "partialSuffix": "-users"
+      }
+    ]
+  },
+  "dict-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "library-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "spread-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "users",
+        "access": "read",
+        "bucket": "users-bucket",
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "exported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "access": "read",
+        "bucket": "orders-bucket"
+      },
+      {
+        "caller": "readObject",
+        "access": "read",
+        "bucket": "runtime-bucket",
+        "unknown": true
+      }
+    ]
+  }
+}

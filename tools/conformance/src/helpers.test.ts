@@ -574,6 +574,151 @@ describe("gradeHelperCase", () => {
       "extra fields [user.email] on orders query GetOrder",
     );
   });
+
+  it("grades S3 bucket accesses, key prefixes, and ask questions", () => {
+    const bucketSpec: HelperCaseSpec = {
+      name: "key-prefix-param",
+      description: "test",
+      helpers: ["listPrefix"],
+      invocations: [{ caller: "listOrders", recordFilters: true }],
+    };
+    const expected: readonly ExpectedAccess[] = [
+      {
+        caller: "listOrders",
+        verb: "read",
+        target: "archive-bucket",
+        filters: ["orders/"],
+      },
+    ];
+    const extracted: ExtractedAccess[] = [
+      {
+        unit: "listOrders",
+        verb: "read",
+        target: "archive-bucket",
+        filters: ["orders/"],
+        confidence: "high",
+      },
+    ];
+    expect(
+      askQuestionsNeeded("bucket", expected, extracted, "typescript"),
+    ).toEqual(["what reads s3:archive-bucket"]);
+    const askResults = new Map<string, AskJson>([
+      [
+        "what reads s3:archive-bucket",
+        {
+          question: "what reads s3:archive-bucket",
+          found: true,
+          items: [{ unit: "main.ts::listOrders" }],
+          caveats: [],
+        },
+      ],
+    ]);
+    expect(
+      gradeHelperCase(
+        "bucket",
+        bucketSpec,
+        "typescript",
+        expected,
+        extracted,
+        askResults,
+      ).verdict,
+    ).toBe("right");
+
+    const missingPrefix = gradeHelperCase(
+      "bucket",
+      bucketSpec,
+      "typescript",
+      expected,
+      [
+        {
+          unit: "listOrders",
+          verb: "read",
+          target: "archive-bucket",
+          filters: ["{prefix}"],
+          confidence: "high",
+        },
+      ],
+      askResults,
+    );
+    expect(missingPrefix.verdict).toBe("in doubt");
+    expect(missingPrefix.detail).toBe(
+      "listOrders read archive-bucket filters unread",
+    );
+
+    const wrongPrefix = gradeHelperCase(
+      "bucket",
+      bucketSpec,
+      "typescript",
+      expected,
+      [
+        {
+          unit: "listOrders",
+          verb: "read",
+          target: "archive-bucket",
+          filters: ["users/"],
+          confidence: "high",
+        },
+      ],
+      askResults,
+    );
+    expect(wrongPrefix.verdict).toBe("wrong");
+    expect(wrongPrefix.detail).toBe(
+      "extra filters [users/] on listOrders read archive-bucket",
+    );
+  });
+
+  it("grades SNS topic publishes, payload keys, and ask questions", () => {
+    const topicSpec: HelperCaseSpec = {
+      name: "body-param",
+      description: "test",
+      helpers: ["publish"],
+      invocations: [{ caller: "publishOrder", recordPayload: true }],
+    };
+    const expected: readonly ExpectedAccess[] = [
+      {
+        caller: "publishOrder",
+        verb: null,
+        target: "orders",
+        payload: ["orderId", "total"],
+      },
+    ];
+    const extracted: ExtractedAccess[] = [
+      {
+        unit: "publishOrder",
+        verb: null,
+        target: "orders",
+        payload: ["orderId", "total"],
+        confidence: "high",
+      },
+    ];
+    expect(
+      askQuestionsNeeded("topic", expected, extracted, "typescript"),
+    ).toEqual([
+      "what writes bus:aws.sns arn:aws:sns:us-east-1:000000000000:orders",
+    ]);
+    const askResults = new Map<string, AskJson>([
+      [
+        "what writes bus:aws.sns arn:aws:sns:us-east-1:000000000000:orders",
+        {
+          question:
+            "what writes bus:aws.sns arn:aws:sns:us-east-1:000000000000:orders",
+          found: true,
+          items: [{ unit: "main.ts::publishOrder" }],
+          caveats: [],
+        },
+      ],
+    ]);
+    expect(
+      gradeHelperCase(
+        "topic",
+        topicSpec,
+        "typescript",
+        expected,
+        extracted,
+        askResults,
+      ).verdict,
+    ).toBe("right");
+  });
 });
 
 describe("gradeCallerList", () => {

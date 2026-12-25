@@ -18,6 +18,7 @@ import path from "node:path";
 import { Kind, parse } from "graphql";
 
 import {
+  BUCKET_HELPER_CASES,
   caseDir,
   DYNAMO_RECORD_PORT,
   ENV_HELPER_CASES,
@@ -32,8 +33,12 @@ import {
   RECORD_HOST,
   RECORD_PORT,
   RECORD_STAGE,
+  S3_RECORD_PORT,
+  SNS_RECORD_PORT,
+  SNS_TOPIC_PREFIX,
   SQS_RECORD_PORT,
   TABLE_HELPER_CASES,
+  TOPIC_HELPER_CASES,
   toSnakeCase,
 } from "./helpers.js";
 import { sqlAccesses } from "./sqlAccesses.js";
@@ -43,11 +48,13 @@ import type {
   CallerInvocation,
   HelperKind,
   HelperLanguage,
+  RecordedBucketAccess,
   RecordedEnvRead,
   RecordedGraphqlOperation,
   RecordedHttpRequest,
   RecordedQueueSend,
   RecordedTableAccess,
+  RecordedTopicPublish,
 } from "./helpers.js";
 
 interface ObservedHttp {
@@ -1250,6 +1257,284 @@ async function recordGraphql(): Promise<void> {
   }
 }
 
+interface ObservedBucket {
+  readonly access: "read" | "write";
+  readonly bucket: string;
+  readonly prefixes: readonly string[];
+}
+
+interface ObservedTopic {
+  readonly topic: string;
+  readonly payload: readonly string[];
+}
+
+function ensureS3Install(): string {
+  const dir = path.join(os.tmpdir(), "suss-helper-aws-s3");
+  const pkg = path.join(
+    dir,
+    "node_modules",
+    "@aws-sdk",
+    "client-s3",
+    "package.json",
+  );
+  if (!fs.existsSync(pkg)) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "suss-helper-aws-s3", private: true }),
+    );
+    const install = spawnSync(
+      "npm",
+      ["install", "--no-audit", "--no-fund", "@aws-sdk/client-s3@^3.700.0"],
+      { cwd: dir, encoding: "utf8", timeout: 120_000 },
+    );
+    if (install.status !== 0) {
+      throw new Error(
+        `Failed to install @aws-sdk/client-s3 for recording:\n${install.stderr}${install.stdout}`,
+      );
+    }
+  }
+  return dir;
+}
+
+function startS3Server(): Promise<{
+  server: http.Server;
+  drain: () => ObservedBucket[];
+}> {
+  const observed: ObservedBucket[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const url = new URL(
+        req.url ?? "/",
+        `http://${RECORD_HOST}:${S3_RECORD_PORT}`,
+      );
+      const segments = url.pathname.replace(/^\/+/, "").split("/");
+      const bucket = decodeURIComponent(segments[0] ?? "");
+      const key = segments.slice(1).map(decodeURIComponent).join("/");
+      const prefix = url.searchParams.get("prefix");
+      const method = (req.method ?? "GET").toUpperCase();
+      const access: "read" | "write" =
+        method === "PUT" || method === "POST" || method === "DELETE"
+          ? "write"
+          : "read";
+      const prefixes = prefix !== null ? [prefix] : key !== "" ? [key] : [];
+      if (bucket !== "") {
+        observed.push({ access, bucket, prefixes });
+      }
+      if (url.searchParams.has("list-type")) {
+        res.writeHead(200, {
+          "content-type": "application/xml",
+          connection: "close",
+        });
+        res.end(
+          `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>${bucket}</Name><IsTruncated>false</IsTruncated></ListBucketResult>`,
+        );
+      } else if (access === "write") {
+        res.writeHead(200, { etag: '"1"', connection: "close" });
+        res.end("");
+      } else {
+        res.writeHead(200, {
+          "content-type": "application/json",
+          connection: "close",
+        });
+        res.end("{}");
+      }
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(S3_RECORD_PORT, RECORD_HOST, () => {
+      resolve({
+        server,
+        drain: () => observed.splice(0, observed.length),
+      });
+    });
+  });
+}
+
+async function invokeBucketTypeScript(
+  dir: string,
+  invocation: CallerInvocation,
+  s3Dir: string,
+): Promise<void> {
+  const runDir = fs.mkdtempSync(path.join(s3Dir, "run-"));
+  try {
+    fs.cpSync(dir, runDir, {
+      recursive: true,
+      filter: (entry) => path.basename(entry) !== "package.json",
+    });
+    const mainFile = path.join(runDir, "main.ts");
+    const argsJson = JSON.stringify(invocation.args ?? []);
+    const runner = path.join(runDir, "invoke_bucket.mts");
+    fs.writeFileSync(
+      runner,
+      `import * as mod from ${JSON.stringify(mainFile)};\nawait (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}](...${argsJson});\n`,
+    );
+    await runChecked(TSX_BIN, [runner], runDir, { STAGE: RECORD_STAGE });
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+}
+
+async function recordBucket(): Promise<void> {
+  const s3Dir = ensureS3Install();
+  const { server, drain } = await startS3Server();
+  try {
+    const recorded: Record<string, { typescript: RecordedBucketAccess[] }> = {};
+    for (const spec of BUCKET_HELPER_CASES) {
+      const dir = caseDir("bucket", spec.name, "typescript");
+      const list: RecordedBucketAccess[] = [];
+      for (const invocation of spec.invocations) {
+        drain();
+        await invokeBucketTypeScript(dir, invocation, s3Dir);
+        const observed = drain();
+        if (observed.length === 0) {
+          throw new Error(
+            `bucket/${spec.name} (typescript) caller ${invocation.caller} sent no S3 requests.`,
+          );
+        }
+        for (const item of observed) {
+          list.push({
+            caller: invocation.caller,
+            access: item.access,
+            bucket: item.bucket,
+            ...(invocation.recordFilters ? { prefixes: item.prefixes } : {}),
+            ...(invocation.partialSuffix === undefined
+              ? {}
+              : { partialSuffix: invocation.partialSuffix }),
+            ...(invocation.unknown ? { unknown: true as const } : {}),
+            ...(invocation.mayBeUnread ? { mayBeUnread: true as const } : {}),
+          });
+        }
+      }
+      recorded[spec.name] = { typescript: list };
+      process.stderr.write(
+        `  recorded bucket/${spec.name.padEnd(20)} ${list.map((r) => `${r.caller}:${r.access} ${r.bucket}${r.prefixes ? `[${r.prefixes.join(",")}]` : ""}`).join(", ")}\n`,
+      );
+    }
+
+    const outFile = path.join(kindDir("bucket"), "recorded.json");
+    fs.writeFileSync(outFile, `${JSON.stringify(recorded, null, 2)}\n`);
+    process.stderr.write(`Wrote ${outFile}\n`);
+  } finally {
+    server.close();
+  }
+}
+
+function startSnsServer(): Promise<{
+  server: http.Server;
+  drain: () => ObservedTopic[];
+}> {
+  const observed: ObservedTopic[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      const params = new URLSearchParams(raw);
+      const topicArn = params.get("TopicArn") ?? params.get("TargetArn") ?? "";
+      const message = params.get("Message") ?? "{}";
+      const topic = topicArn.startsWith(SNS_TOPIC_PREFIX)
+        ? topicArn.slice(SNS_TOPIC_PREFIX.length)
+        : topicArn;
+      let payload: string[] = [];
+      try {
+        const parsed = JSON.parse(message) as unknown;
+        if (
+          parsed !== null &&
+          typeof parsed === "object" &&
+          !Array.isArray(parsed)
+        ) {
+          payload = Object.keys(parsed as Record<string, unknown>).sort();
+        }
+      } catch {
+        payload = [];
+      }
+      if (topic !== "") {
+        observed.push({ topic, payload });
+      }
+      res.writeHead(200, {
+        "content-type": "text/xml",
+        connection: "close",
+      });
+      res.end(
+        '<PublishResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/"><PublishResult><MessageId>1</MessageId></PublishResult></PublishResponse>',
+      );
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(SNS_RECORD_PORT, RECORD_HOST, () => {
+      resolve({
+        server,
+        drain: () => observed.splice(0, observed.length),
+      });
+    });
+  });
+}
+
+async function invokeTopicTypeScript(
+  dir: string,
+  invocation: CallerInvocation,
+  scratch: string,
+): Promise<void> {
+  const mainFile = path.join(dir, "main.ts");
+  const argsJson = JSON.stringify(invocation.args ?? []);
+  const runner = path.join(scratch, "invoke_topic.mts");
+  fs.writeFileSync(
+    runner,
+    `import * as mod from ${JSON.stringify(mainFile)};\nawait (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}](...${argsJson});\n`,
+  );
+  await runChecked(TSX_BIN, [runner], dir, { STAGE: RECORD_STAGE });
+}
+
+async function recordTopic(): Promise<void> {
+  const { server, drain } = await startSnsServer();
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "suss-record-sns-"));
+  try {
+    const recorded: Record<string, { typescript: RecordedTopicPublish[] }> = {};
+    for (const spec of TOPIC_HELPER_CASES) {
+      const dir = caseDir("topic", spec.name, "typescript");
+      const list: RecordedTopicPublish[] = [];
+      for (const invocation of spec.invocations) {
+        drain();
+        await invokeTopicTypeScript(dir, invocation, scratch);
+        const observed = drain();
+        if (observed.length === 0) {
+          throw new Error(
+            `topic/${spec.name} (typescript) caller ${invocation.caller} sent no SNS publishes.`,
+          );
+        }
+        for (const item of observed) {
+          list.push({
+            caller: invocation.caller,
+            topic: item.topic,
+            ...(invocation.recordPayload ? { payload: item.payload } : {}),
+            ...(invocation.partialSuffix === undefined
+              ? {}
+              : { partialSuffix: invocation.partialSuffix }),
+            ...(invocation.unknown ? { unknown: true as const } : {}),
+            ...(invocation.mayBeUnread ? { mayBeUnread: true as const } : {}),
+          });
+        }
+      }
+      recorded[spec.name] = { typescript: list };
+      process.stderr.write(
+        `  recorded topic/${spec.name.padEnd(20)} ${list.map((r) => `${r.caller}:${r.topic}${r.payload ? `[${r.payload.join(",")}]` : ""}`).join(", ")}\n`,
+      );
+    }
+
+    const outFile = path.join(kindDir("topic"), "recorded.json");
+    fs.writeFileSync(outFile, `${JSON.stringify(recorded, null, 2)}\n`);
+    process.stderr.write(`Wrote ${outFile}\n`);
+  } finally {
+    server.close();
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 const kindFlagIdx = process.argv.indexOf("--kind");
 const requested =
   kindFlagIdx === -1
@@ -1272,5 +1557,9 @@ for (const kind of requested) {
     await recordTable();
   } else if (kind === "graphql") {
     await recordGraphql();
+  } else if (kind === "bucket") {
+    await recordBucket();
+  } else if (kind === "topic") {
+    await recordTopic();
   }
 }
