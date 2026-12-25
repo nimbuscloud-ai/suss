@@ -195,6 +195,11 @@ export class Exit {
     };
   }
 
+  /** Whether a step leaves it so far. */
+  get isUsed(): boolean {
+    return this.isLeft;
+  }
+
   leave(from: StepPlace): Leave {
     this.isLeft = true;
     return { kind: "leave", ...from, block: this.block };

@@ -289,6 +289,35 @@ describe("the order of a body's reads and writes", () => {
     ).toEqual(["a", "taken"]);
   });
 
+  it("keeps what a pattern gave a name before it didn't fit, in a language that does that", () => {
+    const steps = (x: Variable): Step[] => [
+      write(x, "a"),
+      {
+        kind: "switch",
+        ...step(),
+        arms: [
+          {
+            ...place(),
+            before: [],
+            test: isTrue(),
+            takes: [write(x, "taken")],
+            guard: null,
+            steps: [
+              { kind: "throw", ...step(), value: text("e"), cause: null },
+            ],
+            falls: false,
+          },
+        ],
+      },
+      run(read(x)),
+    ];
+    expect(writesAt(steps)).toEqual(["a"]);
+    expect(writesAt(steps, { patternsWriteFirst: true })).toEqual([
+      "a",
+      "taken",
+    ]);
+  });
+
   it("leaves everything before a step it doesn't know in place", () => {
     expect(
       writesAt((x) => [
@@ -434,6 +463,29 @@ describe("a function in a body", () => {
       ];
     expect(writesAt(steps({}))).toEqual(["b"]);
     expect(writesAt(steps({ isAsync: true }))).toEqual(["a", "b"]);
+  });
+
+  it("runs where the call is, any number of times, when it's the block of one that runs it there", () => {
+    const steps = (x: Variable, body: MadeBody): Step[] => {
+      const block = functionIn(body, { reads: [x], writes: [x] }, () => [
+        run(read(x)),
+        write(x, "in the block"),
+      ]);
+      const each = call(text("each"));
+      return [
+        write(x, "a"),
+        run({
+          ...each,
+          args: [{ kind: "block", ...place(), name: null, value: block }],
+        }),
+        write(x, "later"),
+      ];
+    };
+    expect(writesAt(steps)).toEqual(["a", "in the block", "later"]);
+    expect(writesAt(steps, { runsItsBlock: () => true })).toEqual([
+      "a",
+      "in the block",
+    ]);
   });
 
   it("gives out its values where it's written when a call uses them up", () => {
