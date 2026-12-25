@@ -1,0 +1,8 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    { "method": "GET", "path": "/notes/drafts/open", "statuses": [200, 401] },
+    { "method": "GET", "path": "/notes/open", "statuses": [200, 401] },
+    { "method": "GET", "path": "/orders/open", "statuses": [200, 401] }
+  ]
+}

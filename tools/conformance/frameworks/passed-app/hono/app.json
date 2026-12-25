@@ -1,0 +1,8 @@
+{
+  "lang": "typescript",
+  "packs": ["hono"],
+  "install": "npm",
+  "start": ["node", "--import", "tsx", "serve.ts"],
+  "packages": ["hono"],
+  "versions": ["4"]
+}

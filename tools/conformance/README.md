@@ -148,7 +148,9 @@ const { mountPages } = require("./pages");
 mountPages(app);
 ```
 
-`frameworks/passed-app/` has 78 ways to do this with Express and 16 with FastAPI. Each form is a folder with a small server. The names say what is different, such as `bind`, `field-of-a-class` or `loop-over-list`. The Express forms that start with `guarded-` vary how the function is found, and add a guard after the routes, so no route may get its 401.
+`frameworks/passed-app/` has 78 ways to do this with Express and 20 with FastAPI. Each form is a folder with a small server. The names say what is different, such as `bind`, `field-of-a-class` or `loop-over-list`. The Express forms that start with `guarded-` vary how the function is found, and add a guard after the routes, so no route may get its 401.
+
+In the forms with `subclass` in their name, the app or the router is an instance of the project's own class, which extends the framework's. FastAPI has four of them, and flask-restx and Hono have three each.
 
 suss reads all the forms of a framework in one run, so a form with imports of its own needs a module name of its own. `src/passedApp.test.ts` compares each form with `recorded.json` and gives it one of these grades:
 

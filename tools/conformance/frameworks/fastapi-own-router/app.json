@@ -1,0 +1,40 @@
+{
+  "lang": "python",
+  "packs": ["fastapi", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "-m", "shop.main"],
+  "packages": ["fastapi"],
+  "versions": ["0"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "unhandledProviderCase",
+      "boundary": "GET /orders/open",
+      "severity": "warning",
+      "confidence": "high",
+      "unit": "getOpenOrders",
+      "statuses": [401]
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "unhandledProviderCase",
+      "boundary": "GET /notes/open",
+      "severity": "warning",
+      "confidence": "high",
+      "unit": "getOpenNotes",
+      "statuses": [401]
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "unhandledProviderCase",
+      "boundary": "GET /notes/drafts/open",
+      "severity": "warning",
+      "confidence": "high",
+      "unit": "getOpenDrafts",
+      "statuses": [401]
+    }
+  ]
+}

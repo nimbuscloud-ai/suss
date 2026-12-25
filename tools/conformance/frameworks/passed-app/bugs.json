@@ -119,6 +119,55 @@
       "detail": "GET /notes is unread",
       "bug": "The function adds /notes with app.add_api_route. suss doesn't read that call, and says that something there is unread.",
       "forms": ["add_api_route"]
+    },
+    {
+      "framework": "fastapi",
+      "verdict": "silent",
+      "detail": "GET /notes is missing",
+      "bug": "The router's class extends APIRouter. suss doesn't list its routes and doesn't say so.",
+      "forms": ["router_subclass", "router_subclass_own_routes"]
+    },
+    {
+      "framework": "fastapi",
+      "verdict": "silent",
+      "detail": "GET /api/items is missing",
+      "bug": "The router's class extends APIRouter and gives it the prefix /api in its constructor. suss doesn't list its routes and doesn't say so.",
+      "forms": ["router_subclass_own_prefix"]
+    },
+    {
+      "framework": "fastapi",
+      "verdict": "silent",
+      "detail": "GET /orders is missing",
+      "bug": "The app's class extends FastAPI. suss doesn't list any of its routes and doesn't say so.",
+      "forms": ["app_subclass"]
+    },
+    {
+      "framework": "flask-restx",
+      "verdict": "in doubt",
+      "detail": "GET /orders is unread",
+      "bug": "The Api is an instance of a class that extends Api. suss says that it couldn't read the routes.",
+      "forms": ["api_subclass"]
+    },
+    {
+      "framework": "flask-restx",
+      "verdict": "in doubt",
+      "detail": "GET /notes is unread",
+      "bug": "The namespace's class extends Namespace. suss says that it couldn't read the routes.",
+      "forms": ["namespace_subclass"]
+    },
+    {
+      "framework": "hono",
+      "verdict": "silent",
+      "detail": "GET /orders is missing",
+      "bug": "The app's class extends Hono. suss doesn't list its routes and doesn't say so.",
+      "forms": ["app-subclass"]
+    },
+    {
+      "framework": "hono",
+      "verdict": "silent",
+      "detail": "GET /notes is missing",
+      "bug": "The mounted app's class extends Hono. suss doesn't list its routes and doesn't say so.",
+      "forms": ["mounted-app-subclass", "mounted-app-subclass-own-routes"]
     }
   ]
 }

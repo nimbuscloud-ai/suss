@@ -1,0 +1,22 @@
+{
+  "requests": [
+    { "route": "GET /orders/open", "url": "/orders/open" },
+    {
+      "route": "GET /orders/open",
+      "url": "/orders/open",
+      "headers": { "authorization": "ada" }
+    },
+    { "route": "GET /notes/open", "url": "/notes/open" },
+    {
+      "route": "GET /notes/open",
+      "url": "/notes/open",
+      "headers": { "authorization": "ada" }
+    },
+    { "route": "GET /notes/drafts/open", "url": "/notes/drafts/open" },
+    {
+      "route": "GET /notes/drafts/open",
+      "url": "/notes/drafts/open",
+      "headers": { "authorization": "ada" }
+    }
+  ]
+}
