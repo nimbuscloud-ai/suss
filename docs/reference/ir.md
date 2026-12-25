@@ -115,6 +115,8 @@ Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadat
 
 An entry's `conditions` are the predicates that its registration tests on each request, as `before_action :check, if: :signed_in?` does. The wrapper runs when all of them are true, and its outcomes on the route start with them. `mayNotRun` gives the reason when suss can't tell whether the wrapper is on the route at all.
 
+`metadata.servedBeside` lists what else serves requests in a route's service, such as static files, a proxy or another app. Each entry has the `file` and `line`, and a `path` when suss could read which requests it takes. `routerUnread` is set on an entry where the app or a router goes into code that suss couldn't follow, so any number of routes may be added there. `check` doesn't report a route as missing when such an entry may serve it.
+
 `metadata.unsettledKeys` lists the keys of a summary's bodies that suss couldn't settle, such as a pydantic model's keys under an alias generator the project wrote:
 
 ```typescript

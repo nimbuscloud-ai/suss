@@ -82,7 +82,7 @@ On a 6,000-file frontend this took the file from 653 MB to 52 MB.
 | `definitions` | record, optional | Types a `ref` shape points at, keyed by definition. |
 | `inputReads` | array, optional | What the unit read out of the values it was given, once each. |
 | `receiverClass` | object, optional | The subclass an inherited method runs on, for a summary of the method on that subclass. |
-| `metadata` | record, optional | Framework-specific data, namespaced by boundary semantics. [`wrappers.applied`](/reference/ir#metadata) lists the filters and middleware around a route, with the `conditions` each one runs under. |
+| `metadata` | record, optional | Framework-specific data, namespaced by boundary semantics. [`wrappers.applied`](/reference/ir#metadata) lists the filters and middleware around a route, with the `conditions` each one runs under. [`servedBeside`](/reference/ir#metadata) lists what else serves requests in the route's service, with `routerUnread` on an entry where the app goes into code that suss couldn't follow. |
 
 `location.inTests` is true when the unit is test code and the file's path doesn't show it, because the file's project starts below the directory the path is measured from, as `packages/api/test/app.js` does in an extract of the whole repository.
 

@@ -18,6 +18,7 @@ import {
 import { findPythonFiles } from "./index.js";
 import { extractPythonProject } from "./project.js";
 
+import type { ServedBesideEntry } from "@suss/behavioral-ir";
 import type { PyServedBeside, PythonPack } from "./pack.js";
 
 const tempDirs: string[] = [];
@@ -34,6 +35,17 @@ async function besideOf(
   lines: readonly string[],
   others: Readonly<Record<string, readonly string[]>> = {},
 ): Promise<string[]> {
+  return (await entriesOf(pack, lines, others)).map(
+    (entry) =>
+      `${entry.by} ${entry.methods?.join(",") ?? "*"} ${entry.path ?? "any"}`,
+  );
+}
+
+async function entriesOf(
+  pack: PythonPack,
+  lines: readonly string[],
+  others: Readonly<Record<string, readonly string[]>>,
+): Promise<readonly ServedBesideEntry[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "python-beside-"));
   tempDirs.push(dir);
   for (const [file, text] of Object.entries({ "main.py": lines, ...others })) {
@@ -51,10 +63,7 @@ async function besideOf(
   );
   const statement =
     route === undefined ? undefined : readServedBesideMetadata(route);
-  return (statement?.entries ?? []).map(
-    (entry) =>
-      `${entry.by} ${entry.methods?.join(",") ?? "*"} ${entry.path ?? "any"}`,
-  );
+  return statement?.entries ?? [];
 }
 
 const FASTAPI_BESIDE: PyServedBeside = {
@@ -344,6 +353,61 @@ describe("where a Python app goes", () => {
       "unread * any",
     ]);
   });
+
+  it.each<[string, string, [string | undefined, string | null][]]>([
+    ["a package's function", "add_pagination(app)", []],
+    ["a method of what a package makes", "Exporter().expose(app)", []],
+    ["a builtin", "print(app)", []],
+    [
+      "a function picked by a key",
+      "pages.SETUPS[name](app)",
+      [["pages.SETUPS[name]", null]],
+    ],
+    [
+      "another module's function",
+      "pages.mount_pages(app)",
+      [["pages.mount_pages", null]],
+    ],
+    [
+      "a router read off an object",
+      'app.include_router(pages.plugin.events, prefix="/events")',
+      [["include_router", "/events/{path*}"]],
+    ],
+    ["a method of the app the pack doesn't know", 'app.frontend("/")', []],
+  ])(
+    "says where the project may add routes, for %s",
+    async (_name, call, routers) => {
+      const entries = await entriesOf(
+        fastapiPack,
+        [
+          ...FASTAPI_APP,
+          "",
+          "import pages",
+          "from fastapi_pagination import add_pagination",
+          "from shop_metrics import Exporter",
+          "",
+          call,
+        ],
+        {
+          "pages.py": [
+            "from plugins import load",
+            "",
+            "plugin = load()",
+            "SETUPS = {}",
+            "",
+            "def mount_pages(app):",
+            '    app.add_api_route("/notes", list)',
+          ],
+        },
+      );
+
+      expect(
+        entries
+          .filter((entry) => entry.routerUnread === true)
+          .map((entry) => [entry.written, entry.path ?? null]),
+      ).toEqual(routers);
+    },
+  );
 
   it("leaves out what the pack lists, a runner, a server it builds, and the project's own function", async () => {
     const beside = await besideOf(fastapiPack, [

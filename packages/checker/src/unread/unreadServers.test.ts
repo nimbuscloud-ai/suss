@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { unreadServersBeside } from "./unreadServers.js";
+import { serversNotRead } from "./unreadServers.js";
 
 import type { UnreadPart, UnreadSide } from "@suss/behavioral-ir";
 
@@ -44,9 +44,7 @@ describe("code a run didn't read that could serve a route", () => {
       "aws-lambda",
     ],
   ])("is %s", (_, part, said) => {
-    expect(unreadServersBeside([], [part])).toEqual([
-      expect.stringContaining(said),
-    ]);
+    expect(serversNotRead([], [part])).toEqual([expect.stringContaining(said)]);
   });
 
   it.each<[string, UnreadPart]>([
@@ -74,6 +72,6 @@ describe("code a run didn't read that could serve a route", () => {
       { kind: "projectNoPackRead", ...at(SERVES) },
     ],
   ])("isn't %s", (_, part) => {
-    expect(unreadServersBeside([], [part])).toEqual([]);
+    expect(serversNotRead([], [part])).toEqual([]);
   });
 });

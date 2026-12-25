@@ -655,6 +655,51 @@ describe("where an app the pack builds goes", () => {
       .map((entry) => [entry.written ?? null, entry.methods ?? null])
       .sort();
 
+  /** What the source writes at each entry where any number of routes may be added. */
+  const routersIn = (entries: readonly ServedBesideEntry[] | undefined) =>
+    (entries ?? [])
+      .filter((entry) => entry.routerUnread === true)
+      .map((entry) => [entry.written, entry.path ?? null]);
+
+  it.each<[string, string, [string, string | null][]]>([
+    ["a package's function", "mountDocs(app);", []],
+    ["a method of what a package makes", "new Admin().attach(app);", []],
+    ["a function that wasn't found", "missing(app);", [["missing", null]]],
+    [
+      "a function picked by a key",
+      "setups[process.env.SETUP](app);",
+      [["setups[process.env.SETUP]", null]],
+    ],
+    [
+      "a router another file didn't export",
+      `app.use("/reports", reports);`,
+      [[`app.use("/reports", reports)`, "/reports/{path*}"]],
+    ],
+    ["a method of the app the pack doesn't know", `app.frontend("/");`, []],
+    ["middleware that isn't a router", "app.use(cors());", []],
+  ])(
+    "says where the project may add routes, for %s",
+    async (_name, call, routers) => {
+      const entries = await statedFor(
+        {
+          "src/server.ts": `
+          import cors from "cors";
+          import express from "express";
+          import { Admin, mountDocs } from "docs-kit";
+          import { missing, reports, setups } from "./not-written";
+
+          const app = express();
+          app.get("/orders", (req, res) => res.json({}));
+          ${call}
+        `,
+        },
+        withRunner,
+      );
+
+      expect(routersIn(entries)).toEqual(routers);
+    },
+  );
+
   it("covers any path wherever the app meets code suss does not read", async () => {
     const entries = await statedFor(
       {
@@ -775,6 +820,7 @@ describe("where an app the pack builds goes", () => {
     );
 
     expect(unread(entries)).toEqual([[written, null]]);
+    expect(routersIn(entries)).toEqual([[written, null]]);
   });
 
   it("covers any path at each such call, and at one that is imported", async () => {

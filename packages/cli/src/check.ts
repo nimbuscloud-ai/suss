@@ -456,19 +456,33 @@ const UNPAIRED_CONTRACT_WORDS: Readonly<
       "If this code calls that service, for example through a client generated from the document, there is nothing to do. suss does not read calls made that way yet. " +
       "If this code serves the document, run `suss extract --explain` to see how far each pack got in reading the handlers.",
   }),
-  serverNotRead: (file, { operations, served = 0, notRead = [] }) => {
-    const [first, ...others] = notRead;
-    const more =
-      others.length === 0
-        ? ""
-        : ` There ${others.length === 1 ? "is 1 other place" : `are ${others.length} other places`} it didn't read that could serve them.`;
-    return {
-      description: `${file} declares ${operationCount(operations + served)}, and suss found the code for ${served}. suss didn't read ${first ?? "all of the server's code"}.${more} The other ${operationCount(operations)} may be served there, so ${operations === 1 ? "it isn't" : "they aren't"} reported as unimplemented.`,
-      remedy:
-        "The notes on what suss didn't read say how to have it read. Once that code is read, suss compares these operations too.",
-    };
-  },
+  serverNotRead: (file, contract) => ({
+    description: servedElsewhere(file, contract, "didn't read"),
+    remedy:
+      "The notes on what suss didn't read say how to have it read. Once that code is read, suss compares these operations too.",
+  }),
+  routerNotFollowed: (file, contract) => ({
+    description: servedElsewhere(file, contract, "couldn't follow"),
+    remedy:
+      "If the code behind that call adds these routes, there is nothing to do. If it doesn't, nothing in this code serves them.",
+  }),
 };
+
+/** One of the places that could serve the operations, and how many more there are. */
+function servedElsewhere(
+  file: string,
+  { operations, notRead = [] }: UncheckedContract,
+  verb: "didn't read" | "couldn't follow",
+): string {
+  const [first = "all of the server's code", ...others] = notRead;
+  const more =
+    others.length === 0
+      ? ""
+      : ` There ${others.length === 1 ? "is 1 other" : `are ${others.length} others`} like it.`;
+  const theyAre = operations === 1 ? "It may be" : "They may be";
+  const notReported = operations === 1 ? "it isn't" : "they aren't";
+  return `${file} declares ${operationCount(operations)} that suss didn't find any code for, and suss ${verb} ${first}.${more} ${theyAre} served there, so ${notReported} reported as unimplemented.`;
+}
 
 /**
  * Reads a directory of summaries and runs every pass over it.

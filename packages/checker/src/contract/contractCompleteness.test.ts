@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { restBinding, summaryIdentifier } from "@suss/behavioral-ir";
+import {
+  restBinding,
+  summaryIdentifier,
+  withServedBesideMetadata,
+} from "@suss/behavioral-ir";
 
 import { checkContractCompleteness } from "./contractCompleteness.js";
 
-import type { BehavioralSummary, UnreadPart } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  ServedBesideEntry,
+  UnreadPart,
+} from "@suss/behavioral-ir";
 import type { UncheckedContract } from "./contractCompleteness.js";
 
 function stub(
@@ -257,7 +265,6 @@ describe("checkContractCompleteness", () => {
             source: "openapi",
             operations: 2,
             reason: "serverNotRead",
-            served: 1,
             notRead: ["legacy/server.js, which the express pack would read"],
           },
         ],
@@ -282,6 +289,98 @@ describe("checkContractCompleteness", () => {
       );
 
       expect(unchecked).toEqual([]);
+    });
+  });
+
+  describe("when a router beside the handlers wasn't followed", () => {
+    const passedOn = (
+      written: string,
+      rest: Partial<ServedBesideEntry> = {},
+    ): ServedBesideEntry => ({
+      by: "unread",
+      file: "src/server.ts",
+      line: 14,
+      written,
+      routerUnread: true,
+      ...rest,
+    });
+
+    function run(...entries: ServedBesideEntry[]) {
+      const unchecked: UncheckedContract[] = [];
+      const handler = implemented("GET", "/orders");
+      const findings = checkContractCompleteness(
+        [
+          stub("GET", "/orders"),
+          stub("GET", "/admin/users"),
+          stub("GET", "/refunds"),
+          {
+            ...handler,
+            metadata: withServedBesideMetadata(undefined, {
+              pack: "hono",
+              entries,
+            }),
+          },
+        ],
+        [],
+        unchecked,
+      );
+      return {
+        reported: findings.map((one) => one.provider.summary),
+        unchecked,
+      };
+    }
+
+    const listed = (operations: number, ...notRead: string[]) => [
+      {
+        document: "openapi:spec.json",
+        source: "openapi",
+        operations,
+        reason: "routerNotFollowed",
+        notRead,
+      },
+    ];
+
+    it("lists every missing operation when any path may be added, and each function once", () => {
+      expect(
+        run(
+          passedOn("plugins.mount", { line: 1 }),
+          passedOn("mountPages"),
+          passedOn("mountPages", { line: 15 }),
+        ),
+      ).toEqual({
+        reported: [],
+        unchecked: listed(
+          2,
+          "`mountPages` at src/server.ts:14, which may add routes",
+          "`plugins.mount` at src/server.ts, which may add routes",
+        ),
+      });
+    });
+
+    it("lists only the operations under the path it's mounted at", () => {
+      expect(
+        run(
+          passedOn("app.route", { by: "mount", path: "/admin/{path*}" }),
+          passedOn("app.route", { by: "mount", path: "/reports/{path*}" }),
+        ),
+      ).toEqual({
+        reported: ["openapi:spec.json::GET /refunds"],
+        unchecked: listed(
+          1,
+          "`app.route` at src/server.ts:14, which may add routes under /admin",
+        ),
+      });
+    });
+
+    it("reports them when what serves other requests isn't a router", () => {
+      const { routerUnread: _, ...middleware } = passedOn("app.use");
+      expect(run(middleware)).toEqual({
+        reported: [
+          "openapi:spec.json::GET /admin/users",
+          "openapi:spec.json::GET /refunds",
+        ],
+        unchecked: [],
+      });
     });
   });
 

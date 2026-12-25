@@ -235,7 +235,7 @@ It's a warning. A run that paired the other reads passes with this beside it. `-
 
 **Severity:** info. Emitted by `suss check --dir`, by a bare `suss check`, and by the MCP `suss_check` tool, once for each contract document with operations that suss didn't compare with any code.
 
-Those operations aren't reported as [`contractOperationUnimplemented`](/reference/findings/rest#contractoperationunimplemented), and `unchecked.contracts` in the JSON lists the document. There are two cases.
+Those operations aren't reported as [`contractOperationUnimplemented`](/reference/findings/rest#contractoperationunimplemented), and `unchecked.contracts` in the JSON lists the document. There are three cases.
 
 **Nothing serves or calls the document.** It's the contract either of a service this code calls in a way suss doesn't read, or of a server suss couldn't read.
 
@@ -251,8 +251,16 @@ A document whose operations some consumer in the code calls doesn't get this not
 
 ```
 info: contractUnpaired
-  openapi/shop.json declares 14 operations, and suss found the code for 9. suss didn't read legacy/server.js, which the express pack would read. The other 5 operations may be served there, so they aren't reported as unimplemented.
+  openapi/shop.json declares 5 operations that suss didn't find any code for, and suss didn't read legacy/server.js, which the express pack would read. They may be served there, so they aren't reported as unimplemented.
   The notes on what suss didn't read say how to have it read. Once that code is read, suss compares these operations too.
+```
+
+**The app goes into a call suss couldn't follow.** The code hands the app or a router to a function, such as `mountPlugins(app)`, and suss couldn't tell which function runs or what it does with it. Any route may be added in there. When the call has a path, as `app.use("/admin", plugins.router())` does, only the operations under that path are in the note:
+
+```
+info: contractUnpaired
+  openapi/shop.json declares 5 operations that suss didn't find any code for, and suss couldn't follow `mountPlugins` at src/server.ts:14, which may add routes. There are 2 others like it. They may be served there, so they aren't reported as unimplemented.
+  If the code behind that call adds these routes, there is nothing to do. If it doesn't, nothing in this code serves them.
 ```
 
 **Legitimate when:** the code calls the service through a client generated from the document, such as one OpenAPI Generator wrote. suss doesn't read those calls yet.

@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkDir } from "./check.js";
 import { extract } from "./extract.js";
@@ -29,12 +29,21 @@ beforeEach(() => {
   );
   previousExitCode = process.exitCode;
   process.exitCode = undefined;
+  vi.spyOn(process.stderr, "write").mockReturnValue(true);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   process.exitCode = previousExitCode;
   fs.rmSync(repo, { recursive: true, force: true });
 });
+
+/** What the reads wrote to stderr. */
+const said = (): string =>
+  vi
+    .mocked(process.stderr.write)
+    .mock.calls.map(([text]) => String(text))
+    .join("");
 
 function write(files: Record<string, string>): void {
   for (const [name, text] of Object.entries(files)) {
@@ -49,10 +58,23 @@ interface Read {
   routes: string[];
   /** The operations a check calls unimplemented. */
   unimplemented: string[];
+  /** The calls it reports as going to a route that isn't there. */
+  missingRoutes: string[];
+  /** The calls it lists as not judged, each with the reason. */
+  uncheckedCalls: string[];
   contracts: unknown[];
   notes: string[];
   unread: UnreadPart[];
 }
+
+const NOTHING_REPORTED = {
+  unimplemented: [],
+  missingRoutes: [],
+  uncheckedCalls: [],
+  contracts: [],
+  notes: [],
+  unread: [],
+};
 
 interface ReportedFinding {
   kind: string;
@@ -73,6 +95,12 @@ async function checked(): Promise<Read> {
   const { findings, unchecked, run } = JSON.parse(
     fs.readFileSync(report, "utf8"),
   );
+  const reported = (kind: string): string[] =>
+    (findings as ReportedFinding[])
+      .filter((finding) => finding.kind === kind)
+      .map(({ boundary: { semantics } }) =>
+        [semantics.method, semantics.path].join(" "),
+      );
   return {
     routes: summaries
       .filter((summary) => summary.kind === "handler")
@@ -84,11 +112,11 @@ async function checked(): Promise<Read> {
           : [];
       })
       .sort(),
-    unimplemented: (findings as ReportedFinding[])
-      .filter((finding) => finding.kind === "contractOperationUnimplemented")
-      .map(({ boundary: { semantics } }) =>
-        [semantics.method, semantics.path].join(" "),
-      ),
+    unimplemented: reported("contractOperationUnimplemented"),
+    missingRoutes: reported("restMethodOnUnknownPath"),
+    uncheckedCalls: (
+      (unchecked?.routes ?? []) as Array<{ call: string; reason: string }>
+    ).map(({ call, reason }) => `${call}: ${reason}`),
     contracts: unchecked?.contracts ?? [],
     notes: ((run ?? []) as Array<{ kind: string; description: string }>)
       .filter((note) => note.kind === "contractUnpaired")
@@ -160,7 +188,7 @@ const EXPRESS_PROJECT = {
   "install/web.js": expressRoutes("/install"),
   "src/server.js": expressRoutes("/orders", "/customers"),
   "src/stock.js":
-    'exports.stock = async () => fetch("https://stock.example.com/items");\n',
+    'const fs = require("node:fs");\n\nexports.stock = () => JSON.parse(fs.readFileSync("stock.json", "utf8"));\n',
 };
 
 describe("a project whose manifest is in a folder below its source", () => {
@@ -175,10 +203,7 @@ describe("a project whose manifest is in a folder below its source", () => {
         "GET /install install/web.js",
         "GET /orders src/server.js",
       ],
-      unimplemented: [],
-      contracts: [],
-      notes: [],
-      unread: [],
+      ...NOTHING_REPORTED,
     });
   }, 120_000);
 
@@ -199,11 +224,9 @@ describe("a project whose manifest is in a folder below its source", () => {
         "GET /install install/web.py",
         "GET /orders shop/server.py",
       ],
-      unimplemented: [],
-      contracts: [],
-      notes: [],
-      unread: [],
+      ...NOTHING_REPORTED,
     });
+    expect(said()).not.toContain("did not read as one");
   }, 120_000);
 
   it("reads the source of both once in Ruby", async () => {
@@ -229,11 +252,29 @@ describe("a project whose manifest is in a folder below its source", () => {
         "GET /customers app/controllers/customers_controller.rb",
         "GET /orders app/controllers/orders_controller.rb",
       ],
-      unimplemented: [],
-      contracts: [],
-      notes: [],
-      unread: [],
+      ...NOTHING_REPORTED,
     });
+    expect(said()).not.toContain("did not read as one");
+  }, 120_000);
+
+  it("still warns about two Python services that `suss extract` reads as one", async () => {
+    write({
+      "orders/requirements.txt": "fastapi==0.115.0\n",
+      "orders/server.py": fastapiRoutes("/orders"),
+      "refunds/requirements.txt": "fastapi==0.115.0\n",
+      "refunds/server.py": fastapiRoutes("/refunds"),
+    });
+
+    await extract({
+      dir: repo,
+      frameworks: ["fastapi"],
+      noCache: true,
+      output: path.join(repo, "code.json"),
+    });
+
+    expect(said()).toContain(
+      "did not read as one: orders/requirements.txt, refunds/requirements.txt",
+    );
   }, 120_000);
 
   it("says which manifest led to each pack, and lists the project once", async () => {
@@ -288,13 +329,12 @@ describe("source beside folders that are projects of their own", () => {
     expect(read.contracts).toEqual([
       expect.objectContaining({
         operations: 1,
-        served: 1,
         reason: "serverNotRead",
         notRead: ["shared/server.js, which the express pack would read"],
       }),
     ]);
     expect(read.notes).toEqual([
-      "openapi.json declares 2 operations, and suss found the code for 1. suss didn't read shared/server.js, which the express pack would read. The other 1 operation may be served there, so it isn't reported as unimplemented.",
+      "openapi.json declares 1 operation that suss didn't find any code for, and suss didn't read shared/server.js, which the express pack would read. It may be served there, so it isn't reported as unimplemented.",
     ]);
     expect(read.unread).toEqual([
       expect.objectContaining({
@@ -356,7 +396,61 @@ describe("source beside folders that are projects of their own", () => {
     expect(read.routes).toEqual(["GET /orders web.js"]);
     expect(read.unimplemented).toEqual([]);
     expect(read.contracts).toEqual([
-      expect.objectContaining({ operations: 2, served: 1 }),
+      expect.objectContaining({ operations: 2, reason: "serverNotRead" }),
+    ]);
+  }, 120_000);
+});
+
+describe("an app that goes into a call suss can't follow", () => {
+  const spec3 = spec("/orders", "/admin/users", "/refunds");
+
+  it("has its missing operations listed with the call in JavaScript", async () => {
+    write({
+      "openapi.json": spec3,
+      "package.json": EXPRESS_MANIFEST,
+      "src/server.js": `${expressRoutes("/orders")}
+const setups = { pages: require("./pages") };
+setups[process.env.SETUP](app);
+setups[process.env.EXTRA](app);
+require(process.env.PLUGIN)(app);
+`,
+      "src/pages.js":
+        'module.exports = (app) => app.get("/refunds", (req, res) => res.status(200).json([]));\n',
+    });
+
+    const read = await checked();
+
+    expect(read.unimplemented).toEqual([]);
+    expect(read.notes).toEqual([
+      "openapi.json declares 2 operations that suss didn't find any code for, and suss couldn't follow `setups[process.env.SETUP]` at src/server.js:7, which may add routes. There are 2 others like it. They may be served there, so they aren't reported as unimplemented.",
+    ]);
+  }, 120_000);
+
+  it("has only the operations under the path it's mounted at listed in Python", async () => {
+    write({
+      "openapi.json": spec3,
+      "requirements.txt": "fastapi==0.115.0\n",
+      "shop/server.py": `${fastapiRoutes("/orders")}
+import plugins
+
+for plugin in plugins.enabled():
+    app.include_router(plugin.router, prefix="/admin")
+`,
+      "shop/plugins.py":
+        "from registry import load\n\n\ndef enabled():\n    return load()\n",
+    });
+
+    const read = await checked();
+
+    expect(read.unimplemented).toEqual(["GET /refunds"]);
+    expect(read.contracts).toEqual([
+      expect.objectContaining({
+        operations: 1,
+        reason: "routerNotFollowed",
+        notRead: [
+          "`include_router` at shop/server.py, which may add routes under /admin",
+        ],
+      }),
     ]);
   }, 120_000);
 });
