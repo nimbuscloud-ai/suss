@@ -91,12 +91,11 @@ export function receiverConstructions(
     ),
   );
   // A receiver written as a call, `Repo(session).get_one(1)`, is the
-  // construction itself.
-  const written = asked.map(({ call, receiver, key }) => ({
-    call,
-    key,
-    values: receiver.type === "call" ? [key] : writtenValuesOf(facts, key),
-  }));
+  // construction itself, and so is a local set to one.
+  const written = asked.map(({ call, receiver, key }) => {
+    const values = receiver.type === "call" ? [] : writtenValuesOf(facts, key);
+    return { call, key, values: values.length === 0 ? [key] : values };
+  });
   const made = constructedClasses(
     [...new Set(written.flatMap(({ values }) => values))],
     facts,

@@ -15,7 +15,6 @@ import {
   hasNoSource,
   nameOfKey,
   partsOfKey,
-  spanOfKey,
   staysInItsFunction,
 } from "@suss/resolution";
 import {
@@ -49,7 +48,12 @@ import {
   writtenValueOf,
   writtenValuesOf,
 } from "./facts/resolve.js";
-import { callArguments, callSplats, readKey } from "./facts/values.js";
+import {
+  callArguments,
+  callSplats,
+  localsGiven,
+  readKey,
+} from "./facts/values.js";
 import {
   isClassName,
   modelNamed,
@@ -66,6 +70,7 @@ import {
   constructionSitesOf,
   evaluatedValue,
   forksAt,
+  localWithKey,
   moduleOf,
   nodeOfResolutionKey,
 } from "./values/evaluator.js";
@@ -108,6 +113,7 @@ export function pythonFactSource(
 ): PythonFactSource {
   const nodeAt = (key: string | null): PyNode | null =>
     key === null ? null : nodeOfResolutionKey(key, db);
+  const localOf = (key: string): string | null => localWithKey(key, db);
   const evaluated = (node: PyNode, site?: string) =>
     evaluatedValue(node, db, site, arms);
   // A name has no node, so its value is what it was written as.
@@ -169,6 +175,7 @@ export function pythonFactSource(
       originsOf(db, key).flatMap((origin) => importedNameIn(origin, module)),
     shapeOf: (key) => shapeOf(nodeAt(key)),
     textOf: (key) => nodeAt(key)?.text ?? nameOfKey(key),
+    localOf,
     lineOf: (key) => {
       const node = nodeAt(key);
       return node === null ? null : rangeOf(node).start;
@@ -181,22 +188,25 @@ export function pythonFactSource(
     },
     literalOf: (key) => literalOf(nodeAt(key)),
     writesNothing: (key) => nodeAt(key)?.type === "none",
-    dropped: (call, owned) => droppedInItsFunction(db, call, owned),
+    dropped: (call, owned) =>
+      droppedInItsFunction(db, call, nodeAt(call), owned),
     nameOf: (key, unsettled) => {
       const node = valueNode(key);
       const settled = node === null ? null : literalOfValue(evaluated(node));
       if (settled !== null || unsettled !== "reference") {
         return settled;
       }
-      return nodeAt(key) === null
-        ? referenceName({ root: nameOfKey(key), fields: [] })
-        : null;
+      const root = nodeAt(key) === null ? nameOfKey(key) : localOf(key);
+      return root === null ? null : referenceName({ root, fields: [] });
     },
     argOf: (key): EffectArg => {
       const node = valueNode(key);
-      return node === null
-        ? { kind: "identifier", name: nameOfKey(key) }
-        : argOf(node, db);
+      const arg: EffectArg =
+        node === null
+          ? { kind: "identifier", name: nameOfKey(key) }
+          : argOf(node, db);
+      const local = arg?.kind === "identifier" ? localOf(key) : null;
+      return local === null ? arg : { kind: "identifier", name: local };
     },
     encodedOf: (key) => encodedBy(db, key),
     decodedOf: (key) => decodedBy(db, key),
@@ -616,36 +626,28 @@ function formOf(node: PyNode | null): ValueForm {
   return node === null ? "name" : (FORMS[node.type] ?? "other");
 }
 
-/** A string, number or boolean the source writes out at this node, read as written. */
 /**
  * Whether the call's value is written to one local of a function, once,
  * and stays there: nothing passes it on, and every method called on it
- * is one of `owned`. A module-level name is keyed by the file and not by
- * a function's span, and whoever imports the module may serve it.
+ * is one of `owned`. A name at the top of a module is no such local,
+ * since whoever imports the module may serve it.
  */
 function droppedInItsFunction(
   db: Database,
   call: string,
+  node: PyNode | null,
   owned: ReadonlySet<string>,
 ): boolean {
-  const names = db.lookup("binds", 1, call).map((row) => String(row[0]));
-  const [local] = names;
-  if (names.length !== 1 || local === undefined) {
-    return false;
-  }
-  const { scope, name } = partsOfKey(local);
-  // A key that isn't a name is one read of a name that is written again.
-  if (name === null) {
-    return false;
-  }
-  const writes = db.lookup("binds", 0, local);
+  const [local, ...others] =
+    node === null ? [] : localsGiven(fileOfKey(call), node);
   return (
-    spanOfKey(scope) !== null &&
-    writes.length === 1 &&
+    local !== undefined &&
+    others.length === 0 &&
     staysInItsFunction(usesOf(db, local), owned)
   );
 }
 
+/** A string, number or boolean the source writes out at this node, read as written. */
 function literalOf(node: PyNode | null): string | number | boolean | null {
   if (node === null) {
     return null;

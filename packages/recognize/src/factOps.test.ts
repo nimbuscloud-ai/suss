@@ -2135,6 +2135,47 @@ describe("the calls chained on a result, over the facts", () => {
   });
 });
 
+describe("a local that has the key of its value, over the facts", () => {
+  // q = records.update(t)
+  // q.set(v).where(cond)
+  const from = builder({
+    localOf: (key) => (key === "update" ? "q" : null),
+    literalOf: () => "written",
+  });
+
+  it("isn't a call that the next one is chained on in place", () => {
+    expect(opsAt("update", from).chainedOn?.()).toBeNull();
+    expect(opsAt("set", from).chainedOn?.()?.method()).toBe("where");
+  });
+
+  it("is still a name where the source passes it", () => {
+    const read = factValueOps("update", from);
+
+    expect([read.source?.(), read.form?.(), read.literal?.()]).toEqual([
+      "q",
+      "name",
+      null,
+    ]);
+    expect(factValueOps("t.a.gt", from).literal?.()).toBe("written");
+  });
+
+  it("is the same object as a second name for it", () => {
+    // again = q
+    // q.id
+    const two = builder(
+      {
+        localOf: (key) => (key === "update" ? "q" : null),
+        writtenAs: (key) => (key === "again" ? "update" : null),
+      },
+      [["readsProperty", "q.id", "update", "id"]],
+    );
+
+    expect(
+      factValueOps("q.id", two).readsOff?.(factValueOps("again", two)),
+    ).toEqual(["id"]);
+  });
+});
+
 describe("the comparisons, the class and the receiver a query reads, over the facts", () => {
   it("reads each comparison row on the value's own key, with its operator, in the order stated", () => {
     // a < b <= c

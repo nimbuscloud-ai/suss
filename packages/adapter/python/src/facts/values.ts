@@ -74,6 +74,7 @@ import {
   namedRestUse,
 } from "./namedRest.js";
 import {
+  importedNamesIn,
   type RawWrite,
   type RewrittenNames,
   rewrittenNamesIn,
@@ -457,6 +458,7 @@ function isWrittenInside(fn: PyNode, name: string): boolean {
 
 /** The function a name is read in, and what it binds, so two functions' `query` stay apart. */
 interface FunctionScope {
+  tree: PyNode["tree"];
   funcKey: string;
   /** Names this function binds. A read of one of them is keyed to this function. */
   locals: ReadonlySet<string>;
@@ -515,7 +517,7 @@ function add(emitter: Emitter, relation: string, ...tuple: string[]): void {
 /**
  * Where a name resolves: the innermost function that binds it, the module
  * when a `global` declaration sends it there, and the module again when
- * nothing binds it.
+ * nothing binds it. A local that always has one value resolves to that.
  */
 function nameKey(
   filePath: string,
@@ -527,7 +529,7 @@ function nameKey(
       return nameId(filePath, name);
     }
     if (current.locals.has(name)) {
-      return `${current.funcKey}#${name}`;
+      return localKey(filePath, current, name);
     }
   }
   return nameId(filePath, name);
@@ -554,6 +556,7 @@ function scopeChainOf(
   }
   const reading = scopeReadingOf(fn);
   return {
+    tree: fn.tree,
     funcKey: nodeId(filePath, fn),
     locals: reading.locals,
     globals: reading.globals,
@@ -1820,6 +1823,7 @@ function emitFunctionFacts(
     insideMethod:
       classKey === undefined ? emitter.insideMethod : receiver !== null,
     enclosing: {
+      tree: fn.tree,
       funcKey,
       locals: reading.locals,
       globals: reading.globals,
@@ -2814,30 +2818,50 @@ function moduleReadingOf(root: PyNode): ScopeReading {
   return reading;
 }
 
-/** Kept for each file of a tree, since the key of every name asks. */
-const rewrittenByTree = new WeakMap<
-  object,
-  Map<string, RewrittenNames | null>
->();
+/** What the names of a file have. */
+interface NamesOfTree {
+  /** Every name the file writes, by its key. */
+  readonly written: ReadonlyMap<string, WrittenName>;
+  readonly rewritten: RewrittenNames | null;
+  /** The key of the value of each local whose reads have that one, by the local's own key. */
+  readonly keyOfValue: ReadonlyMap<string, string>;
+  /** What those locals are called, by the key of the value. */
+  readonly localWithValue: ReadonlyMap<string, string>;
+}
 
-export function rewrittenNamesOf(
-  filePath: string,
-  { rootNode }: PyNode["tree"],
-): RewrittenNames | null {
-  let byPath = rewrittenByTree.get(rootNode.tree);
+/** Kept for each file of a tree, since the key of every name asks. */
+const namesByTree = new WeakMap<object, Map<string, NamesOfTree>>();
+
+function namesOf(filePath: string, { rootNode }: PyNode["tree"]): NamesOfTree {
+  let byPath = namesByTree.get(rootNode.tree);
   if (byPath === undefined) {
     byPath = new Map();
-    rewrittenByTree.set(rootNode.tree, byPath);
+    namesByTree.set(rootNode.tree, byPath);
   }
   let found = byPath.get(filePath);
   if (found === undefined) {
     const [functions, imports] = functionsAndImportsIn(rootNode);
-    found = rewrittenNamesIn(rootNode, {
+    const written = writtenNamesIn(filePath, rootNode, functions);
+    const rewritten = rewrittenNamesIn(rootNode, {
       path: filePath,
       imports,
-      written: writtenNamesIn(filePath, rootNode, functions),
+      written: [...written.values()],
       keyAt: (at) => nodeId(filePath, at),
     });
+    const importedInside = importedNamesIn(
+      imports.filter((one) => enclosingFunction(one) !== null),
+    );
+    const keyOfValue = new Map<string, string>();
+    const localWithValue = new Map<string, string>();
+    for (const name of written.values()) {
+      const value = importedInside.has(name.name) ? null : valueInPlaceOf(name);
+      if (value !== null) {
+        const key = nodeId(filePath, value);
+        keyOfValue.set(name.key, key);
+        localWithValue.set(key, name.name);
+      }
+    }
+    found = { written, rewritten, keyOfValue, localWithValue };
     byPath.set(filePath, found);
   }
   return found;
@@ -2857,6 +2881,76 @@ function functionsAndImportsIn(root: PyNode): [PyNode[], PyNode[]] {
     (isFunction(node) ? functions : imports).push(node);
   }
   return [functions, imports];
+}
+
+export const rewrittenNamesOf = (
+  filePath: string,
+  tree: PyNode["tree"],
+): RewrittenNames | null => namesOf(filePath, tree).rewritten;
+
+const treesWithEveryName = new WeakSet<object>();
+
+/** Gives every local of a tree its own key and a `binds`, for a reader that wants to show the step through the name. */
+export function keepEveryName({ rootNode }: PyNode["tree"]): void {
+  treesWithEveryName.add(rootNode.tree);
+}
+
+/** The write that gives a local its value, when nothing else gives the name one. */
+function onlyWriteOf({
+  owner,
+  parameter,
+  writes,
+  inComprehensions,
+}: WrittenName): RawWrite | null {
+  const [write = null, ...more] = [...writes, ...inComprehensions];
+  return owner === null || parameter !== null || more.length > 0 ? null : write;
+}
+
+/**
+ * The value whose key the reads of a local have, as in `case = get(id)`, or
+ * null for a local that keeps a key of its own. One with a type keeps it
+ * because the type is a fact about the name, and `kept = case` keeps it so
+ * that a reader can still say `kept`.
+ */
+function valueInPlaceOf(name: WrittenName): PyNode | null {
+  const write = onlyWriteOf(name);
+  const statement = write?.target.parent ?? null;
+  const value = write?.value ?? null;
+  return value === null ||
+    value.type === "identifier" ||
+    statement?.type !== "assignment" ||
+    field(statement, "type") !== null ||
+    field(statement, "right")?.id !== value.id ||
+    treesWithEveryName.has(value.tree.rootNode.tree)
+    ? null
+    : value;
+}
+
+/** The key of a name in the function that binds it, which is the key of its value when it never has another one. */
+function localKey(
+  filePath: string,
+  { funcKey, tree }: FunctionScope,
+  name: string,
+): string {
+  const own = `${funcKey}#${name}`;
+  return namesOf(filePath, tree).keyOfValue.get(own) ?? own;
+}
+
+/** What the local is called whose reads have this key, `app` for the key of the call in `app = FastAPI()`. */
+export function localWithValue(
+  filePath: string,
+  tree: PyNode["tree"],
+  key: string,
+): string | null {
+  return namesOf(filePath, tree).localWithValue.get(key) ?? null;
+}
+
+/** The key of each local that one write gives this value. */
+export function localsGiven(filePath: string, value: PyNode): string[] {
+  const { written, keyOfValue } = namesOf(filePath, value.tree);
+  return [...written.values()]
+    .filter((name) => onlyWriteOf(name)?.value?.id === value.id)
+    .map(({ key }) => keyOfValue.get(key) ?? key);
 }
 
 /** The key a read of a rewritten name has for itself, or null for any other node. */
@@ -2897,12 +2991,12 @@ const isWithin = (node: PyNode, around: PyNode | null): boolean =>
 const isOfComprehension = ({ at }: RawWrite): boolean =>
   at.type === "for_in_clause";
 
-/** Every name a file writes, whichever functions the writes are in. */
+/** Every name a file writes, whichever functions the writes are in, by its key. */
 function writtenNamesIn(
   filePath: string,
   root: PyNode,
   functions: readonly PyNode[],
-): WrittenName[] {
+): ReadonlyMap<string, WrittenName> {
   const found = new Map<string, WrittenName>();
   const note = (scope: PyNode | null, reading: ScopeReading): void => {
     for (const [name, all] of reading.writes) {
@@ -2933,7 +3027,7 @@ function writtenNamesIn(
   for (const fn of functions) {
     note(fn, scopeReadingOf(fn));
   }
-  return [...found.values()];
+  return found;
 }
 
 /** The node types of an unpacked target, as in `a, b = ...` and `for k, v in ...`. */
@@ -3427,8 +3521,9 @@ function settledValue(
 
 /**
  * One fact per name: `binds` for a name written once, and `endsHolding` for
- * a reassigned name the policy settles. A module-level name also gets
- * `exportsAs`, since another file can import it.
+ * a reassigned name the policy settles. A local whose reads have the key of
+ * its value needs neither. A module-level name also gets `exportsAs`, since
+ * another file can import it.
  *
  * For a name the policy leaves undecided, each write's value is recorded
  * instead, so a reader can tell two sources from none.
@@ -3450,7 +3545,9 @@ function emitScopeWrites(
       emitCandidates(emitter, key, name, writes);
       continue;
     }
-    add(emitter, writes.length === 1 ? "binds" : "endsHolding", key, settled);
+    if (key !== settled) {
+      add(emitter, writes.length === 1 ? "binds" : "endsHolding", key, settled);
+    }
     if (atModule) {
       add(emitter, "exportsAs", emitter.filePath, name, settled);
     }

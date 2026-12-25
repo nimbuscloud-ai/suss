@@ -273,10 +273,12 @@ const isOutsideEveryBody = ({
   );
 
 /**
- * The names a file imports, in a function or not. An import gives a name a
- * value without a write the caller lists, so such a name is left out.
+ * The names these statements import. An import gives a name a value without
+ * a write the caller lists, so such a name is left out.
  */
-function importedNamesIn(imports: readonly PyNode[]): ReadonlySet<string> {
+export function importedNamesIn(
+  imports: readonly PyNode[],
+): ReadonlySet<string> {
   return new Set(
     imports
       .flatMap((one) => one.descendantsOfType("identifier"))
