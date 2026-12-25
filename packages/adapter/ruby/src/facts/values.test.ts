@@ -531,6 +531,38 @@ describe("ruby value facts", () => {
       const db = await factsFor(twice);
       expect(rows(db, "callArg")[0]?.[2]).not.toBe(keyOf(twice, "one"));
     });
+
+    it.each([
+      ["the other branch", "if ready\n  a = two\nend"],
+      ["a rescue", "begin\n  require 'oj'\n  a = two\nrescue LoadError\nend"],
+      ["the error of a rescue", "begin\n  two\nrescue => a\nend"],
+      ["a loop", "for a in two\nend"],
+      ["an assignment to several names", "a, b = two"],
+      ["the rest of a list", "b, *a = two"],
+      ["a list in a list", "b, (a, c) = two"],
+      ["an operator", "a += two"],
+      ["the value of a condition", "show if (a = two)"],
+      ["a block", "two.each { |b| a = b }"],
+      ["a capture in a pattern", "case two\nin { name: a }\nend"],
+      ["a key in a pattern", "case two\nin { a: }\nend"],
+      ["a pattern after an arrow", "two => { a: }"],
+      ["a pattern with a type", "case two\nin String => a\nend"],
+      ["the rest of a pattern", "case two\nin [b, *a]\nend"],
+      ["the rest of a hash pattern", "case two\nin { b:, **a }\nend"],
+      ["a pattern that finds an element", "case two\nin [*, a, *]\nend"],
+      ["a named group", "/(?<a>\\d+)/ =~ two"],
+    ])(
+      "keeps its own key when %s gives it a value too",
+      async (_how, second) => {
+        const source = `def run\n  a = one\n${second}\n  show(a)\nend\n`;
+        const db = await factsFor(source);
+        const shown = rows(db, "callArg").filter(
+          ([call]) => textAt(source, call ?? "") === "show(a)",
+        );
+        expect(shown).toHaveLength(1);
+        expect(shown[0]?.[2]).not.toBe(keyOf(source, "one"));
+      },
+    );
   });
 
   it("binds a name to what an assignment writes", async () => {
