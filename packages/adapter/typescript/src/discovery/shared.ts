@@ -47,6 +47,8 @@ export interface ClientCallSite {
   request?: RequestClaim;
   /** What the hook's chain says the call resolves to, set with `request`. */
   response?: ClientResponse;
+  /** For a call of a project helper, where in the body the value it returns is. Null when suss can't tell what the helper returns. */
+  placeInBody?: readonly string[] | null;
   /** The paths of the project wrapper the call runs, as its caller takes them, when the wrapper tests the status. */
   wrapperPaths?: readonly RawBranch[];
 }

@@ -433,3 +433,220 @@ export async function readsNickname(id: string) {
     expect(found).toEqual({ pairs: 1, misread: ["readsNickname"] });
   });
 });
+
+/** Two routes, and the second one puts its order under `data`. */
+const ORDERS_AND_PAGES = `openapi: 3.1.0
+info: { title: orders, version: "1" }
+paths:
+  /orders/{id}:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "404": { description: none, content: { application/json: { schema: { type: object, properties: { message: { type: string } } } } } }
+  /pages/{id}:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: object, required: [data], properties: { data: { $ref: "#/components/schemas/Order" } } } } } }
+components:
+  schemas:
+    Order: { type: object, required: [id], properties: { id: { type: string }, status: { type: string } } }
+`;
+
+const HELPERS = `
+import axios from "axios";
+
+export function returned(path: string) {
+  return fetch(path);
+}
+export async function awaited(path: string) {
+  return await fetch(path);
+}
+export async function checked(path: string) {
+  const r = await fetch(path);
+  if (!r.ok) {
+    throw new Error(r.statusText);
+  }
+  return r;
+}
+export async function oneOfTwo(path: string, body?: string) {
+  if (body === undefined) {
+    return fetch(path);
+  }
+  return fetch(path, { method: "PUT", body });
+}
+export async function throughAnother(path: string) {
+  return returned(path);
+}
+export class Api {
+  async method(path: string) {
+    return fetch(path);
+  }
+}
+export function axiosResponse(path: string) {
+  return axios.get(path);
+}
+
+export async function parsed(path: string) {
+  const r = await fetch(path);
+  return r.json();
+}
+export async function parsedThroughAnother(path: string) {
+  const r = await returned(path);
+  return r.json();
+}
+export async function axiosBody(path: string) {
+  const { data } = await axios.get(path);
+  return data;
+}
+export async function underData(path: string) {
+  const r = await fetch(path);
+  const body = await r.json();
+  return body.data;
+}
+
+export async function either(path: string, whole: boolean) {
+  const r = await fetch(path);
+  if (whole) {
+    return r;
+  }
+  return r.json();
+}
+export async function described(path: string) {
+  const r = await fetch(path);
+  return { sent: r.ok, code: r.status };
+}
+export async function writtenTwice(path: string) {
+  let r = await fetch(path);
+  if (r.status === 503) {
+    r = await fetch(path);
+  }
+  return r;
+}
+`;
+
+/** A caller of a helper that gets a fetch response, which uses three of its members, and one that reads a field the body lacks. */
+const getsResponse = (helper: string): string => {
+  const call = helper === "method" ? "new Api().method" : helper;
+  return `
+export async function ${helper}Members(id: string) {
+  const r = await ${call}(\`/orders/\${id}\`);
+  if (!r.ok) {
+    throw new Error(r.statusText);
+  }
+  return r.json();
+}
+export async function ${helper}Nickname(id: string) {
+  const r = await ${call}(\`/orders/\${id}\`);
+  if (r.status === 404) {
+    return r.url;
+  }
+  const order = await r.json();
+  return order.nickname;
+}
+`;
+};
+
+/** A caller of a helper that gets the order, which reads what the order has, and one that reads a field it lacks. */
+const getsOrder = (helper: string, route = "orders"): string => `
+export async function ${helper}Fields(id: string) {
+  const order = await ${helper}(\`/${route}/\${id}\`);
+  return [order.id, order.status];
+}
+export async function ${helper}Nickname(id: string) {
+  const order = await ${helper}(\`/${route}/\${id}\`);
+  return order.nickname;
+}
+`;
+
+describe("what the caller of a helper reads", () => {
+  const RESPONSE = [
+    "returned",
+    "awaited",
+    "checked",
+    "oneOfTwo",
+    "throughAnother",
+    "method",
+  ];
+
+  it("comes off the response or the body, whichever the helper returns", async () => {
+    const { misread } = await check(
+      {
+        ...typescriptManifest({ axios: "^1.23.0" }),
+        "openapi.yaml": ORDERS_AND_PAGES,
+        "src/api.ts": HELPERS,
+        "src/orders.ts": [
+          'import { Api, awaited, checked, oneOfTwo, returned, throughAnother } from "./api";',
+          ...RESPONSE.map(getsResponse),
+        ].join("\n"),
+        "src/bodies.ts": [
+          'import { axiosBody, axiosResponse, parsed, parsedThroughAnother, underData } from "./api";',
+          getsOrder("parsed"),
+          getsOrder("parsedThroughAnother"),
+          getsOrder("axiosBody"),
+          getsOrder("underData", "pages"),
+          `
+export async function axiosResponseMembers(id: string) {
+  const r = await axiosResponse(\`/orders/\${id}\`);
+  return [r.status, r.statusText, r.data.id];
+}
+export async function axiosResponseNickname(id: string) {
+  const r = await axiosResponse(\`/orders/\${id}\`);
+  return r.data.nickname;
+}
+`,
+        ].join("\n"),
+      },
+      "typescript",
+      ["fetch", "axios"],
+    );
+
+    expect(misread.sort()).toEqual(
+      [
+        ...RESPONSE,
+        "axiosResponse",
+        "parsed",
+        "parsedThroughAnother",
+        "axiosBody",
+        "underData",
+      ]
+        .map((helper) => `${helper}Nickname`)
+        .sort(),
+    );
+  });
+
+  it("isn't compared when suss can't tell what the helper returns", async () => {
+    const found = await check(
+      {
+        ...typescriptManifest({}),
+        "openapi.yaml": ORDERS_AND_PAGES,
+        "src/api.ts": HELPERS,
+        "src/orders.ts": `
+import { described, either, writtenTwice } from "./api";
+export async function asResponse(id: string) {
+  const r: any = await either(\`/orders/\${id}\`, true);
+  return [r.ok, r.url];
+}
+export async function asBody(id: string) {
+  const order: any = await either(\`/orders/\${id}\`, false);
+  return order.nickname;
+}
+export async function madeUp(id: string) {
+  const result = await described(\`/orders/\${id}\`);
+  return result.sent;
+}
+export async function lastOfTwo(id: string) {
+  const r = await writtenTwice(\`/orders/\${id}\`);
+  return [r.ok, r.url];
+}
+`,
+      },
+      "typescript",
+      ["fetch"],
+    );
+
+    // The four callers pair, and so do the two helpers with one caller.
+    expect(found).toEqual({ pairs: 6, misread: [] });
+  });
+});
