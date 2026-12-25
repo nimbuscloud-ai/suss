@@ -21,6 +21,7 @@ import { mergeReadShapes, pathsForCaller } from "@suss/extractor";
 import { recordFileDependency } from "./depTracking.js";
 import { namesTakenAgainIn } from "./helperArguments.js";
 import { substitutePredicate } from "./predicates.js";
+import { thenLikeCall } from "./promiseThen.js";
 import {
   collectParameterFieldAccesses,
   findResponseAccessor,
@@ -79,6 +80,44 @@ export interface HandedResponse {
 
 /** The helper a call hands the response or its parsed body to; null for any other call. */
 export function responseHandedAt(
+  call: CallExpression,
+  options: ResponseHandOffOptions,
+): HandedResponse | null {
+  return handedToCallback(call, options) ?? handedAsArgument(call, options);
+}
+
+/**
+ * The function that `.then(handle)` runs with the response. One written
+ * out there, `.then((res) => ...)`, is part of the caller already.
+ */
+function handedToCallback(
+  call: CallExpression,
+  options: ResponseHandOffOptions,
+): HandedResponse | null {
+  const chained = thenLikeCall(call);
+  const callback = call.getArguments()[0];
+  if (
+    chained?.method !== "then" ||
+    callback === undefined ||
+    Node.isArrowFunction(callback) ||
+    Node.isFunctionExpression(callback)
+  ) {
+    return null;
+  }
+  const response = handedValueOf(chained.receiver, options);
+  if (!isResponseValue(response, options)) {
+    return null;
+  }
+  const helper = projectFunction(options.resolution.resolveCallable(callback));
+  const parameter = helper?.getParameters()[0]?.getNameNode();
+  if (helper === null || !Node.isIdentifier(parameter)) {
+    return null;
+  }
+  recordFileDependency(helper.getSourceFile().getFilePath());
+  return { helper, passed: new Map([[parameter.getText(), response]]) };
+}
+
+function handedAsArgument(
   call: CallExpression,
   options: ResponseHandOffOptions,
 ): HandedResponse | null {
