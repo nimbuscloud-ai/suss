@@ -1,0 +1,8 @@
+{
+  "requests": [
+    { "route": "GET /packed/{}", "url": "/packed/1" },
+    { "route": "GET /packed/{}", "url": "/packed/full" },
+    { "route": "GET /checked/{}", "url": "/checked/1" },
+    { "route": "GET /checked/{}", "url": "/checked/full" }
+  ]
+}

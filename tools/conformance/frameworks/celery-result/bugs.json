@@ -1,0 +1,9 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/packed/{}" },
+      "removes": { "statuses": [500] },
+      "bug": "get() raises the SoldOutError that the task raised in the worker, and nothing catches it. suss doesn't say that the route can send 500."
+    }
+  ]
+}

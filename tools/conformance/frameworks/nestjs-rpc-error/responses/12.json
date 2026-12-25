@@ -1,0 +1,7 @@
+{
+  "packages": { "@nestjs/microservices": "12.7.6", "@nestjs/core": "12.7.6" },
+  "routes": [
+    { "method": "GET", "path": "/checked/{}", "statuses": [200, 409] },
+    { "method": "GET", "path": "/packed/{}", "statuses": [200, 500] }
+  ]
+}

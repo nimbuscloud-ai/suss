@@ -1,0 +1,10 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "resolver", "type": "Query", "field": "ticket" },
+      "removes": { "errors": ["Come back next week"] },
+      "adds": { "errors": ["No seats"] },
+      "bug": "The schema's rescue_from(SoldOutError) replaces the error, so a client gets \"Come back next week\". suss says it gets \"No seats\"."
+    }
+  ]
+}

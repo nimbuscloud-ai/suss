@@ -1,0 +1,41 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/packed/{}" },
+      "removes": { "statuses": [500] },
+      "bug": "The message handler throws an RpcException, and the sender gets its object as an error that nothing catches. suss doesn't say that the route can send 500."
+    },
+    {
+      "row": { "kind": "route", "path": "/checked/{}" },
+      "removes": { "statuses": [409] },
+      "adds": { "statuses": ["unread"] },
+      "bug": "The route takes the status from the error, and the 409 is in the RpcException of the message handler. suss says it couldn't read the status."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /checked/{}",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getChecked",
+        "statuses": [409]
+      },
+      "bug": "suss tells getChecked that its branch for 409 may never run, because it couldn't read the route's status."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /checked/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getChecked",
+        "statuses": ["unread"]
+      },
+      "bug": "The status that suss couldn't read, reported to the client."
+    }
+  ]
+}

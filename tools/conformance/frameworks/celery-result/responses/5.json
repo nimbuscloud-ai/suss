@@ -1,0 +1,7 @@
+{
+  "packages": { "celery": "5.7.0" },
+  "routes": [
+    { "method": "GET", "path": "/checked/{}", "statuses": [200, 409] },
+    { "method": "GET", "path": "/packed/{}", "statuses": [200, 500] }
+  ]
+}
