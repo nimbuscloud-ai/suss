@@ -2288,6 +2288,24 @@ describe("the comparisons, the class and the receiver a query reads, over the fa
     expect(opsAt("set").receiverValue?.()?.source?.()).toBe("client");
     expect(opsAt("send").receiverValue?.()).toBeNull();
   });
+
+  it("gives the calls that a later write of the name makes again", () => {
+    const db = new Database();
+    db.add("call", ["first", "Router"]);
+    db.add("call", ["again", "Router"]);
+    const facts = source({
+      db,
+      builtEarlier: (key) => (key === "router" ? ["first"] : []),
+    });
+    const earlier = (from: FactSource, key: string) =>
+      factValueOps(key, from)
+        .earlierCalls?.()
+        .map((call) => call.site?.());
+
+    expect(earlier(facts, "router")).toEqual(["first"]);
+    expect(earlier(facts, "again")).toEqual([]);
+    expect(earlier(source({ db }), "router")).toEqual([]);
+  });
 });
 
 describe("the columns a condition reads, over the facts", () => {

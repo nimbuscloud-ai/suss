@@ -93,7 +93,17 @@ describe("NameValues", () => {
     ]);
   });
 
-  it("binds a read to the last of several writes that build the same thing", () => {
+  it("binds a read to the one write that isn't a placeholder", () => {
+    expect(
+      factsFor(
+        "join",
+        { join: [at(1), at(2)] },
+        { [at(1)]: built("connect()"), [at(2)]: PLACEHOLDER },
+      ),
+    ).toEqual([`binds site, value of ${at(1)}`]);
+  });
+
+  it("keeps each write that builds the same thing, and says which come before the last", () => {
     const joins = { join: [at(3), at(1), at(2)] };
     const same = built("connect()");
     expect(
@@ -102,7 +112,14 @@ describe("NameValues", () => {
         [at(2)]: PLACEHOLDER,
         [at(3)]: same,
       }),
-    ).toEqual([`binds site, value of ${at(3)}`]);
+    ).toEqual([
+      "binds site, join",
+      `builtAgain value of ${at(1)}, value of ${at(3)}`,
+      `mayHold join, value of ${at(1)}`,
+      `mayHold join, value of ${at(2)}`,
+      `mayHold join, value of ${at(3)}`,
+      "writesAllStated join",
+    ]);
     expect(
       factsFor("join", joins, {
         [at(1)]: same,

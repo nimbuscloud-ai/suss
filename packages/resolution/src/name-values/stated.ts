@@ -51,9 +51,16 @@ interface Agreed {
   readonly differs: boolean;
   /** The last write in the source that builds the value the others build as well. A placeholder doesn't count. */
   readonly built: { readonly write: Point; readonly text: string } | null;
+  /** Whether more than one write builds that value, so a read may have any of several objects. */
+  readonly isBuiltAgain: boolean;
 }
 
-const NOTHING: Agreed = { isUnstated: false, differs: false, built: null };
+const NOTHING: Agreed = {
+  isUnstated: false,
+  differs: false,
+  built: null,
+  isBuiltAgain: false,
+};
 
 /** States what each read of one body has. */
 export class NameValues {
@@ -115,10 +122,29 @@ export class NameValues {
         ? this.written.valueOf(point)
         : null;
     }
-    const { isUnstated, differs, built } = agreed;
-    return isUnstated || differs || built === null
+    const { built, isBuiltAgain } = agreed;
+    return built === null || isBuiltAgain || !buildsOneThing(agreed)
       ? null
       : this.written.valueOf(built.write);
+  }
+
+  /** Says of each construction a join brings together that a later one builds the same thing. */
+  private stateBuiltAgain(db: Database, join: Point): void {
+    const agreed = this.agreed.get(join);
+    if (agreed?.isBuiltAgain !== true || !buildsOneThing(agreed)) {
+      return;
+    }
+    const last = agreed.built?.write;
+    for (const input of this.points.joins.get(join) ?? []) {
+      const { built } =
+        this.agreed.get(input) ?? agreedOnWrite(input, this.written);
+      if (built !== null && last !== undefined && built.write !== last) {
+        db.add("builtAgain", [
+          this.written.valueOf(built.write),
+          this.written.valueOf(last),
+        ]);
+      }
+    }
   }
 
   private stateSeveral(db: Database, from: Point): void {
@@ -130,6 +156,7 @@ export class NameValues {
       this.statedJoins.add(point);
       const isUnstated = this.agreed.get(point)?.isUnstated === true;
       db.add(isUnstated ? "writesUnstated" : "writesAllStated", [point]);
+      this.stateBuiltAgain(db, point);
       for (const input of this.points.joins.get(point) ?? []) {
         const only = this.onlyValueOf(input);
         if (only !== null) {
@@ -147,6 +174,11 @@ export class NameValues {
       }
     }
   }
+}
+
+/** Whether every write behind a join that isn't a placeholder builds the same thing. */
+function buildsOneThing({ isUnstated, differs }: Agreed): boolean {
+  return !isUnstated && !differs;
 }
 
 function agreedOnWrite(write: Point, written: WrittenPoints): Agreed {
@@ -185,6 +217,10 @@ function bothAgree(a: Agreed, b: Agreed): Agreed {
       b.differs ||
       (a.built !== null && b.built !== null && a.built.text !== b.built.text),
     built: laterOf(a.built, b.built),
+    isBuiltAgain:
+      a.isBuiltAgain ||
+      b.isBuiltAgain ||
+      (a.built !== null && b.built !== null && a.built.write !== b.built.write),
   };
 }
 
