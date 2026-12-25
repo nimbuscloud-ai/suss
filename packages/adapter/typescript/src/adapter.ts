@@ -3104,10 +3104,6 @@ function buildCallerSummary(
       { kind: "throw", match: { type: "throwExpression" }, extraction: {} },
     ],
     inputMapping: { type: "positionalParams", params: [] },
-    // Empty rather than absent. The wrapper already unwrapped the
-    // response, so every property a caller reads is a body field, and
-    // absent would let the fallback drop `status` and `headers`.
-    responseSemantics: [],
   };
 
   const wrapperPaths = wrapperStatusPaths(wrapper.summary);
@@ -3118,6 +3114,9 @@ function buildCallerSummary(
     callSite: {
       callExpression: callExpr,
       methodName: wrapper.summary.identity.name,
+      // The wrapper already unwrapped the response, so every property a
+      // caller reads is a body field, `status` included.
+      response: { body: [] },
       ...(wrapperPaths === null ? {} : { wrapperPaths }),
     },
   };
