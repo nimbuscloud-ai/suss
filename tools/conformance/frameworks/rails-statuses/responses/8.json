@@ -1,0 +1,32 @@
+{
+  "packages": { "rails": "8.1.3.1" },
+  "routes": [
+    { "method": "GET", "path": "/begin-else/{}", "statuses": [201, 404] },
+    { "method": "GET", "path": "/begin-value/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/block-return/{}", "statuses": [200, 409] },
+    { "method": "GET", "path": "/block-writes/{}", "statuses": [200, 409] },
+    { "method": "GET", "path": "/break-value/{}", "statuses": [404, 410] },
+    { "method": "GET", "path": "/case-in/{}", "statuses": [200, 422, 500] },
+    { "method": "GET", "path": "/case-value/{}", "statuses": [200, 409, 410] },
+    { "method": "GET", "path": "/catch-throw/{}", "statuses": [200, 409] },
+    {
+      "method": "GET",
+      "path": "/changed-by-modifier/{}",
+      "statuses": [404, 410]
+    },
+    { "method": "GET", "path": "/changed-in-arm/{}", "statuses": [404, 410] },
+    { "method": "GET", "path": "/endless/{}", "statuses": [204] },
+    { "method": "GET", "path": "/ensure-return/{}", "statuses": [404] },
+    { "method": "GET", "path": "/if-value-return/{}", "statuses": [200, 402] },
+    { "method": "GET", "path": "/if-value/{}", "statuses": [200, 402] },
+    { "method": "GET", "path": "/last-status/{}", "statuses": [201, 202] },
+    { "method": "GET", "path": "/loop-break/{}", "statuses": [200, 503] },
+    { "method": "GET", "path": "/or-equals/{}", "statuses": [409] },
+    { "method": "GET", "path": "/or-return/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/rescue-modifier/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/retries/{}", "statuses": [200, 503] },
+    { "method": "GET", "path": "/two-targets/{}", "statuses": [409] },
+    { "method": "GET", "path": "/unless-else/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/unpacked/{}", "statuses": [409] }
+  ]
+}

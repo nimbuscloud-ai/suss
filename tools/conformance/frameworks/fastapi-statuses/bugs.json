@@ -1,0 +1,192 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/changed-in-arm/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 410] },
+      "bug": "code is 404, or 410 when the if ran. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/changed-in-loop/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 409] },
+      "bug": "code is 404, or 409 when the loop changed it. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/choice/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 410] },
+      "bug": "code is 404 or 410, chosen in one expression. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/match/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 409, 410] },
+      "bug": "Each case of the match gives code another status. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/nonlocal/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 409] },
+      "bug": "code is 404, or 409 after change() ran, which writes it through nonlocal. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/or-default/{}"
+      },
+      "removes": { "statuses": [410] },
+      "bug": "code is what the request sends, or 409 without one. suss takes it to be 409 every time, so the 410 for any other code is missing."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/own-manager/{}"
+      },
+      "adds": { "statuses": [404] },
+      "bug": "swallow is the project's own context manager, and it catches the error raised under its with, so the route never sends 404. suss lists the 404 anyway."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/two-arms/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [404, 410] },
+      "bug": "code is 404 or 410, depending on which arm of the if ran. suss doesn't read a status that can have more than one value, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/unpacked/{}"
+      },
+      "adds": { "statuses": ["unread"] },
+      "removes": { "statuses": [409] },
+      "bug": "code gets 409 from a tuple, in code, why = 409, \"taken\". suss doesn't read a status that a name gets this way, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/walrus/{}"
+      },
+      "removes": { "statuses": [410] },
+      "bug": "The second raise sends 410, since code isn't 404 there. suss leaves the 410 out."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /changed-in-arm/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getChangedInArm",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getChangedInArm that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /changed-in-loop/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getChangedInLoop",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getChangedInLoop that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /choice/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getChoice",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getChoice that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /match/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getMatch",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getMatch that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /nonlocal/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getNonlocal",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getNonlocal that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /two-arms/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getTwoArms",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getTwoArms that it isn't sure about this route, because it didn't read one of its statuses."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /unpacked/{}",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getUnpacked",
+        "statuses": ["unread"]
+      },
+      "bug": "suss tells getUnpacked that it isn't sure about this route, because it didn't read one of its statuses."
+    }
+  ]
+}
