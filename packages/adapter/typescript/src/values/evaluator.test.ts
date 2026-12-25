@@ -175,6 +175,10 @@ describe("operators", () => {
     expect(constant("export const subject = 1 !== 1;")).toBe(false);
     expect(constant("export const subject = 1 != 2;")).toBe(true);
     expect(constant("export const subject = !true;")).toBe(false);
+    expect(constant('export const subject = "a" === undefined;')).toBe(false);
+    expect(constant("export const subject = null === undefined;")).toBe(false);
+    expect(constant("export const subject = null == undefined;")).toBe(true);
+    expect(constant('export const subject = "a" != null;')).toBe(true);
   });
 
   it("takes the resolvable side of a fallback", () => {
