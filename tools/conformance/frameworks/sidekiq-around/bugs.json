@@ -1,0 +1,23 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "end", "unit": "FetchRatesJob#perform" },
+      "instead": { "ends": ["returns"] },
+      "bug": "ClosedBanks leaves the job out for a closed bank, and KnownBanks raises UnknownBank before it runs. suss doesn't read the server middleware, so it says the job always runs and returns."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "FetchRatesJob#perform",
+        "channel": "ShowRatesJob"
+      },
+      "instead": { "sent": "always" },
+      "bug": "The middleware keeps the job from running for some banks, and then it queues nothing. suss says it always queues ShowRatesJob."
+    },
+    {
+      "row": { "kind": "end", "unit": "ShowRatesJob#perform" },
+      "instead": { "ends": ["returns"] },
+      "bug": "The same middleware runs around this job too. suss says it always runs and returns."
+    }
+  ]
+}

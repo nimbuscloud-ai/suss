@@ -1,0 +1,40 @@
+{
+  "requests": [
+    {
+      "producer": "RatesController.fetchRates",
+      "args": [{ "bank": "open", "user": "Ada" }]
+    },
+    {
+      "producer": "RatesController.fetchRates",
+      "args": [{ "bank": "closed", "user": "Ada" }]
+    },
+    {
+      "producer": "RatesController.fetchRates",
+      "args": [{ "bank": "other", "user": "Ada" }]
+    },
+    {
+      "producer": "RatesController.showRates",
+      "args": [{ "bank": "open", "user": "Ada" }]
+    },
+    {
+      "producer": "RatesController.showRates",
+      "args": [{ "bank": "closed", "user": "Ada" }]
+    },
+    {
+      "producer": "RatesController.showRates",
+      "args": [{ "bank": "open", "user": null }]
+    },
+    {
+      "producer": "RatesController.fetchRates",
+      "args": [{ "bank": "other", "user": null }]
+    },
+    {
+      "producer": "BanksController.findBank",
+      "args": [{ "bank": "open", "user": null }]
+    },
+    {
+      "producer": "BanksController.findBank",
+      "args": [{ "bank": "closed", "user": null }]
+    }
+  ]
+}

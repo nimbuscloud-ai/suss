@@ -1,0 +1,24 @@
+{
+  "packages": { "sidekiq": "7.3.10" },
+  "routes": [],
+  "accesses": [],
+  "ends": [
+    {
+      "unit": "FetchRatesJob#perform",
+      "ends": ["raises UnknownBank", "returns", "skipped"]
+    },
+    {
+      "unit": "ShowRatesJob#perform",
+      "ends": ["raises UnknownBank", "returns", "skipped"]
+    }
+  ],
+  "sends": [
+    {
+      "messageBus": "sidekiq",
+      "producer": "FetchRatesJob#perform",
+      "channel": "ShowRatesJob",
+      "payload": ["$0"],
+      "sent": "sometimes"
+    }
+  ]
+}

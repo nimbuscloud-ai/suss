@@ -21,6 +21,16 @@ export interface UnitRun {
   readonly channels: readonly string[];
   /** The class of the error the caller gets, or null when the unit returns. */
   readonly error: string | null;
+  /** True when code around the unit left it out, so its body never ran. */
+  readonly skipped?: boolean;
+}
+
+function endOf(run: UnitRun): string {
+  if (run.error !== null) {
+    return `raises ${run.error}`;
+  }
+
+  return run.skipped === true ? "skipped" : "returns";
 }
 
 function groupedBy<T>(
@@ -84,11 +94,7 @@ export function endRows(runs: readonly UnitRun[]): EndRow[] {
   return [...groupedBy(runs, (run) => run.unit)].map(([unit, own]) => ({
     kind: "end",
     unit,
-    ends: sortedSet(
-      own.map((run) =>
-        run.error === null ? "returns" : `raises ${run.error}`,
-      ),
-    ),
+    ends: sortedSet(own.map(endOf)),
   }));
 }
 

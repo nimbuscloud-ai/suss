@@ -1,0 +1,9 @@
+{
+  "protocol": "store",
+  "lang": "typescript",
+  "packs": ["nestjs-microservices", "node"],
+  "install": "npm",
+  "start": ["npm", "run", "start"],
+  "packages": ["@nestjs/microservices", "@nestjs/core"],
+  "versions": ["11", "12"]
+}

@@ -128,7 +128,7 @@ Store apps (`"protocol": "store"` in `app.json`) are about a library that writes
 | list | contents |
 |---|---|
 | `accesses` | each table a unit reads or writes, with the columns, the filters, and whether a write is `kept` `always`, `sometimes` or `never` over the unit's requests |
-| `ends` | `returns`, or `raises` and the class of the error |
+| `ends` | `returns`, `raises` and the class of the error, or `skipped` when a middleware, guard or callback kept the unit from running |
 | `sends` | the jobs a unit queues, as in a queue app, and whether the job is `sent` `always` or `sometimes` over the unit's requests |
 
 The apps about retries, `activejob-errors`, `bullmq-errors` and `celery-errors`, use the same protocol. Their `serve` file runs a job until the library is done with it, and adds a `failure` to the reply. The recording then has a `failures` list: for each unit and class of error, how often the job ran, and whether it `fails` or the error is `dropped`. suss doesn't record retries yet, so `bugs.json` has every one of these rows.

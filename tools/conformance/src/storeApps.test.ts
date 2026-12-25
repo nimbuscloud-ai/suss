@@ -73,6 +73,14 @@ describe("endRows", () => {
   });
 });
 
+describe("endRows for a unit that something else runs", () => {
+  it("tells a run that was left out from one that returned", () => {
+    expect(endRows([run([]), { ...run([]), skipped: true }])).toEqual([
+      { kind: "end", unit: "create", ends: ["returns", "skipped"] },
+    ]);
+  });
+});
+
 describe("withSent", () => {
   it("says whether every run of the unit sends the job", () => {
     const send = { producer: "create", channel: "Remind" };

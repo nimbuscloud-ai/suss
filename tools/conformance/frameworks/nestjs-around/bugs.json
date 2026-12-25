@@ -1,0 +1,19 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "end", "unit": "RatesController.fetchRates" },
+      "instead": { "ends": ["returns"] },
+      "bug": "The guard on the class raises SignedOut, the one on the method raises UnknownBank, and the global interceptor leaves out a closed bank. suss says the handler always runs and returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "RatesController.showRates" },
+      "instead": { "ends": ["returns"] },
+      "bug": "The guard on the class raises SignedOut, and the global interceptor leaves out a closed bank. suss says the handler always runs and returns."
+    },
+    {
+      "row": { "kind": "end", "unit": "BanksController.findBank" },
+      "removes": { "ends": ["skipped"] },
+      "bug": "The global interceptor leaves out a closed bank for every controller. suss says the handler always runs."
+    }
+  ]
+}

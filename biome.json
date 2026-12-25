@@ -120,6 +120,7 @@
     {
       "includes": [
         "tools/conformance/frameworks/nestjs/**",
+        "tools/conformance/frameworks/nestjs-around/**",
         "tools/conformance/frameworks/nestjs-graphql/**",
         "tools/conformance/frameworks/nestjs-microservices/**",
         "tools/conformance/frameworks/typeorm/**"

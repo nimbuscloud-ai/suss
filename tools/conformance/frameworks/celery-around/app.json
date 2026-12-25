@@ -1,0 +1,9 @@
+{
+  "protocol": "store",
+  "lang": "python",
+  "packs": ["celery"],
+  "install": "pip",
+  "start": [".venv/bin/python", "serve.py"],
+  "packages": ["celery"],
+  "versions": ["5"]
+}

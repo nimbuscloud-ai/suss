@@ -1,0 +1,26 @@
+{
+  "packages": { "celery": "5.7.0" },
+  "routes": [],
+  "accesses": [],
+  "ends": [
+    { "unit": "fetch_rates", "ends": ["returns", "skipped"] },
+    { "unit": "show_rates", "ends": ["returns", "skipped"] },
+    { "unit": "compare_rates", "ends": ["raises UnknownBank", "returns"] }
+  ],
+  "sends": [
+    {
+      "messageBus": "celery",
+      "producer": "compare_rates",
+      "channel": "rates.show",
+      "payload": ["$0"],
+      "sent": "sometimes"
+    },
+    {
+      "messageBus": "celery",
+      "producer": "fetch_rates",
+      "channel": "rates.show",
+      "payload": ["$0"],
+      "sent": "sometimes"
+    }
+  ]
+}
