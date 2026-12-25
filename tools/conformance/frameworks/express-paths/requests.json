@@ -1,0 +1,21 @@
+{
+  "requests": [
+    { "route": "GET /health", "url": "/health" },
+    { "route": "GET /pages/home", "url": "/pages/home" },
+    { "route": "GET /pages/about", "url": "/pages/about" },
+    { "route": "GET /page", "url": "/page", "unserved": true },
+    { "route": "POST /pkg/reports", "url": "/pkg/reports" },
+    { "route": "GET /v2/items", "url": "/v2/items" },
+    { "route": "GET /api/sales/eu/orders", "url": "/api/sales/eu/orders" },
+    {
+      "route": "GET /api/sales/eu/lines",
+      "url": "/api/sales/eu/lines",
+      "unserved": true
+    },
+    { "route": "GET /by-key/west/stock", "url": "/by-key/west/stock" },
+    {
+      "route": "GET /taken-apart/emea/orders",
+      "url": "/taken-apart/emea/orders"
+    }
+  ]
+}

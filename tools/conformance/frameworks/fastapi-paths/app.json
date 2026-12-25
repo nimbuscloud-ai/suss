@@ -1,0 +1,34 @@
+{
+  "lang": "python",
+  "packs": ["fastapi", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "-m", "pathsapp.main"],
+  "env": {
+    "PYTHONPATH": "vendor",
+    "MOUNT_BASE": "/v2",
+    "AREA": "sales/eu",
+    "REGION": "west"
+  },
+  "packages": ["fastapi"],
+  "versions": ["0"],
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /page",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "getBadPage"
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /api/{}/lines",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "getAreaLines"
+    }
+  ]
+}
