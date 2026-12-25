@@ -509,6 +509,25 @@ describe("a function in a body", () => {
     ).toEqual(["b"]);
   });
 
+  it("waits for the second name too when a write gives it one", () => {
+    const steps =
+      (mentioned: "f" | "g") =>
+      (x: Variable, body: MadeBody): Step[] => {
+        const [f, g] = [body.declare("f"), body.declare("g")];
+        const inner = functionIn(body, { reads: [x] }, () => [run(read(x))]);
+        return [
+          write(x, "a"),
+          write(f, "f", inner),
+          write(g, "g", read(f, "f again")),
+          write(x, "b"),
+          run(call(read(mentioned === "f" ? f : g, "call"))),
+          write(x, "c"),
+        ];
+      };
+    expect(writesAt(steps("g"))).toEqual(["b", "c"]);
+    expect(writesAt(steps("f"))).toEqual(["b", "c"]);
+  });
+
   it("waits for the name of its class when it's a method", () => {
     let order: Variable | null = null;
     expect(
