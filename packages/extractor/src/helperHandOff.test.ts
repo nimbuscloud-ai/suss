@@ -11,12 +11,12 @@ import {
   handOffAt,
   handOffEnding,
   helperPathsOnVariables,
-  mergeReadShapes,
   onHelperNamesAsText,
   reachingEnd,
   splitAtHandOffs,
 } from "./helperHandOff.js";
 import { assembleSummary } from "./index.js";
+import { mergeReadShapes } from "./mergedReads.js";
 import { writtenReading } from "./reading.js";
 
 import type { TypeShape, ValueRef } from "@suss/behavioral-ir";
