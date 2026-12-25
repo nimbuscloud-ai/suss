@@ -63,6 +63,9 @@
       "path": "../../packages/framework/nestjs-rest/tsconfig.typecheck.json"
     },
     {
+      "path": "../../packages/framework/rails/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../packages/framework/react/tsconfig.typecheck.json"
     },
     {
