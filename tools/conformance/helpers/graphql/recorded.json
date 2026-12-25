@@ -1,0 +1,249 @@
+{
+  "plain-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"]
+      }
+    ]
+  },
+  "default-param": {
+    "typescript": [
+      {
+        "caller": "defaultOrder",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"]
+      }
+    ]
+  },
+  "object-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"]
+      }
+    ]
+  },
+  "class-method": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"]
+      }
+    ]
+  },
+  "chained-helpers": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"]
+      }
+    ]
+  },
+  "imported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"]
+      }
+    ]
+  },
+  "operation-kind-param": {
+    "typescript": [
+      {
+        "caller": "loadOrder",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "createOrder",
+        "operationType": "mutation",
+        "operationName": "CreateOrder",
+        "fields": ["createOrder.id", "createOrder.status"]
+      }
+    ]
+  },
+  "variables-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"],
+        "variables": ["id"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"],
+        "variables": ["email"]
+      }
+    ]
+  },
+  "unknown-arg": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "dynamicQuery",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"],
+        "unknown": true
+      }
+    ]
+  },
+  "reassigned-param": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOverride",
+        "fields": ["override.id", "override.status"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetOverride",
+        "fields": ["override.id", "override.status"]
+      }
+    ]
+  },
+  "conditional-param": {
+    "typescript": [
+      {
+        "caller": "loadItem",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "loadItem",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"]
+      }
+    ]
+  },
+  "dict-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"],
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "library-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"],
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "spread-caller": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "users",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"],
+        "mayBeUnread": true
+      }
+    ]
+  },
+  "exported-helper": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "operationType": "query",
+        "operationName": "GetOrder",
+        "fields": ["order.id", "order.total"]
+      },
+      {
+        "caller": "runQuery",
+        "operationType": "query",
+        "operationName": "GetUser",
+        "fields": ["user.email", "user.id"],
+        "unknown": true
+      }
+    ]
+  }
+}

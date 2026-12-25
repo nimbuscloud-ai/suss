@@ -23,8 +23,8 @@ import {
   gradeHelperCase,
   HELPER_CASES_BY_KIND,
   HELPER_KINDS,
-  HELPER_LANGUAGES,
-  HELPER_RUNNERS,
+  HELPER_LANGUAGES_BY_KIND,
+  helperRunnerFor,
   normalizeRecorded,
   readHelperBugs,
   readRecordedFile,
@@ -504,6 +504,76 @@ describe("gradeHelperCase", () => {
       [],
     );
   });
+
+  it("grades GraphQL operation type, name, selected fields, and variables", () => {
+    const gqlSpec: HelperCaseSpec = {
+      name: "variables-param",
+      description: "test",
+      helpers: ["runQuery"],
+      invocations: [{ caller: "orders", recordVariables: true }],
+    };
+    const expected: readonly ExpectedAccess[] = [
+      {
+        caller: "orders",
+        verb: "query",
+        target: "GetOrder",
+        fields: ["order.id", "order.total"],
+        variables: ["id"],
+      },
+    ];
+    expect(
+      gradeHelperCase("graphql", gqlSpec, "typescript", expected, [
+        {
+          unit: "orders",
+          verb: "query",
+          target: "GetOrder",
+          fields: ["order.id", "order.total"],
+          variables: ["id"],
+          confidence: "high",
+        },
+      ]).verdict,
+    ).toBe("right");
+
+    const missingFields = gradeHelperCase(
+      "graphql",
+      gqlSpec,
+      "typescript",
+      expected,
+      [
+        {
+          unit: "orders",
+          verb: "query",
+          target: "GetOrder",
+          fields: ["order.id"],
+          variables: ["id"],
+          confidence: "high",
+        },
+      ],
+    );
+    expect(missingFields.verdict).toBe("in doubt");
+    expect(missingFields.detail).toBe("orders query GetOrder fields unread");
+
+    const extraField = gradeHelperCase(
+      "graphql",
+      gqlSpec,
+      "typescript",
+      expected,
+      [
+        {
+          unit: "orders",
+          verb: "query",
+          target: "GetOrder",
+          fields: ["order.id", "order.total", "user.email"],
+          variables: ["id"],
+          confidence: "high",
+        },
+      ],
+    );
+    expect(extraField.verdict).toBe("wrong");
+    expect(extraField.detail).toBe(
+      "extra fields [user.email] on orders query GetOrder",
+    );
+  });
 });
 
 describe("gradeCallerList", () => {
@@ -590,6 +660,7 @@ describe("gradeCallerList", () => {
 for (const kind of HELPER_KINDS) {
   describe(`helpers/${kind} conformance`, () => {
     const cases = HELPER_CASES_BY_KIND[kind];
+    const languages = HELPER_LANGUAGES_BY_KIND[kind];
     const recorded = readRecordedFile(kind);
     const bugs = readHelperBugs(kind);
     const bugMap = new Map(
@@ -599,7 +670,7 @@ for (const kind of HELPER_KINDS) {
     it(`lists only valid case/language pairs in helpers/${kind}/bugs.json`, () => {
       const valid = new Set(
         cases.flatMap((spec) =>
-          HELPER_LANGUAGES.map((lang) => `${spec.name}/${lang}`),
+          languages.map((lang) => `${spec.name}/${lang}`),
         ),
       );
       for (const entry of bugs) {
@@ -611,7 +682,7 @@ for (const kind of HELPER_KINDS) {
     });
 
     for (const spec of cases) {
-      for (const language of HELPER_LANGUAGES) {
+      for (const language of languages) {
         const id = `${spec.name}/${language}`;
         const known = bugMap.get(id);
 
@@ -631,7 +702,7 @@ for (const kind of HELPER_KINDS) {
           try {
             const summaries = await extractCopyAsync(
               caseDir(kind, spec.name, language),
-              HELPER_RUNNERS[kind][language],
+              helperRunnerFor(kind, language),
               out,
             );
             const extracted = extractHelperAccesses(kind, summaries);
