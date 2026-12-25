@@ -1,19 +1,19 @@
-import { SyntaxKind, ts } from "ts-morph";
+import { Node, SyntaxKind, ts } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { enumerateStructuredPaths, UnmodeledFlow } from "@suss/extractor";
-import { type Language, pointsOf, statementsOf } from "@suss/resolution";
+import { pointsOf, statementsOfBody } from "@suss/resolution";
 import { createTestProject } from "@suss/test-project";
 
+import { bodiesIn } from "../body/index.js";
 import { lowerFunctionBody } from "../paths/lowering.js";
 import { declarationBehind } from "../resolve/declarationBehind.js";
 import { NO_RUNTIME_SPELLINGS, nodeId } from "./extract.js";
-import { flowOf, hasFlow } from "./nameFlow.js";
 import { linesSeen, randomNameProgram } from "./randomNamePrograms.js";
-import { rewrittenNamesIn, unsetReadsOf } from "./rewrittenNames.js";
+import { rewrittenNamesIn, type Span, unsetReadsOf } from "./rewrittenNames.js";
 import { ResolutionStore } from "./store.js";
 
-import type { Block, Node, SourceFile } from "ts-morph";
+import type { Block, SourceFile } from "ts-morph";
 
 function fileOf(source: string, name = "/mod.ts"): SourceFile {
   return createTestProject().createSourceFile(name, source);
@@ -154,6 +154,37 @@ describe("a read of a local written more than once", () => {
   });
 });
 
+describe("a read of a local declared without a value", () => {
+  it.each([
+    ["may be unset", "let x; if (c) { x = f; } see(x);", true],
+    ["may be unset in a chain", "let x; if (c) { x = f; } see(x?.name);", true],
+    ["may be unset in a loop", "for (;;) { let x; see(x); x = f; }", true],
+    ["has a value after every write", "let x; x = f; see(x);", false],
+    [
+      "has a value once a test has seen one",
+      "function run(c) { let x; if (c) { x = f; } if (!x) return; see(x); }",
+      false,
+    ],
+    [
+      "has a value in the arm of a test that has seen one",
+      "let x; if (c) { x = f; } if (d && x != null) { see(x); }",
+      false,
+    ],
+    [
+      "may be unset after a test on something else",
+      "let x; if (c) { x = f; } if (d || x) { see(x); }",
+      true,
+    ],
+  ])("%s", (_what, source, mayBeUnset) => {
+    const store = new ResolutionStore();
+    const read = seenReadIn(fileOf(source));
+    const name = Node.isPropertyAccessExpression(read)
+      ? read.getExpression()
+      : read;
+    expect(store.mayBeUnset(name)).toBe(mayBeUnset);
+  });
+});
+
 const PROGRAMS = 150;
 
 /** The line a key's node starts on, for a file of random code. */
@@ -190,7 +221,7 @@ describe("random programs", () => {
         const isExact = !block.getDescendants().some(mayGoOnInPaths);
         if (ends === true || (ends === false && isExact)) {
           ended += Number(ends);
-          expect(endsInWalk(block), block.getText()).toBe(ends);
+          expect(endsInBody(block), block.getText()).toBe(ends);
         }
       }
     }
@@ -206,17 +237,17 @@ const mayGoOnInPaths = ({ compilerNode }: Node): boolean =>
   (ts.isTryStatement(compilerNode) && compilerNode.finallyBlock !== undefined);
 
 /**
- * The lines the walk lists for each read of a rewritten name, by the read's line and name.
+ * The lines suss lists for each read of a rewritten name, by the read's line and name.
  * A 0 is a value no line wrote: what a caller passes, or a `let` that is still undefined.
  */
 function linesListedIn(file: SourceFile): Map<string, Set<number>> {
   const listed = new Map<string, Set<number>>();
   const keys = {
     exitCalls: [],
-    keyOf: (node: ts.Node) => `${node.getStart(file.compilerNode)}-${node.end}`,
+    keyAt: ({ start, end }: Span) => `${start}-${end}`,
   };
-  const walk = rewrittenNamesIn(file, keys);
-  if (walk === null) {
+  const rewritten = rewrittenNamesIn(file, keys);
+  if (rewritten === null) {
     return listed;
   }
   const unset = new Set(
@@ -224,23 +255,33 @@ function linesListedIn(file: SourceFile): Map<string, Set<number>> {
       .getDescendantsOfKind(SyntaxKind.VariableDeclaration)
       .flatMap((one) => [...unsetReadsOf(one, keys)]),
   );
-  const { language, points } = walk;
+  const { locals, points } = rewritten;
+  // Which name is which comes from the compiler here, so that a scope the
+  // body has wrong shows as a read without its lines.
+  const declared = new Set<ts.Node>(
+    locals.flatMap(({ declarations }) =>
+      declarations.map((one) => one.compilerNode),
+    ),
+  );
+  const checker = file.getProject().getTypeChecker().compilerObject;
   const parameters = new Set(
     file
       .getDescendantsOfKind(SyntaxKind.Parameter)
       .map((one) => one.getNameNode().getStart()),
   );
   for (const name of file.getDescendantsOfKind(SyntaxKind.Identifier)) {
-    if (language.nameAt(name.compilerNode, "read") === null) {
+    const behind = symbolOf(name.compilerNode, checker)?.declarations ?? [];
+    if (!behind.some((one) => declared.has(one))) {
       continue;
     }
     const read = `${lineOf(file, name.getStart())} ${name.getText()}`;
     const lines = listed.get(read) ?? new Set();
     listed.set(read, lines);
-    if (unset.has(keys.keyOf(name.compilerNode))) {
+    const key = keys.keyAt({ start: name.getStart(), end: name.getEnd() });
+    if (unset.has(key)) {
       lines.add(0);
     }
-    const point = points.reads.get(language.keyOf(name.compilerNode));
+    const point = points.reads.get(key);
     const found = new Set(point === undefined || point === null ? [] : [point]);
     for (const one of found) {
       const inputs = points.joins.get(one);
@@ -252,6 +293,17 @@ function linesListedIn(file: SourceFile): Map<string, Set<number>> {
     }
   }
   return listed;
+}
+
+/** The local a name refers to. In `{ url }` the checker gives a name the property's symbol. */
+function symbolOf(
+  name: ts.Identifier,
+  checker: ts.TypeChecker,
+): ts.Symbol | undefined {
+  const { parent } = name;
+  return ts.isShorthandPropertyAssignment(parent) && parent.name === name
+    ? checker.getShorthandAssignmentValueSymbol(parent)
+    : checker.getSymbolAtLocation(name);
 }
 
 /** Whether nothing after the block runs, by the paths the summaries are made of. Null for a block they don't read. */
@@ -271,47 +323,31 @@ function endsInPaths(block: Block): boolean | null {
   }
 }
 
-/** The same by the walk of names: whether a read written after the block has a path to it. */
-function endsInWalk(block: Block): boolean {
-  const after = ts.factory.createIdentifier("after");
-  const language: Language<ts.Node> = {
-    flowOf,
-    childrenOf: (node) => {
-      const children: ts.Node[] = [];
-      node.forEachChild((child) => {
-        children.push(child);
-      });
-      return children;
-    },
-    nameAt: (node) => (node === after ? "after" : null),
-    keyOf: () => "after",
-    startsNew: () => false,
-    functionNamed: () => null,
-  };
-  const statements = statementsOf(
-    [...block.compilerNode.statements, after],
-    language,
+/** The same by the steps of a body: whether a read written after the block has a path to it. */
+function endsInBody(block: Block): boolean {
+  const labels = block
+    .getAncestors()
+    .filter(Node.isLabeledStatement)
+    .map((one) => `${one.getLabel().getText()}: `);
+  const source = ts.createSourceFile(
+    "after.js",
+    `async function* run() {
+       let after;
+       ${labels.join("")}for (;;) { ${block.getText()} after; }
+     }`,
+    ts.ScriptTarget.Latest,
+    true,
   );
-  return !pointsOf(statements, "join").reads.has("after");
+  const [run] = source.statements;
+  const { body } = bodiesIn("after.js", source).of(run as ts.Statement);
+  const statements = statementsOfBody(body, {
+    nameOf: ({ name }) => (name === "after" ? name : null),
+    keyOf: (_place, use) => use,
+  });
+  return !pointsOf(statements, "join").reads.has("read");
 }
 
-describe("the table of constructs", () => {
-  it("says how every kind of statement runs", () => {
-    // The compiler makes these two itself, and no source has one.
-    const neverWritten = new Set([
-      SyntaxKind.NotEmittedStatement,
-      SyntaxKind.MissingDeclaration,
-    ]);
-    const missing = Object.values(SyntaxKind).filter(
-      (kind): kind is SyntaxKind =>
-        typeof kind === "number" &&
-        ts.isStatement({ kind } as ts.Node) &&
-        !neverWritten.has(kind) &&
-        !hasFlow(kind),
-    );
-    expect(missing.map((kind) => SyntaxKind[kind])).toEqual([]);
-  });
-
+describe("the order of a file", () => {
   it("hides nothing behind a statement whose names can't be told", () => {
     expect(seenIn("let x = f; x = g; with (o) { x = h; } see(x);")).toEqual([
       "?",

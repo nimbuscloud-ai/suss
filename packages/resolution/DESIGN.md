@@ -912,13 +912,10 @@ it, so that an adapter can say `elementOf` or `entersAs` about it. The
 read, or the join, then has `writesUnstated`.
 
 The walk goes through the few statements in `statements.ts` in order,
-with one point for each name. There are two ways to get them. For Python
-and Ruby, `statementsOfBody` makes them from the function's body, which
-`src/body/README.md` describes. The TypeScript adapter supplies a table
-from its node types to a `Flow`, which says how a construct runs:
-which parts come first, which may be skipped, which go round, and where
-it leaves. Syntax that the body or the table doesn't know may run any
-part of itself, so nothing written before it is hidden.
+with one point for each name. `statementsOfBody` makes them from the
+function's body, which `src/body/README.md` describes. Syntax that the
+body doesn't know may run any part of itself, so nothing written before
+it is hidden.
 
 - At the top of a loop a name has a join of what it had before the loop
   and what the end of a round leaves in it.

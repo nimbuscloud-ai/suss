@@ -115,7 +115,7 @@ import {
   importEqualsSpecifierOf,
 } from "./moduleLoads.js";
 import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
-import { nameValuesIn } from "./rewrittenNames.js";
+import { nameValuesIn, type Span } from "./rewrittenNames.js";
 import { specifierTargets } from "./specifierTargets.js";
 
 import type { Database } from "@suss/datalog";
@@ -232,26 +232,29 @@ export function createNodeTable(
 }
 
 export function nodeId(node: Node): string {
+  const raw = node.compilerNode;
   // One string per node, shared by every fact that mentions it, where a
   // fresh one per call kept a copy in each fact.
-  const known = idByNode.get(node.compilerNode);
-  return known ?? rawNodeId(node.compilerNode, node.getSourceFile());
-}
-
-/** `nodeId`, for a compiler node of the file. */
-export function rawNodeId(raw: ts.Node, file: SourceFile): string {
   const known = idByNode.get(raw);
   if (known !== undefined) {
     return known;
   }
-  // Start alone is ambiguous: a call and its callee, or a declaration
-  // and its name, begin at the same offset. The end disambiguates.
-  const id = `${file.getFilePath()}:${raw.getStart(file.compilerNode)}-${raw.getEnd()}`;
+  const file = node.getSourceFile();
+  const start = raw.getStart(file.compilerNode);
+  const id = nodeIdAt({ start, end: raw.getEnd() }, file);
   idByNode.set(raw, id);
   return id;
 }
 
 const idByNode = new WeakMap<ts.Node, string>();
+
+/**
+ * `nodeId`, for a reader that has the place of a node. Start alone is
+ * ambiguous: a call and its callee, or a declaration and its name, begin
+ * at the same offset. The end disambiguates.
+ */
+export const nodeIdAt = ({ start, end }: Span, file: SourceFile): string =>
+  `${file.getFilePath()}:${start}-${end}`;
 
 /**
  * Module key for an import or re-export target: the resolved file path
@@ -2074,7 +2077,7 @@ function rewrittenValuesIn(
   }
   const values = nameValuesIn(file, {
     exitCalls: table.exitCalls,
-    keyOf: rawNodeId,
+    keyAt: nodeIdAt,
     stateValue: (value) => emitValue(db, table, value),
     noteNode: (node) => {
       const id = nodeId(node);
