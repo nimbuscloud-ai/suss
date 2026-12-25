@@ -1,0 +1,312 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/changes/before-raise"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The handler sets the error's status to 409 before it throws it, and the filter sends that status. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/changes/in-filter"
+      },
+      "removes": {
+        "statuses": [422]
+      },
+      "bug": "The filter sets the error's status to 422 and sends that. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/changes/raised-again"
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "RaisesAgainFilter throws a ConflictError. Nest doesn't ask ConflictFilter about that one, and sends 500. suss doesn't read what a filter does."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/guarded/order"
+      },
+      "removes": {
+        "statuses": [401]
+      },
+      "bug": "The guard throws an OrderError with the status 401, and the controller's filter sends it. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/argument"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "check throws the exception it gets from the handler, and Nest sends its status, 410. suss doesn't list it, and is sure that the route only sends 200."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/constructor"
+      },
+      "removes": {
+        "statuses": [429]
+      },
+      "bug": "TooManyOrders gives 429 to HttpException in its constructor, and Nest sends that. suss doesn't list a status for an app's own exception class."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/ledger"
+      },
+      "removes": {
+        "statuses": [503]
+      },
+      "bug": "The module provides LedgerFilter as APP_FILTER, and it sends 503 for a LedgerError on every route. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/plain"
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "Nest sends 500 for an error that isn't an HttpException and that no filter takes. suss doesn't list it."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/subclass"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "NoSuchOrder extends NotFoundException, and Nest sends 404 for it. suss doesn't list a status for an app's own exception class."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/table"
+      },
+      "removes": {
+        "statuses": [409, 410]
+      },
+      "bug": "The exception comes out of a table, and Nest sends its status, 409 or 410. suss doesn't list either."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reads/plain"
+      },
+      "removes": {
+        "statuses": [502]
+      },
+      "bug": "OwnStatusFilter sends 502 for an error without a status of its own. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/two-filters/base-last"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "Nest asks the last filter in the list first. ConflictFilter takes the parent class, so a SoldOutError gets 409. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/two-filters/subclass-last"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "Nest asks SoldOutFilter first, because it's the last in the list, and it sends 410. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/two-levels/class-filter"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "The filter of the class takes the SoldOutError and sends 410. suss doesn't read what a filter sends."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/two-levels/own-filter"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The method's own filter comes before the one of the class, and sends 409. suss doesn't read what a filter sends."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /changes/before-raise",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getBeforeRaise",
+        "statuses": [409]
+      },
+      "bug": "suss tells getBeforeRaise that its branch for 409 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /changes/in-filter",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getInFilter",
+        "statuses": [422]
+      },
+      "bug": "suss tells getInFilter that its branch for 422 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /guarded/order",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getGuarded",
+        "statuses": [401]
+      },
+      "bug": "suss tells getGuarded that its branch for 401 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/argument",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getArgument",
+        "statuses": [410]
+      },
+      "bug": "suss tells getArgument that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/constructor",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getFromConstructor",
+        "statuses": [429]
+      },
+      "bug": "suss tells getFromConstructor that its branch for 429 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/subclass",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getSubclass",
+        "statuses": [404]
+      },
+      "bug": "suss tells getSubclass that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/table",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getFromTable",
+        "statuses": [409, 410]
+      },
+      "bug": "suss tells getFromTable that its branch for 409 and 410 never runs, because it doesn't list those statuses for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /two-filters/base-last",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getBaseLast",
+        "statuses": [409]
+      },
+      "bug": "suss tells getBaseLast that its branch for 409 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /two-filters/subclass-last",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getSubclassLast",
+        "statuses": [410]
+      },
+      "bug": "suss tells getSubclassLast that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /two-levels/class-filter",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getClassFilter",
+        "statuses": [410]
+      },
+      "bug": "suss tells getClassFilter that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /two-levels/own-filter",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getOwnFilter",
+        "statuses": [409]
+      },
+      "bug": "suss tells getOwnFilter that its branch for 409 never runs, because it doesn't list that status for the route."
+    }
+  ]
+}

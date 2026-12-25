@@ -1,0 +1,71 @@
+{
+  "requests": [
+    { "route": "GET /raised/subclass", "url": "/raised/subclass" },
+    { "route": "GET /raised/subclass", "url": "/raised/subclass?fail=1" },
+    { "route": "GET /raised/constructor", "url": "/raised/constructor" },
+    { "route": "GET /raised/constructor", "url": "/raised/constructor?fail=1" },
+    { "route": "GET /raised/plain", "url": "/raised/plain" },
+    { "route": "GET /raised/plain", "url": "/raised/plain?fail=1" },
+    { "route": "GET /raised/not-raised", "url": "/raised/not-raised" },
+    { "route": "GET /raised/returned", "url": "/raised/returned" },
+    { "route": "GET /raised/table", "url": "/raised/table" },
+    { "route": "GET /raised/table", "url": "/raised/table?kind=taken" },
+    { "route": "GET /raised/table", "url": "/raised/table?kind=gone" },
+    { "route": "GET /raised/argument", "url": "/raised/argument" },
+    { "route": "GET /raised/argument", "url": "/raised/argument?fail=1" },
+    { "route": "GET /raised/ledger", "url": "/raised/ledger" },
+    { "route": "GET /raised/ledger", "url": "/raised/ledger?fail=1" },
+
+    { "route": "GET /two-filters/base-last", "url": "/two-filters/base-last" },
+    {
+      "route": "GET /two-filters/base-last",
+      "url": "/two-filters/base-last?fail=1"
+    },
+    {
+      "route": "GET /two-filters/subclass-last",
+      "url": "/two-filters/subclass-last"
+    },
+    {
+      "route": "GET /two-filters/subclass-last",
+      "url": "/two-filters/subclass-last?fail=1"
+    },
+    { "route": "GET /two-filters/other", "url": "/two-filters/other" },
+    { "route": "GET /two-filters/other", "url": "/two-filters/other?fail=1" },
+    { "route": "GET /two-levels/own-filter", "url": "/two-levels/own-filter" },
+    {
+      "route": "GET /two-levels/own-filter",
+      "url": "/two-levels/own-filter?fail=1"
+    },
+    {
+      "route": "GET /two-levels/class-filter",
+      "url": "/two-levels/class-filter"
+    },
+    {
+      "route": "GET /two-levels/class-filter",
+      "url": "/two-levels/class-filter?fail=1"
+    },
+
+    { "route": "GET /reads/http", "url": "/reads/http" },
+    { "route": "GET /reads/http", "url": "/reads/http?fail=1" },
+    { "route": "GET /reads/plain", "url": "/reads/plain" },
+    { "route": "GET /reads/plain", "url": "/reads/plain?fail=1" },
+    { "route": "GET /changes/before-raise", "url": "/changes/before-raise" },
+    {
+      "route": "GET /changes/before-raise",
+      "url": "/changes/before-raise?fail=1"
+    },
+    { "route": "GET /changes/in-filter", "url": "/changes/in-filter" },
+    { "route": "GET /changes/in-filter", "url": "/changes/in-filter?fail=1" },
+    { "route": "GET /changes/raised-again", "url": "/changes/raised-again" },
+    {
+      "route": "GET /changes/raised-again",
+      "url": "/changes/raised-again?fail=1"
+    },
+    { "route": "GET /guarded/order", "url": "/guarded/order" },
+    {
+      "route": "GET /guarded/order",
+      "url": "/guarded/order",
+      "headers": { "x-token": "ok" }
+    }
+  ]
+}
