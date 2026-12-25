@@ -338,6 +338,20 @@ describe("a client caller that hands its response to a helper", () => {
           const response = fetch(\`/api/orders/\${id}\`);
           return response.then(readOrder);
         }
+        export function beforeCatch(id: string) {
+          return fetch(\`/api/orders/\${id}\`).then(readOrder).catch(failed);
+        }
+        export class Orders {
+          read(response: Response) {
+            if (!response.ok) {
+              throw new Error("request failed");
+            }
+            return response.json();
+          }
+          ofItsClass(id: string) {
+            return fetch(\`/api/orders/\${id}\`).then(this.read);
+          }
+        }
       `,
     });
 
@@ -353,6 +367,8 @@ describe("a client caller that hands its response to a helper", () => {
       "beforeAnother",
       "awaited",
       "onAName",
+      "beforeCatch",
+      "ofItsClass",
     ]) {
       expect([name, outline(clients.get(name))]).toEqual([name, expected]);
     }
