@@ -16,7 +16,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const [folder, runs] = [process.argv[2], Number(process.argv[3])];
-const everything = {}, strange = {};
+Error.stackTraceLimit = 64;
+const everything = {}, callers = {}, strange = {};
 let world;
 
 const next = () => {
@@ -38,13 +39,13 @@ const attempt = (work) => {
   }
 };
 const mayFail = (part) => { if (world.throwing && chance(part)) throw new Error("stop"); };
-const runKept = () => {
+function runKept() {
   if (world.kept.length === 0 || world.fuel-- <= 0) return;
   const at = Math.floor(next() * world.kept.length);
   const job = world.kept[at];
   if (chance(0.7)) world.kept.splice(at, 1);
   attempt(job);
-};
+}
 const waiting = (part) => new Promise((resolve, reject) => {
   const fails = world.throwing && chance(part);
   world.tasks.push(() => (fails ? reject(new Error("stop")) : resolve({})));
@@ -60,10 +61,22 @@ const toolkit = {
     if (when < 0.33) write(); else if (when < 0.66) world.kept.push(write);
   },
 };
-const fetch = (sent) => {
-  const [, file, line] = /p\\d+\\/(\\w+)\\.\\w+:(\\d+):/.exec(new Error().stack.split("\\n")[2]);
+const fetch = (sent, options) => {
+  const method = String(options?.method ?? "GET").toUpperCase();
+  const frames = [];
+  for (const line of new Error().stack.split("\\n").slice(1)) {
+    if (/\\brunKept\\b/.test(line)) break;
+    const match = /p\\d+\\/(\\w+)\\.\\w+:(\\d+):/.exec(line);
+    if (match) frames.push(match[1] + ":" + match[2]);
+  }
+  const at = frames[0];
   if (typeof sent !== "string") note("a request without a path");
-  else ((world.seen[file + ":" + line] ??= new Set())).add(sent);
+  else if (at) {
+    ((world.seen[at] ??= new Set())).add(sent);
+    for (const callerAt of new Set(frames.slice(1))) {
+      ((world.via[callerAt] ??= new Set())).add(method + " " + sent);
+    }
+  }
   return waiting(0.1);
 };
 const timer = (job) => { world.tasks.push(job); };
@@ -102,11 +115,11 @@ const start = async (made, i) => {
 process.on("unhandledRejection", (error) => { if (!isPlanned(error)) note(String(error)); });
 (async () => {
   for (const name of fs.readdirSync(folder).filter((one) => /^p\\d+$/.test(one))) {
-    const seen = {};
+    const seen = {}, via = {};
     const files = ["state", "main"].filter((file) => fs.existsSync(path.join(folder, name, file + ".ts")));
     const codes = files.map((file) => [file, compile(name, file)]);
     for (let i = 0; i < runs; i++) {
-      world = { name, seen, state: Number(name.slice(1)) * 1009 + i * 7919, fuel: 40, tasks: [], kept: [], throwing: i % 2 === 1 };
+      world = { name, seen, via, state: Number(name.slice(1)) * 1009 + i * 7919, fuel: 40, tasks: [], kept: [], throwing: i % 2 === 1 };
       const modules = { toolkit };
       let made = {};
       attempt(() => {
@@ -117,8 +130,9 @@ process.on("unhandledRejection", (error) => { if (!isPlanned(error)) note(String
       await start(made, i);
     }
     everything[name] = Object.fromEntries(Object.entries(seen).map(([at, paths]) => [at, [...paths].sort()]));
+    callers[name] = Object.fromEntries(Object.entries(via).map(([at, reqs]) => [at, [...reqs].sort()]));
   }
-  console.log(JSON.stringify({ seen: everything, strange }));
+  console.log(JSON.stringify({ seen: everything, callers, strange }));
 })();
 `;
 
@@ -127,7 +141,7 @@ import asyncio, json, os, random, sys, types, warnings
 
 warnings.simplefilter("ignore")
 folder, runs = sys.argv[1], int(sys.argv[2])
-everything, strange = {}, {}
+everything, callers, strange = {}, {}, {}
 
 class World: pass
 world = World()
@@ -170,12 +184,28 @@ def touch(thing):
     when = world.random.random()
     if when < 0.33: write()
     elif when < 0.66: world.kept.append(write)
-def send(sent):
-    frame = sys._getframe(1)
-    file = os.path.basename(frame.f_code.co_filename)[:-3]
-    if isinstance(sent, str): world.seen.setdefault(f"{file}:{frame.f_lineno}", set()).add(sent)
-    else: note("a request without a path")
-    may_fail(0.1)
+def make_send(method):
+    verb = method.upper()
+    def send(sent):
+        prefix = os.path.join(folder, world.name) + os.sep
+        frames = []
+        frame = sys._getframe(1)
+        while frame is not None:
+            if frame.f_code.co_name == "run_kept":
+                break
+            fname = frame.f_code.co_filename
+            if fname.startswith(prefix) and fname.endswith(".py"):
+                base = os.path.basename(fname)[:-3]
+                frames.append(f"{base}:{frame.f_lineno}")
+            frame = frame.f_back
+        if not isinstance(sent, str):
+            note("a request without a path")
+        elif frames:
+            world.seen.setdefault(frames[0], set()).add(sent)
+            for caller_at in set(frames[1:]):
+                world.via.setdefault(caller_at, set()).add(f"{verb} {sent}")
+        may_fail(0.1)
+    return send
 
 def module(name, **items):
     made = types.ModuleType(name)
@@ -184,7 +214,7 @@ def module(name, **items):
     return made
 
 module("toolkit", flag=flag, check=check, pause=pause, later=later, touch=touch)
-module("httpx", get=send, post=send, put=send, delete=send, patch=send, head=send)
+module("httpx", **{m: make_send(m) for m in ("get", "post", "put", "delete", "patch", "head")})
 
 def finish():
     while world.kept and world.fuel > 0: run_kept()
@@ -211,7 +241,7 @@ def start(main, how):
 
 for name in os.listdir(folder):
     if not (name[0] == "p" and name[1:].isdigit()): continue
-    world.name, world.seen = name, {}
+    world.name, world.seen, world.via = name, {}, {}
     codes = []
     for file in ("state", "main"):
         at = os.path.join(folder, name, file + ".py")
@@ -227,7 +257,8 @@ for name in os.listdir(folder):
         elif not starts_itself: start(made.Worker().main, i % 3)
         finish()
     everything[name] = {at: sorted(paths) for at, paths in world.seen.items()}
-print(json.dumps({"seen": everything, "strange": strange}))
+    callers[name] = {at: sorted(reqs) for at, reqs in world.via.items()}
+print(json.dumps({"seen": everything, "callers": callers, "strange": strange}))
 `;
 
 const RUBY = `
@@ -236,7 +267,7 @@ require "fiber"
 
 FOLDER, RUNS = ARGV[0], ARGV[1].to_i
 STRANGE = {}
-World = Struct.new(:name, :seen, :random, :fuel, :tasks, :kept, :throwing)
+World = Struct.new(:name, :seen, :via, :random, :fuel, :tasks, :kept, :throwing)
 $world = nil
 
 def note(said) = (STRANGE[$world.name] ||= said)
@@ -321,12 +352,22 @@ end
 
 module Faraday
   %i[get post put delete patch head].each do |method|
+    verb = method.to_s.upcase
     define_singleton_method(method) do |sent|
-      at = caller_locations(1, 1).first
-      if sent.is_a?(String)
-        (($world.seen["#{File.basename(at.path, ".rb")}:#{at.lineno}"] ||= {}))[sent] = true
-      else
+      prefix = File.join(FOLDER, $world.name, "")
+      frames = []
+      caller_locations(1).each do |loc|
+        break if loc.base_label == "run_kept"
+        next unless loc.path&.start_with?(prefix)
+        frames << "#{File.basename(loc.path, ".rb")}:#{loc.lineno}"
+      end
+      if !sent.is_a?(String)
         note("a request without a path")
+      elsif !frames.empty?
+        (($world.seen[frames.first] ||= {}))[sent] = true
+        frames[1..].uniq.each do |caller_at|
+          (($world.via[caller_at] ||= {}))["#{verb} #{sent}"] = true
+        end
       end
       may_fail(0.1)
     end
@@ -342,14 +383,16 @@ def settle
 end
 
 everything = {}
+callers = {}
 Dir.children(FOLDER).grep(/\\Ap\\d+\\z/).each do |name|
   seen = {}
+  via = {}
   sources = %w[state main].map { |file| File.join(FOLDER, name, "#{file}.rb") }
                           .select { |file| File.exist?(file) }
                           .map { |file| [file, File.read(file)] }
   starts_itself = sources.last[1].match?(/^Worker(\\.new)?\\.main$/)
   RUNS.times do |i|
-    $world = World.new(name, seen, Random.new(name[1..].to_i * 1009 + i * 7919), 40, [], [], i.odd?)
+    $world = World.new(name, seen, via, Random.new(name[1..].to_i * 1009 + i * 7919), 40, [], [], i.odd?)
     space = Module.new
     space.const_set(:Thread, Task)
     def space.require(*) = true
@@ -367,8 +410,9 @@ Dir.children(FOLDER).grep(/\\Ap\\d+\\z/).each do |name|
     settle
   end
   everything[name] = seen.transform_values { |paths| paths.keys.sort }
+  callers[name] = via.transform_values { |reqs| reqs.keys.sort }
 end
-puts JSON.generate({ seen: everything, strange: STRANGE })
+puts JSON.generate({ seen: everything, callers: callers, strange: STRANGE })
 `;
 
 export const RUNNERS = {

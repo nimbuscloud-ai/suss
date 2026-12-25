@@ -742,4 +742,77 @@ Worker.main
       },
     },
   },
+  "callback kept by library, run during another function's check": {
+    sends: "/a",
+    files: {
+      javascript: {
+        "main.ts": `
+import { check, later } from "toolkit";
+
+async function load(path) {
+  await fetch(path);
+}
+
+async function other() {
+  check();
+  await load("/b");
+}
+
+async function main() {
+  later(() => load("/a"));
+  await other();
+}
+
+main();
+`,
+      },
+      python: {
+        "main.py": `
+import httpx
+from toolkit import check, later
+
+
+def load(path):
+    httpx.get(path)
+
+
+def other():
+    check()
+    load("/b")
+
+
+def main():
+    later(lambda: load("/a"))
+    other()
+
+
+main()
+`,
+      },
+      ruby: {
+        "main.rb": `
+require "faraday"
+require "toolkit"
+
+module Worker
+  def self.load(path)
+    Faraday.get(path)
+  end
+
+  def self.other
+    Toolkit.check
+    load("/b")
+  end
+
+  def self.main
+    Toolkit.later { load("/a") }
+    other
+  end
+end
+
+Worker.main
+`,
+      },
+    },
+  },
 };

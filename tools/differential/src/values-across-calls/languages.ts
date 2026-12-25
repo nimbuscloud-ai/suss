@@ -31,11 +31,23 @@ import type { Files } from "./writer.js";
 /** The paths each request had, by `main:12`. */
 export type Seen = ReadonlyMap<string, ReadonlySet<string>>;
 
+/** Requests sent through a call at `main:12`, each spelled `GET /a`. */
+export type CallerSeen = ReadonlyMap<string, ReadonlySet<string>>;
+
 /** What suss says about one request. */
 export interface Said {
   readonly paths: ReadonlySet<string>;
   /** Whether suss says that a value is missing from the list. */
   readonly isInDoubt: boolean;
+}
+
+/** All wrapper-derived requests that suss says one caller sends through helpers. */
+export interface CallerClaimGroup {
+  readonly at: string;
+  readonly file: string;
+  readonly start: number;
+  readonly end: number;
+  readonly said: Said;
 }
 
 export interface Language {
@@ -128,6 +140,7 @@ export const isInstalled = ({ command, probe }: Language): boolean => {
 
 interface Ran {
   readonly seen: Record<string, Record<string, string[]>>;
+  readonly callers?: Record<string, Record<string, string[]>>;
   /** What stopped a program, by the program, when that isn't one of its own failures. */
   readonly strange: Record<string, string>;
 }
@@ -137,7 +150,11 @@ export function run(
   programs: readonly Files[],
   runs: number,
   { command, runner }: Language,
-): { seen: Seen[]; strange: ReadonlyMap<number, string> } {
+): {
+  seen: Seen[];
+  callers: CallerSeen[];
+  strange: ReadonlyMap<number, string>;
+} {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "suss-across-calls-"));
   try {
     programs.forEach((files, i) => {
@@ -171,6 +188,14 @@ export function run(
             ]),
           ),
       ),
+      callers: programs.map(
+        (_, i) =>
+          new Map(
+            Object.entries(printed.callers?.[`p${i}`] ?? {}).map(
+              ([at, reqs]) => [at, new Set(reqs)],
+            ),
+          ),
+      ),
       strange: new Map(
         Object.entries(printed.strange).map(([name, said]) => [
           Number(name.slice(1)),
@@ -185,32 +210,31 @@ export function run(
 
 /** One request that suss says a function sends. */
 interface Claim {
+  readonly unit: string;
   readonly file: string;
   readonly start: number;
   readonly end: number;
   readonly method: string | null;
   readonly path: string | null;
+  readonly fromWrapper: boolean;
 }
 
-/** A caller of a function that sends also gets a summary, which says nothing about a line of its own. */
 function claimsOf(summary: BehavioralSummary): Claim[] {
   const semantics = summary.identity.boundaryBinding?.semantics;
-  if (
-    summary.kind !== "client" ||
-    semantics?.name !== "rest" ||
-    summary.metadata?.derivedFromWrapper !== undefined
-  ) {
+  if (summary.kind !== "client" || semantics?.name !== "rest") {
     return [];
   }
 
   const isSure = summary.confidence.level === "high";
   return [
     {
+      unit: summary.identity.name,
       file: path.parse(summary.location.file).name,
       start: summary.location.range.start,
       end: summary.location.range.end,
-      method: semantics.method,
+      method: semantics.method === null ? null : semantics.method.toUpperCase(),
       path: isSure ? semantics.path : null,
+      fromWrapper: summary.metadata?.derivedFromWrapper !== undefined,
     },
   ];
 }
@@ -239,6 +263,7 @@ export function saidAt(
     .flatMap(claimsOf)
     .filter(
       (one) =>
+        !one.fromWrapper &&
         one.file === file &&
         one.start <= line &&
         one.end >= line &&
@@ -255,4 +280,46 @@ export function saidAt(
     paths: new Set(paths),
     isInDoubt: paths.length < claims.length,
   };
+}
+
+/**
+ * Groups caller-side (`derivedFromWrapper`) client claims by caller span so
+ * each caller's claims can be checked against what that caller actually sent
+ * through helper calls (including HTTP method mismatches).
+ */
+export function callerClaimsOf(
+  summaries: readonly BehavioralSummary[],
+): CallerClaimGroup[] {
+  const byGroup = new Map<string, Claim[]>();
+  for (const claim of summaries.flatMap(claimsOf)) {
+    if (!claim.fromWrapper) {
+      continue;
+    }
+    const key = `${claim.file}:${claim.start}-${claim.end}`;
+    const list = byGroup.get(key) ?? [];
+    list.push(claim);
+    byGroup.set(key, list);
+  }
+
+  const groups: CallerClaimGroup[] = [];
+  for (const claims of byGroup.values()) {
+    const first = claims[0];
+    if (first === undefined) {
+      continue;
+    }
+    const requests = claims.flatMap((one) =>
+      one.path === null ? [] : [`${one.method ?? "*"} ${one.path}`],
+    );
+    groups.push({
+      at: `${first.file}:${first.start}-${first.end} (${first.unit} via helper)`,
+      file: first.file,
+      start: first.start,
+      end: first.end,
+      said: {
+        paths: new Set(requests),
+        isInDoubt: requests.length < claims.length,
+      },
+    });
+  }
+  return groups;
 }
