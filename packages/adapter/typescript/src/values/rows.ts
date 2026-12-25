@@ -36,6 +36,13 @@ import { javascriptTruthiness } from "./truthiness.js";
 
 const PATH_MODULES = ["path", "node:path", "path/posix", "node:path/posix"];
 
+/** `a == b`, which takes null and undefined for the same value. */
+function looselyEquals(a: Value, b: Value): Value {
+  return isPresent(a) === false && isPresent(b) === false
+    ? constant(true)
+    : equals(a, b);
+}
+
 const operatorRows: Row[] = [
   {
     kind: "operator",
@@ -53,7 +60,7 @@ const operatorRows: Row[] = [
     kind: "operator",
     operator: "==",
     arity: 2,
-    apply: ([a, b]) => equals(operand(a), operand(b)),
+    apply: ([a, b]) => looselyEquals(operand(a), operand(b)),
   },
   {
     kind: "operator",
@@ -65,7 +72,7 @@ const operatorRows: Row[] = [
     kind: "operator",
     operator: "!=",
     arity: 2,
-    apply: ([a, b]) => negated(equals(operand(a), operand(b))),
+    apply: ([a, b]) => negated(looselyEquals(operand(a), operand(b))),
   },
   {
     kind: "operator",
