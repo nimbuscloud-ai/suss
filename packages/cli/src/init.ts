@@ -1888,23 +1888,28 @@ function javascriptLeftOutLines(report: InitReport): string[] {
   ];
 }
 
-function sourceOutsideLines(report: InitReport): string[] {
+/** The source outside every project in the languages that no pack reads from this folder. */
+export function sourceLeftOut(report: InitReport): SourceOutside[] {
   const read = new Set(
     report.suggestions
       .filter((suggestion) => suggestion.kind !== "contract")
       .map(languageOf),
   );
-  return (report.sourceOutside ?? [])
-    .filter((outside) => !read.has(outside.language))
-    .flatMap((outside) => {
-      const said = describeSourceOutside(outside, outside.language);
-      return [
-        "",
-        `  ${yellow("!")} ${bold("Source left out")}`,
-        `    ${dim(`${said.what}, because ${said.why}.`)}`,
-        `    ${dim(said.remedy)}`,
-      ];
-    });
+  return (report.sourceOutside ?? []).filter(
+    (outside) => !read.has(outside.language),
+  );
+}
+
+function sourceOutsideLines(report: InitReport): string[] {
+  return sourceLeftOut(report).flatMap((outside) => {
+    const said = describeSourceOutside(outside, outside.language);
+    return [
+      "",
+      `  ${yellow("!")} ${bold("Source left out")}`,
+      `    ${dim(`${said.what}, because ${said.why}.`)}`,
+      `    ${dim(said.remedy)}`,
+    ];
+  });
 }
 
 /** Languages with source in the project that no suggested pack reads. */

@@ -33,9 +33,11 @@ export interface ServingFile {
 }
 
 const IMPORT_OF: Record<Language, (library: string) => RegExp> = {
+  // JSDoc takes a type from a library with `import("express")`.
   typescript: (library) =>
     new RegExp(
-      `(?:\\bfrom|\\brequire\\s*\\(|\\bimport\\s*\\(?)\\s*["'\`]${inPattern(library)}(?:/[^"'\`]*)?["'\`]`,
+      `^(?!\\s*(?://|/?\\*)).*?(?:\\bfrom|\\brequire\\s*\\(|\\bimport\\s*\\(?)\\s*["'\`]${inPattern(library)}(?:/[^"'\`]*)?["'\`]`,
+      "m",
     ),
   python: (library) =>
     new RegExp(

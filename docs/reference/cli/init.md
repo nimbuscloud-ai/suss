@@ -111,7 +111,7 @@ The commands for a project in a folder below the root name that folder with `--d
 
 Some projects keep their only manifest in a folder of its own, such as `install/package.json`, with the app in `src`. When a file outside that folder imports a library the manifest lists, `init` sets up the root as the project and takes its packs from that manifest. One read then covers both folders. The same goes for `requirements.txt`, `pyproject.toml` and `Gemfile`.
 
-The root is set up this way only when it has more source of its own than the folder with the manifest. Two services with some code beside them stay two projects. The report then has a "Source left out" note about the code beside them, when it serves requests or is more than 20 files.
+The root is set up this way only when it has more source of its own than all the folders with a manifest together. Two services with some code beside them stay two projects. The report then has a "Source left out" note about the code beside them, when it serves requests or is more than 20 files.
 
 ### Shared workspace packages
 

@@ -7,9 +7,10 @@
  * lists. The folder above is then the project, goes by that manifest, and
  * its read covers the manifest's folder too.
  *
- * Two services with some shared code beside them look alike, so the folder
- * above is the project only when it has more source than the folders whose
- * libraries it uses. Otherwise the source outside is listed as not read.
+ * Several projects with some code beside them look alike, so the folder
+ * above is the project only when it has more source than all of the
+ * folders with a manifest together. Otherwise the source outside is
+ * listed as not read.
  */
 
 import path from "node:path";
@@ -70,13 +71,26 @@ export function sourceOutsideManifests(
 
   const outside = described(
     root,
-    { language, projects, count: files.length, example: first },
+    {
+      language,
+      projects,
+      count: files.length,
+      example: files.find((file) => !isToolFile(file)) ?? first,
+    },
     firstServingFile(files, language, candidates),
   );
+  const isProject =
+    goesBy.length > 0 && files.length > sourceInside(root, language, projects);
   return {
     ...(isOutsideWorthSaying(outside) ? { outside } : {}),
-    manifests: hasMoreThan(root, files.length, goesBy) ? goesBy : [],
+    manifests: isProject ? goesBy : [],
   };
+}
+
+/** A file such as `.eslintrc.js` or `jest.config.js`, which doesn't show a reader what was left out. */
+function isToolFile(file: string): boolean {
+  const name = path.basename(file);
+  return name.startsWith(".") || /\.config\.\w+$/.test(name);
 }
 
 function described(
@@ -125,17 +139,14 @@ function packsListedIn(
   );
 }
 
-/** Whether `count` files are more than the source in all these folders together. */
-function hasMoreThan(
+/** How many source files these folders have together. A file in a folder inside another one counts once. */
+function sourceInside(
   root: string,
-  count: number,
-  folders: readonly ManifestBelow[],
-): boolean {
-  const inside = folders.reduce(
-    (sum, { language, directory }) =>
-      sum +
-      [...projectSourceFiles(path.join(root, directory), language)].length,
-    0,
-  );
-  return folders.length > 0 && count > inside;
+  language: Language,
+  folders: readonly string[],
+): number {
+  const files = folders.flatMap((directory) => [
+    ...projectSourceFiles(path.join(root, directory), language),
+  ]);
+  return new Set(files).size;
 }

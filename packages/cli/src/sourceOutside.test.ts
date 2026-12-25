@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { checkDir } from "./check.js";
 import { extract } from "./extract.js";
+import { initJson } from "./initReports.js";
 import { findInitTargets } from "./initTargets.js";
 import { declaredReads, readProjectInto } from "./projectRead.js";
 import { readSummaries } from "./summaryFile.js";
@@ -346,6 +347,51 @@ describe("source beside folders that are projects of their own", () => {
       }),
     ]);
   }, 120_000);
+
+  it("isn't the project because it has more files than the one small folder that lists its library", async () => {
+    write({
+      "hooks/package.json": EXPRESS_MANIFEST,
+      "hooks/server.js": expressRoutes("/hooks"),
+      "web/package.json": "{}",
+      "web/one.js": "exports.one = 1;\n",
+      "web/two.js": "exports.two = 2;\n",
+      "jobs/server.js": expressRoutes("/orders"),
+      "jobs/seed.js": "console.log('seeded');\n",
+    });
+
+    const [atRoot, ...others] = await findInitTargets(repo);
+
+    expect(others.map((target) => target.directory)).toEqual(["hooks"]);
+    expect(atRoot?.report.suggestions).toEqual([]);
+    expect(atRoot?.report.sourceOutside).toEqual([
+      expect.objectContaining({
+        projects: ["hooks", "web"],
+        count: 2,
+        example: "jobs/server.js",
+      }),
+    ]);
+  });
+
+  it("is in the JSON of `suss init` only when no command reads it", async () => {
+    const outsideIn = async (files: Record<string, string>) => {
+      write(files);
+      const { projects } = initJson(repo, await findInitTargets(repo), []);
+      return (projects as Array<Record<string, unknown>>).flatMap(
+        (project) => project.sourceOutside ?? [],
+      );
+    };
+
+    const asTheProject = await outsideIn(EXPRESS_PROJECT);
+    const besideMoreSource = await outsideIn(TWO_SERVICES);
+
+    expect(asTheProject).toEqual([]);
+    expect(besideMoreSource).toEqual([
+      expect.objectContaining({
+        projects: ["install", "orders", "refunds"],
+        example: "src/server.js",
+      }),
+    ]);
+  });
 
   const browserFiles = Object.fromEntries(
     Array.from({ length: 41 }, (_, at) => [

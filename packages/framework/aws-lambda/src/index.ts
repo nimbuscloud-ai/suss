@@ -176,8 +176,10 @@ export const declares: PackDeclaration = {
     { semantics: "unit-invocation", role: "consumer" },
   ],
   dependencies: [{ ecosystem: "npm", name: "@types/aws-lambda" }],
+  // A function that other code invokes exports a handler too, so the file
+  // has to read a request or build a response as well.
   servesWhen:
-    /\b(?:exports\.|export\s+(?:async\s+)?(?:const|function)\s+)\w*[hH]andler\b/,
+    /^(?=[\s\S]*\b(?:exports\.|export\s+(?:async\s+)?(?:const|function)\s+)\w*[hH]andler\b)[\s\S]*(?:\b(?:statusCode|httpMethod|rawPath|routeKey|pathParameters|queryStringParameters)\b|\bevent\.(?:body|headers|path)\b)/,
   reads:
     "AWS Lambda HTTP handlers, paired with the routes a SAM template or serverless.yml declares.",
 };

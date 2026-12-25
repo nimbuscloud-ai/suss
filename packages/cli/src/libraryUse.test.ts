@@ -45,6 +45,16 @@ describe("whether a file uses a library", () => {
     ["typescript", "hono", 'import { cors } from "hono/cors";', true],
     ["typescript", "express", 'import helmet from "express-helmet";', false],
     ["typescript", "express", 'const kind = "express";', false],
+    ["typescript", "express", 'import {\n  Router,\n} from "express";', true],
+    ["typescript", "express", 'const e = require(\n  "express"\n);', true],
+    [
+      "typescript",
+      "express",
+      '/**\n * @param {typeof import("express")} library\n */',
+      false,
+    ],
+    ["typescript", "express", '/** @type {typeof import("express")} */', false],
+    ["typescript", "express", '// const e = require("express");', false],
     ["python", "fastapi", "from fastapi import FastAPI", true],
     ["python", "fastapi", "    import fastapi", true],
     ["python", "fastapi", "from fastapi.routing import APIRouter", true],
@@ -120,9 +130,14 @@ const SERVING: Record<
     serves: [
       "exports.handler = async (event) => ({ statusCode: 200 });",
       "export const handler = async () => ({ statusCode: 200 });",
-      "export async function ordersHandler(event) {}",
+      "const read = (event) => event.pathParameters.id;\nexport async function ordersHandler(event) {\n  return respond(read(event));\n}",
     ],
-    not: ['import type { SQSEvent } from "aws-lambda";', "const handler = 1;"],
+    not: [
+      'import type { SQSEvent } from "aws-lambda";',
+      "const handler = 1;",
+      "export const handler = async (event) => build(event.sourceCode);",
+      "export const statusOf = () => ({ statusCode: 200 });",
+    ],
   },
   "cloudflare-workers": {
     language: "typescript",
