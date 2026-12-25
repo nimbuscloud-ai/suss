@@ -358,5 +358,6 @@ function describeGiven(value: Given): WrittenPoint {
     isStated: true,
     placeholder: described?.placeholder ?? false,
     construction: described?.construction ?? null,
+    isPassed: Node.isParameterDeclaration(value),
   };
 }
