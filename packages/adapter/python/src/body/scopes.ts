@@ -7,7 +7,7 @@
  * a class body is only visible to code directly in that body.
  */
 
-import { MadeBody } from "@suss/resolution/body";
+import { CapturesInFile, MadeBody } from "@suss/resolution/body";
 
 import { children, field, fields, isAsync } from "../ast.js";
 import { namesBoundBy } from "./patterns.js";
@@ -62,7 +62,7 @@ export class FileScopes {
   readonly file: Scope;
   private readonly byNode = new Map<number, Scope>();
   private readonly outside = new Map<string, Variable>();
-  private readonly captures = new Map<MadeBody, CapturesOf>();
+  private readonly captures = new CapturesInFile();
   private readonly all: Scope[] = [];
 
   constructor(
@@ -94,8 +94,7 @@ export class FileScopes {
 
   /** The variables of the bodies around a body that it uses, or that something in it does. */
   capturesOf(body: MadeBody): Captures {
-    const { reads, writes } = this.captures.get(body) ?? NO_CAPTURES;
-    return { reads: [...reads], writes: [...writes] };
+    return this.captures.of(body);
   }
 
   /** The variable a name written in `from` is. */
@@ -404,50 +403,20 @@ export class FileScopes {
 
   private findCaptures(): void {
     for (const scope of this.all) {
+      const { body, around } = scope;
       for (const name of scope.read) {
-        this.uses("reads", this.variableOf(name, scope), scope);
-        const { around } = scope;
+        this.captures.readIn(body, this.variableOf(name, scope));
         // A class body reads the one outside until it has given its own a value.
         if (scope.kind === "class" && scope.names.has(name) && around) {
-          this.uses("reads", this.variableOf(name, around), scope);
+          this.captures.readIn(body, this.variableOf(name, around));
         }
       }
       for (const name of scope.written) {
-        this.uses("writes", this.variableOf(name, scope), scope);
+        this.captures.writtenIn(body, this.variableOf(name, scope));
       }
     }
   }
-
-  private uses(
-    how: keyof CapturesOf,
-    variable: Variable,
-    { body }: Scope,
-  ): void {
-    const { declaredBy } = variable;
-    if (typeof declaredBy === "string") {
-      return;
-    }
-    for (
-      let at: MadeBody | null = body;
-      at !== null && at !== declaredBy;
-      at = at.around
-    ) {
-      let captures = this.captures.get(at);
-      if (captures === undefined) {
-        captures = { reads: new Set(), writes: new Set() };
-        this.captures.set(at, captures);
-      }
-      captures[how].add(variable);
-    }
-  }
 }
-
-interface CapturesOf {
-  readonly reads: Set<Variable>;
-  readonly writes: Set<Variable>;
-}
-
-const NO_CAPTURES: Captures = { reads: [], writes: [] };
 
 const RUNS_AT_ONCE = {
   takesListApart: false,
