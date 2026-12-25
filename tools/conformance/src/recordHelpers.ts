@@ -69,6 +69,7 @@ import type {
 interface ObservedHttp {
   readonly method: string;
   readonly path: string;
+  readonly body: Readonly<Record<string, unknown>>;
 }
 
 interface ObservedQueue {
@@ -125,6 +126,19 @@ function runChecked(
   });
 }
 
+const HTTP_RESPONSE_BODIES: Readonly<
+  Record<string, Readonly<Record<string, unknown>>>
+> = {
+  "/orders": { ok: true, orderId: "ord-1", total: 42, status: "open" },
+  "/users": { ok: true, userId: "usr-1", email: "ada@example.com" },
+  "/admin/orders": {
+    ok: true,
+    orderId: "ord-2",
+    total: 99,
+    status: "approved",
+  },
+};
+
 function startRecorderServer(): Promise<{
   server: http.Server;
   take: () => ObservedHttp[];
@@ -135,12 +149,14 @@ function startRecorderServer(): Promise<{
       req.url ?? "/",
       `http://${RECORD_HOST}:${RECORD_PORT}`,
     );
+    const body = HTTP_RESPONSE_BODIES[parsed.pathname] ?? { ok: true };
     received.push({
       method: (req.method ?? "GET").toUpperCase(),
       path: parsed.pathname,
+      body,
     });
     res.writeHead(200, { "content-type": "application/json" });
-    res.end('{"ok":true}');
+    res.end(JSON.stringify(body));
   });
 
   return new Promise((resolve, reject) => {
@@ -152,6 +168,39 @@ function startRecorderServer(): Promise<{
       });
     });
   });
+}
+
+function ensureNodeWithAxios(): string {
+  const dir = path.join(os.tmpdir(), "suss-helper-http-ts");
+  const pkg = path.join(dir, "node_modules", "axios", "package.json");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({
+      name: "suss-helper-http-ts",
+      private: true,
+      type: "module",
+    }),
+  );
+  if (!fs.existsSync(pkg)) {
+    const install = spawnSync(
+      "npm",
+      [
+        "install",
+        "--ignore-scripts",
+        "--no-audit",
+        "--no-fund",
+        "axios@^1.7.0",
+      ],
+      { cwd: dir, encoding: "utf8", timeout: 120_000 },
+    );
+    if (install.status !== 0) {
+      throw new Error(
+        `Failed to install axios for recording:\n${install.stderr}${install.stdout}`,
+      );
+    }
+  }
+  return dir;
 }
 
 async function ensurePythonWithHttpx(scratch: string): Promise<string> {
@@ -205,28 +254,71 @@ async function ensureRubyEnvWithFaraday(
   return { GEM_HOME: gemHome, GEM_PATH: gemHome };
 }
 
+function verifiedBodyFields(
+  returned: unknown,
+  observed: readonly ObservedHttp[],
+  label: string,
+): string[] {
+  if (
+    returned === null ||
+    typeof returned !== "object" ||
+    Array.isArray(returned)
+  ) {
+    throw new Error(
+      `${label} expected a body-fields object, got ${JSON.stringify(returned)}`,
+    );
+  }
+  const entries = Object.entries(returned as Record<string, unknown>);
+  if (entries.length === 0) {
+    throw new Error(`${label} returned no body fields.`);
+  }
+  const body = observed[0]?.body ?? {};
+  for (const [key, value] of entries) {
+    if (body[key] !== value) {
+      throw new Error(
+        `${label} field ${key} returned ${JSON.stringify(value)}, expected ${JSON.stringify(body[key])}`,
+      );
+    }
+  }
+  return sortedSet(entries.map(([key]) => key));
+}
+
 async function invokeHttpTypeScript(
+  axiosDir: string,
   dir: string,
   invocation: CallerInvocation,
-): Promise<void> {
+): Promise<unknown> {
   const argsJson = JSON.stringify(invocation.args ?? []);
-  const mainPath = JSON.stringify(path.join(dir, "main.ts"));
-  const driver = [
-    "(async () => {",
-    `  const mod = await import(${mainPath});`,
-    `  const fn = (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}];`,
-    `  if (typeof fn !== "function") throw new Error("missing export " + ${JSON.stringify(invocation.caller)});`,
-    `  await fn(...${argsJson});`,
-    "})().catch((err) => { console.error(err); process.exit(1); });",
-  ].join("\n");
-  await runChecked(TSX_BIN, ["-e", driver], dir);
+  const runDir = fs.mkdtempSync(path.join(axiosDir, "run-"));
+  try {
+    fs.cpSync(dir, runDir, {
+      recursive: true,
+      filter: (entry) => path.basename(entry) !== "package.json",
+    });
+    const mainPath = JSON.stringify(path.join(runDir, "main.ts"));
+    const driver = [
+      "(async () => {",
+      `  const mod = await import(${mainPath});`,
+      `  const fn = (mod as Record<string, (...a: unknown[]) => unknown>)[${JSON.stringify(invocation.caller)}];`,
+      `  if (typeof fn !== "function") throw new Error("missing export " + ${JSON.stringify(invocation.caller)});`,
+      `  const out = await fn(...${argsJson});`,
+      ...(invocation.recordFields
+        ? ["  process.stdout.write(JSON.stringify(out));"]
+        : []),
+      "})().catch((err) => { console.error(err); process.exit(1); });",
+    ].join("\n");
+    const stdout = await runChecked(TSX_BIN, ["-e", driver], runDir);
+    return invocation.recordFields ? JSON.parse(stdout.trim()) : undefined;
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
 }
 
 async function invokeHttpPython(
   pythonBin: string,
   dir: string,
   invocation: CallerInvocation,
-): Promise<void> {
+): Promise<unknown> {
   const fnName = toSnakeCase(invocation.caller);
   const argsJson = JSON.stringify(invocation.args ?? []);
   const driver = [
@@ -234,27 +326,31 @@ async function invokeHttpPython(
     `sys.path.insert(0, ${JSON.stringify(dir)})`,
     "import main",
     `fn = getattr(main, ${JSON.stringify(fnName)})`,
-    `fn(*json.loads(${JSON.stringify(argsJson)}))`,
+    `out = fn(*json.loads(${JSON.stringify(argsJson)}))`,
+    ...(invocation.recordFields ? ["print(json.dumps(out))"] : []),
   ].join("\n");
-  await runChecked(pythonBin, ["-B", "-c", driver], dir, {
+  const stdout = await runChecked(pythonBin, ["-B", "-c", driver], dir, {
     PYTHONDONTWRITEBYTECODE: "1",
   });
+  return invocation.recordFields ? JSON.parse(stdout.trim()) : undefined;
 }
 
 async function invokeHttpRuby(
   rubyEnv: NodeJS.ProcessEnv,
   dir: string,
   invocation: CallerInvocation,
-): Promise<void> {
+): Promise<unknown> {
   const fnName = toSnakeCase(invocation.caller);
   const argsJson = JSON.stringify(invocation.args ?? []);
   const driver = [
     'require "json"',
     `require_relative ${JSON.stringify(path.join(dir, "main"))}`,
     `args = JSON.parse(${JSON.stringify(argsJson)})`,
-    `send(${JSON.stringify(fnName)}, *args)`,
+    `out = send(${JSON.stringify(fnName)}, *args)`,
+    ...(invocation.recordFields ? ["puts JSON.generate(out)"] : []),
   ].join("\n");
-  await runChecked("ruby", ["-e", driver], dir, rubyEnv);
+  const stdout = await runChecked("ruby", ["-e", driver], dir, rubyEnv);
+  return invocation.recordFields ? JSON.parse(stdout.trim()) : undefined;
 }
 
 async function invokeEnvTypeScript(
@@ -963,6 +1059,7 @@ async function recordHttp(): Promise<void> {
   );
   const { server, take } = await startRecorderServer();
   try {
+    const axiosDir = ensureNodeWithAxios();
     const pythonBin = await ensurePythonWithHttpx(scratch);
     const rubyEnv = await ensureRubyEnvWithFaraday(scratch);
     const recorded: Record<
@@ -981,12 +1078,13 @@ async function recordHttp(): Promise<void> {
         const list: RecordedHttpRequest[] = [];
         for (const invocation of spec.invocations) {
           take();
+          let returned: unknown;
           if (language === "typescript") {
-            await invokeHttpTypeScript(dir, invocation);
+            returned = await invokeHttpTypeScript(axiosDir, dir, invocation);
           } else if (language === "python") {
-            await invokeHttpPython(pythonBin, dir, invocation);
+            returned = await invokeHttpPython(pythonBin, dir, invocation);
           } else {
-            await invokeHttpRuby(rubyEnv, dir, invocation);
+            returned = await invokeHttpRuby(rubyEnv, dir, invocation);
           }
           const observed = take();
           if (observed.length === 0) {
@@ -994,11 +1092,19 @@ async function recordHttp(): Promise<void> {
               `http/${spec.name} (${language}) caller ${invocation.caller} sent no HTTP requests.`,
             );
           }
+          const fields = invocation.recordFields
+            ? verifiedBodyFields(
+                returned,
+                observed,
+                `http/${spec.name} (${language}) caller ${invocation.caller}`,
+              )
+            : undefined;
           for (const req of observed) {
             list.push({
               caller: invocation.caller,
               method: req.method,
               path: req.path,
+              ...(fields !== undefined ? { fields } : {}),
               ...(invocation.unknown ? { unknown: true as const } : {}),
               ...(invocation.mayBeUnread ? { mayBeUnread: true as const } : {}),
             });

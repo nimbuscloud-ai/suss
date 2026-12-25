@@ -1,5 +1,8 @@
-/** HTTP client helper forms (`fetch`, `httpx`, `faraday`). */
+/** HTTP client helper forms (`fetch`, `axios`, `httpx`, `faraday`). */
 
+import { readHttpMetadata, statusMembersOf } from "@suss/behavioral-ir";
+
+import { sortedSet } from "../rows.js";
 import { HELPER_LANGUAGES, normalizeUnitName } from "./shared.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -16,6 +19,7 @@ export interface RecordedHttpRequest {
   readonly caller: string;
   readonly method: string;
   readonly path: string;
+  readonly fields?: readonly string[];
   readonly unknown?: true;
   readonly mayBeUnread?: true;
 }
@@ -179,6 +183,43 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
     helpers: ["load", "get"],
     invocations: [{ caller: "orders" }, { caller: "users" }],
   },
+  {
+    name: "mutate-options-url",
+    description:
+      "Helper mutates the url field of its options object before sending.",
+    helpers: ["request"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "mutate-options-url-conditional",
+    description:
+      "Caller picks method and path in an if branch, and helper mutates options.url.",
+    helpers: ["request"],
+    invocations: [
+      { caller: "loadItem", args: [true] },
+      { caller: "loadItem", args: [false] },
+    ],
+  },
+  {
+    name: "response-interceptor",
+    description:
+      "A response interceptor, hook, or middleware unwraps the body, and callers read body fields directly.",
+    helpers: ["unwrap", "call"],
+    invocations: [
+      { caller: "orders", recordFields: true },
+      { caller: "users", recordFields: true },
+    ],
+  },
+  {
+    name: "response-interceptor-conditional",
+    description:
+      "Caller picks method and path in an if branch on a client whose response interceptor unwraps the body.",
+    helpers: ["unwrap", "call"],
+    invocations: [
+      { caller: "loadItem", args: [true], recordFields: true },
+      { caller: "loadItem", args: [false], recordFields: true },
+    ],
+  },
 ];
 
 function normalizeHttpRecorded(
@@ -188,9 +229,26 @@ function normalizeHttpRecorded(
     caller: req.caller,
     verb: req.method.toUpperCase(),
     target: req.path,
+    ...(req.fields !== undefined ? { fields: req.fields } : {}),
     ...(req.unknown ? { unknown: true as const } : {}),
     ...(req.mayBeUnread ? { mayBeUnread: true as const } : {}),
   }));
+}
+
+function bodyFieldsOf(summary: BehavioralSummary): string[] {
+  const accessors = statusMembersOf(readHttpMetadata(summary) ?? {}).body;
+  return sortedSet(
+    summary.transitions.flatMap((transition) => {
+      const read = transition.expectedInput;
+      if (read?.type !== "record") {
+        return [];
+      }
+      return [...accessors].flatMap((accessor) => {
+        const shape = read.properties[accessor];
+        return shape?.type === "record" ? Object.keys(shape.properties) : [];
+      });
+    }),
+  );
 }
 
 function extractHttpAccesses(
@@ -205,10 +263,14 @@ function extractHttpAccesses(
     if (semantics?.name !== "rest") {
       continue;
     }
+    const fields = bodyFieldsOf(summary);
+    const unread =
+      summary.gaps.length > 0 || summary.confidence.level !== "high";
     calls.push({
       unit: normalizeUnitName(summary.identity.name),
       verb: semantics.method === null ? null : semantics.method.toUpperCase(),
       target: semantics.path === "" ? null : semantics.path,
+      ...(unread && fields.length === 0 ? {} : { fields }),
       confidence: summary.confidence.level,
     });
   }
@@ -219,7 +281,7 @@ export const httpKindSpec: HelperKindSpec<RecordedHttpRequest> = {
   kind: "http",
   languages: HELPER_LANGUAGES,
   runners: {
-    typescript: { lang: "typescript", packs: ["fetch"] },
+    typescript: { lang: "typescript", packs: ["fetch", "axios"] },
     python: { lang: "python", packs: ["httpx"] },
     ruby: { lang: "ruby", packs: ["faraday"] },
   },

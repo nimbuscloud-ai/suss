@@ -229,12 +229,14 @@ function extractGraphqlAccesses(
           : [],
       ),
     );
+    const unread =
+      summary.gaps.length > 0 || summary.confidence.level !== "high";
     ops.push({
       unit: normalizeUnitName(stripped),
       verb: semantics.operationType ?? null,
       target: opName === "" ? null : opName,
-      ...(fields.length === 0 ? {} : { fields }),
-      ...(variables.length === 0 ? {} : { variables }),
+      ...(unread && fields.length === 0 ? {} : { fields }),
+      ...(unread && variables.length === 0 ? {} : { variables }),
       confidence: summary.confidence.level,
     });
   }

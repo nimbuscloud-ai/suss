@@ -395,6 +395,78 @@
       "language": "ruby",
       "verdict": "missing",
       "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "mutate-options-url",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "extra GET /orders on orders; extra GET /users on users"
+    },
+    {
+      "case": "mutate-options-url",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /api/v3/orders missing; users GET /api/v3/users missing"
+    },
+    {
+      "case": "mutate-options-url",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /api/v3/orders missing; users GET /api/v3/users missing"
+    },
+    {
+      "case": "mutate-options-url-conditional",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "loadItem POST /api/v3/admin/orders missing; loadItem GET /api/v3/orders missing"
+    },
+    {
+      "case": "mutate-options-url-conditional",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "loadItem POST /api/v3/admin/orders missing; loadItem GET /api/v3/orders missing"
+    },
+    {
+      "case": "mutate-options-url-conditional",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "loadItem POST /api/v3/admin/orders missing; loadItem GET /api/v3/orders missing"
+    },
+    {
+      "case": "response-interceptor",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders fields missing; users GET /users fields missing"
+    },
+    {
+      "case": "response-interceptor",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders fields missing; users GET /users fields missing"
+    },
+    {
+      "case": "response-interceptor",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders fields missing; users GET /users fields missing"
+    },
+    {
+      "case": "response-interceptor-conditional",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "loadItem POST /admin/orders fields missing; loadItem GET /orders fields missing"
+    },
+    {
+      "case": "response-interceptor-conditional",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "loadItem POST /admin/orders fields missing; loadItem GET /orders fields missing"
+    },
+    {
+      "case": "response-interceptor-conditional",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "loadItem POST /admin/orders fields missing; loadItem GET /orders fields missing"
     }
   ]
 }
