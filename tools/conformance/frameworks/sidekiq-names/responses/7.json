@@ -1,0 +1,45 @@
+{
+  "packages": { "sidekiq": "7.3.10" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueInvoice",
+      "channel": "InvoiceJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueuePack",
+      "channel": "PackJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueShip",
+      "channel": "ShipJob",
+      "payload": ["$0"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "sidekiq",
+      "channel": "InvoiceJob",
+      "handler": "InvoiceJob#perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "PackJob",
+      "handler": "PackJob#perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "ShipJob",
+      "handler": "ShipJob#perform",
+      "receives": ["$0"]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "protocol": "queue",
+  "lang": "ruby",
+  "packs": ["rails", "activejob"],
+  "install": "bundler",
+  "start": ["bundle", "exec", "ruby", "serve.rb"],
+  "packages": ["activejob"],
+  "versions": ["7", "8"]
+}

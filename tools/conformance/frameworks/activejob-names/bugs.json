@@ -1,0 +1,24 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "shop_orders#ShipJob"
+      },
+      "instead": {
+        "channel": "orders#ShipJob"
+      },
+      "bug": "ActiveJob::Base.queue_name_prefix = \"shop\" in config/initializers/active_job.rb prefixes ShipJob's queue from orders to shop_orders. suss ignores queue_name_prefix and reports orders#ShipJob."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "shop_default#AuditJob"
+      },
+      "instead": {
+        "channel": "AuditJob"
+      },
+      "bug": "ActiveJob::Base.queue_name_prefix = \"shop\" in config/initializers/active_job.rb prefixes AuditJob's default queue to shop_default. suss ignores queue_name_prefix and reports AuditJob."
+    }
+  ]
+}

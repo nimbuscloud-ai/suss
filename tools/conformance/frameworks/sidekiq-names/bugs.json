@@ -1,0 +1,51 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueShip",
+        "channel": "ShipJob"
+      },
+      "missing": true,
+      "bug": "OrdersController#enqueue_ship pushes ShipJob by class name with Sidekiq::Client.push. suss doesn't read Sidekiq::Client.push sends."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueuePack",
+        "channel": "PackJob"
+      },
+      "instead": {
+        "channel": "unread"
+      },
+      "bug": "PackJob is bound through Object.const_set inside a loop over TABLE_JOBS. suss doesn't resolve the class declaration and records PackJob.perform_async as sending to channel unread."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "enqueueInvoice",
+        "channel": "InvoiceJob"
+      },
+      "instead": {
+        "channel": "unread"
+      },
+      "bug": "InvoiceJob is bound through Object.const_set inside a loop over TABLE_JOBS. suss doesn't resolve the class declaration and records InvoiceJob.perform_async as sending to channel unread."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "PackJob"
+      },
+      "missing": true,
+      "bug": "PackJob is built with Class.new and Object.const_set inside a loop over TABLE_JOBS. suss doesn't read dynamically defined Sidekiq job classes."
+    },
+    {
+      "row": {
+        "kind": "worker",
+        "channel": "InvoiceJob"
+      },
+      "missing": true,
+      "bug": "InvoiceJob is built with Class.new and Object.const_set inside a loop over TABLE_JOBS. suss doesn't read dynamically defined Sidekiq job classes."
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "requests": [
+    { "producer": "enqueueShip", "args": ["ord-1"] },
+    { "producer": "enqueuePack", "args": ["ord-2"] },
+    { "producer": "enqueueInvoice", "args": ["ord-3"] }
+  ]
+}
