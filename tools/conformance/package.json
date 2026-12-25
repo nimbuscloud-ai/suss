@@ -12,6 +12,7 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "responses": "tsx src/responses.ts",
+    "helpers:counts": "tsx src/helperCounts.ts",
     "helpers:record": "tsx src/recordHelpers.ts",
     "passed-app:record": "tsx src/recordPassedApp.ts"
   },
