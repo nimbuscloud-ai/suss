@@ -287,6 +287,114 @@
       "language": "ruby",
       "verdict": "wrong",
       "detail": "fabricated GET /orders on unknown caller load"
+    },
+    {
+      "case": "taken-apart-options",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "taken-apart-options",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "taken-apart-options",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "createOrder POST /orders missing; deleteOrder DELETE /orders/1 missing"
+    },
+    {
+      "case": "path-from-function",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "path-from-function",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "path-from-function",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "made-by-function",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "made-by-function",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "made-by-function",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "client-param",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "client-param",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "client-param",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "method-passed-on",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "method-passed-on",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "method-passed-on",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "client-in-object",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "client-in-object",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
+    },
+    {
+      "case": "client-in-object",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "orders GET /orders missing; users GET /users missing"
     }
   ]
 }

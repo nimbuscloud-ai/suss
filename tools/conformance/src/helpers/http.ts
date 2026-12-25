@@ -137,6 +137,48 @@ export const HTTP_HELPER_CASES: readonly HelperCaseSpec[] = [
       { caller: "load", args: ["/runtime"], unknown: true },
     ],
   },
+  {
+    name: "taken-apart-options",
+    description:
+      "Helper takes an object apart in its parameters, or has keyword parameters.",
+    helpers: ["request", "sendRequest"],
+    invocations: [{ caller: "createOrder" }, { caller: "deleteOrder" }],
+  },
+  {
+    name: "path-from-function",
+    description: "Caller passes a function or block that returns the path.",
+    helpers: ["load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "made-by-function",
+    description: "A function makes each caller from the path it's given.",
+    helpers: ["createLoad", "load"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "client-param",
+    description: "Caller passes the client to the helper.",
+    helpers: ["load", "get"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
+  {
+    name: "method-passed-on",
+    description:
+      "Caller passes the client's function to the helper, and `health` calls it directly.",
+    helpers: ["safe"],
+    invocations: [
+      { caller: "health" },
+      { caller: "orders" },
+      { caller: "users" },
+    ],
+  },
+  {
+    name: "client-in-object",
+    description: "Helper is a method of an object that was made with a client.",
+    helpers: ["load", "get"],
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  },
 ];
 
 function normalizeHttpRecorded(
