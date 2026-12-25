@@ -81,10 +81,19 @@ async function typescriptSummaries(): Promise<BehavioralSummary[]> {
 }
 
 /** Writes the summaries where `suss ask` reads them, and asks. */
-function ask(summaries: BehavioralSummary[], question: string): string {
+function ask(
+  summaries: BehavioralSummary[],
+  question: string,
+  all = false,
+): string {
   fs.writeFileSync(path.join(out, "code.json"), JSON.stringify(summaries));
   const answer = path.join(out, "answer.txt");
-  const { exitCode } = answerQuestion({ question, dir: out, output: answer });
+  const { exitCode } = answerQuestion({
+    question,
+    dir: out,
+    output: answer,
+    all,
+  });
   expect(exitCode).toBe(0);
   return fs.readFileSync(answer, "utf8");
 }
@@ -196,6 +205,42 @@ describe("TypeScript calls through a table, a map, a registry and a closure", ()
       "onCreated",
       "onDeleted",
     ]);
+  });
+});
+
+describe("TypeScript calls on a value with a union type", () => {
+  const EITHER_CLASS = ["unionParameter", "ternaryInLocal", "twoAssignments"];
+
+  it.each(["closeGold", "closePlain"])(
+    "says that a call on either class may reach %s",
+    async (name) => {
+      const lines = ask(
+        await typescriptSummaries(),
+        `what reaches ${name}`,
+        true,
+      ).split("\n");
+
+      for (const caller of EITHER_CLASS) {
+        expect(lines).toContainEqual(
+          expect.stringContaining(
+            `${caller}, by calling account.close, which may run close, then ${name}`,
+          ),
+        );
+      }
+      const sure = lines.filter((line) => !line.includes("which may run"));
+      expect(sure.join("\n")).not.toMatch(new RegExp(EITHER_CLASS.join("|")));
+    },
+  );
+
+  it("is sure of the class next to null, and never lists the other one", async () => {
+    const summaries = await typescriptSummaries();
+
+    expect(ask(summaries, "what reaches closeGold", true)).toContain(
+      "orNull, by calling account?.close, then closeGold",
+    );
+    expect(ask(summaries, "what reaches closePlain", true)).not.toContain(
+      "orNull",
+    );
   });
 });
 

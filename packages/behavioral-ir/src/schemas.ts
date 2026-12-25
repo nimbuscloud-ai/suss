@@ -601,8 +601,9 @@ export const EffectSchema = z.discriminatedUnion("type", [
     /**
      * Where each function is declared that the call may run when it
      * takes one out of a table or picks a member by a computed name,
-     * as `COMMANDS[name](args)` or Ruby's `send(kind)` does. Same
-     * lifecycle as `declaredAt`: naming turns it into `possibleSummaries`.
+     * as `COMMANDS[name](args)` or Ruby's `send(kind)` does, or when its
+     * receiver has a union type. Same lifecycle as `declaredAt`: naming
+     * turns it into `possibleSummaries`.
      */
     possibleDeclaredAt: z.array(DeclarationPlaceSchema).optional(),
     /**

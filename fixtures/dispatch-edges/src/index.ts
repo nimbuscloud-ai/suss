@@ -11,3 +11,4 @@ export {
   viaTable,
   viaTemplateKey,
 } from "./shapes.js";
+export * from "./unions.js";

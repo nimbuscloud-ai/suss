@@ -605,7 +605,7 @@ An `invocation` says which summary the call reaches, when suss could tell:
 | Field | What it is |
 |---|---|
 | `summary` | The summary this call reaches, the one whose unit is declared where the type checker resolved `callee`. |
-| `possibleSummaries` | The summaries a call may reach when it takes its function out of a table or picks a member by a name it works out at run time. |
+| `possibleSummaries` | The summaries a call may reach when it takes its function out of a table, picks a member by a name it works out at run time, or is made on a value with a union type. |
 | `argsSummary` | The summary each function passed as an argument reaches, keyed by the argument's position. |
 | `calleeParameter` | Set when the callee is one of this unit's own parameters, and gives its index among them. |
 | `receiverClass` | The file and qualified name of the class the call was sent to: the receiver's class, or the class itself for a class method. |
@@ -615,7 +615,7 @@ An `invocation` says which summary the call reaches, when suss could tell:
 
 `declaredAt` and `argsDeclaredAt` are the raw declaration places an adapter sets while extracting. Naming turns them into `summary` and `argsSummary` and removes them. You see them only in the extraction cache. `possibleDeclaredAt` is the raw form of `possibleSummaries`, with the same lifecycle as `declaredAt`.
 
-`possibleSummaries` covers a call such as `COMMANDS[name](args)` or Ruby's `send(kind)`. One of them runs, and the source doesn't say which. The call has no `summary`. A call the source narrows to one entry gets `summary` instead.
+`possibleSummaries` covers a call such as `COMMANDS[name](args)`, Ruby's `send(kind)`, or `account.close()` in TypeScript where `account` is a `Gold | Plain`. One of them runs, and the source doesn't say which. When suss can't read one of the methods, the unit has a gap for it. The call has no `summary`. A call the source narrows to one entry gets `summary` instead.
 
 With `calleeParameter` set, a caller that passes a function into that parameter reaches this call through it.
 

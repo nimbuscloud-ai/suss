@@ -148,7 +148,7 @@ Calling a deployed unit by name does the same two things and is reported as `inv
 | A route | Every consumer `check` pairs with it, with the path each one wrote. |
 | A GraphQL field | The client operations whose document selects it, the same ones `check` pairs with it. |
 
-A call that takes its function out of a table, or picks a method by a name it works out at run time, may run the unit or another function. Its line says it may run either one.
+A call that takes its function out of a table, picks a method by a name it works out at run time, or is made on a value whose TypeScript type is a union of classes may run the unit or another function. Its line says it may run either one.
 
 A client that requests `/search.json` is listed under the Rails route `GET /search`, which serves both.
 
