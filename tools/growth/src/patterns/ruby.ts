@@ -442,6 +442,31 @@ export const RUBY_PATTERNS: readonly Pattern[] = [
     },
   },
   {
+    id: "rest-entry-reads/ruby",
+    family: "rest-entry-reads",
+    language: "ruby",
+    description:
+      "One method that reads an entry of its `*args` and one of its `**options` N times each.",
+    packs: ["faraday"],
+    baseN: 900,
+    expects: () => ({ clients: 1, clientsWithPath: 1 }),
+    generate: (n) => {
+      const lines = [
+        'require "faraday"',
+        "",
+        "def load(*args, **options)",
+        "  seen = []",
+        ...range(n).flatMap((i) => [
+          `  seen.push(args[${i % 8}])`,
+          `  seen.push(options[:key${i % 8}])`,
+        ]),
+        '  Faraday.get("https://api.example.com/items")',
+        "end",
+      ];
+      return { "main.rb": `${lines.join("\n")}\n` };
+    },
+  },
+  {
     id: "client-factory/ruby",
     family: "client-factory",
     language: "ruby",

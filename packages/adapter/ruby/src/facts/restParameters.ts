@@ -3,7 +3,7 @@
  * method reads them or passes them on.
  */
 
-import { children, field, symbolValue } from "../ast.js";
+import { children, field, NodeMap, symbolValue } from "../ast.js";
 import {
   COLLECTION_CHANGES,
   HASH_ENTRY_METHODS,
@@ -12,7 +12,7 @@ import {
 } from "./languageWords.js";
 import { ownerOfName, parametersOf } from "./locals.js";
 
-import type { RbNode } from "../parser.js";
+import type { RbNode, RbTree } from "../parser.js";
 
 /** A method's `*args` or `**options`, by the method and the name. */
 export interface RestOwner {
@@ -193,6 +193,35 @@ interface NamedRestUse {
 }
 
 /**
+ * What was read about each method's rest parameters, by their names, for as
+ * long as its file's tree is kept. Every mention of one asks, and the first
+ * answer takes a walk over the method.
+ */
+type RememberedByName<Read> = WeakMap<RbTree, NodeMap<Map<string, Read>>>;
+
+const namedRestUses: RememberedByName<NamedRestUse | null> = new WeakMap();
+const keptLists: RememberedByName<boolean> = new WeakMap();
+
+function rememberedFor<Read>(
+  byTree: RememberedByName<Read>,
+  method: RbNode,
+  name: string,
+  read: () => Read,
+): Read {
+  const byMethod = byTree.get(method.tree) ?? new NodeMap<Map<string, Read>>();
+  byTree.set(method.tree, byMethod);
+  const byName = byMethod.get(method) ?? new Map<string, Read>();
+  byMethod.set(method, byName);
+  const known = byName.get(name);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = read();
+  byName.set(name, found);
+  return found;
+}
+
+/**
  * What a method does with its `**options`, or null when it changes the
  * hash, other than by taking out an entry it then uses.
  */
@@ -200,6 +229,12 @@ export function namedRestUse(
   method: RbNode,
   name: string,
 ): NamedRestUse | null {
+  return rememberedFor(namedRestUses, method, name, () =>
+    readNamedRest(method, name),
+  );
+}
+
+function readNamedRest(method: RbNode, name: string): NamedRestUse | null {
   const mentions = mentionsOf(method, name);
   const reads = mentions.map(readAround);
   if (mentions.some((mention, at) => !reads[at] && isChanged(mention))) {
@@ -228,7 +263,12 @@ function readAround(mention: RbNode): HashRead | null {
  * the same name counts too, and then suss leaves the entries unread.
  */
 export function keepsItsEntries(method: RbNode, name: string): boolean {
-  return !mentionsOf(method, name).some(isChanged);
+  return rememberedFor(
+    keptLists,
+    method,
+    name,
+    () => !mentionsOf(method, name).some(isChanged),
+  );
 }
 
 function mentionsOf(method: RbNode, name: string): RbNode[] {

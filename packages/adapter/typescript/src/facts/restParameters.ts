@@ -2,6 +2,7 @@
 
 import { Node, ts } from "ts-morph";
 
+import { createPerFileCache } from "../perFileCache.js";
 import { isAssignedTo } from "../walk/nameWrites.js";
 import { forEachDescendantWhere } from "../walk/rawDescent.js";
 import { climbSyntax, peelValue } from "../walk/unwrap.js";
@@ -43,15 +44,31 @@ function isDeclaredAsRest(name: ts.Identifier): boolean {
   return false;
 }
 
+const keptInFile = createPerFileCache<Map<ts.Node, boolean>>();
+
 /**
  * Whether nothing in the function changes the list, as `args.shift()`
  * and `args[0] = url` do. It goes by the name alone, so a local of the
  * same name in a nested function counts too, and then suss leaves the
- * entries unread.
+ * entries unread. Every mention of the list asks this, and each answer
+ * takes a walk over the function, so the first one is remembered.
  */
 export function keepsItsEntries(parameter: ParameterDeclaration): boolean {
+  const file = parameter.getSourceFile();
+  const kept = keptInFile.get(file) ?? new Map<ts.Node, boolean>();
+  keptInFile.set(file, kept);
+  const known = kept.get(parameter.compilerNode);
+  if (known !== undefined) {
+    return known;
+  }
+  const keeps = !isChangedInside(parameter);
+  kept.set(parameter.compilerNode, keeps);
+  return keeps;
+}
+
+function isChangedInside(parameter: ParameterDeclaration): boolean {
   if (!keepsWhatCallersPass(parameter)) {
-    return false;
+    return true;
   }
 
   const name = parameter.getName();
@@ -64,7 +81,7 @@ export function keepsItsEntries(parameter: ParameterDeclaration): boolean {
       return undefined;
     },
   );
-  return !isChanged;
+  return isChanged;
 }
 
 function changesTheList(mention: Node): boolean {

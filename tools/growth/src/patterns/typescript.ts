@@ -385,6 +385,25 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
     },
   },
   {
+    id: "rest-entry-reads/typescript",
+    family: "rest-entry-reads",
+    language: "typescript",
+    description: "One function that reads an entry of its `...args` N times.",
+    packs: ["fetch"],
+    baseN: 900,
+    expects: () => ({ clients: 1, clientsWithPath: 1 }),
+    generate: (n) => {
+      const lines = [
+        "export function load(...args: string[]) {",
+        "  const seen: string[] = [];",
+        ...range(n).map((i) => `  seen.push(args[${i % 8}]);`),
+        '  return fetch("https://api.example.com/items");',
+        "}",
+      ];
+      return tsProject({ "src/main.ts": `${lines.join("\n")}\n` });
+    },
+  },
+  {
     id: "discriminated-union-switch/typescript",
     family: "discriminated-union-switch",
     language: "typescript",

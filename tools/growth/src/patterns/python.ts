@@ -343,6 +343,30 @@ export const PYTHON_PATTERNS: readonly Pattern[] = [
     },
   },
   {
+    id: "rest-entry-reads/python",
+    family: "rest-entry-reads",
+    language: "python",
+    description:
+      "One function that reads an entry of its `*args` and one of its `**options` N times each.",
+    packs: ["httpx"],
+    baseN: 900,
+    expects: () => ({ clients: 1, clientsWithPath: 1 }),
+    generate: (n) => {
+      const lines = [
+        "import httpx",
+        "",
+        "def load(*args, **options):",
+        "    seen = []",
+        ...range(n).flatMap((i) => [
+          `    seen.append(args[${i % 8}])`,
+          `    seen.append(options["key${i % 8}"])`,
+        ]),
+        '    return httpx.get("https://api.example.com/items")',
+      ];
+      return { "main.py": `${lines.join("\n")}\n` };
+    },
+  },
+  {
     id: "client-factory/python",
     family: "client-factory",
     language: "python",
