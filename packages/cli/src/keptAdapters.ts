@@ -39,7 +39,7 @@ export class KeptAdapters {
   private readonly slots = new Map<string, Slot>();
   private changed = new Set<string>();
   private changedThisRead: string[] = [];
-  /** The files each tsconfig got its settings from. `release()` leaves both lists. */
+  /** The files each tsconfig got its settings from, and the package.json beside it. `release()` leaves both lists. */
   readonly configFiles = new PathsByRead();
   /** The files each command of `suss.json` read, or looked for. */
   readonly filesRead = new PathsByRead();
