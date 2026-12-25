@@ -178,6 +178,16 @@ export function extractReadsAnything(
   return false;
 }
 
+/** Whether one of a tsconfig's files is in `folder`. An extract of a folder reads only those. */
+export function hasFileIn(files: readonly string[], folder: string): boolean {
+  return files.some((file) => isSameOrUnder(path.resolve(file), folder));
+}
+
+/** Why an extract of `folder` through a tsconfig without a file there doesn't read anything, as a clause that follows "because". */
+export function whyFolderIsLeftOut(folder: string, tsconfig: string): string {
+  return `an extract here reads through ${path.relative(folder, tsconfig)}, which doesn't include any file in this folder`;
+}
+
 /**
  * The megabytes of source an extract of `root` loads. Files outside
  * `root` that the tsconfig includes count, since they take memory too.

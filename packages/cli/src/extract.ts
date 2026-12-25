@@ -69,6 +69,7 @@ import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
 import { splitSpec } from "./packSpec.js";
 import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
+import { hasFileIn, whyFolderIsLeftOut } from "./projectSource.js";
 import {
   formatProjectsBelow,
   hasManifest,
@@ -107,6 +108,7 @@ import type {
   TypeScriptAdapter,
   TypeScriptAdapterConfig,
 } from "@suss/adapter-typescript";
+import type { TsconfigRead } from "@suss/adapter-typescript/project-files";
 import type {
   BehavioralSummary,
   JavaScriptLeftOut,
@@ -1230,6 +1232,8 @@ interface LanguageRun {
   tsconfigProblems: TsconfigProblem[];
   /** JavaScript in the folder that the run's tsconfig doesn't include. */
   javascriptLeftOut: JavaScriptLeftOut | null;
+  /** Why the run had no file to read, when its folder has none of the tsconfig's files. */
+  folderLeftOut: string | null;
   /** What the walk of the files couldn't read, reported again when the cache serves the run. */
   unread: RunUnread;
   /** Python manifests read in part. */
@@ -1431,9 +1435,16 @@ function tsconfigLimits(
     kept: KeptAdapters | undefined;
     packs: readonly NamedPack[];
   },
-): Pick<LanguageRun, "tsconfigProblems" | "javascriptLeftOut"> {
+): Pick<
+  LanguageRun,
+  "tsconfigProblems" | "javascriptLeftOut" | "folderLeftOut"
+> {
   if (source.kind === "directory") {
-    return { tsconfigProblems: [], javascriptLeftOut: null };
+    return {
+      tsconfigProblems: [],
+      javascriptLeftOut: null,
+      folderLeftOut: null,
+    };
   }
 
   const read = readTsconfig(source.path);
@@ -1449,7 +1460,20 @@ function tsconfigLimits(
           read,
           packs,
         ),
+    folderLeftOut: filesNamed ? null : folderWithoutFile(source, read),
   };
+}
+
+/** Null too for a tsconfig that doesn't include any file at all, which has its own message. */
+function folderWithoutFile(
+  { path: tsconfig, walkedDirectory }: Extract<Source, { kind: "tsconfig" }>,
+  { fileNames }: TsconfigRead,
+): string | null {
+  return walkedDirectory === undefined ||
+    fileNames.length === 0 ||
+    hasFileIn(fileNames, walkedDirectory)
+    ? null
+    : whyFolderIsLeftOut(walkedDirectory, tsconfig);
 }
 
 async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
@@ -1658,6 +1682,7 @@ function languageRun({
   | "packPathsMissing"
   | "tsconfigProblems"
   | "javascriptLeftOut"
+  | "folderLeftOut"
   | "packSides"
 > & { packConfig: PacksOfRun }): LanguageRun {
   return {
@@ -1666,6 +1691,7 @@ function languageRun({
     packPathsMissing: packConfig.missingPaths,
     tsconfigProblems: [],
     javascriptLeftOut: null,
+    folderLeftOut: null,
     packSides: packConfig.sides,
   };
 }
@@ -1795,11 +1821,13 @@ export async function extract(
     summaries,
     timingReport,
     cacheDiagnostic,
-    extractionReport,
+    folderLeftOut,
     packsNeedingConfig,
     packPathsMissing,
     tsconfigProblems,
   } = run;
+  // The counts of a run without a file would blame the code or the packs.
+  const extractionReport = folderLeftOut === null ? run.extractionReport : null;
 
   const projectRoot = run.root;
   const ownHosts = projectHosts(projectRoot);
@@ -1843,7 +1871,7 @@ export async function extract(
     process.stderr.write(formatCacheDiagnostic(cacheDiagnostic));
   }
 
-  if (extractionReport === null && options.explain === true) {
+  if (run.extractionReport === null && options.explain === true) {
     process.stderr.write(
       "These summaries came back from the cache, so there is no breakdown of where they came from. Run this again with --no-cache to walk the files and get one.\n",
     );
@@ -1912,7 +1940,9 @@ export async function extract(
     process.exitCode = 1;
   }
 
-  if (extractionReport === null && summaries.length === 0) {
+  if (folderLeftOut !== null) {
+    process.stderr.write(formatFolderLeftOut(folderLeftOut));
+  } else if (extractionReport === null && summaries.length === 0) {
     process.stderr.write(
       formatEmptyLanguageRun(
         language,
@@ -2022,6 +2052,10 @@ function writeUnreadRecord(
     packPathsMissing: run.packPathsMissing,
     tsconfigProblems: run.tsconfigProblems,
     javascriptLeftOut: run.javascriptLeftOut,
+    folderLeftOut:
+      run.folderLeftOut === null
+        ? null
+        : { packs: [...run.packSides.keys()], reason: run.folderLeftOut },
     unread: run.unread,
     unreadManifests: run.unreadManifests,
     missingSubmodules: read.submodules
@@ -2133,6 +2167,12 @@ export function formatEmptyLanguageRun(
     recognizersOnly,
   );
   return [...renderDiagnosis(diagnosis), ""].join("\n");
+}
+
+/** What a run says in place of a breakdown when its folder has none of its tsconfig's files. */
+export function formatFolderLeftOut(reason: string): string {
+  const problem = `suss didn't read any file, because ${reason}. Set --dir (\`dir\` in suss.json) to a folder with that tsconfig's files, or -p (\`project\`) to a tsconfig that includes this folder.`;
+  return [...renderDiagnosis({ problem }), ""].join("\n");
 }
 
 function emptyLanguageRunDiagnosis(
