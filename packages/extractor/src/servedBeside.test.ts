@@ -12,6 +12,7 @@ import {
   withHttpMetadata,
 } from "@suss/behavioral-ir";
 
+import { RunReads } from "./runReads.js";
 import { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 
 import type {
@@ -147,11 +148,16 @@ describe("the files a static directory serves", () => {
   });
 
   it("lists a file at its own path and a directory as every path under it, for GET", () => {
-    const entries = staticDirectoryEntries(root, ["public", "missing"]);
+    const reads = new RunReads();
+    const entries = staticDirectoryEntries(root, ["public", "missing"], reads);
 
     expect(entries.map((entry) => [entry.path, entry.methods]).sort()).toEqual([
       ["/images/{rest*}", ["GET", "HEAD"]],
       ["/robots.txt", ["GET", "HEAD"]],
+    ]);
+    expect([...reads.listings.keys()]).toEqual([
+      path.join(root, "public", "*"),
+      path.join(root, "missing", "*"),
     ]);
   });
 });

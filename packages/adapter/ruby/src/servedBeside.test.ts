@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { readServedBesideMetadata, restBinding } from "@suss/behavioral-ir";
+import { RunReads } from "@suss/extractor";
 
 import { stampRubyServedBeside } from "./servedBeside.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { ControllerActions, RubyPack } from "./pack.js";
+
+function stamp(summaries: BehavioralSummary[], pack: RubyPack): void {
+  stampRubyServedBeside(summaries, [pack], () => undefined, new RunReads());
+}
 
 function action(recognition: string): BehavioralSummary {
   return {
@@ -62,10 +67,9 @@ describe("what a Ruby framework pack states beside its routes", () => {
       line: 1,
     };
 
-    stampRubyServedBeside(
+    stamp(
       [own, other],
-      [packWith(() => [mount])],
-      () => undefined,
+      packWith(() => [mount]),
     );
 
     expect(readServedBesideMetadata(own)).toEqual({
@@ -78,14 +82,11 @@ describe("what a Ruby framework pack states beside its routes", () => {
   it("covers every path when the routing could not be read", () => {
     const own = action("shop-rails");
 
-    stampRubyServedBeside(
+    stamp(
       [own],
-      [
-        packWith(() => {
-          throw new Error("unreadable routes file");
-        }),
-      ],
-      () => undefined,
+      packWith(() => {
+        throw new Error("unreadable routes file");
+      }),
     );
 
     expect(readServedBesideMetadata(own)?.entries).toEqual([
@@ -101,24 +102,21 @@ describe("what a Ruby framework pack states beside its routes", () => {
   it("lists each declared route no recognized action serves, such as one to a controller suss does not read", () => {
     const own = action("shop-rails");
 
-    stampRubyServedBeside(
+    stamp(
       [own],
-      [
-        packWith(
-          () => [],
-          () => [
-            { method: "GET", path: "/orders/:id/totals", to: "orders#totals" },
-            { method: "GET", path: "/orders/:id/feed", to: "feeds#show" },
-            {
-              method: "GET",
-              path: "/orders/:id/feed.rss",
-              formatless: true,
-              to: "feeds#rss",
-            },
-          ],
-        ),
-      ],
-      () => undefined,
+      packWith(
+        () => [],
+        () => [
+          { method: "GET", path: "/orders/:id/totals", to: "orders#totals" },
+          { method: "GET", path: "/orders/:id/feed", to: "feeds#show" },
+          {
+            method: "GET",
+            path: "/orders/:id/feed.rss",
+            formatless: true,
+            to: "feeds#rss",
+          },
+        ],
+      ),
     );
 
     expect(readServedBesideMetadata(own)?.entries).toEqual([
@@ -145,7 +143,7 @@ describe("what a Ruby framework pack states beside its routes", () => {
     const own = action("shop-rails");
     const { servedBeside: _stated, ...silent } = packWith(() => []);
 
-    stampRubyServedBeside([own], [silent], () => undefined);
+    stamp([own], silent);
 
     expect(readServedBesideMetadata(own)).toBeUndefined();
   });
