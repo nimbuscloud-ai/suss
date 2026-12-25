@@ -24,16 +24,28 @@
       "path": "../../packages/checker/tsconfig.typecheck.json"
     },
     {
+      "path": "../../packages/cli/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../packages/client/faraday/tsconfig.typecheck.json"
     },
     {
       "path": "../../packages/client/httpx/tsconfig.typecheck.json"
     },
     {
+      "path": "../../packages/client/net-http/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/client/requests/tsconfig.typecheck.json"
+    },
+    {
       "path": "../../packages/client/web/tsconfig.typecheck.json"
     },
     {
       "path": "../../packages/extractor/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/framework/activerecord/tsconfig.typecheck.json"
     },
     {
       "path": "../../packages/framework/apollo/tsconfig.typecheck.json"
@@ -43,6 +55,9 @@
     },
     {
       "path": "../../packages/framework/aws-sqs/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../../packages/framework/cloudflare-workers/tsconfig.typecheck.json"
     },
     {
       "path": "../../packages/framework/express/tsconfig.typecheck.json"

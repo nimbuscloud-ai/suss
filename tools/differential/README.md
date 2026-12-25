@@ -42,6 +42,7 @@ connected, and the sound-tier property runs against both.
 | `src/python/*` | the Python target: Flask/FastAPI program DSL + generators, extraction through `@suss/adapter-python`, a python3 observer harness, and the route-claim adjudicator |
 | `src/client-urls/*` | the client URL check: the URL each HTTP client pack claims against the URL the library builds (see below) |
 | `src/values-across-calls/*` | programs with several functions in JavaScript, Python and Ruby: the paths suss is sure of against the paths a run sends (see below) |
+| `src/edits/*` | random edits to small projects, with changes to the packs of a run and to files that no source imports: `suss extract` may only give back the last run's summaries file when nothing changed |
 | `ruby/`, `node/` | the Ruby and JavaScript clients the client URL check asks, each pinned in its own manifest |
 | `longrun.mjs` | exploratory random-seed sessions (`node longrun.mjs jsx 800 3`) |
 | `fuzzPython.mjs` | the Python differential run (`node fuzzPython.mjs 200 42`); needs python3 with `python/requirements.txt` installed |
