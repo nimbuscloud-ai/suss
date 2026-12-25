@@ -27,6 +27,7 @@ import {
   type Parameter,
   type Row,
   type Site,
+  type Statement,
   statementsOf,
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
@@ -193,10 +194,13 @@ interface Memo {
   readonly writtenByNode: Map<unknown, Kept<Value>>;
   /** The nodes among those that neither the lowering nor a declared type had a value for. */
   readonly nothingFound: Set<unknown>;
+  /** For each function asked about, its statements with their place in it. */
+  readonly orderByRoot: Map<unknown, ReadonlyMap<unknown, number>>;
 }
 
 function emptyMemo(): Memo {
   return {
+    orderByRoot: new Map(),
     stateAfterStatement: new Map(),
     outerByNode: new Map(),
     writtenByNode: new Map(),
@@ -1691,10 +1695,13 @@ export class Evaluator<N extends object> {
         break;
       }
       const state = this.stateAt(parent, null, 0);
-      if (state.parameters.has(name)) {
+      const bound = state.bindings.get(name);
+      if (
+        state.parameters.has(name) &&
+        (bound === undefined || this.parameterBefore(node) === null)
+      ) {
         break;
       }
-      const bound = state.bindings.get(name);
       if (bound !== undefined) {
         const value = this.materialize(bound, state);
         return this.lowering.mutatedInNestedFunction(parent.root, name)
@@ -1816,8 +1823,92 @@ export class Evaluator<N extends object> {
 
   /** What the lowering finds for a node, or null when that is nothing or the node itself. */
   private answerTo(node: N, site: string | undefined): N | null {
-    const written = this.lowering.writtenTo(node, site);
+    const written = this.lowering.writtenTo(
+      this.parameterBefore(node) ?? node,
+      site,
+    );
     return written === null || this.same(written, node) ? null : written;
+  }
+
+  /**
+   * The parameter a name is as long as no write to it has run, or null
+   * when a run doesn't go through each write before it gets to the name.
+   */
+  private parameterBefore(read: N): N | null {
+    const rewritten = this.lowering.parameterWrittenAgain?.(read) ?? null;
+    if (rewritten === null) {
+      return null;
+    }
+    const { root, parameter, writes } = rewritten;
+    const order = this.statementsInOrder(root);
+    const end = this.closureAround(read, root, order);
+    const isMet = (write: N): boolean => {
+      const statement = this.statementWriting(write);
+      const at =
+        statement === null ? undefined : order.get(this.idOf(statement));
+      return at !== undefined && at < end;
+    };
+    return writes.every(isMet) ? parameter : null;
+  }
+
+  /** Where in `root` the function around a name is written, or past the end for a name in `root` itself. */
+  private closureAround(
+    read: N,
+    root: N,
+    order: ReadonlyMap<unknown, number>,
+  ): number {
+    let site = this.lowering.siteOf(read);
+    if (site !== null && this.same(site.root, root)) {
+      return Number.POSITIVE_INFINITY;
+    }
+    while (site !== null && !this.same(site.root, root)) {
+      site = this.lowering.siteOf(site.root);
+    }
+    const places = (site?.path ?? []).map(
+      (statement) => order.get(this.idOf(statement)) ?? -1,
+    );
+    return Math.max(-1, ...places);
+  }
+
+  /** The statement that is an assignment to this name, or null when the name is written any other way. */
+  private statementWriting(write: N): N | null {
+    const statement = this.lowering.siteOf(write)?.path.at(-1);
+    const shape =
+      statement === undefined ? null : this.lowering.statement(statement);
+    if (statement === undefined || shape?.kind !== "assign") {
+      return null;
+    }
+    const written = this.lowering.expression(write);
+    const target = this.lowering.expression(shape.target);
+    return written.kind === "name" &&
+      target.kind === "name" &&
+      target.text === written.text
+      ? statement
+      : null;
+  }
+
+  /** Every statement a run of `root` goes through, numbered in the order it is written. */
+  private statementsInOrder(root: N): ReadonlyMap<unknown, number> {
+    const id = this.idOf(root);
+    const known = this.memo.orderByRoot.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    const order = new Map<unknown, number>();
+    const visit = (statements: readonly N[]): void => {
+      for (const statement of statements) {
+        order.set(this.idOf(statement), order.size);
+        for (const inner of innerStatements(
+          this.lowering.statement(statement),
+        )) {
+          visit(inner);
+        }
+      }
+    };
+    const shape = this.lowering.functionOf(root);
+    visit(shape === null ? [] : statementsOf(shape.body));
+    this.memo.orderByRoot.set(id, order);
+    return order;
   }
 
   private call(
@@ -2404,6 +2495,14 @@ function literalOfValue(value: Value): string | null {
     only.options.length === 1
     ? (only.options[0] ?? null)
     : null;
+}
+
+/** The lists of statements inside one: the arms of a branch, or the body of a loop or a block. */
+function innerStatements<N>(shape: Statement<N>): readonly (readonly N[])[] {
+  if (shape.kind === "branch") {
+    return shape.arms;
+  }
+  return shape.kind === "loop" || shape.kind === "block" ? [shape.body] : [];
 }
 
 function emptyState(): State {

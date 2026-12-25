@@ -196,6 +196,8 @@ builtAgain(x, y)            x and y are two writes to one name that
                             build the same thing, y the later one. When
                             both are answers, answersFor sets x aside,
                             and no rule reads it
+passedOrWritten(p)          a read of the parameter p can have what a
+                            caller passed or what a later write gave it
 fallbackBranch(x, b)        x is a fallback expression, a || b or
                             a ?? b, or a or b in Python and Ruby, and b
                             is one of its branches. Python also states
@@ -2506,6 +2508,14 @@ there's nothing to refuse otherwise. `writtenAnswersFor` gives no answer
 when something has a `given` row and no `read` row. The check is in the
 reader for the same reason as the check on a call's returns: the demand
 rewrite refuses the negation a rule would need.
+
+A parameter can also be written again in its own function, as in
+`if path is None: path = "/orders"`. A read after that has either what
+the caller passed or `/orders`. When suss doesn't know any caller, the
+only answer the rules can give is `/orders`, and the parameter can still
+be anything. The adapter states `passedOrWritten(p)` for such a
+parameter. `givenAt` then has a `given` row for the parameter itself,
+and a `read` row once a call passes it something the rules can read.
 
 A caller that passes on its own parameter makes no claim, as for types.
 The difference from types is that every parameter on the way is

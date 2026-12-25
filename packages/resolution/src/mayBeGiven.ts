@@ -52,6 +52,18 @@ export const MAY_BE_GIVEN_RULES: readonly Rule[] = [
     [p, y, READ],
     [lit("mayBeGiven", p, y), lit("refersToParam", y, q)],
   ),
+  // The later write says nothing about callers, so the parameter itself
+  // is on the list until some call passes it a value.
+  rule("givenAt", [p, p, GIVEN], [lit("passedOrWritten", p)], "written again"),
+  rule(
+    "givenAt",
+    [p, p, READ],
+    [
+      lit("passedOrWritten", p),
+      lit("mayBeGiven", p, y),
+      lit("isWrittenAs", y, z),
+    ],
+  ),
 
   // The steps are the ones `isWrittenAs` takes. Both stop at a call the
   // walk reaches, since that call is the answer.
