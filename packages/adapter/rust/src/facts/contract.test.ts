@@ -95,6 +95,8 @@ const SOURCES: Record<string, CaseFiles> = {
   "a function comparing its two parameters": lib(
     "fn same(left: u8, right: u8) -> bool { left == right }",
   ),
+  "arguments taken as a list and passed on": {},
+  "keyword arguments taken as a dictionary and passed on": {},
 };
 
 /** The cases Rust's facts do not satisfy, each with why. */
@@ -107,6 +109,10 @@ const KNOWN_GAPS: Record<string, string> = {
     "Rust has no map literal, and a table is HashMap::from over a list of pairs, a call that only a pack can read as a table",
   "a list written with a spread":
     "a Rust array cannot spread another collection, and [first].into_iter().chain(rest) is calls",
+  "arguments taken as a list and passed on":
+    "a Rust function takes a fixed number of arguments",
+  "keyword arguments taken as a dictionary and passed on":
+    "Rust has no keyword arguments",
 };
 
 describe("the Rust adapter satisfies the fact contract", () => {

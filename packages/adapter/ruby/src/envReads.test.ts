@@ -868,6 +868,153 @@ describe("every spelling in one file", () => {
   });
 });
 
+describe("a helper that takes any number of arguments", () => {
+  const read = "def read(key)\n  ENV[key]\nend\n";
+
+  it.each<[string, string, string]>([
+    [
+      "reads one by its position",
+      "def pull(*args)\n  ENV[args[0]]\nend\n",
+      'pull("KEY")',
+    ],
+    [
+      "reads the first one",
+      "def pull(*args)\n  ENV[args.first]\nend\n",
+      'pull("KEY", "other")',
+    ],
+    [
+      "takes the list apart",
+      "def pull(*args)\n  first, key = args\n  ENV[key]\nend\n",
+      'pull("other", "KEY")',
+    ],
+    [
+      "has another parameter first",
+      "def pull(first, *rest)\n  ENV[rest[0]]\nend\n",
+      'pull("other", "KEY")',
+    ],
+    [
+      "passes them all on",
+      `${read}def pull(*args)\n  read(*args)\nend\n`,
+      'pull("KEY")',
+    ],
+    [
+      "passes them on with no name for them",
+      `${read}def pull(*)\n  read(*)\nend\n`,
+      'pull("KEY")',
+    ],
+    [
+      "passes everything on",
+      `${read}def pull(...)\n  read(...)\nend\n`,
+      'pull("KEY")',
+    ],
+    [
+      "passes them on after an argument of its own",
+      "def second(first, key)\n  ENV[key]\nend\ndef pull(*args)\n  second(1, *args)\nend\n",
+      'pull("KEY")',
+    ],
+    [
+      "passes one of them on",
+      `${read}def pull(*args)\n  read(args[1])\nend\n`,
+      'pull("other", "KEY")',
+    ],
+    [
+      "reads one in a block",
+      "def pull(*args)\n  1.times { ENV[args[0]] }\nend\n",
+      'pull("KEY")',
+    ],
+    [
+      "has a keyword after them",
+      "def pull(*args, key:)\n  ENV[key]\nend\n",
+      'pull("other", "another", key: "KEY")',
+    ],
+  ])("%s", async (_name, helper, call) => {
+    expect(await fileReads(`${helper}VALUE = ${call}\n`)).toEqual([
+      { name: "KEY", defaulted: false },
+    ]);
+  });
+
+  it.each<[string, string]>([
+    ["shift", "args.shift"],
+    ["a method that ends in a bang", "args.reverse!"],
+    ["an append", 'args << "B"'],
+    ["a write to an entry", 'args[0] = "B"'],
+    ["another list", 'args = ["B"]'],
+    ["a name taken out of the list", "first, *args = args"],
+  ])("says nothing about an entry after %s", async (_name, change) => {
+    expect(
+      await fileReads(
+        `def pull(*args)\n  ${change}\n  ENV[args[0]]\nend\nVALUE = pull("A", "C")\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it.each<[string, string, string]>([
+    ["reads one by name", "ENV[options[:key]]", 'pull(key: "KEY")'],
+    ["fetches one", "ENV[options.fetch(:key)]", 'pull(key: "KEY")'],
+    ["takes one out", "ENV[options.delete(:key)]", 'pull(key: "KEY")'],
+    ["digs for one", "ENV[options.dig(:key)]", 'pull(key: "KEY")'],
+    [
+      "reads one in a block",
+      "1.times { ENV[options[:key]] }",
+      'pull(key: "KEY")',
+    ],
+    [
+      "passes one of them on",
+      "read(options[:key])",
+      'pull(key: "KEY", other: "B")',
+    ],
+    [
+      "is called with a hash written in the call",
+      "ENV[options[:key]]",
+      'pull(**{ key: "KEY", other: "B" })',
+    ],
+  ])("takes any keyword and %s", async (_name, value, call) => {
+    expect(
+      await fileReads(
+        `${read}def pull(**options)\n  ${value}\nend\nVALUE = ${call}\n`,
+      ),
+    ).toEqual([{ name: "KEY", defaulted: false }]);
+  });
+
+  it.each<[string, string]>([
+    ["a write to it", 'options[:key] = "B"'],
+    ["a default it sets", 'options[:key] ||= "B"'],
+    ["a merge that changes the hash", 'options.merge!(key: "B")'],
+    ["an update", 'options.update(key: "B")'],
+    ["another hash", 'options = { key: "B" }'],
+  ])("says nothing about a keyword after %s", async (_name, change) => {
+    expect(
+      await fileReads(
+        `def pull(**options)\n  ${change}\n  ENV[options[:key]]\nend\nVALUE = pull(key: "A")\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it("says nothing about a string key, which no keyword is under", async () => {
+    expect(
+      await fileReads(
+        'def pull(**options)\n  ENV[options["key"]]\nend\nVALUE = pull(key: "A")\n',
+      ),
+    ).toEqual([]);
+  });
+
+  it("doesn't pass a hash of keywords to a parameter by position", async () => {
+    expect(
+      await fileReads(
+        'def pull(first = "A", key = "B", **options)\n  ENV[key]\nend\nVALUE = pull("C", **{ "D" => 1 })\nOTHER = pull(**rest, key: "E")\n',
+      ),
+    ).toEqual([{ name: "E", defaulted: false }]);
+  });
+
+  it("gives no position to a parameter after the list, or to an argument after a spread", async () => {
+    expect(
+      await fileReads(
+        'def pull(*rest, key)\n  ENV[key]\nend\ndef second(first, key, last)\n  ENV[key]\nend\nA = pull("B", "C", "D")\nE = second(*["F", "G"], "H")\n',
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("a name handed to a project helper", () => {
   it("reports the read at the call, with the name the caller wrote", async () => {
     expect(

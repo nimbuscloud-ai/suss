@@ -10,11 +10,16 @@ import { isTestFileIn } from "@suss/behavioral-ir/files";
 import {
   type AddRow,
   addEntryRows,
+  addNamedRestRows,
   addPackWords,
+  addRestParameterRows,
+  addSpreadRestRows,
   addTemplateRows,
   classMemberName,
   NAMED_STORE_NAME,
   RECEIVER_STORE_NAME,
+  REST_ENTRIES,
+  restEntryKey,
   SELF_AS_CLASS_NAME,
   SELF_AS_INSTANCE_NAME,
   SPREAD_ENTRY,
@@ -27,6 +32,7 @@ import {
 } from "@suss/resolution";
 
 import {
+  argumentsPassed,
   BLOCK_TYPES,
   bareCallArgumentGroups,
   bodyBlockCalls,
@@ -64,6 +70,7 @@ import {
   CONSTRUCTOR,
   CONVERTING_FUNCTIONS,
   CONVERTING_METHODS,
+  FIRST_ENTRY_METHOD,
   INITIALIZE_METHOD,
   INVOKE_METHOD,
   MAPPING_METHODS,
@@ -85,6 +92,17 @@ import {
   WHOLE_VALUE_OPERATORS,
 } from "./locals.js";
 import {
+  hashSpreadBy,
+  keepsItsEntries,
+  namedEntryRead,
+  namedRestNameIn,
+  namedRestUse,
+  restNameIn,
+  restParameterBehind,
+  restParameterSpreadBy,
+  SPREADS_LIST,
+} from "./restParameters.js";
+import {
   groupClassRead,
   groupNameOwner,
   groupNameReadsClass,
@@ -96,6 +114,7 @@ import type { BodyBlocks } from "../ast.js";
 import type { RbNode } from "../parser.js";
 import type { HandedBlock } from "./handedBlocks.js";
 import type { LocalWrite, NameWrites } from "./locals.js";
+import type { RestOwner } from "./restParameters.js";
 
 /**
  * A node's key across the whole run. It includes the end offset because a
@@ -505,7 +524,9 @@ function calleeKeysOf(site: CallSite): string[] {
 function emitCall(emitter: Emitter, site: CallSite): void {
   // A name bound to a call stops its chain at the call, and `isWrittenAs`
   // reads the call's source back.
-  add(emitter, "writtenValue", site.key);
+  if (!emitRestEntryRead(emitter, site.node)) {
+    add(emitter, "writtenValue", site.key);
+  }
 
   if (site.invokedKey !== null) {
     // `f.call(x)` and `f.(x)` run whatever the receiver evaluates to, so
@@ -521,6 +542,60 @@ function emitCall(emitter: Emitter, site: CallSite): void {
   emitMethodReference(emitter, site);
   emitBlockAsProc(emitter, site);
   emitMappedElement(emitter, site);
+}
+
+/**
+ * The key of an entry of `*args`, when that is what the list is.
+ * `args[1]` and `args.first` are names for the argument at that position,
+ * where a read of another list is a value of its own.
+ */
+function listEntryKey(
+  emitter: Emitter,
+  list: RbNode | null,
+  entry: number,
+): string | null {
+  const rest = restParameterBehind(list, emitter.enclosing);
+  return rest === null || entry >= REST_ENTRIES
+    ? null
+    : restEntryKey(restKey(emitter, rest), entry);
+}
+
+function restKey(emitter: Emitter, { method, name }: RestOwner): string {
+  return `${nodeId(emitter.filePath, method)}#${name}`;
+}
+
+/** The key of the argument that `args[1]` is, or `args.first`. */
+function listEntryReadAt(emitter: Emitter, node: RbNode): string | null {
+  if (node.type === "call") {
+    const isFirst =
+      field(node, "method")?.text === FIRST_ENTRY_METHOD &&
+      field(node, "arguments") === null;
+    return isFirst ? listEntryKey(emitter, field(node, "receiver"), 0) : null;
+  }
+
+  const list = field(node, "object");
+  const [index, ...more] = children(node).filter(({ id }) => id !== list?.id);
+  return index?.type === "integer" && more.length === 0
+    ? listEntryKey(emitter, list, Number(index.text))
+    : null;
+}
+
+/** Says which argument a read out of `*args` or `**options` is a name for. False for any other read. */
+function emitRestEntryRead(emitter: Emitter, node: RbNode): boolean {
+  const named = namedEntryRead(node, emitter.enclosing);
+  const entryKey =
+    named === null
+      ? listEntryReadAt(emitter, node)
+      : restEntryKey(restKey(emitter, named), named.entry);
+  if (entryKey === null) {
+    return false;
+  }
+  add(emitter, "binds", nodeId(emitter.filePath, node), entryKey);
+  if (named != null && named.fallback !== null) {
+    const fallback = valueKey(emitter, named.fallback, node);
+    add(emitter, "paramDefault", entryKey, fallback);
+  }
+  return true;
 }
 
 /**
@@ -839,9 +914,22 @@ function invokedByCall(
 function emitCallArguments(emitter: Emitter, site: CallSite): void {
   const args = site.method === site.node ? null : field(site.node, "arguments");
   let position = 0;
-  for (const argument of args === null ? [] : children(args)) {
+  let isAfterSpread = false;
+  for (const argument of argumentsPassed(args)) {
     if (argument.type === "pair") {
       emitPairArgument(emitter, site, argument);
+      continue;
+    }
+
+    emitHashSpread(emitter, site, argument);
+    // Nothing says how many arguments a spread passes, so the ones after
+    // it have no position.
+    if (isAfterSpread || argument.type === "hash_splat_argument") {
+      continue;
+    }
+
+    isAfterSpread = SPREADS_LIST.has(argument.type);
+    if (isAfterSpread && emitListSpread(emitter, site, argument, position)) {
       continue;
     }
     add(
@@ -853,6 +941,46 @@ function emitCallArguments(emitter: Emitter, site: CallSite): void {
     );
     position += 1;
   }
+}
+
+/** `**options`, `**` and `...`, which pass the entries of a hash under their names. */
+function emitHashSpread(
+  emitter: Emitter,
+  site: CallSite,
+  argument: RbNode,
+): void {
+  const hash = hashSpreadBy(argument, emitter.enclosing);
+  if (hash !== null) {
+    const hashKey =
+      "method" in hash
+        ? restKey(emitter, hash)
+        : valueKey(emitter, hash, argument);
+    add(emitter, "callSpreadNamed", site.key, hashKey);
+  }
+}
+
+/** Whether `*list` passes on the arguments that the method around the call was given. Any other list is stated as spread. */
+function emitListSpread(
+  emitter: Emitter,
+  site: CallSite,
+  argument: RbNode,
+  position: number,
+): boolean {
+  const rest = restParameterSpreadBy(argument, emitter.enclosing);
+  if (rest !== null) {
+    const key = restKey(emitter, rest);
+    addSpreadRestRows(rowsOf(emitter), site.key, { key, position });
+    return true;
+  }
+  const [list = argument] = children(argument);
+  add(
+    emitter,
+    "callSpreadAt",
+    site.key,
+    String(position),
+    valueKey(emitter, list, argument),
+  );
+  return false;
 }
 
 /** The key types that make a pair a keyword: `to:` and `:to =>`. */
@@ -904,15 +1032,21 @@ export function writtenArgument(
   at: number | { readonly keyword: string },
 ): RbNode | null {
   const args = call.type === "call" ? field(call, "arguments") : null;
-  const passed = children(args);
   if (typeof at === "number") {
-    return passed.filter((argument) => argument.type !== "pair")[at] ?? null;
+    return argumentsInPlace(args)[at] ?? null;
   }
-  const pair = passed.find((argument) => {
+  const pair = argumentsPassed(args).find((argument) => {
     const key = argument.type === "pair" ? field(argument, "key") : null;
     return key !== null && pairKeyText(key) === at.keyword;
   });
   return pair === undefined ? null : pairValue(pair);
+}
+
+/** The arguments a call passes by position, up to the first `*list`, which is the last one whose position is known. */
+export function argumentsInPlace(args: RbNode | null): RbNode[] {
+  const { positional } = readCallArgs(args);
+  const spread = positional.findIndex((one) => SPREADS_LIST.has(one.type));
+  return spread === -1 ? positional : positional.slice(0, spread + 1);
 }
 
 /** Records an array's elements under their positions, as the other adapters do. */
@@ -1514,7 +1648,10 @@ function emitExpressionFact(
         valueKey(emitter, branch, child),
       );
     }
-  } else if (WRITTEN_VALUE_TYPES.has(type)) {
+  } else if (
+    WRITTEN_VALUE_TYPES.has(type) &&
+    !(type === "element_reference" && emitRestEntryRead(emitter, child))
+  ) {
     add(emitter, "writtenValue", nodeId(emitter.filePath, child));
   }
   if (type === "nil") {
@@ -2252,6 +2389,30 @@ function definitionBody(definition: RbNode): RbNode | null {
   return field(body, "body");
 }
 
+/** The parameters that a call can't fill by position. */
+const TAKES_KEYWORDS: ReadonlySet<string> = new Set([
+  "keyword_parameter",
+  "hash_splat_parameter",
+]);
+
+/** `**options` as the hash of the keyword arguments that no other parameter takes. */
+function emitNamedRest(
+  emitter: Emitter,
+  method: RbNode,
+  name: string | null,
+): void {
+  const use = name === null ? null : namedRestUse(method, name);
+  if (name === null || use === null) {
+    return;
+  }
+  const func = nodeId(emitter.filePath, method);
+  const key = restKey(emitter, { method, name });
+  addNamedRestRows(rowsOf(emitter), func, key, use.names);
+  if (use.keepsAll) {
+    add(emitter, "paramRestNamed", func, key);
+  }
+}
+
 /**
  * Emits a method's own facts and returns its key. The caller binds the
  * method's name, because a method in a class belongs to the class and a
@@ -2265,11 +2426,16 @@ function emitMethodFacts(emitter: Emitter, method: RbNode): string {
   }
 
   let position = 0;
+  let isAfterRest = false;
   for (const param of parametersOf(method)) {
+    const rest = restNameIn(param);
     const paramName = paramNameOf(param);
     if (paramName !== null) {
       const paramKey = `${funcKey}#${paramName.text}`;
-      add(emitter, "paramOf", funcKey, String(position), paramKey);
+      // What follows `*args` gets the last arguments, however many there are.
+      if (rest === null && !isAfterRest && !TAKES_KEYWORDS.has(param.type)) {
+        add(emitter, "paramOf", funcKey, String(position), paramKey);
+      }
       add(emitter, "paramNamed", funcKey, paramName.text, paramKey);
       // A lambda's default is read where the lambda is written, so it
       // can name a local of the method around it.
@@ -2281,7 +2447,13 @@ function emitMethodFacts(emitter: Emitter, method: RbNode): string {
         add(emitter, "paramDefault", paramKey, valueKey(emitter, fallback));
       }
     }
-    position += 1;
+    if (rest !== null && keepsItsEntries(method, rest)) {
+      const key = restKey(emitter, { method, name: rest });
+      addRestParameterRows(rowsOf(emitter), funcKey, { key, position });
+    }
+    emitNamedRest(emitter, method, namedRestNameIn(param));
+    isAfterRest ||= rest !== null;
+    position += TAKES_KEYWORDS.has(param.type) ? 0 : 1;
   }
 
   const body = definitionBody(method);
@@ -2519,10 +2691,17 @@ const CHAIN_READS: ChainReads<RbNode> = {
   readFirst,
 };
 
+/** The key of the argument a name gets out of `*args`, as `url` does in `verb, url = args`. */
+function takenKey(emitter: Emitter, { taken }: LocalWrite): string | null {
+  return taken === undefined
+    ? null
+    : listEntryKey(emitter, taken.list, taken.entry);
+}
+
 function describeWrite(emitter: Emitter, write: LocalWrite): NameWrite {
   const value = write.value === null ? null : readThrough(write.value);
   return {
-    value: value === null ? null : valueKey(emitter, value),
+    value: value === null ? takenKey(emitter, write) : valueKey(emitter, value),
     placeholder: value?.type === "nil",
     construction:
       value !== null && isConstruction(value) ? sourceOf(value) : null,
@@ -2541,9 +2720,7 @@ function describeWrite(emitter: Emitter, write: LocalWrite): NameWrite {
 function settledValue(emitter: Emitter, group: NameWrites): string | null {
   const only = group.writes.length === 1 ? group.writes[0] : undefined;
   if (only !== undefined) {
-    return only.fromParameter || only.value === null
-      ? null
-      : valueKey(emitter, only.value);
+    return only.fromParameter ? null : describeWrite(emitter, only).value;
   }
   return valueLeftByWrites(
     group.writes.map((write) => describeWrite(emitter, write)),
@@ -2596,6 +2773,10 @@ function emitCandidates(
   let unstated = false;
   let stated = 0;
   for (const write of group.writes) {
+    if (takenKey(emitter, write) !== null) {
+      unstated = true;
+      continue;
+    }
     if (write.value === null) {
       add(emitter, "writesUnstated", key);
       unstated = true;

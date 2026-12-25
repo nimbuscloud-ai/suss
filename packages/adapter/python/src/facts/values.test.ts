@@ -69,6 +69,46 @@ describe("python value facts", () => {
     ]);
   });
 
+  it("says which list and which dictionary a call unpacks, and gives no position after the list", async () => {
+    const source = "send(first, *items, last, **options, **more)\n";
+    const db = await factsFor(source);
+    expect(rows(db, "callArg").map((row) => row.slice(1))).toEqual([
+      ["0", "#first"],
+    ]);
+    expect(rows(db, "callSpreadAt").map((row) => row.slice(1))).toEqual([
+      ["1", "#items"],
+    ]);
+    expect(rows(db, "callSpreadNamed").map((row) => row.slice(1))).toEqual([
+      ["#options"],
+      ["#more"],
+    ]);
+  });
+
+  it("passes the entries of a dictionary written in the call as keywords, unless a key is computed", async () => {
+    const written = await factsFor('send(**{"url": url, "verb": verb})\n');
+    expect(rows(written, "callKeywordArg").map((row) => row.slice(1))).toEqual([
+      ["url", "#url"],
+      ["verb", "#verb"],
+    ]);
+    expect(written.size("callSpreadNamed")).toBe(0);
+
+    const computed = await factsFor('send(**{"url": url, key: verb})\n');
+    expect(computed.size("callKeywordArg")).toBe(0);
+    expect(computed.size("callSpreadNamed")).toBe(1);
+  });
+
+  it("doesn't say a function has every other keyword once it takes one out", async () => {
+    const db = await factsFor(
+      'def pull(**options):\n    url = options.pop("url", "/")\n    send(url, **options)\n',
+    );
+    const [funcKey] = rows(db, "func")[0] ?? [];
+    expect(rows(db, "paramNamed")).toEqual([
+      [funcKey, "url", `${funcKey}#options[url]`],
+    ]);
+    expect(rows(db, "paramDefault")[0]?.[0]).toBe(`${funcKey}#options[url]`);
+    expect(db.size("paramRestNamed")).toBe(0);
+  });
+
   it("records what a function returns", async () => {
     const db = await factsFor("def handler():\n    return other\n");
     expect(rows(db, "returnsValue")[0]?.[1]).toBe("#other");
@@ -1007,7 +1047,14 @@ describe("python value facts", () => {
 
   it("gives a parameter after a splat a name but no position", async () => {
     const db = await factsFor("def build(a, *rest, flag=False):\n    pass\n");
-    expect(rows(db, "paramOf").map((row) => row[1])).toEqual(["0"]);
+    const [funcKey] = rows(db, "func")[0] ?? [];
+    expect(rows(db, "paramOf").slice(0, 2)).toEqual([
+      [funcKey, "0", `${funcKey}#a`],
+      [funcKey, "1", `${funcKey}#rest[0]`],
+    ]);
+    expect(rows(db, "paramOf").map((row) => row[2])).not.toContain(
+      `${funcKey}#flag`,
+    );
     expect(rows(db, "paramNamed").map((row) => row[1])).toEqual(["a", "flag"]);
   });
 

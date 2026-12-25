@@ -25,6 +25,8 @@ import {
 import {
   type AddRow,
   addEntryRows,
+  addRestParameterRows,
+  addSpreadRestRows,
   addTemplateRows,
   classMemberName,
   DEFAULT_IMPORT_NAME,
@@ -32,6 +34,7 @@ import {
   NAMED_STORE_NAME,
   NAMESPACE_IMPORT_NAME,
   RECEIVER_STORE_NAME,
+  restEntryKeys,
   SELF_AS_CLASS_NAME,
   SELF_AS_INSTANCE_NAME,
   SPREAD_ENTRY,
@@ -52,6 +55,7 @@ import { typeOf } from "../resolve/typeOrigins.js";
 import { inTestFile } from "../testCode.js";
 import {
   bindingPathOf,
+  partTakenBy,
   propertyTakenBy,
   takenApartBy,
 } from "../walk/bindingPattern.js";
@@ -108,6 +112,7 @@ import {
   importEqualsSpecifierOf,
   moduleLoadsOf,
 } from "./moduleLoads.js";
+import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
 import { specifierTargets } from "./specifierTargets.js";
 
 import type { Database } from "@suss/datalog";
@@ -1158,6 +1163,7 @@ export function emitValue(
         emitValue(db, table, expression.getExpression()),
         index,
       );
+      emitRestEntryRead(db, id, expression.getExpression(), index);
       return id;
     }
     // A computed index states the container and the expression the key
@@ -1725,8 +1731,9 @@ function computedKeyOf(element: BindingElement): Expression | null {
 }
 
 /**
- * Writes down the read a name in an object pattern makes of what the
- * pattern takes apart, and says whether there was one to write down.
+ * Writes down the read a name in a pattern makes of what the pattern
+ * takes apart, and says whether there was one to write down. A name in
+ * `const [url] = args` reads its place in the list, as `args[0]` does.
  */
 function emitPropertyTaken(
   db: Database,
@@ -1759,17 +1766,19 @@ function emitPropertyTaken(
     return true;
   }
 
+  const part = partTakenBy(element);
   const computed = computedKeyOf(element);
   const read =
-    property === null && computed === null
-      ? null
-      : takenApartKey(db, table, owner);
+    part === null && computed === null ? null : takenApartKey(db, table, owner);
   if (read === null) {
     return false;
   }
 
-  if (property !== null) {
-    fact(db, "readsProperty", id, read, property);
+  if (part !== null) {
+    fact(db, "readsProperty", id, read, part);
+    if (container !== undefined) {
+      emitRestEntryRead(db, id, container, part);
+    }
   }
 
   if (computed !== null) {
@@ -2042,20 +2051,70 @@ function emitCallFacts(
   }
 
   const args = call.getArguments();
-  const argumentKeys: string[] = [];
-  for (let position = 0; position < args.length; position++) {
-    const argument = args[position] as Node;
-    if (!Node.isExpression(argument)) {
-      continue;
-    }
-    const argumentKey = emitValue(db, table, argument);
-    argumentKeys[position] = argumentKey;
-    fact(db, "callArg", callId, String(position), argumentKey);
-  }
+  const firstArgument = emitArguments(db, table, callId, args);
   emitConversion(db, table, callId, callee, global, args);
   emitMapAccess(db, table, callId, callee, args);
   emitElementParameters(db, table, callee, args);
-  emitMappedElement(db, callId, callee, argumentKeys[0]);
+  emitMappedElement(db, callId, callee, firstArgument);
+}
+
+/**
+ * `callArg` for each argument, and the key of the first one. Nothing
+ * says how many arguments a spread passes, so the ones after it have no
+ * position.
+ */
+function emitArguments(
+  db: Database,
+  table: NodeTable,
+  callId: string,
+  args: readonly Node[],
+): string | undefined {
+  const keys: (string | undefined)[] = [];
+  let isAfterSpread = false;
+  for (const [position, argument] of args.entries()) {
+    const key = Node.isExpression(argument)
+      ? emitValue(db, table, argument)
+      : undefined;
+    keys.push(key);
+    if (key === undefined || isAfterSpread) {
+      continue;
+    }
+
+    const spread = Node.isSpreadElement(argument)
+      ? argument.getExpression()
+      : null;
+    isAfterSpread = spread !== null;
+    const rest = spread === null ? null : restParameterBehind(spread);
+    if (rest !== null) {
+      addSpreadRestRows(rowsInto(db), callId, { key: nodeId(rest), position });
+      continue;
+    }
+    if (spread !== null) {
+      const list = emitValue(db, table, spread);
+      fact(db, "callSpreadAt", callId, String(position), list);
+    }
+    fact(db, "callArg", callId, String(position), key);
+  }
+  return keys[0];
+}
+
+/**
+ * A read of one entry, `args[1]` or `url` in `const [method, url] = args`,
+ * is a name for the parameter at that position, which the rules that
+ * follow names need. For any other list the read says enough by itself.
+ */
+function emitRestEntryRead(
+  db: Database,
+  id: string,
+  list: Expression,
+  part: string,
+): void {
+  const rest = restParameterBehind(list);
+  const entry =
+    rest === null ? undefined : restEntryKeys(nodeId(rest))[Number(part)];
+  if (entry !== undefined) {
+    fact(db, "binds", id, entry);
+  }
 }
 
 /**
@@ -2472,6 +2531,39 @@ function emitConstructorFacts(
   emitNamedStores(db, table, writes);
 }
 
+/**
+ * `...args` as the list of the arguments from `position` on, or the
+ * names of `...[url, options]`, which are parameters like any other.
+ */
+function emitRestParameter(
+  db: Database,
+  table: NodeTable,
+  ownerId: string,
+  parameter: ParameterDeclaration,
+  position: number,
+): void {
+  const pattern = parameter.getNameNode();
+  if (Node.isArrayBindingPattern(pattern)) {
+    for (const [place, element] of pattern.getElements().entries()) {
+      if (Node.isBindingElement(element) && partTakenBy(element) !== null) {
+        const id = nodeId(element);
+        table.byId.set(id, element);
+        fact(db, "paramOf", ownerId, String(position + place), id);
+      }
+    }
+    return;
+  }
+
+  const key = nodeId(parameter);
+  fact(db, "paramNamed", ownerId, parameter.getName(), key);
+  if (keepsItsEntries(parameter)) {
+    addRestParameterRows(rowsInto(db), ownerId, { key, position });
+    for (const entry of restEntryKeys(key)) {
+      table.byId.set(entry, parameter);
+    }
+  }
+}
+
 /** paramOf and paramNamed for everything a call fills in. */
 function emitParameters(
   db: Database,
@@ -2490,6 +2582,10 @@ function emitParameters(
     }
     const parameterId = nodeId(parameter);
     table.byId.set(parameterId, parameter);
+    if (parameter.isRestParameter()) {
+      emitRestParameter(db, table, ownerId, parameter, position);
+      continue;
+    }
     fact(db, "paramOf", ownerId, String(position), parameterId);
     fact(db, "paramNamed", ownerId, parameter.getName(), parameterId);
     const fallback = parameter.getInitializer();

@@ -106,6 +106,19 @@ function stepTakenBy(element: BindingElement): BindingStep | null {
   return property === null ? null : { kind: "property", name: property };
 }
 
+/**
+ * The key an element takes its value from: the property for `{ id }`, and
+ * the position for a name in a list, `"1"` for `url` in `[method, url]`.
+ * Null where `propertyTakenBy` is, and for the rest of a list.
+ */
+export function partTakenBy(element: BindingElement): string | null {
+  const step = stepTakenBy(element);
+  if (step === null) {
+    return null;
+  }
+  return isPropertyStep(step) ? step.name : String(step.index);
+}
+
 /** Whether the name, or a pattern around it, has a default. */
 function hasDefaultAround(element: BindingElement): boolean {
   const owner = element.getParent().getParent();

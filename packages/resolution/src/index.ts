@@ -145,6 +145,17 @@ export {
   variantKey,
 } from "./receiverSelf.js";
 export {
+  addNamedRestEntry,
+  addNamedRestRows,
+  addRestParameterRows,
+  addSpreadRestRows,
+  REST_ENTRIES,
+  type RestParameter,
+  restEntryKey,
+  restEntryKeys,
+  restOfEntry,
+} from "./restParameters.js";
+export {
   CALLS_LEADING_TO_QUESTION,
   CALLS_RUN_QUESTION,
   callsRun,

@@ -201,6 +201,24 @@ export function parameterIdentifier(param: PyNode): PyNode | null {
   return children(param).find((child) => child.type === "identifier") ?? null;
 }
 
+const SPLAT_PATTERN_TYPES: ReadonlySet<string> = new Set([
+  "list_splat_pattern",
+  "dictionary_splat_pattern",
+]);
+
+/** The pattern of `*args` or `**kwargs`, which a type wraps, as in `*args: str`. Null for any other parameter. */
+export function splatPatternOf(param: PyNode): PyNode | null {
+  const patterns = [param, ...children(param)];
+  return patterns.find((part) => SPLAT_PATTERN_TYPES.has(part.type)) ?? null;
+}
+
+/** The name of a function's `*args`, or null when it has none. */
+export function restParameterName(fn: PyNode): string | null {
+  const patterns = children(field(fn, "parameters")).map(splatPatternOf);
+  const rest = patterns.find((one) => one?.type === "list_splat_pattern");
+  return rest == null ? null : (parameterIdentifier(rest)?.text ?? null);
+}
+
 /** The four spellings the grammar gives a parameter that binds one plain name, which leaves out `*args` and `**kwargs`. */
 const NAMED_PARAMETER_TYPES: ReadonlySet<string> = new Set([
   "identifier",

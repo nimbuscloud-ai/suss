@@ -15,9 +15,14 @@ import { isTestFileIn } from "@suss/behavioral-ir/files";
 import {
   type AddRow,
   addEntryRows,
+  addNamedRestRows,
+  addRestParameterRows,
+  addSpreadRestRows,
   addTemplateRows,
   NAMED_STORE_NAME,
   RECEIVER_STORE_NAME,
+  REST_ENTRIES,
+  restEntryKey,
   SELF_AS_CLASS_NAME,
   type SelfForm,
   SPREAD_ENTRY,
@@ -43,7 +48,9 @@ import {
   LATER_BODY_TYPES,
   parameterIdentifier,
   parameterNameAndType,
+  restParameterName,
   runsInline,
+  splatPatternOf,
   stringContentValue,
   stringLiteralValue,
   stripDecorators,
@@ -57,6 +64,12 @@ import {
   MAPPING_BUILTIN,
   POSITION_COUNTER,
 } from "./languageWords.js";
+import {
+  type NamedRestUse,
+  namedEntryRead,
+  namedRestName,
+  namedRestUse,
+} from "./namedRest.js";
 
 import type { Database } from "@suss/datalog";
 import type { Splats } from "@suss/extractor";
@@ -260,9 +273,6 @@ const COMPREHENSION_TYPES = new Set([
   "dictionary_comprehension",
 ]);
 
-/** `*args` and `**kwargs` collect what is left rather than taking one value. */
-const SPLAT_TYPES = new Set(["list_splat_pattern", "dictionary_splat_pattern"]);
-
 /** A bare `*` or `/` divides the list into positional-only, ordinary and keyword-only groups; a call never supplies an argument for either. */
 const PARAMETER_DIVIDERS = new Set([
   "keyword_separator",
@@ -286,7 +296,7 @@ export function parameterShapes(fn: PyNode, skip = 0): Parameter<PyNode>[] {
   const declared: Parameter<PyNode>[] = [];
   let position = 0;
   for (const param of params === null ? [] : children(params)) {
-    if (SPLAT_TYPES.has(param.type) || PARAMETER_DIVIDERS.has(param.type)) {
+    if (splatPatternOf(param) !== null || PARAMETER_DIVIDERS.has(param.type)) {
       continue;
     }
     const name = parameterIdentifier(param);
@@ -307,12 +317,110 @@ function boundParameterNames(fn: PyNode): string[] {
   const params = field(fn, "parameters");
   const names: string[] = [];
   for (const param of params === null ? [] : children(params)) {
-    const name = parameterIdentifier(param);
+    const name = parameterIdentifier(splatPatternOf(param) ?? param);
     if (name !== null) {
       names.push(name.text);
     }
   }
   return names;
+}
+
+/**
+ * The function whose `*args` a name refers to, or null for any other
+ * name. Null as well when that function writes `args` again, since its
+ * entries are then no longer what the callers passed.
+ */
+function functionWithRest(name: PyNode | null): PyNode | null {
+  const fn = name?.type === "identifier" ? functionBinding(name) : null;
+  const isRest = fn !== null && restParameterName(fn) === name?.text;
+  return isRest && keepsItsEntries(fn, restParameterName(fn)) ? fn : null;
+}
+
+function keepsItsEntries(fn: PyNode, rest: string | null): rest is string {
+  return rest !== null && !writesName(fn, rest) && !isWrittenInside(fn, rest);
+}
+
+/** The key of the `*args` a name refers to, for a name `functionWithRest` finds the function of. */
+function restParameterBehind(
+  emitter: Emitter,
+  name: PyNode | null,
+): string | null {
+  const fn = functionWithRest(name);
+  return fn === null || name === null
+    ? null
+    : restParameterKey(emitter, fn, name.text);
+}
+
+function restParameterKey(emitter: Emitter, fn: PyNode, name: string): string {
+  return `${nodeId(emitter.filePath, fn)}#${name}`;
+}
+
+/** One argument of `fn` that an expression reads out of its `*args` or `**options`. */
+interface RestEntry {
+  readonly fn: PyNode;
+  readonly rest: string;
+  readonly entry: number | string;
+  readonly fallback: PyNode | null;
+}
+
+/** The argument that `args[1]` or `options["url"]` is, or null for any other expression. */
+export function restEntryAt(node: PyNode): RestEntry | null {
+  const named = namedEntryRead(node);
+  if (named !== null) {
+    const { dictionary, name, fallback } = named;
+    const fn = functionBinding(dictionary);
+    const rest = fn === null ? null : namedRestOf(fn);
+    return fn !== null && rest?.name === dictionary.text && rest.names.has(name)
+      ? { fn, rest: rest.name, entry: name, fallback }
+      : null;
+  }
+
+  const index = node.type === "subscript" ? singleSubscript(node) : null;
+  const list = index?.type === "integer" ? field(node, "value") : null;
+  const fn = functionWithRest(list);
+  const entry = Number(index?.text);
+  return fn === null || list === null || entry >= REST_ENTRIES
+    ? null
+    : { fn, rest: list.text, entry, fallback: null };
+}
+
+/** A function's `**options`: its name, and which of the arguments in it the function reads. */
+interface NamedRest extends NamedRestUse {
+  readonly name: string;
+}
+
+const namedRestByTree: RememberedByTree<NamedRest | null> = new WeakMap();
+
+/** Null for a function that has no `**options` or changes it. */
+function namedRestOf(fn: PyNode): NamedRest | null {
+  return rememberedFor(namedRestByTree, fn, () => {
+    const name = namedRestName(fn);
+    if (!keepsItsEntries(fn, name)) {
+      return null;
+    }
+    const use = namedRestUse(
+      fn
+        .descendantsOfType("identifier")
+        .filter(
+          (mention) =>
+            mention.text === name && functionBinding(mention)?.id === fn.id,
+        ),
+    );
+    if (use === null) {
+      return null;
+    }
+    // A caller's `url=` goes to the parameter `url` when there is one.
+    const declared = new Set(boundParameterNames(fn));
+    const names = [...use.names].filter((one) => !declared.has(one));
+    return { name, names: new Set(names), keepsAll: use.keepsAll };
+  });
+}
+
+/** Whether a function inside this one says `nonlocal` for the name, which lets it write it. */
+function isWrittenInside(fn: PyNode, name: string): boolean {
+  return fn
+    .descendantsOfType("nonlocal_statement")
+    .some((shared) => children(shared).some(({ text }) => text === name));
 }
 
 /** The function a name is read in, and what it binds, so two functions' `query` stay apart. */
@@ -420,7 +528,9 @@ function emitCall(emitter: Emitter, call: PyNode): void {
   // A call is written out in the source, so a name bound to one ends its
   // chain there. The rules decide what a factory call comes to, so it gets
   // no `comesTo` here, and `isWrittenAs` reads it back.
-  add(emitter, "writtenValue", nodeId(emitter.filePath, call));
+  if (!emitRestEntryRead(emitter, call)) {
+    add(emitter, "writtenValue", nodeId(emitter.filePath, call));
+  }
 
   const callee = calleeKey(emitter, call);
   const args = field(call, "arguments");
@@ -437,7 +547,8 @@ function emitCall(emitter: Emitter, call: PyNode): void {
   }
   add(emitter, "callArgCount", callKey, String(writtenArgumentCount(args)));
 
-  for (const argument of callArguments(call)) {
+  const unpacked: Unpacked = { list: null, dictionaries: [] };
+  for (const argument of callArguments(call, unpacked)) {
     if (argument.kind === "keyword") {
       add(
         emitter,
@@ -456,8 +567,33 @@ function emitCall(emitter: Emitter, call: PyNode): void {
       valueKey(emitter, argument.node),
     );
   }
+  emitUnpacked(emitter, callKey, unpacked);
   emitConversion(emitter, call, callKey);
   emitMappedElement(emitter, call, callKey);
+}
+
+/**
+ * The arguments a call unpacks. `send(*args)` passes on the ones the
+ * function around it was given. Any other list and dictionary is stated
+ * as unpacked, for a rule to look into.
+ */
+function emitUnpacked(
+  emitter: Emitter,
+  callKey: string,
+  { list, dictionaries }: Unpacked,
+): void {
+  for (const dictionary of dictionaries) {
+    add(emitter, "callSpreadNamed", callKey, valueKey(emitter, dictionary));
+  }
+
+  const key = list === null ? null : restParameterBehind(emitter, list.node);
+  if (list !== null && key === null) {
+    const listKey = valueKey(emitter, list.node);
+    add(emitter, "callSpreadAt", callKey, String(list.position), listKey);
+  } else if (list !== null && key !== null) {
+    const { position } = list;
+    addSpreadRestRows(rowsOf(emitter), callKey, { key, position });
+  }
 }
 
 /**
@@ -512,14 +648,14 @@ export type CallArgument =
  * never disagrees with them about which one is at position 1.
  *
  * `*args` and `**kwargs` fill parameters the call does not identify, so
- * neither counts as an argument here. A positional argument after `*args`
- * has no position that can be counted, so it is left out too. So is the
- * `self` that `BaseOrders.close(self, reason)` writes. `reason` is then
- * at position 0, where `super().close(reason)` has it.
+ * both go to `unpacked`. A positional argument after `*args` has no
+ * position that can be counted, so it is left out. So is the `self` that
+ * `BaseOrders.close(self, reason)` writes. `reason` is then at position 0,
+ * where `super().close(reason)` has it.
  */
 export function callArguments(
   call: PyNode,
-  splats?: { positionalFrom: number | null; keywords: boolean },
+  unpacked?: Unpacked,
 ): CallArgument[] {
   const args = field(call, "arguments");
   if (args === null) {
@@ -541,16 +677,23 @@ export function callArguments(
       continue;
     }
     if (argument.type === "list_splat") {
-      if (splats !== undefined && splats.positionalFrom === null) {
-        splats.positionalFrom = position;
+      const [node] = children(argument);
+      if (unpacked !== undefined && position !== null && node !== undefined) {
+        unpacked.list = { node, position };
       }
       position = null;
       continue;
     }
-    if (argument.type === "dictionary_splat" && splats !== undefined) {
-      splats.keywords = true;
+    if (argument.type === "dictionary_splat") {
+      const [dictionary] = children(argument);
+      const pairs = keywordsWrittenIn(dictionary);
+      written.push(...(pairs ?? []));
+      if (pairs === null && dictionary !== undefined) {
+        unpacked?.dictionaries.push(dictionary);
+      }
+      continue;
     }
-    if (NOT_AN_ARGUMENT.has(argument.type) || position === null) {
+    if (argument.type === "comment" || position === null) {
       continue;
     }
     written.push({ kind: "positional", position, node: argument });
@@ -559,21 +702,49 @@ export function callArguments(
   return written;
 }
 
+/** The collections a call unpacks into arguments that the call itself doesn't show. */
+interface Unpacked {
+  /** The first `*items`, and the position of the first argument in it. */
+  list: { readonly node: PyNode; readonly position: number } | null;
+  /** Each `**options` but one written out in the call. */
+  readonly dictionaries: PyNode[];
+}
+
+/** `f(**{"url": url})` passes `url=url`. Null for a dictionary with an entry whose key isn't written out. */
+function keywordsWrittenIn(
+  dictionary: PyNode | undefined,
+): CallArgument[] | null {
+  if (dictionary?.type !== "dictionary") {
+    return null;
+  }
+  const keywords: CallArgument[] = [];
+  for (const pair of children(dictionary)) {
+    if (pair.type === "comment") {
+      continue;
+    }
+    const key = pair.type === "pair" ? field(pair, "key") : null;
+    const name = key === null ? null : stringLiteralValue(key);
+    const value = field(pair, "value");
+    if (name === null || value === null) {
+      return null;
+    }
+    keywords.push({ kind: "keyword", name, node: value });
+  }
+  return keywords;
+}
+
 /**
  * Where the call unpacks a collection into its arguments: the position
  * its first `*args` takes, and whether it passes a `**kwargs`.
  */
 export function callSplats(call: PyNode): Splats {
-  const splats: { positionalFrom: number | null; keywords: boolean } = {
-    positionalFrom: null,
-    keywords: false,
+  const unpacked: Unpacked = { list: null, dictionaries: [] };
+  callArguments(call, unpacked);
+  return {
+    positionalFrom: unpacked.list?.position ?? null,
+    keywords: unpacked.dictionaries.length > 0,
   };
-  callArguments(call, splats);
-  return splats;
 }
-
-/** Written in an argument list without taking a position of its own. */
-const NOT_AN_ARGUMENT = new Set(["dictionary_splat", "comment"]);
 
 /**
  * How many arguments a call writes, whatever their kind. `f(x for x in y)`
@@ -1331,6 +1502,26 @@ function operatorBetween(
     .join(" ");
 }
 
+/**
+ * `args[1]` and `options["url"]` are names for an argument, where a read
+ * of another list or dictionary is a value of its own. False for those.
+ */
+function emitRestEntryRead(emitter: Emitter, node: PyNode): boolean {
+  const read = restEntryAt(node);
+  if (read === null) {
+    return false;
+  }
+  const entryKey = restEntryKey(
+    restParameterKey(emitter, read.fn, read.rest),
+    read.entry,
+  );
+  add(emitter, "binds", nodeId(emitter.filePath, node), entryKey);
+  if (read.fallback !== null) {
+    add(emitter, "paramDefault", entryKey, valueKey(emitter, read.fallback));
+  }
+  return true;
+}
+
 /** What one expression says about itself, whichever walk reached it. */
 function emitExpressionFact(
   emitter: Emitter,
@@ -1396,7 +1587,10 @@ function emitExpressionFact(
         valueKey(emitter, branch),
       );
     }
-  } else if (WRITTEN_VALUE_TYPES.has(type)) {
+  } else if (
+    WRITTEN_VALUE_TYPES.has(type) &&
+    !(type === "subscript" && emitRestEntryRead(emitter, child))
+  ) {
     add(emitter, "writtenValue", nodeId(emitter.filePath, child));
   }
   const conditional =
@@ -1455,6 +1649,47 @@ interface MethodReceiver {
   name: string;
 }
 
+/** `*args` as the list of the arguments from `position` on. A method's `*args` with nothing before it has the receiver first, and gets no rows. */
+function emitRestParameter(
+  emitter: Emitter,
+  fn: PyNode,
+  position: number,
+): void {
+  const name = restParameterName(fn);
+  if (position >= 0 && keepsItsEntries(fn, name)) {
+    addRestParameterRows(rowsOf(emitter), nodeId(emitter.filePath, fn), {
+      key: restParameterKey(emitter, fn, name),
+      position,
+    });
+  }
+}
+
+/** `**options` as the dictionary of the keyword arguments that no other parameter takes. */
+function emitNamedRest(emitter: Emitter, fn: PyNode): void {
+  const rest = namedRestOf(fn);
+  if (rest === null) {
+    return;
+  }
+  const func = nodeId(emitter.filePath, fn);
+  const key = restParameterKey(emitter, fn, rest.name);
+  addNamedRestRows(rowsOf(emitter), func, key, rest.names);
+  if (rest.keepsAll) {
+    add(emitter, "paramRestNamed", func, key);
+  }
+}
+
+/** The key of one entry of the list, when it's a rest parameter. */
+function restEntryRead(
+  emitter: Emitter,
+  list: PyNode | null,
+  entry: number,
+): string | null {
+  const rest = restParameterBehind(emitter, list);
+  return rest === null || entry >= REST_ENTRIES
+    ? null
+    : restEntryKey(rest, entry);
+}
+
 /**
  * A function's parameters by position, its returns, and the calls its body
  * makes. The caller records where the function's name is bound, because a
@@ -1479,9 +1714,15 @@ function emitFunctionFacts(
   let byPosition = true;
   let receiver: MethodReceiver | null = null;
   for (const param of params === null ? [] : children(params)) {
-    if (SPLAT_TYPES.has(param.type) || param.type === "keyword_separator") {
+    const splat = splatPatternOf(param);
+    if (splat !== null || param.type === "keyword_separator") {
       // What follows a `*` can only be passed by name.
       byPosition = false;
+      if (splat?.type === "list_splat_pattern") {
+        emitRestParameter(emitter, fn, position);
+      } else if (splat !== null) {
+        emitNamedRest(emitter, fn);
+      }
       continue;
     }
     if (param.type === "positional_separator") {
@@ -2400,6 +2641,8 @@ interface RawWrite {
   direct: boolean;
   /** The call a `with` opened, when this write is the `as` target of one. */
   entered?: PyNode;
+  /** The list an unpacked target takes one entry of, and which entry the name gets. */
+  taken?: { list: PyNode; entry: number };
 }
 
 /** What a scope's own statements write, and which names are local to it. */
@@ -2417,7 +2660,7 @@ interface ScopeReading {
 }
 
 /** Reading a function costs a walk of its body, and every caller asking for a key inside it wants the same answer. */
-const readingsByTree = new WeakMap<object, Map<number, ScopeReading>>();
+const readingsByTree: RememberedByTree<ScopeReading> = new WeakMap();
 
 /** The function whose scope a name read here belongs to, or null for the module's. */
 export function functionBinding(name: PyNode): PyNode | null {
@@ -2491,10 +2734,7 @@ export function onlyValueSetTo(name: PyNode): PyNode | null {
   if (only === undefined || only === null || values.length > 1) {
     return null;
   }
-  const setInside = fn
-    .descendantsOfType("nonlocal_statement")
-    .some((shared) => children(shared).some(({ text }) => text === name.text));
-  return setInside ? null : only;
+  return isWrittenInside(fn, name.text) ? null : only;
 }
 
 /**
@@ -2502,23 +2742,33 @@ export function onlyValueSetTo(name: PyNode): PyNode | null {
  * caller's walks then reuse the children this reading fetched off the tree.
  */
 function scopeReadingOf(fn: PyNode, given?: PyNode | null): ScopeReading {
+  return rememberedFor(readingsByTree, fn, () => {
+    const body = given === undefined ? field(fn, "body") : given;
+    return readScope(
+      body !== null && body.type === "block" ? body : null,
+      boundParameterNames(fn),
+    );
+  });
+}
+
+/** What was read about each function, for as long as its file's tree is kept. */
+type RememberedByTree<Read> = WeakMap<object, Map<number, Read>>;
+
+function rememberedFor<Read>(
+  byTree: RememberedByTree<Read>,
+  fn: PyNode,
+  read: () => Read,
+): Read {
   const tree: object = fn.tree;
-  let byNode = readingsByTree.get(tree);
-  if (byNode === undefined) {
-    byNode = new Map();
-    readingsByTree.set(tree, byNode);
-  }
+  const byNode = byTree.get(tree) ?? new Map<number, Read>();
+  byTree.set(tree, byNode);
   const remembered = byNode.get(fn.id);
   if (remembered !== undefined) {
     return remembered;
   }
-  const body = given === undefined ? field(fn, "body") : given;
-  const reading = readScope(
-    body !== null && body.type === "block" ? body : null,
-    boundParameterNames(fn),
-  );
-  byNode.set(fn.id, reading);
-  return reading;
+  const found = read();
+  byNode.set(fn.id, found);
+  return found;
 }
 
 /** The node types of an unpacked target, as in `a, b = ...` and `for k, v in ...`. */
@@ -2526,6 +2776,8 @@ const TARGET_PATTERN_TYPES = new Set([
   "pattern_list",
   "tuple_pattern",
   "list_pattern",
+  // `*rest`, which is written inside one of the others.
+  "list_splat_pattern",
 ]);
 
 /** Every name a target writes. */
@@ -2570,8 +2822,25 @@ function readAssignment(node: PyNode, sink: WriteSink): void {
       given: null,
       at: node,
       direct: isDirectStatement(node, sink.bodyOwner),
+      ...(right === null ? {} : entryTaken(left, name, right)),
     });
   }
+}
+
+/** Which entry of `args` a name in `method, url = args` gets. A name after a starred one has no entry that can be counted. */
+function entryTaken(
+  target: PyNode,
+  name: PyNode,
+  list: PyNode,
+): Pick<RawWrite, "taken"> {
+  if (!TARGET_PATTERN_TYPES.has(target.type)) {
+    return {};
+  }
+  const parts = children(target);
+  const starred = parts.findIndex((part) => part.type === "list_splat_pattern");
+  const counted = starred === -1 ? parts : parts.slice(0, starred);
+  const entry = counted.findIndex((part) => part.id === name.id);
+  return entry === -1 ? {} : { taken: { list, entry } };
 }
 
 function readAugmentedAssignment(node: PyNode, sink: WriteSink): void {
@@ -2901,14 +3170,24 @@ const CONSTRUCTION_TYPES = new Set([
   "generator_expression",
 ]);
 
+/** The key of a value that a write gets without the source writing it out: an argument, also one taken out of `args`. */
+function givenKey(emitter: Emitter, write: RawWrite): string | null {
+  const taken =
+    write.taken === undefined
+      ? null
+      : restEntryRead(emitter, write.taken.list, write.taken.entry);
+  return taken ?? write.given;
+}
+
 function describeWrite(
   emitter: Emitter,
   write: RawWrite,
   name: string,
 ): NameWrite {
-  if (write.value === null) {
+  const given = givenKey(emitter, write);
+  if (write.value === null || given !== null) {
     return {
-      value: write.given,
+      value: given,
       placeholder: false,
       construction: null,
       narrowsName: false,
@@ -2939,7 +3218,7 @@ function settledValue(
 ): string | null {
   const only = writes.length === 1 ? writes[0] : undefined;
   if (only !== undefined) {
-    return only.value === null ? only.given : valueKey(emitter, only.value);
+    return describeWrite(emitter, only, name).value;
   }
   return valueLeftByWrites(
     writes.map((write) => describeWrite(emitter, write, name)),
@@ -2989,7 +3268,8 @@ function emitCandidates(
   let unstated = false;
   let stated = 0;
   for (const write of writes) {
-    if (write.value === null) {
+    const given = givenKey(emitter, write);
+    if (write.value === null || given !== null) {
       // The name a `with` opens is the call's `__enter__`, which is a
       // value the source states rather than one it left out.
       if (write.entered !== undefined) {
@@ -3000,7 +3280,7 @@ function emitCandidates(
       // says whether a later write always replaces it, so the writes
       // the run did read are not the whole set.
       unstated = true;
-      if (write.given === null) {
+      if (given === null) {
         add(emitter, "writesUnstated", key);
       }
       continue;

@@ -137,6 +137,19 @@ const SOURCES: Record<string, CaseFiles> = {
     "/f.ts":
       "export function same(left: unknown, right: unknown) {\n  return left === right;\n}\n",
   },
+  "arguments taken as a list and passed on": {
+    "/f.ts": [
+      "declare function send(...all: unknown[]): void;",
+      "export function pull(first: unknown, ...rest: unknown[]) {",
+      "  send(first, ...rest);",
+      "  return rest[1];",
+      "}",
+      "",
+    ].join("\n"),
+  },
+  "keyword arguments taken as a dictionary and passed on": {
+    "/f.ts": "",
+  },
 };
 
 /** The cases this adapter meets another way, and why. */
@@ -148,6 +161,8 @@ const KNOWN = {
       "extraction is lazy, so the value in a hole gets its facts when a question reaches it, and file extraction states only its key",
     "a function comparing its two parameters":
       "query builders written in TypeScript compare through calls such as eq(), which call and callArg state, and stating every comparison would ask the checker about more nodes",
+    "keyword arguments taken as a dictionary and passed on":
+      "JavaScript has no keyword arguments, and options are an object passed at a position",
   },
 };
 

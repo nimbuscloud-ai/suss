@@ -47,6 +47,20 @@ function leadsToOneOf(
   return false;
 }
 
+/** Stands for a key that a case doesn't compare. */
+const ANY = null;
+
+/** Whether the relation has a row with these values. */
+function isRow(
+  facts: FactsOf,
+  relation: string,
+  wanted: readonly (string | null | undefined)[],
+): boolean {
+  return facts(relation).some((row) =>
+    wanted.every((value, at) => value === ANY || value === row[at]),
+  );
+}
+
 /** The relations an adapter can use to say a value came from another file. */
 const RELATIONS_THAT_CAN_CROSS = ["imports", "binds", "reExports"];
 
@@ -551,6 +565,54 @@ export const FACT_CONTRACT_CASES: readonly ContractCase[] = [
       return facts("returnsValue").some((row) => row[1] === comparison[0])
         ? null
         : "the function does not return the comparison's own key, so the comparison is keyed apart from the expression it is";
+    },
+  },
+  {
+    name: "arguments taken as a list and passed on",
+    requires:
+      "a function with one parameter and then any number of arguments, which passes those on after an argument of its own and returns the second of them",
+    check: (facts) => {
+      const [list, , second] =
+        facts("holdsProperty").find(
+          ([, name, entry]) =>
+            name === "1" && isRow(facts, "paramOf", [ANY, "2", entry]),
+        ) ?? [];
+      if (list === undefined || second === undefined) {
+        return "no entry of the list is a parameter at the position of the argument it gets, so an argument never arrives in it";
+      }
+      if (!someValueLeadsTo(facts, second)) {
+        return "a read of the second one does not lead to its parameter";
+      }
+      const first = facts("holdsProperty").find(
+        ([object, name]) => object === list && name === "0",
+      )?.[2];
+      return isRow(facts, "callArg", [ANY, "1", first]) &&
+        isRow(facts, "callArg", [ANY, "2", second])
+        ? null
+        : "the call that passes the list on states none of its entries as an argument";
+    },
+  },
+  {
+    name: "keyword arguments taken as a dictionary and passed on",
+    requires:
+      "a function that takes any keyword argument, passes them all on and returns the one called url",
+    check: (facts) => {
+      const [, options] = facts("paramRestNamed")[0] ?? [];
+      if (options === undefined) {
+        return "no paramRestNamed row, so nothing says where a keyword argument without a parameter goes";
+      }
+      const url = facts("holdsProperty").find(
+        ([object, name]) => object === options && name === "url",
+      )?.[2];
+      if (url === undefined || !isRow(facts, "paramNamed", [ANY, "url", url])) {
+        return "the entry the function reads is not a parameter under its name, so an argument never arrives in it";
+      }
+      if (!someValueLeadsTo(facts, url)) {
+        return "a read of the entry does not lead to its parameter";
+      }
+      return isRow(facts, "callSpreadNamed", [ANY, options])
+        ? null
+        : "no callSpreadNamed row says that the call passes the dictionary on";
     },
   },
 ];

@@ -199,8 +199,18 @@ Functions and parameters:
 
 ```
 paramOf(f, k, p)            p is f's parameter at position k. A class
-                            lists its constructor's parameters here
-paramNamed(f, n, p)         p is f's parameter called n
+                            lists its constructor's parameters here. The
+                            first eight entries of ...args and *args are
+                            parameters too, under the key args[k]
+paramNamed(f, n, p)         p is f's parameter called n, or the entry
+                            called n of its **options, which has the key
+                            options[n]. An adapter states the entries
+                            that f reads, and addNamedRestEntry adds
+                            another one
+paramRestNamed(f, o)        o is f's **options, which gets every keyword
+                            argument no other parameter takes. An
+                            adapter leaves it out when f changes o
+                            (Python, Ruby)
 functionInTests(f)          f, a function or a class that lists its
                             constructor's parameters, is written in test
                             code, so a call in test code fills its
@@ -329,12 +339,24 @@ Calls:
 ```
 call(r, c)                  r is a call whose callee is c, keyed as the
                             value the callee is written as
-callArg(r, k, a)            r passes a at position k
+callArg(r, k, a)            r passes a at position k. When r spreads the
+                            ...args or *args of the function around it, a
+                            is the entry of that list. An argument after
+                            a spread has no position
+callSpreadAt(r, k, o)       r spreads the list o from position k on, and
+                            o isn't a parameter whose entries are stated.
+                            TypeScript and Ruby also state the spread
+                            itself as the argument at k
 callKeywordArg(r, n, a)     r passes a under the keyword n. Ruby 3.1's
                             f(n:) passes the local, method or constant
                             spelled n, and a is keyed the way f(n: n)
                             keys it. Ruby states a key written as a
-                            string here as well (Python, Ruby)
+                            string here as well. f(**{"n": a}) passes a
+                            under n too (Python, Ruby)
+callSpreadNamed(r, o)       r passes every entry of the dictionary o
+                            under its name, as f(**o) does. A dictionary
+                            written in the call gives callKeywordArg
+                            instead (Python, Ruby)
 callPairArg(r, k, v)        r passes the pair k => v, whose key is a value
                             rather than a keyword: a string, a constant
                             or any other expression, as in

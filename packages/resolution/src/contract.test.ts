@@ -64,6 +64,35 @@ function conformingFacts(): Database {
   db.add("paramOf", ["fn:c", "1", "fn:c#right"]);
   db.add("compares", ["compare:1", "fn:c#left", "fn:c#right"]);
   db.add("returnsValue", ["fn:c", "compare:1"]);
+  for (const [relation, row] of ANY_NUMBER_OF_ARGUMENTS) {
+    db.add(relation, row);
+  }
+  return db;
+}
+
+/** A function that takes `*rest` and one that takes `**options`, and each passes them on. */
+const ANY_NUMBER_OF_ARGUMENTS: readonly [string, string[]][] = [
+  ["holdsProperty", ["fn:d#rest", "0", "fn:d#rest[0]"]],
+  ["holdsProperty", ["fn:d#rest", "1", "fn:d#rest[1]"]],
+  ["paramOf", ["fn:d", "1", "fn:d#rest[0]"]],
+  ["paramOf", ["fn:d", "2", "fn:d#rest[1]"]],
+  ["returnsValue", ["fn:d", "read:rest"]],
+  ["binds", ["read:rest", "fn:d#rest[1]"]],
+  ["callArg", ["call:rest", "1", "fn:d#rest[0]"]],
+  ["callArg", ["call:rest", "2", "fn:d#rest[1]"]],
+  ["paramRestNamed", ["fn:e", "fn:e#options"]],
+  ["holdsProperty", ["fn:e#options", "url", "fn:e#options[url]"]],
+  ["paramNamed", ["fn:e", "url", "fn:e#options[url]"]],
+  ["returnsValue", ["fn:e", "read:url"]],
+  ["binds", ["read:url", "fn:e#options[url]"]],
+  ["callSpreadNamed", ["call:options", "fn:e#options"]],
+];
+
+/** The same facts less those, for a case that counts every argument or entry. */
+function withFixedArguments(db: Database): Database {
+  for (const [relation, row] of ANY_NUMBER_OF_ARGUMENTS) {
+    db.retract(relation, [row]);
+  }
   return db;
 }
 
@@ -224,7 +253,7 @@ describe("the fact contract", () => {
 
   it("catches a construction that passes its argument nowhere", async () => {
     const failures = await checkFactContract(everyCase, () => {
-      const db = conformingFacts();
+      const db = withFixedArguments(conformingFacts());
       db.retract("callArg", [["call:1", "0", "f#source"]]);
       return db;
     });
@@ -257,7 +286,7 @@ describe("the fact contract", () => {
 
   it("catches a sequence that keeps its elements under something other than positions", async () => {
     const failures = await checkFactContract(everyCase, () => {
-      const db = conformingFacts();
+      const db = withFixedArguments(conformingFacts());
       db.retract("holdsProperty", [["list:1", "0", "f#first"]]);
       db.add("holdsProperty", ["list:1", "first", "f#first"]);
       return db;
@@ -335,6 +364,60 @@ describe("the fact contract", () => {
       return db;
     });
     expect(failures.map((f) => f.problem).join(" ")).toContain(problem);
+  });
+
+  it.each<[string, string, string[], string]>([
+    [
+      "an entry of the list that is no parameter",
+      "paramOf",
+      ["fn:d", "2", "fn:d#rest[1]"],
+      "an argument never arrives in it",
+    ],
+    [
+      "a read of an entry that leads nowhere",
+      "binds",
+      ["read:rest", "fn:d#rest[1]"],
+      "a read of the second one",
+    ],
+    [
+      "a list passed on without its entries",
+      "callArg",
+      ["call:rest", "2", "fn:d#rest[1]"],
+      "none of its entries as an argument",
+    ],
+    [
+      "a dictionary nobody says takes the other keywords",
+      "paramRestNamed",
+      ["fn:e", "fn:e#options"],
+      "no paramRestNamed row",
+    ],
+    [
+      "an entry of the dictionary that is no parameter",
+      "paramNamed",
+      ["fn:e", "url", "fn:e#options[url]"],
+      "not a parameter under its name",
+    ],
+    [
+      "a read by name that leads nowhere",
+      "binds",
+      ["read:url", "fn:e#options[url]"],
+      "a read of the entry",
+    ],
+    [
+      "a dictionary passed on without a row for it",
+      "callSpreadNamed",
+      ["call:options", "fn:e#options"],
+      "no callSpreadNamed row",
+    ],
+  ])("catches %s", async (_broken, relation, row, problem) => {
+    const failures = await checkFactContract(everyCase, () => {
+      const db = conformingFacts();
+      db.retract(relation, [row]);
+      return db;
+    });
+    expect(failures.map((f) => f.problem)).toEqual([
+      expect.stringContaining(problem),
+    ]);
   });
 
   it("accepts a callee linked to its parameter by binds rather than keyed as it", async () => {
@@ -636,7 +719,7 @@ describe("the fact contract", () => {
 
   it("says a sequence keeps no elements when it is an object with none", async () => {
     const failures = await checkFactContract(everyCase, () => {
-      const db = withoutTables(conformingFacts());
+      const db = withFixedArguments(withoutTables(conformingFacts()));
       db.retract("holdsProperty", [
         ["list:1", "0", "f#first"],
         ["list:1", "1", "f#second"],
