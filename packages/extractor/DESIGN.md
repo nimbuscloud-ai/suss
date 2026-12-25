@@ -474,6 +474,8 @@ A summary goes to the shard for its `location.file`. A walked file's `meta` goes
 
 Shards and records are named by a hash of their own text. A write skips every one that is already there, so a run after an edit writes only the files whose content moved, and the index copies the entries of every shard whose name is unchanged. After the new manifest is in place, the write deletes every shard and record that no checkout's current or previous manifest lists. A reader that opened the previous manifest can still read what it lists. A shard that cannot be read makes the entry a miss, and a shard or record that cannot be read makes a partial plan return null.
 
+Every route has its pack's list of what the app serves beside its routes, and on a large Rails app that list was 24 MB of the 34 MB of shards. The manifest has each pack's list once, and a route in a shard has the pack's name in its place. An edit that only changes the list then leaves the shards alone. Every route read back gets the same object, which the CLI validates and rewrites once, so nobody may change it.
+
 The index maps a boundary, by the label a report prints for it, to the units that serve it or call it, and a callee's spelling to the units with an invocation of it. A unit there is its file's position in `files` and its own position in that file's shard. The index describes the summaries as stored, before wrappers are composed.
 
 ### Worktrees share one cache

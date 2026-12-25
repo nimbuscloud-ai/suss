@@ -19,6 +19,8 @@ import {
   vi,
 } from "vitest";
 
+import { readServedBesideMetadata } from "@suss/behavioral-ir";
+
 import { fileRoutes, statusesByRoute } from "./__fixtures__/fileMiddleware.js";
 
 vi.mock("./version.js", async (importOriginal) => ({
@@ -27,7 +29,7 @@ vi.mock("./version.js", async (importOriginal) => ({
 }));
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { CacheDiagnostic } from "@suss/extractor";
+import type { CacheDiagnostic, PatternPack } from "@suss/extractor";
 import type { createTypeScriptAdapter as createAdapter } from "./adapter.js";
 
 let dir: string;
@@ -39,7 +41,10 @@ function write(name: string, text: string): void {
   fs.writeFileSync(file, text);
 }
 
-async function run(cached: boolean): Promise<{
+async function run(
+  cached: boolean,
+  pack: PatternPack = fileRoutes,
+): Promise<{
   summaries: BehavioralSummary[];
   kind: CacheDiagnostic["kind"] | undefined;
 }> {
@@ -49,7 +54,7 @@ async function run(cached: boolean): Promise<{
     const summaries = await createTypeScriptAdapter({
       tsConfigFilePath: path.join(dir, "tsconfig.json"),
       projectRoot: dir,
-      frameworks: [fileRoutes],
+      frameworks: [pack],
       cacheDir: cached ? path.join(dir, ".suss", "cache") : null,
       onCacheDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
     }).extractAll();
@@ -170,5 +175,37 @@ describe("a file that runs in front of the routes, between cached runs", () => {
       "/orders": ["401", "200"],
       "/users": ["401", "200"],
     });
+  });
+
+  it("is in every route's list of what the app serves beside them once it's added", async () => {
+    const pack: PatternPack = {
+      ...fileRoutes,
+      servedBeside: {
+        middleware: {
+          files: ["middleware.ts"],
+          export: "config",
+          property: "matcher",
+        },
+        patternSyntax: "pathToRegexp",
+      },
+    };
+    const besideRoutes = async (kind: CacheDiagnostic["kind"]) => {
+      const cached = await run(true, pack);
+      expect(cached.kind).toBe(kind);
+      expect(JSON.stringify(cached.summaries)).toBe(
+        JSON.stringify((await run(false, pack)).summaries),
+      );
+      return new Set(
+        cached.summaries.map(
+          (summary) => readServedBesideMetadata(summary)?.entries.length,
+        ),
+      );
+    };
+
+    expect(await besideRoutes("miss")).toEqual(new Set([0]));
+    expect(await besideRoutes("hit")).toEqual(new Set([0]));
+    write("middleware.ts", refuses(401).replace("proxy", "middleware"));
+    expect(await besideRoutes("partial")).toEqual(new Set([1]));
+    expect(await besideRoutes("hit")).toEqual(new Set([1]));
   });
 });

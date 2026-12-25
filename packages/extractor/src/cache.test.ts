@@ -1768,6 +1768,98 @@ describe("the store of shards", () => {
     expect((await store.cache.lookup(store.input)).kind).toBe("miss");
   });
 
+  describe("what a pack serves beside its routes", () => {
+    const docs = { by: "page", path: "/docs", file: "app.ts", line: 1 };
+    const jobs = { by: "mount", path: "/jobs/{path*}", file: "b.ts", line: 4 };
+
+    function routeOf(
+      file: string,
+      name: string,
+      entries: readonly object[],
+    ): BehavioralSummary {
+      return {
+        ...unitIn(file, name),
+        metadata: {
+          moduleImports: [],
+          servedBeside: { pack: "shop-framework", entries },
+          http: { alsoServes: ["HEAD"] },
+        },
+      };
+    }
+
+    async function twoFiles() {
+      const store = await storeOf({
+        "a.ts": "export const a = 1;",
+        "b.ts": "export const b = 2;",
+      });
+      const routes = (...lists: (readonly object[])[]) =>
+        lists.map((entries, at) =>
+          routeOf(
+            path.join(store.dir, at % 2 === 0 ? "a.ts" : "b.ts"),
+            `route ${at}`,
+            entries,
+          ),
+        );
+      return { store, routes };
+    }
+
+    it("is stored once, and every route read back has the same object", async () => {
+      const { store, routes } = await twoFiles();
+      const written = routes([docs], [docs], [docs]);
+      await store.write(written);
+
+      const texts = await Promise.all(
+        (await store.shardFiles()).map(async (name) =>
+          fs.readFile(
+            path.join(await store.entryDir(), "shards", name.slice(0, 2), name),
+            "utf8",
+          ),
+        ),
+      );
+      expect(texts.join("")).not.toContain("/docs");
+
+      const read = (await store.cache.tryHit(store.input)) ?? [];
+      expect(JSON.stringify(read)).toBe(JSON.stringify(written));
+      expect(
+        new Set(read.map((route) => route.metadata?.servedBeside)).size,
+      ).toBe(1);
+    });
+
+    it("leaves every shard as it was when only the list changes", async () => {
+      const { store, routes } = await twoFiles();
+      await store.write(routes([docs], [docs]));
+      const before = await store.shardFiles();
+
+      const changed = routes([docs, jobs], [docs, jobs]);
+      await store.write(changed);
+
+      expect(await store.shardFiles()).toEqual(before);
+      expect(await store.cache.tryHit(store.input)).toEqual(changed);
+    });
+
+    it("comes back as written when two routes of a pack have different lists", async () => {
+      const { store, routes } = await twoFiles();
+      const written = routes([docs], [docs, jobs], [docs]);
+      await store.write(written);
+
+      expect(await store.cache.tryHit(store.input)).toEqual(written);
+    });
+
+    it("misses when the manifest doesn't have the list a route needs", async () => {
+      const { store, routes } = await twoFiles();
+      await store.write(routes([docs]));
+      const manifestFile = path.join(
+        await store.checkoutDir(),
+        "manifest.json",
+      );
+      const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+      manifest.servedBeside = [];
+      await fs.writeFile(manifestFile, JSON.stringify(manifest));
+
+      expect((await store.cache.lookup(store.input)).kind).toBe("miss");
+    });
+  });
+
   it("leaves out of the index a boundary whose protocol this build does not know", async () => {
     const store = await storeOf({ "a.ts": "export const a = 1;" });
     const unknown = {
