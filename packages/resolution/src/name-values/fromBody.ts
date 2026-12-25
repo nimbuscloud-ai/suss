@@ -287,7 +287,10 @@ class BodyStatements implements Visitor {
       for (const step of steps) {
         const variable = this.callerOf(step);
         if (variable !== null && !this.callable.has(variable)) {
-          this.callable.set(variable, `f${this.callable.size}`);
+          this.callable.set(
+            variable,
+            this.sameFunction(step) ?? `f${this.callable.size}`,
+          );
         }
       }
     }
@@ -303,7 +306,11 @@ class BodyStatements implements Visitor {
       return null;
     }
     const { value, to } = step;
-    if (value.kind !== "function" && value.kind !== "class") {
+    const mayRun =
+      value.kind === "function" || value.kind === "class"
+        ? this.matters(value)
+        : this.sameFunction(step) !== null;
+    if (!mayRun) {
       return null;
     }
     const { declared } = this.list;
@@ -311,7 +318,17 @@ class BodyStatements implements Visitor {
       declared === null
         ? to.variable.declaredBy === this.inside.body
         : declared.has(to.variable);
-    return startsHere && this.matters(value) ? to.variable : null;
+    return startsHere ? to.variable : null;
+  }
+
+  /**
+   * For `const send = post`, the word a mention of `post` uses. The write
+   * alone runs nothing, so a mention of `send` can use the same word.
+   */
+  private sameFunction(step: Step): string | null {
+    return step.kind === "write" && step.value.kind === "read"
+      ? (this.callable.get(step.value.variable) ?? null)
+      : null;
   }
 
   private mentionFor(step: Step): string | null {
@@ -478,6 +495,16 @@ class BodyStatements implements Visitor {
     }
     if (value.kind === "class") {
       this.classMade(value, this.mentionFor(step));
+      return;
+    }
+
+    const word = this.sameFunction(step);
+    if (
+      value.kind === "read" &&
+      word !== null &&
+      word === this.mentionFor(step)
+    ) {
+      this.name("read", value.variable, value);
       return;
     }
     this.expression(value);
