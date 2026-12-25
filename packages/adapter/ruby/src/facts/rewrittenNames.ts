@@ -54,12 +54,15 @@ export interface KeysOfFile {
   readonly keyOfName: (group: NameWrites) => string;
 }
 
-/** Reads the bodies with locals they write more than once, or gives null for a file without any. */
+/** Reads the bodies with locals they write more than once, or gives null for a file without any. `written` is every name the file writes. */
 export function rewrittenNamesIn(
   root: RbNode,
+  written: readonly NameWrites[],
   file: KeysOfFile,
 ): RewrittenNames | null {
-  const several = groupsWithSeveralWrites(root);
+  const several = written.filter(
+    (group) => group.writes.length > 1 && !isConstant(group),
+  );
   if (several.length === 0) {
     return null;
   }
@@ -107,16 +110,12 @@ export function rewrittenNamesIn(
 const keyOfOneName = (key: string, name: string | null): string =>
   `${key}#${name}`;
 
-/** The names that a method, a lambda or the file writes more than once. */
-function groupsWithSeveralWrites(root: RbNode): NameWrites[] {
+/** Every name that the file, a method or a lambda in it writes. */
+export function writtenNamesIn(root: RbNode): NameWrites[] {
   const definitions = root.descendantsOfType([...METHOD_TYPES, LAMBDA_TYPE]);
   return [null, ...definitions].flatMap((definition) => {
     const body = definition === null ? root : statementsOf(definition);
-    return body === null
-      ? []
-      : collectWrites(definition, body).filter(
-          (group) => group.writes.length > 1 && !isConstant(group),
-        );
+    return body === null ? [] : collectWrites(definition, body);
   });
 }
 

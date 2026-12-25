@@ -23,7 +23,13 @@ import { parseRubySync } from "../parser.js";
 import { findRubyFiles, RunFacts } from "../project.js";
 import { parametersOf, paramNameOf } from "./locals.js";
 import { RUBY_RULES } from "./resolve.js";
-import { calleeKeyOf, nodeId, readKey, sharedNameKey } from "./values.js";
+import {
+  calleeKeyOf,
+  keepEveryName,
+  nodeId,
+  readKey,
+  sharedNameKey,
+} from "./values.js";
 
 import type { ValueLocation, WhyExplained } from "@suss/resolution";
 import type { RubyPack } from "../pack.js";
@@ -158,6 +164,7 @@ export class RubyWhySession {
     for (const file of findRubyFiles(this.root)) {
       const source = fs.readFileSync(file, "utf8");
       const root = parseRubySync(source).rootNode;
+      keepEveryName(root.tree);
       this.trees.set(file, root);
       facts.addFile(file, root);
       indexFile(file, root, this.locations);
