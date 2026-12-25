@@ -52,7 +52,6 @@ import {
   methodsDefinedUnder,
   NESTING_TYPES,
   NO_BODY_BLOCKS,
-  NodeMap,
   NodeSet,
   OWN_BODY_TYPES,
   PREPEND_CALL,
@@ -110,7 +109,6 @@ import {
   rewrittenNamesIn,
   startsAsParameter,
   stateRewrittenReads,
-  walkedScopeOf,
 } from "./rewrittenNames.js";
 import {
   groupClassRead,
@@ -131,7 +129,10 @@ import type { RestOwner } from "./restParameters.js";
  * A node's key across the whole run. It includes the end offset because a
  * call and its receiver start at the same offset.
  */
-export function nodeId(filePath: string, node: RbNode): string {
+export function nodeId(
+  filePath: string,
+  node: Pick<RbNode, "startIndex" | "endIndex">,
+): string {
   return `${filePath}:${node.startIndex}-${node.endIndex}`;
 }
 
@@ -200,7 +201,7 @@ export function readKey(
   parent?: RbNode | null,
 ): string {
   return (
-    ownReadKey(filePath, readThrough(written), enclosing) ??
+    ownReadKey(filePath, readThrough(written)) ??
     sharedNameKey(filePath, written, enclosing, parent)
   );
 }
@@ -232,38 +233,28 @@ export function sharedNameKey(
   return nameKey(filePath, node, enclosing);
 }
 
-/** Kept for each scope of a tree, since the key of every name asks. */
+/** Kept for each tree, since the key of every name asks. */
 const rewrittenByTree = new WeakMap<
   RbTree,
-  Map<string, NodeMap<RewrittenNames | "none">>
+  Map<string, RewrittenNames | null>
 >();
 
-/**
- * What the reads of rewritten names have in the method around `enclosing`,
- * or in the file's own statements for null. Null when none is rewritten.
- */
+/** What the reads of a file's rewritten locals have, or null when none is rewritten. */
 export function rewrittenNamesOf(
   filePath: string,
   tree: RbTree,
-  enclosing: RbNode | null,
 ): RewrittenNames | null {
   let byPath = rewrittenByTree.get(tree);
   if (byPath === undefined) {
     byPath = new Map();
     rewrittenByTree.set(tree, byPath);
   }
-  let byScope = byPath.get(filePath);
-  if (byScope === undefined) {
-    byScope = new NodeMap();
-    byPath.set(filePath, byScope);
-  }
-  const scope = walkedScopeOf(enclosing);
-  let found = byScope.get(scope ?? tree.rootNode);
+  let found = byPath.get(filePath);
   if (found === undefined) {
-    found = rewrittenNamesIn(scope, tree, keysOfFile(filePath)) ?? "none";
-    byScope.set(scope ?? tree.rootNode, found);
+    found = rewrittenNamesIn(tree.rootNode, keysOfFile(filePath));
+    byPath.set(filePath, found);
   }
-  return found === "none" ? null : found;
+  return found;
 }
 
 const keysOfFile = (path: string): KeysOfFile => ({
@@ -273,15 +264,11 @@ const keysOfFile = (path: string): KeysOfFile => ({
 });
 
 /** The key a read of a rewritten name has for itself, or null for any other node. */
-function ownReadKey(
-  filePath: string,
-  node: RbNode,
-  enclosing: RbNode | null,
-): string | null {
+function ownReadKey(filePath: string, node: RbNode): string | null {
   if (node.type !== "identifier" && node.type !== "hash_key_symbol") {
     return null;
   }
-  const rewritten = rewrittenNamesOf(filePath, node.tree, enclosing);
+  const rewritten = rewrittenNamesOf(filePath, node.tree);
   if (rewritten === null || !rewritten.texts.has(node.text)) {
     return null;
   }
@@ -298,11 +285,7 @@ export function parameterWrittenAgain(
   filePath: string,
   name: RbNode,
 ): RewrittenParameter<RbNode> | null {
-  const rewritten = rewrittenNamesOf(
-    filePath,
-    name.tree,
-    enclosingDefinition(name),
-  );
+  const rewritten = rewrittenNamesOf(filePath, name.tree);
   const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
   const found = key === undefined ? undefined : rewritten?.names.get(key);
   const [parameter, ...others] = (found?.writes ?? []).filter(
@@ -2635,7 +2618,6 @@ function emitMethodFacts(emitter: Emitter, method: RbNode): string {
   expressionFacts.flushInto(emitter.db);
   emitNamedStores(inside);
   emitScopeWrites(inside, writes, method.tree);
-  emitRewrittenReads(inside, method, method.tree);
   // A lambda can be assigned to a name and called later, so it gets the
   // same facts as a method.
   for (const definition of nested) {
@@ -2863,9 +2845,9 @@ function emitScopeWrites(
   groups: readonly NameWrites[],
   tree: RbTree,
 ): void {
-  const { filePath, enclosing } = emitter;
+  const { filePath } = emitter;
   const walked = groups.some((group) => group.writes.length > 1)
-    ? rewrittenNamesOf(filePath, tree, enclosing)
+    ? rewrittenNamesOf(filePath, tree)
     : null;
   for (const group of groups) {
     const key = scopedNameKey(filePath, group);
@@ -2896,23 +2878,20 @@ function emitScopeWrites(
   }
 }
 
-/** States what each read of a rewritten local has, once for a method and the lambdas that share its locals. */
-function emitRewrittenReads(
-  emitter: Emitter,
-  scope: RbNode | null,
-  tree: RbTree,
-): void {
-  if (walkedScopeOf(scope) !== scope) {
-    return;
-  }
+/** States what each read of a rewritten local in a file has. */
+function emitRewrittenReads(emitter: Emitter, tree: RbTree): void {
   const { db, filePath } = emitter;
-  const rewritten = rewrittenNamesOf(filePath, tree, scope);
+  const rewritten = rewrittenNamesOf(filePath, tree);
   if (rewritten !== null) {
     stateRewrittenReads(db, rewritten, {
       ...keysOfFile(filePath),
       keyOfValue: (value) =>
         readKey(filePath, value, enclosingDefinition(value)),
-      describe: (write) => describeWrite(emitter, write),
+      describe: (write) =>
+        describeWrite(
+          { ...emitter, enclosing: enclosingDefinition(write.target) },
+          write,
+        ),
     });
   }
 }
@@ -3282,7 +3261,7 @@ export function emitValueFacts(
   emitBodyCallPositions(emitter, filePath, root);
   emitNamedStores(emitter);
   emitScopeWrites(emitter, writes, root.tree);
-  emitRewrittenReads(emitter, null, root.tree);
+  emitRewrittenReads(emitter, root.tree);
   emitLambdasIn(emitter, root);
   // Every store holding Ruby values needs the language's words, a single
   // file's and a why session's included, and a second file adds nothing.

@@ -20,11 +20,14 @@ async function factsOf(
   return { db, root: rootNode };
 }
 
-/** What the argument of `see` can be, as the source writes each value, and `?` for one it doesn't write. */
+/** What the argument of `see` can be. */
 async function seenIn(...lines: string[]): Promise<string[]> {
   const { db, root } = await factsOf(`${lines.join("\n")}\n`);
-  const read = seenReadIn(root);
+  return valuesAt(db, root, seenReadIn(root));
+}
 
+/** What a read can be, as the source writes each value, and `?` for one it doesn't write. */
+function valuesAt(db: Database, root: RbNode, read: RbNode): string[] {
   const values = new Set<string>();
   const found = new Set([readKey(FILE, read, enclosingDefinition(read))]);
   for (const key of found) {
@@ -305,6 +308,20 @@ describe("a read of a local written more than once", () => {
       "make(1)",
     ]);
     expect(db.has("builtAgain", built)).toBe(true);
+  });
+
+  it.each(["x += 2", "x ||= 2"])(
+    "has the value before `%s`, also when the method gives the result back",
+    async (last) => {
+      const { db, root } = await factsOf(`def run\n  x = 1\n  ${last}\nend\n`);
+      const [assignment] = root.descendantsOfType("operator_assignment");
+      const read = field(assignment as RbNode, "left") as RbNode;
+      expect(valuesAt(db, root, read)).toEqual(["1"]);
+    },
+  );
+
+  it("is a part of the list between brackets", async () => {
+    expect(await seenIn("x = 1", "x = 2", "y = Hash[*see(x)]")).toEqual(["2"]);
   });
 
   it("is walked in a lambda that a class body writes", async () => {

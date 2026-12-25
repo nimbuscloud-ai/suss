@@ -421,6 +421,20 @@ function frame(program: NameProgram): void {
   program.line(`main(${parameter ? "start" : ""})`);
 }
 
+// The block runs when the process ends, and sees what the last line gave `a`.
+const AT_THE_END = `seen = $seen
+a = v(2)
+END {
+  $seen = seen
+  log(5, "a", a)
+  a = 6
+  log(7, "a", a)
+}
+log(9, "a", a)
+a = v(10)
+log(11, "a", a)
+`;
+
 const RUNNER = `
 require "json"
 folder, runs = ARGV[0], ARGV[1].to_i
@@ -477,6 +491,11 @@ end
 EXPECTED = [Raised, NoMethodError, LocalJumpError]
 
 strange, everything = {}, {}
+# The first of these runs last, so what an END { } of a program saw is there too.
+at_exit do
+  seen = everything.transform_values { |names| names.transform_values(&:keys) }
+  puts JSON.generate({ seen: seen, strange: strange })
+end
 stopped = lambda do |error, file|
   next if EXPECTED.any? { |one| error.is_a?(one) }
   said = "#{error.class}: #{error.message.lines.first(4).join}".gsub(/\\d+/, "N")
@@ -510,9 +529,8 @@ Dir.children(folder).select { |one| one.end_with?(".rb") && one != "runner.rb" }
       end
     end
   end
-  everything[file] = $seen.transform_values(&:keys)
+  everything[file] = $seen
 end
-puts JSON.generate({ seen: everything, strange: strange })
 `;
 
 export const rubyNames: NameLanguage = {
@@ -520,7 +538,7 @@ export const rubyNames: NameLanguage = {
   indent: "  ",
   makers,
   frame,
-  fixed: [],
+  fixed: [AT_THE_END],
   runner: RUNNER,
   command: DEFAULT_RUBY,
 };
