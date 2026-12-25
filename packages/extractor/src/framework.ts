@@ -3306,7 +3306,7 @@ export interface ClientResponse {
   readonly statusRanges?: Readonly<Record<string, StatusBounds>>;
   /** The method that raises unless the status is one it passes: `raise_for_status` in requests. */
   readonly raisesOnFailure?: RaisesOnFailure;
-  /** Members that give the body: `json`, `text`. */
+  /** Members that give the body: `json`, `text`. An empty list says the call resolves to the body itself. */
   readonly body?: readonly string[];
   /** Members that give the headers. */
   readonly headers?: readonly string[];

@@ -1367,7 +1367,7 @@ function readCodeStructure(
             unit.callSite.callExpression,
             pack.responseSemantics,
           ),
-          members: responseMembersOf(pack),
+          members: responseMembersOf(pack, unit.callSite.response),
           resolution,
           ...(unit.callSite.wrapperPaths === undefined
             ? {}
@@ -1439,7 +1439,7 @@ function readCodeStructure(
       unit.callSite.callExpression,
       func,
       branches,
-      responseMembersOf(pack),
+      responseMembersOf(pack, unit.callSite.response),
       resolution,
     );
     for (let i = 0; i < branches.length; i++) {

@@ -332,6 +332,41 @@ describe("expectedInput on client transitions", () => {
     }
   });
 
+  it("leaves out what a pack lists when it doesn't list a body member", async () => {
+    const statusOnlyPack: PatternPack = {
+      ...fetchPack,
+      name: "status-only",
+      responseSemantics: [
+        { name: "code", access: "property", semantics: { type: "statusCode" } },
+      ],
+    };
+    const project = createProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `
+      export async function loadUser(id: string) {
+        const user = await fetch("/users/" + id);
+        if (user.code === 404) {
+          return null;
+        }
+        return user.email;
+      }
+    `,
+    );
+
+    const adapter = createTypeScriptAdapter({
+      project,
+      frameworks: [statusOnlyPack],
+    });
+    const summaries = await adapter.extractAll();
+    const read = summaries[0].transitions.flatMap(({ expectedInput }) =>
+      expectedInput?.type === "record"
+        ? Object.keys(expectedInput.properties)
+        : [],
+    );
+    expect([...new Set(read)]).toEqual(["email"]);
+  });
+
   // A pack with fetch-shaped response semantics, so `.json()` counts as
   // a body accessor and `.status` gets filtered out. Mirrors @suss/client-web.
   const webPack: PatternPack = {

@@ -41,6 +41,7 @@ This pack doesn't take any options.
 - Class-instance SDKs generated as `class Sdk extends HeyApiClient` that call `this.client.get(...)` through a constructor field aren't read.
 - Per-call client overrides (`getOrder({ client: customClient })`) aren't followed; the SDK function is read against the generator's default client.
 - Copied client runtimes whose folder lacks the generator's `utils.gen.ts` or `ApiRequestOptions.ts` files aren't recognized as Hey API clients.
+- `responseStyle: "data"` isn't read. suss takes the result of the call for `{ data, error }`, so it doesn't compare the fields you read off it with what the route sends.
 
 ## More
 
