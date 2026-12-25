@@ -68,6 +68,19 @@ export interface Demand {
   fills: string;
 }
 
+/** Where to read which rows of a relation stated late the rules look for. */
+export interface LookedFor {
+  /** The base relation the caller states late. */
+  relation: string;
+  /** The relation whose rows say what is looked for. */
+  from: string;
+  /**
+   * For each column of `relation`, the column of `from` with the value
+   * looked for, or null when that column can be anything.
+   */
+  columns: readonly (number | null)[];
+}
+
 /** A rewritten rule set, and which of its relations demand restricts. */
 export interface OnDemandRules {
   /** The rewritten rules, ready to evaluate. */
@@ -89,24 +102,35 @@ export interface OnDemandRules {
   demands: Demand[];
 }
 
+interface LateReads {
+  statedLate: ReadonlySet<string>;
+  lookedFor: ReadonlyMap<string, LookedFor>;
+}
+
+const NOTHING_LATE: LateReads = { statedLate: new Set(), lookedFor: new Map() };
+
+const lateReads = new WeakMap<Rule[], LateReads>();
+
+/** The relations each rule array was last checked for; see `lookedForBy`. */
+const readyFor = new WeakMap<Rule[], ReadonlySet<string>>();
+
 /**
  * Rewrite `rules` so the relations listed in `complete` still come out
  * whole and everything else is derived only where those relations reach.
  *
- * Demand enters as ordinary facts. Give a complete relation a rule whose
- * first literal is a base relation the caller asserts, as in `answer(x,
- * z) <- asked(x), comesTo(x, z)`, and the rewrite turns each `asked`
- * fact into demand for one value's chain.
+ * Demand enters as ordinary facts, as `asked` does in `answer(x, z) <-
+ * asked(x), comesTo(x, z)`. Relations no complete relation reaches are
+ * dropped. Negation is rejected, since `not p(x)` can be true of a
+ * smaller relation where it was false of the whole one.
  *
- * Relations no complete relation reaches are dropped, so a caller reading
- * a relation it did not list gets nothing. Negation is rejected: a
- * demand-restricted relation is smaller than the one a negated literal
- * was written against, and a smaller relation makes `not p(x)` true where
- * it was false.
+ * `statedLate` lists the base relations whose rows the caller states once
+ * a rule looks for them, through `Database.stateLate`. A rule that would
+ * read every row of one is refused.
  */
 export function deriveOnDemand(
   rules: Rule[],
   complete: readonly string[],
+  statedLate: readonly string[] = [],
 ): OnDemandRules {
   const negated = rules.find((r) => r.body.some((l) => l.negated));
   if (negated !== undefined) {
@@ -127,6 +151,11 @@ export function deriveOnDemand(
   }
 
   const derives = (relation: string): boolean => rulesByHead.has(relation);
+  const late = new Set(statedLate);
+  const derived = statedLate.find(derives);
+  if (derived !== undefined) {
+    throw new Error(`a rule derives "${derived}", so no caller can state it`);
+  }
   const labels = labelColumns(rules, derives);
 
   const asked = new Map<string, AdornedRelation>();
@@ -184,6 +213,7 @@ export function deriveOnDemand(
   const rewritten: Rule[] = [];
   const demandDriven = new Set<string>();
   const demands: Demand[] = [];
+  const lookedFor = new Map<string, LookedFor>();
   const already = new Set<string>();
   const emit = (r: Rule): void => {
     const key = JSON.stringify(r);
@@ -220,12 +250,21 @@ export function deriveOnDemand(
       const body: Literal[] = [];
       r.body.forEach((literal, at) => {
         const adornment = adornments[at];
+        const premises = [...guard, ...body];
+        if (late.has(literal.relation)) {
+          const { looked, rule } = lookFor(literal, premises, r.head.relation);
+          lookedFor.set(JSON.stringify(looked), looked);
+          if (rule !== null) {
+            demandDriven.add(rule.head.relation);
+            emit(rule);
+          }
+        }
+
         if (adornment !== null && anyBound(adornment)) {
           const demand = positiveLiteral(
             demandOn(literal.relation, adornment),
             boundTerms(literal.terms, adornment),
           );
-          const premises = [...guard, ...body];
           if (!sameLiteral(premises, demand)) {
             emit({ head: demand, body: premises });
           }
@@ -250,8 +289,87 @@ export function deriveOnDemand(
   }
 
   demandRewrites.add(rewritten);
+  lateReads.set(rewritten, { statedLate: late, lookedFor });
   return { rules: rewritten, demandDriven: [...demandDriven], demands };
 }
+
+/**
+ * Where to read which rows of the relations stated late these rules look
+ * for. Throws for rules that read one of `relations` without being built
+ * for it, since they would miss what an unstated row leads to.
+ */
+export function lookedForBy(
+  rules: Rule[],
+  relations: ReadonlySet<string>,
+): Iterable<LookedFor> {
+  const built = lateReads.get(rules) ?? NOTHING_LATE;
+  if (readyFor.get(rules) !== relations) {
+    const missed = rules
+      .flatMap((r) => r.body)
+      .find(
+        ({ relation }) =>
+          relations.has(relation) && !built.statedLate.has(relation),
+      );
+    if (missed !== undefined) {
+      throw new Error(
+        `these rules read "${missed.relation}", whose rows are stated late, so deriveOnDemand needs it in statedLate`,
+      );
+    }
+    readyFor.set(rules, relations);
+  }
+  return built.lookedFor.values();
+}
+
+/**
+ * Where to read which rows of a relation stated late a rule looks for, and
+ * the rule that writes them down. One premise has the values already, so its
+ * own rows are read and nothing is derived.
+ */
+function lookFor(
+  literal: Literal,
+  premises: readonly Literal[],
+  head: string,
+): { looked: LookedFor; rule: Rule | null } {
+  const bound = new Set(
+    premises.flatMap(({ terms }) =>
+      terms.flatMap((term) => (term.type === "variable" ? [term.name] : [])),
+    ),
+  );
+  const known = literal.terms.filter(
+    (term) => term.type === "variable" && bound.has(term.name),
+  );
+  if (known.length === 0) {
+    throw new Error(
+      `"${literal.relation}" cannot be stated late: a rule for "${head}" looks for every row of it`,
+    );
+  }
+  const written: Literal =
+    premises.length === 1
+      ? (premises[0] as Literal)
+      : positiveLiteral(
+          `wanted:${literal.relation}:${adornmentKey(literal.terms.map((term) => known.includes(term)))}`,
+          known,
+        );
+  return {
+    looked: {
+      relation: literal.relation,
+      from: written.relation,
+      columns: literal.terms.map((term) =>
+        known.includes(term) ? columnOf(term, written) : null,
+      ),
+    },
+    rule: premises.length === 1 ? null : { head: written, body: [...premises] },
+  };
+}
+
+/** The first column of a literal that this variable is written in. */
+const columnOf = (term: Term, literal: Literal): number =>
+  literal.terms.findIndex(
+    (one) =>
+      one.type === "variable" &&
+      term.type === "variable" &&
+      one.name === term.name,
+  );
 
 /**
  * Whether the only premise is the conclusion itself. A rule saying that

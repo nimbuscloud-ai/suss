@@ -25,7 +25,8 @@ import {
   unboundNegated,
   unify,
 } from "./joinPlan.js";
-import { isDemandRewritten } from "./onDemand.js";
+import { type GoneThrough, type LateRows, stateLookedFor } from "./lateRows.js";
+import { isDemandRewritten, type LookedFor } from "./onDemand.js";
 import {
   chargeEngine,
   chargeEvaluation,
@@ -85,6 +86,8 @@ export {
   type WitnessTag,
   witnesses,
 } from "./witness.js";
+
+export type { LateRows } from "./lateRows.js";
 
 /** Tuple values. Callers intern richer identities (AST nodes, summaries) to atoms. */
 export type Atom = string | number;
@@ -189,6 +192,12 @@ export class Database {
 
   /** Which rows led to which, for a caller that keeps the rows of many questions. */
   leadNotes: LeadNotes | null = null;
+
+  /** @internal See `stateLate`. */
+  late: LateRows | null = null;
+
+  /** @internal Which of the rows that say what is looked for `late` was already asked about. */
+  readonly goneThrough = new Map<LookedFor, GoneThrough>();
 
   /** @internal Per join plan, by its id, the relation behind each body literal. */
   joinRelations: (readonly (Relation | undefined)[] | undefined)[] = [];
@@ -295,6 +304,15 @@ export class Database {
     return "added";
   }
 
+  /**
+   * Leaves out rows of these relations until a rule or a `lookup` looks
+   * for them. `facts`, `has` and `size` see the rows stated so far.
+   */
+  stateLate(rows: LateRows): void {
+    this.late = rows;
+    this.goneThrough.clear();
+  }
+
   /** The tag stored for this fact, or undefined when there is none. */
   tagOf(relationName: string, tuple: Tuple): unknown {
     const relation = this.store.get(relationName);
@@ -323,6 +341,9 @@ export class Database {
    * gets an index.
    */
   lookup(relationName: string, column: number, value: Atom): readonly Tuple[] {
+    if (this.late?.relations.has(relationName)) {
+      this.late.state(relationName, column, value);
+    }
     const relation = this.store.get(relationName);
     return relation === undefined ? [] : bucketIn(relation, column, value);
   }
@@ -1477,11 +1498,23 @@ export function evaluate<Tag = never>(
   if (algebra !== undefined && budget !== undefined) {
     throw new Error("cannot evaluate with both a tag algebra and a row budget");
   }
+  do {
+    runToFixpoint(db, rules, algebra, budget);
+  } while (db.late !== null && stateLookedFor(db, rules, db.late));
+  return db;
+}
+
+function runToFixpoint<Tag>(
+  db: Database,
+  rules: Rule[],
+  algebra: TagAlgebra<Tag> | undefined,
+  budget: RowBudget | undefined,
+): void {
   db.derivingDepth++;
   const profiling = isProfiling();
   const startedAt = profiling ? performance.now() : 0;
   try {
-    return runRules(db, rules, algebra, budget);
+    runRules(db, rules, algebra, budget);
   } finally {
     db.derivingDepth--;
     if (profiling) {

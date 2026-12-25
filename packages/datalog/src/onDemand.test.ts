@@ -17,6 +17,7 @@ import {
   evaluate,
   lit,
   notLit,
+  type OnDemandRules,
   type Rule,
   rule,
   type Tuple,
@@ -150,6 +151,31 @@ const answersFrom = (db: Database): Record<string, string[]> =>
     ]),
   );
 
+/** The rewritten rules with `edge` stated late, or null for rules that look for every edge. */
+function withLateEdges(rules: Rule[]): OnDemandRules | null {
+  try {
+    return deriveOnDemand(rules, ANSWERS, ["edge"]);
+  } catch {
+    return null;
+  }
+}
+
+/** Leaves these edges out of `db` until something looks for them, and lists what was looked for. */
+function stateEdgesLate(db: Database, edges: readonly Tuple[]): Set<string> {
+  const lookedFor = new Set<string>();
+  db.stateLate({
+    relations: new Set(["edge"]),
+    state: (relation, column, value) => {
+      lookedFor.add(`${column} ${value}`);
+      return edges
+        .filter((edge) => edge[column] === value)
+        .map((edge) => db.add(relation, edge))
+        .includes("added");
+    },
+  });
+  return lookedFor;
+}
+
 describe("answering the same questions from less", () => {
   it("gives the complete relations the plain rules give", () => {
     fc.assert(
@@ -212,6 +238,64 @@ describe("answering the same questions from less", () => {
     );
   });
 
+  it("gives the same answers when a relation is stated only as the rules look for it", () => {
+    let leftOut = 0;
+    let answered = 0;
+    fc.assert(
+      fc.property(arbRules, arbFacts, (rules, facts) => {
+        const whole = [...rules, ...QUESTIONS];
+        const program = withLateEdges(whole);
+        fc.pre(program !== null);
+
+        const edges = facts.flatMap(([relation, tuple]) =>
+          relation === "edge" ? [tuple] : [],
+        );
+        const late = fill(facts.filter(([relation]) => relation !== "edge"));
+        stateEdgesLate(late, edges);
+        evaluate(late, (program as OnDemandRules).rules);
+
+        const plain = answersFrom(evaluate(fill(facts), whole));
+        expect(answersFrom(late)).toEqual(plain);
+        leftOut += late.size("edge") < fill(facts).size("edge") ? 1 : 0;
+        answered += ANSWERS.some((one) => plain[one]?.length) ? 1 : 0;
+      }),
+      { numRuns: 300, seed: PROPERTY_SEED },
+    );
+    expect(leftOut).toBeGreaterThan(30);
+    expect(answered).toBeGreaterThan(30);
+  });
+
+  it("gives the same answers when a row stated late turns up after it was looked for", () => {
+    let cameLate = 0;
+    fc.assert(
+      fc.property(arbRules, arbFacts, (rules, facts) => {
+        const whole = [...rules, ...QUESTIONS];
+        const program = withLateEdges(whole);
+        fc.pre(program !== null);
+
+        const late = new Database();
+        const edges: Tuple[] = [];
+        const lookedFor = stateEdgesLate(late, edges);
+        for (const [relation, tuple] of facts) {
+          if (relation !== "edge") {
+            late.add(relation, tuple);
+          } else if (tuple.some((one, at) => lookedFor.has(`${at} ${one}`))) {
+            cameLate += 1;
+            late.add(relation, tuple);
+          } else {
+            edges.push(tuple);
+          }
+          evaluate(late, (program as OnDemandRules).rules);
+        }
+
+        const plain = answersFrom(evaluate(fill(facts), whole));
+        expect(answersFrom(late)).toEqual(plain);
+      }),
+      { numRuns: 300, seed: PROPERTY_SEED },
+    );
+    expect(cameLate).toBeGreaterThan(30);
+  });
+
   it("derives no more of a complete relation than it has to", () => {
     fc.assert(
       fc.property(arbRules, arbFacts, (rules, facts) => {
@@ -269,6 +353,147 @@ describe("the rewrite itself", () => {
     expect(reached(db, "answer")).toEqual(["a|b", "a|c"]);
     // The chain nobody asked about is not walked at all.
     expect(reached(db, "reaches")).toEqual(["a|b", "a|c", "b|c"]);
+  });
+
+  it("has the rows of a relation stated late as the rules look for them", () => {
+    const program = deriveOnDemand(chain, ["answer"], ["edge"]);
+    // The demand on `reaches` says it, so no rule is added for `edge`.
+    expect(program.rules).toEqual(deriveOnDemand(chain, ["answer"]).rules);
+    expect(program.demandDriven).not.toContain("edge");
+
+    const db = new Database();
+    const lookedFor = stateEdgesLate(db, [
+      ["a", "b"],
+      ["b", "c"],
+      ["m", "n"],
+    ]);
+    db.add("asked", ["a"]);
+    evaluate(db, program.rules);
+    expect(reached(db, "answer")).toEqual(["a|b", "a|c"]);
+    expect(reached(db, "edge")).toEqual(["a|b", "b|c"]);
+    expect([...lookedFor]).toEqual(["0 a", "0 b", "0 c"]);
+  });
+
+  describe("asks for a row stated late", () => {
+    const program = deriveOnDemand(chain, ["answer"], ["edge"]);
+
+    /** Lists the values asked for by each evaluation, after the first edge was found for `a`. */
+    function askedBy(decided: (value: unknown) => boolean) {
+      const db = new Database();
+      const asked: unknown[] = [];
+      db.stateLate({
+        relations: new Set(["edge"]),
+        state: (relation, _, value) => {
+          asked.push(value);
+          if (!decided(value)) {
+            return null;
+          }
+          return value === "a" && db.add(relation, ["a", "b"]) === "added";
+        },
+      });
+      return (value: string): unknown[] => {
+        db.add("asked", [value]);
+        evaluate(db, program.rules);
+        return asked.splice(0);
+      };
+    }
+
+    it("once, however often the rules run", () => {
+      const ask = askedBy(() => true);
+      expect(ask("a")).toEqual(["a", "b"]);
+      expect(ask("m")).toEqual(["m"]);
+    });
+
+    it("again while the caller can't tell", () => {
+      let known = false;
+      const ask = askedBy((value) => value !== "m" || known);
+      expect(ask("m")).toEqual(["m"]);
+      expect(ask("n")).toEqual(["m", "n"]);
+      known = true;
+      expect(ask("o")).toEqual(["m", "o"]);
+      expect(ask("p")).toEqual(["p"]);
+    });
+
+    it("again once the rows that looked for it were cleared", () => {
+      const db = new Database();
+      const lookedFor = stateEdgesLate(db, [["a", "b"]]);
+      const scope = [...program.demandDriven, "asked"];
+      for (let question = 0; question < 2; question++) {
+        db.add("asked", ["a"]);
+        evaluate(db, program.rules);
+        expect([...lookedFor]).toEqual(["0 a", "0 b"]);
+        lookedFor.clear();
+        clearRelations(db, program.rules, scope);
+      }
+    });
+  });
+
+  it("states a row late before a lookup from outside the rules", () => {
+    const db = new Database();
+    stateEdgesLate(db, [
+      ["a", "b"],
+      ["m", "n"],
+    ]);
+    expect(db.lookup("edge", 1, "b")).toEqual([["a", "b"]]);
+    expect(reached(db, "edge")).toEqual(["a|b"]);
+  });
+
+  it("refuses rules that weren't built to have a relation stated late", () => {
+    const db = new Database();
+    stateEdgesLate(db, [["a", "b"]]);
+    db.add("asked", ["a"]);
+    const refusal = 'these rules read "edge", whose rows are stated late';
+    expect(() => evaluate(db, chain)).toThrow(refusal);
+    expect(() => evaluate(db, deriveOnDemand(chain, ["answer"]).rules)).toThrow(
+      refusal,
+    );
+    expect(() =>
+      evaluate(db, [rule("kind", [v("x")], [lit("asked", v("x"))])]),
+    ).not.toThrow();
+  });
+
+  it("writes down what a rule looks for when it takes a join to know it", () => {
+    const twoSteps = rule(
+      "answer",
+      [v("x"), v("z")],
+      [
+        lit("asked", v("x")),
+        lit("flag", v("x"), v("y")),
+        lit("edge", v("z"), v("y")),
+      ],
+    );
+    const program = deriveOnDemand([twoSteps], ["answer"], ["edge"]);
+    expect(program.demandDriven).toContain("wanted:edge:fb");
+
+    const db = new Database();
+    const lookedFor = stateEdgesLate(db, [
+      ["c", "b"],
+      ["d", "n"],
+    ]);
+    db.add("asked", ["a"]);
+    db.add("flag", ["a", "b"]);
+    db.add("flag", ["m", "n"]);
+    evaluate(db, program.rules);
+    expect([...lookedFor]).toEqual(["1 b"]);
+    expect(reached(db, "answer")).toEqual(["a|c"]);
+  });
+
+  it("refuses to state a relation late when a rule looks for every row of it", () => {
+    const everyEdge = rule("answer", [v("x")], [lit("edge", v("x"), v("y"))]);
+    const everyLeaf = rule(
+      "answer",
+      [v("x")],
+      [lit("edge", v("x"), constant("leaf"))],
+    );
+
+    for (const one of [everyEdge, everyLeaf]) {
+      expect(() => deriveOnDemand([one], ["answer"], ["edge"])).toThrow(
+        'a rule for "answer" looks for every row of it',
+      );
+    }
+    expect(() => deriveOnDemand(chain, ["answer"], ["reaches"])).toThrow(
+      'a rule derives "reaches"',
+    );
   });
 
   it("walks a chain that a later question reaches into", () => {

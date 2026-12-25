@@ -78,7 +78,10 @@ export const QUESTION_SCOPED_RELATIONS: readonly string[] = [
 
 const NO_LANGUAGE_RULES: readonly Rule[] = [];
 
-const programs = new WeakMap<readonly Rule[], OnDemandRules>();
+const NOTHING_LATE: readonly string[] = [];
+
+/** The program built for each language, by the relations it has stated late. */
+const programs = new WeakMap<readonly Rule[], Map<string, OnDemandRules>>();
 
 /**
  * A relation that is cleared with a group of questions has to come from
@@ -109,20 +112,26 @@ function refuseClearedRowsFromSource(program: OnDemandRules): void {
  * The questions under an allocation site are in it too, although few
  * callers ask one. A second program for those would derive the same rows
  * again, and each program would lose its place whenever the other ran.
+ * `statedLate` is for a database with `stateLate`.
  */
 export function resolutionProgram(
   languageRules: readonly Rule[] = NO_LANGUAGE_RULES,
+  statedLate: readonly string[] = NOTHING_LATE,
 ): OnDemandRules {
-  const built = programs.get(languageRules);
+  const ofLanguage = programs.get(languageRules) ?? new Map();
+  programs.set(languageRules, ofLanguage);
+  const late = tupleKey(statedLate);
+  const built = ofLanguage.get(late);
   if (built !== undefined) {
     return built;
   }
   const program = deriveOnDemand(
     [...RESOLUTION_RULES, ...languageRules, ...RESOLUTION_QUESTIONS],
     ANSWER_RELATIONS,
+    statedLate,
   );
   refuseClearedRowsFromSource(program);
-  programs.set(languageRules, program);
+  ofLanguage.set(late, program);
   return program;
 }
 
