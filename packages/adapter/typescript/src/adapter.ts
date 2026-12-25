@@ -46,6 +46,7 @@ import {
   type CacheDiagnostic,
   type CacheInput,
   type CacheLayer,
+  type CacheListeners,
   claimBinding,
   commonDirectoryOf,
   composeUnits,
@@ -65,7 +66,6 @@ import {
   type LanguageAdapter,
   libraryEnvReadMarkers,
   mergeReadShapes,
-  type OnFilesRead,
   type PackRecognizer,
   type ParameterAddress,
   type PartialPlan,
@@ -3217,7 +3217,7 @@ function named(
   return summaries;
 }
 
-export interface TypeScriptAdapterConfig {
+export interface TypeScriptAdapterConfig extends CacheListeners {
   tsConfigFilePath?: string;
   /** Absolute. The folder to read when the project has no tsconfig. A run reads every source file in it. */
   directory?: string;
@@ -3242,8 +3242,6 @@ export interface TypeScriptAdapterConfig {
   skipFailedFiles?: boolean;
   onTiming?: (report: TimingReport) => void;
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
-  /** Called with every file whose change can make the next run read something again, for a server to watch. Not called with the cache off. */
-  onFilesRead?: OnFilesRead;
   /** Not called on a cache hit, where no stage ran. */
   onExtractionReport?: (report: ExtractionReport) => void;
   /** Called with what the run could not read, on a run the cache serves too. */
@@ -3460,7 +3458,7 @@ export function createTypeScriptAdapter(
   const cache: CacheLayer<TsCacheMeta, ScanRecord> = createCacheLayer<
     TsCacheMeta,
     ScanRecord
-  >(cacheDir, config.onFilesRead);
+  >(cacheDir, config);
   // The paths in the key as the cache writes them, which the stamps of
   // files a pack reads off disk have to match.
   const keyPaths =
@@ -3712,6 +3710,10 @@ export function createTypeScriptAdapter(
           ? { configPath: config.tsConfigFilePath }
           : {}),
         ...(source !== null ? { directory: source.directory } : {}),
+        finishedWith: JSON.stringify([
+          config.workspace ?? workspaceNameFor(runRoot),
+          runRoot,
+        ]),
       };
       const lookup = await timer.timeAsync("cache.lookup", () =>
         cache.lookup(cacheInput),

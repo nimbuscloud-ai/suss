@@ -21,7 +21,7 @@ import { contract } from "./contract.js";
 import {
   builtinDeclarations,
   cachePlaceOf,
-  extract,
+  extractToOutput,
   incompletenessPathFor,
   packSidesByName,
   packSpecFrom,
@@ -55,11 +55,7 @@ import {
   writeUnreadNote,
 } from "./unreadNotes.js";
 
-import type {
-  BehavioralSummary,
-  UnreadPart,
-  UnreadRecord,
-} from "@suss/behavioral-ir";
+import type { UnreadPart, UnreadRecord } from "@suss/behavioral-ir";
 import type { ContractSource } from "./contract.js";
 import type { InitReport } from "./init.js";
 import type { InitTarget } from "./initTargets.js";
@@ -685,14 +681,14 @@ async function readEntry(
   }
 
   try {
-    const wrote = await runEntry(
+    const summaries = await runEntry(
       entry,
       root,
       out,
       options.kept,
       options.quiet ?? false,
     );
-    return { summaries: wrote.length };
+    return { summaries };
   } catch (error) {
     return { failure: { reason: `stopped on an error: ${messageOf(error)}` } };
   }
@@ -915,26 +911,28 @@ export function clearEarlierReads(dir: string): void {
   }
 }
 
+/** Returns how many summaries the entry's file has. */
 async function runEntry(
   entry: ReadEntry,
   root: string,
   out: string,
   kept: KeptAdapters | undefined,
   quiet: boolean,
-): Promise<BehavioralSummary[]> {
+): Promise<number> {
   const command = commandFor(entry);
   if (entry.kind === "contract") {
     const spec = path.resolve(root, entry.file);
     kept?.filesRead.note(command, [spec]);
-    return await contract({
+    const summaries = await contract({
       from: entry.from as ContractSource,
       spec,
       output: out,
       quiet,
       projectRoot: root,
     });
+    return summaries.length;
   }
-  return await extract({
+  return await extractToOutput({
     ...sourceOf(entry, root),
     frameworks: packSpecsOf(entry, root),
     output: out,

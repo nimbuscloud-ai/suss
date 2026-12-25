@@ -39,7 +39,11 @@ import { commandHelp } from "./commandHelp.js";
 import { parseConfidenceFlag } from "./confidenceFilter.js";
 import { contract } from "./contract.js";
 import { corroborate } from "./corroborateCommand.js";
-import { extract, incompletenessPathFor, languageOfRun } from "./extract.js";
+import {
+  extractToOutput,
+  incompletenessPathFor,
+  languageOfRun,
+} from "./extract.js";
 import { feedbackCommand } from "./feedback/feedbackCommand.js";
 import { inspectFlow } from "./flow.js";
 import { initInteractive } from "./initInteractive.js";
@@ -1071,10 +1075,10 @@ async function runExtract(args: string[]): Promise<number> {
     ...(values.intent !== undefined ? { intent: values.intent } : {}),
   };
 
-  // extract() reports failure through process.exitCode. Clear it first so
-  // a failure left by an earlier run in this process is not read as ours.
+  // The run reports failure through process.exitCode. Clear it first so a
+  // failure left by an earlier run in this process is not read as ours.
   process.exitCode = undefined;
-  await extract(options);
+  await extractToOutput(options);
 
   return process.exitCode === 1 ? 1 : 0;
 }

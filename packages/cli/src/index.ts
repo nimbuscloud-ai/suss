@@ -58,7 +58,7 @@ export {
   corroborate,
 } from "./corroborateCommand.js";
 export { testFilesListedIn } from "./coveringTests.js";
-export { extract } from "./extract.js";
+export { extract, extractToOutput } from "./extract.js";
 export { feedbackCommand } from "./feedback/feedbackCommand.js";
 export {
   type DraftSection,

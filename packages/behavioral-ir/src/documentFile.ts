@@ -155,6 +155,15 @@ export function writeFileAtomically(
   file: string,
   pieces: Iterable<string>,
 ): void {
+  replaceFile(file, (temporary) => writePieces(temporary, pieces));
+}
+
+/** Copies `from` to a temporary file beside `file` and renames it into place. */
+export function copyFileAtomically(from: string, file: string): void {
+  replaceFile(file, (temporary) => fs.copyFileSync(from, temporary));
+}
+
+function replaceFile(file: string, fill: (temporary: string) => void): void {
   const target = path.resolve(file);
   const dir = path.dirname(target);
   fs.mkdirSync(dir, { recursive: true });
@@ -164,8 +173,17 @@ export function writeFileAtomically(
     dir,
     `.${path.basename(target)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`,
   );
-  const handle = fs.openSync(temporary, "w");
-  let open = true;
+  try {
+    fill(temporary);
+    fs.renameSync(temporary, target);
+  } catch (error) {
+    fs.rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+
+function writePieces(file: string, pieces: Iterable<string>): void {
+  const handle = fs.openSync(file, "w");
   try {
     let pending: string[] = [];
     let pendingChars = 0;
@@ -181,15 +199,8 @@ export function writeFileAtomically(
     if (pendingChars > 0) {
       fs.writeSync(handle, pending.join(""));
     }
-    open = false;
+  } finally {
     fs.closeSync(handle);
-    fs.renameSync(temporary, target);
-  } catch (error) {
-    if (open) {
-      fs.closeSync(handle);
-    }
-    fs.rmSync(temporary, { force: true });
-    throw error;
   }
 }
 

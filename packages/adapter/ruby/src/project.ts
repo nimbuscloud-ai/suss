@@ -178,12 +178,12 @@ import type {
   CacheDiagnostic,
   CacheInput,
   CacheLayer,
+  CacheListeners,
   ClassBodyDeclaration,
   DeclaredModule,
   ExtractionReport,
   ExtractorOptions,
   ModuleOps,
-  OnFilesRead,
   PackTally,
   PartialPlan,
   RawCodeStructure,
@@ -216,7 +216,7 @@ import type {
 import type { SubUnitReading } from "./subUnits.js";
 import type { EvaluatedFile } from "./values/evaluator.js";
 
-export interface ExtractRubyOptions {
+export interface ExtractRubyOptions extends CacheListeners {
   /** Absolute paths of the files to parse and extract. */
   files: string[];
   packs: RubyPack[];
@@ -230,8 +230,6 @@ export interface ExtractRubyOptions {
   onExtractionReport?: (report: ExtractionReport) => void;
   /** Called once with what the cache decided, for `suss extract --timing`. */
   onCacheDiagnostic?: (diagnostic: CacheDiagnostic) => void;
-  /** Called with every file whose change can make the next run read something again, for a server to watch. Not called with the cache off. */
-  onFilesRead?: OnFilesRead;
   /** Absolute. `<projectRoot>/.suss/cache` by default, or under `SUSS_CACHE_DIR`; `null` turns it off. */
   cacheDir?: string | null;
   /** How to handle gaps. Composing a controller's filters into its actions can add one. */
@@ -718,7 +716,7 @@ export async function extractRubyProject(
             ? extractionCacheDirFor(options.projectRoot)
             : null)),
   );
-  const layer = createCacheLayer<RubyFileRecord>(cacheDir, options.onFilesRead);
+  const layer = createCacheLayer<RubyFileRecord>(cacheDir, options);
   const lock = projectGemfileLock(summaryRootOf(options));
   const packsDigest = `${adapterStamp.packsDigest(
     options.packs.map((pack) =>

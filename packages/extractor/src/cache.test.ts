@@ -10,6 +10,7 @@ import {
   type CacheInput,
   createCacheLayer,
   ownersWhereWritten,
+  type StoredRun,
 } from "./cache.js";
 import { CACHE_BUDGET_ENV } from "./cacheEviction.js";
 import { RunReads } from "./runReads.js";
@@ -1111,8 +1112,10 @@ describe("per-file plan", () => {
       // A file as new as the run might still change without a new time.
       await new Promise((r) => setTimeout(r, 20));
       const reported: string[][] = [];
-      const cache = createCacheLayer(cacheDir, (paths) => {
-        reported.push([...paths]);
+      const cache = createCacheLayer(cacheDir, {
+        onFilesRead: (paths) => {
+          reported.push([...paths]);
+        },
       });
 
       await cache.write(input, [summaryA], NOTHING_UNREAD, {
@@ -1476,6 +1479,66 @@ describe("per-file plan", () => {
         reads.mockRestore();
       }
     });
+  });
+});
+
+describe("a caller that keeps something it made from a run's summaries", () => {
+  /** A cache whose caller has what it wants whenever the run is unchanged. */
+  async function cacheWithCaller() {
+    const cacheDir = await makeTempDir();
+    const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });
+    // A file as new as the run might still change without a new time.
+    await new Promise((r) => setTimeout(r, 20));
+    const written: StoredRun[] = [];
+    const unchanged: StoredRun[] = [];
+    const cache = createCacheLayer(cacheDir, {
+      onStoredRun: {
+        written: (run) => {
+          written.push(run);
+        },
+        unchanged: (run) => {
+          unchanged.push(run);
+          return true;
+        },
+      },
+    });
+    const input = { files: paths, adapterPacksDigest: "test@1" };
+    return { cacheDir, paths, cache, input, written, unchanged };
+  }
+
+  it("hears of the same run after it's written and when nothing changed, which then has no summaries", async () => {
+    const { cacheDir, paths, cache, input, written, unchanged } =
+      await cacheWithCaller();
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD);
+    const found = await cache.lookup(input);
+
+    expect(found).toMatchObject({ kind: "hit", summaries: [] });
+    expect(unchanged).toEqual(written);
+    const [run] = written;
+    expect(run?.files).toEqual(expect.arrayContaining(paths));
+    expect(run?.folder.startsWith(cacheDir)).toBe(true);
+    expect(fsSync.existsSync(run?.folder ?? "")).toBe(true);
+  });
+
+  it("gets another id for other summaries, and when the adapter adds something else to them", async () => {
+    const { cache, input, written, unchanged } = await cacheWithCaller();
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD);
+    await cache.lookup({ ...input, finishedWith: "another name" });
+    await cache.write(
+      input,
+      [{ ...fakeSummary, kind: "handler" }],
+      NOTHING_UNREAD,
+    );
+    const ids = [...written, ...unchanged].map((run) => run.id);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("isn't called when a file changed", async () => {
+    const { paths, cache, input, unchanged } = await cacheWithCaller();
+    await cache.write(input, [fakeSummary], NOTHING_UNREAD);
+    await fs.writeFile(paths[0] ?? "", "export const a = 2000;");
+    expect((await cache.lookup(input)).kind).toBe("miss");
+    expect(unchanged).toEqual([]);
   });
 });
 

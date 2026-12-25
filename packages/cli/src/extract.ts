@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   findNearestTsconfig,
@@ -27,7 +26,6 @@ import {
   isSameOrUnder,
   pathInProject,
   projectNameOf,
-  testFilesUnder,
 } from "@suss/behavioral-ir/files";
 import { formatProfile, profileEvaluationAsync } from "@suss/datalog";
 import {
@@ -39,7 +37,6 @@ import {
   NOTHING_UNREAD,
   packConfigCheck,
   packPathCheck,
-  processCodeHasher,
   SkippedFiles,
   storedPathsOfFolder,
   tsconfigCheck,
@@ -50,6 +47,11 @@ import { ADAPTER_SIDES, EVERY_PACK_SIDE, packSides } from "@suss/ir-core";
 import { testFilesListedIn } from "./coveringTests.js";
 import { renderDiagnosis } from "./diagnosis.js";
 import { feedbackFor } from "./feedback/feedbackFor.js";
+import {
+  FinishedFile,
+  type FinishedWith,
+  finishedWithAt,
+} from "./finishedFile.js";
 import {
   filesOutsideNestedRepositories,
   formatMissingSubmodules,
@@ -66,8 +68,9 @@ import {
 } from "./language.js";
 import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
 import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
+import { packageCodeHash } from "./packageCode.js";
 import { splitSpec } from "./packSpec.js";
-import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
+import { forgetOwnHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
 import { hasFileIn, whyFolderIsLeftOut } from "./projectSource.js";
 import {
@@ -75,7 +78,7 @@ import {
   hasManifest,
   projectsBelow,
 } from "./projectsBelow.js";
-import { repositoryRecord, stampRepository } from "./repositoryRecord.js";
+import { stampRepository } from "./repositoryRecord.js";
 import {
   retiredOptionRefusal,
   retiredOptionsUsed,
@@ -119,10 +122,12 @@ import type {
 } from "@suss/behavioral-ir";
 import type {
   CacheDiagnostic,
+  CacheListeners,
   CachePlace,
   EmptyStage,
   ExtractionReport,
   OnFilesRead,
+  OnStoredRun,
   PackConfigNeed,
   PackPathMissing,
   PatternPack,
@@ -189,29 +194,10 @@ function instantiatePack<T extends { version?: string }>(
   // not change what it reads, so the digest leaves it out.
   const stamp = [
     pack.version ?? "unset",
-    packCodeHash(specifier),
+    packageCodeHash(specifier),
     loaded.options === undefined ? "" : digest(loaded.options),
   ].filter((part) => part.length > 0);
   return { ...pack, version: stamp.join("+") };
-}
-
-/** Empty when the specifier resolves to no file, as when a host bundles the pack. */
-function packCodeHash(specifier: string): string {
-  const file = resolvePackFile(specifier);
-  return file === null ? "" : processCodeHasher.codeHash(file);
-}
-
-/**
- * `import.meta.resolve` uses the same export conditions as the import
- * did. Do not fall back to `createRequire`, which can resolve to a
- * different build than the one the run loaded and hash that instead.
- */
-function resolvePackFile(specifier: string): string | null {
-  try {
-    return fileURLToPath(import.meta.resolve(specifier));
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -1241,12 +1227,13 @@ interface LanguageRun {
   packSides: ReadonlyMap<string, readonly PackSide[]>;
 }
 
-/** What the adapter's callbacks reported during the current run. */
+/** What the adapter's callbacks reported during the current run, and who hears about its cache entry. */
 interface AdapterReports {
   timing: TimingReport | null;
   cache: CacheDiagnostic | null;
   extraction: ExtractionReport | null;
   unread: RunUnread | null;
+  onStoredRun: OnStoredRun | undefined;
 }
 
 interface ReportingAdapter {
@@ -1255,11 +1242,15 @@ interface ReportingAdapter {
 }
 
 /** A kept adapter reports into the same object each run, so each run starts it empty. */
-function clearReports(reports: Partial<AdapterReports>): AdapterReports {
+function clearReports(
+  reports: Partial<AdapterReports>,
+  { onStoredRun }: CacheListeners,
+): AdapterReports {
   reports.timing = null;
   reports.cache = null;
   reports.extraction = null;
   reports.unread = null;
+  reports.onStoredRun = onStoredRun;
   return reports as AdapterReports;
 }
 
@@ -1275,11 +1266,21 @@ function skipsFailedFiles({ gaps }: ExtractOptions): boolean {
   return gaps !== "strict";
 }
 
-/** Absent when nobody asked, so the cache doesn't make the list. */
-function listenerOf({
-  onFilesRead,
-}: ExtractOptions): Pick<ExtractOptions, "onFilesRead"> {
-  return onFilesRead === undefined ? {} : { onFilesRead };
+/**
+ * What the run hears from its cache. `root` is the folder the paths in its
+ * summaries start from. A listener is absent when nobody asked, so the
+ * cache doesn't make its list.
+ */
+function cacheListenersOf(
+  { options: { onFilesRead }, finishedFile }: LanguageRunOptions,
+  root: string,
+): CacheListeners {
+  return {
+    ...(onFilesRead === undefined ? {} : { onFilesRead }),
+    ...(finishedFile === null
+      ? {}
+      : { onStoredRun: finishedFile.listener(root) }),
+  };
 }
 
 interface LanguageRunOptions {
@@ -1290,6 +1291,8 @@ interface LanguageRunOptions {
   /** Gets the folders the system doesn't let the run's walk list. */
   foldersSkipped: SkippedFiles;
   cachePlace: CachePlace;
+  /** Null for a run whose caller needs the summaries themselves. */
+  finishedFile: FinishedFile | null;
 }
 
 /**
@@ -1337,9 +1340,10 @@ async function runTypeScript(
   const extractorOptions =
     options.gaps !== undefined ? { gapHandling: options.gaps } : undefined;
   const modules = projectModules(source.root);
+  const listeners = cacheListenersOf(runOptions, runRoot);
 
   const make = (): ReportingAdapter => {
-    const reports = clearReports({});
+    const reports = clearReports({}, listeners);
     const adapter = typescript.createTypeScriptAdapter({
       ...adapterSourceOf(source),
       projectRoot: runRoot,
@@ -1348,7 +1352,11 @@ async function runTypeScript(
       skipFailedFiles: skipsFailedFiles(options),
       ...(extractorOptions !== undefined ? { extractorOptions } : {}),
       ...cacheSettingFor(runOptions.cachePlace),
-      ...listenerOf(options),
+      ...listeners,
+      onStoredRun: {
+        unchanged: (run) => reports.onStoredRun?.unchanged(run) ?? false,
+        written: (run) => reports.onStoredRun?.written(run),
+      },
       onTiming: (report) => {
         reports.timing = report;
       },
@@ -1383,7 +1391,7 @@ async function runTypeScript(
           make,
           ({ adapter: held }) => held.loadProgram(),
         );
-  clearReports(reports);
+  clearReports(reports, listeners);
   if (kept !== undefined) {
     adapter.refresh(kept.changedPaths());
   }
@@ -1525,7 +1533,7 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
         ? { gapHandling: runOptions.options.gaps }
         : {}),
       ...cacheSettingFor(runOptions.cachePlace),
-      ...listenerOf(runOptions.options),
+      ...cacheListenersOf(runOptions, runOptions.root),
       onTiming: (report) => {
         timingReport = report;
       },
@@ -1613,7 +1621,7 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
       ? { gapHandling: runOptions.options.gaps }
       : {}),
     ...cacheSettingFor(runOptions.cachePlace),
-    ...listenerOf(runOptions.options),
+    ...cacheListenersOf(runOptions, runOptions.root),
     onTiming: (report) => {
       timingReport = report;
     },
@@ -1758,9 +1766,48 @@ async function projectsReadAsOne(
   );
 }
 
+/** Reads the project, writes its summaries to the output or stdout, and returns them. */
 export async function extract(
   options: ExtractOptions,
 ): Promise<BehavioralSummary[]> {
+  return (await runExtract(options, { summariesNeeded: true })).summaries;
+}
+
+/**
+ * The same run for a caller that only needs the output. A project that
+ * hasn't changed gets the file of the last run, and nothing reads the
+ * summaries in it. Returns how many there are.
+ */
+export async function extractToOutput(
+  options: ExtractOptions,
+): Promise<number> {
+  const { count } = await runExtract(options, {
+    // The gaps that `strict` lists are in the summaries.
+    summariesNeeded: options.gaps === "strict",
+  });
+  return count;
+}
+
+/** The steps that every summary goes through on its way out, whether the walk or the cache gave it. */
+function finishSummaries(
+  summaries: BehavioralSummary[],
+  { root, inTests, ownHosts, repository }: FinishedWith,
+): void {
+  for (const summary of summaries) {
+    const onDisk = path.resolve(root, summary.location.file);
+    relativizeSummaryPaths(summary, root);
+    markTestCodeItsPathHides(summary, inTests(onDisk));
+    forgetOwnHosts(summary, ownHosts);
+    summary.schemaVersion = SUMMARY_SCHEMA_VERSION;
+  }
+  dropIdleReceivers(summaries);
+  stampRepository(summaries, repository);
+}
+
+async function runExtract(
+  options: ExtractOptions,
+  { summariesNeeded }: { summariesNeeded: boolean },
+): Promise<{ summaries: BehavioralSummary[]; count: number }> {
   if (options.frameworks.length === 0) {
     throw new Error(
       "Pick at least one pack with -f, for example: -f express. Run `suss --help` for the built-in list.",
@@ -1790,6 +1837,9 @@ export async function extract(
     options.noCache === true
       ? { kind: "none" }
       : cachePlaceOf(language, options);
+  const outPath =
+    options.output === undefined ? undefined : path.resolve(options.output);
+  const finishedFile = outPath === undefined ? null : new FinishedFile(outPath);
   const runExtraction = (): Promise<LanguageRun> =>
     RUN_BY_LANGUAGE[language]({
       options,
@@ -1797,6 +1847,7 @@ export async function extract(
       submodules,
       foldersSkipped,
       cachePlace,
+      finishedFile: summariesNeeded ? null : finishedFile,
     }).catch((error) => {
       throw error instanceof FileNotOpened
         ? new UsageError(error.message)
@@ -1830,31 +1881,29 @@ export async function extract(
   const extractionReport = folderLeftOut === null ? run.extractionReport : null;
 
   const projectRoot = run.root;
-  const ownHosts = projectHosts(projectRoot);
-  const inTests = testFilesUnder(projectRoot);
-  for (const summary of summaries) {
-    const onDisk = path.resolve(projectRoot, summary.location.file);
-    relativizeSummaryPaths(summary, projectRoot);
-    markTestCodeItsPathHides(summary, inTests(onDisk));
-    forgetOwnHosts(summary, ownHosts);
-    summary.schemaVersion = SUMMARY_SCHEMA_VERSION;
+  const givenBack = finishedFile?.givenBack ?? null;
+  if (givenBack === null) {
+    finishSummaries(
+      summaries,
+      finishedFile?.finishedWith(projectRoot) ?? finishedWithAt(projectRoot),
+    );
   }
-  dropIdleReceivers(summaries);
-  stampRepository(summaries, repositoryRecord(projectRoot));
+  const count = givenBack ?? summaries.length;
 
-  if (options.output !== undefined) {
-    const outPath = path.resolve(options.output);
-    await writeSummaries(summaries, outPath);
+  if (finishedFile !== null && outPath !== undefined) {
+    if (givenBack === null) {
+      finishedFile.write(summaries);
+    }
     writeUnreadRecord(incompletenessPathFor(outPath), run, {
       language,
       roots: { read: folderReadBy(options), run: projectRoot },
       submodules,
     });
-    if (options.quiet !== true || summaries.length === 0) {
+    if (options.quiet !== true || count === 0) {
       process.stderr.write(
-        summaries.length === 0
+        count === 0
           ? `No summaries to write${formatTimingTotal(timingReport)}.\n`
-          : `Wrote ${summaries.length} summar${summaries.length === 1 ? "y" : "ies"} to ${outPath}${formatTimingTotal(timingReport)}\n`,
+          : `Wrote ${count} summar${count === 1 ? "y" : "ies"} to ${outPath}${formatTimingTotal(timingReport)}\n`,
       );
     }
   } else {
@@ -1942,7 +1991,7 @@ export async function extract(
 
   if (folderLeftOut !== null) {
     process.stderr.write(formatFolderLeftOut(folderLeftOut));
-  } else if (extractionReport === null && summaries.length === 0) {
+  } else if (extractionReport === null && count === 0) {
     process.stderr.write(
       formatEmptyLanguageRun(
         language,
@@ -1953,7 +2002,7 @@ export async function extract(
     );
   }
 
-  if (options.allowEmpty !== true && summaries.length === 0) {
+  if (options.allowEmpty !== true && count === 0) {
     process.stderr.write(
       "Failing because the extract didn't produce any summaries. Pass --allow-empty when that is expected.\n",
     );
@@ -1993,7 +2042,7 @@ export async function extract(
     }
   }
 
-  return summaries;
+  return { summaries, count };
 }
 
 /** What a run given its files by name couldn't read. A function in another file isn't one it was asked about. */

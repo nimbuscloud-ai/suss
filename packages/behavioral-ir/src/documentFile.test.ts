@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  copyFileAtomically,
   documentPieces,
   JsonFileError,
   openJsonFile,
@@ -167,6 +168,18 @@ describe("writeDocumentFile and readJsonFile", () => {
     );
     expect(readJsonFile(file)).toEqual([{ before: true }]);
     expect(fs.readdirSync(path.dirname(file))).toEqual(["doc.json"]);
+  });
+
+  it("copies a file in one step, and leaves the target alone when there's nothing to copy", () => {
+    const from = fileWith("[1]\n");
+    const target = path.join(path.dirname(from), "copy.json");
+    copyFileAtomically(from, target);
+    expect(() => copyFileAtomically(`${from}.gone`, target)).toThrow("ENOENT");
+    expect(readJsonFile(target)).toEqual([1]);
+    expect(fs.readdirSync(path.dirname(from))).toEqual([
+      "copy.json",
+      "doc.json",
+    ]);
   });
 
   it("creates the directory it writes into", () => {

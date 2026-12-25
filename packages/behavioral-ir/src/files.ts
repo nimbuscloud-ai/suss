@@ -7,6 +7,7 @@
  */
 
 export {
+  copyFileAtomically,
   documentPieces,
   JsonFileError,
   type JsonFileIssue,
