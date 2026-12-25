@@ -149,7 +149,22 @@ describe("the same calls in a JavaScript file", () => {
     function closePlain() { return "plain"; }
     class Gold { tier = "gold"; close() { return closeGold(); } }
     class Plain { seats = 1; close() { return closePlain(); } }
+    class Silver extends Gold { close() { return closePlain(); } }
+    class Bare { close() { return closeGold(); } }
   `;
+
+  async function reachedBy(body: string): Promise<Reached> {
+    const project = createTestProject();
+    project.createSourceFile(
+      "/entry.js",
+      `${CLASSES}\nexport function run(given) {\n${body}\n}`,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [packDiscovering({ type: "namedExport", names: ["run"] })],
+    }).extractAll();
+    return reachedFrom(summaries, "run");
+  }
 
   it.each<[string, string, Reached]>([
     ["a ternary", "return (given ? new Gold() : new Plain()).close();", EITHER],
@@ -179,16 +194,21 @@ describe("the same calls in a JavaScript file", () => {
       { runs: "closeGold" },
     ],
   ])("reads %s", async (_which, body, expected) => {
-    const project = createTestProject();
-    project.createSourceFile(
-      "/entry.js",
-      `${CLASSES}\nexport function run(given) {\n${body}\n}`,
-    );
-    const summaries = await createTypeScriptAdapter({
-      project,
-      frameworks: [packDiscovering({ type: "namedExport", names: ["run"] })],
-    }).extractAll();
+    expect(await reachedBy(body)).toEqual(expected);
+  });
 
-    expect(reachedFrom(summaries, "run")).toEqual(expected);
+  // The checker gives the value one type, because each `Silver` is a `Gold`
+  // and the object has the same members as a `Bare`.
+  it.fails.each([
+    [
+      "a class or its subclass",
+      "return (given ? new Silver() : new Gold()).close();",
+    ],
+    [
+      "a class or an object with the same members",
+      "return (given ? new Bare() : { close() { return closePlain(); } }).close();",
+    ],
+  ])("reads %s", async (_which, body) => {
+    expect(await reachedBy(body)).toEqual(EITHER);
   });
 });
