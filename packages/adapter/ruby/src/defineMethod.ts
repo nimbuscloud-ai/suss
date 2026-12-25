@@ -20,6 +20,7 @@ import {
   classMemberName,
   fileOfKey,
   type KeySpan,
+  partsOfKey,
   spanOfKey,
 } from "@suss/resolution";
 import { hole, literalOf, piecesOf } from "@suss/values";
@@ -682,11 +683,11 @@ interface LoopBlock {
 function blockVariableOf(
   key: string,
 ): { block: KeySpan & { key: string }; name: string } | null {
-  const at = key.lastIndexOf("#");
-  const span = at < 0 ? null : spanOfKey(key.slice(0, at));
-  return span === null
+  const { scope, name } = partsOfKey(key);
+  const span = spanOfKey(scope);
+  return name === null || span === null
     ? null
-    : { block: { ...span, key: key.slice(0, at) }, name: key.slice(at + 1) };
+    : { block: { ...span, key: scope }, name };
 }
 
 /** Every loop block in the run that elementOf or elementPartOf states, by the file it is in. */

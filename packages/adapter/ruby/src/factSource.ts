@@ -21,8 +21,10 @@ import {
   GLOBAL_MODULE,
   givenBackFunction,
   handedNamesReaching,
+  nameOfKey,
   noteFactsRead,
   noteKeyRead,
+  partsOfKey,
 } from "@suss/resolution";
 import {
   concat,
@@ -135,7 +137,7 @@ export function rubyFactSource(
   };
   const textOf = (key: string): string => {
     const node = nodeAt(key);
-    return node === null ? nameIn(key) : calleeText(node);
+    return node === null ? nameOfKey(key) : calleeText(node);
   };
 
   return {
@@ -190,13 +192,13 @@ export function rubyFactSource(
         return settled;
       }
       return nodeAt(key) === null
-        ? referenceName({ root: nameIn(key), fields: [] })
+        ? referenceName({ root: nameOfKey(key), fields: [] })
         : null;
     },
     argOf: (key): EffectArg => {
       const node = valueNode(key);
       return node === null
-        ? { kind: "identifier", name: nameIn(key) }
+        ? { kind: "identifier", name: nameOfKey(key) }
         : argOf(node, db);
     },
     encodedOf: (key) => keyedCodec(db, key, nodeAt(key), encodedIn),
@@ -329,13 +331,11 @@ function blockVariableOf(
   db: Database,
   key: string,
 ): { func: string; position: number } | null {
-  const split = key.lastIndexOf("#");
-  const block = split < 0 ? null : key.slice(0, split);
-  if (block === null || db.lookup("callBlock", 1, block).length === 0) {
+  const { scope: block, name } = partsOfKey(key);
+  if (name === null || db.lookup("callBlock", 1, block).length === 0) {
     return null;
   }
   const node = nodeOfResolutionKey(block, db);
-  const name = nameIn(key);
   const position =
     node === null
       ? -1
@@ -551,11 +551,6 @@ function literalOf(node: RbNode | null): string | number | boolean | null {
     return node.type === "true";
   }
   return stringLiteralValue(node) ?? numberLiteralValue(node);
-}
-
-/** The name at the end of a name key. */
-function nameIn(key: string): string {
-  return key.slice(key.lastIndexOf("#") + 1);
 }
 
 /** The values a call passes, a keyword argument's value in place of its pair. */

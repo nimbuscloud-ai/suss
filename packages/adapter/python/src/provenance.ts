@@ -11,6 +11,7 @@
 
 import { sourceRefsOf } from "@suss/extractor";
 import { valueKeyOf } from "@suss/recognize/ops";
+import { nameOfKey } from "@suss/resolution";
 import { writtenLiteralOf } from "@suss/values";
 
 import { children, field, NodeMap, stripDecorators } from "./ast.js";
@@ -335,8 +336,7 @@ function inputOf(
 ): ValueRef | null {
   const { end } = leaf;
   if (end.is === "parameter" && end.of === unitKey) {
-    const name = leaf.key.slice(leaf.key.lastIndexOf("#") + 1);
-    return { type: "input", inputRef: name, path: leaf.path };
+    return { type: "input", inputRef: nameOfKey(leaf.key), path: leaf.path };
   }
   if (end.is !== "import") {
     return null;

@@ -647,7 +647,7 @@ function constructorOf(
 /** The function a key was read from, with the class it is a method of when it is one. */
 function functionAt(key: string, ctx: ResolveContext): ReachedFunction | null {
   const node = ctx.definitions.get(key);
-  const file = ctx.filesByPath.get(key.slice(0, key.lastIndexOf(":")));
+  const file = ctx.filesByPath.get(fileOfKey(key));
   // The key came from a fact this run emitted for a file it read.
   /* istanbul ignore start */
   if (node === undefined || file === undefined) {

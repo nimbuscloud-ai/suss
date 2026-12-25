@@ -12,6 +12,7 @@
  */
 
 import { declarationKey } from "@suss/behavioral-ir";
+import { partsOfKey, spanOfKey } from "@suss/resolution";
 
 import type { Node } from "ts-morph";
 
@@ -40,27 +41,17 @@ export function offsetKeyFor(
   return declarationKey(file, span);
 }
 
-/**
- * The file an offset key was minted in: everything before the last
- * colon. Null for a key with no colon, which no walk produces.
- */
+/** The file an offset key was minted in, or null for a key without offsets. */
 export function fileOfOffsetKey(key: string): string | null {
-  const cut = key.lastIndexOf(":");
-  return cut <= 0 ? null : key.slice(0, cut);
+  const { file, place } = partsOfKey(key);
+  return place === null ? null : file;
 }
 
 /** The offsets an offset key was minted from, or null when it has none. */
 export function spanOfOffsetKey(
   key: string,
 ): { start: number; end: number } | null {
-  const offsets = key.slice(key.lastIndexOf(":") + 1).split("-");
-  const start = Number(offsets[0]);
-  const end = Number(offsets[1]);
-  return offsets.length === 2 &&
-    Number.isInteger(start) &&
-    Number.isInteger(end)
-    ? { start, end }
-    : null;
+  return spanOfKey(key);
 }
 
 /**

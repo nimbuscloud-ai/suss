@@ -11,6 +11,8 @@
  * class of the run, and every call of a round is asked about together.
  */
 
+import { nameOfKey } from "@suss/resolution";
+
 import { enclosingFunction, field } from "../ast.js";
 import { constructedClasses, constructionRef } from "../constructions.js";
 import {
@@ -43,8 +45,7 @@ export function ownReceiverName(
   if (row === undefined) {
     return null;
   }
-  const param = String(row[1]);
-  return param.slice(param.lastIndexOf("#") + 1);
+  return nameOfKey(String(row[1]));
 }
 
 /** A call on the body's own receiver, or null for one on anything else. */
