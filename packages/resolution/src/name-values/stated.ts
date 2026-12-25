@@ -22,6 +22,8 @@ export interface WrittenPoint
   readonly isStated: boolean;
   /** Whether the adapter has facts about a value nothing writes out, as it has for the element a loop takes. They are on `keyOfWrite`. */
   readonly hasFacts?: boolean;
+  /** Whether this is what a caller passes, which a parameter starts with. */
+  readonly isPassed?: boolean;
 }
 
 /** The key for what a write gives, when no expression in the source is that value. */
@@ -159,16 +161,21 @@ export class NameValues {
       this.stateBuiltAgain(db, point);
       for (const input of this.points.joins.get(point) ?? []) {
         const only = this.onlyValueOf(input);
+        if (this.agreed.has(input)) {
+          db.add("mayHold", [point, only ?? input]);
+          if (only === null) {
+            left.push(input);
+          }
+          continue;
+        }
+        const { hasFacts, isPassed } = this.written.describe(input);
         if (only !== null) {
           db.add("mayHold", [point, only]);
-          continue;
         }
-        if (this.agreed.has(input)) {
-          db.add("mayHold", [point, input]);
-          left.push(input);
-          continue;
+        if (only !== null && isPassed === true) {
+          db.add("passedOrWritten", [only]);
         }
-        if (this.written.describe(input).hasFacts === true) {
+        if (only === null && hasFacts === true) {
           db.add("mayHold", [point, keyOfWrite(input)]);
         }
       }

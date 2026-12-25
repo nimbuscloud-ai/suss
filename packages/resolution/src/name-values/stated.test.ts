@@ -93,6 +93,22 @@ describe("NameValues", () => {
     ]);
   });
 
+  it("says of a parameter that a later write may have replaced what a caller passed", () => {
+    expect(
+      factsFor(
+        "join",
+        { join: [at(1), at(2)] },
+        { [at(1)]: { ...VALUE, isPassed: true }, [at(2)]: VALUE },
+      ),
+    ).toEqual([
+      "binds site, join",
+      `mayHold join, value of ${at(1)}`,
+      `mayHold join, value of ${at(2)}`,
+      `passedOrWritten value of ${at(1)}`,
+      "writesAllStated join",
+    ]);
+  });
+
   it("binds a read to the one write that isn't a placeholder", () => {
     expect(
       factsFor(
