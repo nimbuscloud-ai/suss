@@ -30,13 +30,22 @@ export function git(args, cwd = ROOT) {
   return (res.stdout ?? "").trim();
 }
 
+/**
+ * A commit's first nine characters, which is also the name of its build's
+ * folder. Git's own length grows with the repository, and then no script
+ * would find the builds that are there.
+ */
+function shortSha(ref, cwd = ROOT) {
+  return git(["rev-parse", "--short=9", ref], cwd);
+}
+
 /** The CLI entry point of the checkout at `dir`. */
 export function binFor(dir) {
   return path.join(dir, "packages", "cli", "dist", "bin.js");
 }
 
 export function describeBuild(dir, label) {
-  const sha = git(["rev-parse", "--short", "HEAD"], dir);
+  const sha = shortSha("HEAD", dir);
   const dirty = git(["status", "--porcelain"], dir) !== "";
   return { label, dir, sha, dirty };
 }
@@ -51,7 +60,7 @@ export function thisBuild() {
 
 /** Builds `ref` in a worktree of its own, or reuses an earlier build. */
 export function buildAt(ref) {
-  const sha = git(["rev-parse", "--short", ref]);
+  const sha = shortSha(ref);
   const dir = path.join(os.tmpdir(), "suss-benchmark-builds", sha);
   if (!fs.existsSync(binFor(dir))) {
     if (!fs.existsSync(dir)) {
