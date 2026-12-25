@@ -11,9 +11,9 @@ import { Node, ts } from "ts-morph";
 
 import {
   type Language,
+  mentionsOf,
   type NamePoints,
   NameValues,
-  partsThatSay,
   pointsOf,
   type Statement,
   statementsOf,
@@ -33,7 +33,7 @@ import {
 import {
   flowOf,
   flowWhileUnset,
-  functionNamesIn,
+  functionsWithNamesIn,
   WORDS_THAT_LEAVE,
 } from "./nameFlow.js";
 
@@ -278,17 +278,21 @@ function languageOf(
     const text = local.symbol.name;
     byText.set(text, [...(byText.get(text) ?? []), local]);
   }
-  const functionNames = functionNamesIn(file.compilerNode);
-  const saysOne = partsThatSay(
-    [
-      ...byText.keys(),
-      ...functionNames,
+  const { inPart, inFunction, callable } = mentionsOf({
+    source: file.compilerNode.text,
+    names: [
+      ...locals.map(({ symbol, madeIn }) => ({
+        text: symbol.name,
+        owner: spanOf(madeIn.values().next().value),
+      })),
+      { text: ESCAPE, owner: null },
+    ],
+    functions: functionsWithNamesIn(file.compilerNode),
+    leaving: [
       ...WORDS_THAT_LEAVE,
       ...exitCalls.map((path) => path.slice(path.lastIndexOf(".") + 1)),
-      ESCAPE,
     ],
-    file.compilerNode.text,
-  );
+  });
   return {
     flowOf: (node) =>
       exitCalls.length > 0 && isCallOf(exitCalls, node)
@@ -314,13 +318,17 @@ function languageOf(
     keyOf: (node) => keyOf(node, file),
     startsNew: (name, inside) => byKey.get(name)?.madeIn.has(inside) ?? false,
     functionNamed: (node) =>
-      ts.isIdentifier(node) && functionNames.has(node.text) ? node.text : null,
-    matters: ({ pos, end }) => saysOne(pos, end),
+      ts.isIdentifier(node) && callable.has(node.text) ? node.text : null,
+    matters: (node) =>
+      (ts.isFunctionLike(node) ? inFunction : inPart)(node.pos, node.end),
   };
 }
 
 /** The start of an escape. A name can be written with one, and then the source doesn't contain its text. */
-const ESCAPE = "\\";
+const ESCAPE = "\\u";
+
+const spanOf = (node: ts.Node | undefined) =>
+  node === undefined ? null : { start: node.pos, end: node.end };
 
 function childrenOf(node: ts.Node): ts.Node[] {
   const children: ts.Node[] = [];
