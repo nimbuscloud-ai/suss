@@ -1,0 +1,63 @@
+{
+  "requests": [
+    { "route": "GET /raised/http", "url": "/raised/http" },
+    { "route": "GET /raised/http", "url": "/raised/http?fail=1" },
+    { "route": "GET /raised/subclass", "url": "/raised/subclass" },
+    { "route": "GET /raised/subclass", "url": "/raised/subclass?fail=1" },
+    { "route": "GET /raised/changed", "url": "/raised/changed" },
+    { "route": "GET /raised/changed", "url": "/raised/changed?fail=1" },
+    { "route": "GET /raised/not-raised", "url": "/raised/not-raised" },
+    { "route": "GET /raised/table", "url": "/raised/table" },
+    { "route": "GET /raised/table", "url": "/raised/table?kind=missing" },
+    { "route": "GET /raised/table", "url": "/raised/table?kind=gone" },
+    { "route": "GET /raised/argument", "url": "/raised/argument" },
+    { "route": "GET /raised/argument", "url": "/raised/argument?fail=1" },
+    { "route": "GET /raised/plain", "url": "/raised/plain" },
+    { "route": "GET /raised/plain", "url": "/raised/plain?fail=1" },
+
+    { "route": "GET /handled/base-first", "url": "/handled/base-first" },
+    { "route": "GET /handled/base-first", "url": "/handled/base-first?fail=1" },
+    {
+      "route": "GET /handled/subclass-first",
+      "url": "/handled/subclass-first"
+    },
+    {
+      "route": "GET /handled/subclass-first",
+      "url": "/handled/subclass-first?fail=1"
+    },
+    { "route": "GET /handled/parent", "url": "/handled/parent" },
+    { "route": "GET /handled/parent", "url": "/handled/parent?fail=1" },
+    { "route": "GET /handled/own-status", "url": "/handled/own-status" },
+    { "route": "GET /handled/own-status", "url": "/handled/own-status?fail=1" },
+    {
+      "route": "GET /handled/written-status",
+      "url": "/handled/written-status"
+    },
+    {
+      "route": "GET /handled/written-status",
+      "url": "/handled/written-status?fail=1"
+    },
+    { "route": "GET /handled/busy", "url": "/handled/busy" },
+    { "route": "GET /handled/busy", "url": "/handled/busy?fail=1" },
+    { "route": "GET /handled/broken", "url": "/handled/broken" },
+    { "route": "GET /handled/broken", "url": "/handled/broken?fail=1" },
+    { "route": "GET /handled/raised-again", "url": "/handled/raised-again" },
+    {
+      "route": "GET /handled/raised-again",
+      "url": "/handled/raised-again?fail=1"
+    },
+    { "route": "GET /handled/ledger", "url": "/handled/ledger" },
+    { "route": "GET /handled/ledger", "url": "/handled/ledger?fail=1" },
+    { "route": "GET /handled/app-handler", "url": "/handled/app-handler" },
+    {
+      "route": "GET /handled/app-handler",
+      "url": "/handled/app-handler?fail=1"
+    },
+    { "route": "GET /handled/guarded", "url": "/handled/guarded" },
+    {
+      "route": "GET /handled/guarded",
+      "url": "/handled/guarded",
+      "headers": { "x-token": "ok" }
+    }
+  ]
+}
