@@ -2664,6 +2664,30 @@ function argumentAnswers(asking: string): Rule[] {
 }
 
 /**
+ * A parameter that may be written again counts as an unread argument until
+ * some call passes it a value, since the write says nothing about callers.
+ */
+function passedOrWrittenAnswers(asking: string): Rule[] {
+  const through = [
+    lit(asking, v("x")),
+    lit("writtenThroughParameter", v("x"), v("p")),
+    lit("passedOrWritten", v("p")),
+  ];
+  return [
+    rule("wantedArgumentPassed", [v("x"), v("p")], through),
+    rule(
+      "wantedArgumentSettled",
+      [v("x"), v("p")],
+      [
+        ...through,
+        lit("passesArgument", v("r"), v("p"), v("a")),
+        lit("isWrittenAs", v("a"), v("z")),
+      ],
+    ),
+  ];
+}
+
+/**
  * What a value is written as, and what reading it needs besides: the
  * fallbacks the walk passed, the members a property read finds or sees
  * overridden, and the returns and arguments a value's answers come
@@ -2678,6 +2702,7 @@ function writtenAnswers(asking: string): Rule[] {
     ),
     ...callReturnAnswers(asking),
     ...argumentAnswers(asking),
+    ...passedOrWrittenAnswers(asking),
     rule(
       "wantedFallbackBehind",
       [v("x"), v("f")],
