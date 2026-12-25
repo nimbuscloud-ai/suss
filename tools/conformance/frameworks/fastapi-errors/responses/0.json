@@ -1,0 +1,31 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    { "method": "GET", "path": "/handled/broken", "statuses": [200, 502] },
+    { "method": "GET", "path": "/handled/busy", "statuses": [200, 503] },
+    { "method": "GET", "path": "/handled/conflict", "statuses": [200, 409] },
+    { "method": "GET", "path": "/handled/guarded", "statuses": [200, 401] },
+    { "method": "GET", "path": "/handled/ledger", "statuses": [200, 503] },
+    { "method": "GET", "path": "/handled/own-status", "statuses": [200, 409] },
+    { "method": "GET", "path": "/handled/plain", "statuses": [200, 502] },
+    {
+      "method": "GET",
+      "path": "/handled/raised-again",
+      "statuses": [200, 504]
+    },
+    { "method": "GET", "path": "/handled/sold-out", "statuses": [200, 410] },
+    { "method": "GET", "path": "/handled/status", "statuses": [200, 404] },
+    {
+      "method": "GET",
+      "path": "/handled/written-status",
+      "statuses": [200, 422]
+    },
+    { "method": "GET", "path": "/raised/argument", "statuses": [200, 410] },
+    { "method": "GET", "path": "/raised/changed", "statuses": [200, 409] },
+    { "method": "GET", "path": "/raised/constructor", "statuses": [200, 429] },
+    { "method": "GET", "path": "/raised/http", "statuses": [200, 404] },
+    { "method": "GET", "path": "/raised/not-raised", "statuses": [200] },
+    { "method": "GET", "path": "/raised/returned", "statuses": [200] },
+    { "method": "GET", "path": "/raised/table", "statuses": [200, 410, 429] }
+  ]
+}
