@@ -29,6 +29,18 @@
       "adds": { "kinds": ["library"] },
       "reason": "The Rails copy reads DATABASE_URL in the controller's private connection method, and the Express and FastAPI copies read it when the module loads. The unit that reads it follows where the read is written in every language: a Rails copy that reads it into a constant in the class body gives a load-time unit, and an Express or FastAPI copy that reads it in a function gives a library unit.",
       "source": "apps/orders/ruby/app/controllers/orders_controller.rb, connection"
+    },
+    {
+      "language": "python",
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "restMethodOnUnknownPath",
+        "boundary": "HEAD /orders/{}",
+        "severity": "error"
+      },
+      "reason": "FastAPI does not automatically serve HEAD for routes registered with @app.get (it returns 405 Method Not Allowed), whereas Express and Rails serve HEAD on every GET route.",
+      "source": "https://fastapi.tiangolo.com/reference/fastapi/#fastapi.FastAPI.get"
     }
   ]
 }

@@ -1,0 +1,39 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    { "method": "GET", "path": "/cleanup-returns/log-only", "statuses": [200] },
+    { "method": "GET", "path": "/cleanup-returns/override", "statuses": [202] },
+    {
+      "method": "GET",
+      "path": "/continue-in-a-catch/retry",
+      "statuses": [200, 503]
+    },
+    {
+      "method": "GET",
+      "path": "/error-becomes-another/cause",
+      "statuses": [200, 422]
+    },
+    {
+      "method": "GET",
+      "path": "/error-becomes-another/rethrow",
+      "statuses": [200, 409]
+    },
+    {
+      "method": "GET",
+      "path": "/loop-without-an-end/run",
+      "statuses": [200, 404, 502]
+    },
+    {
+      "method": "GET",
+      "path": "/process-ends-in-a-try/before",
+      "statuses": [200]
+    }
+  ],
+  "unserved": [
+    {
+      "method": "GET",
+      "path": "/process-ends-in-a-try/after",
+      "statuses": [404]
+    }
+  ]
+}

@@ -32,4 +32,9 @@ class OrdersClient
 
     response.body["id"]
   end
+
+  def order_exists(id)
+    response = Faraday.head("/orders/#{id}")
+    response.success?
+  end
 end

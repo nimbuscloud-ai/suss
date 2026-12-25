@@ -48,6 +48,15 @@
     },
     {
       "kind": "client",
+      "unit": "orderExists",
+      "method": "HEAD",
+      "path": "/orders/{}",
+      "handles": [],
+      "reads": [],
+      "when": "always"
+    },
+    {
+      "kind": "client",
       "unit": "placeOrder",
       "method": "POST",
       "path": "/orders",
