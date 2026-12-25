@@ -27,3 +27,8 @@ def place_order(quantity: int, express: bool) -> str:
     if response.status_code != 201:
         raise RuntimeError(f"unexpected status {response.status_code}")
     return response.json()["id"]
+
+
+def order_exists(order_id: str) -> bool:
+    response = httpx.head(f"/orders/{order_id}")
+    return response.is_success

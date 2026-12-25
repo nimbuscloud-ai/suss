@@ -1,0 +1,65 @@
+{
+  "requests": [
+    {
+      "route": "GET /cleanup-returns/override",
+      "url": "/cleanup-returns/override"
+    },
+    {
+      "route": "GET /cleanup-returns/log-only",
+      "url": "/cleanup-returns/log-only"
+    },
+    {
+      "route": "GET /error-becomes-another/rethrow",
+      "url": "/error-becomes-another/rethrow"
+    },
+    {
+      "route": "GET /error-becomes-another/rethrow",
+      "url": "/error-becomes-another/rethrow?fail=1"
+    },
+    {
+      "route": "GET /error-becomes-another/cause",
+      "url": "/error-becomes-another/cause"
+    },
+    {
+      "route": "GET /error-becomes-another/cause",
+      "url": "/error-becomes-another/cause?fail=1"
+    },
+    {
+      "route": "GET /loop-without-an-end/run",
+      "url": "/loop-without-an-end/run?mode=ok"
+    },
+    {
+      "route": "GET /loop-without-an-end/run",
+      "url": "/loop-without-an-end/run?mode=missing"
+    },
+    {
+      "route": "GET /loop-without-an-end/run",
+      "url": "/loop-without-an-end/run?mode=fail"
+    },
+    {
+      "route": "GET /loop-without-an-end/stop-iteration",
+      "url": "/loop-without-an-end/stop-iteration"
+    },
+    {
+      "route": "GET /loop-without-an-end/stop-iteration",
+      "url": "/loop-without-an-end/stop-iteration?empty=1"
+    },
+    {
+      "route": "GET /continue-in-a-catch/retry",
+      "url": "/continue-in-a-catch/retry?succeedOn=1"
+    },
+    {
+      "route": "GET /continue-in-a-catch/retry",
+      "url": "/continue-in-a-catch/retry?succeedOn=4"
+    },
+    {
+      "route": "GET /process-ends-in-a-try/before",
+      "url": "/process-ends-in-a-try/before"
+    },
+    {
+      "route": "GET /process-ends-in-a-try/after",
+      "url": "/process-ends-in-a-try/after",
+      "unserved": true
+    }
+  ]
+}

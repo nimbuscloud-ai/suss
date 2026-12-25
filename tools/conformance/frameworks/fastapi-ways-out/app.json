@@ -1,0 +1,8 @@
+{
+  "lang": "python",
+  "packs": ["fastapi", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "-m", "waysoutapp.main"],
+  "packages": ["fastapi"],
+  "versions": ["0"]
+}

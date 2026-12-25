@@ -1,0 +1,161 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/cleanup-returns/override"
+      },
+      "adds": { "statuses": [200] },
+      "removes": { "statuses": [202] },
+      "bug": "cleanupOverrideStatus returns 200 in try and 202 in finally, so Express sends 202. suss reports 200 and misses 202."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /cleanup-returns/override",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getCleanupOverride",
+        "statuses": [202]
+      },
+      "bug": "Because suss misses the 202 returned by finally, it warns at high confidence that getCleanupOverride's 202 branch is dead."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/error-becomes-another/cause"
+      },
+      "adds": { "statuses": [409, 500, 502, 503] },
+      "bug": "GET /error-becomes-another/cause catches ConflictError and sends err.cause.status (422). suss does not resolve err.cause and treats the fallback throw err as any error handler branch (409, 500, 502, 503)."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /error-becomes-another/cause",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrorCause",
+        "statuses": [409]
+      },
+      "bug": "Because suss thinks ConflictError may rethrow out of the catch block, it warns that getErrorCause does not handle 409."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /error-becomes-another/cause",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrorCause",
+        "statuses": [500]
+      },
+      "bug": "Because suss does not narrow the fallback throw err in the catch block, it warns that getErrorCause does not handle 500."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /error-becomes-another/cause",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrorCause",
+        "statuses": [502]
+      },
+      "bug": "Because suss does not narrow the fallback throw err in the catch block, it warns that getErrorCause does not handle 502."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /error-becomes-another/cause",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrorCause",
+        "statuses": [503]
+      },
+      "bug": "Because suss does not narrow the fallback throw err in the catch block, it warns that getErrorCause does not handle 503."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/continue-in-a-catch/retry"
+      },
+      "adds": { "statuses": [409, 422, 500, 502] },
+      "bug": "GET /continue-in-a-catch/retry retries UnavailableError with continue in catch and rethrows on the last attempt for 503. suss loses the rethrown error class and adds 409, 422, 500, and 502 from the Express error handler."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /continue-in-a-catch/retry",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getContinueRetry",
+        "statuses": [409]
+      },
+      "bug": "Because suss does not narrow the rethrown error in the retry loop, it warns that getContinueRetry does not handle 409."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /continue-in-a-catch/retry",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getContinueRetry",
+        "statuses": [422]
+      },
+      "bug": "Because suss does not narrow the rethrown error in the retry loop, it warns that getContinueRetry does not handle 422."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /continue-in-a-catch/retry",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getContinueRetry",
+        "statuses": [500]
+      },
+      "bug": "Because suss does not narrow the rethrown error in the retry loop, it warns that getContinueRetry does not handle 500."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /continue-in-a-catch/retry",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getContinueRetry",
+        "statuses": [502]
+      },
+      "bug": "Because suss does not narrow the rethrown error in the retry loop, it warns that getContinueRetry does not handle 502."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "restMethodOnUnknownPath",
+        "boundary": "GET /process-ends-in-a-try/after",
+        "severity": "error",
+        "confidence": "high",
+        "unit": "runExitInTry"
+      },
+      "bug": "process.exit(0) terminates the process before finally runs, so /process-ends-in-a-try/after is never called. suss treats finally as reachable and reports restMethodOnUnknownPath at high confidence."
+    }
+  ]
+}

@@ -45,3 +45,8 @@ export async function placeOrder(
   const order = await response.json();
   return order.id;
 }
+
+export async function orderExists(id: string): Promise<boolean> {
+  const response = await fetch(`/orders/${id}`, { method: "HEAD" });
+  return response.ok;
+}

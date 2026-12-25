@@ -1,0 +1,48 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/cleanup-returns/override"
+      },
+      "adds": { "statuses": [200, "unread"] },
+      "bug": "cleanup_override returns 200 in try and 202 in finally, so FastAPI sends 202 alone. suss keeps 200 and adds unread alongside 202."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/error-becomes-another/cause"
+      },
+      "adds": { "statuses": [409, "unread"] },
+      "removes": { "statuses": [422] },
+      "bug": "error_cause catches ConflictError and sends err.__cause__.status (422). suss cannot resolve __cause__, so it misses 422 and reports 409 and unread."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /error-becomes-another/cause",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getErrorCause",
+        "statuses": [422]
+      },
+      "bug": "Because suss misses the 422 from err.__cause__.status, it warns that get_error_cause's 422 branch is dead."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "restMethodOnUnknownPath",
+        "boundary": "GET /process-ends-in-a-try/after",
+        "severity": "error",
+        "confidence": "high",
+        "unit": "runExitInTry"
+      },
+      "bug": "os._exit(0) terminates the process before finally runs, so /process-ends-in-a-try/after is never called. suss treats finally as reachable and reports restMethodOnUnknownPath at high confidence."
+    }
+  ]
+}
