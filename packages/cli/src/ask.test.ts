@@ -1507,26 +1507,36 @@ describe("suss ask what calls", () => {
     };
   }
 
-  it("says a caller could be hiding behind a call that uses the function's name", () => {
-    const { output } = askCalls("what calls src/orderStore.ts", [
-      wrapper,
-      stoppedAt("store.readRow"),
-    ]);
+  it.each([
+    "store.readRow",
+    "pickStore(kind).readRow",
+    "(fast ? cache : store).readRow",
+  ])(
+    "says a caller could be hiding behind %s, which uses the function's name",
+    (callee) => {
+      const { output } = askCalls("what calls src/orderStore.ts", [
+        wrapper,
+        stoppedAt(callee),
+      ]);
 
-    expect(output).toContain(
-      "warning: a caller of repo::src/orderStore.ts::readRow could be hidden behind an unfollowed call to store.readRow",
-    );
-  });
+      expect(output).toContain(
+        `warning: a caller of repo::src/orderStore.ts::readRow could be hidden behind an unfollowed call to ${callee}`,
+      );
+    },
+  );
 
-  it("says nothing of an unfollowed call that uses another name", () => {
-    const { output } = askCalls("what calls src/orderStore.ts", [
-      wrapper,
-      stoppedAt("chart.render"),
-    ]);
+  it.each(["chart.render", "store.readRow(id).render"])(
+    "says nothing of an unfollowed call to %s",
+    (callee) => {
+      const { output } = askCalls("what calls src/orderStore.ts", [
+        wrapper,
+        stoppedAt(callee),
+      ]);
 
-    expect(output).toContain("suss didn't read a function that calls");
-    expect(output).not.toContain("could be hidden");
-  });
+      expect(output).toContain("suss didn't read a function that calls");
+      expect(output).not.toContain("could be hidden");
+    },
+  );
 
   /** `wrapper` under another name, as Ruby spells a predicate or a method that changes something. */
   function rubyMethod(name: string, line: number): BehavioralSummary {
