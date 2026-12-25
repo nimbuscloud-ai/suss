@@ -1,0 +1,17 @@
+{
+  "requests": [
+    { "route": "GET /cast/getattr", "url": "/cast/getattr" },
+    {
+      "route": "GET /cast/getattr",
+      "url": "/cast/getattr",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /helper/attr", "url": "/helper/attr" },
+    { "route": "GET /helper/imported", "url": "/helper/imported" },
+    { "route": "GET /class-member/item", "url": "/class-member/item" },
+    { "route": "GET /table/orders", "url": "/table/orders" },
+    { "route": "GET /table/users", "url": "/table/users" },
+    { "route": "GET /choice/item", "url": "/choice/item" },
+    { "route": "GET /choice/item", "url": "/choice/item?alt=1" }
+  ]
+}

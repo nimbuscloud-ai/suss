@@ -1,0 +1,9 @@
+{
+  "lang": "python",
+  "packs": ["fastapi", "requests"],
+  "install": "pip",
+  "start": [".venv/bin/python", "-m", "receiversapp.main"],
+  "env": { "USE_V2": "1" },
+  "packages": ["fastapi"],
+  "versions": ["0"]
+}
