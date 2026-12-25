@@ -1,0 +1,24 @@
+{
+  "requests": [
+    { "route": "GET /loop/items", "url": "/loop/items" },
+    {
+      "route": "GET /loop/items",
+      "url": "/loop/items",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "POST /loop/items", "url": "/loop/items" },
+    {
+      "route": "POST /loop/items",
+      "url": "/loop/items",
+      "headers": { "x-token": "ok" }
+    },
+    { "route": "GET /changed/first", "url": "/changed/first" },
+    { "route": "GET /changed/extra", "url": "/changed/extra" },
+    { "route": "GET /wrapped/item", "url": "/wrapped/item?id=1" },
+    { "route": "GET /wrapped/item", "url": "/wrapped/item?id=missing" },
+    { "route": "GET /wrapped/item", "url": "/wrapped/item?fail=1" },
+    { "route": "GET /by-name/ping", "url": "/by-name/ping" },
+    { "route": "POST /by-name/ping", "url": "/by-name/ping" },
+    { "route": "GET /rest/info", "url": "/rest/info" }
+  ]
+}

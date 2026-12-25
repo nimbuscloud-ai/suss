@@ -1,0 +1,13 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    { "method": "GET", "path": "/by-name/ping", "statuses": [200] },
+    { "method": "POST", "path": "/by-name/ping", "statuses": [200] },
+    { "method": "GET", "path": "/changed/extra", "statuses": [200] },
+    { "method": "GET", "path": "/changed/first", "statuses": [200] },
+    { "method": "GET", "path": "/loop/items", "statuses": [200, 401] },
+    { "method": "POST", "path": "/loop/items", "statuses": [201, 401] },
+    { "method": "GET", "path": "/rest/info", "statuses": [200] },
+    { "method": "GET", "path": "/wrapped/item", "statuses": [200, 404, 503] }
+  ]
+}
