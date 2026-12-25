@@ -125,6 +125,53 @@ describe("router prefix composition, one mount hop", () => {
     expect(pathOf(units, "read_item")).toBe("/api/items/{item_id}");
   });
 
+  it("keeps two routers apart that one variable has in turn", async () => {
+    const units = await unitsOf(
+      [
+        "from fastapi import FastAPI, APIRouter",
+        "app = FastAPI()",
+        "router = APIRouter()",
+        '@router.get("/a")',
+        "def first():",
+        "    pass",
+        'app.include_router(router, prefix="/first")',
+        "router = APIRouter()",
+        '@router.get("/b")',
+        "def second():",
+        "    pass",
+        'app.include_router(router, prefix="/second")',
+        "",
+      ].join("\n"),
+    );
+
+    expect(pathOf(units, "first")).toBe("/first/a");
+    expect(pathOf(units, "second")).toBe("/second/b");
+  });
+
+  it("mounts the router a branch may replace, and the one it may put there", async () => {
+    const units = await unitsOf(
+      [
+        "from fastapi import FastAPI, APIRouter",
+        "import os",
+        "app = FastAPI()",
+        "router = APIRouter()",
+        '@router.get("/a")',
+        "def before():",
+        "    pass",
+        'if os.environ.get("PLAIN") == "1":',
+        "    router = APIRouter()",
+        '@router.get("/b")',
+        "def after():",
+        "    pass",
+        'app.include_router(router, prefix="/either")',
+        "",
+      ].join("\n"),
+    );
+
+    expect(pathOf(units, "before")).toBe("/either/a");
+    expect(pathOf(units, "after")).toBe("/either/b");
+  });
+
   it("composes a mount whose router is passed by keyword", async () => {
     // FastAPI's own signature names the parameter `router`, and a call
     // that writes it out used to mount nothing, because the reading took

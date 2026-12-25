@@ -27,7 +27,11 @@ import {
   writtenOrFallbackOf,
   writtenValuesOf,
 } from "../facts/resolve.js";
-import { parameterShapes, readKey } from "../facts/values.js";
+import {
+  parameterShapes,
+  parameterWrittenAgain,
+  readKey,
+} from "../facts/values.js";
 import { bindModule } from "../scope.js";
 import { HTTP_STATUS } from "../stdlib/httpStatus.js";
 import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
@@ -601,6 +605,10 @@ function projectOver(
           ? evaluatedAsOf(db, key)
           : evaluatedAsUnder(db, key, site),
       ),
+    parameterWrittenAgain: (read) => {
+      const file = read.type === "identifier" ? fileOf(read) : null;
+      return file === null ? null : parameterWrittenAgain(file, read);
+    },
     callable: (call) => {
       const callee = field(call, "function");
       const key = callee === null ? null : keyOf(callee);
