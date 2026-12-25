@@ -509,6 +509,43 @@ describe("a function in a body", () => {
     ).toEqual(["b"]);
   });
 
+  it("runs once its scope is done when nothing there mentions its name", () => {
+    expect(
+      writesAt((x, body) => [
+        write(
+          body.declare("f"),
+          "f",
+          functionIn(body, { reads: [x] }, () => [run(read(x))]),
+        ),
+        write(x, "a"),
+        write(x, "b"),
+      ]),
+    ).toEqual(["b"]);
+  });
+
+  it("exists before a call of another function that mentions it", () => {
+    expect(
+      writesAt((x, body) => {
+        const [set, outer] = [body.declare("set"), body.declare("outer")];
+        return [
+          write(x, "a"),
+          write(
+            set,
+            "set",
+            functionIn(body, { writes: [x] }, () => [write(x, "b")]),
+          ),
+          write(
+            outer,
+            "outer",
+            functionIn(body, { reads: [set] }, () => [run(call(read(set)))]),
+          ),
+          run(call(read(outer, "call"))),
+          run(read(x)),
+        ];
+      }),
+    ).toEqual(["a", "b"]);
+  });
+
   it("waits for the second name too when a write gives it one", () => {
     const steps =
       (mentioned: "f" | "g") =>
