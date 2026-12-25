@@ -460,6 +460,67 @@ describe("linkCallsToSummaries", () => {
     expect(argEffectOf(caller)).not.toHaveProperty("summary");
   });
 
+  it.each([
+    ["with a summary", ["app::src/gold.ts::close"]],
+    ["without a summary", undefined],
+  ])(
+    "doesn't pick the function in the caller's file when a call may run one %s elsewhere",
+    (_which, possible) => {
+      const nearby = summary({ name: "close", file: "src/run.ts", start: 30 });
+      const gold = summary({
+        name: "close",
+        file: "src/gold.ts",
+        id: "app::src/gold.ts::close",
+        start: 10,
+      });
+      const caller = summary({
+        name: "end",
+        file: "src/run.ts",
+        calls: [
+          { callee: "account.close", possibleDeclaredAt: [declaredAt(gold)] },
+        ],
+      });
+      // A route shares the calls of the middleware around it, so the same call comes up twice.
+      const route = { ...caller, identity: { ...caller.identity, name: "go" } };
+      const all = [
+        caller,
+        route,
+        nearby,
+        ...(possible === undefined ? [] : [gold]),
+      ];
+
+      linkCallsToSummaries(all);
+
+      const linked = argEffectOf(caller);
+      expect(linked).not.toHaveProperty("summary");
+      expect(linked?.type === "invocation" && linked.possibleSummaries).toEqual(
+        possible,
+      );
+    },
+  );
+
+  it("doesn't find one function for a linked call that may run several", () => {
+    const nearby = summary({ name: "close", file: "src/run.ts", start: 30 });
+    const caller = summary({
+      name: "end",
+      file: "src/run.ts",
+      calls: [
+        {
+          callee: "account.close",
+          possibleDeclaredAt: [declaredAt(nearby)],
+        },
+      ],
+    });
+
+    linkCallsToSummaries([caller, nearby]);
+
+    const linked = argEffectOf(caller);
+    expect(
+      linked?.type === "invocation" &&
+        new CallTargets([caller, nearby]).reachedBy(linked, caller),
+    ).toBe(null);
+  });
+
   it("spells a declaration key by file and offsets", () => {
     expect(declarationKey("src/h.py", { start: 3, end: 9 })).toBe(
       "src/h.py:3-9",
