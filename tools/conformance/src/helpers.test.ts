@@ -16,8 +16,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   askQuestionsFor,
+  callerListQuestion,
   caseDir,
   extractHelperAccesses,
+  gradeCallerList,
   gradeHelperCase,
   HELPER_CASES_BY_KIND,
   HELPER_KINDS,
@@ -37,6 +39,7 @@ import {
 import type {
   ExpectedAccess,
   ExtractedAccess,
+  GradeResult,
   HelperCaseSpec,
 } from "./helpers.js";
 import type { AskJson } from "./suss.js";
@@ -482,6 +485,87 @@ describe("gradeHelperCase", () => {
   });
 });
 
+describe("gradeCallerList", () => {
+  const spec: HelperCaseSpec = {
+    name: "dict-caller",
+    description: "test",
+    helpers: ["loadRow"],
+    otherCallers: true,
+    invocations: [{ caller: "orders" }, { caller: "users" }],
+  };
+  const expected: readonly ExpectedAccess[] = [
+    { caller: "orders", verb: "read", target: "orders" },
+    { caller: "users", verb: "read", target: "users" },
+  ];
+  const right: GradeResult = {
+    kind: "table",
+    caseName: "dict-caller",
+    language: "python",
+    verdict: "right",
+    detail: "matched all recorded caller accesses",
+  };
+  const answer = (units: string[], caveats: string[] = []): AskJson => ({
+    question: "what calls load_row",
+    found: true,
+    items: units.map((unit) => ({ unit })),
+    caveats,
+  });
+
+  it("asks by the name the helper has in each language", () => {
+    expect(callerListQuestion(spec, "typescript")).toBe("what calls loadRow");
+    expect(callerListQuestion(spec, "python")).toBe("what calls load_row");
+    expect(callerListQuestion(spec, "ruby")).toBe("what calls load_row");
+  });
+
+  it("takes a list with every caller that ran, and a shorter one with a caveat", () => {
+    const every = answer(["main.py::orders", "main.py::users"]);
+    const caveat = answer(["main.py::orders"], ["there may be other callers"]);
+
+    expect(gradeCallerList(right, spec, expected, every)).toBe(right);
+    expect(gradeCallerList(right, spec, expected, caveat)).toBe(right);
+  });
+
+  it("is silent about a caller that's left out without a caveat", () => {
+    expect(
+      gradeCallerList(right, spec, expected, answer(["main.py::orders"])),
+    ).toMatchObject({
+      verdict: "silent",
+      detail: 'ask "what calls load_row" leaves out users without a caveat',
+    });
+  });
+
+  it("wants a caveat when other projects can call the helper", () => {
+    const exported: readonly ExpectedAccess[] = [
+      { caller: "orders", verb: "read", target: "orders" },
+      { caller: "loadRow", verb: "read", target: "items", unknown: true },
+    ];
+
+    expect(
+      gradeCallerList(right, spec, exported, answer(["main.py::orders"])),
+    ).toMatchObject({
+      verdict: "silent",
+      detail:
+        'ask "what calls load_row" leaves out other projects without a caveat',
+    });
+  });
+
+  it("keeps a worse grade, and lists both mistakes", () => {
+    const wrong: GradeResult = {
+      ...right,
+      verdict: "wrong",
+      detail: "extra read orders on loadRow",
+    };
+
+    expect(
+      gradeCallerList(wrong, spec, expected, answer(["main.py::orders"])),
+    ).toMatchObject({
+      verdict: "wrong",
+      detail:
+        'extra read orders on loadRow; ask "what calls load_row" leaves out users without a caveat',
+    });
+  });
+});
+
 for (const kind of HELPER_KINDS) {
   describe(`helpers/${kind} conformance`, () => {
     const cases = HELPER_CASES_BY_KIND[kind];
@@ -535,7 +619,7 @@ for (const kind of HELPER_KINDS) {
               askResults.set(question, askQuestion(question, out));
             }
 
-            const result = gradeHelperCase(
+            const graded = gradeHelperCase(
               kind,
               spec,
               language,
@@ -543,6 +627,15 @@ for (const kind of HELPER_KINDS) {
               extracted,
               askResults,
             );
+            const result =
+              spec.otherCallers === true
+                ? gradeCallerList(
+                    graded,
+                    spec,
+                    expected,
+                    askQuestion(callerListQuestion(spec, language), out),
+                  )
+                : graded;
 
             if (known !== undefined) {
               expect(

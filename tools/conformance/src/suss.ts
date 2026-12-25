@@ -103,6 +103,7 @@ export interface AskJson {
   question: string;
   found: boolean;
   items: Array<{ unit?: string; file?: string; boundary?: string }>;
+  caveats: string[];
 }
 
 /** One question over the same summaries. A question whose subject is not in them comes back with `found: false`. */
