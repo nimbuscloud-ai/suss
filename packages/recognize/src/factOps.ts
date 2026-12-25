@@ -1204,7 +1204,9 @@ class FactValue implements ValueOps {
   }
 
   writtenItems(): readonly string[] | null {
-    return this.facts.writtenItemsOf?.(this.key) ?? null;
+    return isLocal(this.key, this.facts)
+      ? null
+      : (this.facts.writtenItemsOf?.(this.key) ?? null);
   }
 
   form(): ValueForm {
@@ -1214,7 +1216,10 @@ class FactValue implements ValueOps {
   }
 
   ownProperty(name: string): ValueOps | null {
-    if (this.facts.shapeOf(this.key) !== "object") {
+    if (
+      isLocal(this.key, this.facts) ||
+      this.facts.shapeOf(this.key) !== "object"
+    ) {
       return null;
     }
     const own = writtenEntries(this.key, "unread", this.facts).filter(
@@ -1230,7 +1235,9 @@ class FactValue implements ValueOps {
 
   /** Asked of the value as written here, since a shape follows no name. */
   shape(): TypeShape | null {
-    return this.facts.typeShapeOf?.(this.key) ?? null;
+    return isLocal(this.key, this.facts)
+      ? { type: "unknown" }
+      : (this.facts.typeShapeOf?.(this.key) ?? null);
   }
 
   /**

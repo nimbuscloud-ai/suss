@@ -2159,6 +2159,39 @@ describe("a local that has the key of its value, over the facts", () => {
     expect(factValueOps("t.a.gt", from).literal?.()).toBe("written");
   });
 
+  it("isn't a list or an object written in place", () => {
+    // options = { users: 1 }
+    // fields = ["users"]
+    const kept = (names: Record<string, string>) =>
+      builder(
+        {
+          localOf: (key) => names[key] ?? null,
+          shapeOf: (key) => (key === "options" ? "object" : null),
+          writtenItemsOf: () => ["users"],
+          typeShapeOf: () => ({ type: "array", items: { type: "text" } }),
+        },
+        [
+          ["holdsProperty", "options", "users", "one"],
+          ["writtenEntryAt", "options", "0", "one", "value"],
+        ],
+      );
+    const asked = (from: FactSource) => {
+      const options = factValueOps("options", from);
+      return [
+        options.ownProperty?.("users")?.source?.() ?? null,
+        options.writtenItems?.(),
+        options.shape?.()?.type,
+      ];
+    };
+
+    expect(asked(kept({}))).toEqual(["one", ["users"], "array"]);
+    expect(asked(kept({ options: "options" }))).toEqual([
+      null,
+      null,
+      "unknown",
+    ]);
+  });
+
   it("is the same object as a second name for it", () => {
     // again = q
     // q.id
