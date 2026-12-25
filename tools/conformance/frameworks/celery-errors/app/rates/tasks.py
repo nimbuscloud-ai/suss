@@ -12,6 +12,10 @@ class Broken(Exception):
     pass
 
 
+class TooLate(Exception):
+    pass
+
+
 class Unavailable(Exception):
     pass
 
@@ -57,6 +61,17 @@ def send_rates(bank: str) -> None:
 @celery_app.task(name="rates.late")
 def rates_late(bank: str) -> None:
     return None
+
+
+# It returns early, raises, or sends another task.
+@celery_app.task(name="rates.remind")
+def remind_rates(bank: str, days: int | None) -> None:
+    if days is None:
+        return
+    if days > 5:
+        raise TooLate
+
+    rates_late.delay(bank)
 
 
 # Closed is an Unavailable too, and the second rule takes it out again.

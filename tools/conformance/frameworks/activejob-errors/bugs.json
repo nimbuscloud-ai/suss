@@ -16,6 +16,29 @@
       "bug": "The job raises Busy. suss reads a job as one path that returns."
     },
     {
+      "row": { "kind": "end", "unit": "RemindRatesJob#perform" },
+      "removes": { "ends": ["raises TooLate"] },
+      "bug": "The job raises TooLate for more than five days. suss reads a job as one path that returns."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "RemindRatesJob#perform",
+        "channel": "RatesLateJob"
+      },
+      "instead": { "sent": "always" },
+      "bug": "The job returns or raises before the send for some days. suss says it always queues RatesLateJob."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "RemindRatesJob#perform",
+        "error": "TooLate"
+      },
+      "missing": true,
+      "bug": "No rule takes TooLate, so the job fails the first time. suss doesn't record that."
+    },
+    {
       "row": { "kind": "end", "unit": "CompareRatesJob#perform" },
       "removes": { "ends": ["raises Closed", "raises Unavailable"] },
       "bug": "The job raises Closed for one bank and Unavailable for another. suss reads a job as one path that returns."

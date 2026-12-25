@@ -10,6 +10,7 @@
     { "unit": "RemoveRatesJob#perform", "ends": ["raises Gone", "returns"] },
     { "unit": "SendRatesJob#perform", "ends": ["raises Busy", "returns"] },
     { "unit": "RatesLateJob#perform", "ends": ["returns"] },
+    { "unit": "RemindRatesJob#perform", "ends": ["raises TooLate", "returns"] },
     {
       "unit": "CompareRatesJob#perform",
       "ends": ["raises Closed", "raises Unavailable", "returns"]
@@ -57,6 +58,12 @@
       "outcome": "fails"
     },
     {
+      "unit": "RemindRatesJob#perform",
+      "error": "TooLate",
+      "runs": 1,
+      "outcome": "fails"
+    },
+    {
       "unit": "RemoveRatesJob#perform",
       "error": "Gone",
       "runs": 1,
@@ -72,9 +79,17 @@
   "sends": [
     {
       "messageBus": "activejob",
+      "producer": "RemindRatesJob#perform",
+      "channel": "RatesLateJob",
+      "payload": ["$0"],
+      "sent": "sometimes"
+    },
+    {
+      "messageBus": "activejob",
       "producer": "SendRatesJob#perform",
       "channel": "RatesLateJob",
-      "payload": ["$0"]
+      "payload": ["$0"],
+      "sent": "sometimes"
     }
   ]
 }

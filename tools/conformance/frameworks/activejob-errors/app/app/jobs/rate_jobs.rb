@@ -1,6 +1,7 @@
 class Busy < StandardError; end
 class Broken < StandardError; end
 class Gone < StandardError; end
+class TooLate < StandardError; end
 class Unavailable < StandardError; end
 class Closed < Unavailable; end
 
@@ -36,6 +37,16 @@ end
 
 class RatesLateJob < ActiveJob::Base
   def perform(bank)
+  end
+end
+
+# It returns early, raises, or queues another job.
+class RemindRatesJob < ActiveJob::Base
+  def perform(bank, days)
+    return if days.nil?
+    raise TooLate if days > 5
+
+    RatesLateJob.perform_later(bank)
   end
 end
 

@@ -1,0 +1,58 @@
+{
+  "packages": { "bullmq": "6.9.1" },
+  "routes": [],
+  "accesses": [],
+  "ends": [
+    {
+      "unit": "Worker fetch-rates",
+      "ends": ["raises Busy", "raises UnrecoverableError", "returns"]
+    },
+    { "unit": "Worker send-rates", "ends": ["raises Busy", "returns"] },
+    { "unit": "Worker remind-rates", "ends": ["raises TooLate", "returns"] },
+    { "unit": "Worker late-rates", "ends": ["returns"] }
+  ],
+  "failures": [
+    {
+      "unit": "Worker fetch-rates",
+      "error": "Busy",
+      "runs": 3,
+      "outcome": "fails"
+    },
+    {
+      "unit": "Worker fetch-rates",
+      "error": "UnrecoverableError",
+      "runs": 1,
+      "outcome": "fails"
+    },
+    {
+      "unit": "Worker remind-rates",
+      "error": "TooLate",
+      "runs": 1,
+      "outcome": "fails"
+    },
+    {
+      "unit": "Worker send-rates",
+      "error": "Busy",
+      "runs": 3,
+      "outcome": "fails"
+    }
+  ],
+  "sends": [
+    {
+      "messageBus": "bullmq",
+      "producer": "Worker remind-rates",
+      "channel": "late-rates",
+      "job": "late",
+      "payload": ["bank"],
+      "sent": "sometimes"
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "Worker send-rates",
+      "channel": "late-rates",
+      "job": "late",
+      "payload": ["bank"],
+      "sent": "sometimes"
+    }
+  ]
+}

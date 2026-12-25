@@ -1,0 +1,49 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "Worker fetch-rates",
+        "error": "Busy"
+      },
+      "missing": true,
+      "bug": "The queue gives every job three attempts, so the job runs three times before it fails. suss doesn't record retries."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "Worker fetch-rates",
+        "error": "UnrecoverableError"
+      },
+      "missing": true,
+      "bug": "BullMQ never tries a job again after an UnrecoverableError. suss doesn't say that the two errors end differently."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "Worker send-rates",
+        "error": "Busy"
+      },
+      "missing": true,
+      "bug": "The job runs three times before it fails. suss doesn't record retries."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "Worker send-rates",
+        "channel": "late-rates"
+      },
+      "missing": true,
+      "bug": "worker.on(\"failed\") queues a late job after the third try. suss doesn't list that for the worker."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "Worker remind-rates",
+        "error": "TooLate"
+      },
+      "missing": true,
+      "bug": "The queue gives the job one attempt, so it fails the first time. suss doesn't record that."
+    }
+  ]
+}

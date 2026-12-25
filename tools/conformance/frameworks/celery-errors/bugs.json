@@ -16,6 +16,29 @@
       "bug": "The task raises Busy. suss reads a task as one path that returns."
     },
     {
+      "row": { "kind": "end", "unit": "remind_rates" },
+      "removes": { "ends": ["raises TooLate"] },
+      "bug": "The task raises TooLate for more than five days. suss reads a task as one path that returns."
+    },
+    {
+      "row": {
+        "kind": "send",
+        "producer": "remind_rates",
+        "channel": "rates.late"
+      },
+      "instead": { "sent": "always" },
+      "bug": "The task returns or raises before the send for some days. suss says it always sends rates.late."
+    },
+    {
+      "row": {
+        "kind": "failure",
+        "unit": "remind_rates",
+        "error": "TooLate"
+      },
+      "missing": true,
+      "bug": "No rule takes TooLate, so the task fails the first time. suss doesn't record that."
+    },
+    {
       "row": { "kind": "end", "unit": "compare_rates" },
       "removes": { "ends": ["raises Closed", "raises Unavailable"] },
       "bug": "The task raises Closed for one bank and Unavailable for another. suss reads a task as one path that returns."

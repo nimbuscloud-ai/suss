@@ -8,6 +8,9 @@
     { "producer": "send_rates", "args": ["open"] },
     { "producer": "send_rates", "args": ["busy"] },
     { "producer": "rates_late", "args": ["busy"] },
+    { "producer": "remind_rates", "args": ["open", null] },
+    { "producer": "remind_rates", "args": ["open", 2] },
+    { "producer": "remind_rates", "args": ["open", 9] },
     { "producer": "compare_rates", "args": ["open"] },
     { "producer": "compare_rates", "args": ["closed"] },
     { "producer": "compare_rates", "args": ["unavailable"] }
