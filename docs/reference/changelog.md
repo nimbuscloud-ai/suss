@@ -7,6 +7,96 @@ description: What changed in each suss release, newest first.
 
 One section per release, newest first.
 
+## 0.42.6 (2026-12-24)
+
+0.42.6 stops suss from reporting an error on correct code that reads `statusText` from a response. It also picks the right error handler in FastAPI and Flask-RESTX, and reads more of CommonJS projects.
+
+### No more errors for `response.statusText`
+
+```ts
+export async function loadOrder(id: string) {
+  const r = await fetch(`/orders/${id}`);
+  if (!r.ok) {
+    throw new Error(r.statusText);
+  }
+  return r.json();
+}
+```
+
+Next to a route that sends a 404 with `{ message }`, `suss check` reported this as an error at high confidence:
+
+```
+[ERROR] misreadProviderResponse
+  This consumer branch reads "statusText", but the 404 body the provider sends does not include it, and neither does any other response.
+```
+
+`statusText` belongs to the response and not to its body, so the code is right. The same happened with `url`, `blob()` and `clone()` in fetch, with `statusText`, `config` and `request` in axios, and with `response` in openapi-fetch and hey-api. suss doesn't report any of them now. If you accepted such an error in `.sussignore`, you can delete the rule ([#1980](https://github.com/nimbuscloud-ai/suss/pull/1980)).
+
+A helper that returns the response itself, such as `const getRaw = (path) => fetch(path)`, can still give its callers this error, at low confidence.
+
+### The right error handler in FastAPI and Flask-RESTX
+
+```python
+@app.exception_handler(Exception)
+def on_error(request, exc):
+    return JSONResponse(status_code=500, content={})
+
+
+@app.get("/orders/{order_id}")
+def get_order(order_id: int):
+    if order_id == 0:
+        raise HTTPException(status_code=404)
+    return {"id": order_id}
+```
+
+This route sends a 404, because FastAPI has its own handler for `HTTPException`. suss said 500, and told a client that handles the 404 that the route never sends it. suss now follows each library's own order when it picks a handler. In FastAPI, a handler only covers the routes of its own app, and one for a status, such as `@app.exception_handler(404)`, is read too ([#1928](https://github.com/nimbuscloud-ai/suss/pull/1928)).
+
+Statuses can change on routes whose app has a handler for `Exception` or for a status, so `suss check` can report different findings there.
+
+### More of CommonJS projects
+
+```js
+// helpers.js
+const helpers = module.exports;
+
+helpers.setupPageRoute = function (app, name, handler) {
+  app.get(name, handler);
+};
+```
+
+suss didn't see that this file exports `setupPageRoute`, and left out functions that are only used that way. It now follows every name for the exported object. In one large app it lists 3,225 functions, up from 1,258.
+
+Reading more takes longer. That app's first run went from 25 to 33 seconds on an M2 Max Mac ([#1927](https://github.com/nimbuscloud-ai/suss/pull/1927)).
+
+### Faster runs without changes on large Rails apps
+
+A run where nothing changed takes 1.9 seconds of processor time instead of 2.7 on a Rails app with 582 routes, on an M2 Max Mac. Its cache is 49.9 MB instead of 73.4 MB ([#1952](https://github.com/nimbuscloud-ai/suss/pull/1952)).
+
+### Fixes
+
+- suss reads environment variables whose name goes through `...args`, `*args` or `**options`, as in `read_setting("DATABASE_URL")` with `def read_setting(*args)`. In TypeScript and Ruby, one of these forms gave a wrong variable before ([#1951](https://github.com/nimbuscloud-ai/suss/pull/1951)).
+- An Apollo server that loads its resolver map with `require` isn't reported as partly unread any more. When a client asks such a server for a field without a resolver, `suss check` reports it again, which can be a new finding for you. suss also reads a field that another file adds to the map ([#1923](https://github.com/nimbuscloud-ai/suss/pull/1923)).
+- A call inside a middleware could be linked to a function that only has the same name as the right one ([#1979](https://github.com/nimbuscloud-ai/suss/pull/1979)).
+- After you add or remove a file in `public/` of a Rails app, the next run notices it ([#1968](https://github.com/nimbuscloud-ai/suss/pull/1968)).
+- When `suss ask "what calls load"` doesn't find a caller, it says that a function suss didn't read may still call it. The question also works for Ruby methods that end in `?` ([#1965](https://github.com/nimbuscloud-ai/suss/pull/1965)).
+- The Claude Code plugin could start a second background reader after an edit ([#1940](https://github.com/nimbuscloud-ai/suss/pull/1940)).
+
+### Known limits
+
+- When an axios interceptor returns `response.data`, or hey-api has `responseStyle: "data"`, suss doesn't know that the call gives the body itself. It no longer reports fields that are missing from such a body.
+- In FastAPI, suss doesn't read a handler that's added with `app.add_exception_handler(...)` inside a function the app is passed to, and it doesn't say so yet.
+- The other limits listed under 0.42.4 still apply, except the one about projects without a `tsconfig.json`.
+
+The first run after the upgrade reads everything again, because suss doesn't use a cache that an earlier version wrote.
+
+### Upgrade
+
+```sh
+npm install -D @suss/cli@0.42.6
+```
+
+Or run `npx @suss/cli@0.42.6`. If you use the MCP server, `@suss/mcp` has the same version. If you pin the GitHub action to a release, move it to `@v0.42.6`.
+
 ## 0.42.5 (2026-12-24)
 
 0.42.5 fixes a severe slowdown in 0.42.4. If you installed 0.42.4, please upgrade.

@@ -1,6 +1,6 @@
 {
   "name": "@suss/client-aiohttp",
-  "version": "0.42.5",
+  "version": "0.42.6",
   "type": "module",
   "description": "Client pack for extracting suss client behavioral summaries from Python aiohttp call sites.",
   "keywords": [
@@ -46,8 +46,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-python": "0.42.5",
-    "@suss/recognize": "0.42.5"
+    "@suss/adapter-python": "0.42.6",
+    "@suss/recognize": "0.42.6"
   },
   "devDependencies": {
     "@suss/behavioral-ir": "*",

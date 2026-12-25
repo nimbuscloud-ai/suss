@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-prisma",
-  "version": "0.42.5",
+  "version": "0.42.6",
   "type": "module",
   "description": "Recognize Prisma client calls in TypeScript code and emit storage-access interaction effects.",
   "keywords": [
@@ -49,9 +49,9 @@
   },
   "dependencies": {
     "@mrleebo/prisma-ast": "^0.15.0",
-    "@suss/contract-prisma": "0.42.5",
-    "@suss/extractor": "0.42.5",
-    "@suss/recognize": "0.42.5",
+    "@suss/contract-prisma": "0.42.6",
+    "@suss/extractor": "0.42.6",
+    "@suss/recognize": "0.42.6",
     "zod": "^4.0.0"
   },
   "devDependencies": {

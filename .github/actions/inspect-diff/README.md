@@ -31,7 +31,7 @@ jobs:
 
 `npm ci` installs the project's dependencies so suss can resolve its types. Use the project's own install command in its place, or drop the step for a Python or Ruby project with nothing to install from npm. The `push` trigger is optional: with it, the action reads each commit on `main` ahead of the pull requests that branch from it (see [Caching](#caching)).
 
-`@v0` follows every release. `@v0.42.5` pins the action to one release, and a commit SHA pins it to code you have read.
+`@v0` follows every release. `@v0.42.6` pins the action to one release, and a commit SHA pins it to code you have read.
 
 The action reads the packs from the project's `suss.json`, which `npx @suss/cli init` writes. Without that file it picks the packs `init` would pick. Set `extract` to choose them yourself:
 
