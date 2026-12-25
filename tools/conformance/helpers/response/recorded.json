@@ -1,0 +1,749 @@
+{
+  "status-param": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    }
+  },
+  "status-default": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [400]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [409]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [400]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [409]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [400]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [409]
+        }
+      ]
+    }
+  },
+  "status-object": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    }
+  },
+  "status-chained": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    }
+  },
+  "status-imported": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422]
+        }
+      ]
+    }
+  },
+  "status-set-before-send": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [201]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [202]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [201]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [202]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [201]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [202]
+        }
+      ]
+    }
+  },
+  "status-conditional": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 422]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 422]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 409]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 422]
+        }
+      ]
+    }
+  },
+  "status-unknown": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/dynamic",
+          "statuses": [418],
+          "unknownStatus": true
+        },
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/dynamic",
+          "statuses": [418],
+          "unknownStatus": true
+        },
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/dynamic",
+          "statuses": [418],
+          "unknownStatus": true
+        },
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409]
+        }
+      ]
+    }
+  },
+  "body-helper": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [404],
+          "body": {
+            "error": ["\"order_not_found\""],
+            "kind": ["\"order\""]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [404],
+          "body": {
+            "error": ["\"user_not_found\""],
+            "kind": ["\"user\""]
+          }
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [404],
+          "body": {
+            "error": ["\"order_not_found\""],
+            "kind": ["\"order\""]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [404],
+          "body": {
+            "error": ["\"user_not_found\""],
+            "kind": ["\"user\""]
+          }
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [404],
+          "body": {
+            "error": ["\"order_not_found\""],
+            "kind": ["\"order\""]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [404],
+          "body": {
+            "error": ["\"user_not_found\""],
+            "kind": ["\"user\""]
+          }
+        }
+      ]
+    }
+  },
+  "body-and-status": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409],
+          "body": {
+            "error": ["\"order\""],
+            "ok": ["false"]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422],
+          "body": {
+            "error": ["\"user\""],
+            "ok": ["false"]
+          }
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409],
+          "body": {
+            "error": ["\"order\""],
+            "ok": ["false"]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422],
+          "body": {
+            "error": ["\"user\""],
+            "ok": ["false"]
+          }
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [409],
+          "body": {
+            "error": ["\"order\""],
+            "ok": ["false"]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [422],
+          "body": {
+            "error": ["\"user\""],
+            "ok": ["false"]
+          }
+        }
+      ]
+    }
+  },
+  "raise-helper": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 404]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 409]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 404]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 409]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 404]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 409]
+        }
+      ]
+    }
+  },
+  "raise-param": {
+    "typescript": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 404]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 409]
+        }
+      ]
+    },
+    "python": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 404]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 409]
+        }
+      ]
+    },
+    "ruby": {
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/orders",
+          "statuses": [200, 404]
+        },
+        {
+          "method": "GET",
+          "path": "/users",
+          "statuses": [200, 409]
+        }
+      ]
+    }
+  },
+  "job-raise-helper": {
+    "typescript": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    },
+    "python": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    },
+    "ruby": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    }
+  },
+  "job-raise-param": {
+    "typescript": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    },
+    "python": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    },
+    "ruby": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    }
+  },
+  "job-raise-imported": {
+    "typescript": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    },
+    "python": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    },
+    "ruby": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["raises OrderConflictError", "returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["raises UserMissingError", "returns"]
+        }
+      ]
+    }
+  },
+  "job-return-helper": {
+    "typescript": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["returns"],
+          "returnBody": {
+            "kind": ["\"order\""],
+            "ok": ["true"]
+          }
+        },
+        {
+          "job": "processUsers",
+          "ends": ["returns"],
+          "returnBody": {
+            "kind": ["\"user\""],
+            "ok": ["true"]
+          }
+        }
+      ]
+    },
+    "python": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["returns"],
+          "returnBody": {
+            "kind": ["\"order\""],
+            "ok": ["true"]
+          }
+        },
+        {
+          "job": "processUsers",
+          "ends": ["returns"],
+          "returnBody": {
+            "kind": ["\"user\""],
+            "ok": ["true"]
+          }
+        }
+      ]
+    },
+    "ruby": {
+      "jobs": [
+        {
+          "job": "processOrders",
+          "ends": ["returns"]
+        },
+        {
+          "job": "processUsers",
+          "ends": ["returns"]
+        }
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 /**
  * Conformance tests for a project's own helpers across boundary kinds
- * (`http`, `env`, and later `queue` and `table`).
+ * (`http`, `env`, `queue`, `table`, `graphql`, `bucket`, `topic`, and `response`).
  *
  * Extracts each plain source program with `suss`, grades extracted
  * observations and `suss ask` answers against runtime-recorded
@@ -19,15 +19,23 @@ import {
   callerListQuestion,
   caseDir,
   extractHelperAccesses,
+  extractResponseOutcomes,
   gradeCallerList,
   gradeHelperCase,
+  gradeResponseCase,
   HELPER_CASES_BY_KIND,
   HELPER_KINDS,
+  HELPER_LANGUAGES,
   HELPER_LANGUAGES_BY_KIND,
   helperRunnerFor,
   normalizeRecorded,
+  RESPONSE_HELPER_CASES,
   readHelperBugs,
   readRecordedFile,
+  readResponseBugs,
+  readResponseRecordedFile,
+  responseCaseDir,
+  responseRunnerFor,
 } from "./helpers.js";
 import {
   askQuestionAsync,
@@ -906,3 +914,242 @@ for (const kind of HELPER_KINDS) {
     }
   });
 }
+
+describe("gradeResponseCase", () => {
+  const statusSpec = RESPONSE_HELPER_CASES[0];
+
+  it("grades route statuses, unknown statuses, and response bodies", () => {
+    expect(
+      gradeResponseCase(
+        statusSpec,
+        "typescript",
+        {
+          routes: [
+            { method: "GET", path: "/orders", statuses: [409] },
+            { method: "GET", path: "/users", statuses: [422] },
+          ],
+        },
+        {
+          routes: [
+            {
+              method: "GET",
+              path: "/orders",
+              statuses: [409],
+              body: {},
+              hasUnreadBody: false,
+            },
+            {
+              method: "GET",
+              path: "/users",
+              statuses: [422],
+              body: {},
+              hasUnreadBody: false,
+            },
+          ],
+          jobs: [],
+        },
+      ).verdict,
+    ).toBe("right");
+
+    const fabricated = gradeResponseCase(
+      statusSpec,
+      "python",
+      {
+        routes: [
+          {
+            method: "GET",
+            path: "/dynamic",
+            statuses: [418],
+            unknownStatus: true,
+          },
+        ],
+      },
+      {
+        routes: [
+          {
+            method: "GET",
+            path: "/dynamic",
+            statuses: [409],
+            body: {},
+            hasUnreadBody: false,
+          },
+        ],
+        jobs: [],
+      },
+    );
+    expect(fabricated.verdict).toBe("wrong");
+    expect(fabricated.detail).toBe("fabricated status 409 on GET /dynamic");
+
+    const widenedBody = gradeResponseCase(
+      statusSpec,
+      "ruby",
+      {
+        routes: [
+          {
+            method: "GET",
+            path: "/orders",
+            statuses: [404],
+            body: { kind: ['"order"'] },
+          },
+        ],
+      },
+      {
+        routes: [
+          {
+            method: "GET",
+            path: "/orders",
+            statuses: [404],
+            body: { kind: ["text"] },
+            hasUnreadBody: false,
+          },
+        ],
+        jobs: [],
+      },
+    );
+    expect(widenedBody.verdict).toBe("in doubt");
+    expect(widenedBody.detail).toBe("GET /orders body.kind is text");
+  });
+
+  it("grades job raises and return bodies", () => {
+    const jobSpec = RESPONSE_HELPER_CASES.find(
+      (entry) => entry.name === "job-return-helper",
+    );
+    expect(jobSpec).toBeDefined();
+    if (jobSpec === undefined) {
+      return;
+    }
+    const jobWrong = gradeResponseCase(
+      jobSpec,
+      "typescript",
+      {
+        jobs: [
+          {
+            job: "processOrders",
+            ends: ["raises OrderConflictError", "returns"],
+          },
+        ],
+      },
+      {
+        routes: [],
+        jobs: [
+          {
+            job: "processOrders",
+            ends: [
+              "raises OrderConflictError",
+              "raises UserMissingError",
+              "returns",
+            ],
+            returnBody: {},
+            hasUnreadReturn: false,
+          },
+        ],
+      },
+    );
+    expect(jobWrong.verdict).toBe("wrong");
+    expect(jobWrong.detail).toBe(
+      "extra raises UserMissingError on processOrders",
+    );
+
+    const jobInDoubt = gradeResponseCase(
+      jobSpec,
+      "typescript",
+      {
+        jobs: [
+          {
+            job: "processOrders",
+            ends: ["returns"],
+            returnBody: { kind: ['"order"'], ok: ["true"] },
+          },
+        ],
+      },
+      {
+        routes: [],
+        jobs: [
+          {
+            job: "processOrders",
+            ends: ["returns"],
+            returnBody: { kind: ["text"], ok: ["true"] },
+            hasUnreadReturn: false,
+          },
+        ],
+      },
+    );
+    expect(jobInDoubt.verdict).toBe("in doubt");
+    expect(jobInDoubt.detail).toBe("processOrders return.kind is text");
+  });
+});
+
+describe("helpers/response conformance", () => {
+  const recorded = readResponseRecordedFile();
+  const bugs = readResponseBugs();
+  const bugMap = new Map(
+    bugs.map((entry) => [`${entry.case}/${entry.language}`, entry]),
+  );
+
+  it("lists only valid case/language pairs in helpers/response/bugs.json", () => {
+    const valid = new Set(
+      RESPONSE_HELPER_CASES.flatMap((spec) =>
+        HELPER_LANGUAGES.map((lang) => `${spec.name}/${lang}`),
+      ),
+    );
+    for (const entry of bugs) {
+      expect(
+        valid.has(`${entry.case}/${entry.language}`),
+        `unknown bugs.json entry in helpers/response: ${entry.case}/${entry.language}`,
+      ).toBe(true);
+    }
+  });
+
+  for (const spec of RESPONSE_HELPER_CASES) {
+    for (const language of HELPER_LANGUAGES) {
+      const id = `${spec.name}/${language}`;
+      const known = bugMap.get(id);
+
+      it.concurrent(id, async ({ expect: testExpect }) => {
+        const expected = recorded[spec.name]?.[language];
+        testExpect(
+          expected,
+          `Missing recorded entries for response/${id} in helpers/response/recorded.json`,
+        ).toBeDefined();
+        const root = path.join(
+          os.tmpdir(),
+          "suss-conformance-helpers-response",
+        );
+        const out = runDirectory(root, `${spec.name}-${language}`);
+        try {
+          const summaries = await extractCopyAsync(
+            responseCaseDir(spec.name, language),
+            responseRunnerFor(spec.subject, language),
+            out,
+          );
+          const extracted = extractResponseOutcomes(summaries);
+          const result = gradeResponseCase(
+            spec,
+            language,
+            expected ?? {},
+            extracted,
+          );
+
+          if (known !== undefined) {
+            testExpect(
+              result.verdict,
+              `response/${id} is listed in bugs.json as "${known.verdict}" (${known.detail}), got "${result.verdict}" (${result.detail}). If fixed, remove it from helpers/response/bugs.json.`,
+            ).toBe(known.verdict);
+            testExpect(
+              result.detail,
+              `response/${id} changed detail in bugs.json: expected "${known.detail}", got "${result.detail}". Update helpers/response/bugs.json if this change is expected.`,
+            ).toBe(known.detail);
+            return;
+          }
+
+          testExpect(
+            result.verdict,
+            `response/${id} failed: ${result.verdict} (${result.detail})`,
+          ).toBe("right");
+        } finally {
+          removeRunDirectory(out);
+        }
+      });
+    }
+  }
+});
