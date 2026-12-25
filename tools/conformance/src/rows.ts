@@ -60,6 +60,8 @@ export interface ResolverRow {
   outcomes?: ResolverOutcome[];
   /** Error messages thrown by the resolver, left out when no error occurred or when unprobed. */
   errors?: string[];
+  /** Concrete GraphQL object type names (`__typename`) returned when a probe selects `__typename`. */
+  types?: string[];
 }
 
 /** A root GraphQL field that suss reads at least one client operation selecting. */

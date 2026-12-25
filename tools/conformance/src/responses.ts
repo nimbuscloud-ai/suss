@@ -379,6 +379,29 @@ function sameGraphqlPath(
 export interface ProbeOutcome {
   outcome: ResolverOutcome;
   error?: string;
+  typeNames?: string[];
+}
+
+function typeNamesOf(leaf: unknown): string[] {
+  if (leaf === null || leaf === undefined || typeof leaf !== "object") {
+    return [];
+  }
+
+  if (Array.isArray(leaf)) {
+    const found: string[] = [];
+    for (const item of leaf) {
+      if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+        const name = (item as Record<string, unknown>).__typename;
+        if (typeof name === "string") {
+          found.push(name);
+        }
+      }
+    }
+    return sortedSet(found);
+  }
+
+  const name = (leaf as Record<string, unknown>).__typename;
+  return typeof name === "string" ? [name] : [];
 }
 
 /**
@@ -437,7 +460,15 @@ export function probeOutcomeAtPath(
     );
   }
 
-  return { outcome: leaf === null ? "null" : "value" };
+  if (leaf === null) {
+    return { outcome: "null" };
+  }
+
+  const typeNames = typeNamesOf(leaf);
+  return {
+    outcome: "value",
+    ...(typeNames.length === 0 ? {} : { typeNames }),
+  };
 }
 
 export function outcomeAtPath(
@@ -546,6 +577,7 @@ async function sendAllGraphql(
   );
   const outcomesByField = new Map<string, ResolverOutcome[]>();
   const errorsByField = new Map<string, string[]>();
+  const typesByField = new Map<string, string[]>();
 
   for (const request of app.requests) {
     if (!isGraphqlRequest(request)) {
@@ -572,7 +604,7 @@ async function sendAllGraphql(
       },
       request.headers,
     );
-    const { outcome, error } = probeOutcomeAtPath(
+    const { outcome, error, typeNames } = probeOutcomeAtPath(
       envelope,
       request.field,
       targetPath,
@@ -583,8 +615,15 @@ async function sendAllGraphql(
       const earlierErrors = errorsByField.get(request.field) ?? [];
       errorsByField.set(request.field, sortedSet([...earlierErrors, error]));
     }
+    if (typeNames !== undefined && typeNames.length > 0) {
+      const earlierTypes = typesByField.get(request.field) ?? [];
+      typesByField.set(
+        request.field,
+        sortedSet([...earlierTypes, ...typeNames]),
+      );
+    }
     console.log(
-      `${request.field}  ${JSON.stringify(targetPath)}  ${outcome}${error === undefined ? "" : ` (${error})`}`,
+      `${request.field}  ${JSON.stringify(targetPath)}  ${outcome}${error === undefined ? "" : ` (${error})`}${typeNames === undefined ? "" : ` [${typeNames.join(", ")}]`}`,
     );
   }
 
@@ -593,10 +632,12 @@ async function sendAllGraphql(
     .map(([key, meta]) => {
       const outcomes = outcomesByField.get(key);
       const errors = errorsByField.get(key);
+      const types = typesByField.get(key);
       return {
         ...meta,
         ...(outcomes === undefined ? {} : { outcomes }),
         ...(errors === undefined ? {} : { errors }),
+        ...(types === undefined ? {} : { types }),
       };
     });
 }
