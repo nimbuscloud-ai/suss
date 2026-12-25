@@ -3,7 +3,11 @@
 import { readHttpMetadata, statusMembersOf } from "@suss/behavioral-ir";
 
 import { sortedSet } from "../rows.js";
-import { HELPER_LANGUAGES, normalizeUnitName } from "./shared.js";
+import {
+  HELPER_LANGUAGES,
+  isSummaryUnread,
+  normalizeUnitName,
+} from "./shared.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
@@ -285,13 +289,11 @@ function extractHttpAccesses(
       continue;
     }
     const fields = bodyFieldsOf(summary);
-    const unread =
-      summary.gaps.length > 0 || summary.confidence.level !== "high";
     calls.push({
       unit: normalizeUnitName(summary.identity.name),
       verb: semantics.method === null ? null : semantics.method.toUpperCase(),
       target: semantics.path === "" ? null : semantics.path,
-      ...(unread && fields.length === 0 ? {} : { fields }),
+      ...(isSummaryUnread(summary) && fields.length === 0 ? {} : { fields }),
       confidence: summary.confidence.level,
     });
   }

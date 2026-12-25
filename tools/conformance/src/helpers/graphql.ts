@@ -7,7 +7,7 @@
 import { Kind, parse } from "graphql";
 
 import { sortedSet } from "../rows.js";
-import { normalizeUnitName } from "./shared.js";
+import { isSummaryUnread, normalizeUnitName } from "./shared.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type { SelectionSetNode } from "graphql";
@@ -229,8 +229,7 @@ function extractGraphqlAccesses(
           : [],
       ),
     );
-    const unread =
-      summary.gaps.length > 0 || summary.confidence.level !== "high";
+    const unread = isSummaryUnread(summary);
     ops.push({
       unit: normalizeUnitName(stripped),
       verb: semantics.operationType ?? null,

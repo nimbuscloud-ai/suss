@@ -164,7 +164,8 @@ export function toSnakeCase(name: string): string {
   return name.replace(/[A-Z]/g, (ch) => `_${ch.toLowerCase()}`);
 }
 
-function isSummaryUnread(summary: BehavioralSummary): boolean {
+/** Whether the summary itself says that something in the unit wasn't read. */
+export function isSummaryUnread(summary: BehavioralSummary): boolean {
   return summary.gaps.length > 0 || summary.confidence.level !== "high";
 }
 
