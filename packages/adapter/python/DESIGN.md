@@ -331,6 +331,27 @@ router = APIRouter(prefix="/v2")
 app.include_router(router) # the second one
 ```
 
+A local that one assignment gives its value has the key of that value
+wherever it's read, also in a function inside. In `case = get_case(id)`,
+every read of `case` has the key of the call. The local has no fact of its
+own, and no rule has to follow it. These names keep a key of their own:
+
+- a parameter, and what a `for`, a `with` or an unpacking gives, because
+  there's no expression for the value
+- a name at the top of a module, because other files import it by name
+- a local with a type, `case: Case = get_case(id)`, because the type is a
+  fact about the name
+- another name for a name, `kept = case`, because a summary may show what
+  the source calls the value, and two locals can't share one key for that
+
+`localWithValue` gives the local that a value's key belongs to. A pack may
+ask how something is written: whether a call is chained on another one in
+place, or whether an argument is a name. For such a question the answer is
+still the local.
+
+`suss ask why` shows the step through every local, so its session keeps a
+key and a `binds` for each of them (`keepEveryName`).
+
 Each read of a name that a function or a module writes more than once is
 a key of its own, and binds to what the name has there. The answer comes
 from the function's body. The resolution package's DESIGN.md describes

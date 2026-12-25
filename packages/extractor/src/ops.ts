@@ -1501,6 +1501,14 @@ export interface FactSource {
   constructedClass?(callee: string): string | null;
   /** The source text at the key. */
   textOf(key: string): string;
+  /**
+   * What the source calls the value at the key, when all reads of a local
+   * have the key of its value: `rows` for the call in `rows =
+   * db.query(User)`, which `rows.first()` then reads a member off. Null
+   * for a value written where it's used, and unset in an adapter that
+   * gives every local a key of its own.
+   */
+  localOf?(key: string): string | null;
   /** The line the node at the key starts on, or null when the key has no node. */
   lineOf?(key: string): number | null;
   /**
