@@ -1,11 +1,6 @@
 {
   "bugs": [
     {
-      "row": { "kind": "route", "path": "/reassign/kept" },
-      "missing": true,
-      "bug": "Fastify mounts the second plugin assigned to plugin under /reassign and serves GET /reassign/kept. suss does not resolve a reassigned plugin variable."
-    },
-    {
       "row": { "kind": "route", "path": "/if-kept/base" },
       "missing": true,
       "bug": "Fastify mounts the original keptIf plugin under /if-kept and serves GET /if-kept/base. suss does not resolve a conditionally reassigned plugin variable."
