@@ -55,17 +55,15 @@ function reserve(req, res), async
   declare status
   write status = 200
   try
-    declare user
   ~ write t1 = wait find(req.params.id)
   ~ if t1 is nothing
-  ~   write t2 = notFound()
-    otherwise
-  ~   write t2 = t1
-    write user = t2
-  ~ write t3 = user.active
-  ~ if t3 is true
-  ~   write t3 = wait allowed(user)
-    if t3 is true
+  ~   write t1 = notFound()
+    declare user
+    write user = t1
+  ~ write t2 = user.active
+  ~ if t2 is true
+  ~   write t2 = wait allowed(user)
+    if t2 is true
       write status = 201
   handler for every error
     declare error
