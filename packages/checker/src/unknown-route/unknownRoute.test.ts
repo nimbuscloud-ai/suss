@@ -9,7 +9,11 @@ import {
 
 import { checkAll } from "../index.js";
 
-import type { BehavioralSummary, ServedBesideEntry } from "@suss/behavioral-ir";
+import type {
+  BehavioralSummary,
+  ServedBesideEntry,
+  UnreadPart,
+} from "@suss/behavioral-ir";
 
 function route(
   method: string,
@@ -163,6 +167,61 @@ describe("a call to a route its service does not serve", () => {
       nearby: ["GET /api/orders/{id}/totals"],
     });
     expect(finding?.consumer.summary).toBe("src/loadSummary.ts::loadSummary");
+  });
+
+  describe("when JavaScript was left out of the read", () => {
+    const leftOut = (
+      serves?: { pack: string; file: string },
+      workspace = "shop",
+    ): UnreadPart => ({
+      kind: "javascriptLeftOut",
+      directory: ".",
+      sides: [],
+      workspace,
+      tsconfig: "tsconfig.json",
+      included: 3,
+      count: 40,
+      example: "public/menu.js",
+      ...(serves === undefined ? {} : { serves }),
+    });
+    const SERVER = { pack: "express", file: "legacy/server.js" };
+
+    const run = (...unread: UnreadPart[]) => {
+      const { findings, unchecked } = checkAll(
+        stated([
+          ...renamedShop(),
+          client("loadSummary", "GET", "/api/orders/{id}/summary"),
+        ]),
+        { unread },
+      );
+      return {
+        reported: findings.filter((f) => f.kind === "restMethodOnUnknownPath")
+          .length,
+        unchecked: unchecked.routes,
+      };
+    };
+
+    it("is listed as unchecked when that code serves requests", () => {
+      expect(run(leftOut(SERVER))).toEqual({
+        reported: 0,
+        unchecked: [
+          {
+            consumer: "src/loadSummary.ts::loadSummary",
+            name: "loadSummary",
+            call: "GET /api/orders/{id}/summary",
+            reason:
+              "none of the routes suss read takes it, and suss didn't read legacy/server.js, which the express pack would read, so the route may be there",
+          },
+        ],
+      });
+    });
+
+    it.each<[string, UnreadPart]>([
+      ["that code doesn't serve requests", leftOut()],
+      ["the server is another package's", leftOut(SERVER, "admin")],
+    ])("is still reported when %s", (_, part) => {
+      expect(run(part)).toEqual({ reported: 1, unchecked: [] });
+    });
   });
 
   it("lists first the route a rename most likely left, with the call's method and a segment that starts the same", () => {

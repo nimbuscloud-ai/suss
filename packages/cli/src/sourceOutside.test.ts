@@ -489,6 +489,41 @@ describe("a server a tsconfig leaves out", () => {
     expect(read.contracts).toEqual([]);
   }, 120_000);
 
+  // A call to an operation in the document pairs with the document, so it leaves that one out.
+  const MENU = {
+    "openapi.json": spec("/orders"),
+    "src/menu.ts":
+      'export async function menu() {\n  const res = await fetch("/customers");\n  return res.ok ? res.json() : null;\n}\n',
+  };
+
+  it("doesn't have a call to one of its routes reported as going nowhere", async () => {
+    write({
+      ...LEFT_OUT,
+      ...MENU,
+      "legacy/server.js": expressRoutes("/customers"),
+    });
+
+    const read = await checked();
+
+    expect(read.missingRoutes).toEqual([]);
+    expect(read.uncheckedCalls).toEqual([
+      "GET /customers: none of the routes suss read takes it, and suss didn't read legacy/server.js, which the express pack would read, so the route may be there",
+    ]);
+  }, 120_000);
+
+  it("doesn't hide a call to a route that's missing when no other server was left out", async () => {
+    write({
+      ...LEFT_OUT,
+      ...MENU,
+      "scripts/build.js": "exports.build = () => {};\n",
+    });
+
+    const read = await checked();
+
+    expect(read.missingRoutes).toEqual(["GET /customers"]);
+    expect(read.uncheckedCalls).toEqual([]);
+  }, 120_000);
+
   it("is in the record of a run of `suss extract` too", async () => {
     write({ ...LEFT_OUT, "legacy/server.js": expressRoutes("/customers") });
     const out = path.join(repo, "summaries");

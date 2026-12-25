@@ -382,6 +382,8 @@ A GET route also takes a HEAD call in Express, Next.js, Flask and Rails, and the
 
 A call that meets everything but the first goes under `unchecked.routes` in the JSON, with the reason, and the text report lists it.
 
+So does a call that no route takes when the run left out a server, such as JavaScript the tsconfig doesn't include. The route may be in there.
+
 That keeps "suss checked and didn't find anything" apart from "suss couldn't tell which service the call goes to". The usual case is a relative call from a frontend package that doesn't serve any routes itself and reaches the API through a proxy.
 
 #### Target service

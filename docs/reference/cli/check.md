@@ -543,6 +543,8 @@ Those operations aren't reported as unimplemented, and the run gets a [`contract
 
 A REST call is listed when suss couldn't tie it to a service. Without a service, suss doesn't judge whether the route it calls exists. [`restMethodOnUnknownPath`](/reference/findings/rest#restmethodonunknownpath) says when a call is judged.
 
+A call is listed too when none of the routes suss read takes it, and the project has a server that suss didn't read, such as JavaScript the tsconfig leaves out. The reason says which file that is.
+
 A call is also listed when one handler serves every method, tests `req.method` itself, and suss didn't read a response for the method the call sends. When suss did read one, `check` compares the call with the responses for its method and leaves the others out.
 
 A GraphQL field is listed when an operation selects it, suss didn't find its resolver, and either the schema declares it or suss couldn't read all of the service's resolvers. The reason gives the schema, or the file and line of the part suss couldn't read.
