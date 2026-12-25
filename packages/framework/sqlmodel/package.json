@@ -1,6 +1,6 @@
 {
   "name": "@suss/framework-sqlmodel",
-  "version": "0.42.5",
+  "version": "0.42.6",
   "type": "module",
   "description": "Pattern pack that says which SQLModel calls a Python body makes against the database.",
   "keywords": [
@@ -48,10 +48,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@suss/adapter-python": "0.42.5",
-    "@suss/extractor": "0.42.5",
-    "@suss/framework-sqlalchemy": "0.42.5",
-    "@suss/recognize": "0.42.5",
+    "@suss/adapter-python": "0.42.6",
+    "@suss/extractor": "0.42.6",
+    "@suss/framework-sqlalchemy": "0.42.6",
+    "@suss/recognize": "0.42.6",
     "zod": "^4.0.0"
   },
   "devDependencies": {
