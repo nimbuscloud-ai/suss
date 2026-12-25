@@ -24,17 +24,12 @@ import {
   inLoopAround,
   unstatedGuards,
 } from "./effectGuards.js";
+import { pathsForCaller } from "./helperPaths.js";
 import { mergeReadShapes } from "./mergedReads.js";
 import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
 
 import type { Predicate, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
-
-/**
- * Past this many paths a helper is doing more than reading a response,
- * and multiplying every caller path by it would bury the caller's own.
- */
-export const MAX_HELPER_PATHS = 16;
 
 /** Past this many ways through the calls to helpers that send, the copies the split makes are past what it can list. */
 const MAX_WAYS = 16;
@@ -494,8 +489,8 @@ function withoutCopies(branches: readonly RawBranch[]): RawBranch[] {
 /**
  * A helper's paths with each test on a parameter it was handed turned
  * into a test on the caller's variable, keyed parameter to variable.
- * Null when no path tests what it was handed, or when there are too many
- * paths to splice. This is for an adapter that writes a variable's value
+ * Null when no path has a test on what the helper was handed, whatever
+ * else it tests. This is for an adapter that writes a variable's value
  * as a dependency on the variable's name, the way the caller's own tests
  * on it are written.
  */
@@ -508,7 +503,6 @@ export function helperPathsOnVariables(
     ...branch,
     conditions: branch.conditions.map((condition) => ({
       ...condition,
-      from: helper,
       structured:
         condition.structured === null
           ? null
@@ -516,16 +510,9 @@ export function helperPathsOnVariables(
     })),
   }));
   const variables = new Set(passed.values());
-  const testsWhatItGot = renamed.some((branch) =>
-    branch.conditions.some(
-      (condition) =>
-        condition.structured !== null &&
-        predicateRefs(condition.structured).some((ref) =>
-          variables.has(rootName(ref) ?? ""),
-        ),
-    ),
+  return pathsForCaller(renamed, helper, (test) =>
+    predicateRefs(test).some((ref) => variables.has(rootName(ref) ?? "")),
   );
-  return testsWhatItGot && renamed.length <= MAX_HELPER_PATHS ? renamed : null;
 }
 
 function onCallerVariables(

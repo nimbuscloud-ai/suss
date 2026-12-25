@@ -927,7 +927,7 @@ describe("helperPathsOnVariables", () => {
     ).toBeNull();
   });
 
-  it("follows no helper with more paths than a caller can take on", () => {
+  it("makes one path of a helper's when they are more than a caller can take on", () => {
     const many = Array.from({ length: 17 }, (_, line) =>
       branch(
         "throw",
@@ -937,9 +937,19 @@ describe("helperPathsOnVariables", () => {
       ),
     );
 
-    expect(
-      helperPathsOnVariables(many, new Map([["resp", "response"]]), CHECK),
-    ).toBeNull();
+    const joined = helperPathsOnVariables(
+      many,
+      new Map([["resp", "response"]]),
+      CHECK,
+    );
+
+    expect(joined).toHaveLength(1);
+    expect(joined?.[0]?.conditions).toMatchObject([
+      {
+        from: CHECK,
+        structured: { left: { name: "response", accessChain: ["status"] } },
+      },
+    ]);
   });
 });
 
