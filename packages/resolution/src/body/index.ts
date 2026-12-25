@@ -10,6 +10,7 @@ export {
   keyOfVariable,
   NOT_COUNTED,
 } from "./body.js";
+export { CapturesInFile } from "./captures.js";
 export { runsToTheEnd } from "./ending.js";
 export { listingOf } from "./listingOf.js";
 export {
