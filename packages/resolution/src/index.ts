@@ -184,6 +184,7 @@ export { ELEMENTS_RUN_QUESTION, readElementsRun } from "./runsElement.js";
 export { explainResolvedKey, proofRules } from "./session.js";
 export {
   answersFor,
+  earlierBuildsOf,
   givenBackFunction,
   resolvedFunctions,
   settledFunction,

@@ -186,6 +186,10 @@ writesAllStated(x)          every write to x states a value, so the
 writesUnstated(x)           a write to x states no value at all. The
                             value readers in this package read it, and
                             no rule does
+builtAgain(x, y)            x and y are two writes to one name that
+                            build the same thing, y the later one. When
+                            both are answers, answersFor sets x aside,
+                            and no rule reads it
 fallbackBranch(x, b)        x is a fallback expression, a || b or
                             a ?? b, or a or b in Python and Ruby, and b
                             is one of its branches. Python also states
@@ -891,8 +895,14 @@ binds(log's url, other)     mayHold(join, mock)
 A join can lead to another join, so a long body with many branches has
 about as many rows as it has writes and branches. Joins that lead to
 each other, as the ones of nested loops do, become one, and following
-`mayHold` from a join always ends. When every write behind a join builds
-the same thing, the read binds to the last of them.
+`mayHold` from a join always ends.
+
+When every write behind a join builds the same thing, the answer is the
+last of them. The join still leads to each one, because each builds an
+object of its own, and a route added to the first router is served even
+when a later line may build another. The walk states `builtAgain` for
+the earlier ones, and `earlierBuildsOf` gives them to a reader that
+collects what is done to an object.
 
 Some writes give a value the source doesn't write out, such as a loop's
 target. Such a write has a key of its own, the target's with a `=` after
