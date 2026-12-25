@@ -11,9 +11,10 @@
 import {
   keyOfWrite,
   type Language,
+  mentionsOf,
+  type NamedFunction,
   type NamePoints,
   NameValues,
-  partsThatSay,
   pointsOf,
   statementsOf,
   type WrittenPoint,
@@ -24,6 +25,7 @@ import {
   FUNCTION_TYPES,
   field,
   isBesideItsBody,
+  isFunction,
   parameterIdentifier,
 } from "../ast.js";
 import {
@@ -74,6 +76,9 @@ export interface WrittenName {
 /** What the caller knows about the names of a file. */
 export interface NamesOfFile {
   readonly path: string;
+  /** Every function and lambda, and every import statement. */
+  readonly functions: readonly PyNode[];
+  readonly imports: readonly PyNode[];
   readonly written: readonly WrittenName[];
   /** The key of the name a node refers to, by the scopes around it. */
   readonly keyOfName: (name: PyNode) => string;
@@ -99,7 +104,7 @@ export function rewrittenNamesIn(
   file: NamesOfFile,
 ): RewrittenNames | null {
   const several = file.written.filter(needsTheWalk);
-  const imported = several.length === 0 ? null : importedNamesIn(root);
+  const imported = several.length === 0 ? null : importedNamesIn(file.imports);
   const names = new Map(
     several
       .filter((one) => imported?.has(one.name) !== true)
@@ -220,10 +225,9 @@ function needsTheWalk(one: WrittenName): boolean {
  * The names a file imports, in a function or not. An import gives a name a
  * value without a write the caller lists, so such a name isn't walked.
  */
-function importedNamesIn(root: PyNode): ReadonlySet<string> {
+function importedNamesIn(imports: readonly PyNode[]): ReadonlySet<string> {
   return new Set(
-    root
-      .descendantsOfType(["import_statement", "import_from_statement"])
+    imports
       .flatMap((one) => one.descendantsOfType("identifier"))
       .map((one) => one.text),
   );
@@ -233,29 +237,24 @@ function languageOf(
   root: PyNode,
   names: ReadonlyMap<string, WrittenName>,
   texts: ReadonlySet<string>,
-  { keyOfName, keyOfNode, boundInClass }: NamesOfFile,
+  { functions, keyOfName, keyOfNode, boundInClass }: NamesOfFile,
 ): Language<PyNode> {
-  const functionNames = new Set(
-    root.descendantsOfType(["function_definition", "lambda"]).flatMap((one) => {
-      const name =
-        one.type === "lambda" ? nameOfLambda(one) : nameThatRuns(one);
-      return name === null ? [] : [name.text];
-    }),
-  );
   const madeIn = new Map<string, ReadonlySet<number>>();
   for (const { key, owner } of names.values()) {
     madeIn.set(key, around(owner));
   }
-  const saysOne = partsThatSay(
-    [...texts, ...functionNames, ...WORDS_THAT_LEAVE],
-    root.text,
-    root.startIndex,
-  );
+  const { inPart, inFunction, callable } = mentionsOf({
+    source: root.tree.source,
+    names: [...names.values()].map(({ name, owner }) => ({
+      text: name,
+      owner: owner === null ? null : spanOf(owner),
+    })),
+    functions: functions.flatMap(calledByName),
+    leaving: WORDS_THAT_LEAVE,
+  });
   return {
     flowOf: (node) =>
-      node.type === "function_definition" || node.type === "lambda"
-        ? withParameters(node, flowOf(node))
-        : flowOf(node),
+      isFunction(node) ? withParameters(node, flowOf(node)) : flowOf(node),
     childrenOf: children,
     nameAt: (node) => {
       if (
@@ -270,9 +269,20 @@ function languageOf(
     },
     keyOf: keyOfNode,
     startsNew: (name, inside) => madeIn.get(name)?.has(inside.id) ?? false,
-    functionNamed: (node) => (functionNames.has(node.text) ? node.text : null),
-    matters: ({ startIndex, endIndex }) => saysOne(startIndex, endIndex),
+    functionNamed: (node) => (callable.has(node.text) ? node.text : null),
+    matters: (node) =>
+      (isFunction(node) ? inFunction : inPart)(node.startIndex, node.endIndex),
   };
+}
+
+const spanOf = ({ startIndex, endIndex }: PyNode) => ({
+  start: startIndex,
+  end: endIndex,
+});
+
+function calledByName(fn: PyNode): NamedFunction[] {
+  const name = fn.type === "lambda" ? nameOfLambda(fn) : nameThatRuns(fn);
+  return name === null ? [] : [{ name: name.text, ...spanOf(fn) }];
 }
 
 /** A parameter has what the caller passes when the body starts. */
