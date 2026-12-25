@@ -9,11 +9,7 @@
  * missing.
  */
 
-import {
-  readServedBesideMetadata,
-  sameProject,
-  unreadWords,
-} from "@suss/behavioral-ir";
+import { readServedBesideMetadata, unreadWords } from "@suss/behavioral-ir";
 
 import { servesCall } from "../unknown-route/servedBeside.js";
 
@@ -56,27 +52,29 @@ const SHOWN_BY: Readonly<Record<UnreadKind, ShownBy>> = {
   entryNotRead: null,
 };
 
-/** The code the run left out that could have a handler beside `routes`, each worded to follow "suss didn't read". */
+/**
+ * The code the run left out that could have a route of `project`, each
+ * worded to follow "suss didn't read". A null `project` means the route
+ * could be in any. Another package that wasn't read says nothing about a
+ * service that was read in full, so its missing routes stay findings.
+ */
 export function serversNotRead(
-  routes: readonly BehavioralSummary[],
+  project: string | null,
   unread: UnreadRecord,
 ): string[] {
   return unread
-    .filter((part) => isBeside(part, routes))
+    .filter(
+      (part) =>
+        project === null ||
+        part.kind === "sourceOutsideProjects" ||
+        projectOf(part) === project,
+    )
     .flatMap((part) => serverIn(part) ?? []);
 }
 
-/** JavaScript left out of one package says nothing about another's routes. */
-function isBeside(
-  part: UnreadPart,
-  routes: readonly BehavioralSummary[],
-): boolean {
-  return (
-    part.kind !== "javascriptLeftOut" ||
-    routes.some((route) =>
-      sameProject(route.location.workspace, part.workspace),
-    )
-  );
+/** The project code is in, "" when nothing gave it a name, as with every Python and Ruby read. */
+export function projectOf(place: { workspace?: string | undefined }): string {
+  return place.workspace ?? "";
 }
 
 function serverIn(part: UnreadPart): string | null {

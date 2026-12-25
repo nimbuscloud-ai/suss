@@ -73,8 +73,13 @@ interface Service {
   beside: Map<string, ServedBesideEntry[]>;
 }
 
+/**
+ * Where a call goes. `onlyOneRead` means that the service was picked
+ * because no other one that suss read could take the call, so a service
+ * that suss didn't read may be the one.
+ */
 type Target =
-  | { kind: "service"; service: Service }
+  | { kind: "service"; service: Service; onlyOneRead: boolean }
   | { kind: "unsettled"; reason: string }
   | { kind: "elsewhere" };
 
@@ -139,7 +144,9 @@ export function checkUnknownRoutes(
         service,
       );
       const [server] =
-        found.length === 0 ? [] : serversNotRead(service.routes, unread);
+        found.length === 0
+          ? []
+          : serversNotRead(target.onlyOneRead ? null : service.name, unread);
       if (server === undefined) {
         findings.push(...found);
       } else {
@@ -284,7 +291,7 @@ function ownService(
         "the code that makes the call doesn't serve any routes, so whatever is in front of it, such as a proxy or a gateway, decides where the call goes",
     };
   }
-  return { kind: "service", service: own };
+  return { kind: "service", service: own, onlyOneRead: false };
 }
 
 /**
@@ -328,7 +335,11 @@ function serviceUnderBase(
   if (serving.length !== 1) {
     return { kind: "unsettled", reason: baseServedBy(serving.length, prefix) };
   }
-  return { kind: "service", service: serving[0] as Service };
+  return {
+    kind: "service",
+    service: serving[0] as Service,
+    onlyOneRead: true,
+  };
 }
 
 function baseServedBy(services: number, prefix: string): string {

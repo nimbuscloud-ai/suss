@@ -239,19 +239,36 @@ describe("checkContractCompleteness", () => {
     });
     const SERVER = { pack: "express", file: "legacy/server.js" };
 
-    function run(...unread: UnreadPart[]) {
+    const failed = (workspace: string): UnreadPart => ({
+      kind: "readFailed",
+      directory: `services/${workspace}`,
+      workspace,
+      sides: [{ semantics: "rest", role: "provider" }],
+      command: `suss extract --dir services/${workspace} -f express`,
+      reason: "it stopped with an error",
+    });
+
+    const inProject = (
+      workspace: string,
+      handler: BehavioralSummary,
+    ): BehavioralSummary => ({
+      ...handler,
+      location: { ...handler.location, workspace },
+    });
+
+    function run(part: UnreadPart, ...others: BehavioralSummary[]) {
       const unchecked: UncheckedContract[] = [];
-      const handler = implemented("GET", "/orders");
       const findings = checkContractCompleteness(
         [
           stub("GET", "/orders"),
           stub("GET", "/customers"),
           stub("GET", "/refunds"),
-          { ...handler, location: { ...handler.location, workspace: "shop" } },
+          inProject("shop", implemented("GET", "/orders")),
+          ...others,
         ],
         [],
         unchecked,
-        unread,
+        [part],
       );
       return { reported: findings.length, unchecked };
     }
@@ -274,8 +291,26 @@ describe("checkContractCompleteness", () => {
     it.each<[string, UnreadPart]>([
       ["the files left out don't serve requests", leftOut("shop")],
       ["the server left out is another package's", leftOut("admin", SERVER)],
+      ["the read that failed is another package's", failed("admin")],
     ])("reports them when %s", (_, part) => {
       expect(run(part)).toEqual({ reported: 2, unchecked: [] });
+    });
+
+    it("lists them when several packages serve the document and another couldn't be read", () => {
+      const refunds = inProject("refunds", implemented("GET", "/refunds"));
+
+      expect(run(failed("customers"), refunds)).toEqual({
+        reported: 0,
+        unchecked: [
+          {
+            document: "openapi:spec.json",
+            source: "openapi",
+            operations: 1,
+            reason: "serverNotRead",
+            notRead: [expect.stringContaining("services/customers")],
+          },
+        ],
+      });
     });
 
     it("doesn't list a document whose operations are all served", () => {

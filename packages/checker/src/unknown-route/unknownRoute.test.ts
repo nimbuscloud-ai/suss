@@ -46,6 +46,18 @@ function route(
   };
 }
 
+/** A read of an Express service that stopped with an error. */
+function readFailed(workspace: string): UnreadPart {
+  return {
+    kind: "readFailed",
+    directory: `services/${workspace}`,
+    workspace,
+    sides: [{ semantics: "rest", role: "provider" }],
+    command: `suss extract --dir services/${workspace} -f express`,
+    reason: "it stopped with an error",
+  };
+}
+
 function client(
   name: string,
   method: string | null,
@@ -219,6 +231,7 @@ describe("a call to a route its service does not serve", () => {
     it.each<[string, UnreadPart]>([
       ["that code doesn't serve requests", leftOut()],
       ["the server is another package's", leftOut(SERVER, "admin")],
+      ["the read that failed is another package's", readFailed("admin")],
     ])("is still reported when %s", (_, part) => {
       expect(run(part)).toEqual({ reported: 1, unchecked: [] });
     });
@@ -666,6 +679,27 @@ describe("a call whose base URL the deployment fills in", () => {
 
     expect(findings.map((f) => f.description)).toEqual([
       "loadSummary calls GET /orders/{id}/summary, and orders-api, the service it calls, does not serve that path. Every call gets a 404. Routes nearby: GET /orders/{id}/totals.",
+    ]);
+  });
+
+  it("is listed as unchecked when a service that couldn't be read may be the one", () => {
+    const result = checkAll(
+      stated([
+        ...backend(),
+        client("loadSummary", "GET", "{API_URL}/orders/{id}/summary", {
+          workspace: "storefront",
+          file: "web/summary.ts",
+        }),
+        runtime({ API_URL: "http://localhost:4000" }),
+      ]),
+      { unread: [readFailed("billing")] },
+    );
+
+    expect(
+      result.findings.filter((f) => f.kind === "restMethodOnUnknownPath"),
+    ).toEqual([]);
+    expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
+      expect.stringContaining("services/billing"),
     ]);
   });
 

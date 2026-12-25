@@ -7,7 +7,11 @@ import {
 } from "@suss/ir-core";
 
 import { makeSide } from "../coverage/responseMatch.js";
-import { routersNotFollowed, serversNotRead } from "../unread/unreadServers.js";
+import {
+  projectOf,
+  routersNotFollowed,
+  serversNotRead,
+} from "../unread/unreadServers.js";
 import { readDeclaredContract } from "./declaredContract.js";
 import { handlersServing } from "./operationMatch.js";
 
@@ -132,7 +136,12 @@ export function checkContractCompleteness(
   return findings;
 }
 
-/** The operations without a handler that code suss didn't read or follow may serve, and that code. */
+/**
+ * The operations without a handler that code suss didn't read or follow
+ * may serve, and that code. A document whose handlers are in one project
+ * describes that project, and one with handlers in several can describe
+ * any.
+ */
 function servedElsewhere(
   missing: readonly BehavioralSummary[],
   handlers: readonly BehavioralSummary[],
@@ -140,7 +149,10 @@ function servedElsewhere(
 ): Pick<UncheckedContract, "reason" | "notRead"> & {
   elsewhere: ReadonlySet<BehavioralSummary>;
 } {
-  const servers = serversNotRead(handlers, unread);
+  const [project = null, ...others] = new Set(
+    handlers.map((handler) => projectOf(handler.location)),
+  );
+  const servers = serversNotRead(others.length > 0 ? null : project, unread);
   if (servers.length > 0) {
     return {
       elsewhere: new Set(missing),
