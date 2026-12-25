@@ -1,0 +1,63 @@
+{
+  "packages": { "celery": "5.7.0" },
+  "broker": "memory://",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "celery",
+      "producer": "enqueueBuilt",
+      "channel": "shop.record_order",
+      "payload": ["order_id", "priority"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueuePack",
+      "channel": "shop.pack_order",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueueRoute",
+      "channel": "fast#shop.route_order",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "enqueueRoute",
+      "channel": "slow#shop.route_order",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "producer": "packOrder",
+      "channel": "shop.notify_order",
+      "payload": ["$0"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "celery",
+      "channel": "shop.notify_order",
+      "handler": "notifyOrder",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "shop.pack_order",
+      "handler": "packOrder",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "shop.record_order",
+      "handler": "recordOrder",
+      "receives": ["$0", "$1"]
+    },
+    {
+      "messageBus": "celery",
+      "channel": "shop.route_order",
+      "handler": "routeOrder",
+      "receives": ["$0"]
+    }
+  ]
+}

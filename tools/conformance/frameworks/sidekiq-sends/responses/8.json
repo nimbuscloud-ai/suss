@@ -1,0 +1,63 @@
+{
+  "packages": { "sidekiq": "8.1.8" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueBuilt",
+      "channel": "RecordJob",
+      "payload": ["order_id", "priority"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueuePack",
+      "channel": "PackJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueRoute",
+      "channel": "fast#RouteJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "enqueueRoute",
+      "channel": "slow#RouteJob",
+      "payload": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "producer": "perform",
+      "channel": "NotifyJob",
+      "payload": ["$0"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "sidekiq",
+      "channel": "NotifyJob",
+      "handler": "NotifyJob#perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "PackJob",
+      "handler": "PackJob#perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "RecordJob",
+      "handler": "RecordJob#perform",
+      "receives": ["$0"]
+    },
+    {
+      "messageBus": "sidekiq",
+      "channel": "RouteJob",
+      "handler": "RouteJob#perform",
+      "receives": ["$0"]
+    }
+  ]
+}

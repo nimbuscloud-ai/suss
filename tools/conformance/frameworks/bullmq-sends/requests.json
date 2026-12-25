@@ -1,0 +1,10 @@
+{
+  "requests": [
+    { "producer": "enqueuePack", "args": ["ord-1"] },
+    { "producer": "worker pack", "args": ["ord-1"] },
+    { "producer": "enqueueRoute", "args": ["ord-2", "1"] },
+    { "producer": "enqueueRoute", "args": ["ord-3", ""] },
+    { "producer": "enqueueBuilt", "args": ["ord-4", ""] },
+    { "producer": "enqueueBuilt", "args": ["ord-5", "1"] }
+  ]
+}

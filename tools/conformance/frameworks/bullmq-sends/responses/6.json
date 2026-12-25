@@ -1,0 +1,74 @@
+{
+  "packages": { "bullmq": "6.9.1" },
+  "broker": "redis 8.12.2",
+  "routes": [],
+  "sends": [
+    {
+      "messageBus": "bullmq",
+      "producer": "enqueueBuilt",
+      "channel": "built",
+      "job": "record",
+      "payload": ["orderId", "priority"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "enqueuePack",
+      "channel": "pack",
+      "job": "pack",
+      "payload": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "enqueueRoute",
+      "channel": "fast",
+      "job": "route",
+      "payload": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "enqueueRoute",
+      "channel": "slow",
+      "job": "route",
+      "payload": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "producer": "worker pack",
+      "channel": "notify",
+      "job": "notify",
+      "payload": ["orderId"]
+    }
+  ],
+  "workers": [
+    {
+      "messageBus": "bullmq",
+      "channel": "built",
+      "handler": "workers.ts",
+      "receives": ["orderId", "priority"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "fast",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "notify",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "pack",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    },
+    {
+      "messageBus": "bullmq",
+      "channel": "slow",
+      "handler": "workers.ts",
+      "receives": ["orderId"]
+    }
+  ]
+}
