@@ -40,6 +40,7 @@ import {
   DISPATCH_QUESTION,
   ELEMENTS_RUN_QUESTION,
   type ExplainStats,
+  earlierBuildsOf,
   evaluatedValueOf,
   FURTHER_HOLDERS_QUESTION,
   fallbackAroundOneUnder,
@@ -950,6 +951,20 @@ export class ResolutionStore {
         return writtenValuesOf(this.db, key, ask)
           .filter(this.mayBeWrittenAs(target))
           .flatMap((one) => this.table.byId.get(one) ?? []);
+      }),
+    );
+  }
+
+  /** The expressions `resolveWrittenValue` leaves out because a later write of the name builds the same thing. */
+  builtEarlier(value: Node): Node[] {
+    const target = factKeyOf(value);
+    const key = nodeId(target);
+    return this.remembered(`builtEarlier|${key}`, () =>
+      this.askAbout(target, "wantedWritten", () => {
+        this.derive();
+        return earlierBuildsOf(this.db, key).flatMap(
+          (one) => this.table.byId.get(one) ?? [],
+        );
       }),
     );
   }

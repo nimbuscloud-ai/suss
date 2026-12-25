@@ -608,6 +608,12 @@ export interface ValueOps {
    * more than one. Empty where the adapter does not say.
    */
   asCalls?(): readonly CallOps[];
+  /**
+   * The other calls a name may have here, when each of its writes makes
+   * the same call and `asCall` with `follow` gives the last one, such as a
+   * router that a branch makes again. Empty where the adapter does not say.
+   */
+  earlierCalls?(): readonly CallOps[];
   /** Whether the source writes the language's literal for no value here: `None`, `nil`, `null` or `undefined`. */
   nothing?(): boolean;
   /**
@@ -1473,6 +1479,8 @@ export interface FactSource {
   writtenAsEach?(key: string): readonly string[];
   /** The keys of the parameters a value passes on its way to what it was written as. Unset says nothing. */
   parametersBehind?(key: string): readonly string[];
+  /** The other constructions a name may have, when its writes build the same thing and `writtenAs` gives the last of them. Unset says nothing. */
+  builtEarlier?(key: string): readonly string[];
   /** The keys of the values in the collection a call returns, in order, or null when the rules settle the call on no one collection. Unset says nothing. */
   returnedItemsOf?(call: string): readonly string[] | null;
   /**

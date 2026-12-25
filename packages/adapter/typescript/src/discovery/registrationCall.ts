@@ -24,6 +24,7 @@ import { pathsEndingIn, pathsUnder } from "@suss/behavioral-ir";
 import { joinMountedPath, staysInItsFunction } from "@suss/resolution";
 
 import { recordFileDependency } from "../depTracking.js";
+import { refersToReassigned } from "../facts/assignments.js";
 import { calledThroughComma } from "../facts/commonJs.js";
 import { nodeId } from "../facts/extract.js";
 import { entryNamed } from "../facts/localReads.js";
@@ -1129,19 +1130,17 @@ export function receiverOf(
   }
 
   const known = entryNamed(subject, subjects);
-  if (known !== undefined) {
-    return { kind: "routable", node: known };
-  }
-
-  if (
-    resolution === undefined ||
-    !(
-      Node.isIdentifier(subject) ||
-      Node.isPropertyAccessExpression(subject) ||
-      resolution.returnsItsReceiver(subject)
-    )
-  ) {
-    return NOT_A_ROUTABLE;
+  const started: ResolvedReceiver =
+    known === undefined ? NOT_A_ROUTABLE : { kind: "routable", node: known };
+  // The map has what a variable starts as, which a later write may replace.
+  const mayBeAnother =
+    known === undefined
+      ? Node.isIdentifier(subject) ||
+        Node.isPropertyAccessExpression(subject) ||
+        resolution?.returnsItsReceiver(subject) === true
+      : refersToReassigned(subject);
+  if (resolution === undefined || !mayBeAnother) {
+    return started;
   }
   const construction = resolution.subjectConstructionOf(
     subject,
@@ -1150,6 +1149,9 @@ export function receiverOf(
   );
   if (construction !== null) {
     return { kind: "routable", node: construction };
+  }
+  if (known !== undefined) {
+    return started;
   }
   const candidates = resolution.subjectCandidateCountOf(
     subject,
@@ -1910,13 +1912,36 @@ function mountTargetsAmong(
   knownSubjectIds: ReadonlySet<string>,
   resolution: ResolutionStore | undefined,
 ): MountTarget[] {
-  return args.flatMap(({ value, position }, index) => {
-    const node =
-      index < targetPosition
-        ? null
-        : routerBehind(value, knownSubjectIds, resolution);
-    return node === null ? [] : [{ node, index, position }];
-  });
+  return args.flatMap(({ value, position }, index) =>
+    index < targetPosition
+      ? []
+      : routersBehind(value, knownSubjectIds, resolution).map((node) => ({
+          node,
+          index,
+          position,
+        })),
+  );
+}
+
+/**
+ * Each router a value may be. There are several when every write of a
+ * variable makes the same one, as `r = Router()` does again in a branch.
+ */
+function routersBehind(
+  value: Node,
+  knownSubjectIds: ReadonlySet<string>,
+  resolution: ResolutionStore | undefined,
+): Node[] {
+  const router = routerBehind(value, knownSubjectIds, resolution);
+  if (router === null) {
+    return [];
+  }
+
+  const earlier = resolution?.builtEarlier(value) ?? [];
+  return [
+    ...earlier.filter((node) => knownSubjectIds.has(nodeId(node))),
+    router,
+  ];
 }
 
 /** The `Router()` a value comes from, or null when it isn't one this run tracks. */
