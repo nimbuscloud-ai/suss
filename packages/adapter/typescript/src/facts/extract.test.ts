@@ -521,7 +521,7 @@ describe("a local written more than once", () => {
     });
     const texts = (relation: string): string[][] =>
       rows(db, table, relation).map((row) =>
-        row.map((one) => one.replace(/^\/mod\.ts:join\d+$/, "join")),
+        row.map((one) => one.replace(/^\/mod\.ts:join[\d.]+$/, "join")),
       );
     return {
       endsHolding: texts("endsHolding"),

@@ -545,28 +545,30 @@ log(url); // other
 ```
 
 Each read of a local written more than once binds to the value it has
-there. `rewrittenNames.ts` walks a file once, the first time somebody
-asks about such a local in it, and works this out for every read of
-every one the file has. When one write reaches a read, the read binds to
-that write's value. When several do, it binds to the point where their
-paths meet. That point has a `mayHold` row for each of them, and
-`writesAllStated` lets a rule step to every one.
+there. `rewrittenNames.ts` works this out for every such local of a file,
+the first time somebody asks about one of them. When one write reaches a
+read, the read binds to that write's value. When several do, it binds to
+the point where their paths meet. That point has a `mayHold` row for each
+of them, and `writesAllStated` lets a rule step to every one.
+
+It reads the bodies of the functions that declare the locals.
+[`src/body/`](../body/README.md) makes them, and
 [DESIGN.md](../../../../resolution/DESIGN.md#what-a-name-has-at-each-read)
-in the resolution package describes the walk, which the languages share,
-and `nameFlow.ts` says how each construct of TypeScript runs.
+in the resolution package describes the rest, which the languages share.
 
 A write whose value the source computes, as `count += 1` does, gives
 `writesUnstated` in place of a value. So do a loop variable, a `catch`
 variable and a name a pattern binds, which start as something no
 expression writes out. A `let` with no initializer is undefined until a
 write runs, and that start isn't counted as a write. A reader that needs
-to know asks `mayBeUnset`, which walks the file for that one variable and
-says whether a path gets to the read before any write.
+to know asks `mayBeUnset`, which reads the body for that one variable and
+says whether a path gets to the read before any write. After
+`if (!row) return`, no path does.
 
 Another module reads a name after this one has run, and after any of its
-functions may have. `export { url }` leads to the declaration, so the
-walk adds a read there, once the last statement is done, for each such
-name the module declares. `export default url` runs once and takes the
+functions may have. `export { url }` leads to the declaration, so there's
+a read there, once the last statement is done, for each such name the
+module declares. `export default url` runs once and takes the
 value `url` has at that moment, so it leads to the read in the statement.
 
 A read that no path gets to, such as one after a `return`, binds to the
