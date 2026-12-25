@@ -1,0 +1,227 @@
+{
+  "bugs": [
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/handled/app-handler"
+      },
+      "adds": {
+        "statuses": [418]
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "flask-restx sends 500 for this error and never calls the handler on the Flask app. suss lists the 418 of that handler."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/handled/broken"
+      },
+      "adds": {
+        "statuses": [503]
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "The handler sends 503 for a busy storage and raises every other error again, and flask-restx sends 500 for that. suss says 503."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/handled/guarded"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [401]
+      },
+      "bug": "The decorator raises an OrderError with the status 401, and the handler sends it. suss lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/handled/ledger"
+      },
+      "removes": {
+        "statuses": [503]
+      },
+      "bug": "The handler for LedgerError is in a function that gets the Api as a parameter, and it sends 503. suss doesn't read it there."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/handled/own-status"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The handler sends error.status, which is 409 here. suss doesn't follow the status from the raise to the handler, so it lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/handled/raised-again"
+      },
+      "removes": {
+        "statuses": [504]
+      },
+      "bug": "The handler raises an OrderError, and flask-restx gives it to the handler for that class, which sends 504. suss doesn't list a status for the error."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/handled/written-status"
+      },
+      "adds": {
+        "statuses": ["unread"]
+      },
+      "removes": {
+        "statuses": [423]
+      },
+      "bug": "The handler sets the error's status to 423 and sends that. suss lists a status it couldn't read."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/argument"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "check raises the exception it gets from the resource, and flask-restx sends its code, 410. suss doesn't list it."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/changed"
+      },
+      "removes": {
+        "statuses": [409]
+      },
+      "bug": "The resource sets the exception's code to 409 before it raises it, and flask-restx sends 409. suss doesn't list it."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/http"
+      },
+      "removes": {
+        "statuses": [404]
+      },
+      "bug": "The resource raises NotFound() from werkzeug, and flask-restx sends 404. suss only reads abort(404), so it doesn't list the 404."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/plain"
+      },
+      "removes": {
+        "statuses": [500]
+      },
+      "bug": "flask-restx sends 500 for an error that no handler takes. suss doesn't list it."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/subclass"
+      },
+      "removes": {
+        "statuses": [410]
+      },
+      "bug": "GoneError extends HTTPException with code = 410, and flask-restx sends that. suss doesn't list it."
+    },
+    {
+      "row": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/raised/table"
+      },
+      "removes": {
+        "statuses": [404, 410]
+      },
+      "bug": "The exception comes out of a dict, and flask-restx sends its code, 404 or 410. suss doesn't list either."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/argument",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getArgument",
+        "statuses": [410]
+      },
+      "bug": "suss tells get_argument that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/changed",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getChanged",
+        "statuses": [409]
+      },
+      "bug": "suss tells get_changed that its branch for 409 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/http",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getHttp",
+        "statuses": [404]
+      },
+      "bug": "suss tells get_http that its branch for 404 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/subclass",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getSubclass",
+        "statuses": [410]
+      },
+      "bug": "suss tells get_subclass that its branch for 410 never runs, because it doesn't list that status for the route."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "deadConsumerBranch",
+        "boundary": "GET /raised/table",
+        "severity": "warning",
+        "confidence": "low",
+        "unit": "getTable",
+        "statuses": [404, 410]
+      },
+      "bug": "suss tells get_table that its branch for 404 and 410 never runs, because it doesn't list those statuses for the route."
+    }
+  ]
+}
