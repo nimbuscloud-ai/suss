@@ -285,6 +285,16 @@ export { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
 export { RunReads } from "./runReads.js";
 export { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 export { type ServesInFront, servesInFront } from "./servesInFront.js";
+export {
+  type PassedTest,
+  type PresenceReading,
+  type RuledOut,
+  readsAfterTests,
+  type TestedPlaces,
+  type TestedValue,
+  type WrittenRead,
+  type WrittenReads,
+} from "./testedReads.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
 export { statusFromThrownFields } from "./thrownStatus.js";
 export {
@@ -1984,6 +1994,13 @@ export {
   packagesFound,
 } from "./installedPackages.js";
 export { KeptParses } from "./keptParses.js";
+export {
+  type KeyedRead,
+  type KeyedReading,
+  keyedReads,
+  type PlacedField,
+  type PlacedFields,
+} from "./keyedReads.js";
 export { linkOutOnTheWayTo, obstacleOnTheWay } from "./linkedFolders.js";
 export { byOrigin, lastValueWins } from "./ops.js";
 export { type PackageEntry, packageEntriesOf } from "./packageEntries.js";

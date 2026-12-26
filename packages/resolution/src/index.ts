@@ -107,6 +107,7 @@ export { type NamePoints, pointsOf } from "./name-values/points.js";
 export {
   keyOfWrite,
   NameValues,
+  valuesAtRead,
   type WrittenPoint,
   type WrittenPoints,
 } from "./name-values/stated.js";

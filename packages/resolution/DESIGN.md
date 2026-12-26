@@ -183,7 +183,9 @@ binds(x, y)                 the name x is declared as y, or x is a
 readsName(r, x)             the read r of a name written more than once
                             is a read of x. No rule follows it, since r
                             binds to one of x's values.
-                            declarationKeysOf reads it (TypeScript)
+                            declarationKeysOf reads it (TypeScript),
+                            and so does valuesAtRead, which gives the
+                            values the name may have at r
 endsHolding(x, y)           the name x is written more than once and
                             is left with y once the writes have run.
                             valueLeftByWrites picks y
