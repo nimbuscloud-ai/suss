@@ -314,4 +314,28 @@ describe("RubyWhySession", () => {
     expect(explained?.lines.join("\n")).toContain("closer (app.rb:");
     expect(explained?.lines.join("\n")).not.toMatch(/:\d+-\d+#closer/);
   });
+
+  it("shows a local on the way with its line, though it has one value only", () => {
+    fs.writeFileSync(
+      path.join(dir, "app.rb"),
+      [
+        "class Closer",
+        "  def close",
+        "    1",
+        "  end",
+        "end",
+        "",
+        "def run",
+        "  made = Closer.new",
+        "  made.close",
+        "end",
+        "",
+      ].join("\n"),
+    );
+
+    const session = new RubyWhySession({ dir });
+    const value = session.findCallee("app.rb", 9, 9, "close");
+    const explained = value === null ? null : session.explain(value);
+    expect(explained?.lines.join("\n")).toContain("made (app.rb:8)");
+  });
 });

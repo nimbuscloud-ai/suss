@@ -14,7 +14,6 @@ import path from "node:path";
 
 import { Node, type Project, SyntaxKind } from "ts-morph";
 
-import { readTestFilesFrom } from "@suss/behavioral-ir/files";
 import { explainResolutionProof, renderExplanation } from "@suss/resolution";
 
 import { shareLibraryFiles } from "../bootstrap/libraryFiles.js";
@@ -22,6 +21,7 @@ import { scopeFilesAsModules } from "../bootstrap/moduleScope.js";
 import { createProjectWithoutTsconfig } from "../bootstrap/noTsconfigProject.js";
 import { openWholeProject } from "../bootstrap/refusedFiles.js";
 import { findNearestTsconfig } from "../bootstrap/sourceFolders.js";
+import { startRunAt } from "../runReads.js";
 import { workspaceRootFor } from "../summaryIdentity.js";
 import { ResolutionStore } from "./store.js";
 
@@ -50,8 +50,8 @@ export class TypeScriptWhySession {
         : openWholeProject(tsconfig);
     shareLibraryFiles(this.project);
     scopeFilesAsModules(this.project);
-    // An extract measures from this root too, so both read the same files as tests.
-    readTestFilesFrom(
+    // An extract starts from this root too, so both read the same files as tests.
+    startRunAt(
       this.project,
       workspaceRootFor(tsconfig === null ? this.root : path.dirname(tsconfig)),
     );

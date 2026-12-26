@@ -32,6 +32,11 @@ const SOURCE = `module Store
     Clients::Http.get(user)
     cache.post({ strict: true, tags: ["a"] }, false)
   end
+
+  def self.pick(user)
+    found = Clients::Http.find(user)
+    Clients::Http.pick(found, "/#{user}/#{found}")
+  end
 end
 `;
 
@@ -191,6 +196,19 @@ describe("a pack declared with @suss/recognize, run over Ruby", () => {
         ?.items()
         .map((item) => item.text()),
     ).toEqual(["a"]);
+  });
+
+  it("has the name of a local that a call passes, and not of one a text contains", async () => {
+    const seen: CallOps[] = [];
+    await summariesWith([packOf(seen)]);
+    const pick = seen.find((ops) => ops.calleeText() === "Clients::Http.pick");
+    const parts = pick?.valueAt(1)?.interpolated?.();
+
+    expect(pick?.nameAt(0, "reference")).toBe("{found}");
+    expect(parts?.map((part) => part.name("reference"))).toEqual([
+      "{user}",
+      null,
+    ]);
   });
 });
 

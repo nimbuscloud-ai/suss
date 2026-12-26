@@ -22,6 +22,7 @@ import {
   resolutionProgram,
   SELF_AS_CLASS,
   SELF_AS_INSTANCE,
+  settlingFacts,
   writtenValueOf as sharedWrittenValueOf,
   writtenValuesOf as sharedWrittenValuesOf,
   writtenValueUnder as sharedWrittenValueUnder,
@@ -92,6 +93,9 @@ export const RUBY_RULES = alsoSteps([
  * run shares one evaluation state.
  */
 export const RUBY_PROGRAM = resolutionProgram(RUBY_RULES);
+
+/** The facts one of which a value needs before `RUBY_PROGRAM` can settle it. */
+export const RUBY_SETTLING_FACTS = settlingFacts(RUBY_RULES);
 
 /** Asks what these values come down to, and adds the answers to `db`. */
 export function resolveValues(db: Database, keys: readonly string[]): void {

@@ -182,6 +182,7 @@
   "response": "suss: terminal kind",
   "rest": "suss: channel wildcard tag, everything left in the channel, at least one word",
   "return": "suss: terminal kind",
+  "run": "suss: step kind in a body, an expression that runs and whose value nobody uses",
   "routes": "suss: the code-unit name the Ruby adapter files a routing gap under; the rails pack reads Rails' own routes method under the same spelling",
   "routeTable": "suss: DiscoveryMatch variant tag",
   "returnShape": "suss: TerminalMatch variant tag",

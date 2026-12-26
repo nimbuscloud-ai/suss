@@ -13,7 +13,7 @@
  * construction on a FastAPI app with forty repositories.
  */
 
-import { answersFor } from "@suss/resolution";
+import { answersFor, fileOfKey } from "@suss/resolution";
 
 import {
   children,
@@ -368,10 +368,6 @@ export function argumentFor(call: PyNode, param: Parameter): PyNode | null {
         arg.type !== "keyword_argument" && arg.type !== "dictionary_splat",
     );
   return positional[param.index] ?? null;
-}
-
-function fileOfKey(key: string): string {
-  return key.slice(0, key.lastIndexOf(":"));
 }
 
 function nodeOfKey(key: string, files: Files): PyNode | null {

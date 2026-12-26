@@ -131,13 +131,14 @@ import {
   NO_RUNTIME_SPELLINGS,
   type NodeTable,
   nodeId,
+  nodeIdAt,
   packagesDeclaring,
   type RuntimeSpellings,
-  rawNodeId,
   spelledStreamPath,
   stateRewrittenReadsIn,
   streamObjectsIn,
 } from "./extract.js";
+import { folderLoadsIn } from "./folderLoads.js";
 import {
   type GeneratedModules,
   generatedModulesOf,
@@ -2937,7 +2938,7 @@ export class ResolutionStore {
     if (reads === undefined) {
       reads = unsetReadsOf(declaration, {
         exitCalls: this.table.exitCalls,
-        keyOf: rawNodeId,
+        keyAt: nodeIdAt,
       });
       this.unsetReads.set(declaration, reads);
     }
@@ -3086,6 +3087,9 @@ export class ResolutionStore {
         // there was nothing to find, so a change to any of them can
         // change the answer.
         recordFileDependency(filePath);
+        // Which files a loop loads is read once, and kept beside the folders
+        // it listed. A question that uses it later has read them too.
+        folderLoadsIn(sourceFile);
         state(sourceFile);
       }
       this.derive();

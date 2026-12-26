@@ -6,7 +6,7 @@
  * is gone by the time the function reads it.
  */
 
-import { partsOf, type Statement } from "./statements.js";
+import { leavesPast, partsOf, type Statement } from "./statements.js";
 
 /** The statements of one scope, with each function that waits for its name put where the name is first mentioned. */
 export function placeAtMention(statements: Statement[]): Statement[] {
@@ -41,8 +41,17 @@ export function placeAtMention(statements: Statement[]): Statement[] {
     placeMentionedIn(statement);
     placed.push(statement);
   }
-  return [...placed, ...[...waiting.values()].flat()];
+  // No path gets past a `return`, so a function nothing mentions goes before it.
+  const last = placed.at(-1);
+  const end = placed.length - Number(last !== undefined && leaves(last));
+  return [
+    ...placed.slice(0, end),
+    ...[...waiting.values()].flat(),
+    ...placed.slice(end),
+  ];
 }
+
+const leaves = (statement: Statement): boolean => leavesPast([statement], []);
 
 function callerNameOf(statement: Statement): string | null {
   return statement.kind === "line" && statement.line.kind === "function"

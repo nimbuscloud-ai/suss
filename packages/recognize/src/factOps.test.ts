@@ -1965,9 +1965,10 @@ describe("the member a call is made on, over the facts", () => {
   });
 
   it("says which file the call is in, off its key", () => {
-    expect(opsAt("/app/models.ts:user", models()).file?.()).toBe(
-      "/app/models.ts",
-    );
+    const call = "/app/models.ts:12-40";
+    const from = models({}, [["call", call, "db.run"]]);
+
+    expect(opsAt(call, from).file?.()).toBe("/app/models.ts");
   });
 });
 
@@ -2167,6 +2168,136 @@ describe("the calls chained on a result, over the facts", () => {
     expect(set?.method()).toBe("set");
     expect(set?.chainedOn?.()?.method()).toBe("where");
     expect(set?.chainedOn?.()?.chainedOn?.()).toBeNull();
+  });
+});
+
+describe("a local that has the key of its value, over the facts", () => {
+  // q = records.update(t)
+  // q.set(v).where(cond)
+  const from = builder({
+    localOf: (key) => (key === "update" ? "q" : null),
+    literalOf: () => "written",
+  });
+
+  it("isn't a call that the next one is chained on in place", () => {
+    expect(opsAt("update", from).chainedOn?.()).toBeNull();
+    expect(opsAt("set", from).chainedOn?.()?.method()).toBe("where");
+  });
+
+  it("is still a name where the source passes it", () => {
+    const read = factValueOps("update", from);
+
+    expect([read.source?.(), read.form?.(), read.literal?.()]).toEqual([
+      "q",
+      "name",
+      null,
+    ]);
+    expect(factValueOps("t.a.gt", from).literal?.()).toBe("written");
+  });
+
+  it("has its name as an argument, and none as a part of a text", () => {
+    // get(q, `${q}/${t}`)
+    const facts = builder(
+      {
+        localOf: (key) => (key === "update" ? "q" : null),
+        nameOf: (key, unsettled) =>
+          unsettled === "nothing" ? null : `{${key === "update" ? "q" : key}}`,
+      },
+      [
+        ["call", "get", "http.get"],
+        ["callArg", "get", "0", "update"],
+        ["callArg", "get", "1", "text"],
+        ["holeAt", "text", "0", "update"],
+        ["holeAt", "text", "1", "t"],
+      ],
+    );
+    const get = opsAt("get", facts);
+    const parts = get.valueAt(1)?.interpolated?.();
+
+    expect(get.nameAt(0, "reference")).toBe("{q}");
+    expect(parts?.map((part) => part.name("reference"))).toEqual([null, "{t}"]);
+  });
+
+  it("isn't a list or an object written in place", () => {
+    // options = { users: 1 }
+    // fields = ["users"]
+    const kept = (names: Record<string, string>) =>
+      builder(
+        {
+          localOf: (key) => names[key] ?? null,
+          shapeOf: (key) => (key === "options" ? "object" : null),
+          writtenItemsOf: () => ["users"],
+          typeShapeOf: () => ({ type: "array", items: { type: "text" } }),
+        },
+        [
+          ["holdsProperty", "options", "users", "one"],
+          ["writtenEntryAt", "options", "0", "one", "value"],
+        ],
+      );
+    const asked = (from: FactSource) => {
+      const options = factValueOps("options", from);
+      return [
+        options.ownProperty?.("users")?.source?.() ?? null,
+        options.writtenItems?.(),
+        options.shape?.()?.type,
+      ];
+    };
+
+    expect(asked(kept({}))).toEqual(["one", ["users"], "array"]);
+    expect(asked(kept({ options: "options" }))).toEqual([
+      null,
+      null,
+      "unknown",
+    ]);
+  });
+
+  it("is the same object as a second name for it", () => {
+    // again = q
+    // q.id
+    const two = builder(
+      {
+        localOf: (key) => (key === "update" ? "q" : null),
+        writtenAs: (key) => (key === "again" ? "update" : null),
+      },
+      [["readsProperty", "q.id", "update", "id"]],
+    );
+
+    expect(
+      factValueOps("q.id", two).readsOff?.(factValueOps("again", two)),
+    ).toEqual(["id"]);
+  });
+
+  it("is the member it was set to when a call runs on it", () => {
+    // store = app.store
+    // store.find()
+    const facts = builder(
+      { localOf: (key) => (key === "app.store" ? "store" : null) },
+      [
+        ["call", "find", "store.find"],
+        ["readsProperty", "store.find", "app.store", "find"],
+        ["readsProperty", "app.store", "app", "store"],
+      ],
+    );
+    expect(opsAt("find", facts).member?.()?.method()).toBe("store");
+  });
+
+  it("has no comparison and no property read where a local is", () => {
+    // paid = t.total > zero
+    const rows: [string, ...string[]][] = [
+      ["comparesWith", "paid", "t.total", ">", "zero"],
+      ["readsProperty", "paid", "t", "total"],
+    ];
+    const asked = (localOf: (key: string) => string | null) => {
+      const facts = builder({ localOf }, rows);
+      const paid = factValueOps("paid", facts);
+      return [
+        paid.comparisons?.().length,
+        paid.readsOff?.(factValueOps("t", facts)),
+      ];
+    };
+
+    expect(asked(() => null)).toEqual([1, ["total"]]);
+    expect(asked((key) => (key === "paid" ? "paid" : null))).toEqual([0, []]);
   });
 });
 

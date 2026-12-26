@@ -28,7 +28,6 @@ export {
   type CalleeOutcome,
   calleeOutcomeOf,
   calleeOutcomes,
-  couldBeSettled,
   returnedOutcome,
   returnedValues,
   writtenSourcesOf,
@@ -68,7 +67,6 @@ export {
   EntryReuse,
   type FileChanges,
   factsKeptFrom,
-  fileOfKey,
   recordsToReplay,
   replayChanges,
   type StoredFileRecord,
@@ -117,21 +115,19 @@ export {
   type SlashBefore,
 } from "./mount.js";
 export {
-  type Case,
-  type Flow,
-  type InlineFlow,
-  type Language,
-  type Part,
-  type Parts,
-  statementsOf,
-} from "./name-values/flow.js";
-export {
-  mentionsOf,
-  type NamedFunction,
-  partsThatSay,
-} from "./name-values/mentions.js";
+  type AskedNames,
+  type KnownCalls,
+  statementsOfBody,
+} from "./name-values/fromBody.js";
 export { type NamePoints, pointsOf } from "./name-values/points.js";
 export {
+  type AskedInBodies,
+  type AskedVariable,
+  type PlacesOfFile,
+  ReadsOfNames,
+} from "./name-values/readsOfNames.js";
+export {
+  hasNoSource,
   keyOfWrite,
   NameValues,
   type WrittenPoint,
@@ -149,8 +145,12 @@ export {
 export {
   byFileAndPlace,
   bySourceOrder,
+  fileOfKey,
+  type KeyParts,
   type KeySpan,
+  nameOfKey,
   nodeOfKey,
+  partsOfKey,
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";
@@ -244,6 +244,11 @@ export {
 } from "./runsCall.js";
 export { ELEMENTS_RUN_QUESTION, readElementsRun } from "./runsElement.js";
 export { explainResolvedKey, proofRules } from "./session.js";
+export {
+  couldBeSettled,
+  type SettlingFact,
+  settlingFacts,
+} from "./settlingFacts.js";
 export {
   answersFor,
   earlierBuildsOf,

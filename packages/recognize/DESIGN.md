@@ -300,6 +300,19 @@ TypeScript, Python and Ruby adapters hand every declared pack these ops.
 The SQLAlchemy and BigQuery Python packs list `python` among their
 languages, and the pg and BigQuery Ruby packs list `ruby`.
 
+An adapter may give a local the key of its value, as Python does for `q`
+in `q = db.query(User)`. The rows then say the same about `q.first()` as
+about `db.query(User).first()`. An op that asks how the source writes
+something, such as `chainedOn()`, `form()` or `calleeText()`, asks the
+adapter's `localOf` first, so `q` is still a name to it.
+
+The two ways to ask for a name disagree about such a local. After
+`user = find(id)`, `nameAt(0, "reference")` on `get(user)` gives `{user}`,
+because that's what the call passes. The part of `f"/users/{user}"` has no
+name, because `name("reference")` follows a name to what it was given, and
+no caller can fill in what `find` returns. A parameter has its name in
+both.
+
 | op | read from |
 |---|---|
 | `method()`, `calleeText()` | `call(r, c)`, then `readsProperty(c, o, n)` for the method, with the adapter's `memberName` turning a class's own spelling back into the plain name, or the source text of `c` |
@@ -827,6 +840,40 @@ In Rust and Go a parameter states its type, so `typeKeysOf` takes that
 type over what the callers pass. The rules read a parameter through its
 callers and give nothing when one passes a value with no type, which is
 right only for a parameter nobody annotated.
+
+### The files of a folder
+
+An app may list a folder when it starts and load every file in it:
+
+```ts
+for (const file of fs.readdirSync(routes)) {
+  app.use(require(path.join(routes, file)));
+}
+```
+
+`folderFilesFrom` reads such a folder: what is directly in it, every
+file below it, or the files that match a glob. An adapter asks it when
+code it reads lists a folder, and a pack can ask it for a library that
+does the listing itself. A folder nobody asks about is never listed.
+
+Each question is also a dependency for the cache. The adapter passes
+its `RunReads`, which remembers what the glob found, and `noted`, which
+gives the glob to the work under way. A file added to the folder then
+makes the next run read the app again. A folder that isn't there gives
+null, so the code that listed it stays unread.
+
+The code decides which folder that is, and it can be any place on the
+disk: a script that lists `path.resolve(__dirname, "../../../..")` may
+come to a home folder. So a folder outside the repository gives null too,
+before suss lists it or notes it for the cache. Outside git, the folder
+the run starts in takes the repository's place. Links are followed first,
+so one that leads out counts as outside. A listing also ends at 10,000
+entries, counting folders, and gives null. The cache keeps the limit with
+the listing's hash, so the next run stops at the same place when it
+compares.
+
+What the adapter states from the answer is an ordinary `imports` row for
+each file, so the rules for a module have nothing new to follow.
 
 ## A route table
 

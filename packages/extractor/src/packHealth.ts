@@ -16,6 +16,7 @@
 
 import {
   describeJavaScriptLeftOut,
+  describeLoadedFilesLeftOut,
   describeMissingPath,
   describeTsconfigProblem,
   isLeftOutWorthSaying,
@@ -25,6 +26,7 @@ import { failurePlace } from "./extractionReport.js";
 
 import type {
   JavaScriptLeftOut,
+  LoadedFilesLeftOut,
   PackConfigNeed,
   PackPathMissing,
   TsconfigProblem,
@@ -446,19 +448,22 @@ export function tsconfigCheck(
 }
 
 /**
- * JavaScript the run's tsconfig leaves out. The run reads what the
- * tsconfig includes and finishes, so an app written in JavaScript looks
- * like a small one.
+ * What the run's tsconfig leaves out: the project's JavaScript, and files
+ * that a loop in the project loads. The run reads what the tsconfig
+ * includes and finishes, so the app looks like a small one.
  */
-export function javascriptLeftOutCheck(
-  leftOut: JavaScriptLeftOut | null,
+export function leftOutCheck(
+  javascript: JavaScriptLeftOut | null,
+  loaded: readonly LoadedFilesLeftOut[] = [],
 ): HealthCheck {
-  const violations =
-    leftOut !== null && isLeftOutWorthSaying(leftOut)
-      ? [describeJavaScriptLeftOut(leftOut)]
-      : [];
+  const violations = [
+    ...(javascript !== null && isLeftOutWorthSaying(javascript)
+      ? [describeJavaScriptLeftOut(javascript)]
+      : []),
+    ...loaded.map(describeLoadedFilesLeftOut),
+  ];
   return {
-    name: "the tsconfig includes the project's JavaScript",
+    name: "the tsconfig includes the files the app has",
     code: "left-out",
     audience: "run",
     violations: violations.map(({ problem, fix }) => ({

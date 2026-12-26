@@ -143,6 +143,25 @@ export function isInRepositoryOf(base: string, folder: string): boolean {
   return leadsInto(folder, repositoryAround(base));
 }
 
+/**
+ * The same for a file or folder that may not be there yet: whether it would
+ * be in the repository. False when `base` itself isn't there.
+ */
+export function wouldBeInRepositoryOf(base: string, file: string): boolean {
+  return orWhenRefused(
+    () => isInRepositoryOf(base, nearestThere(file)),
+    () => false,
+  );
+}
+
+/** The path itself, or the nearest folder above it that is there. A link counts, also one that leads nowhere. */
+function nearestThere(file: string): string {
+  const full = path.resolve(file);
+  const above = path.dirname(full);
+  const isThere = fs.lstatSync(full, { throwIfNoEntry: false }) !== undefined;
+  return isThere || above === full ? full : nearestThere(above);
+}
+
 function repositoryAround(base: string): string {
   const real = fs.realpathSync(base);
   const top = checkoutOf(base)?.root;

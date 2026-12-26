@@ -35,7 +35,7 @@ import {
   withGraphqlMetadata,
   withSourceDocumentMetadata,
 } from "@suss/behavioral-ir";
-import { isSameOrUnder, readTestFilesFrom } from "@suss/behavioral-ir/files";
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
 import { Database } from "@suss/datalog";
 import {
   type AccessRecognizer,
@@ -256,7 +256,9 @@ import {
   nodeId,
   reassignedNamesUnstated,
 } from "./facts/extract.js";
+import { filesLoadedInLoops } from "./facts/folderLoads.js";
 import { DIRS_HOOK } from "./facts/generatedModules.js";
+import { loadedFilesLeftOutOf } from "./facts/loadedFilesLeftOut.js";
 import { loadedFileOf, moduleLoadsOf } from "./facts/moduleLoads.js";
 import { ResolutionStore } from "./facts/store.js";
 import {
@@ -324,7 +326,7 @@ import {
   bodyCalleesOf,
   type ResponseHandOffOptions,
 } from "./responseHandOff.js";
-import { runReadsOf } from "./runReads.js";
+import { runReadsOf, startRunAt } from "./runReads.js";
 import {
   registrationsUnreadIn,
   type ServedBesideRun,
@@ -2614,6 +2616,10 @@ function internalImportsOf(project: Project, file: string): string[] {
     record(loadedFileOf(load));
   }
 
+  for (const target of filesLoadedInLoops(sourceFile)) {
+    record(target);
+  }
+
   for (const exp of statementsOfKind(
     sourceFile,
     SyntaxKind.ExportDeclaration,
@@ -3424,7 +3430,7 @@ export function createTypeScriptAdapter(
     shareLibraryFiles(made);
     scopeFilesAsModules(made);
     if (runRoot !== undefined) {
-      readTestFilesFrom(made, runRoot);
+      startRunAt(made, runRoot);
     }
     return made;
   };
@@ -3522,6 +3528,10 @@ export function createTypeScriptAdapter(
     sourceFiles,
     projectFileSet,
     sourceDir: source?.directory,
+    tsconfig:
+      config.tsConfigFilePath === undefined
+        ? undefined
+        : path.resolve(config.tsConfigFilePath),
     runRoot,
     tallies,
     timer,
@@ -3998,6 +4008,8 @@ interface FileReading {
   projectFileSet: ReadonlySet<string> | undefined;
   /** The folder the adapter was pointed at (tsconfig folder or directory). */
   sourceDir: string | undefined;
+  /** Undefined for a folder read without one. */
+  tsconfig: string | undefined;
   runRoot: string | undefined;
   tallies: Map<string, PackTally>;
   timer: Timer;
@@ -4502,6 +4514,7 @@ function unreadOfWalk(
     sourceFiles,
     projectFileSet,
     sourceDir,
+    tsconfig,
     tallies,
     runRoot,
   }: FileReading,
@@ -4545,6 +4558,14 @@ function unreadOfWalk(
       allFiles,
       sourceDir,
     ),
+    // A run given its files by name reads those alone, and nothing left the others out.
+    loadedFilesLeftOut:
+      tsconfig === undefined || projectFileSet === undefined
+        ? []
+        : loadedFilesLeftOutOf(sourceFiles, {
+            read: new Set(allFiles),
+            tsconfig,
+          }),
   });
 }
 
@@ -5183,13 +5204,15 @@ function buildCacheAttribution(args: {
   // or removed elsewhere can change where they resolve.
   if (args.plan !== null) {
     const reads = runReadsOf(args.project);
+    const listedBefore = args.plan.attribution().readByRun?.listings;
     for (const rootPath of args.validRoots) {
       const record = args.plan.roots.get(rootPath);
       if (record !== undefined) {
         for (const dep of record.deps) {
-          const glob = listingOf(dep);
-          if (glob !== null && !reads.listings.has(glob)) {
-            reads.list(glob);
+          const glob = listingOf(dep) ?? "";
+          const hash = listedBefore?.get(glob);
+          if (hash !== undefined && !reads.listings.has(glob)) {
+            reads.noteListing(glob, hash);
           }
         }
         // Empty unless this run walked the file's bodies again.

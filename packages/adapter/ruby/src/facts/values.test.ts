@@ -5,7 +5,7 @@ import { Database } from "@suss/datalog";
 import { bodyBlocksIn } from "../pack.js";
 import { parseRuby } from "../parser.js";
 import { RUBY_PROGRAM, resolveValues, settledFunction } from "./resolve.js";
-import { emitValueFacts } from "./values.js";
+import { emitValueFacts, keepEveryName } from "./values.js";
 
 import type { BodyBlocks } from "../ast.js";
 
@@ -270,7 +270,7 @@ describe("ruby value facts", () => {
     const run = keyOf(source, source.trimEnd());
     const actor = keyOf(source, "actor");
     expect(rows(db, "callKeywordArg").map((row) => [row[1], row[2]])).toEqual([
-      ["locale", `${run}#locale`],
+      ["locale", keyOf(source, "pick")],
       ["actor", actor],
       ["Limit", "#Limit"],
     ]);
@@ -348,10 +348,6 @@ describe("ruby value facts", () => {
       keyOf(source, "Faraday.new"),
     ]);
     expect(rows(db, "writtenValue")).not.toContainEqual([pick]);
-    expect(rows(db, "binds")).toContainEqual([
-      `${funcKey}#other`,
-      keyOf(source, "injected or Faraday.new"),
-    ]);
     expect(
       rows(db, "fallbackBranch").map((row) => textAt(source, row[0] ?? "")),
     ).toContain("injected or Faraday.new");
@@ -401,13 +397,12 @@ describe("ruby value facts", () => {
       ]);
     });
 
-    it("is keyed on a method's own local", async () => {
+    it("is keyed on the value that a method's own local has", async () => {
       const source =
         "def run\n  job = ReportJob.new\n  job.retries = limit\nend\n";
       const db = await factsFor(source);
-      const [funcKey] = rows(db, "func")[0] ?? [];
       expect(rows(db, "storesProperty").map((row) => row[0])).toEqual([
-        `${funcKey}#job`,
+        keyOf(source, "ReportJob.new"),
       ]);
     });
 
@@ -510,6 +505,88 @@ describe("ruby value facts", () => {
       "#risky",
       "#fallback",
     ]);
+  });
+
+  describe("a local that one assignment gives its value", () => {
+    const source = [
+      "def handler",
+      "  user = find_user",
+      "  kept = user",
+      "  klass = User",
+      "  show(user, kept, klass)",
+      "  -> { user }",
+      "end",
+      "",
+    ].join("\n");
+    const callKey = keyOf(source, "find_user");
+
+    it("has the key of that value wherever it's read, and no fact of its own", async () => {
+      const db = await factsFor(source);
+      expect(rows(db, "callArg")[0]?.[2]).toBe(callKey);
+      expect(rows(db, "returnsValue").map((row) => row[1])).toContain(callKey);
+      expect(rows(db, "binds").map(([name]) => name)).not.toContainEqual(
+        expect.stringMatching(/#user$/),
+      );
+    });
+
+    it("keeps its own key when it's another name for a local or a class", async () => {
+      const db = await factsFor(source);
+      const [funcKey] = rows(db, "func")[0] ?? [];
+      expect(rows(db, "callArg").map((row) => row[2])).toEqual([
+        callKey,
+        `${funcKey}#kept`,
+        `${funcKey}#klass`,
+      ]);
+      expect(rows(db, "binds")).toContainEqual([`${funcKey}#kept`, callKey]);
+    });
+
+    it("keeps its own key in a tree that a reader asked every name of", async () => {
+      const tree = await parseRuby(source);
+      keepEveryName(tree);
+      const db = new Database();
+      emitValueFacts(db, "f.rb", tree.rootNode, CONCERN_BLOCKS);
+      const [funcKey] = rows(db, "func")[0] ?? [];
+      expect(rows(db, "binds")).toContainEqual([`${funcKey}#user`, callKey]);
+      expect(rows(db, "callArg")[0]?.[2]).toBe(`${funcKey}#user`);
+    });
+
+    it("keeps its own key when a lambda in the method writes it too", async () => {
+      const twice = "def run\n  a = one\n  -> { a = two }\n  show(a)\nend\n";
+      const db = await factsFor(twice);
+      expect(rows(db, "callArg")[0]?.[2]).not.toBe(keyOf(twice, "one"));
+    });
+
+    it.each([
+      ["the other branch", "if ready\n  a = two\nend"],
+      ["a rescue", "begin\n  require 'oj'\n  a = two\nrescue LoadError\nend"],
+      ["the error of a rescue", "begin\n  two\nrescue => a\nend"],
+      ["a loop", "for a in two\nend"],
+      ["an assignment to several names", "a, b = two"],
+      ["the rest of a list", "b, *a = two"],
+      ["a list in a list", "b, (a, c) = two"],
+      ["an operator", "a += two"],
+      ["the value of a condition", "show if (a = two)"],
+      ["a block", "two.each { |b| a = b }"],
+      ["a capture in a pattern", "case two\nin { name: a }\nend"],
+      ["a key in a pattern", "case two\nin { a: }\nend"],
+      ["a pattern after an arrow", "two => { a: }"],
+      ["a pattern with a type", "case two\nin String => a\nend"],
+      ["the rest of a pattern", "case two\nin [b, *a]\nend"],
+      ["the rest of a hash pattern", "case two\nin { b:, **a }\nend"],
+      ["a pattern that finds an element", "case two\nin [*, a, *]\nend"],
+      ["a named group", "/(?<a>\\d+)/ =~ two"],
+    ])(
+      "keeps its own key when %s gives it a value too",
+      async (_how, second) => {
+        const source = `def run\n  a = one\n${second}\n  show(a)\nend\n`;
+        const db = await factsFor(source);
+        const shown = rows(db, "callArg").filter(
+          ([call]) => textAt(source, call ?? "") === "show(a)",
+        );
+        expect(shown).toHaveLength(1);
+        expect(shown[0]?.[2]).not.toBe(keyOf(source, "one"));
+      },
+    );
   });
 
   it("binds a name to what an assignment writes", async () => {
@@ -1185,11 +1262,11 @@ describe("ruby value facts", () => {
       [
         "class C",
         "  def one",
-        "    query = A.new",
+        "    query ||= A.new",
         "  end",
         "",
         "  def two",
-        "    query = B.new",
+        "    query ||= B.new",
         "  end",
         "end",
         "",
@@ -1201,16 +1278,6 @@ describe("ruby value facts", () => {
         .map((row) => row[0])
         .filter((key) => key?.endsWith("#query")),
     ).toEqual([`${first}#query`, `${second}#query`]);
-  });
-
-  it("binds a local written once to what that write says", async () => {
-    const source = "def act\n  query = build\nend\n";
-    const db = await factsFor(source);
-    const [funcKey] = rows(db, "func")[0] ?? [];
-    expect(rows(db, "binds")).toContainEqual([
-      `${funcKey}#query`,
-      keyOf(source, "build"),
-    ]);
   });
 
   it("keeps a method's local out of what the file exports", async () => {
@@ -1352,8 +1419,8 @@ describe("ruby value facts", () => {
     const [funcKey] = rows(db, "func")[0] ?? [];
     const [[, join] = []] = rowsOf(db, "binds", lastKeyOf(source, "thing"));
     expect(rowsOf(db, "mayHold", join).map((row) => row[1])).toEqual([
-      keyOf(source, "Entity.all"),
       `${funcKey}#thing`,
+      keyOf(source, "Entity.all"),
     ]);
     expect(rowsOf(db, "writesAllStated", join)).toHaveLength(1);
     // Callers pass the parameter's own key a value, so no write goes on it.

@@ -20,11 +20,14 @@ async function factsOf(
   return { db, root: rootNode };
 }
 
-/** What the argument of `see` can be, as the source writes each value, and `?` for one it doesn't write. */
+/** What the argument of `see` can be. */
 async function seenIn(...lines: string[]): Promise<string[]> {
   const { db, root } = await factsOf(`${lines.join("\n")}\n`);
-  const read = seenReadIn(root);
+  return valuesAt(db, root, seenReadIn(root));
+}
 
+/** What a read can be, as the source writes each value, and `?` for one it doesn't write. */
+function valuesAt(db: Database, root: RbNode, read: RbNode): string[] {
   const values = new Set<string>();
   const found = new Set([readKey(FILE, read, enclosingDefinition(read))]);
   for (const key of found) {
@@ -307,6 +310,20 @@ describe("a read of a local written more than once", () => {
     expect(db.has("builtAgain", built)).toBe(true);
   });
 
+  it.each(["x += 2", "x ||= 2"])(
+    "has the value before `%s`, also when the method gives the result back",
+    async (last) => {
+      const { db, root } = await factsOf(`def run\n  x = 1\n  ${last}\nend\n`);
+      const [assignment] = root.descendantsOfType("operator_assignment");
+      const read = field(assignment as RbNode, "left") as RbNode;
+      expect(valuesAt(db, root, read)).toEqual(["1"]);
+    },
+  );
+
+  it("is a part of the list between brackets", async () => {
+    expect(await seenIn("x = 1", "x = 2", "y = Hash[*see(x)]")).toEqual(["2"]);
+  });
+
   it("is walked in a lambda that a class body writes", async () => {
     expect(
       await seenIn(
@@ -327,6 +344,26 @@ describe("a read of a local written more than once", () => {
         "end",
       ),
     ).toEqual(["1", "2"]);
+  });
+
+  it("has the key of the whole name when a write is under a syntax error", async () => {
+    const { root } = await factsOf("x = 1\nsee(x)\nrows.each do |r|\nx = 2\n");
+    const read = seenReadIn(root);
+    expect(readKey(FILE, read, enclosingDefinition(read))).toBe(`${FILE}#x`);
+  });
+
+  it("shares its key with the next read of the same value", async () => {
+    const { db, root } = await factsOf(
+      "x = 1\nsee(x)\nlog(x)\nx = 2\nsee(x)\n",
+    );
+    const [first, second, last] = root
+      .descendantsOfType("argument_list")
+      .map((list) => list.namedChildren[0] as RbNode);
+    const keyOf = (read: RbNode | undefined) =>
+      read === undefined ? null : readKey(FILE, read, null);
+    expect(keyOf(second)).toBe(keyOf(first));
+    expect(keyOf(last)).not.toBe(keyOf(first));
+    expect(db.lookup("binds", 0, String(keyOf(first)))).toHaveLength(1);
   });
 
   it("still says which name it reads", async () => {

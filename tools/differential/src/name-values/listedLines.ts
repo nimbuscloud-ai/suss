@@ -4,7 +4,7 @@
  * line of the program wrote what the caller passes.
  */
 
-import { nodeId, parsePython, rewrittenNamesOf } from "@suss/adapter-python";
+import { parsePython, rewrittenNamesOf } from "@suss/adapter-python";
 import {
   parseRuby,
   nodeId as rubyNodeId,
@@ -64,34 +64,47 @@ export async function pythonLinesListed(source: string): Promise<LinesSeen> {
   if (rewritten === null) {
     return new Map();
   }
-  const parameters = [...rewritten.names.values()].flatMap(({ parameter }) =>
-    parameter === null ? [] : [nodeId(PYTHON_FILE, parameter)],
+  const parameters = [...rewritten.names.values()].flatMap(
+    ({ key, parameter }) => (parameter === null ? [] : [key]),
   );
   return linesListed(source, {
-    points: rewritten.points,
+    points: rewritten.reads.points,
     parameters: new Set(parameters),
   });
 }
 
 const RUBY_FILE = "program.rb";
 
-/** The Ruby adapter reads each method by itself, and the file's own statements too. */
+/** What a block gets is from the line with the block, so only a method's parameters count as line 0. */
 export async function rubyLinesListed(source: string): Promise<LinesSeen> {
   const tree = await parseRuby(source);
-  const reads = new Map<string, string | null>();
-  const joins = new Map<string, readonly string[]>();
-  const parameters = new Set<string>();
-  for (const scope of [null, ...tree.rootNode.descendantsOfType("method")]) {
-    const rewritten = rubyRewrittenNamesOf(RUBY_FILE, tree, scope);
-    rewritten?.points.reads.forEach((point, read) => reads.set(read, point));
-    rewritten?.points.joins.forEach((inputs, join) => joins.set(join, inputs));
-    for (const { owner, writes } of rewritten?.names.values() ?? []) {
-      for (const { fromParameter, target } of writes) {
-        if (fromParameter && scope !== null && owner?.id === scope.id) {
-          parameters.add(rubyNodeId(RUBY_FILE, target));
-        }
-      }
-    }
+  const rewritten = rubyRewrittenNamesOf(RUBY_FILE, tree);
+  if (rewritten === null) {
+    return new Map();
   }
-  return linesListed(source, { points: { reads, joins }, parameters });
+  const { points } = rewritten.reads;
+  const { given } = rewritten.variables();
+  const parameters = new Set<string>();
+  const placeOf = (point: string): string => {
+    const write = given.get(point)?.write;
+    if (write?.fromParameter !== true) {
+      return point;
+    }
+    const place = rubyNodeId(RUBY_FILE, write.target);
+    const isOfMethod = write.at.parent?.type === "method_parameters";
+    if (isOfMethod) {
+      parameters.add(place);
+    }
+    return place;
+  };
+  const reads = [...points.reads].map(
+    ([read, point]) => [read, point === null ? null : placeOf(point)] as const,
+  );
+  const joins = [...points.joins].map(
+    ([join, inputs]) => [join, inputs.map(placeOf)] as const,
+  );
+  return linesListed(source, {
+    points: { reads: new Map(reads), joins: new Map(joins) },
+    parameters,
+  });
 }

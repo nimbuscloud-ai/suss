@@ -109,6 +109,7 @@ import {
   WHOLE_EXPORT_NAME,
 } from "./commonJs.js";
 import { directivesOf, jsxTagOf } from "./directives.js";
+import { folderFilesBehind, folderFilesNamed } from "./folderLoads.js";
 import { type GeneratedModules, NO_GENERATOR } from "./generatedModules.js";
 import {
   CONVERTING_GLOBALS,
@@ -124,7 +125,7 @@ import {
   importEqualsSpecifierOf,
 } from "./moduleLoads.js";
 import { keepsItsEntries, restParameterBehind } from "./restParameters.js";
-import { nameValuesIn } from "./rewrittenNames.js";
+import { nameValuesIn, type Span } from "./rewrittenNames.js";
 import { specifierTargets } from "./specifierTargets.js";
 
 import type { Database } from "@suss/datalog";
@@ -246,26 +247,29 @@ export function createNodeTable(
 }
 
 export function nodeId(node: Node): string {
+  const raw = node.compilerNode;
   // One string per node, shared by every fact that mentions it, where a
   // fresh one per call kept a copy in each fact.
-  const known = idByNode.get(node.compilerNode);
-  return known ?? rawNodeId(node.compilerNode, node.getSourceFile());
-}
-
-/** `nodeId`, for a compiler node of the file. */
-export function rawNodeId(raw: ts.Node, file: SourceFile): string {
   const known = idByNode.get(raw);
   if (known !== undefined) {
     return known;
   }
-  // Start alone is ambiguous: a call and its callee, or a declaration
-  // and its name, begin at the same offset. The end disambiguates.
-  const id = `${file.getFilePath()}:${raw.getStart(file.compilerNode)}-${raw.getEnd()}`;
+  const file = node.getSourceFile();
+  const start = raw.getStart(file.compilerNode);
+  const id = nodeIdAt({ start, end: raw.getEnd() }, file);
   idByNode.set(raw, id);
   return id;
 }
 
 const idByNode = new WeakMap<ts.Node, string>();
+
+/**
+ * `nodeId`, for a reader that has the place of a node. Start alone is
+ * ambiguous: a call and its callee, or a declaration and its name, begin
+ * at the same offset. The end disambiguates.
+ */
+export const nodeIdAt = ({ start, end }: Span, file: SourceFile): string =>
+  `${file.getFilePath()}:${start}-${end}`;
 
 /**
  * Module key for an import or re-export target: the resolved file path
@@ -425,10 +429,18 @@ function projectFileBehind(from: Node, specifier: string): string | null {
     : resolved;
 }
 
+/** Whether a node is a `require` of a project file, whichever file of a folder that is. */
+function requiresProjectFile(node: Node): boolean {
+  return (
+    requiredProjectFile(node) !== null ||
+    (folderFilesBehind(node)?.some((one) => one.gives === "exports") ?? false)
+  );
+}
+
 /** Whether a value is a `require` of a project file, or a variable set to one. */
 export function loadsProjectFile(node: Node): boolean {
   const value = Node.isVariableDeclaration(node) ? node.getInitializer() : node;
-  return value !== undefined && requiredProjectFile(value) !== null;
+  return value !== undefined && requiresProjectFile(value);
 }
 
 /**
@@ -437,12 +449,52 @@ export function loadsProjectFile(node: Node): boolean {
  * read off a namespace takes the import from what the member is read off.
  */
 function emitRequiredModule(db: Database, id: string, loads: Node): void {
-  if (loadOf(loads)?.gives !== "exports") {
-    return;
-  }
-  for (const [module, name] of runtimeImportsOf(loads) ?? []) {
+  const imported =
+    loadOf(loads)?.gives === "exports"
+      ? runtimeImportsOf(loads)
+      : folderImportsOf(loads);
+  for (const [module, name] of imported ?? []) {
     fact(db, "imports", id, module, name);
   }
+}
+
+type ImportedNames = ReadonlyArray<readonly [module: string, name: string]>;
+
+/**
+ * What a load in a loop imports from each file of a folder, and what a name
+ * is when the loop gives it a loaded module.
+ */
+function folderImportsOf(node: Node): ImportedNames | null {
+  const files = folderFilesBehind(node);
+  return (
+    files?.flatMap(({ file, gives }) =>
+      gives === "exports"
+        ? requiredNamesOf(file)
+        : [[file, NAMESPACE_IMPORT_NAME] as const],
+    ) ?? null
+  );
+}
+
+/**
+ * `loaded.register` is what each file a loop loads exports as `register`.
+ * The rules find the calls to a function from the import of the callee, so
+ * the read has to be one for `loaded.register(app)` to count.
+ */
+function emitFolderMember(
+  db: Database,
+  id: string,
+  read: PropertyAccessExpression,
+): void {
+  for (const { file } of folderFilesNamed(read.getExpression()) ?? []) {
+    fact(db, "imports", id, file, read.getName());
+  }
+}
+
+function requiredNamesOf(file: string): ImportedNames {
+  return [
+    [file, NAMESPACE_IMPORT_NAME],
+    [file, WHOLE_EXPORT_NAME],
+  ];
 }
 
 /**
@@ -452,21 +504,16 @@ function emitRequiredModule(db: Database, id: string, loads: Node): void {
  * gives whatever `module.exports` was set to, which for a package is what
  * `import x from "p"` gives.
  */
-function runtimeImportsOf(
-  loads: Node,
-): ReadonlyArray<readonly [module: string, name: string]> | null {
+function runtimeImportsOf(loads: Node): ImportedNames | null {
   const load = loadOf(loads);
   if (load === null) {
-    return null;
+    return folderImportsOf(loads);
   }
   const { specifier } = load;
   const file =
     load.gives === "exports" ? projectFileBehind(loads, specifier) : null;
   if (file !== null) {
-    return [
-      [file, NAMESPACE_IMPORT_NAME],
-      [file, WHOLE_EXPORT_NAME],
-    ];
+    return requiredNamesOf(file);
   }
   const key = compilerResolvedPathOf(loads, specifier) ?? specifier;
   const names =
@@ -483,13 +530,11 @@ function runtimeImportsOf(
  * does, or null for any other node. A project file gives null, since a
  * member of one may be a property of whatever it exports.
  */
-function packageMemberOf(
-  value: Expression,
-): ReadonlyArray<readonly [module: string, name: string]> | null {
+function packageMemberOf(value: Expression): ImportedNames | null {
   const read = peelValue(value);
   if (
     !Node.isPropertyAccessExpression(read) ||
-    requiredProjectFile(read.getExpression()) !== null
+    requiresProjectFile(read.getExpression())
   ) {
     return null;
   }
@@ -1164,6 +1209,7 @@ export function emitValue(
       emitValue(db, table, expression.getExpression()),
       memberReadName(expression),
     );
+    emitFolderMember(db, id, expression);
     if (isEnvironmentObject(table, expression)) {
       fact(db, "environmentObject", id);
     }
@@ -1540,6 +1586,7 @@ function emitBindingValues(
     const over = loopCollectionOf(declaration);
     if (over !== null) {
       fact(db, "elementOf", declarationId, emitValue(db, table, over));
+      emitRequiredModule(db, declarationId, declaration);
     }
     return;
   }
@@ -1789,19 +1836,20 @@ function emitPropertyTaken(
   const property = propertyTakenBy(element);
   // `const { runCli } = await import("./run.js")` is a named import
   // written at run time, so it is recorded as one.
-  const imported =
-    container === undefined || property === null
-      ? null
+  const taken =
+    container === undefined
+      ? folderImportsOf(owner)
       : runtimeImportsOf(container);
+  const imported = property === null ? null : taken;
   const id = nodeId(element);
-  if (container !== undefined && imported !== null && property !== null) {
+  if (imported !== null && property !== null) {
     for (const [module] of imported) {
       fact(db, "imports", id, module, property);
     }
 
     // `module.exports = { runCli }` gives the name to a property of the
     // value exported, which only a read off the module finds.
-    if (requiredProjectFile(container) !== null) {
+    if (container !== undefined && requiresProjectFile(container)) {
       const read = emitValue(db, table, container);
       fact(db, "readsProperty", id, read, property);
     }
@@ -2005,9 +2053,9 @@ export function emitReferenceFacts(
     if (Node.isVariableDeclaration(declaration)) {
       fact(db, "binds", referenceId, declarationId);
       emitBindingValues(db, table, declaration);
-      const initializer = declaration.getInitializer();
-      if (initializer !== undefined && !isWrittenAgain(declaration)) {
-        emitRequiredModule(db, referenceId, initializer);
+      if (!isWrittenAgain(declaration)) {
+        const loaded = declaration.getInitializer() ?? declaration;
+        emitRequiredModule(db, referenceId, loaded);
       }
       continue;
     }
@@ -2028,6 +2076,8 @@ export function emitReferenceFacts(
         emitParameterPropertyRead(db, table, referenceId, declaration);
       } else if (keepsWhatCallersPass(declaration)) {
         fact(db, "binds", referenceId, declarationId);
+        emitRequiredModule(db, declarationId, declaration);
+        emitRequiredModule(db, referenceId, declaration);
       } else {
         reassignedUnstated.add(declarationId);
       }
@@ -2043,6 +2093,8 @@ export function emitReferenceFacts(
     if (Node.isBindingElement(declaration)) {
       fact(db, "binds", referenceId, declarationId);
       emitBindingElementFacts(db, table, declaration);
+      emitRequiredModule(db, declarationId, declaration);
+      emitRequiredModule(db, referenceId, declaration);
       continue;
     }
 
@@ -2103,7 +2155,7 @@ function rewrittenValuesIn(
   }
   const values = nameValuesIn(file, {
     exitCalls: table.exitCalls,
-    keyOf: rawNodeId,
+    keyAt: nodeIdAt,
     stateValue: (value) => emitValue(db, table, value),
     noteNode: (node) => {
       const id = nodeId(node);

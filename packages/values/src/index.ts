@@ -65,6 +65,7 @@ export {
   readingMethods,
   type Site,
   type Statement,
+  siteOfItsCalls,
   statementsOf,
   type Takes,
   type TemplatePart,
@@ -122,6 +123,29 @@ export {
   statedRequestPath,
   unreadInRoutePattern,
 } from "./routePath.js";
+export {
+  numbersOf,
+  onCall,
+  onList,
+  onRecord,
+  onText,
+  recordField,
+  recordText,
+  returnedForEach,
+  textAt,
+  textsOf,
+  withText,
+} from "./settledRows.js";
+export {
+  type CallInFile,
+  type ConditionFor,
+  type GivenValues,
+  itemsOf,
+  type NameSet,
+  type NamesGiven,
+  type ScopesOf,
+  TimesRun,
+} from "./timesRun.js";
 export {
   everyOption,
   hasNoEntries,

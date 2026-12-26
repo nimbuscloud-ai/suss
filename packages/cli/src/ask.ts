@@ -558,6 +558,7 @@ function unreadSupportNeeds(
 
     if (
       part.kind === "javascriptLeftOut" ||
+      part.kind === "loadedFilesLeftOut" ||
       part.kind === "sourceOutsideProjects"
     ) {
       lines.push(unreadLine(part));

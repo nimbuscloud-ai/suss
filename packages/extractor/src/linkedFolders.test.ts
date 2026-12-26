@@ -10,6 +10,7 @@ import {
   mayBeLink,
   mayHaveLinkIn,
   obstacleOnTheWay,
+  wouldBeInRepositoryOf,
 } from "./linkedFolders.js";
 import { NOTHING_UNREAD } from "./runUnread.js";
 
@@ -131,6 +132,35 @@ describe("the way to a folder outside git", () => {
     ]) {
       expect(linkOutOnTheWayTo(folder), folder).toBeNull();
     }
+  });
+});
+
+describe("whether a path would be in the repository", () => {
+  it("goes by the nearest folder that is there, and by where links lead", () => {
+    const base = path.join(work, "base");
+    fs.mkdirSync(path.join(base, "api"), { recursive: true });
+    fs.symlinkSync(work, path.join(base, "out"));
+    fs.symlinkSync("api", path.join(base, "in"));
+    fs.symlinkSync("gone", path.join(base, "nowhere"));
+
+    for (const [file, expected] of [
+      [".", true],
+      ["api", true],
+      ["not-there/api", true],
+      ["in/orders.ts", true],
+      ["..", false],
+      ["../not-there", false],
+      ["out", false],
+      ["out/not-there", false],
+      ["nowhere", false],
+    ] as const) {
+      const at = path.join(base, file);
+      expect(wouldBeInRepositoryOf(base, at), file).toBe(expected);
+    }
+  });
+
+  it("is false for every path when the run's own folder isn't there", () => {
+    expect(wouldBeInRepositoryOf(shut, path.join(shut, "api"))).toBe(false);
   });
 });
 

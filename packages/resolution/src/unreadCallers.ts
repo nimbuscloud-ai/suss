@@ -15,7 +15,7 @@
 import { lit, rule, variable as v } from "@suss/datalog";
 
 import { answersIn } from "./answerRows.js";
-import { fileOfKey } from "./entryReuse.js";
+import { fileOfKey } from "./nodeKey.js";
 
 import type { Database, Rule, Term } from "@suss/datalog";
 

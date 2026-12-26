@@ -142,6 +142,50 @@ the generated client declares the way it accepts one under
 modules for both, and `declaredByPackage` is the check on a declaration
 file.
 
+## Files that a loop loads from a folder
+
+Many apps list a folder when they start and load whatever is in it:
+
+```js
+for (const file of fs.readdirSync(routes)) {
+  require(path.join(routes, file))(app);
+}
+```
+
+No import says which files those are. `folderLoads.ts` works out what the
+argument of that `require` is each time through the loop, and states one
+`imports` fact for every file. The rules then go on from there as they do
+for a `require` that is written out, with no relation of their own for
+it. A rule that needs one answer finds several, and says nothing.
+
+`values/folderRows.ts` has what `fs.readdirSync`, `path.join`, `filter`
+and the glob libraries do to a value, along with `import.meta.glob` and
+`require.context`. `values/loopScopes.ts` says which loops and functions
+are around a place, and `TimesRun` in `@suss/values` lists the times.
+A mount in such a loop gets the prefix and the file of the same time from
+`discovery/folderMounts.ts`.
+
+Three things follow from reading the disk here:
+
+- The files are part of the program, so they have to be known before the
+  type checker starts. This reads one file's syntax and never asks the
+  checker, so a folder that comes in from another file stays unread.
+- A folder is a dependency like a file is. It's listed through
+  `RunReads`, so a file added there or removed makes the next run read
+  again what used the listing.
+- The compiled app lists `orders.js` where the source has `orders.ts`. If
+  a loop comes to no file under the names in the source, it's read again
+  under the compiled ones.
+
+A load stays unread when suss can't read it for one of the times. That
+includes a function that calls itself with a longer path every time, since
+those times never end. A file with no computed `require` or `import` in
+its text costs one search of that text.
+
+What it doesn't follow yet: a class that the loop loads and makes an
+object of, `new Route().mount(app)`; `import.meta.glob` with its `import`
+option; and a function that is passed `require.context`.
+
 ## Member reads are asked about late
 
 What `orders.list` refers to is a question for the type checker, and
@@ -573,28 +617,30 @@ log(url); // other
 ```
 
 Each read of a local written more than once binds to the value it has
-there. `rewrittenNames.ts` walks a file once, the first time somebody
-asks about such a local in it, and works this out for every read of
-every one the file has. When one write reaches a read, the read binds to
-that write's value. When several do, it binds to the point where their
-paths meet. That point has a `mayHold` row for each of them, and
-`writesAllStated` lets a rule step to every one.
+there. `rewrittenNames.ts` works this out for every such local of a file,
+the first time somebody asks about one of them. When one write reaches a
+read, the read binds to that write's value. When several do, it binds to
+the point where their paths meet. That point has a `mayHold` row for each
+of them, and `writesAllStated` lets a rule step to every one.
+
+It reads the bodies of the functions that declare the locals.
+[`src/body/`](../body/README.md) makes them, and
 [DESIGN.md](../../../../resolution/DESIGN.md#what-a-name-has-at-each-read)
-in the resolution package describes the walk, which the languages share,
-and `nameFlow.ts` says how each construct of TypeScript runs.
+in the resolution package describes the rest, which the languages share.
 
 A write whose value the source computes, as `count += 1` does, gives
 `writesUnstated` in place of a value. So do a loop variable, a `catch`
 variable and a name a pattern binds, which start as something no
 expression writes out. A `let` with no initializer is undefined until a
 write runs, and that start isn't counted as a write. A reader that needs
-to know asks `mayBeUnset`, which walks the file for that one variable and
-says whether a path gets to the read before any write.
+to know asks `mayBeUnset`, which reads the body for that one variable and
+says whether a path gets to the read before any write. After
+`if (!row) return`, no path does.
 
 Another module reads a name after this one has run, and after any of its
-functions may have. `export { url }` leads to the declaration, so the
-walk adds a read there, once the last statement is done, for each such
-name the module declares. `export default url` runs once and takes the
+functions may have. `export { url }` leads to the declaration, so there's
+a read there, once the last statement is done, for each such name the
+module declares. `export default url` runs once and takes the
 value `url` has at that moment, so it leads to the read in the statement.
 
 A read that no path gets to, such as one after a `return`, binds to the

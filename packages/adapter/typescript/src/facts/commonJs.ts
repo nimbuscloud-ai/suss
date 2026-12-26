@@ -122,7 +122,7 @@ function isMadeByCreateRequire(declaration: Node): boolean {
 }
 
 /** Whether a callee is Node's `require`, or one `createRequire` made, and not a function the project calls `require`. */
-function isModuleRequire(callee: Node): boolean {
+export function isModuleRequire(callee: Node): boolean {
   if (
     !Node.isIdentifier(callee) ||
     !requireNamesIn(callee.getSourceFile()).has(callee.getText())

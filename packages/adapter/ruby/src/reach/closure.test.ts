@@ -2141,6 +2141,55 @@ describe("the callbacks a write through a model runs", () => {
     );
   });
 
+  /** Whether a write through this receiver runs the model's callback. */
+  async function runsNormalize(line: string): Promise<boolean> {
+    write("app/models/application_record.rb", [
+      "class ApplicationRecord < ActiveRecord::Base",
+      "end",
+    ]);
+    write("app/models/account.rb", [
+      "class Account < ApplicationRecord",
+      "  before_save :normalize",
+      "",
+      "  def normalize",
+      "    Audit.where(kind: 'normalize')",
+      "  end",
+      "end",
+    ]);
+    writeThroughAccount(line);
+    const summaries = await extractRailsWithCallbacks();
+    return summaries.some(({ identity }) => identity.name === "normalize");
+  }
+
+  it.each([
+    "a = Account.new; a",
+    "@a = Account.new; @a",
+    "(@user.account || Account.new)",
+    "a = @user.account || Account.new; a",
+  ])("runs them for %s", async (receiver) => {
+    expect(await runsNormalize(`${receiver}.save`)).toBe(true);
+  });
+
+  // A call without arguments may be a property read, so the walk only asks
+  // about it when the rules could settle its receiver. One with arguments
+  // is always asked about, so the two tell whether that check is complete.
+  it.each([
+    "(@user ? Account.first : Account.new)",
+    "a = @user ? Account.first : Account.new; a",
+    "a = if @user then Account.first else Account.new end; a",
+    "a = case @user when 1 then Account.first else Account.new end; a",
+    "a = begin Account.new end; a",
+    "(@user && Account.new)",
+    "a = { one: Account.new }; a[:one]",
+    "a = { one: Account.new }; a[params[:id]]",
+    "a = [Account.new]; a[0]",
+  ])("treats %s the same with and without arguments", async (receiver) => {
+    const without = await runsNormalize(`${receiver}.save`);
+    expect(await runsNormalize(`${receiver}.save(validate: false)`)).toBe(
+      without,
+    );
+  });
+
   it("leaves one narrowed to another event off a write that does not cause it", async () => {
     write("app/models/application_record.rb", [
       "class ApplicationRecord < ActiveRecord::Base",

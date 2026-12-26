@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Database } from "@suss/datalog";
 import { global } from "@suss/recognize";
 import { factCallOps, factValueOps } from "@suss/recognize/ops";
+import { hasNoSource } from "@suss/resolution";
 
 import { bindEnvFacts, envFactsIn } from "./envReads.js";
 import { pythonFactSource } from "./factSource.js";
@@ -199,6 +200,55 @@ describe("the Python fact source", () => {
       }),
     ).toBe(false);
     expect(source.typedAs?.(callAt("other.first()"), query)).toBe(false);
+  });
+
+  it("finds the one class that a name has where two branches meet", async () => {
+    const tree = await parsePython(
+      [
+        "class Order:",
+        "    pass",
+        "",
+        "class Invoice:",
+        "    pass",
+        "",
+        "def load(db, old, late):",
+        "    if old:",
+        "        model = Order",
+        "    else:",
+        "        model = Order",
+        "    db.query(model)",
+        "    if late:",
+        "        other = Order",
+        "    else:",
+        "        other = Invoice",
+        "    db.get(other)",
+      ].join("\n"),
+    );
+    const root = tree.rootNode;
+    const db = factsForFile({
+      file: FILE,
+      root,
+      module: bindModule(root),
+      packs: [],
+    });
+    const source = pythonFactSource(db);
+    const classAfter = (read: string) => {
+      const [, join] =
+        db
+          .facts("binds")
+          .find(
+            ([key, value]) =>
+              source.textOf(String(key)) === read && hasNoSource(String(value)),
+          ) ?? [];
+      expect(join).toBeDefined();
+      const found = source.classKeyOf?.(String(join), []);
+      return typeof found === "string"
+        ? source.textOf(found).split("\n")[0]
+        : found;
+    };
+
+    expect(classAfter("model")).toBe("class Order:");
+    expect(classAfter("other")).toBeNull();
   });
 
   it("gives the module an import statement spells, and nothing for a name the file assigns", async () => {

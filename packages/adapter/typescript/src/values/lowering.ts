@@ -52,6 +52,7 @@ import type {
   Block,
   CaseClause,
   DefaultClause,
+  FunctionExpression,
   FunctionLikeDeclaration,
   ObjectBindingPattern,
   ParameterDeclaration,
@@ -737,6 +738,14 @@ function isPathStatement(node: Node): boolean {
 }
 
 function siteOf(node: Node): Site<Node> | null {
+  return siteUnder(node, isRoot);
+}
+
+/** The code of its own that a node is in, and the statements that lead to it there. */
+export function siteUnder(
+  node: Node,
+  isRoot: (node: Node) => boolean,
+): Site<Node> | null {
   const path: Node[] = [];
   let current: Node = node;
   for (;;) {
@@ -765,14 +774,19 @@ function functionOf(node: Node): FunctionShape<Node> | null {
   if (Node.isSourceFile(node)) {
     return { parameters: [], body: node.getStatements() };
   }
-  if (!Node.isFunctionLikeDeclaration(node)) {
-    return null;
-  }
-  const parameters = node.getParameters().flatMap(parametersOf);
-  const body = Node.isBodied(node)
-    ? node.getBody()
-    : Node.isBodyable(node)
-      ? node.getBody()
+  return Node.isFunctionLikeDeclaration(node) ? functionShapeOf(node) : null;
+}
+
+/** A function of any kind that has a body, a function expression among them. */
+export type FunctionNode = Node &
+  (FunctionLikeDeclaration | FunctionExpression);
+
+export function functionShapeOf(fn: FunctionNode): FunctionShape<Node> | null {
+  const parameters = fn.getParameters().flatMap(parametersOf);
+  const body = Node.isBodied(fn)
+    ? fn.getBody()
+    : Node.isBodyable(fn)
+      ? fn.getBody()
       : undefined;
   // A declaration without a body says nothing about what a call is
   // worth; run as an empty body it would spell the result "undefined".

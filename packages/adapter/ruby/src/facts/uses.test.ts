@@ -20,17 +20,15 @@ function builder(body: string[]): string {
   ].join("\n");
 }
 
-/** Where the local `app` goes, read the way a router reader would ask. */
+/** Where the local `app` goes, read the way a router reader would ask. Its reads have the key of the app it was given. */
 async function usesOfApp(body: string[]) {
-  const tree = await parseRuby(builder(body));
+  const source = builder(body);
+  const tree = await parseRuby(source);
   const db = new Database();
   emitValueFacts(db, "f.rb", tree.rootNode);
-  const appKey = db
-    .facts("binds")
-    .map((row) => String(row[0]))
-    .find((key) => key.endsWith("#app"));
-  expect(appKey, "the local was not bound").toBeDefined();
-  return usesOf(db, appKey as string);
+  const built = "Rack::Builder.new";
+  const start = source.indexOf(built);
+  return usesOf(db, `f.rb:${start}-${start + built.length}`);
 }
 
 describe("where a Ruby local goes", () => {
