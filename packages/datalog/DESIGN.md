@@ -535,7 +535,7 @@ looked for in another that isn't there. In
 `answer(x, m) <- asked(x), reads(x, o), imports(o, m)`, `o` is in no
 derived row until something imports it. A cache that keeps the answer
 has to know about `o`, since a later run may add that import. For such a
-caller, `notingLookups(program, asking)` adds this rule:
+caller, `notingLookups` adds this rule to the program:
 
 ```
 lookedUp(o) <- asked(x), reads(x, o)
