@@ -36,6 +36,14 @@ export interface TsconfigFileRead {
   refusedFolders: RefusedFolders;
   /** This file and every one its `extends` leads to, a missing one included. */
   configFiles: string[];
+  /** The patterns of its `exclude`, with `${configDir}` filled in. */
+  excludes: readonly string[];
+}
+
+// TypeScript keeps the patterns it read on the source file, and leaves them
+// out of its types.
+interface ReadPatterns {
+  configFileSpecs?: { validatedExcludeSpecs?: readonly string[] };
 }
 
 /** TypeScript's "File '{0}' not found.", which an `extends` that resolves to nothing reports. */
@@ -54,6 +62,7 @@ export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
       problems: problemsOf([error], tsConfigFilePath),
       refusedFolders: new Map(),
       configFiles: [tsConfigFilePath],
+      excludes: [],
     };
   }
 
@@ -82,13 +91,19 @@ export function readTsconfigFile(tsConfigFilePath: string): TsconfigFileRead {
       ...extendedFilesOf(parsed),
       ...missingWithoutEnding(problems),
     ],
+    excludes: sourceOf(parsed)?.configFileSpecs?.validatedExcludeSpecs ?? [],
   };
 }
 
 /** Every config the parse went through, as TypeScript lists them on the source file. */
 function extendedFilesOf(parsed: ts.ParsedCommandLine): readonly string[] {
-  const source = parsed.options.configFile as ts.TsConfigSourceFile | undefined;
-  return source?.extendedSourceFiles ?? [];
+  return sourceOf(parsed)?.extendedSourceFiles ?? [];
+}
+
+function sourceOf(
+  parsed: ts.ParsedCommandLine,
+): (ts.TsConfigSourceFile & ReadPatterns) | undefined {
+  return parsed.options.configFile as ts.TsConfigSourceFile | undefined;
 }
 
 /**

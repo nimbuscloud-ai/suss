@@ -3,11 +3,18 @@
  * tsconfigs it references.
  */
 
+import path from "node:path";
+
+import { isSameOrUnder } from "@suss/behavioral-ir/files";
+
 import { compiler } from "./compiler.js";
+import { javascriptOutside } from "./javascriptLeftOut.js";
+import { excludedBy } from "./refusedFolders.js";
 import { readTsconfigFile } from "./tsconfigFile.js";
 
 import type { TsconfigProblem } from "@suss/extractor";
 import type { ts } from "ts-morph";
+import type { JavaScriptOutside } from "./javascriptLeftOut.js";
 import type { RefusedFolders } from "./refusedFolders.js";
 
 /** The files and compiler options of a project, read once for a run. */
@@ -19,27 +26,79 @@ export interface ProjectRead {
 }
 
 /** A tsconfig's include set and options, and those of the tsconfigs it references. */
-export interface TsconfigRead extends ProjectRead {
+interface IncludeSet extends ProjectRead {
   /** Where it and the tsconfigs it references write compiled code. */
   outputDirectories: string[];
   /** Errors TypeScript reported reading it and the tsconfigs it references. */
   problems: TsconfigProblem[];
   /** The tsconfig, the ones it references, and every config those extend, a missing one included. */
   configFiles: string[];
-}
-
-/** Reads no source, so a cache hit never pays for the bootstrap. */
-export function readTsconfigFileList(tsConfigFilePath: string): string[] {
-  return parseTsconfig(tsConfigFilePath).fileNames;
+  /** The patterns of its own `exclude`. */
+  excludes: readonly string[];
+  /** False when TypeScript couldn't read it as JSON. */
+  wasRead: boolean;
 }
 
 /**
- * The include set and the options, from one walk of the directories. It
- * doesn't read any source, so a run the cache serves can still say what
- * TypeScript could not read and what the tsconfig leaves out.
+ * What a run reads of a folder through a tsconfig, with the JavaScript it
+ * reads although the tsconfig doesn't include it. The folder's
+ * package.json is one of the `configFiles`.
  */
-export function readTsconfig(tsConfigFilePath: string): TsconfigRead {
+export interface TsconfigRead extends IncludeSet {
+  javascriptOutside: JavaScriptOutside;
+}
+
+/** What the tsconfig includes, without a look at the JavaScript next to it. A run given its files by name needs no more. */
+export function readIncludeSet(tsConfigFilePath: string): IncludeSet {
   return parseTsconfig(tsConfigFilePath);
+}
+
+/** Doesn't parse any source, so a cache hit never pays for the bootstrap. */
+export function readTsconfigFileList(
+  tsConfigFilePath: string,
+  folder?: string,
+): string[] {
+  return readTsconfig(tsConfigFilePath, folder).fileNames;
+}
+
+/**
+ * The files and the options, for a run of `folder`. A folder with the
+ * tsconfig in it or below it narrows nothing. No source is parsed here, so
+ * a run the cache serves can still say what the tsconfig leaves out.
+ */
+export function readTsconfig(
+  tsConfigFilePath: string,
+  folder?: string,
+): TsconfigRead {
+  const included = parseTsconfig(tsConfigFilePath);
+  const directory = path.dirname(tsConfigFilePath);
+  const root =
+    folder === undefined || isSameOrUnder(directory, folder)
+      ? directory
+      : folder;
+  const listed = {
+    ...included,
+    // It says whether the JavaScript there is part of the app.
+    configFiles: [...included.configFiles, path.join(root, "package.json")],
+  };
+  const outside = javascriptOutside(root, {
+    tsconfig: tsConfigFilePath,
+    includes: listed.fileNames,
+    outputDirectories: listed.outputDirectories,
+    isExcluded: excludedBy(directory, listed.excludes),
+    allowJs: listed.options.allowJs,
+    wasRead: listed.wasRead,
+  });
+  if (outside.read === null) {
+    return { ...listed, javascriptOutside: outside };
+  }
+
+  return {
+    ...listed,
+    fileNames: [...listed.fileNames, ...outside.read.files],
+    options: { ...listed.options, allowJs: true },
+    javascriptOutside: outside,
+  };
 }
 
 /**
@@ -50,9 +109,9 @@ export function readTsconfig(tsConfigFilePath: string): TsconfigRead {
 function parseTsconfig(
   tsConfigFilePath: string,
   seen: Set<string> = new Set(),
-): TsconfigRead {
+): IncludeSet {
   seen.add(tsConfigFilePath);
-  const { parsed, problems, refusedFolders, configFiles } =
+  const { parsed, problems, refusedFolders, configFiles, excludes } =
     readTsconfigFile(tsConfigFilePath);
   if (parsed === null) {
     return {
@@ -62,6 +121,8 @@ function parseTsconfig(
       problems,
       refusedFolders,
       configFiles,
+      excludes,
+      wasRead: false,
     };
   }
 
@@ -75,6 +136,8 @@ function parseTsconfig(
       problems,
       refusedFolders,
       configFiles,
+      excludes,
+      wasRead: true,
     };
   }
   const referenced = (parsed.projectReferences ?? [])
@@ -103,6 +166,8 @@ function parseTsconfig(
       ...configFiles,
       ...referenced.flatMap((reference) => reference.configFiles),
     ],
+    excludes,
+    wasRead: true,
   };
 }
 
@@ -115,7 +180,7 @@ function parseTsconfig(
  */
 function admittingReferencedJavaScript(
   options: ts.CompilerOptions,
-  referenced: ReadonlyArray<TsconfigRead>,
+  referenced: ReadonlyArray<IncludeSet>,
 ): ts.CompilerOptions {
   const allowed = referenced.some(
     (reference) =>

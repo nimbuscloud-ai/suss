@@ -1,6 +1,6 @@
 // A project written in JavaScript with a tsconfig that includes only its
-// typed files. Every command that reads the project says what the
-// tsconfig leaves out, and a stray script or two goes in the JSON alone.
+// typed files. Every command that reads the project reads the JavaScript
+// too and says so, and says what the tsconfig keeps it from reading.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -14,11 +14,10 @@ import { emptyProjectFinding } from "./checkOutcome.js";
 import { extract } from "./extract.js";
 import { formatInitReport, inspectProject, withReadableCode } from "./init.js";
 import { initJson } from "./initReports.js";
-import { javascriptLeftOut } from "./javascriptLeftOut.js";
+import { javascriptReadLinesIn } from "./javascriptLeftOut.js";
+import { KeptAdapters } from "./keptAdapters.js";
 import { declaredReads, readProjectInto } from "./projectRead.js";
 import { unreadRecordIn } from "./summaryFolder.js";
-
-import type { JavaScriptLeftOut } from "@suss/behavioral-ir";
 
 let repo: string;
 let previousExitCode: typeof process.exitCode;
@@ -47,14 +46,6 @@ function write(files: Record<string, unknown>): void {
   }
 }
 
-function leftOut(): JavaScriptLeftOut | null {
-  return javascriptLeftOut(path.join(repo, "tsconfig.json"), repo);
-}
-
-const TYPED = {
-  "tsconfig.json": {},
-  "src/types.ts": "export type Id = string;",
-};
 const ROUTE = `const express = require("express");
 const app = express();
 app.get("/gadgets", (req, res) => res.json([]));
@@ -65,131 +56,21 @@ export const app = express();
 app.get("/health", (req, res) => { res.json({ ok: true }); });
 `;
 
-describe("the JavaScript a tsconfig leaves out", () => {
-  it("counts the app's own files and no test, tooling, bundle or dependency", () => {
-    write({
-      ...TYPED,
-      "src/orders.js": "",
-      "src/panel.jsx": "",
-      "src/job.mjs": "",
-      "src/orders.test.js": "",
-      "src/vendor.min.js": "",
-      "vite.config.js": "",
-      ".eslintrc.js": "",
-      "scripts/release.js": "",
-      "node_modules/left-pad/index.js": "",
-      "packages/other/package.json": {},
-      "packages/other/index.js": "",
-    });
+/** A route on one long line, the way a minifier writes it. */
+const BUILT = `var e=require("express"),a=e();a.get("/parts",(t,r)=>r.json([]));${"function f(t){return t.map(n=>n.id)}".repeat(20)}`;
 
-    expect(leftOut()).toEqual({
-      tsconfig: "tsconfig.json",
-      included: 1,
-      count: 3,
-      example: "src/job.mjs",
-    });
-  });
-
-  it("has nothing to say when the tsconfig includes the JavaScript", () => {
-    write({
-      "tsconfig.json": { compilerOptions: { allowJs: true } },
-      "src/orders.js": "",
-    });
-
-    expect(leftOut()).toBeNull();
-  });
-
-  it("doesn't count compiled code, in the output folder or beside its source", () => {
-    write({
-      "tsconfig.json": { compilerOptions: { outDir: "lib" }, include: ["src"] },
-      "package.json": { main: "lib/server.js" },
-      "src/server.ts": "export {};",
-      "src/server.js": "",
-      "src/view.tsx": "export {};",
-      "src/view.js": "",
-      "lib/server.js": "",
-    });
-
-    expect(leftOut()).toBeNull();
-  });
-
-  it("finds the output folder of a tsconfig the project's own references", () => {
-    write({
-      "tsconfig.json": {
-        files: [],
-        references: [{ path: "./tsconfig.app.json" }],
-      },
-      "tsconfig.app.json": {
-        compilerOptions: { composite: true, outDir: "lib" },
-        include: ["src"],
-      },
-      "src/server.ts": "export {};",
-      "lib/server.js": "",
-    });
-
-    expect(leftOut()).toBeNull();
-  });
-
-  it("still counts files when the output folder is the project itself", () => {
-    write({
-      ...TYPED,
-      "tsconfig.json": { compilerOptions: { outDir: "." } },
-      "src/orders.js": "",
-    });
-
-    expect(leftOut()?.count).toBe(1);
-  });
-
-  it.each([
-    ["main", { main: "./app/server" }, "app"],
-    ["bin", { bin: { gadgets: "app/server.js" } }, "bin"],
-    ["both", { main: "app/server.js", bin: "app/server.js" }, "app"],
-    ["exports", { exports: { ".": { require: "./app/server.js" } } }, "app"],
-    [
-      "a start script",
-      { scripts: { "start-it": "node app/server.js" } },
-      "app",
-    ],
-    ["a dev script", { scripts: { dev: "nodemon 'app/server.js' -w" } }, "app"],
-  ])(
-    "gives the file package.json points to through %s",
-    (_how, manifest, entry) => {
-      write({
-        ...TYPED,
-        "package.json": manifest,
-        "app/a.js": "",
-        "app/server.js": "",
-      });
-
-      expect(leftOut()).toMatchObject({
-        count: 2,
-        example: "app/server.js",
-        entry,
-      });
-    },
-  );
-
-  it("takes index.js as the entry of a package without a main", () => {
-    write({ ...TYPED, "package.json": {}, "a.js": "", "index.js": "" });
-
-    expect(leftOut()).toMatchObject({ example: "index.js", entry: "app" });
-  });
-
-  it("doesn't take a file a build script runs as an entry", () => {
-    write({
-      ...TYPED,
-      "package.json": { scripts: { build: "node pack.js" } },
-      "pack.js": "",
-    });
-
-    expect(leftOut()).toMatchObject({ count: 1, example: "pack.js" });
-    expect(leftOut()).not.toHaveProperty("entry");
-  });
-});
+interface RepoRead {
+  stderr: string;
+  output: string;
+  routes: string[];
+}
 
 async function extractRepo(
-  files?: string[],
-): Promise<{ stderr: string; output: string }> {
+  options: Pick<
+    Parameters<typeof extract>[0],
+    "files" | "noCache" | "kept"
+  > = {},
+): Promise<RepoRead> {
   const output = path.join(repo, "summaries", "code.json");
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const original = process.stderr.write.bind(process.stderr);
@@ -204,12 +85,19 @@ async function extractRepo(
       frameworks: ["express"],
       noCache: true,
       output,
-      ...(files === undefined ? {} : { files }),
+      ...options,
     });
-    return { stderr, output };
+    return { stderr, output, routes: routesIn(output) };
   } finally {
     process.stderr.write = original;
   }
+}
+
+function routesIn(output: string): string[] {
+  const text = fs.readFileSync(output, "utf8");
+  return ["/gadgets", "/health", "/parts"].filter((route) =>
+    text.includes(`"${route}"`),
+  );
 }
 
 function checkReport(output: string): {
@@ -228,8 +116,8 @@ function checkReport(output: string): {
   return { unread, text: fs.readFileSync(report, "utf8") };
 }
 
-const SAID =
-  "tsconfig.json includes 1 file here and leaves out 1 JavaScript file, server.js, which package.json points to.";
+const READ =
+  "suss reads 1 JavaScript file that tsconfig.json doesn't include, server.js, which package.json points to. To leave it out, add the file to the `exclude` in that tsconfig, or set its `allowJs` to false.";
 const EXPRESS_APP = {
   "tsconfig.json": {},
   "package.json": {
@@ -240,29 +128,31 @@ const EXPRESS_APP = {
   "src/app.ts": TYPED_ROUTE,
   "server.js": ROUTE,
 };
+const TURNED_OFF = {
+  ...EXPRESS_APP,
+  "tsconfig.json": { compilerOptions: { allowJs: false } },
+};
 
-describe("an extract through a tsconfig that leaves out JavaScript", () => {
-  it("says so, records it beside the summaries, and leaves the exit code alone", async () => {
+describe("an extract through a tsconfig that doesn't include the JavaScript", () => {
+  it("reads it and says so in one line", async () => {
     write(EXPRESS_APP);
 
-    const { stderr, output } = await extractRepo();
+    const { stderr, output, routes } = await extractRepo();
 
-    expect(stderr).toContain(SAID);
-    expect(stderr).toContain("set `allowJs` in that tsconfig");
+    expect(routes).toEqual(["/gadgets", "/health"]);
+    expect(stderr.split("\n").filter((line) => line === READ)).toHaveLength(1);
+    expect(partsBeside(output, "javascriptLeftOut")).toEqual([]);
     expect(process.exitCode).toBeUndefined();
-    expect(partsBeside(output, "javascriptLeftOut")).toEqual([
-      expect.objectContaining({
-        workspace: "gadgets",
-        directory: ".",
-        tsconfig: "tsconfig.json",
-        count: 1,
-        example: "server.js",
-        entry: "app",
-      }),
-    ]);
-    expect(checkReport(output).text).toContain(
-      "the project root: 1 JavaScript file, server.js, which package.json points to, because tsconfig.json doesn't include it.",
-    );
+  });
+
+  it("reads an app whose tsconfig doesn't include any file", async () => {
+    write({ ...EXPRESS_APP, "tsconfig.json": { files: [] } });
+
+    const { stderr, routes } = await extractRepo();
+
+    expect(routes).toEqual(["/gadgets"]);
+    expect(stderr).toContain(READ);
+    expect(process.exitCode).toBeUndefined();
   });
 
   it.each([
@@ -275,9 +165,10 @@ describe("an extract through a tsconfig that leaves out JavaScript", () => {
       "server.js": 'console.log("seeded");\n',
     });
 
-    const { stderr, output } = await extractRepo();
+    const { stderr, output, routes } = await extractRepo();
     const { unread, text } = checkReport(output);
 
+    expect(routes).toEqual(["/health"]);
     expect(stderr).not.toContain("JavaScript file");
     expect(text).not.toContain("JavaScript file");
     expect(unread.map(({ part }) => part.kind)).toContain("javascriptLeftOut");
@@ -296,32 +187,208 @@ describe("an extract through a tsconfig that leaves out JavaScript", () => {
     ]);
   });
 
-  it("doesn't say it for a run given its files by name", async () => {
+  it("reads only the given files for a run that gets them by name", async () => {
     write(EXPRESS_APP);
 
-    const { output } = await extractRepo([path.join(repo, "src/app.ts")]);
+    const { stderr, output, routes } = await extractRepo({
+      files: [path.join(repo, "src/app.ts")],
+    });
 
+    expect(routes).toEqual(["/health"]);
+    expect(stderr).not.toContain("JavaScript file");
     expect(partsBeside(output, "javascriptLeftOut")).toEqual([]);
   });
 
-  it("points at the JavaScript, once, when the tsconfig includes nothing", async () => {
-    write({ ...EXPRESS_APP, "tsconfig.json": { files: [] } });
+  it("leaves out a file a build tool wrote, and says how to read it", async () => {
+    write({ ...EXPRESS_APP, "assets/main-B0rG.js": BUILT });
+
+    const { stderr, routes } = await extractRepo();
+    const named = await extractRepo({
+      files: [path.join(repo, "assets/main-B0rG.js")],
+    });
+
+    expect(routes).toEqual(["/gadgets", "/health"]);
+    expect(stderr).toContain(
+      `${READ}\nsuss leaves out 1 more JavaScript file, assets/main-B0rG.js, because a build tool wrote it. To read it, pass it to \`suss extract\` with --files.\n`,
+    );
+    expect(named.routes).toEqual(["/parts"]);
+  });
+
+  it.each([
+    ["follows", EXPRESS_APP, true],
+    ["doesn't follow, once that's turned off,", TURNED_OFF, false],
+  ])(
+    "%s a call from a file the tsconfig includes into one it doesn't",
+    async (_does, app, isFollowed) => {
+      write({
+        ...app,
+        "src/app.ts": `import express from "express";
+import { priceOf } from "../lib/prices.js";
+const app = express();
+app.get("/health", (req, res) => { res.json(priceOf(req.query.id)); });
+`,
+        "lib/prices.js": "export const priceOf = (id) => ({ id, price: 3 });",
+      });
+
+      const { output, routes } = await extractRepo();
+      const text = fs.readFileSync(output, "utf8");
+
+      expect(routes).toContain("/health");
+      expect(text.includes('"summary":"gadgets::lib/prices.js::priceOf"')).toBe(
+        isFollowed,
+      );
+    },
+  );
+
+  it("prints lines that a quiet command can pick out and repeat", async () => {
+    write({ ...EXPRESS_APP, "assets/main-B0rG.js": BUILT });
+
+    const { stderr } = await extractRepo();
+    const lines = javascriptReadLinesIn(stderr).split("\n");
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(READ);
+    expect(lines[1]).toContain("assets/main-B0rG.js");
+  });
+
+  it("says so when the app that package.json points to is a built file", async () => {
+    write({
+      ...EXPRESS_APP,
+      "package.json": { name: "gadgets", main: "server.min.js" },
+      "server.js": "",
+      "server.min.js": BUILT,
+    });
+
+    const { stderr, output, routes } = await extractRepo();
+
+    expect(routes).toEqual(["/health"]);
+    expect(stderr).toContain(
+      "tsconfig.json includes 1 file here and leaves out 2 JavaScript files, such as server.min.js, which package.json points to, because a build tool wrote 1 of them. To read a built file, pass it to `suss extract` with --files.",
+    );
+    expect(checkReport(output).text).toContain(
+      "such as server.min.js, which package.json points to, because a build tool wrote 1 of them.",
+    );
+  });
+});
+
+describe("a second extract, after a change in such a project", () => {
+  const PARTS = ROUTE.replace("/gadgets", "/parts");
+  const readTwice = async (
+    how: Parameters<typeof extractRepo>[0],
+    change: Record<string, unknown>,
+  ): Promise<{ first: RepoRead; second: RepoRead }> => {
+    write(EXPRESS_APP);
+    const first = await extractRepo(how);
+    write(change);
+    how?.kept?.startRead();
+    return { first, second: await extractRepo(how) };
+  };
+
+  it.each([
+    ["with the cache", () => ({ noCache: false })],
+    ["in a server", () => ({ kept: new KeptAdapters() })],
+  ])("reads a new JavaScript file and counts it, %s", async (_how, how) => {
+    const { first, second } = await readTwice(how(), { "parts.js": PARTS });
+
+    expect(first.routes).toEqual(["/gadgets", "/health"]);
+    expect(first.stderr).toContain("suss reads 1 JavaScript file that");
+    expect(second.routes).toEqual(["/gadgets", "/health", "/parts"]);
+    expect(second.stderr).toContain("suss reads 2 JavaScript files that");
+  });
+
+  it.each([
+    ["with the cache", () => ({ noCache: false })],
+    ["in a server", () => ({ kept: new KeptAdapters() })],
+  ])(
+    "drops the JavaScript once somebody writes allowJs false, %s",
+    async (_how, how) => {
+      const { first, second } = await readTwice(how(), TURNED_OFF);
+
+      expect(first.routes).toEqual(["/gadgets", "/health"]);
+      expect(second.routes).toEqual(["/health"]);
+      expect(second.stderr).toContain("because it sets `allowJs` to false");
+    },
+  );
+
+  it("says the same when nothing changed", async () => {
+    const { first, second } = await readTwice({ noCache: false }, {});
+
+    expect(second.routes).toEqual(first.routes);
+    expect(second.stderr).toContain(READ);
+  });
+});
+
+describe("an extract through a tsconfig that says to leave JavaScript out", () => {
+  it.each([
+    [
+      "allowJs",
+      { compilerOptions: { allowJs: false } },
+      "because it sets `allowJs` to false. To read JavaScript too, take that out of the tsconfig, or pass `suss extract` another one with -p.",
+      "because tsconfig.json sets `allowJs` to false.",
+    ],
+    [
+      "exclude",
+      { exclude: ["server.js"] },
+      "because its `exclude` matches it. To read JavaScript too, take the files out of that `exclude`, or pass `suss extract` another tsconfig with -p.",
+      "because the `exclude` in tsconfig.json matches it.",
+    ],
+  ])(
+    "says so with %s, records it, and leaves the exit code alone",
+    async (_what, tsconfig, said, checked) => {
+      write({ ...EXPRESS_APP, "tsconfig.json": tsconfig });
+
+      const { stderr, output, routes } = await extractRepo();
+
+      expect(routes).toEqual(["/health"]);
+      expect(stderr).toContain(
+        `tsconfig.json includes 1 file here and leaves out 1 JavaScript file, server.js, which package.json points to, ${said}`,
+      );
+      expect(process.exitCode).toBeUndefined();
+      expect(partsBeside(output, "javascriptLeftOut")).toEqual([
+        expect.objectContaining({
+          workspace: "gadgets",
+          directory: ".",
+          tsconfig: "tsconfig.json",
+          count: 1,
+          example: "server.js",
+          entry: "app",
+        }),
+      ]);
+      expect(checkReport(output).text).toContain(
+        `the project root: 1 JavaScript file, server.js, which package.json points to, ${checked}`,
+      );
+    },
+  );
+
+  it("says it for a stray script too", async () => {
+    write({ ...TURNED_OFF, "package.json": { name: "gadgets" } });
+
+    const { stderr } = await extractRepo();
+
+    expect(stderr).toContain(
+      "leaves out 1 JavaScript file, server.js, because",
+    );
+  });
+
+  it("says it once when the tsconfig doesn't include any file", async () => {
+    write({
+      ...EXPRESS_APP,
+      "tsconfig.json": { files: [], compilerOptions: { allowJs: false } },
+    });
 
     const { stderr } = await extractRepo();
 
     expect(stderr.match(/doesn't include any file here/g)).toHaveLength(1);
     expect(stderr).toContain(
-      "tsconfig.json doesn't include any file here, and leaves out 1 JavaScript file, server.js, which package.json points to.",
+      "tsconfig.json doesn't include any file here, and leaves out 1 JavaScript file, server.js, which package.json points to, because it sets `allowJs` to false.",
     );
     expect(stderr).not.toContain("`include` and `files` patterns");
     expect(process.exitCode).toBe(1);
   });
 });
 
-describe("init and a bare check on a tsconfig that leaves out JavaScript", () => {
-  it("prints it under the commands and puts it in the JSON", async () => {
-    write(EXPRESS_APP);
-
+describe("init and a bare check on such a project", () => {
+  const initOf = async (): Promise<{ text: string; project: unknown }> => {
     const report = withReadableCode(await inspectProject(repo));
     const json = initJson(
       repo,
@@ -330,19 +397,38 @@ describe("init and a bare check on a tsconfig that leaves out JavaScript", () =>
       >[1],
       [],
     );
+    const [project] = json.projects as unknown[];
+    return { text: formatInitReport(report), project };
+  };
+  const SERVER = {
+    tsconfig: "tsconfig.json",
+    included: 1,
+    count: 1,
+    example: "server.js",
+    entry: "app",
+  };
 
-    expect(formatInitReport(report)).toContain(SAID);
-    expect(json.projects).toEqual([
-      expect.objectContaining({
-        javascriptLeftOut: {
-          tsconfig: "tsconfig.json",
-          included: 1,
-          count: 1,
-          example: "server.js",
-          entry: "app",
-        },
-      }),
-    ]);
+  it("says what an extract reads, and puts it in the JSON", async () => {
+    write(EXPRESS_APP);
+
+    const { text, project } = await initOf();
+
+    expect(text).toContain(READ);
+    expect(text).not.toContain("JavaScript left out");
+    expect(project).toMatchObject({ javascriptRead: SERVER });
+    expect(project).not.toHaveProperty("javascriptLeftOut");
+  });
+
+  it("says what an extract leaves out, and puts it in the JSON", async () => {
+    write(TURNED_OFF);
+
+    const { text, project } = await initOf();
+
+    expect(text).toContain("JavaScript left out");
+    expect(project).toMatchObject({
+      javascriptLeftOut: { ...SERVER, allowJs: false },
+    });
+    expect(project).not.toHaveProperty("javascriptRead");
   });
 
   it("keeps a stray script out of what init prints", async () => {
@@ -351,22 +437,44 @@ describe("init and a bare check on a tsconfig that leaves out JavaScript", () =>
       "package.json": { dependencies: { express: "*" } },
     });
 
-    const report = withReadableCode(await inspectProject(repo));
+    const { text, project } = await initOf();
 
-    expect(report.javascriptLeftOut?.count).toBe(1);
-    expect(formatInitReport(report)).not.toContain("JavaScript left out");
+    expect(project).toMatchObject({ javascriptLeftOut: { count: 1 } });
+    expect(text).not.toContain("JavaScript");
   });
 
-  it("tells a project whose tsconfig includes nothing how to read its JavaScript", () => {
-    write({ ...EXPRESS_APP, "tsconfig.json": { files: [] } });
+  it.each([
+    ["suggests", {}, ["fetch", "node"]],
+    ["doesn't suggest", { allowJs: false }, []],
+  ])(
+    "%s the packs for a call in the JavaScript, with the options %j",
+    async (_says, compilerOptions, expected) => {
+      write({
+        "tsconfig.json": { compilerOptions, include: ["src/*.ts"] },
+        "package.json": { name: "gadgets", main: "client.js" },
+        "src/types.ts": "export type Id = string;",
+        "client.js": 'fetch("/gadgets").then((res) => res.json());',
+      });
+
+      const { suggestions } = withReadableCode(await inspectProject(repo));
+
+      expect(suggestions.map(({ name }) => name)).toEqual(expected);
+    },
+  );
+
+  it("tells a project that turned it off how to read its JavaScript", () => {
+    write({
+      ...EXPRESS_APP,
+      "tsconfig.json": { files: [], compilerOptions: { allowJs: false } },
+    });
 
     const finding = emptyProjectFinding(repo);
 
     expect(finding.kind).toBe("noPackMatched");
     expect(finding.description).toBe(
-      `suss didn't find a file to read in ${repo}. tsconfig.json doesn't include any file here, and leaves out 1 JavaScript file, server.js, which package.json points to. There is nothing to read or compare.`,
+      `suss didn't find a file to read in ${repo}. tsconfig.json doesn't include any file here, and leaves out 1 JavaScript file, server.js, which package.json points to, because it sets \`allowJs\` to false. There is nothing to read or compare.`,
     );
-    expect(finding.remedy).toContain("set `allowJs` in that tsconfig");
+    expect(finding.remedy).toContain("take that out of the tsconfig");
   });
 
   it("records it for a folder no read in the project covers", async () => {
@@ -375,7 +483,7 @@ describe("init and a bare check on a tsconfig that leaves out JavaScript", () =>
         '[project]\nname = "gadget-api"\ndependencies = ["fastapi"]\n',
       "main.py":
         'from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get("/gadgets")\ndef gadgets():\n    return []\n',
-      "web/tsconfig.json": { files: [] },
+      "web/tsconfig.json": { files: [], compilerOptions: { allowJs: false } },
       "web/package.json": {
         name: "web",
         main: "server.js",

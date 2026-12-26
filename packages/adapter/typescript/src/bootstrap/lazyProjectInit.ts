@@ -31,6 +31,7 @@ import {
   collectPackNameGates,
   packIsUngated,
 } from "./preFilter.js";
+import { admitJavaScript } from "./refusedFiles.js";
 
 import type { PackTally, PatternPack } from "@suss/extractor";
 import type { ProjectRead } from "./tsconfigRead.js";
@@ -429,10 +430,8 @@ export function readFileText(
 }
 
 /**
- * Tell the project which files the run lists, and give it the options
- * that decide which of them the compiler takes in. A tsconfig project reads
- * its options from the tsconfig file itself, which for a solution-style
- * tsconfig leaves out what its references allow.
+ * Tells the project which files the run lists, and gives it the option that
+ * decides which of them the compiler takes in.
  */
 export function admitListedFiles(
   project: Project,
@@ -443,12 +442,7 @@ export function admitListedFiles(
     folder: path.resolve(folder),
     files: fileNames,
   });
-  if (
-    options.allowJs === true &&
-    project.getCompilerOptions().allowJs !== true
-  ) {
-    project.compilerOptions.set({ allowJs: true });
-  }
+  admitJavaScript(project, options);
 }
 
 interface FileImports {

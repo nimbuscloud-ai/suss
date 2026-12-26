@@ -7,7 +7,7 @@
 
 import { describeJavaScriptLeftOut } from "@suss/behavioral-ir";
 
-import { javascriptLeftOutOfRead } from "./javascriptLeftOut.js";
+import { javascriptOutsideAt } from "./javascriptLeftOut.js";
 
 export interface NothingMatched {
   /** One or two whole sentences. */
@@ -29,8 +29,9 @@ export function nothingMatchedMessage(
 }
 
 export function nothingMatchedIn(root: string): NothingMatched {
-  const leftOut = javascriptLeftOutOfRead(root);
-  if (leftOut === null || leftOut.included > 0) {
+  const { javascriptRead, javascriptLeftOut: leftOut } =
+    javascriptOutsideAt(root);
+  if (javascriptRead !== null || leftOut === null || leftOut.included > 0) {
     return {
       problem: `suss didn't find anything in ${root} that matches a pack.`,
     };

@@ -9,11 +9,13 @@
 export {
   findNearestTsconfig,
   isSkippedDirectory,
+  PROJECT_FILES,
   SKIP_DIRECTORIES,
   SOURCE_SUFFIXES,
   TSCONFIG_NAMES,
 } from "./bootstrap/sourceFolders.js";
 export {
+  readIncludeSet,
   readTsconfig,
   readTsconfigFileList,
   type TsconfigRead,

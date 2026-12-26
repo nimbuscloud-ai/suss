@@ -22,6 +22,13 @@ export const SOURCE_SUFFIXES = [
   ".cjs",
 ] as const;
 
+/** A folder with one of these is a project of its own. */
+export const PROJECT_FILES = [
+  "package.json",
+  "tsconfig.json",
+  "jsconfig.json",
+] as const;
+
 const SOURCE_EXTENSIONS = new Set<string>(SOURCE_SUFFIXES);
 
 /** Every source file under `rootDir`, skipping build output and dependencies. `refused` gets each folder the system didn't let suss list, with its error. */
