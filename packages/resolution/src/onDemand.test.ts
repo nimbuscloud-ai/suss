@@ -36,6 +36,7 @@ import {
   NAMESPACE_IMPORT_NAME,
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
+  TAKEN_OUT_QUESTION,
 } from "./index.js";
 import {
   ASKING_RELATIONS,
@@ -269,11 +270,16 @@ const arbAnyFacts = fc.array(
   { minLength: 100, maxLength: 300 },
 );
 
+/** `TAKEN_OUT_QUESTION` has no answer of its own. It only makes `HOLDERS_QUESTION` find more, so asking it here would change that one's answer. */
+const STANDS_ALONE = ASKING_RELATIONS.filter(
+  (asking) => asking !== TAKEN_OUT_QUESTION,
+);
+
 /** A question of any kind. Only one kind asks about a pair. */
 const arbQuestions = fc.array(
   fc
     .tuple(
-      fc.constantFrom(...ASKING_RELATIONS),
+      fc.constantFrom(...STANDS_ALONE),
       fc.constantFrom("a", "b", "c"),
       fc.constantFrom("a", "b", "c"),
     )
