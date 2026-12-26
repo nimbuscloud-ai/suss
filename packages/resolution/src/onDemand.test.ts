@@ -490,6 +490,30 @@ describe("deriving the resolution rules on demand", () => {
     );
   });
 
+  it("doesn't let one question change what another finds", () => {
+    // An answer stays after its question, so two questions can share one
+    // only when both fill it by the same rules.
+    const filledBy = new Map<string, Map<string, string[]>>();
+    for (const { head, body } of COMPLETE) {
+      const asked = body.filter(({ relation }) => ASKING.has(relation));
+      expect(asked.length, head.relation).toBeLessThan(2);
+      for (const question of asked) {
+        const byQuestion =
+          filledBy.get(head.relation) ?? new Map<string, string[]>();
+        filledBy.set(head.relation, byQuestion);
+        const rest = body.filter((literal) => literal !== question);
+        byQuestion.set(question.relation, [
+          ...(byQuestion.get(question.relation) ?? []),
+          JSON.stringify([head.terms, question.terms, rest]),
+        ]);
+      }
+    }
+    for (const [answer, byQuestion] of filledBy) {
+      const ways = [...byQuestion.values()].map((one) => one.sort().join());
+      expect(new Set(ways).size, answer).toBe(1);
+    }
+  });
+
   it("gives a question in a group everything it derives alone, whatever it asks", () => {
     // What work depended on is read from the rows behind its questions, so
     // a row missing here is an edit that a later run doesn't notice.

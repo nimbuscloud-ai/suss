@@ -1532,7 +1532,13 @@ heldBy(x, y)                     the value built at x is held at y: x
                                  returns it, a call to a method of its
                                  own listed in returnsReceiver, or a
                                  read of it off an object it is written
-                                 into, wherever that object goes
+                                 into, wherever that object goes. The
+                                 same goes for a parameter x and the
+                                 value that comes in there
+heldFurther(x, y)                the same, also past each call into a
+                                 function that is taken out of an object,
+                                 found by following what is called with
+                                 `writtenAs`
 writtenAs(x, z)                  x is the function or object literal z
                                  under another name, or as a member of
                                  an object, so a call of x runs z with
@@ -1542,9 +1548,6 @@ wantedHeldCall(x, c, n)          the method n is called on it at c
 wantedHeldArgument(x, c)         it is passed to the call c
 wantedHeldInto(x, c)             c is one of those, and goes to a project
                                  function whose parameter takes it
-wantedHeldTaken(x, c)            the same, found by following what c calls
-                                 with `writtenAs`, when `wantedTakenOut(x)`
-                                 is asked too
 wantedHeldStored(x, o)           it is held by the object o, stored on
                                  it, or stored under a key of it
 wantedHeldPartCall(x, c, n)      a method is called on its member n at c
@@ -1552,6 +1555,11 @@ wantedHeldPartArgument(x, c, r, n)  its member n, read at r, is passed
                                  to the call c
 wantedHeldPartPassed(x, r, n)    its member n, read at r, is passed on
                                  in any way `passedOn` counts
+wantedFurtherAt(x, y), ..        each of these for the places in
+                                 `heldFurther`
+wantedFurtherTaken(x, c)         the call c goes to a function that is
+                                 taken out of an object, and its parameter
+                                 takes the app
 ```
 
 A caller asks with `wantedHolders(x)` and reads the answer with
@@ -1561,13 +1569,15 @@ reader decides what each call means: a method the pack reads or lists
 as unable to serve, a library call the pack lists as one that runs the
 app as it is, or anything else, which may serve any path.
 
-A reader of routes doesn't ask `wantedTakenOut`. After
+`wantedFurtherHolders(x)` is the question that also follows the app
+into a function taken out of an object, and it fills the answers that
+start with `wantedFurther`. A reader of routes doesn't ask it. After
 `const { mountPages } = require("./pages")`, route discovery asks the
 function who calls it and doesn't find `mountPages(app)`, so the routes
 in there aren't listed. The call has to stay in the list of what wasn't
 read, or a request to one of them would be reported as going nowhere. A
 reader that looks for writes to an object finds them from the object's
-side, so it asks both.
+side, so it asks this one.
 
 Python and TypeScript ask this question. TypeScript reads the facts of
 every file a registering pack applies to before discovery starts, so
@@ -2573,6 +2583,16 @@ which is no change, so the demand on `nameHop` would never come back and
 the answer would miss the file. `queryFacts` therefore lists every
 relation a question fills that a cleared relation reads, and the
 answers the callers read are the only rows a closed group leaves behind.
+
+One question can't be an option of another. The questions of a group
+share their rows, and answers stay after the group, so a rule that reads
+two questions gives its rows to whoever asks only one of them. Following
+an app into a function taken out of an object used to be such an option.
+A reader that didn't want those places got them whenever an earlier one
+had asked for them. A question that goes further than another therefore
+has relations and answers of its own. Two questions can fill the same
+answer when both fill it by the same rules, and a test checks that for
+every answer.
 
 The order also decides what a new fact costs. A group keeps its demand,
 so the facts of every file read later are joined with it. The rule for

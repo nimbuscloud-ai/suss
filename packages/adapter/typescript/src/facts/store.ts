@@ -41,8 +41,10 @@ import {
   ELEMENTS_RUN_QUESTION,
   type ExplainStats,
   evaluatedValueOf,
+  FURTHER_HOLDERS_QUESTION,
   fallbackAroundOneUnder,
   type HandedInAt,
+  type HeldQuestion,
   type HeldUses,
   HOLDERS_QUESTION,
   NAMESPACE_IMPORT_NAME,
@@ -66,7 +68,6 @@ import {
   settledByKey,
   sourceLeavesOf,
   stateHandedIn,
-  TAKEN_OUT_QUESTION,
   type ValueUses,
   writtenAnswersFor,
   writtenStepOf,
@@ -194,8 +195,7 @@ type Question =
   | "wantedSubject"
   | "wantedUses"
   | "wantedExportsOf"
-  | typeof HOLDERS_QUESTION
-  | typeof TAKEN_OUT_QUESTION
+  | HeldQuestion
   | SourceQuestion;
 
 /** How far `heldUsesOf` follows a value. */
@@ -2048,20 +2048,20 @@ export class ResolutionStore {
     keys: readonly string[],
     { takenOut = false }: HeldUsesOptions = {},
   ): Map<string, HeldUses> {
+    const question = takenOut ? FURTHER_HOLDERS_QUESTION : HOLDERS_QUESTION;
     const files = new Set(
       keys.flatMap((key) => this.table.byId.get(key)?.getSourceFile() ?? []),
     );
     try {
       for (const key of keys) {
-        this.wantKey(HOLDERS_QUESTION, key);
-        if (takenOut) {
-          this.wantKey(TAKEN_OUT_QUESTION, key);
-        }
+        this.wantKey(question, key);
       }
       this.extractDemanded(
         [...files].flatMap((file) => this.readPossibleCallersOf(file)),
       );
-      return new Map(keys.map((key) => [key, readHeldUses(this.db, key)]));
+      return new Map(
+        keys.map((key) => [key, readHeldUses(this.db, key, question)]),
+      );
     } finally {
       this.forgetQuery();
     }

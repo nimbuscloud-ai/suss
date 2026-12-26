@@ -947,6 +947,34 @@ describe("a query rooted at a wrapped value", () => {
     expect([...sink.files]).toContain("/contract.ts");
   });
 
+  it("follows a value as far as it is asked to, whatever an earlier question followed", () => {
+    const project = projectOf({
+      "/setup.ts": `
+        const setup = (served: any) => { served.port = 80; };
+        export const helpers = { setup };
+      `,
+      "/main.ts": `
+        import { helpers } from "./setup";
+        const { setup } = helpers;
+        const server = { port: 0 };
+        setup(server);
+      `,
+    });
+    const literal = exportValue(project, "/main.ts", "server");
+    const placesIn = (store: ResolutionStore, takenOut: boolean) => {
+      store.extractFiles(project.getSourceFiles());
+      return store
+        .heldUsesOf([nodeId(literal)], { takenOut })
+        .get(nodeId(literal))?.places;
+    };
+    const alone = placesIn(new ResolutionStore(), false);
+    const store = new ResolutionStore();
+    const further = placesIn(store, true);
+
+    expect(further?.length).toBeGreaterThan(alone?.length ?? 0);
+    expect(placesIn(store, false)).toEqual(alone);
+  });
+
   it("records every search for callers, whoever asks and however often", () => {
     const project = projectOf({
       "/orders.ts": "export function get(run: any) { return run(); }",
