@@ -49,6 +49,16 @@
       "app": "shared-handlers",
       "language": "go",
       "reason": "suss has no Go adapter yet. The Go track adds the net/http and net/http client copy with its adapter."
+    },
+    {
+      "app": "pages",
+      "language": "rust",
+      "reason": "suss has no Rust adapter yet. The Rust track adds the axum and reqwest copy with its adapter."
+    },
+    {
+      "app": "pages",
+      "language": "go",
+      "reason": "suss has no Go adapter yet. The Go track adds the net/http and net/http client copy with its adapter, with the cursor read in the third part of a for."
     }
   ]
 }
