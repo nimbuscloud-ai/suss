@@ -65,6 +65,13 @@ describe("whether a file uses a library", () => {
     ["ruby", "faraday", 'require "faraday/retry"', true],
     ["ruby", "faraday", "Faraday.get(url)", true],
     ["ruby", "faraday", "class FaradayClient", false],
+    ["go", "gin", 'import "github.com/gin-gonic/gin"', true],
+    ["go", "gin", 'import (\n\tg "github.com/gin-gonic/gin"\n)', true],
+    ["go", "gin", 'import "github.com/gin-gonic/gin/binding"', true],
+    ["go", "chi", 'import "github.com/go-chi/chi/v5"', true],
+    ["go", "gin", 'import "github.com/gin-gonic/ginext"', false],
+    ["go", "gin", '// import "github.com/gin-gonic/gin"', false],
+    ["go", "gin", 'kind := "github.com/gin-gonic/gin"', false],
   ])("%s, the %s pack: %s", async (language, pack, text, uses) => {
     const used = packsUsedIn(
       [fileWith(text)],
@@ -164,6 +171,24 @@ const SERVING: Record<
       "class ApplicationController < ActionController::API\nend",
     ],
     not: ['Rails.logger.info("ready")', "class Order < ApplicationRecord\nend"],
+  },
+  gin: {
+    language: "go",
+    serves: ['import "github.com/gin-gonic/gin"'],
+    not: ['import "net/http"'],
+  },
+  chi: {
+    language: "go",
+    serves: [
+      'import (\n\t"net/http"\n\n\t"github.com/go-chi/chi/v5"\n)',
+      'import "github.com/go-chi/chi"',
+    ],
+    not: ['import "net/http"'],
+  },
+  "gorilla-mux": {
+    language: "go",
+    serves: ['import "github.com/gorilla/mux"'],
+    not: ['import "github.com/gorilla/sessions"'],
   },
 };
 

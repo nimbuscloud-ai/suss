@@ -1,0 +1,41 @@
+{
+  "packages": { "github.com/gin-gonic/gin": "v1.10.0" },
+  "routes": [
+    { "method": "GET", "path": "/abort-no-return", "statuses": [403] },
+    { "method": "GET", "path": "/abort-with-error", "statuses": [409] },
+    { "method": "GET", "path": "/admin/reports", "statuses": [200, 401, 403] },
+    {
+      "method": "GET",
+      "path": "/admin/reports/{}",
+      "statuses": [200, 401, 403, 404]
+    },
+    { "method": "GET", "path": "/admin/users", "statuses": [200, 401, 403] },
+    { "method": "GET", "path": "/after-use", "statuses": [200, 401] },
+    { "method": "*", "path": "/any", "statuses": [200] },
+    { "method": "GET", "path": "/before-use", "statuses": [200] },
+    { "method": "GET", "path": "/deferred", "statuses": [202] },
+    { "method": "GET", "path": "/either", "statuses": [200] },
+    { "method": "POST", "path": "/either", "statuses": [200] },
+    { "method": "GET", "path": "/factory", "statuses": [418] },
+    { "method": "GET", "path": "/handler", "statuses": [204] },
+    { "method": "POST", "path": "/hooks/paid", "statuses": [204, 401] },
+    { "method": "POST", "path": "/hooks/refunded", "statuses": [200, 401] },
+    { "method": "GET", "path": "/literal", "statuses": [203] },
+    { "method": "GET", "path": "/manifest", "statuses": [200] },
+    { "method": "GET", "path": "/no-return", "statuses": [200, 400] },
+    { "method": "GET", "path": "/nothing", "statuses": [200] },
+    { "method": "GET", "path": "/only-status", "statuses": [204] },
+    { "method": "GET", "path": "/open/orders", "statuses": [200] },
+    { "method": "GET", "path": "/orders", "statuses": [200] },
+    { "method": "POST", "path": "/orders", "statuses": [201, 422] },
+    { "method": "DELETE", "path": "/orders/{}", "statuses": [204, 404] },
+    { "method": "GET", "path": "/orders/{}", "statuses": [200, 404] },
+    { "method": "PATCH", "path": "/orders/{}", "statuses": [202, 400] },
+    { "method": "PUT", "path": "/orders/{}", "statuses": [200, 400] },
+    { "method": "GET", "path": "/redirect", "statuses": [302] },
+    { "method": "GET", "path": "/standard", "statuses": [410] },
+    { "method": "GET", "path": "/status-then-encode", "statuses": [202] },
+    { "method": "GET", "path": "/status-then-json", "statuses": [202] },
+    { "method": "GET", "path": "/writer", "statuses": [201] }
+  ]
+}

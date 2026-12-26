@@ -356,6 +356,9 @@ export const BUILTIN_FRAMEWORKS: Record<string, string> = {
   "go-net-http": "@suss/packs/go-net-http",
   "go-http": "@suss/packs/go-http",
   "database-sql": "@suss/packs/database-sql",
+  gin: "@suss/packs/gin",
+  chi: "@suss/packs/chi",
+  "gorilla-mux": "@suss/packs/gorilla-mux",
 };
 
 /**
@@ -393,6 +396,9 @@ export const PACK_LANGUAGE: Record<string, PackLanguage> = {
   "go-net-http": "go",
   "go-http": "go",
   "database-sql": "go",
+  gin: "go",
+  chi: "go",
+  "gorilla-mux": "go",
 };
 
 /** Which language's adapter reads the code this pack describes. The CLI may not run that adapter yet. */
