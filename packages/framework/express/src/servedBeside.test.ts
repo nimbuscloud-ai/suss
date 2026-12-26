@@ -12,11 +12,15 @@ import { createTestProject } from "@suss/test-project";
 import { expressFramework } from "./index.js";
 
 const PACKAGES = [
+  "@sentry/node",
   "@trpc/server",
   "express",
+  "express-openapi-validator",
+  "express-openid-connect",
   "helmet",
   "serve-favicon",
   "shop-payments",
+  "sirv",
   "swagger-ui-express",
 ];
 
@@ -60,6 +64,30 @@ describe("what a value from another package serves", () => {
       "nothing for middleware that hands every request on",
       `import helmet from "helmet"; app.use(helmet());`,
       [],
+    ],
+    [
+      "nothing for a package that is only on the list of middleware",
+      `import * as Sentry from "@sentry/node";
+       app.use(Sentry.expressErrorHandler());`,
+      [],
+    ],
+    [
+      "every path for middleware that serves some of its own",
+      `import { auth } from "express-openid-connect"; app.use(auth());`,
+      ["package * /{path*}"],
+    ],
+    [
+      "maybe some path for middleware that serves one with an option",
+      `import * as validator from "express-openapi-validator";
+       app.use(validator.middleware({ apiSpec }));`,
+      [
+        "package * /{path*} ? suss doesn't know whether the package express-openapi-validator serves routes",
+      ],
+    ],
+    [
+      "the files of a folder",
+      `import sirv from "sirv"; app.use("/files", sirv("public"));`,
+      ["static GET|HEAD /files/{path*}"],
     ],
     [
       "every path for a package that serves routes",

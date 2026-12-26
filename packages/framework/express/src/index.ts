@@ -205,6 +205,7 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
     { module: "express", names: ["static"], by: "static" },
     { module: "serve-static", names: ["default"], by: "static" },
     { module: "express-static-gzip", names: ["default"], by: "static" },
+    { module: "sirv", names: ["default"], by: "static" },
     {
       module: "http-proxy-middleware",
       names: ["createProxyMiddleware", "legacyCreateProxyMiddleware"],
