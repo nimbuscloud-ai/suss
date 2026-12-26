@@ -9,7 +9,12 @@
  * records and the checks.
  */
 
-import { EntryReuse, noteLookup, WatchedMap } from "@suss/resolution";
+import {
+  EntryReuse,
+  memberNamedAgain,
+  noteLookup,
+  WatchedMap,
+} from "@suss/resolution";
 
 import { instanceMethodsByName, singletonMethodsByName } from "./ast.js";
 import { filesDeclaring } from "./baseClass.js";
@@ -278,7 +283,7 @@ export function lookAgainIn(
     const space = id.indexOf(" ");
     const again = space === -1 ? undefined : table[id.slice(0, space)];
     return again === undefined
-      ? envLookupAgain(ctx.facts, id)
+      ? (memberNamedAgain(ctx.facts, id) ?? envLookupAgain(ctx.facts, id))
       : again(id.slice(space + 1));
   };
 }

@@ -78,7 +78,7 @@ export {
   type OneOfTypes,
 } from "./interfaceImplementations.js";
 export { type LoopedRead, loopedReadOf } from "./loopedRead.js";
-export { memberOf } from "./members.js";
+export { hasMemberNamed, memberNamedAgain, memberOf } from "./members.js";
 export { METHOD_SET_QUESTION } from "./methodSets.js";
 export {
   joinMountedPath,

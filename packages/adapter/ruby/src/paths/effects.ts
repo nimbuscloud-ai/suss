@@ -5,6 +5,7 @@
  */
 
 import { sharedGatingConditions, statementSites } from "@suss/extractor";
+import { classMemberName, hasMemberNamed } from "@suss/resolution";
 import { settledLiteralOf } from "@suss/values";
 
 import {
@@ -24,6 +25,7 @@ import {
 import { catchersIn } from "../caughtBy.js";
 import { claimedBodyOf, claimedIn, isClaimed } from "../claims.js";
 import { RUBY_EXCEPTIONS } from "../exceptionClasses.js";
+import { SUBSCRIPT_METHOD } from "../facts/languageWords.js";
 import { evaluatedValue } from "../values/evaluator.js";
 import {
   isBareMethodCall,
@@ -82,7 +84,7 @@ export function innerLinks(calls: readonly RbNode[]): ReadonlySet<number> {
     if (
       receiver === null ||
       !listed.has(receiver.id) ||
-      isArglessReceiverCall(receiver)
+      mayBeNoCall(receiver)
     ) {
       continue;
     }
@@ -96,8 +98,9 @@ export function innerLinks(calls: readonly RbNode[]): ReadonlySet<number> {
 /**
  * The calls to report out of everything a body writes: one per chain,
  * plus the calls only the walk can settle that `keeps` accepts. Those are
- * a call with no arguments, which may be a property read, and a link of
- * a chain, which may run a project method.
+ * a call with no arguments, which may be a property read, a subscript,
+ * which may take an entry out of a hash, and a link of a chain, which may
+ * run a project method.
  */
 export function callsReported(
   written: readonly RbNode[],
@@ -105,8 +108,23 @@ export function callsReported(
 ): RbNode[] {
   const links = innerLinks(written);
   return written.filter((call) =>
-    isArglessReceiverCall(call) || links.has(call.id) ? keeps(call) : true,
+    mayBeNoCall(call) || links.has(call.id) ? keeps(call) : true,
   );
+}
+
+/** Whether only what the receiver turns out to be says that this is a call. */
+export function mayBeNoCall(node: RbNode): boolean {
+  return isSubscript(node) || isArglessReceiverCall(node);
+}
+
+/** `config["PORT"]`, which runs the `[]` of config's class when it has one. */
+export function isSubscript(node: RbNode): boolean {
+  return node.type === "element_reference";
+}
+
+/** What a call is sent to, or null for one written as a bare name. */
+export function receiverOf(call: RbNode): RbNode | null {
+  return field(call, isSubscript(call) ? "object" : "receiver");
 }
 
 /**
@@ -118,6 +136,10 @@ export function callsReported(
 export function calleeMethodName(call: RbNode): string | undefined {
   if (readAsType(call) === "identifier") {
     return call.text;
+  }
+
+  if (isSubscript(call)) {
+    return SUBSCRIPT_METHOD;
   }
   const method = field(call, "method");
   if (method !== null) {
@@ -174,11 +196,14 @@ function isInherited(node: RbNode, inherited: InheritedMethods): boolean {
 
 function isCall(
   node: RbNode,
-  locals: ReadonlySet<string>,
-  inherited: InheritedMethods,
+  { locals, inherited, facts }: CallsWanted,
 ): boolean {
   if (node.type === "call") {
     return !isRaise(node) && !isInherited(node, inherited);
+  }
+
+  if (isSubscript(node)) {
+    return !isAssigned(node) && facts !== undefined && writesSubscripts(facts);
   }
   return (
     isBareMethodCall(node, locals) &&
@@ -187,10 +212,31 @@ function isCall(
   );
 }
 
+/** `config["PORT"] = port` runs `[]=`, which isn't read as a call. */
+function isAssigned(subscript: RbNode): boolean {
+  const { parent } = subscript;
+  return (
+    parent?.type === "left_assignment_list" ||
+    (parent?.type === "assignment" &&
+      field(parent, "left")?.id === subscript.id)
+  );
+}
+
+/** Whether any class of the run writes a `[]`, on its instances or on itself. */
+function writesSubscripts(facts: Database): boolean {
+  const onInstances = hasMemberNamed(facts, SUBSCRIPT_METHOD);
+  const onClasses = hasMemberNamed(facts, classMemberName(SUBSCRIPT_METHOD));
+  return onInstances || onClasses;
+}
+
+/** A body, and what decides which of its nodes are calls. */
+interface CallsWanted extends ReadableBody {
+  readonly inherited: InheritedMethods;
+}
+
 function collectCalls(
   node: RbNode,
-  read: ReadableBody,
-  inherited: InheritedMethods,
+  read: CallsWanted,
   found: RbNode[],
 ): RbNode[] {
   for (const child of children(node)) {
@@ -202,10 +248,10 @@ function collectCalls(
     ) {
       continue;
     }
-    if (isCall(child, read.locals, inherited)) {
+    if (isCall(child, read)) {
       found.push(child);
     }
-    collectCalls(child, read, inherited, found);
+    collectCalls(child, read, found);
   }
   return found;
 }
@@ -297,8 +343,7 @@ export function handedBlockCalls(
   const outer = moduleScopeBody(root);
   const claimed = claimedIn(root, facts);
   return handedBlocksIn(root, claimed, []).flatMap((block) =>
-    collectCalls(
-      block,
+    bodyCalls(
       {
         ...outer,
         body: block,
@@ -309,7 +354,7 @@ export function handedBlockCalls(
         ...(claimed === undefined ? {} : { claimed }),
       },
       inherited,
-      [],
+      facts,
     ),
   );
 }
@@ -336,19 +381,21 @@ function handedBlocksIn(
 /**
  * Every call this body makes. A raise does not count, and neither does a
  * call to a method the pack says the library defines. Calls with no
- * arguments are included, and `isArglessReceiverCall` identifies them so
- * each reader can decide whether they count.
+ * arguments are included, and so are the subscripts when `facts` says that
+ * a class of the run has a `[]`. `mayBeNoCall` identifies both, so each
+ * reader can decide whether they count.
  */
 export function bodyCalls(
   read: ReadableBody,
   inherited: InheritedMethods = NO_INHERITED_METHODS,
+  facts?: Database | undefined,
 ): RbNode[] {
-  return collectCalls(read.body, read, inherited, []);
+  return collectCalls(read.body, { ...read, inherited, facts }, []);
 }
 
-/** The callee as written, for a reader to match against. */
+/** The callee as written, for a reader to match against. A subscript's is the call it stands for, `config.[]`. */
 export function calleeText(call: RbNode): string {
-  const receiver = field(call, "receiver");
+  const receiver = receiverOf(call);
   const method = calleeMethodName(call);
   if (method === undefined) {
     return call.text;
@@ -378,7 +425,7 @@ export function argOf(node: RbNode, facts: Database | undefined): EffectArg {
  * not the one at its place. A key the call computes goes under its text.
  */
 function argsOf(call: RbNode, facts: Database | undefined): EffectArg[] {
-  const written = children(field(call, "arguments")).filter(
+  const written = argumentNodes(call).filter(
     (child) => child.type !== "comment",
   );
   const positional = written
@@ -395,6 +442,14 @@ function argsOf(call: RbNode, facts: Database | undefined): EffectArg[] {
   return Object.keys(fields).length === 0
     ? positional
     : [...positional, { kind: "keywords", fields }];
+}
+
+function argumentNodes(call: RbNode): readonly RbNode[] {
+  if (!isSubscript(call)) {
+    return children(field(call, "arguments"));
+  }
+  const object = receiverOf(call);
+  return children(call).filter((child) => child.id !== object?.id);
 }
 
 /**
@@ -461,14 +516,22 @@ export function moduleScopeInvocationEffects(
   ).map((site) => site.effect);
 }
 
-/** The same, for a body already read, such as a block a pack claims as a unit of its own. */
+/**
+ * The same, for a body already read, such as a block a pack claims as a
+ * unit of its own. `runFacts` say which subscripts are calls, for a reader
+ * that leaves the arguments as they are written and passes no `facts`.
+ */
 export function invocationSitesIn(
   read: ReadableBody,
   inherited: InheritedMethods = NO_INHERITED_METHODS,
   keepsArglessCall: (call: RbNode) => boolean = NO_ARGLESS_CALLS,
   facts?: Database | undefined,
+  runFacts: Database | undefined = facts,
 ): InvocationSite[] {
-  const calls = callsReported(bodyCalls(read, inherited), keepsArglessCall);
+  const calls = callsReported(
+    bodyCalls(read, inherited, runFacts),
+    keepsArglessCall,
+  );
   if (calls.length === 0) {
     return [];
   }

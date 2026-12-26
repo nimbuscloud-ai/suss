@@ -25,8 +25,12 @@ import type { Database } from "@suss/datalog";
 import type { BoundPythonFile } from "../boundFiles.js";
 import type { PyNode } from "../parser.js";
 
-/** The object a method call is made on, `repo` in `repo.get_one(1)`, or null for a call written as a name. */
+/** The object a method call is made on, `repo` in `repo.get_one(1)` or `repo[1]`, or null for a call written as a name. */
 export function receiverOf(call: PyNode): PyNode | null {
+  if (call.type === "subscript") {
+    return field(call, "value");
+  }
+
   const callee = field(call, "function");
   return callee?.type === "attribute" ? field(callee, "object") : null;
 }

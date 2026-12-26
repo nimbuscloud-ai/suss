@@ -52,7 +52,7 @@ import {
   spanOf,
 } from "../ast.js";
 import { claimedNodesOf, claimingMethodOf } from "../claims.js";
-import { bodyOfMethod, claimsFactsOf, rescueFactsOf } from "../discovery.js";
+import { bodyOfMethod, claimsFactsOf, runFactsOf } from "../discovery.js";
 import { exitingBranches } from "../exits.js";
 import { INVOKE_METHOD, SENDING_METHODS } from "../facts/languageWords.js";
 import { nodeId } from "../facts/values.js";
@@ -67,6 +67,8 @@ import {
   handedBlockCalls,
   innerLinks,
   isArglessReceiverCall,
+  isSubscript,
+  mayBeNoCall,
   methodBody,
   moduleScopeBody,
   placeOfEffect,
@@ -429,7 +431,7 @@ export async function reachedFunctions(
               options.exceptions,
               library,
               options.claimsIn,
-              rescueFactsOf(options),
+              runFactsOf(options),
             );
       const raw = libraryUnit(target, options, undefined, raises);
       dropPropertyReads(raw, propertyReadsByKey.get(key));
@@ -898,7 +900,7 @@ function bodyOf(source: ReachedFunction, options: ReachOptions): BodyCalls {
       ? reported(
           handedBlockCalls(
             source.node,
-            claimsFactsOf(options),
+            options.context.facts,
             options.inheritedMethods,
           ),
         )
@@ -907,7 +909,7 @@ function bodyOf(source: ReachedFunction, options: ReachOptions): BodyCalls {
   return {
     calls,
     walkSettles: written.filter(
-      (call) => isArglessReceiverCall(call) || links.has(call.id),
+      (call) => mayBeNoCall(call) || links.has(call.id),
     ),
     links,
     site,
@@ -928,13 +930,14 @@ function callsWrittenIn(
   run: ExampleRun | null,
   options: ReachOptions,
 ): RbNode[] {
+  const { facts } = options.context;
   if (run !== null) {
-    return exampleCalls(run, options.inheritedMethods).filter(
+    return exampleCalls(run, options.inheritedMethods, facts).filter(
       (call) => !run.isRunnerCall(call),
     );
   }
   const read = readableBodyOf(node, claimsFactsOf(options));
-  return read === null ? [] : bodyCalls(read, options.inheritedMethods);
+  return read === null ? [] : bodyCalls(read, options.inheritedMethods, facts);
 }
 
 /**
@@ -1000,7 +1003,9 @@ function localsOwnerOf(node: RbNode): RbNode | null {
  * The calls this body makes, out of the ones the round asked about. A
  * no-argument call whose receiver the rules settled on something in the
  * run is kept and resolved like any other call. Otherwise it is a
- * property read, with no invocation and no gap.
+ * property read, with no invocation and no gap. A subscript is kept only
+ * when it runs a `[]` the project writes, since on anything else it takes
+ * an entry out.
  */
 function callsMade(
   asked: readonly RbNode[],
@@ -1009,12 +1014,17 @@ function callsMade(
   spellings: CalleeSpellings,
   inExample: boolean,
 ): RbNode[] {
-  return asked.filter(
-    (call) =>
+  return asked.filter((call) => {
+    const site = siteFor(call);
+    if (isSubscript(call)) {
+      return resolveCallee(call, site, ctx, spellings).kind === "followed";
+    }
+    return (
       !isArglessReceiverCall(call) ||
-      readsAsACall(call, siteFor(call), ctx, spellings) ||
-      (inExample && readsTheObjectSetUp(call, siteFor(call), ctx, spellings)),
-  );
+      readsAsACall(call, site, ctx, spellings) ||
+      (inExample && readsTheObjectSetUp(call, site, ctx, spellings))
+    );
+  });
 }
 
 /**
@@ -1283,7 +1293,7 @@ function scanBody(
       }
       continue;
     }
-    if (isArglessReceiverCall(call) || link) {
+    if (mayBeNoCall(call) || link) {
       keptArgless.add(call.id);
     }
     follow(outcome.target);

@@ -27,7 +27,7 @@ import { returnTerminal } from "./exits.js";
 import { pythonFactSource } from "./factSource.js";
 import { callsRunBy } from "./facts/resolve.js";
 import { registerLambdaClaims } from "./lambdaClaims.js";
-import { expressionInvocationEffects, ownBodyCalls } from "./paths/effects.js";
+import { lambdaInvocationEffects } from "./paths/effects.js";
 import { resolutionKeyOf } from "./values/evaluator.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
@@ -274,7 +274,6 @@ function subUnitSummary(
   reading: ClaimReading,
 ): BehavioralSummary {
   const lambda = subUnit.func as PyNode;
-  const calls = ownBodyCalls(lambda, reading.facts);
   // A lambda is one expression, so none of its effects runs under a
   // condition and every one of them goes on its one branch.
   const besidesCalls = effectsBesidesCalls(
@@ -300,7 +299,7 @@ function subUnitSummary(
       {
         conditions: [],
         terminal: returnTerminal(null, range),
-        effects: expressionInvocationEffects(calls, reading.facts),
+        effects: lambdaInvocationEffects(lambda, reading.facts),
         ...(besidesCalls.length === 0 ? {} : { extraEffects: besidesCalls }),
         location: range,
         isDefault: true,

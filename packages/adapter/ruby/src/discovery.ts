@@ -222,16 +222,11 @@ export interface BodyReadOptions {
    */
   readonly claimsIn?: Database | undefined;
   /**
-   * The run's facts, which the environment chain reads a body's reads
-   * over. The reach walk reads a body without `facts` and sets this instead.
+   * The run's facts, for the readers `runFactsOf` lists. The reach walk
+   * reads a body without `facts`, so its arguments stay as they are
+   * written, and sets this instead.
    */
-  readonly environmentIn?: Database | undefined;
-  /**
-   * The run's facts, which the rescue reader follows a kept error and a
-   * splatted class list through. The reach walk reads a body without
-   * `facts` and sets this instead.
-   */
-  readonly rescuesIn?: Database | undefined;
+  readonly runFacts?: Database | undefined;
   /** Reads the classes a body raises and rescues. Without one, every class but Ruby's own is unread. */
   readonly exceptions?: RunExceptions | undefined;
   /** The pack's format switch, for an action or a filter, whose effects then get the guards its responses get. */
@@ -243,18 +238,15 @@ export function claimsFactsOf(read: BodyReadOptions): Database | undefined {
   return read.facts ?? read.claimsIn;
 }
 
-/** The facts the rescue reader reads a body's handlers over. */
-export function rescueFactsOf(
-  read: Pick<BodyReadOptions, "facts" | "rescuesIn">,
+/**
+ * The facts for what a body does wherever it is read from: the
+ * environment it reads, the errors its handlers keep, and the subscripts
+ * that run a method.
+ */
+export function runFactsOf(
+  read: Pick<BodyReadOptions, "facts" | "runFacts">,
 ): Database | undefined {
-  return read.facts ?? read.rescuesIn;
-}
-
-/** The facts the environment chain reads a body's reads over. */
-function environmentFactsOf(
-  read: Pick<BodyReadOptions, "facts" | "environmentIn">,
-): Database | undefined {
-  return read.facts ?? read.environmentIn;
+  return read.facts ?? read.runFacts;
 }
 
 export interface DiscoveryOptions extends BodyReadOptions {
@@ -1380,10 +1372,10 @@ export interface BodyToRead {
 export function effectsBesidesCalls(
   body: BodyToRead,
   database: readonly EffectAt[],
-  bodyRead: Pick<BodyReadOptions, "facts" | "jobs" | "environmentIn">,
+  bodyRead: Pick<BodyReadOptions, "facts" | "jobs" | "runFacts">,
 ): EffectAt[] {
   const { root, method, file, claimed } = body;
-  const environment = environmentFactsOf(bodyRead);
+  const environment = runFactsOf(bodyRead);
   const stdlib =
     environment === undefined
       ? { reads: [], writes: [] }
@@ -1418,6 +1410,7 @@ export function bodyOfMethod(
           bodyRead.inheritedMethods,
           EVERY_ARGLESS_CALL,
           facts,
+          runFactsOf(bodyRead),
         );
   const database =
     storage === undefined
@@ -1432,11 +1425,7 @@ export function bodyOfMethod(
     read,
     found.map((one) => one.at),
   );
-  const around = handlersIn(
-    method,
-    bodyRead.exceptions,
-    rescueFactsOf(bodyRead),
-  );
+  const around = handlersIn(method, bodyRead.exceptions, runFactsOf(bodyRead));
   const extra = found.map(({ effect, at }) => ({
     effect,
     site: siteOf(at),

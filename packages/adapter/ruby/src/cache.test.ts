@@ -916,6 +916,29 @@ describe("extractRubyProject's on-disk cache", () => {
       expect(cached).toBe(cold);
     });
 
+    it("calls a subscript's method after a class in another file starts to define it, and stops once it's gone", async () => {
+      const { files, packs } = shopProject();
+      const settings = (method: string) =>
+        `class Settings\n  def ${method}(name)\n    ENV.fetch("PAGE_SIZE")\n  end\nend\n`;
+      write("app/lib/settings.rb", settings("get"));
+      write(
+        "app/controllers/items_controller.rb",
+        'class ItemsController < ApplicationController\n  def index\n    config = Settings.new\n    render json: config["PAGE_SIZE"]\n  end\nend\n',
+      );
+      const diagnostics: CacheDiagnostic[] = [];
+      const before = await bothRuns(files(), packs, diagnostics);
+      write("app/lib/settings.rb", settings("[]"));
+      const during = await bothRuns(files(), packs, diagnostics);
+      write("app/lib/settings.rb", settings("get"));
+      const after = await bothRuns(files(), packs, diagnostics);
+
+      expect(before.cold).not.toContain('"callee":"config.[]"');
+      expect(during.cold).toContain('"callee":"config.[]"');
+      expect(during.cached).toBe(during.cold);
+      expect(after.cached).toBe(after.cold);
+      expect(after.cold).toBe(before.cold);
+    });
+
     it("gives what a run without the cache gives after the names a class defines at load time change", async () => {
       const { files, packs } = shopProject();
       const dynamicOrder = (states: string) =>

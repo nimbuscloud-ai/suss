@@ -32,6 +32,7 @@ import {
 } from "@suss/resolution";
 
 import { children, enclosingFunction, field, isFunction } from "../ast.js";
+import { SUBSCRIPT_METHOD } from "../facts/languageWords.js";
 import { resolveCalls } from "../facts/resolve.js";
 import { nodeId, readKey } from "../facts/values.js";
 import { resolveModule } from "../moduleResolver.js";
@@ -44,6 +45,7 @@ import type { CalleeOutcome, SubclassPlace } from "@suss/resolution";
 import type { BoundPythonFile } from "../boundFiles.js";
 import type { PyNode } from "../parser.js";
 import type { Scope } from "../scope.js";
+import type { SubscriptCall } from "../subscriptCalls.js";
 
 /** A function in this run, and the export path its summary gets. */
 export interface ReachedFunction {
@@ -347,6 +349,22 @@ function methodOn(
     return null;
   }
   return { kind: "followed", target: runningOn(found.target, cls) };
+}
+
+/** The method a subscript runs, on the class the scanned method runs on when the subscript is on `self`. */
+export function methodOfSubscript(
+  { object, cls }: SubscriptCall,
+  site: CallSite,
+  ctx: ResolveContext,
+): ReachedFunction | null {
+  const own = ownReceiverOf(site, ctx);
+  const runsOn =
+    own !== null && selfFormOf(ctx.facts, object, own.key) !== null
+      ? own.cls
+      : onlyClassAmong([cls], ctx);
+  const found =
+    runsOn === null ? null : methodOn(runsOn, SUBSCRIPT_METHOD, ctx);
+  return found?.kind === "followed" ? found.target : null;
 }
 
 /** A method as it runs on a class, which differs from the class it is written in when the class inherits it. */

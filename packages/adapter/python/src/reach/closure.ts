@@ -70,6 +70,7 @@ import {
 } from "../paths/effects.js";
 import { declaredRaisesIn } from "../paths/raisedResponses.js";
 import { askFileSources } from "../provenance.js";
+import { type SubscriptCall, subscriptCalls } from "../subscriptCalls.js";
 import {
   askWrittenValues,
   forgetEvaluations,
@@ -84,6 +85,7 @@ import {
   calleeSpellings,
   dispatchedCalls,
   functionNamed,
+  methodOfSubscript,
   namedOutcomes,
   reachedFunctionOf,
   resolveCallee,
@@ -506,6 +508,8 @@ type BodyReads = BodyCalls & {
   dispatched: ReadonlyMap<number, DispatchedCall>;
   /** The constructions a followed method call's receiver was made at, by call node id. */
   receivers: ReadonlyMap<number, ReceiverOf>;
+  /** The subscripts that run a method, by node id. */
+  subscriptCalls: ReadonlyMap<number, SubscriptCall>;
 };
 
 /**
@@ -555,13 +559,16 @@ function batchedReads(
     ctx,
   );
   const dispatched = dispatchedAmong(written, spellings, ctx);
-  const receivers = receiversAmong(bodies, spellings, ctx);
+  const subscripts = subscriptCallsAmong(bodies, ctx);
+  const receivers = receiversAmong(bodies, spellings, subscripts, ctx);
   return new Map(
     bodies.map((body) => [
       body.key,
       {
         body: body.body,
         written: body.written,
+        subscripts: body.subscripts,
+        subscriptCalls: subscripts,
         spellings,
         passed,
         dispatched,
@@ -579,20 +586,38 @@ function batchedReads(
 function receiversAmong(
   bodies: readonly ({ source: ReachedFunction } & BodyCalls)[],
   spellings: CalleeSpellings,
+  subscriptCalls: ReadonlyMap<number, SubscriptCall>,
   ctx: ResolveContext,
 ): ReadonlyMap<number, ReceiverOf> {
-  const asked = bodies.flatMap(({ source, written }) =>
-    written.flatMap(({ call, site }) => {
-      const receiver = receiverOf(call);
+  const runsMethod = ({ call, site }: CallAt): boolean =>
+    call.type === "subscript"
+      ? subscriptCalls.has(call.id)
+      : resolveCallee(call, site, ctx, spellings).kind === "followed";
+  const asked = bodies.flatMap(({ source, written, subscripts }) =>
+    [...written, ...subscripts].flatMap((at) => {
+      const receiver = receiverOf(at.call);
       return receiver === null ||
-        onOwnReceiver(call, ctx.facts, source.file.file, source.node) !==
+        onOwnReceiver(at.call, ctx.facts, source.file.file, source.node) !==
           null ||
-        resolveCallee(call, site, ctx, spellings).kind !== "followed"
+        !runsMethod(at)
         ? []
-        : [{ call, receiver, file: source.file }];
+        : [{ call: at.call, receiver, file: source.file }];
     }),
   );
   return receiverConstructions(asked, ctx.facts, ctx.filesByPath);
+}
+
+/** The subscripts in these bodies that run a method, asked about together, by node id. */
+function subscriptCallsAmong(
+  bodies: readonly BodyCalls[],
+  ctx: ResolveContext,
+): ReadonlyMap<number, SubscriptCall> {
+  const written = bodies.flatMap(({ subscripts }) =>
+    subscripts.map(({ call }) => call),
+  );
+  return new Map(
+    subscriptCalls(written, ctx.facts).map((one) => [one.call.id, one]),
+  );
 }
 
 /**
@@ -642,15 +667,22 @@ function scanOnce(
 function ownReads(source: ReachedFunction, ctx: ResolveContext): BodyReads {
   const body = bodyOf(source);
   const spellings = calleeSpellings(body.written, ctx);
+  const subscripts = subscriptCallsAmong([body], ctx);
   return {
     ...body,
+    subscriptCalls: subscripts,
     spellings,
     passed: namedOutcomes(
       body.written.flatMap(({ call }) => passedNameKeys(source.file, call)),
       ctx,
     ),
     dispatched: dispatchedAmong(body.written, spellings, ctx),
-    receivers: receiversAmong([{ source, ...body }], spellings, ctx),
+    receivers: receiversAmong(
+      [{ source, ...body }],
+      spellings,
+      subscripts,
+      ctx,
+    ),
   };
 }
 
@@ -799,7 +831,14 @@ const EMPTY_SCAN: Scan = {
 /** A body's calls, read before the round asks the rules about all of them at once. */
 interface BodyCalls {
   readonly body: PyNode | null;
-  readonly written: { call: PyNode; site: CallSite }[];
+  readonly written: CallAt[];
+  /** Every subscript, most of which take an entry out and run nothing. */
+  readonly subscripts: CallAt[];
+}
+
+interface CallAt {
+  readonly call: PyNode;
+  readonly site: CallSite;
 }
 
 function bodyOf(source: ReachedFunction): BodyCalls {
@@ -809,12 +848,12 @@ function bodyOf(source: ReachedFunction): BodyCalls {
   // The grammar writes a body on every def.
   /* istanbul ignore start */
   if (body === null) {
-    return { body, written: [] };
+    return { body, written: [], subscripts: [] };
   }
   /* istanbul ignore stop */
   return {
     body,
-    written: callsWritten(
+    ...callsWritten(
       file,
       body,
       scopeAt(file, node),
@@ -1026,7 +1065,15 @@ function scanBody(
       }
       return;
     }
-    follow(outcome.target);
+    followOnReceiver(call, callee, outcome.target);
+  };
+
+  const followOnReceiver = (
+    call: PyNode,
+    callee: string,
+    target: ReachedFunction,
+  ): void => {
+    follow(target);
     placements.placeReceiver(
       callee,
       onOwnReceiver(call, ctx.facts, file.file, node) ??
@@ -1038,6 +1085,18 @@ function scanBody(
   for (const { call, site } of written) {
     record(call, site);
   }
+
+  for (const { call, site } of read.subscripts) {
+    const subscript = read.subscriptCalls.get(call.id);
+    const target =
+      subscript === undefined ? null : methodOfSubscript(subscript, site, ctx);
+    if (target !== null) {
+      const callee = calleeText(call);
+      placements.place(callee, placeOf(target, ctx));
+      followOnReceiver(call, callee, target);
+    }
+  }
+
   for (const { callee, target } of implied) {
     placements.place(callee, {
       file: target.file.displayPath,
@@ -1058,20 +1117,22 @@ function scanBody(
   };
 }
 
-/** Every call written in a body, with the scope it is written in. `descendsInto` says where the body ends: at a nested def for a function, at anything that runs later for a module. */
+/** Every call and every subscript written in a body, with the scope it is written in. `descendsInto` says where the body ends: at a nested def for a function, at anything that runs later for a module. */
 function callsWritten(
   file: BoundPythonFile,
   body: PyNode,
   outer: Scope,
   scanned: Pick<CallSite, "owner" | "receiverClass">,
   limit: { descendsInto: (node: PyNode) => boolean },
-): { call: PyNode; site: CallSite }[] {
-  const found: { call: PyNode; site: CallSite }[] = [];
+): Pick<BodyCalls, "written" | "subscripts"> {
+  const found = { written: [] as CallAt[], subscripts: [] as CallAt[] };
   walkDescendants<PyNode, Scope>(body, outer, children, {
     at: (child, scope) => {
-      if (child.type === "call") {
-        found.push({ call: child, site: { file, scope, ...scanned } });
+      if (child.type !== "call" && child.type !== "subscript") {
+        return;
       }
+      const among = child.type === "call" ? found.written : found.subscripts;
+      among.push({ call: child, site: { file, scope, ...scanned } });
     },
     into: (child, scope) =>
       limit.descendsInto(child)

@@ -741,10 +741,11 @@ function nameReadAt(node: RbNode): string | null {
 export function exampleCalls(
   run: ExampleRun,
   inherited: InheritedMethods | undefined,
+  facts?: Database | undefined,
 ): RbNode[] {
   return run.blocks.flatMap((block) => {
     const read = methodBody(block);
-    return read === null ? [] : bodyCalls(read, inherited);
+    return read === null ? [] : bodyCalls(read, inherited, facts);
   });
 }
 
