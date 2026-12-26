@@ -5,8 +5,8 @@
  * variable, with the file that deploys it, read by `extract` and
  * `contract` and compared by `check`. The table's key is `id` and the
  * code looks an item up by `orderId`, which DynamoDB refuses. So every
- * form here has one error, and a form without it means that suss didn't
- * tie the code to the table.
+ * form has one error, and without it suss didn't tie the code to the
+ * table.
  */
 
 import fs from "node:fs";
@@ -29,11 +29,12 @@ afterAll(() => {
 const FROM_STAGE = "`orders-${process.env.STAGE}`";
 const FROM_WHOLE_NAME = "process.env.ORDERS_TABLE";
 
-function lambda(tableName: string): string {
+function lambda(tableName: string, setup = ""): string {
   return `import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
 
 const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+${setup}
 
 export async function handler(event: { pathParameters: { id: string } }) {
   const found = await db.send(
@@ -119,6 +120,8 @@ resource "aws_dynamodb_table" "orders" {
 `;
 
 interface Form {
+  /** A statement before the handler that `tableName` needs. */
+  setup?: string;
   tableName: string;
   source: "serverless" | "cloudformation" | "terraform";
   file: string;
@@ -182,11 +185,11 @@ const FORMS: Record<string, Form> = {
 };
 
 /** Every finding of a check over the code and the file that deploys it. */
-async function findingsOf({ tableName, source, file, text }: Form) {
+async function findingsOf({ setup, tableName, source, file, text }: Form) {
   const app = fs.mkdtempSync(path.join(root, "app-"));
   const out = path.join(app, ".suss");
   fs.mkdirSync(path.join(app, "src"));
-  fs.writeFileSync(path.join(app, "src/order.ts"), lambda(tableName));
+  fs.writeFileSync(path.join(app, "src/order.ts"), lambda(tableName, setup));
   fs.writeFileSync(path.join(app, file), text);
   fs.writeFileSync(path.join(app, "package.json"), '{ "name": "shop" }');
   fs.writeFileSync(
@@ -241,4 +244,21 @@ describe("a table whose name comes from the environment", () => {
     },
     60_000,
   );
+
+  it("is checked at low confidence when suss doesn't know the variable behind a gap, and one table fits", async () => {
+    const withDefault = inServerless("`orders-${stage}`", {
+      stage: "dev",
+      environment: `STAGE: ${stageOf}`,
+      tableName: `orders-${stageOf}`,
+    });
+
+    expect(
+      await findingsOf({
+        ...withDefault,
+        setup: 'const stage = process.env.STAGE ?? "dev";',
+      }),
+    ).toEqual([
+      { kind: "boundarySelectorMismatch", severity: "error", level: "low" },
+    ]);
+  }, 60_000);
 });
