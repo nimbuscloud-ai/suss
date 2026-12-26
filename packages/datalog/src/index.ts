@@ -12,10 +12,10 @@
  * positions, which suits the thousands of tuples extraction produces.
  */
 
-import { isTrueOf } from "./comparison.js";
 import { FactIndex, type FactKey } from "./factIndex.js";
 import {
   boundHeadSlots,
+  type CompiledFilter,
   type ConstantColumns,
   followingStep,
   groundFilter,
@@ -42,10 +42,10 @@ import {
   addToBucket,
   addToCombined,
   bucketIn,
+  columnIndex,
   type Found,
   fileUnder,
-  findCombined,
-  findUnder,
+  findCombinedSlots,
   isLone,
   type Relation,
   removeTuples,
@@ -743,12 +743,10 @@ function evalWalk(
   relations: readonly (Relation | undefined)[],
   values: (Atom | undefined)[],
   budget: RowBudget,
-  index: number,
+  reading: LiteralStep,
   source: readonly Tuple[],
-  at: StepPlan,
+  next: StepPlan,
 ): void {
-  const reading = at.literals[index] as LiteralStep;
-  const next = followingStep(plan, at, index);
   for (let i = 0; i < source.length; i++) {
     examineRow(budget);
     if (unify(reading, source[i] as Tuple, values)) {
@@ -790,42 +788,81 @@ function evalStep(
     }
     return;
   }
-  const index = nextLiteral(emit.db, plan, at, relations, values);
-  if (index === -1) {
-    return;
-  }
-  if ((at.literals[index] as LiteralStep).filters) {
-    const literal = plan.rule.body[index] as Literal;
-    if (letsThrough(emit.db, literal, groundFilter(plan, index, values))) {
+  const filter = at.firstFilter;
+  if (filter !== null) {
+    if (filterPasses(emit.db, filter, values)) {
       evalStep(
         emit,
         plan,
         relations,
         values,
         budget,
-        followingStep(plan, at, index),
+        at.following[filter.index] ?? followingStep(plan, at, filter.index),
       );
     }
     return;
   }
+  const onlyStep = at.onlyStep;
+  if (onlyStep !== null && onlyStep.singleFixedColumn !== -1) {
+    const only = at.onlyCandidate;
+    const rel = relations[only] as Relation;
+    const col = onlyStep.singleFixedColumn;
+    const found = (rel.columns[col] ?? columnIndex(rel, col)).get(
+      values[onlyStep.singleFixedSlot] as Atom,
+    );
+    if (found === undefined) {
+      return;
+    }
+    const next = at.following[only] ?? followingStep(plan, at, only);
+    if (!isLone(found)) {
+      evalWalk(emit, plan, relations, values, budget, onlyStep, found, next);
+      return;
+    }
+    examineRow(budget);
+    if (unify(onlyStep, found, values)) {
+      evalStep(emit, plan, relations, values, budget, next);
+    }
+    return;
+  }
+  const index = nextLiteral(emit.db, plan, at, relations, values);
+  if (index === -1) {
+    return;
+  }
+  const reading = at.literals[index] as LiteralStep;
+  const next = at.following[index] ?? followingStep(plan, at, index);
   const found = nextFound;
   if (!isLone(found)) {
-    evalWalk(emit, plan, relations, values, budget, index, found, at);
+    evalWalk(emit, plan, relations, values, budget, reading, found, next);
     return;
   }
 
   examineRow(budget);
-  if (unify(at.literals[index] as LiteralStep, found, values)) {
-    const next = followingStep(plan, at, index);
+  if (unify(reading, found, values)) {
     evalStep(emit, plan, relations, values, budget, next);
   }
 }
 
-/** Whether a literal that only filters lets these values through. */
-function letsThrough(db: Database, literal: Literal, tuple: Tuple): boolean {
-  return literal.negated
-    ? !db.has(literal.relation, tuple)
-    : isTrueOf(literal.relation, tuple);
+/** Whether a compiled filter literal lets the current slot values through without allocating a tuple. */
+function filterPasses(
+  db: Database,
+  filter: CompiledFilter,
+  values: readonly (Atom | undefined)[],
+): boolean {
+  if (filter.kind === "comparison") {
+    const left = values[filter.leftSlot] as Atom;
+    const right = values[filter.rightSlot] as Atom;
+    return filter.operator === "<"
+      ? left < right
+      : filter.operator === "<="
+        ? left <= right
+        : left !== right;
+  }
+  const slots = filter.slots;
+  const scratch = filter.scratch;
+  for (let k = 0; k < slots.length; k++) {
+    scratch[k] = values[slots[k] as number] as Atom;
+  }
+  return !db.has(filter.relation, scratch);
 }
 
 /**
@@ -878,9 +915,9 @@ function evaluateRule(
         relations,
         values,
         budget,
-        deltaAt,
+        plan.start.literals[deltaAt] as LiteralStep,
         rows,
-        plan.start,
+        followingStep(plan, plan.start, deltaAt),
       );
     } else {
       // The smaller literal is read whole, and each of its rows reads only
@@ -888,6 +925,8 @@ function evaluateRule(
       const byValue = newFactsByColumn(rows, start.column, budget);
       const reading = plan.start.literals[start.index] as LiteralStep;
       const after = followingStep(plan, plan.start, start.index);
+      const deltaReading = after.literals[deltaAt] as LiteralStep;
+      const afterDelta = followingStep(plan, after, deltaAt);
       const startSource = start.source;
       for (let i = 0; i < startSource.length; i++) {
         examineRow(budget);
@@ -902,9 +941,9 @@ function evaluateRule(
             relations,
             values,
             budget,
-            deltaAt,
+            deltaReading,
             matching,
-            after,
+            afterDelta,
           );
         }
       }
@@ -1056,29 +1095,47 @@ function nextLiteral(
   relations: readonly (Relation | undefined)[],
   values: readonly (Atom | undefined)[],
 ): number {
-  let pick = -1;
-  let picked: Found | undefined;
-  let fewest = 0;
-  for (const index of at.candidates) {
-    const reading = at.literals[index] as LiteralStep;
-    if (reading.filters) {
-      return index;
-    }
-    const found = narrowestFixed(relations[index] as Relation, reading, values);
+  const onlyStep = at.onlyStep;
+  if (onlyStep !== null) {
+    const only = at.onlyCandidate;
+    const rel = relations[only] as Relation;
+    const found = narrowestFixed(rel, onlyStep, values);
     if (found === undefined) {
       return -1;
     }
-    if (pick === -1 || fewestRows < fewest) {
-      pick = index;
-      picked = found;
-      fewest = fewestRows;
+    const narrowed = narrowedFurther(rel, onlyStep, found, fewestRows, values);
+    if (narrowed === undefined) {
+      return -1;
     }
+    nextFound = narrowed;
+    return only;
   }
-  if (picked !== undefined) {
+  const candidates = at.candidates;
+  if (candidates.length > 1) {
+    let pick = -1;
+    let picked: Found | undefined;
+    let fewest = 0;
+    for (let c = 0; c < candidates.length; c++) {
+      const index = candidates[c] as number;
+      const reading = at.literals[index] as LiteralStep;
+      const found = narrowestFixed(
+        relations[index] as Relation,
+        reading,
+        values,
+      );
+      if (found === undefined) {
+        return -1;
+      }
+      if (pick === -1 || fewestRows < fewest) {
+        pick = index;
+        picked = found;
+        fewest = fewestRows;
+      }
+    }
     const narrowed = narrowedFurther(
       relations[pick] as Relation,
       at.literals[pick] as LiteralStep,
-      picked,
+      picked as Found,
       fewest,
       values,
     );
@@ -1114,24 +1171,39 @@ function narrowestFixed(
 ): Found | undefined {
   const columns = reading.fixedColumns;
   const slots = reading.fixedSlots;
-  let fewest: Found | undefined;
-  for (let k = 0; k < columns.length; k++) {
-    const found = findUnder(
-      relation,
-      columns[k] as number,
-      values[slots[k] as number] as Atom,
+  const firstCol = columns[0] as number;
+  let fewest = (
+    relation.columns[firstCol] ?? columnIndex(relation, firstCol)
+  ).get(values[slots[0] as number] as Atom);
+  if (fewest === undefined) {
+    fewestRows = 0;
+    return undefined;
+  }
+  let bestRows = sizeOf(fewest);
+  for (let k = 1; k < columns.length; k++) {
+    const col = columns[k] as number;
+    const val = values[slots[k] as number] as Atom;
+    if (
+      bestRows === 1 &&
+      col < (fewest as Tuple).length &&
+      (fewest as Tuple)[col] === val
+    ) {
+      continue;
+    }
+    const found = (relation.columns[col] ?? columnIndex(relation, col)).get(
+      val,
     );
     if (found === undefined) {
       fewestRows = 0;
       return undefined;
     }
-
     const size = sizeOf(found);
-    if (fewest === undefined || size < fewestRows) {
+    if (size < bestRows) {
       fewest = found;
-      fewestRows = size;
+      bestRows = size;
     }
   }
+  fewestRows = bestRows;
   return fewest;
 }
 
@@ -1151,12 +1223,12 @@ function narrowedFurther(
   if (rows <= 1 || reading.combinedSlots.length < 2) {
     return narrowest;
   }
-  const combined = reading.combinedValues;
-  const slots = reading.combinedSlots;
-  for (let k = 0; k < slots.length; k++) {
-    combined[k] = values[slots[k] as number] as Atom;
-  }
-  return findCombined(relation, reading.combinedMask, combined);
+  return findCombinedSlots(
+    relation,
+    reading.combinedMask,
+    reading.combinedSlots,
+    values,
+  );
 }
 
 /**
@@ -1319,14 +1391,12 @@ function evaluateRuleTagged<Tag>(
       });
       return;
     }
-    const index = nextLiteral(db, plan, at, relations, values);
-    if (index === -1) {
-      return;
-    }
-    if ((at.literals[index] as LiteralStep).filters) {
-      const literal = body[index] as Literal;
-      const tuple = groundFilter(plan, index, values);
-      if (letsThrough(db, literal, tuple)) {
+    const filter = at.firstFilter;
+    if (filter !== null) {
+      if (filterPasses(db, filter, values)) {
+        const index = filter.index;
+        const literal = body[index] as Literal;
+        const tuple = groundFilter(plan, index, values);
         if (readsTags) {
           bodyTags[index] = algebra.absent;
         }
@@ -1337,6 +1407,10 @@ function evaluateRuleTagged<Tag>(
         };
         step(followingStep(plan, at, index));
       }
+      return;
+    }
+    const index = nextLiteral(db, plan, at, relations, values);
+    if (index === -1) {
       return;
     }
     walk(index, tuplesIn(nextFound), at);

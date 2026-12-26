@@ -6,6 +6,7 @@ import {
   constant,
   Database,
   evaluate,
+  less,
   lit,
   notLit,
   profileEvaluation,
@@ -1569,5 +1570,39 @@ describe("evaluate: the rules a round runs", () => {
     expect(() => evaluate(db, rules, undefined, rowBudget(3))).toThrow(
       BudgetExhausted,
     );
+  });
+
+  it("keeps row order and examined count across compiled filters and lone multi-column lookups", () => {
+    const rules = [
+      rule(
+        "kept",
+        [V("x"), V("z")],
+        [
+          lit("seed", V("x"), V("y")),
+          less(V("x"), V("y")),
+          notLit("blocked", V("x")),
+          lit("pair", V("x"), V("y"), V("z")),
+        ],
+      ),
+    ];
+    const db = new Database();
+    db.add("seed", [1, 3]);
+    db.add("seed", [2, 4]);
+    db.add("seed", [3, 5]);
+    db.add("seed", [4, 6]);
+    db.add("blocked", [2]);
+    // x=1 has a lone tuple in `pair` whose second column agrees (y=3).
+    db.add("pair", [1, 3, "hit"]);
+    // x=3 has a lone tuple whose second column disagrees, while y=5 exists elsewhere.
+    db.add("pair", [3, 9, "missPresent"]);
+    db.add("pair", [99, 5, "other"]);
+    // x=4 has a lone tuple whose second column disagrees, and y=6 is absent everywhere.
+    db.add("pair", [4, 9, "missAbsent"]);
+
+    const budget = rowBudget(100);
+    evaluate(db, rules, undefined, budget);
+    expect(db.facts("kept")).toEqual([[1, "hit"]]);
+    // 4 seed rows + 1 row for x=1 + 1 row for x=3 (y=5 present) + 0 rows for x=4 (y=6 absent).
+    expect(budget.examined).toBe(6);
   });
 });

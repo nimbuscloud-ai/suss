@@ -8,16 +8,21 @@
  * new fact can't change its outcome, so its rule set can still resume.
  */
 
-import type { Atom, Literal, Term } from "./index.js";
+import type { Literal, Term } from "./index.js";
 
-const COMPARISONS: ReadonlyMap<string, (left: Atom, right: Atom) => boolean> =
-  new Map([
-    ["<", (left, right) => left < right],
-    ["<=", (left, right) => left <= right],
-    ["!=", (left, right) => left !== right],
-  ]);
+export type ComparisonOperator = "<" | "<=" | "!=";
 
-const comparison = (operator: string, left: Term, right: Term): Literal => ({
+const COMPARISONS: ReadonlySet<string> = new Set<ComparisonOperator>([
+  "<",
+  "<=",
+  "!=",
+]);
+
+const comparison = (
+  operator: ComparisonOperator,
+  left: Term,
+  right: Term,
+): Literal => ({
   relation: operator,
   terms: [left, right],
   negated: false,
@@ -42,14 +47,8 @@ export const isComparison = (literal: Literal): boolean =>
 export const onlyFilters = (literal: Literal): boolean =>
   literal.negated || isComparison(literal);
 
-/** Whether the comparison is true of these values. */
-export function isTrueOf(operator: string, tuple: readonly Atom[]): boolean {
-  const compare = COMPARISONS.get(operator);
-  const [left, right] = tuple;
-  return (
-    compare !== undefined &&
-    left !== undefined &&
-    right !== undefined &&
-    compare(left, right)
-  );
-}
+/** The comparison operator for a literal's relation name, or undefined for any other relation. */
+export const comparisonOperator = (
+  operator: string,
+): ComparisonOperator | undefined =>
+  COMPARISONS.has(operator) ? (operator as ComparisonOperator) : undefined;
