@@ -266,6 +266,31 @@ describe("a statement a Python body writes as SQL", () => {
     });
   });
 
+  it("says nothing about a table name with an unread f-string part, and keeps a source dollar sign", async () => {
+    expect(
+      await effectsFor(
+        [
+          "from sqlalchemy import text",
+          "",
+          "def archived(session, table):",
+          '    return session.execute(text(f"SELECT id FROM archive_{table} WHERE id = :id"), {"id": "1"})',
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+
+    const dollarEffects = await effectsFor(
+      [
+        "from sqlalchemy import text",
+        "",
+        "def stats(session):",
+        `    return session.execute(text('SELECT id FROM "pg$stats"'))`,
+      ].join("\n"),
+    );
+    expect(storageOf(dollarEffects[0] as Effect).semantics.container).toBe(
+      "pg$stats",
+    );
+  });
+
   it("leaves a call to a function of the same name from somewhere else alone", async () => {
     expect(
       await effectsFor(

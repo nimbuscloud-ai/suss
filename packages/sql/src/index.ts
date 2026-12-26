@@ -215,45 +215,63 @@ function qualified(access: SqlAccess): SqlAccess | null {
 }
 
 /**
- * Whether a part of a name is known. A hole the caller could not
- * resolve comes out of `sqlFromParts` as `$1`, and the parser accepts
- * that as an ordinary name.
+ * What an unread part of a name is written as. Every dialect parses it as
+ * part of the name, so the rest of the statement still reads, and no
+ * source has it by accident. A name with it is left out.
+ */
+const UNREAD_NAME_MARKER = "__suss_unread_part__";
+
+/**
+ * Whether a part of a table's name is known. A caller that joins the
+ * statement without `sqlFromParts` can still write a hole as `$1`.
  */
 function isSettled(part: string): boolean {
-  return part !== "" && !/^\$\d+$/.test(part);
+  return (
+    part !== "" && !part.includes(UNREAD_NAME_MARKER) && !/^\$\d+$/.test(part)
+  );
 }
 
 /**
- * Joins a tagged template's parts into SQL, writing each interpolation
- * as a parameter (`$1`, `$2`). A query interpolates a value nearly every
- * time, and a parameter is how the statement would pass a value anyway,
- * so the text parses with the meaning it has at run time.
+ * Joins a tagged template's parts into SQL. A query interpolates a value
+ * nearly every time, and a parameter is how the statement would pass a
+ * value anyway, so a hole becomes `$1`, `$2` and the text parses with the
+ * meaning it has at run time.
  *
  * `substitutions` replaces a hole wherever it is, for a caller that
  * knows the hole is a table, such as an interpolated schema object.
- * `settled` replaces a hole only where the statement writes a name.
- * Any other hole stays a parameter, and a statement with a parameter
- * where the grammar does not allow one parses to no accesses.
+ * `settled` replaces a hole only where the statement writes a name, and
+ * a hole there without a value gets the marker.
  */
 export function sqlFromParts(
   parts: readonly string[],
   substitutions: ReadonlyArray<string | null> = [],
   settled: ReadonlyArray<string | null> = [],
 ): string {
-  let closing: string | null = null;
+  let state: ScanState = null;
+  let previousWasName = false;
   return parts
     .map((part, index) => {
-      const names = namePosition(closing, parts[index - 1] ?? "");
-      const inHole =
-        index === 0
-          ? null
-          : (substitutions[index - 1] ??
-            (names ? (settled[index - 1] ?? null) : null));
-      closing = quoteAfter(closing, part);
-      return index === 0 ? part : `${inHole ?? `$${index}`}${part}`;
+      if (index === 0) {
+        state = stateAfter(state, part);
+        return part;
+      }
+      const before = parts[index - 1] ?? "";
+      const hasNextHole = index < parts.length - 1;
+      const numbered = state === null && HAND_NUMBERED.test(before);
+      const names =
+        !numbered &&
+        namePosition(state, before, part, previousWasName, hasNextHole);
+      const value = numbered ? String(index) : `$${index}`;
+      const inHole = names ? (settled[index - 1] ?? UNREAD_NAME_MARKER) : value;
+      previousWasName = names;
+      state = stateAfter(state, part);
+      return `${substitutions[index - 1] ?? inHole}${part}`;
     })
     .join("");
 }
+
+/** The source writes the `$` of a parameter itself, as in `WHERE id = $${n}`. */
+const HAND_NUMBERED = /(?:^|[^\w$])\$$/;
 
 /**
  * The keywords a table name follows. Postgres code nearly always leaves
@@ -262,27 +280,85 @@ export function sqlFromParts(
  */
 const TABLE_KEYWORD = /\b(?:from|join|into|update|table)\s+$/i;
 
-/** Whether the statement writes a name where this hole goes. */
-function namePosition(closing: string | null, before: string): boolean {
-  return closing !== null || TABLE_KEYWORD.test(before);
+/** Where `[` opens a quoted name. Anywhere else it's an array or an index, and a hole in it is a value. */
+const BRACKET_NAME_BEFORE =
+  /(?:^|[,.(]\s*|\b(?:select|from|join|into|update|table|set|where|and|or|on|by|as|using|returning|having)\s+)$/i;
+
+/** Whether the statement writes a name, or part of one, where this hole goes. */
+function namePosition(
+  state: ScanState,
+  before: string,
+  after: string,
+  previousWasName: boolean,
+  hasNextHole: boolean,
+): boolean {
+  if (state === "'" || state === "--" || state === "/*") {
+    return false;
+  }
+  if (state !== null) {
+    return true;
+  }
+  return (
+    TABLE_KEYWORD.test(before) ||
+    /[\w$]$/.test(before) ||
+    /^[\w$]/.test(after) ||
+    /[\w$]\.$/.test(before) ||
+    (previousWasName && before === ".") ||
+    /^\.[A-Za-z_$]/.test(after) ||
+    (hasNextHole && after === ".")
+  );
 }
 
-/** What closes a quoted name, by the character that opened it. */
-const NAME_QUOTES: Record<string, string> = { '"': '"', "`": "`", "[": "]" };
+/** The string, quoted name or comment a hole is in, by what opened it, except `]` for a name in brackets. */
+type ScanState = null | "'" | '"' | "`" | "]" | "--" | "/*";
 
-/** The quote still open after a piece of a template, or null for none. */
-function quoteAfter(open: string | null, part: string): string | null {
-  let closing = open;
-  for (const character of part) {
-    if (closing === null) {
-      closing = NAME_QUOTES[character] ?? null;
+const CLOSED_BY: Record<NonNullable<ScanState>, string> = {
+  "'": "'",
+  '"': '"',
+  "`": "`",
+  "]": "]",
+  "--": "\n",
+  "/*": "*/",
+};
+
+/** What is still open after a piece of a template, or null for none. */
+function stateAfter(open: ScanState, part: string): ScanState {
+  let state = open;
+  let index = 0;
+  while (index < part.length) {
+    if (state === null) {
+      state = openedAt(part, index);
+      index += state?.length ?? 1;
       continue;
     }
-    if (character === closing) {
-      closing = null;
+
+    const end = CLOSED_BY[state];
+    if (!part.startsWith(end, index)) {
+      index += 1;
+      continue;
     }
+
+    // Two quotes in a row are one quote inside the text.
+    const doubled = end === state && state !== "]" && part[index + 1] === end;
+    state = doubled ? state : null;
+    index += doubled ? 2 : end.length;
   }
-  return closing;
+  return state;
+}
+
+function openedAt(part: string, index: number): ScanState {
+  const two = part.slice(index, index + 2);
+  if (two === "--" || two === "/*") {
+    return two;
+  }
+
+  const one = part[index];
+  if (one === "'" || one === '"' || one === "`") {
+    return one;
+  }
+  return one === "[" && BRACKET_NAME_BEFORE.test(part.slice(0, index))
+    ? "]"
+    : null;
 }
 
 /** A stretch of a statement the grammar reads as text rather than code. */
@@ -629,14 +705,18 @@ function ownAccesses(node: Node, defined: Set<string>): SqlAccess[] {
  */
 function insertAccesses(node: Node, defined: Set<string>): SqlAccess[] {
   const conflict = conflictClauses(node);
+  const columnSlots = columnSlotsOf(node.columns);
+  const listedColumns = columnSlots.filter(
+    (name): name is string => name !== null,
+  );
   const stated: Stated = {
     fields: [
-      ...unqualified(namesOf(node.columns)),
+      ...unqualified(listedColumns),
       ...refsIn(node.returning),
       ...conflict.fields,
     ],
     selector: conflict.selector,
-    bound: boundInRows(namesOf(node.columns), node.values),
+    bound: boundInRows(columnSlots, node.values),
   };
   const sources = sourcesIn(node.table, defined);
   return [
@@ -713,7 +793,7 @@ function commonTables(node: Node, outer: Set<string>): CommonTables {
     if (cte === null) {
       continue;
     }
-    const name = columnName(cte.name);
+    const name = rawColumnName(cte.name);
     if (name === null) {
       continue;
     }
@@ -1059,12 +1139,18 @@ function boundInSet(value: unknown): BoundRef[] {
 }
 
 /** Each listed column of an insert, against its place in every row of `VALUES`. */
-function boundInRows(columns: readonly string[], values: unknown): BoundRef[] {
+function boundInRows(
+  columns: ReadonlyArray<string | null>,
+  values: unknown,
+): BoundRef[] {
   const rows = asNode(values)?.values;
   const found: BoundRef[] = [];
   for (const row of Array.isArray(rows) ? rows : []) {
     const items = asNode(row)?.value;
     columns.forEach((field, at) => {
+      if (field === null) {
+        return;
+      }
       const given = placeholderOf(Array.isArray(items) ? items[at] : null);
       if (given !== null) {
         found.push({
@@ -1105,21 +1191,16 @@ function setTargets(value: unknown): FieldRef[] {
   return found;
 }
 
-/** The columns an insert lists, which the parser returns without a table. */
-function namesOf(value: unknown): string[] {
+/** Columns an insert lists, with null where a column has the marker so value indices stay aligned. */
+function columnSlotsOf(value: unknown): Array<string | null> {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value
-    .map((entry) => columnName(entry))
-    .filter((name): name is string => name !== null);
+  return value.map((entry) => columnName(entry));
 }
 
-/**
- * A column's name. The parser returns a bare name as a string and a
- * quoted or qualified one as a value node.
- */
-function columnName(value: unknown): string | null {
+/** A column's raw name, bare or wrapped in a parser value node. */
+function rawColumnName(value: unknown): string | null {
   const direct = stringOf(value);
   if (direct !== null) {
     return direct;
@@ -1132,7 +1213,13 @@ function columnName(value: unknown): string | null {
   if (own !== null) {
     return own;
   }
-  return node.expr === undefined ? null : columnName(node.expr);
+  return node.expr === undefined ? null : rawColumnName(node.expr);
+}
+
+/** A column name, or null when it has the marker. */
+function columnName(value: unknown): string | null {
+  const name = rawColumnName(value);
+  return name === null || name.includes(UNREAD_NAME_MARKER) ? null : name;
 }
 
 function stringOf(value: unknown): string | null {
