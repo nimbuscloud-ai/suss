@@ -45,19 +45,7 @@
         "path": "/taken-apart/emea/orders"
       },
       "missing": true,
-      "bug": "Top-level destructuring const { TENANT = \"sales\" } = process.env makes suss treat the default \"sales\" as certain, so the call reads as /taken-apart/sales/orders and misses /taken-apart/emea/orders."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "restMethodOnUnknownPath",
-        "boundary": "GET /taken-apart/sales/orders",
-        "severity": "error",
-        "confidence": "high",
-        "unit": "getTakenApartOrders"
-      },
-      "bug": "suss treats the default of TENANT as certain, so it reports a call to /taken-apart/sales/orders that this deployment never makes."
+      "bug": "suss lists the call at the default of TENANT, /taken-apart/sales/orders, and marks its URL as partly unread. The deployment sets TENANT to \"emea\"."
     }
   ]
 }

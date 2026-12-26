@@ -97,6 +97,12 @@ A call that comes back as a hole releases the arrays passed to it, and
 a narrow return type tells the engine nothing about what the call did
 to them.
 
+In `const { TENANT = "sales" } = process.env`, `writtenTo` gives
+`"sales"`, because nothing in the source writes the variable. The engine
+then asks `defaultBehind` which object the pattern takes apart. When it
+can't read that object's `TENANT`, it marks the value as a default taken
+over an unread one, the way it marks `process.env.TENANT ?? "sales"`.
+
 `leavesArgumentsAlone` keeps that from happening for a call that only
 reads what it is given. A request library's call is one, and the
 request pack says which calls they are, so a second request in the same

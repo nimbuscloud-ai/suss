@@ -43,12 +43,14 @@ import type {
   Lowering,
   Origin,
   Parameter,
+  PatternDefault,
   RewrittenParameter,
   Row,
   Site,
   Statement,
 } from "@suss/values";
 import type {
+  BindingElement,
   Block,
   CaseClause,
   DefaultClause,
@@ -140,6 +142,7 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
       );
     },
     parameterWrittenAgain,
+    defaultBehind: (node) => defaultBehind(peelValue(node)),
     callable: (node) => {
       const call = peelValue(node);
       if (
@@ -191,14 +194,33 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
  * pass for it, so through them the default looks like its only value.
  */
 function startsAtDefaultedParameter(value: Node): boolean {
+  const element = defaultedElementAt(value);
+  return element !== null && Node.isParameterDeclaration(takenApartBy(element));
+}
+
+/** The part of a pattern that binds the name a read starts at, when it has a default. */
+function defaultedElementAt(value: Node): BindingElement | null {
   const root = memberChainOf(value)?.root;
   const [declared] =
     root === undefined ? [] : (referencedSymbol(root)?.getDeclarations() ?? []);
-  return (
-    Node.isBindingElement(declared) &&
-    declared.getInitializer() !== undefined &&
-    Node.isParameterDeclaration(takenApartBy(declared))
-  );
+  return Node.isBindingElement(declared) &&
+    declared.getInitializer() !== undefined
+    ? declared
+    : null;
+}
+
+function defaultBehind(read: Node): PatternDefault<Node> | null {
+  const element = defaultedElementAt(read);
+  if (element === null) {
+    return null;
+  }
+  const owner = element.getParent().getParent();
+  return {
+    from: Node.isVariableDeclaration(owner)
+      ? (owner.getInitializer() ?? null)
+      : null,
+    field: propertyTakenBy(element),
+  };
 }
 
 /**
