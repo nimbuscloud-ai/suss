@@ -1930,7 +1930,7 @@ describe("the member a call is made on, over the facts", () => {
   });
 
   it("says which file the call is in, off its key", () => {
-    expect(opsAt("/app/models.ts:user", models()).file?.()).toBe(
+    expect(opsAt("/app/models.ts:12-40", models()).file?.()).toBe(
       "/app/models.ts",
     );
   });
