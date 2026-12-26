@@ -530,6 +530,39 @@ facts come from somewhere else, fetch those, evaluate again, and stop
 when no demand row is new. The rules then determine what gets loaded,
 and the caller never has to guess how far a chain runs.
 
+### Stating a row once a rule looks for it
+
+Some base facts are expensive to work out, and most of them are never
+read. A caller can leave those out and give the database a way to find
+them by the value in a column:
+
+```ts
+const program = deriveOnDemand(rules, ["answer"], ["edge"]);
+db.stateLate({
+  relations: new Set(["edge"]),
+  // Adds every edge with this value there, and says whether one was new.
+  state: (relation, column, value) => addEdges(column, value),
+});
+evaluate(db, program.rules);
+```
+
+After each fixpoint, `evaluate` reads what the rules looked for in
+`edge`, has those rows stated, and runs again until no row is new. The
+answers are the ones it would give with every row stated from the start.
+What a rule looks for is mostly a demand row that exists anyway. When it
+takes a join to know the value, the rewrite adds a rule that writes it
+down.
+
+`state` may be asked for a value only once. A caller that finds a row for
+that value later adds it to the database then. When it can't tell yet,
+it returns null, and `evaluate` asks again after the next fixpoint.
+
+A row that a rule needs can't be missing without anybody noticing. A rule
+that would read every row of `edge` is refused when the program is built,
+and `evaluate` refuses rules that read `edge` and were built without it
+in the third argument. `lookup` has its rows stated before it reads.
+`facts`, `has` and `size` see only the rows stated so far.
+
 The fact sets one extraction produces run to thousands of tuples. If
 they grow far past that, replace this evaluator and keep the rule data
 model.

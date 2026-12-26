@@ -163,6 +163,95 @@ app.listen(3000);
     }),
 );
 
+const LIST_GIVING_UP = `(id: string) {
+    if (id === "") {
+      throw new RangeError("no id");
+    }
+    return { id };
+  }`;
+
+const ORDERS_CLASS = `export class Orders {
+  list${LIST_GIVING_UP}
+}
+`;
+const ORDERS_INTERFACE =
+  "export interface Orders { list(id: string): unknown }\n";
+
+/** Edits to the file that says what `orders.list` is, with the other files that say it. */
+const ORDERS_DECLARED = {
+  "its own file": {
+    before: {
+      "src/orders.ts": `export const orders = { list${LIST_GIVING_UP} };\n`,
+    },
+    after: {
+      "src/orders.ts": "export const orders = { list: (id: string) => id };\n",
+    },
+  },
+  "the file its type is in": {
+    files: {
+      "src/orders.ts": `import type { Orders } from "./types";
+declare function made(): any;
+export const orders: Orders = made();
+`,
+    },
+    before: { "src/types.ts": ORDERS_CLASS },
+    after: { "src/types.ts": ORDERS_INTERFACE },
+  },
+} as const;
+
+const LISTS_ORDERS = {
+  "calls it": "orders.list(req.params.id);",
+  "calls it in a condition":
+    "if (orders.list(req.params.id)) { res.status(404).end(); return; }",
+  "calls it from a constant": "const run = orders.list; run(req.params.id);",
+} as const;
+
+const listing = (
+  file: string,
+  line: string,
+): string => `import { Router } from "express";
+import { orders } from "./orders";
+export const ${file} = Router();
+${file}.get("/${file}/:id", (req, res) => {
+  ${line}
+  res.status(204).end();
+});
+`;
+
+/**
+ * Two files that call the same `orders.list`. suss may ask what it refers to
+ * for one of them and find the row there for the other, and both have to
+ * depend on the edited file. So each caller is read first once.
+ */
+const TWO_CALLERS: readonly Edit[] = Object.entries(ORDERS_DECLARED).flatMap(
+  ([place, change]) =>
+    (["calls it in a condition", "calls it from a constant"] as const).flatMap(
+      (other) =>
+        [["calls it", other] as const, [other, "calls it"] as const].map(
+          ([first, second]) => ({
+            name: `what a member read refers to, edited in ${place}, when one file ${first} and the next one ${second}`,
+            ...change,
+            files: {
+              ...("files" in change ? change.files : {}),
+              "src/early.ts": listing("early", LISTS_ORDERS[first]),
+              "src/late.ts": listing("late", LISTS_ORDERS[second]),
+              "src/app.ts": `import express from "express";
+import { early } from "./early";
+import { late } from "./late";
+const app = express();
+app.use(early, late);
+app.listen(3000);
+`,
+            },
+            // Nothing records the type's file for a call through a constant.
+            ...(other === "calls it from a constant" && "files" in change
+              ? { staleWhen: ["undone" as const] }
+              : {}),
+          }),
+        ),
+    ),
+);
+
 const baseTsconfig = (parcels: string): string =>
   json({
     compilerOptions: { ...compilerOptions, paths: { "@parcels": [parcels] } },
@@ -396,6 +485,7 @@ export const tracked = (client: any): any => other;
 
 const EDITS: readonly Edit[] = [
   ...GUARD_EDITS,
+  ...TWO_CALLERS,
   {
     name: "a route, on an app that a helper passes to a library",
     files: {

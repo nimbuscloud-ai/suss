@@ -66,6 +66,9 @@ const NOT_FROM_SOURCE = new Set([
   ...[...COMPLETE, ...ON_DEMAND].map((one) => one.head.relation),
 ]);
 
+/** The relations a type checker gives an adapter, which it can leave until a rule looks for them. */
+const STATED_LATE: readonly string[] = ["binds", "imports"];
+
 /** The questions whose answers `readableFor` reads back. */
 const READ_BACK = new Set(["wanted", "wantedOrigin", "wantedCallOrigin"]);
 
@@ -412,6 +415,54 @@ describe("deriving the resolution rules on demand", () => {
       }),
       { numRuns: 200, seed: PROPERTY_SEED },
     );
+  });
+
+  it("answers the same when references and imports are stated as the rules look for them", () => {
+    const program = resolutionProgram(undefined, STATED_LATE);
+    let leftOut = 0;
+    fc.assert(
+      fc.property(arbFacts, (facts) => {
+        const isLate = ([relation]: [string, Tuple]) =>
+          STATED_LATE.includes(relation);
+        const late = facts.filter(isLate);
+        const db = fill(facts.filter((fact) => !isLate(fact)));
+        db.stateLate({
+          relations: new Set(STATED_LATE),
+          state: (relation, column, value) =>
+            late
+              .filter(
+                ([of, tuple]) => of === relation && tuple[column] === value,
+              )
+              .map(([, tuple]) => db.add(relation, tuple))
+              .includes("added"),
+        });
+        evaluate(db, program.rules);
+
+        expect(answersFrom(db)).toEqual(answers(facts, COMPLETE));
+        const whole = fill(facts);
+        leftOut += STATED_LATE.some((one) => db.size(one) < whole.size(one))
+          ? 1
+          : 0;
+      }),
+      { numRuns: 200, seed: PROPERTY_SEED },
+    );
+    expect(leftOut).toBeGreaterThan(20);
+  });
+
+  it("takes back the same relations with rows stated late", () => {
+    const usual = resolutionProgram();
+    const late = resolutionProgram(undefined, STATED_LATE);
+
+    // Rows looked for are derived from the rules' own demand, and a group
+    // that left them behind would leave more for the next one.
+    const added = queryFacts(late).filter(
+      (relation) => !queryFacts(usual).includes(relation),
+    );
+    expect(added.filter((relation) => !relation.startsWith("wanted:"))).toEqual(
+      [],
+    );
+    expect(resolutionProgram(undefined, STATED_LATE)).toBe(late);
+    expect(resolutionProgram()).toBe(usual);
   });
 
   it("answers a question the same whether or not earlier ones were cleared", () => {

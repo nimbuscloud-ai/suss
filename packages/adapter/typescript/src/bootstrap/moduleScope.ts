@@ -9,7 +9,7 @@
  * README in this folder has the details.
  */
 
-import type { Project, ts } from "ts-morph";
+import { type Project, type SourceFile, ts } from "ts-morph";
 
 const prepared = new WeakSet<Project>();
 
@@ -59,6 +59,16 @@ function isNodeModule(file: ts.SourceFile): boolean {
   return /\.[cm]?jsx?$/.test(file.fileName)
     ? !commonJs && LOADS_WITHOUT_REQUIRE.test(file.text)
     : commonJs || LOADS_WITHOUT_REQUIRE.test(file.text);
+}
+
+/** Whether the file is a browser script, where `var orders` can be read as `window.orders`. */
+export function declaresGlobals(file: SourceFile): boolean {
+  const { compilerNode } = file;
+  return (
+    !compilerNode.isDeclarationFile &&
+    !ts.isExternalModule(compilerNode) &&
+    !COMMON_JS.test(compilerNode.text)
+  );
 }
 
 /** The fields the compiler tells a module from a script by, and says a file's scope is settled with. */

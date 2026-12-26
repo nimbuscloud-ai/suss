@@ -142,6 +142,34 @@ the generated client declares the way it accepts one under
 modules for both, and `declaredByPackage` is the check on a declaration
 file.
 
+## Member reads are asked about late
+
+What `orders.list` refers to is a question for the type checker, and
+`binds` says the answer. Nothing else a file states costs as much, and
+most of those reads are never on a chain that a question follows. In a
+large JavaScript app the checker used to be asked about 77,000 of them,
+and 76 of those got a `binds`.
+
+So `extract.ts` leaves each read in the store's `MemberReferences`. The
+store asks about one once a rule or a lookup looks for its `binds`. From
+the other side, when something looks for what refers to a method or a
+field, the store asks about every read of that name. The rest of the
+read is stated right away: what it is read off, and under which name.
+
+`Database.stateLate` runs this for the questions the rules ask, so a
+question can't be asked in a way that skips it. A rule that would look
+through every `binds` is refused when the program is built. That's also
+the thing to watch for in a new rule: state how it gets to the name or
+the declaration before it reads `binds`.
+
+A search for a function's callers starts at the function, and the chain
+to `orders.list` goes through the value of `list`. Asking about the read
+would state that value, and nobody has asked yet. So `extractCallFacts`
+states the values that only a member read refers to: the variables a
+namespace exports, the fields of a class expression, and a script's
+`var`. When you add another declaration that a member read can `bind`
+to, make sure that its value is stated in its own file as well.
+
 ## Cost
 
 A query extracts the file its value lives in, evaluates the rules, and

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createTestProject } from "@suss/test-project";
 
-import { scopeFilesAsModules } from "./moduleScope.js";
+import { declaresGlobals, scopeFilesAsModules } from "./moduleScope.js";
 
 import type { Project } from "ts-morph";
 
@@ -79,5 +79,22 @@ describe("scopeFilesAsModules", () => {
     project.createSourceFile("/script/b.ts", "var shared = 2;");
 
     expect(declarationsOf(project, "/script/a.ts", "shared")).toBe(2);
+  });
+});
+
+describe("declaresGlobals", () => {
+  it.each([
+    ["a browser script", "/script.ts", "var shared = 1;", true],
+    ["a file that imports", "/module.ts", 'import "p"; var kept = 1;', false],
+    ["a JavaScript file that requires", "/lib.js", LOADS, false],
+    ["a file that loads with import()", "/lazy.js", 'import("p");', false],
+    ["a declaration file", "/given.d.ts", "declare var shared: 1;", false],
+  ])("is right for %s", (_, path, text, expected) => {
+    const project = createTestProject();
+    scopeFilesAsModules(project);
+
+    expect(declaresGlobals(project.createSourceFile(path, text))).toBe(
+      expected,
+    );
   });
 });

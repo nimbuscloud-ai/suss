@@ -99,6 +99,7 @@ import {
   emitBindingElementFacts,
   emitClassFacts,
   emitFunctionDeclaration,
+  emitReferenceFacts,
   emitValue,
   environmentObjectsIn,
   extractCallFacts,
@@ -125,6 +126,7 @@ import {
   LANGUAGE_WRAPPERS,
 } from "./languageWords.js";
 import { emitLocalUses, localBuiltOnce } from "./localUses.js";
+import { MemberReferences } from "./memberReferences.js";
 import {
   type FileSetQuery,
   ModuleGraph,
@@ -151,11 +153,18 @@ import type {
 import type {
   ClassDeclaration,
   Project,
+  PropertyAccessExpression,
   SourceFile,
   VariableDeclaration,
 } from "ts-morph";
 
-const RESOLUTION_PROGRAM: OnDemandRules = resolutionProgram();
+/** The facts that say what a name refers to. For a member read they take the type checker; see `MemberReferences`. */
+const STATED_LATE: readonly string[] = ["binds", "imports"];
+
+const RESOLUTION_PROGRAM: OnDemandRules = resolutionProgram(
+  undefined,
+  STATED_LATE,
+);
 
 /**
  * What a why-question re-evaluates: the rules as written, with no
@@ -529,6 +538,7 @@ export class ResolutionStore {
     readonly argumentsLeftAloneBy: readonly RequestRecognizer[] = [],
   ) {
     this.table = createNodeTable(environmentObjects, runtime, generatedModules);
+    this.stateMemberReadsLate(new MemberReferences());
     this.callsLeavingArgumentsAlone = words.leavesArgumentsAlone ?? [];
     this.returnReceiver = new Set(words.returnsReceiver);
     addPackWords(this.db, {
@@ -3253,8 +3263,45 @@ export class ResolutionStore {
     if (!this.stale) {
       return;
     }
-    this.stale = false;
     this.question.derive();
+    this.stale = false;
+  }
+
+  /**
+   * Asks the type checker about a member read once a rule or a lookup
+   * looks for what it refers to, or for what refers to a declaration.
+   */
+  private stateMemberReadsLate(unasked: MemberReferences): void {
+    this.table.unasked = unasked;
+    const lookedFor = (
+      relation: string,
+      column: number,
+      key: string,
+    ): PropertyAccessExpression[] | null => {
+      if (column === 0) {
+        return unasked.take(key);
+      }
+      // A read imports a module only through a declaration that imports it,
+      // which has the same row, so the rules get to the read from there.
+      if (relation === "imports") {
+        return [];
+      }
+      const declaration = this.table.byId.get(key);
+      return declaration === undefined
+        ? null
+        : unasked.takeReferencesTo(declaration);
+    };
+    this.db.stateLate({
+      relations: new Set(STATED_LATE),
+      state: (relation, column, value) => {
+        const reads = lookedFor(relation, column, String(value));
+        for (const read of reads ?? []) {
+          this.stale = true;
+          emitReferenceFacts(this.db, this.table, read);
+        }
+        return reads === null ? null : reads.length > 0;
+      },
+    });
   }
 
   private answersFor(relation: string, value: string): string[] {
