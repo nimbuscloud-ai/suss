@@ -128,6 +128,25 @@ var pages = []*Pages{{path: "/help"}, {path: "/terms"}}
     ]);
   });
 
+  it("keeps the source's name for a value suss can't read, also when it comes out of a struct literal", async () => {
+    const units = await unitsOf(`type Bot struct{ token string }
+
+func NewBot(token string) *Bot {
+	return &Bot{token: token}
+}
+
+func (b *Bot) Me() {
+	relayhttp.Get("/bots/" + b.token + "/me")
+}
+
+func Push(token string) {
+	NewBot(token).Me()
+}
+`);
+
+    expect(units.map(request)).toEqual(["Me GET /bots/{token}/me"]);
+  });
+
   it("makes a function a client of each request it sends, with the response members the pack declares", async () => {
     const units = await unitsOf(`func List() error {
 	_, err := relayhttp.Get("/orders")
