@@ -9,7 +9,15 @@ import {
   type Tuple,
   variable as v,
 } from "./index.js";
-import { planStratum, rulesReading } from "./stratum.js";
+import { relationNameId } from "./relation.js";
+import {
+  addToDelta,
+  createDelta,
+  planStratum,
+  rulesReading,
+  rulesReadingDelta,
+  setDeltaRows,
+} from "./stratum.js";
 
 // Pinned so a run repeats and a counterexample can be reproduced from
 // the seed alone. The nightly fuzz job sets SUSS_FUZZ_SEED from its run
@@ -111,6 +119,19 @@ describe("rulesReading", () => {
           );
 
           expect(rulesReading(stratum, seed, derivedOnly)).toEqual(
+            everyRuleChecked,
+          );
+          const delta = createDelta();
+          for (const relation of filled) {
+            const id = relationNameId(relation);
+            addToDelta(delta, id, ["a"]);
+            addToDelta(delta, id, ["b"]);
+          }
+          for (const relation of emptied) {
+            setDeltaRows(delta, relationNameId(relation), []);
+          }
+          setDeltaRows(delta, relationNameId("unwatched"), [["z"]]);
+          expect(rulesReadingDelta(stratum, delta, derivedOnly)).toEqual(
             everyRuleChecked,
           );
         },

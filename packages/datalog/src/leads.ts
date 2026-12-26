@@ -11,7 +11,7 @@
  */
 
 import { isLookup } from "./onDemand.js";
-import { bucketIn, combinedBucketIn } from "./relation.js";
+import { bucketIn, combinedBucketIn, relationNameId } from "./relation.js";
 
 import type { FactKey } from "./factIndex.js";
 import type { Atom, Database, Literal, Rule, Tuple } from "./index.js";
@@ -41,7 +41,9 @@ const FEW_LEADS = 8;
 /** The rows a demand asks for: a relation, and the columns a demand row fixes. */
 interface AskedFor {
   readonly relation: string;
+  readonly relationId: number;
   readonly columns: readonly number[];
+  readonly mask: number;
 }
 
 /** What the rules of one program note, worked out once per program. */
@@ -133,13 +135,18 @@ export function planLeads(
     }
   }
   const askedFor = program.demands.map(
-    ({ demand, fills, bound }): [string, AskedFor] => [
-      demand,
-      {
-        relation: fills,
-        columns: bound.flatMap((one, at) => (one ? [at] : [])),
-      },
-    ],
+    ({ demand, fills, bound }): [string, AskedFor] => {
+      const columns = bound.flatMap((one, at) => (one ? [at] : []));
+      return [
+        demand,
+        {
+          relation: fills,
+          relationId: relationNameId(fills),
+          columns,
+          mask: columns.reduce((all, at) => all | (1 << at), 0),
+        },
+      ];
+    },
   );
   return {
     starts,
@@ -158,9 +165,20 @@ export class LeadNotes {
   private readonly lastStarts: (Lead | undefined)[] = [];
   /** The notes on rows that demand doesn't restrict, such as an answer. */
   private readonly onComplete: Lead[] = [];
+  /** `plan.askedFor` indexed by `relationNameId` of the demand relation. */
+  private readonly askedForById: (AskedFor | undefined)[] = [];
+  /** True at `relationNameId` of each relation in `plan.demandDriven`. */
+  private readonly demandDrivenById: (true | undefined)[] = [];
   private walks = 0;
 
-  constructor(private readonly plan: LeadPlan) {}
+  constructor(private readonly plan: LeadPlan) {
+    for (const [demand, asked] of plan.askedFor) {
+      this.askedForById[relationNameId(demand)] = asked;
+    }
+    for (const name of plan.demandDriven) {
+      this.demandDrivenById[relationNameId(name)] = true;
+    }
+  }
 
   /** What this row led to so far. */
   leadOf(relation: Relation, tuple: Tuple): Lead {
@@ -177,7 +195,7 @@ export class LeadNotes {
         own: undefined,
         ownRows: 0,
       };
-      if (!this.plan.demandDriven.has(relation.name)) {
+      if (this.demandDrivenById[relation.nameId] !== true) {
         this.onComplete.push(key.lead);
       }
     }
@@ -209,10 +227,8 @@ export class LeadNotes {
     const slots = plan.termSlots[literal] as readonly number[];
     let start = this.lastStarts[plan.id];
     if (start === undefined || !isStart(start, slots, values)) {
-      start = this.leadOf(
-        relations[literal] as Relation,
-        slots.map((slot) => values[slot] as Atom),
-      );
+      const startRel = relations[literal] as Relation;
+      start = this.leadAt(startRel, startRel.index.keyIn(slots, values));
       if (!start.key.present) {
         throw new Error(
           `A rule deriving ${head.name} started from a row that ${start.relation.name} doesn't have.`,
@@ -248,22 +264,45 @@ export class LeadNotes {
     this.walks += 1;
     const walk = this.walks;
     const pending: Lead[] = [];
-    const reach = (lead: Lead): void => {
+    for (const lead of from) {
       if (lead.seenIn !== walk && lead.key.present) {
         lead.seenIn = walk;
         pending.push(lead);
       }
-    };
-    for (const lead of from) {
-      reach(lead);
     }
     // The loop also gets to what is added on the way, nearest rows first.
-    for (const lead of pending) {
+    for (let i = 0; i < pending.length; i++) {
       if (pending.length > most) {
         return false;
       }
+      const lead = pending[i] as Lead;
       visit(lead);
-      eachLedTo(lead.to, reach);
+      const led = lead.to;
+      if (led === undefined) {
+        continue;
+      }
+      if ((led as Lead).key !== undefined) {
+        const one = led as Lead;
+        if (one.seenIn !== walk && one.key.present) {
+          one.seenIn = walk;
+          pending.push(one);
+        }
+      } else if (isList(led)) {
+        for (let j = 0; j < led.length; j++) {
+          const one = led[j] as Lead;
+          if (one.seenIn !== walk && one.key.present) {
+            one.seenIn = walk;
+            pending.push(one);
+          }
+        }
+      } else {
+        for (const one of led as Set<Lead>) {
+          if (one.seenIn !== walk && one.key.present) {
+            one.seenIn = walk;
+            pending.push(one);
+          }
+        }
+      }
     }
     return true;
   }
@@ -271,30 +310,17 @@ export class LeadNotes {
   /** A noted row, and the rows that were filled in for it when it is a demand. */
   rowsBehind(db: Database, lead: Lead): readonly Tuple[] {
     const { tuple } = lead.key;
-    const asked = this.plan.askedFor.get(lead.relation.name);
+    const asked = this.askedForById[lead.relation.nameId];
     const filled =
-      asked === undefined ? undefined : db.relationOf(asked.relation);
+      asked === undefined ? undefined : db.byNameId[asked.relationId];
     if (asked === undefined || filled === undefined) {
       return [tuple];
     }
-    return [tuple, ...rowsUnder(filled, asked.columns, tuple)];
+    return [tuple, ...rowsUnder(filled, asked, tuple)];
   }
 }
 
 const isList = (led: LedTo): led is readonly Lead[] => Array.isArray(led);
-
-function eachLedTo(led: LedTo | undefined, visit: (to: Lead) => void): void {
-  if (led === undefined) {
-    return;
-  }
-  if (led instanceof Set || isList(led)) {
-    led.forEach((to) => {
-      visit(to);
-    });
-  } else {
-    visit(led);
-  }
-}
 
 function add(from: Lead, to: Lead): void {
   const led = from.to;
@@ -302,21 +328,21 @@ function add(from: Lead, to: Lead): void {
     from.to = to;
     return;
   }
-  if (led instanceof Set) {
-    led.add(to);
-    return;
-  }
-  if (!isList(led)) {
+  if ((led as Lead).key !== undefined) {
     if (led !== to) {
-      from.to = [led, to];
+      from.to = [led as Lead, to];
     }
     return;
   }
-  if (led.includes(to)) {
+  if (isList(led)) {
+    if (led.includes(to)) {
+      return;
+    }
+    // `push` leaves room for 16 more, which most of these lists never use.
+    from.to = led.length < FEW_LEADS ? led.concat([to]) : new Set([...led, to]);
     return;
   }
-  // `push` leaves room for 16 more, which most of these lists never use.
-  from.to = led.length < FEW_LEADS ? led.concat([to]) : new Set([...led, to]);
+  (led as Set<Lead>).add(to);
 }
 
 function isStart(
@@ -339,12 +365,11 @@ function isStart(
 /** The rows with these values at these columns, by whichever index covers them. */
 function rowsUnder(
   relation: Relation,
-  columns: readonly number[],
+  asked: AskedFor,
   values: Tuple,
 ): readonly Tuple[] {
-  if (columns.length === 1) {
-    return bucketIn(relation, columns[0] as number, values[0] as Atom);
+  if (asked.columns.length === 1) {
+    return bucketIn(relation, asked.columns[0] as number, values[0] as Atom);
   }
-  const mask = columns.reduce((all, at) => all | (1 << at), 0);
-  return combinedBucketIn(relation, mask, values);
+  return combinedBucketIn(relation, asked.mask, values);
 }

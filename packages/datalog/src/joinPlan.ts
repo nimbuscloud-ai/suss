@@ -13,7 +13,13 @@
  * overwrites it.
  */
 
-import { isComparison, onlyFilters } from "./comparison.js";
+import {
+  type ComparisonOperator,
+  comparisonOperator,
+  isComparison,
+  onlyFilters,
+} from "./comparison.js";
+import { relationNameId } from "./relation.js";
 
 import type { Atom, Literal, Rule, Tuple } from "./index.js";
 
@@ -25,11 +31,12 @@ export interface LiteralStep {
   /** The columns a constant or a bound variable fixes, lowest first, and the slot with each value. */
   fixedColumns: readonly number[];
   fixedSlots: readonly number[];
+  /** When `fixedColumns` has a single entry, that column and its slot, or -1. */
+  singleFixedColumn: number;
+  singleFixedSlot: number;
   /** The fixed columns below 31 as a bitmask, the key of the index over several columns. */
   combinedMask: number;
   combinedSlots: readonly number[];
-  /** Filled from `combinedSlots` right before each lookup. */
-  combinedValues: Atom[];
   /** Columns a match has to agree with already, and the slot each is compared to. */
   checkColumns: readonly number[];
   checkSlots: readonly number[];
@@ -41,6 +48,24 @@ export interface LiteralStep {
   repeatSlots: readonly number[];
 }
 
+/** A ready filter literal compiled once on the step where its variables are all bound. */
+export type CompiledFilter =
+  | {
+      readonly kind: "comparison";
+      readonly index: number;
+      readonly operator: ComparisonOperator;
+      readonly leftSlot: number;
+      readonly rightSlot: number;
+    }
+  | {
+      readonly kind: "negated";
+      readonly index: number;
+      readonly relation: string;
+      readonly relationId: number;
+      readonly slots: readonly number[];
+      readonly scratch: Atom[];
+    };
+
 /** What a branch reads next once the literals in `taken` have matched. */
 export interface StepPlan {
   taken: number;
@@ -48,11 +73,13 @@ export interface StepPlan {
   bound: readonly boolean[];
   /** Per body position, how to read that literal from here, or undefined once it is taken. */
   literals: readonly (LiteralStep | undefined)[];
-  /**
-   * The literals the join weighs next, in body order: the ones that only
-   * filter with every variable bound, and the others with a column fixed.
-   */
+  /** The first ready filter literal at this step, evaluated before any positive candidate. */
+  firstFilter: CompiledFilter | null;
+  /** The positive literals with a fixed column that the join weighs next, in body order. */
   candidates: readonly number[];
+  /** When `candidates` has a single entry, its body position and step, or -1 / null. */
+  onlyCandidate: number;
+  onlyStep: LiteralStep | null;
   /** The first untaken positive literal, read whole when no candidate is, or -1. */
   scanWhole: number;
   /** The step after taking each literal, filled in the first time a branch gets there. */
@@ -63,8 +90,8 @@ export interface StepPlan {
 export interface ConstantColumns {
   columns: readonly number[];
   values: readonly Atom[];
-  /** Which of a round's sorted new facts the first constant reads. */
-  bucketKey: string;
+  /** Dense integer slot on a round's `Delta.buckets` for the first constant's column. */
+  bucketId: number;
 }
 
 /** A positive literal sharing a variable with another body literal, precomputed for `smallerStart`. */
@@ -79,6 +106,10 @@ export interface JoinPlan {
   rule: Rule;
   /** A number of its own, so a database can keep each plan's relations in an array. */
   id: number;
+  /** Process-wide integer id for each body literal's relation, in body order. */
+  bodyRelationIds: readonly number[];
+  /** Process-wide integer id for each positive literal's relation, indexed like `positives`. */
+  positiveRelationIds: readonly number[];
   /** The body positions of the literals that read rows, in written order. */
   positives: readonly number[];
   /** Constant columns for each positive literal, indexed by position in `positives`. */
@@ -111,6 +142,18 @@ export interface JoinPlan {
 const plans = new WeakMap<Rule, JoinPlan>();
 
 let plansCompiled = 0;
+
+const constantBucketIds = new Map<string, number>();
+
+function constantBucketId(relation: string, column: number): number {
+  const key = `${relation}\u0000${column}`;
+  let id = constantBucketIds.get(key);
+  if (id === undefined) {
+    id = constantBucketIds.size;
+    constantBucketIds.set(key, id);
+  }
+  return id;
+}
 
 /** The plan for a rule, compiled the first time a join runs it. */
 export function joinPlanOf(rule: Rule): JoinPlan {
@@ -160,9 +203,15 @@ function compile(rule: Rule): JoinPlan {
   const unbound = rule.head.terms.find(
     (term) => term.type === "variable" && !boundByBody.has(term.name),
   );
+  const bodyRelationIds = rule.body.map((literal) =>
+    relationNameId(literal.relation),
+  );
   const positives = rule.body
     .map((literal, index) => (onlyFilters(literal) ? -1 : index))
     .filter((index) => index !== -1);
+  const positiveRelationIds = positives.map(
+    (pos) => bodyRelationIds[pos] as number,
+  );
   const positiveConstants = positives.map((pos): ConstantColumns | null => {
     const literal = rule.body[pos] as Literal;
     const cols: number[] = [];
@@ -179,12 +228,14 @@ function compile(rule: Rule): JoinPlan {
       : {
           columns: cols,
           values: vals,
-          bucketKey: `${literal.relation}\u0000${cols[0]}`,
+          bucketId: constantBucketId(literal.relation, cols[0] as number),
         };
   });
   const plan: JoinPlan = {
     rule,
     id: plansCompiled++,
+    bodyRelationIds,
+    positiveRelationIds,
     positives,
     positiveConstants,
     sharedStarts: [],
@@ -276,27 +327,41 @@ function stepAt(plan: JoinPlan, taken: number): StepPlan {
       ? undefined
       : literalStep(literal, plan.termSlots[index], bound),
   );
+  let firstFilter: CompiledFilter | null = null;
   const candidates: number[] = [];
   let scanWhole = -1;
   literals.forEach((step, index) => {
     if (step === undefined) {
       return;
     }
-    if (!step.filters && scanWhole === -1) {
+    if (step.filters) {
+      if (firstFilter === null && step.fixedColumns.length === step.arity) {
+        firstFilter = compileFilter(
+          body[index] as Literal,
+          index,
+          plan.termSlots[index] as readonly number[],
+        );
+      }
+      return;
+    }
+    if (scanWhole === -1) {
       scanWhole = index;
     }
-    const ready = step.filters
-      ? step.fixedColumns.length === step.arity
-      : step.fixedColumns.length > 0;
-    if (ready) {
+    if (step.fixedColumns.length > 0) {
       candidates.push(index);
     }
   });
+  const onlyCandidate =
+    candidates.length === 1 ? (candidates[0] as number) : -1;
   const step: StepPlan = {
     taken,
     bound,
     literals,
+    firstFilter,
     candidates,
+    onlyCandidate,
+    onlyStep:
+      onlyCandidate === -1 ? null : (literals[onlyCandidate] as LiteralStep),
     scanWhole,
     following: new Array(body.length).fill(undefined),
   };
@@ -304,19 +369,47 @@ function stepAt(plan: JoinPlan, taken: number): StepPlan {
   return step;
 }
 
+function compileFilter(
+  literal: Literal,
+  index: number,
+  slots: readonly number[],
+): CompiledFilter {
+  const operator = literal.negated
+    ? undefined
+    : comparisonOperator(literal.relation);
+  if (operator !== undefined) {
+    return {
+      kind: "comparison",
+      index,
+      operator,
+      leftSlot: slots[0] as number,
+      rightSlot: slots[1] as number,
+    };
+  }
+  return {
+    kind: "negated",
+    index,
+    relation: literal.relation,
+    relationId: relationNameId(literal.relation),
+    slots,
+    scratch: new Array(slots.length),
+  };
+}
+
 function literalStep(
   literal: Literal,
   slots: readonly number[],
   bound: readonly boolean[],
 ): LiteralStep {
-  const step = {
+  const step: LiteralStep = {
     filters: onlyFilters(literal),
     arity: slots.length,
     fixedColumns: [] as number[],
     fixedSlots: [] as number[],
+    singleFixedColumn: -1,
+    singleFixedSlot: -1,
     combinedMask: 0,
     combinedSlots: [] as number[],
-    combinedValues: [] as Atom[],
     checkColumns: [] as number[],
     checkSlots: [] as number[],
     writeColumns: [] as number[],
@@ -328,22 +421,26 @@ function literalStep(
   slots.forEach((slot, column) => {
     if (!bound[slot]) {
       const [columns, into] = written.has(slot)
-        ? [step.repeatColumns, step.repeatSlots]
-        : [step.writeColumns, step.writeSlots];
+        ? [step.repeatColumns as number[], step.repeatSlots as number[]]
+        : [step.writeColumns as number[], step.writeSlots as number[]];
       columns.push(column);
       into.push(slot);
       written.add(slot);
       return;
     }
-    step.fixedColumns.push(column);
-    step.fixedSlots.push(slot);
-    step.checkColumns.push(column);
-    step.checkSlots.push(slot);
+    (step.fixedColumns as number[]).push(column);
+    (step.fixedSlots as number[]).push(slot);
+    (step.checkColumns as number[]).push(column);
+    (step.checkSlots as number[]).push(slot);
     if (column < 31) {
       step.combinedMask |= 1 << column;
-      step.combinedSlots.push(slot);
+      (step.combinedSlots as number[]).push(slot);
     }
   });
+  if (step.fixedColumns.length === 1) {
+    step.singleFixedColumn = step.fixedColumns[0] as number;
+    step.singleFixedSlot = step.fixedSlots[0] as number;
+  }
   return step;
 }
 

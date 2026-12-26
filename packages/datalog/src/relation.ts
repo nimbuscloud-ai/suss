@@ -12,9 +12,23 @@
 import type { FactIndex } from "./factIndex.js";
 import type { Atom, Tuple } from "./index.js";
 
+const relationNameIds = new Map<string, number>();
+
+/** A dense process-wide integer id for a relation name, so compiled plans and deltas index arrays instead of hashing strings. */
+export function relationNameId(name: string): number {
+  let id = relationNameIds.get(name);
+  if (id === undefined) {
+    id = relationNameIds.size;
+    relationNameIds.set(name, id);
+  }
+  return id;
+}
+
 export interface Relation {
   /** Dense id assigned by the Database when the relation is created. */
   readonly id: number;
+  /** Process-wide integer id of `name`, shared across every Database and compiled JoinPlan. */
+  readonly nameId: number;
   /** The relation's name in the Database. */
   readonly name: string;
   /** Which tuples are here, and what identifies each of them. */
@@ -217,12 +231,7 @@ export function combinedBucketIn(
   return tuplesIn(findCombined(relation, mask, values));
 }
 
-/** What `combinedBucketIn` gives, with a lone fact as itself. */
-export function findCombined(
-  relation: Relation,
-  mask: number,
-  values: readonly Atom[],
-): Found | undefined {
+function combinedIndex(relation: Relation, mask: number): CombinedIndex {
   let index = relation.combined.get(mask);
   if (index === undefined) {
     index = { columns: columnsIn(mask), root: new Map() };
@@ -231,9 +240,37 @@ export function findCombined(
     }
     relation.combined.set(mask, index);
   }
-  let level: unknown = index.root;
-  for (const value of values) {
-    level = (level as Map<Atom, unknown>).get(value);
+  return index;
+}
+
+/** What `combinedBucketIn` gives, with a lone fact as itself. */
+export function findCombined(
+  relation: Relation,
+  mask: number,
+  values: readonly Atom[],
+): Found | undefined {
+  let level: unknown = combinedIndex(relation, mask).root;
+  for (let at = 0; at < values.length; at++) {
+    level = (level as Map<Atom, unknown>).get(values[at] as Atom);
+    if (level === undefined) {
+      return undefined;
+    }
+  }
+  return level as Bucket;
+}
+
+/** `findCombined` reading the fixed values straight out of the join's slot array. */
+export function findCombinedSlots(
+  relation: Relation,
+  mask: number,
+  slots: readonly number[],
+  values: readonly (Atom | undefined)[],
+): Found | undefined {
+  let level: unknown = combinedIndex(relation, mask).root;
+  for (let at = 0; at < slots.length; at++) {
+    level = (level as Map<Atom, unknown>).get(
+      values[slots[at] as number] as Atom,
+    );
     if (level === undefined) {
       return undefined;
     }
@@ -254,7 +291,10 @@ export function addToBucket(
   }
 }
 
-function columnIndex(relation: Relation, column: number): Map<Atom, Bucket> {
+export function columnIndex(
+  relation: Relation,
+  column: number,
+): Map<Atom, Bucket> {
   let buckets = relation.columns[column];
   if (buckets === undefined) {
     buckets = new Map();
@@ -284,5 +324,5 @@ export function findUnder(
   column: number,
   value: Atom,
 ): Found | undefined {
-  return columnIndex(relation, column).get(value);
+  return (relation.columns[column] ?? columnIndex(relation, column)).get(value);
 }
