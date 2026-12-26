@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { Evaluator } from "./engine.js";
 import { ABSENT_FIELD, readField, UNREAD_FIELD } from "./fieldReading.js";
-import { parameter } from "./language.js";
+import { parameter, siteOfItsCalls } from "./language.js";
 import {
   array,
   assign,
@@ -2930,6 +2930,36 @@ describe("Evaluator", () => {
       made.declared = operations;
       module([expr(made)]);
       expect(evaluate(made)).toEqual({ kind: "hole", name: "param" });
+    });
+  });
+
+  describe("a function that is called after the statements around it", () => {
+    const calledLater: Lowering<TestNode> = {
+      ...testLowering,
+      siteOf: (n) => {
+        const site = testLowering.siteOf(n);
+        return site === null || n.fn === undefined
+          ? site
+          : siteOfItsCalls(site, testLowering.functionOf(site.root));
+      },
+    };
+
+    it("reads a name that is set below the function", () => {
+      const read = name("folder");
+      module([
+        fn([], [ret(read)]),
+        declare({ folder: lit("/routes") }),
+        expr(lit("last")),
+      ]);
+      expect(literalOf(new Evaluator(calledLater).evaluate(read))).toBe(
+        "/routes",
+      );
+      expect(literalOf(new Evaluator(testLowering).evaluate(read))).toBeNull();
+    });
+
+    it("keeps the site when the code around it has no statements", () => {
+      const site = { root: name("root"), path: [name("load")] };
+      expect(siteOfItsCalls(site, null)).toBe(site);
     });
   });
 

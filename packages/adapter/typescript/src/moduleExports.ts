@@ -28,6 +28,19 @@ export function exportedDeclarationsOf(
   return resolution.exportsOf(sourceFile);
 }
 
+/** What a module exports under a name, with the value of a variable in its place, or null when it exports nothing there. */
+export function exportedValueOf(
+  sourceFile: SourceFile,
+  name: string,
+  resolution: ResolutionStore,
+): Node | null {
+  const [exported] =
+    exportedDeclarationsOf(sourceFile, resolution).get(name) ?? [];
+  return Node.isVariableDeclaration(exported)
+    ? (exported.getInitializer() ?? exported)
+    : (exported ?? null);
+}
+
 /**
  * `Symbol.getAliasedSymbol`, with the re-export chains warmed first so
  * that an import sitting at the top of a deep chain still resolves

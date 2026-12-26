@@ -249,6 +249,127 @@ describe("the files a loop over a folder loads", () => {
     expect(filesLoaded(REQUIRES + loop)).toEqual(expected);
   });
 
+  const WITH_TYPES = "fs.readdirSync(folder, { withFileTypes: true })";
+
+  it.each<[string, string, string[]]>([
+    [
+      "a function that calls itself for each folder",
+      `function walk(folder) {
+         for (const entry of ${WITH_TYPES}) {
+           const at = path.join(folder, entry.name);
+           if (entry.isDirectory()) { walk(at); } else { require(at)(app); }
+         }
+       }
+       walk(dir);`,
+      EVERY,
+    ],
+    [
+      "two functions that call each other",
+      `function walk(folder) {
+         for (const entry of ${WITH_TYPES}) { visit(folder, entry); }
+       }
+       function visit(folder, entry) {
+         const at = path.join(folder, entry.name);
+         if (entry.isDirectory()) { walk(at); } else { require(at)(app); }
+       }
+       walk(dir);`,
+      EVERY,
+    ],
+    [
+      "callbacks inside each other that call the function around them",
+      `const walk = (folder) => {
+         ${WITH_TYPES}.forEach((entry) => {
+           [path.join(folder, entry.name)].forEach((at) => {
+             if (entry.isDirectory()) { walk(at); } else { require(at)(app); }
+           });
+         });
+       };
+       walk(dir);`,
+      EVERY,
+    ],
+    [
+      "a function called by one that keeps calling itself",
+      `function start(attempt) {
+         try { load("routes"); } catch { start(attempt + 1); }
+       }
+       function load(name) {
+         fs.readdirSync(path.join(__dirname, name)).forEach((file) => require(path.join(__dirname, name, file))(app));
+       }
+       start(0);`,
+      TOP,
+    ],
+    [
+      "a function that reads the folder from the code around it",
+      `function load(app) {
+         fs.readdirSync(dir).forEach((file) => require(path.join(dir, file))(app));
+       }
+       load(app);`,
+      TOP,
+    ],
+    [
+      "a function above the constant it reads",
+      `function load(app) {
+         fs.readdirSync(folder).forEach((file) => require(path.join(folder, file))(app));
+       }
+       const folder = path.join(__dirname, "routes");
+       load(app);`,
+      TOP,
+    ],
+    [
+      "a function inside another one",
+      `function start(name) {
+         const folder = path.join(__dirname, name);
+         load();
+         function load() {
+           fs.readdirSync(folder).forEach((file) => require(path.join(folder, file))(app));
+         }
+       }
+       start("routes");`,
+      TOP,
+    ],
+    [
+      "a list that gets another file after the function is written",
+      `const files = ["orders"];
+       function load() { files.forEach((file) => require("./routes/" + file)(app)); }
+       files.push("users");
+       load();`,
+      TOP,
+    ],
+    [
+      "nothing for a folder that gets a longer name each time",
+      `function load(folder) {
+         fs.readdirSync(folder).forEach((file) => require(path.join(folder, file))(app));
+         if (process.env.MORE) { load(folder + "/more"); }
+       }
+       load(dir);`,
+      [],
+    ],
+    [
+      "nothing for functions that only call each other",
+      `function walk(folder) { visit(folder); }
+       function visit(folder) {
+         walk(folder);
+         fs.readdirSync(folder).forEach((file) => require(path.join(folder, file))(app));
+       }`,
+      [],
+    ],
+    [
+      "nothing for a path that is made from itself",
+      "fs.readdirSync(dir).forEach((file) => { var at = path.join(at, file); require(at)(app); });",
+      [],
+    ],
+    [
+      "nothing for a folder that is its own default",
+      `function load(folder = folder) {
+         fs.readdirSync(folder).forEach((file) => require(path.join(folder, file))(app));
+       }
+       load();`,
+      [],
+    ],
+  ])("reads %s", (_form, loop, expected) => {
+    expect(filesLoaded(REQUIRES + loop)).toEqual(expected);
+  });
+
   it.each<[string, string, string[]]>([
     [
       "import() of a relative path",

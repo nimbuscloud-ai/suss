@@ -240,6 +240,18 @@ export interface Site<N> {
   readonly path: readonly N[];
 }
 
+/**
+ * Where a function declared at `site` may be called: after every other
+ * statement around it, since `function load() { ... }` runs nothing itself.
+ */
+export function siteOfItsCalls<N>(
+  site: Site<N>,
+  around: FunctionShape<N> | null,
+): Site<N> {
+  const last = around === null ? undefined : statementsOf(around.body).at(-1);
+  return last === undefined ? site : { root: site.root, path: [last] };
+}
+
 /** A parameter that its own function writes again. */
 export interface RewrittenParameter<N> {
   /** The function that declares it. */

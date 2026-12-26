@@ -7,13 +7,14 @@
  *     }
  *
  * the call runs once for each file, and `file` is that file's name in it. A
- * function this file calls runs once for each call, and again for each time
- * it calls itself. A condition that comes out false for one of those times
- * leaves it out. The language says what a loop, a condition and a call are.
+ * function this file calls runs once for each call. It may lead back to
+ * itself, alone or through others, and then runs again for what it passes on.
+ * A condition that comes out false for one of those times leaves it out. The
+ * language says what a loop, a condition and a call are.
  */
 
 import { sameValue } from "./lattice.js";
-import { constant, force, hole, literalOf } from "./value.js";
+import { constant, constantOf, force, hole, literalOf } from "./value.js";
 
 import type { Truthiness } from "./truthiness.js";
 import type { Value } from "./value.js";
@@ -44,8 +45,6 @@ export interface CallInFile<N> {
   readonly at: N;
   /** What the call or a default gives each parameter, in the order of the parameters. */
   readonly passes: readonly (N | null)[];
-  /** Whether the function makes the call itself. */
-  readonly isOwn: boolean;
 }
 
 /** One of the names a declaration sets, and the keys that lead to its part of the value. */
@@ -75,8 +74,17 @@ export interface ScopesOf<N> {
   idOf(node: N): unknown;
 }
 
-/** Past this, a function that calls itself is taken for one that nothing calls. */
-const MOST_TIMES = 5000;
+/** How often a function may pass something new back to itself. A folder tree is never this deep, and a name that gets longer every time never ends. */
+const MOST_ROUNDS = 100;
+
+/** The most values suss reads for one question. Calls that multiply every round get here before `MOST_ROUNDS`. */
+const MOST_READS = 10_000;
+
+/** Past this, suss takes a body to run once, with nothing known. Loops inside each other multiply. */
+const MOST_TIMES = 20_000;
+
+/** The same for a place that this many functions and loops lead to, one through the other. */
+const MOST_NESTED = 200;
 
 const unread = hole("value");
 
@@ -85,9 +93,75 @@ type Times<N> = readonly GivenValues<N>[];
 /** What a scope gives the names it declares, by the declaration. */
 type Bound<N> = readonly (readonly [declared: N, value: Value])[];
 
+/**
+ * One round over the scopes around a place. Where a scope leads back to
+ * itself, the times that the round before found stand in for its own.
+ */
+class Round<N> {
+  readonly times = new Map<unknown, Times<N>>();
+  /** How many different calls each function got, the innermost caller first. */
+  readonly calls = new Map<unknown, number>();
+  /** The scopes this is in the middle of. */
+  readonly open = new Set<unknown>();
+  private readonly number: number;
+  private reads: number;
+  private leadsBack = false;
+
+  constructor(private readonly before?: Round<N>) {
+    this.number = (before?.number ?? 0) + 1;
+    this.reads = before?.reads ?? 0;
+  }
+
+  timesBefore(id: unknown): Times<N> {
+    this.leadsBack = true;
+    return this.before?.times.get(id) ?? [];
+  }
+
+  /** Whether there is room for one more read, which this then counts. */
+  mayRead(): boolean {
+    this.reads += 1;
+    return this.reads <= MOST_READS;
+  }
+
+  isLast(): boolean {
+    return this.number >= MOST_ROUNDS || this.reads >= MOST_READS;
+  }
+
+  countCalls(id: unknown, count: number): void {
+    this.calls.set(id, (this.calls.get(id) ?? 0) + count);
+  }
+
+  /** The functions that got more calls than in the round before, which only matters once something led back. */
+  growing(): unknown[] {
+    return this.leadsBack
+      ? [...this.calls.keys()].filter(
+          (id) => this.calls.get(id) !== (this.before?.calls.get(id) ?? 0),
+        )
+      : [];
+  }
+
+  /** The first function that has calls in the file, and none that runs. */
+  neverCalled(): unknown[] {
+    return [...this.calls]
+      .filter(([, count]) => count === 0)
+      .map(([id]) => id)
+      .slice(0, 1);
+  }
+}
+
 export class TimesRun<N> {
   private readonly known = new Map<unknown, Times<N>>();
   private readonly readsByName = new Map<unknown, readonly N[]>();
+  /** Functions whose calls don't say what they get. These run once, with their names unread. */
+  private readonly withoutCalls = new Set<unknown>();
+  /** The one time that code outside every loop and function runs. */
+  private readonly once: GivenValues<N> = new Map();
+  /** What suss read in each time, so that another round costs no reads. */
+  private readonly values = new WeakMap<GivenValues<N>, Map<unknown, Value>>();
+  private readonly inside = new WeakMap<
+    GivenValues<N>,
+    Map<unknown, TimesByNames<N>>
+  >();
 
   constructor(
     private readonly scopes: ScopesOf<N>,
@@ -97,128 +171,191 @@ export class TimesRun<N> {
 
   /** Each time the node may run. */
   of(node: N): Times<N> {
-    return this.within(node, new Map());
+    return this.settled((round) => this.within(node, round));
   }
 
   /** Each time the body of a loop or a function runs. */
   ofBody(scope: N): Times<N> {
-    return this.bodyOf(scope, new Map());
+    return this.settled((round) => this.bodyOf(scope, round));
   }
 
-  private within(node: N, entered: ReadonlyMap<unknown, Times<N>>): Times<N> {
-    const scope = this.scopes.around(node);
-    if (scope === null) {
-      return [new Map()];
+  /** Goes over it again until no function gets a call it didn't have, which without recursion is once. */
+  private settled(timesIn: (round: Round<N>) => Times<N>): Times<N> {
+    let round = new Round<N>();
+    let times = timesIn(round);
+    while (round.growing().length > 0 || round.neverCalled().length > 0) {
+      const growing = round.growing();
+      if (growing.length > 0 && !round.isLast()) {
+        round = new Round(round);
+      } else {
+        for (const id of growing.length > 0 ? growing : round.neverCalled()) {
+          this.withoutCalls.add(id);
+        }
+        round = new Round();
+      }
+      times = timesIn(round);
     }
 
-    const conditions = this.scopes.conditionsBefore(node, scope);
-    // A condition suss can't read leaves the time in, since the node may run then.
-    return this.bodyOf(scope, entered).filter((given) =>
-      conditions.every(
-        ({ condition, comesOut }) =>
-          this.truthiness(this.read(condition, given)) !== !comesOut,
-      ),
-    );
-  }
-
-  /** `entered` has the functions being followed, with the times that count for now. */
-  private bodyOf(scope: N, entered: ReadonlyMap<unknown, Times<N>>): Times<N> {
-    const id = this.scopes.idOf(scope);
-    const known =
-      entered.get(id) ?? (entered.size === 0 ? this.known.get(id) : undefined);
-    if (known !== undefined) {
-      return known;
-    }
-
-    const times = this.within(scope, entered).flatMap((given) =>
-      this.boundBy(scope, given, entered).map((bound) =>
-        this.withBound(scope, given, bound),
-      ),
-    );
-    if (entered.size === 0) {
-      this.known.set(id, times);
+    for (const [id, found] of round.times) {
+      this.known.set(id, found);
     }
     return times;
   }
 
-  private boundBy(
-    scope: N,
-    given: GivenValues<N>,
-    entered: ReadonlyMap<unknown, Times<N>>,
-  ): readonly Bound<N>[] {
+  private within(node: N, round: Round<N>): Times<N> {
+    const scope = this.scopes.around(node);
+    if (scope === null) {
+      return [this.once];
+    }
+
+    const conditions = this.scopes.conditionsBefore(node, scope);
+    // A condition suss can't read leaves the time in, since the node may run then.
+    return this.bodyOf(scope, round).filter((time) =>
+      conditions.every(
+        ({ condition, comesOut }) =>
+          this.truthiness(this.valueAt(condition, time, round)) !== !comesOut,
+      ),
+    );
+  }
+
+  private bodyOf(scope: N, round: Round<N>): Times<N> {
+    const id = this.scopes.idOf(scope);
+    const known = this.known.get(id) ?? round.times.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+
+    if (round.open.has(id)) {
+      return round.timesBefore(id);
+    }
+
+    if (round.open.size >= MOST_NESTED) {
+      return [this.once];
+    }
+
+    round.open.add(id);
+    const times = this.timesOfBody(scope, round);
+    round.open.delete(id);
+    round.times.set(id, times);
+    return times;
+  }
+
+  private timesOfBody(scope: N, round: Round<N>): Times<N> {
+    const times: GivenValues<N>[] = [];
+    for (const around of this.within(scope, round)) {
+      const inside = this.timesIn(scope, around, round);
+      if (times.length + inside.length > MOST_TIMES) {
+        return [this.once];
+      }
+      times.push(...inside);
+    }
+    return times;
+  }
+
+  /** The times a scope's body runs in one time of the scope around it. */
+  private timesIn(scope: N, around: GivenValues<N>, round: Round<N>): Times<N> {
     const names = this.scopes.namesGiven(scope);
     if (names.kind === "nothing") {
-      return [[]];
+      return [around];
     }
 
     if (names.kind === "value") {
-      return [[[names.name, this.read(names.value, given)]]];
+      const value = this.valueAt(names.value, around, round);
+      return [this.timeWith(scope, around, [[names.name, value]])];
     }
 
     if (names.kind === "calls") {
-      return this.boundByCalls(scope, names, given, entered);
+      return this.timesCalled(scope, names, around, round);
     }
 
     const { element, position } = names;
     // One unread element stands in for a list suss can't read.
-    const items = itemsOf(this.read(names.over, given)) ?? [unread];
-    return items.map((item, at) => [
-      ...(element === null ? [] : [[element, item] as const]),
-      ...(position === undefined ? [] : [[position, constant(at)] as const]),
-    ]);
+    const items = itemsOf(this.valueAt(names.over, around, round)) ?? [unread];
+    return items.map((item, at) =>
+      this.timeWith(scope, around, [
+        ...(element === null ? [] : [[element, item] as const]),
+        ...(position === undefined ? [] : [[position, constant(at)] as const]),
+      ]),
+    );
   }
 
-  /** What each call passes the function, with the calls it makes to itself. */
-  private boundByCalls(
+  /** One time for each call, and one for all the calls that pass the same. */
+  private timesCalled(
     fn: N,
     { parameters, calls }: Extract<NamesGiven<N>, { kind: "calls" }>,
     around: GivenValues<N>,
-    entered: ReadonlyMap<unknown, Times<N>>,
-  ): readonly Bound<N>[] {
-    const passedAt = (
-      call: CallInFile<N>,
-      times: ReadonlyMap<unknown, Times<N>>,
-    ): Bound<N>[] =>
-      this.within(call.at, times).map((given) =>
-        parameters.map((parameter, at) => {
-          const passed = call.passes[at] ?? null;
-          return [
-            parameter,
-            passed === null ? constant(undefined) : this.read(passed, given),
-          ];
-        }),
-      );
-
-    const found = new DistinctCalls<N>();
-    let next = calls
-      .filter((call) => !call.isOwn)
-      .flatMap((call) => passedAt(call, entered));
-    while (next.length > 0) {
-      const fresh = next.filter((bound) => found.add(bound));
-      if (found.all.length > MOST_TIMES) {
-        return [[]];
-      }
-
-      const times = fresh.map((bound) => this.withBound(fn, around, bound));
-      const inFn = new Map(entered).set(this.scopes.idOf(fn), times);
-      next = calls
-        .filter((call) => call.isOwn)
-        .flatMap((call) => passedAt(call, inFn));
+    round: Round<N>,
+  ): Times<N> {
+    const id = this.scopes.idOf(fn);
+    if (calls.length === 0 || this.withoutCalls.has(id)) {
+      return [around];
     }
-    return found.all.length === 0 ? [[]] : found.all;
+
+    const times = new Set<GivenValues<N>>();
+    for (const { at, passes } of calls) {
+      for (const time of this.within(at, round)) {
+        if (mayBeSameTime(time, around)) {
+          const bound = parameters.map((parameter, position) => {
+            const passed = passes[position] ?? null;
+            const value =
+              passed === null
+                ? constant(undefined)
+                : this.valueAt(passed, time, round);
+            return [parameter, value] as const;
+          });
+          times.add(this.timeWith(fn, around, bound));
+        }
+      }
+    }
+    round.countCalls(id, times.size);
+    return [...times];
+  }
+
+  /** Past the most reads a question gets, every value it hasn't read yet comes out unread. */
+  private valueAt(node: N, time: GivenValues<N>, round: Round<N>): Value {
+    const id = this.scopes.idOf(node);
+    const values = this.values.get(time) ?? new Map<unknown, Value>();
+    this.values.set(time, values);
+    const known = values.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+
+    if (!round.mayRead()) {
+      return unread;
+    }
+
+    const value = this.read(node, time);
+    values.set(id, value);
+    return value;
+  }
+
+  /** The time a scope runs with these values, the same one whenever suss gets to it again. */
+  private timeWith(
+    scope: N,
+    around: GivenValues<N>,
+    bound: Bound<N>,
+  ): GivenValues<N> {
+    if (bound.length === 0) {
+      return around;
+    }
+
+    const id = this.scopes.idOf(scope);
+    const scopes =
+      this.inside.get(around) ?? new Map<unknown, TimesByNames<N>>();
+    this.inside.set(around, scopes);
+    const times = scopes.get(id) ?? new TimesByNames<N>();
+    scopes.set(id, times);
+    return times.with(bound, () => this.withBound(scope, around, bound));
   }
 
   /** The same values, with the names a scope declares set in every place that reads them. */
   private withBound(
     scope: N,
-    given: GivenValues<N>,
+    around: GivenValues<N>,
     bound: Bound<N>,
   ): GivenValues<N> {
-    if (bound.length === 0) {
-      return given;
-    }
-
-    const all = new Map(given);
+    const all = new Map(around);
     for (const [declared, value] of bound) {
       all.set(declared, value);
       for (const { name, path } of this.scopes.namesSetBy(declared)) {
@@ -238,6 +375,24 @@ export class TimesRun<N> {
     this.readsByName.set(id, reads);
     return reads;
   }
+}
+
+/**
+ * Whether a call and the function it calls may run in the same time of the
+ * loop around both. A function written in a loop over `v1` and `v2` doesn't
+ * get the calls for `v2` while its own names are those of `v1`.
+ */
+function mayBeSameTime<N>(
+  atCall: GivenValues<N>,
+  around: GivenValues<N>,
+): boolean {
+  for (const [node, value] of around) {
+    const there = atCall.get(node);
+    if (there !== undefined && !sameValue(there, value)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Every item of a list whose length is settled, or null for any other value. */
@@ -264,24 +419,36 @@ function partOf(value: Value, path: readonly string[]): Value {
   return part;
 }
 
-/** The calls that pass different values, so that a function that calls itself comes to an end. */
-class DistinctCalls<N> {
-  readonly all: Bound<N>[] = [];
-  private readonly byTexts = new Map<string, Bound<N>[]>();
+/** The times of one scope, by the values its names have then. */
+class TimesByNames<N> {
+  private readonly byOutline = new Map<
+    string,
+    { readonly bound: Bound<N>; readonly time: GivenValues<N> }[]
+  >();
 
-  /** False when an earlier call passed the same. */
-  add(bound: Bound<N>): boolean {
-    const texts = JSON.stringify(bound.map(([, value]) => literalOf(value)));
-    const alike = this.byTexts.get(texts) ?? [];
-    const isNew = !alike.some((other) =>
-      other.every(([, value], at) =>
+  with(bound: Bound<N>, make: () => GivenValues<N>): GivenValues<N> {
+    const outline = JSON.stringify(bound.map(([, value]) => outlineOf(value)));
+    const alike = this.byOutline.get(outline) ?? [];
+    this.byOutline.set(outline, alike);
+    const known = alike.find((one) =>
+      one.bound.every(([, value], at) =>
         sameValue(value, bound[at]?.[1] ?? unread),
       ),
     );
-    if (isNew) {
-      this.byTexts.set(texts, [...alike, bound]);
-      this.all.push(bound);
+    if (known !== undefined) {
+      return known.time;
     }
-    return isNew;
+
+    const time = make();
+    alike.push({ bound, time });
+    return time;
   }
+}
+
+/** A quick way to tell most values apart, such as the entries of a folder by their names. */
+function outlineOf(value: Value): unknown {
+  const content = force(value);
+  return content.kind === "record"
+    ? [...content.fields].map(([key, item]) => [key, literalOf(item.value)])
+    : (literalOf(content) ?? constantOf(content) ?? content.kind);
 }

@@ -355,8 +355,34 @@ below then work the same in every language.
 
 A time is left out when one of its conditions is false. It stays when suss
 can't read the condition. A list suss can't read gives one time with an
-unread element. A function that passes itself something new more than
-5,000 times counts as one that nothing calls.
+unread element.
+
+A function may lead back to itself, by calling itself or through others:
+
+```ts
+function walk(folder) {
+  for (const entry of fs.readdirSync(folder)) visit(folder, entry);
+}
+function visit(folder, entry) {
+  if (isFolder(entry)) walk(path.join(folder, entry));
+}
+```
+
+The times of `walk` then depend on the times of `walk`. `TimesRun` goes
+over the scopes with none for it first, then again with the times that
+came out, until no function gets a call it didn't have. Code where nothing
+leads back takes one pass.
+
+That ends for a tree of folders, which is only so deep. It never ends for
+`mount(prefix + "/again")` inside `mount`. After 100 passes, the functions
+that still get new calls count as ones that nothing calls. They run once,
+with their names unread, and what the functions around them pass on stays
+known. The same happens once one question has read 10,000 values, which
+calls that double every pass reach first.
+
+Loops inside each other that run more than 20,000 times come out as one
+time with nothing known. So does a place that more than 200 functions and
+loops lead to, one through the other.
 
 ## Bounds
 

@@ -13,12 +13,19 @@ import path from "node:path";
 import { Node, SyntaxKind } from "ts-morph";
 
 import { folderFilesFrom } from "@suss/recognize/ops";
-import { Evaluator, type Expression, type Row, type Value } from "@suss/values";
+import {
+  Evaluator,
+  type Expression,
+  type Row,
+  siteOfItsCalls,
+  type Value,
+} from "@suss/values";
 
 import { recordListingDependency } from "../depTracking.js";
 import { isModuleRequire, runtimeLoadOf } from "../facts/commonJs.js";
 import { moduleLoadsOf } from "../facts/moduleLoads.js";
 import { packageFolderOf } from "../packageFolder.js";
+import { createPerFileCache } from "../perFileCache.js";
 import { createProgramMemo } from "../programMemo.js";
 import { runReadsOf, runRootOf } from "../runReads.js";
 import { partTakenBy } from "../walk/bindingPattern.js";
@@ -46,6 +53,8 @@ import type { FunctionNode } from "./lowering.js";
 
 export interface FolderEvaluator {
   valueOf(node: Node, given: GivenValues<Node>): Value;
+  /** Whether a folder it listed has a file that gets another name when it's compiled. */
+  listedSource(): boolean;
 }
 
 /** Whether a listed `orders.ts` is called that, or `orders.js` as it is once compiled. */
@@ -108,6 +117,11 @@ function createEvaluator(
     listed.set(glob, entries);
     return entries;
   };
+  let listedSource = false;
+  const nameAsRun = (name: string): string => {
+    listedSource ||= compiledName(name) !== name;
+    return NAMES[namedAs](name);
+  };
   const rows: readonly Row[] = [
     ...folderRows({
       files: folderFilesFrom({
@@ -117,7 +131,7 @@ function createEvaluator(
       }),
       from,
       cwd: packageFolderOf(project, sourceFile.getFilePath()) ?? from,
-      nameAsRun: NAMES[namedAs],
+      nameAsRun,
     }),
     ...typescriptRows,
   ];
@@ -126,6 +140,7 @@ function createEvaluator(
     // The evaluator remembers what it read only when nothing is given.
     valueOf: (node, given) =>
       evaluator.evaluate(node, given.size === 0 ? {} : { given }),
+    listedSource: () => listedSource,
   };
 }
 
@@ -136,6 +151,8 @@ function loweringWith(
   const lowering = typescriptLowering(
     resolution === undefined ? { rows } : { rows, resolution },
   );
+  const functionOf = (node: Node) =>
+    isFunction(node) ? functionShapeOf(node) : lowering.functionOf(node);
   const withStore = {
     ...lowering,
     expression: (node: Node) =>
@@ -144,9 +161,13 @@ function loweringWith(
     callable: (node: Node) => functionCalledIn(node) ?? lowering.callable(node),
     // The lowering takes `function (file) { ... }` for part of the code around
     // it, and older apps write their callbacks that way.
-    siteOf: (node: Node) => siteUnder(node, runsOnItsOwn),
-    functionOf: (node: Node) =>
-      isFunction(node) ? functionShapeOf(node) : lowering.functionOf(node),
+    siteOf: (node: Node) => {
+      const site = siteUnder(node, runsOnItsOwn);
+      return site !== null && Node.isFunctionDeclaration(node)
+        ? siteOfItsCalls(site, functionOf(site.root))
+        : site;
+    },
+    functionOf,
   };
   return resolution === undefined
     ? {
@@ -414,6 +435,34 @@ export function functionNamed(name: Node): Node | null {
     : null;
 }
 
+/** What a name in this file is set to, and which part of that for a name in a pattern. */
+export interface SetTo {
+  readonly value: Node;
+  /** Left out for the whole value, and null for a part that no key leads to. */
+  readonly part?: string | null;
+}
+
+/** One step from a name to what its own file sets it to, or null for a name that isn't set there. */
+export function setTo(name: Node): SetTo | null {
+  const declared = declaredInSight(name);
+  if (Node.isBindingElement(declared)) {
+    return { value: takenApart(declared), part: partTakenBy(declared) };
+  }
+
+  const value = Node.isVariableDeclaration(declared)
+    ? declared.getInitializer()
+    : undefined;
+  return value === undefined ? null : { value };
+}
+
+/** What the pattern around an element takes apart, which is the declaration itself when a loop or a call gives it. */
+function takenApart(element: BindingElement): Node {
+  const owner = element.getParent().getParent();
+  return Node.isVariableDeclaration(owner)
+    ? (owner.getInitializer() ?? owner)
+    : owner;
+}
+
 /**
  * What a name is declared by in its own file, found by the scopes around it.
  * An import isn't among them.
@@ -425,12 +474,49 @@ export function declaredInSight(name: Node): Node | undefined {
 
   const text = name.getText();
   for (const scope of name.getAncestors()) {
-    const found = declarationsIn(scope).find((one) => nameOf(one) === text);
+    const found = declaredByName(scope).get(text);
     if (found !== undefined) {
       return found;
     }
   }
   return undefined;
+}
+
+const DECLARES_NOTHING: ReadonlyMap<string, Node> = new Map();
+
+const namesByScope = createPerFileCache<Map<Node, ReadonlyMap<string, Node>>>();
+
+/** The first declaration of each name in a scope. An app file may have hundreds, and each name read asks for one. */
+function declaredByName(scope: Node): ReadonlyMap<string, Node> {
+  if (!declaresNames(scope)) {
+    return DECLARES_NOTHING;
+  }
+
+  const sourceFile = scope.getSourceFile();
+  const scopes = namesByScope.get(sourceFile) ?? new Map();
+  namesByScope.set(sourceFile, scopes);
+  const known = scopes.get(scope);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const byName = new Map<string, Node>();
+  for (const declaration of declarationsIn(scope)) {
+    const name = nameOf(declaration);
+    if (name !== undefined && !byName.has(name)) {
+      byName.set(name, declaration);
+    }
+  }
+  scopes.set(scope, byName);
+  return byName;
+}
+
+function declaresNames(node: Node): boolean {
+  return (
+    Node.isForOfStatement(node) ||
+    Node.isParametered(node) ||
+    Node.isStatemented(node)
+  );
 }
 
 function nameOf(declaration: Node): string | undefined {

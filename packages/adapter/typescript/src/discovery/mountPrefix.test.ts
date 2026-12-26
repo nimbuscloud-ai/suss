@@ -363,6 +363,55 @@ describe("routers mounted in a loop over the files of a folder", () => {
     expect(pathsOf(summaries)).toEqual(["/v1/admin/log", "/v1/list", "/v1/me"]);
   });
 
+  it("keeps the prefix and the file of one folder together", async () => {
+    const router = (route: string): string => `
+      import { Router } from "express";
+      const router = Router();
+      router.get("${route}", (req, res) => { res.json({}); });
+      export default router;
+    `;
+    const summaries = await appBesideRoutes(
+      `for (const version of ["v1", "v2"]) {
+         const from = path.join(import.meta.dirname, version);
+         const add = async (prefix: string, file: string) => {
+           app.use(prefix, (await import(path.join(from, file))).default);
+         };
+         for (const file of fs.readdirSync(from)) { await add("/" + version, file); }
+       }`,
+      { "v1/items.ts": router("/old"), "v2/items.ts": router("/new") },
+    );
+    expect(pathsOf(summaries)).toEqual(
+      expect.arrayContaining(["/v1/old", "/v2/new"]),
+    );
+    expect(pathsOf(summaries)).not.toContain("/v1/new");
+    expect(pathsOf(summaries)).not.toContain("/v2/old");
+  });
+
+  it("mounts a router whose name is set from itself", async () => {
+    const summaries = await appBesideRoutes(
+      `${EACH} {
+         const loaded = await import(path.join(dir, file));
+         var router = loaded.router ?? router;
+         app.use("/api", router);
+       }`,
+    );
+    expect(pathsOf(summaries)).toEqual(["/api/list", "/api/me"]);
+  });
+
+  it("doubts each path when the prefix gets longer every time", async () => {
+    const summaries = await appBesideRoutes(
+      `async function mount(prefix: string) {
+         ${EACH} { app.use(prefix, (await import(path.join(dir, file))).default); }
+         if (process.env.AGAIN) { await mount(prefix + "/again"); }
+       }
+       await mount("/api");`,
+    );
+    expect(doubtsOf(summaries)).toEqual({
+      "/list": PREFIX_UNREAD,
+      "/me": PREFIX_UNREAD,
+    });
+  });
+
   it.each([
     [
       "at once",

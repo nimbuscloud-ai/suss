@@ -21,14 +21,13 @@ import {
   folderLoadsIn,
   projectFileOf,
 } from "../facts/folderLoads.js";
-import { exportedDeclarationsOf } from "../moduleExports.js";
+import { exportedValueOf } from "../moduleExports.js";
 import {
-  declaredInSight,
   type FolderEvaluator,
   folderEvaluatorFor,
+  setTo,
 } from "../values/folderEvaluator.js";
 import { moduleOf } from "../values/folderRows.js";
-import { partTakenBy } from "../walk/bindingPattern.js";
 import { peelValue } from "../walk/unwrap.js";
 import { stringReadOf } from "./resolveValue.js";
 
@@ -47,6 +46,8 @@ interface ExportRead {
 interface OneTime {
   given: GivenValues<Node>;
   evaluator: FolderEvaluator;
+  /** What `exportsRead` found this time, by expression. */
+  exports: Map<Node, readonly ExportRead[]>;
 }
 
 /**
@@ -82,7 +83,9 @@ function timesOf(
     loads.namedAs,
     resolution,
   );
-  return loads.times.of(call).map((given) => ({ given, evaluator }));
+  return loads.times
+    .of(call)
+    .map((given) => ({ given, evaluator, exports: new Map() }));
 }
 
 function readerFor(time: OneTime, resolution: ResolutionStore): ArgumentReader {
@@ -110,23 +113,33 @@ function exportedValue(
     const path = projectFileOf(specifier, from);
     const file =
       path === null ? undefined : sourceFileFor(from.getProject(), path);
-    const [exported] =
+    const exported =
       file === undefined
-        ? []
-        : (exportedDeclarationsOf(file, resolution).get(name ?? "default") ??
-          []);
-    if (exported !== undefined) {
-      return Node.isVariableDeclaration(exported)
-        ? (exported.getInitializer() ?? exported)
-        : exported;
+        ? null
+        : exportedValueOf(file, name ?? "default", resolution);
+    if (exported !== null) {
+      return exported;
     }
   }
   return null;
 }
 
 /** The exports an expression may be, the one to try first in front: `loaded.default ?? loaded` is either. */
-function exportsRead(node: Node, time: OneTime): ExportRead[] {
+function exportsRead(node: Node, time: OneTime): readonly ExportRead[] {
   const value = Node.isExpression(node) ? peelValue(node) : node;
+  const known = time.exports.get(value);
+  if (known !== undefined) {
+    return known;
+  }
+
+  // A name may lead back to itself, as in `var router = loaded ?? router`.
+  time.exports.set(value, []);
+  const exports = exportsBehind(value, time);
+  time.exports.set(value, exports);
+  return exports;
+}
+
+function exportsBehind(value: Node, time: OneTime): readonly ExportRead[] {
   const module = moduleOf(time.evaluator.valueOf(value, time.given));
   if (module !== null) {
     return [{ specifier: module.specifier, name: null }];
@@ -145,19 +158,13 @@ function exportsRead(node: Node, time: OneTime): ExportRead[] {
       : [];
   }
 
-  const declared = declaredInSight(value);
-  if (Node.isBindingElement(declared)) {
-    const owner = declared.getParent().getParent();
-    const whole = Node.isVariableDeclaration(owner)
-      ? owner.getInitializer()
-      : undefined;
-    return membersRead(whole ?? owner, partTakenBy(declared), time);
+  const set = setTo(value);
+  if (set === null) {
+    return [];
   }
-
-  const written = Node.isVariableDeclaration(declared)
-    ? declared.getInitializer()
-    : undefined;
-  return written === undefined ? [] : exportsRead(written, time);
+  return set.part === undefined
+    ? exportsRead(set.value, time)
+    : membersRead(set.value, set.part, time);
 }
 
 function membersRead(

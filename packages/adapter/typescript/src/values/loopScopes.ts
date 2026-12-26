@@ -143,7 +143,6 @@ function callOf(fn: FunctionNode, at: CallExpression): CallInFile<Node> {
     passes: fn
       .getParameters()
       .map((one, position) => args[position] ?? one.getInitializer() ?? null),
-    isOwn: at.getAncestors().includes(fn),
   };
 }
 

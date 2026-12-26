@@ -57,6 +57,8 @@ export interface FolderLoads {
 const COMPUTED_LOAD =
   /\b(?:require|import)\s*\(\s*(?!["'][^"'\n]*["']\s*[,)])|\bcreateRequire\b|\bimport\.meta\.glob\b|\brequire\.context\b/;
 
+const GIVES_MODULES = /\bimport\.meta\.glob\b|\brequire\.context\b/;
+
 const loadsByFile = createProgramMemo<
   SourceFile,
   { value: FolderLoads | null; reads: Reads }
@@ -142,6 +144,10 @@ function loadsRead(sourceFile: SourceFile): FolderLoads | null {
     if (loads.byNode.size > 0) {
       return loads;
     }
+
+    if (!folderEvaluatorFor(sourceFile, namedAs).listedSource()) {
+      return null;
+    }
   }
   return null;
 }
@@ -161,15 +167,17 @@ function loadsNamedAs(sourceFile: SourceFile, namedAs: NamedAs): FolderLoads {
     }
   };
 
-  forEachDescendantWhere(sourceFile, ts.isCallExpression, (call) => {
-    if (loadsByValue(call)) {
-      note(
-        call,
-        times.of(call).map((given) => evaluator.valueOf(call, given)),
-      );
-    }
-    return false;
-  });
+  const calls = callsThatLoad(sourceFile);
+  for (const call of calls) {
+    note(
+      call,
+      times.of(call).map((given) => evaluator.valueOf(call, given)),
+    );
+  }
+  if (calls.length === 0 && !givesModules(sourceFile)) {
+    return { byNode, namedAs, times };
+  }
+
   forEachDescendantWhere(sourceFile, givesElements, (scope) => {
     for (const [name, values] of namesSetBy(times.ofBody(scope))) {
       if (values.every((value) => moduleOf(value) !== null)) {
@@ -179,6 +187,27 @@ function loadsNamedAs(sourceFile: SourceFile, namedAs: NamedAs): FolderLoads {
     return false;
   });
   return { byNode, namedAs, times };
+}
+
+/** The calls that load a file only a value says. `load()` is one when the file has a glob or a context that gives such functions. */
+function callsThatLoad(sourceFile: SourceFile): Node[] {
+  const mayCallLoaders = givesModules(sourceFile);
+  const calls: Node[] = [];
+  forEachDescendantWhere(sourceFile, ts.isCallExpression, (call) => {
+    if (
+      loadsByValue(call) &&
+      Node.isCallExpression(call) &&
+      (mayCallLoaders || call.getArguments().length > 0)
+    ) {
+      calls.push(call);
+    }
+    return false;
+  });
+  return calls;
+}
+
+function givesModules(sourceFile: SourceFile): boolean {
+  return GIVES_MODULES.test(sourceFile.getFullText());
 }
 
 function givesElements(raw: ts.Node): boolean {

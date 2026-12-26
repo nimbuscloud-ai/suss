@@ -177,9 +177,10 @@ Three things follow from reading the disk here:
   a loop comes to no file under the names in the source, it's read again
   under the compiled ones.
 
-A load stays unread when suss can't read it for one of the times. A file
-with no computed `require` or `import` in its text costs one search of
-that text.
+A load stays unread when suss can't read it for one of the times. That
+includes a function that calls itself with a longer path every time, since
+those times never end. A file with no computed `require` or `import` in
+its text costs one search of that text.
 
 What it doesn't follow yet: a class that the loop loads and makes an
 object of, `new Route().mount(app)`; `import.meta.glob` with its `import`
