@@ -4,7 +4,7 @@
  * on the class the calling method is written in.
  */
 
-import { askResolution } from "./program.js";
+import { askResolution, noteLookup } from "./program.js";
 import { MEMBERS_QUESTION } from "./receiverSelf.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
@@ -38,4 +38,28 @@ export function memberOf(
   ];
   const [only] = found;
   return found.length === 1 && only !== undefined ? only : null;
+}
+
+const MEMBER_NAMED = "memberNamed ";
+
+/**
+ * Whether anything in the run has a member of this name. A project that
+ * never writes a `__getitem__` or a `[]` has no subscript that runs one,
+ * and this says so without a question about each subscript.
+ */
+export function hasMemberNamed(db: Database, name: string): boolean {
+  const found = describeMemberNamed(db, name);
+  noteLookup(db, `${MEMBER_NAMED}${name}`, found);
+  return found === "some";
+}
+
+/** What an earlier run noted through `hasMemberNamed`, looked up in this run. Null for a note of another kind. */
+export function memberNamedAgain(db: Database, id: string): string | null {
+  return id.startsWith(MEMBER_NAMED)
+    ? describeMemberNamed(db, id.slice(MEMBER_NAMED.length))
+    : null;
+}
+
+function describeMemberNamed(db: Database, name: string): string {
+  return db.lookup("holdsProperty", 1, name).length > 0 ? "some" : "none";
 }
