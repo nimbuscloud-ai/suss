@@ -58,9 +58,10 @@ export interface RouteTableDeclaration {
    * other, as FastAPI does, and `merged` then merges repeated slashes, as
    * Werkzeug serves a flask-restx path. `cleaned` puts one slash between
    * them, resolves `.` and `..`, and keeps a slash the path ends in, as
-   * gin does. Unset joins with one slash, or the way `absolutePaths` says.
+   * gin does. `nested` serves the path `/` at the prefix itself, as axum's
+   * `nest` does. Unset joins with one slash, or as `absolutePaths` says.
    */
-  readonly joins?: "asWritten" | "merged" | "cleaned";
+  readonly joins?: "asWritten" | "merged" | "cleaned" | "nested";
   /**
    * Whether a decorator written as a call to a project function counts as
    * the library call that function returns, `@api_route("/x")` where

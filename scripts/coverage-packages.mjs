@@ -72,6 +72,7 @@ export const coveragePackages = [
   ["packages/framework/cloudflare-workers", "cloudflare-workers"],
   ["packages/framework/flask-restx", "flask-restx"],
   ["packages/framework/fastapi", "fastapi"],
+  ["packages/framework/axum", "axum"],
   ["packages/framework/sqlalchemy", "sqlalchemy"],
   ["packages/framework/sqlmodel", "sqlmodel"],
   ["packages/framework/bigquery-python", "bigquery-python"],

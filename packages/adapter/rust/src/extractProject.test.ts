@@ -1,0 +1,260 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
+
+import { bindingIs, readServedBesideMetadata } from "@suss/behavioral-ir";
+
+import { CARGO_TOML } from "./__fixtures__/rustProject.js";
+import { WEB_PACK } from "./__fixtures__/webWords.js";
+import { extractRustProject } from "./extractProject.js";
+import { discoverRustProject } from "./project.js";
+
+import type { BehavioralSummary } from "@suss/behavioral-ir";
+import type { ExtractRustOptions, ExtractRustResult } from "./index.js";
+
+const roots: string[] = [];
+
+afterAll(() => {
+  for (const root of roots) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const USES = [
+  "use axum::{Json, Router, extract::Path, http::StatusCode};",
+  "use axum::routing::{get, post};",
+];
+
+/** Reads a project of the given files, each with the imports in front of it. */
+async function reading(
+  files: Readonly<Record<string, readonly string[]>>,
+  options: Partial<ExtractRustOptions> = {},
+): Promise<ExtractRustResult> {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "suss-rust-project-")),
+  );
+  roots.push(root);
+  fs.writeFileSync(
+    path.join(root, "Cargo.toml"),
+    `${CARGO_TOML}\n[dependencies]\naxum = "0.8"\n`,
+  );
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), [...USES, ...text, ""].join("\n"));
+  }
+  return extractRustProject({
+    project: discoverRustProject(root),
+    packs: [WEB_PACK],
+    ...options,
+  });
+}
+
+function routeOf({ identity }: BehavioralSummary): string {
+  const binding = identity.boundaryBinding;
+  return binding !== null && bindingIs(binding, "rest")
+    ? `${binding.semantics.method ?? "?"} ${binding.semantics.path ?? "?"}`
+    : "no route";
+}
+
+const HANDLER = "async fn show() -> StatusCode { StatusCode::OK }";
+
+describe("a route in a summary", () => {
+  it("is on the function that serves it, wherever that is, and on a closure under the route's own label", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        "mod shop;",
+        "struct Api;",
+        "impl Api { async fn list() {} }",
+        "fn app() -> Router {",
+        "    Router::new()",
+        '        .route("/orders/{id}", get(shop::show))',
+        '        .route("/orders", get(Api::list))',
+        '        .route("/up", get(|| async { StatusCode::ACCEPTED }))',
+        "}",
+      ],
+      "src/shop.rs": ["", `pub ${HANDLER}`],
+    });
+
+    expect(
+      summaries.map((one) => [
+        routeOf(one),
+        one.identity.name,
+        one.identity.exportPath,
+        `${one.location.file}:${one.location.range.start}`,
+      ]),
+    ).toEqual([
+      ["GET /orders/{id}", "show", ["show"], "src/shop.rs:4"],
+      ["GET /orders", "list", ["Api", "list"], "src/main.rs:5"],
+      ["GET /up", "GET /up", null, "src/main.rs:10"],
+    ]);
+  });
+
+  it("isn't made from code that only tests run", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        HANDLER,
+        "#[cfg(test)]",
+        "mod tests {",
+        "    use super::*;",
+        '    fn app() -> Router { Router::new().route("/a", get(show)) }',
+        "}",
+      ],
+      "tests/api.rs": [
+        HANDLER,
+        'fn app() -> Router { Router::new().route("/b", get(show)) }',
+      ],
+    });
+
+    expect(summaries.map(routeOf)).toEqual([]);
+  });
+
+  it("says which parameter takes which part of the path, and what the library sends when one doesn't match", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        "struct New { note: String }",
+        "async fn add(Path((shop, id)): Path<(u32, u32)>, state: Db, Json(new): Json<New>) {}",
+        "async fn named(Path(name): Path<String>, new: Option<Json<New>>) {}",
+        "fn app() -> Router {",
+        "    Router::new()",
+        '        .route("/shops/{shop}/orders/{order}", post(add).get(add))',
+        '        .route("/named/{name}", post(named))',
+        "}",
+      ],
+    });
+
+    expect(
+      summaries.map((one) => [
+        routeOf(one),
+        one.inputs.map((input) =>
+          input.type === "parameter"
+            ? [input.name, input.role, input.field ?? null]
+            : input.type,
+        ),
+        one.transitions.map(({ output }) =>
+          output.type === "response" && output.statusCode?.type === "literal"
+            ? output.statusCode.value
+            : null,
+        ),
+      ]),
+    ).toEqual([
+      ["POST /shops/{shop}/orders/{order}", ADD_INPUTS, [400, 422, 200]],
+      ["GET /shops/{shop}/orders/{order}", ADD_INPUTS, [400, 400, 200]],
+      [
+        "POST /named/{name}",
+        [
+          ["name", "pathParams", "name"],
+          ["new", "requestBody", null],
+        ],
+        [200],
+      ],
+    ]);
+  });
+});
+
+const ADD_INPUTS = [
+  ["shop", "pathParams", "shop"],
+  ["id", "pathParams", "order"],
+  ["state", null, null],
+  ["new", "requestBody", null],
+];
+
+/** Each route with the function that serves it and its gaps. */
+function withGaps(summaries: readonly BehavioralSummary[]): unknown[] {
+  return summaries.map((one) => [
+    routeOf(one),
+    one.identity.name,
+    one.gaps.map(({ description }) => description),
+  ]);
+}
+
+const ELSEWHERE =
+  "The handler on this boundary comes from outside the code that registers it, so what it does wasn't read here";
+
+const PATH_UNREAD =
+  "the path of the route, or of a router it is nested under, isn't a string suss could read, so the binding has no path and doesn't pair with anything";
+
+describe("a route suss can't read all of", () => {
+  it("keeps its handler and says why it has no path", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        HANDLER,
+        "fn app(prefix: Settings) -> Router {",
+        "    Router::new()",
+        "        .route(prefix.path(), get(show))",
+        '        .nest(prefix.path(), Router::new().route("/in", get(show)))',
+        '        .route("/made", get(make(1)))',
+        "}",
+      ],
+    });
+
+    expect(withGaps(summaries)).toEqual([
+      ["GET ?", "show", [PATH_UNREAD]],
+      ["GET ?", "show", [PATH_UNREAD]],
+      ["GET /made", "make(1)", [ELSEWHERE]],
+    ]);
+  });
+
+  it("is listed where it is written when the library's call isn't one the pack reads, and every route says what may serve more", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        HANDLER,
+        "fn app() -> Router {",
+        "    Router::new()",
+        '        .route("/a", get(show))',
+        "        .plugged(show)",
+        '        .nest("/v1", Router::new().fallback(show))',
+        "}",
+      ],
+    });
+
+    expect(withGaps(summaries)).toEqual([
+      ["GET /a", "show", []],
+      [
+        "? ?",
+        "plugged",
+        [
+          "suss doesn't read `plugged`, which may serve routes of its own, so the binding has no path and doesn't pair with anything",
+          ELSEWHERE,
+        ],
+      ],
+    ]);
+    const entries = [
+      { by: "unread", file: "src/main.rs", line: 7, written: "plugged" },
+      {
+        by: "mount",
+        path: "/v1/*",
+        file: "src/main.rs",
+        line: 8,
+        written: "fallback",
+      },
+    ];
+    expect(
+      summaries.map((one) => readServedBesideMetadata(one)?.entries),
+    ).toMatchObject([entries, entries]);
+  });
+});
+
+describe("a run over a Rust project", () => {
+  it("reports the files it walked and its time, and lists a file it couldn't parse", async () => {
+    let walked = 0;
+    let stages: string[] = [];
+    const { summaries, unreadFiles } = await reading(
+      { "src/main.rs": [HANDLER] },
+      {
+        onExtractionReport: (report) => {
+          walked = report.filesWalked;
+        },
+        onTiming: (report) => {
+          stages = Object.keys(report);
+        },
+      },
+    );
+
+    expect(summaries).toEqual([]);
+    expect(unreadFiles).toEqual([]);
+    expect(walked).toBe(1);
+    expect(stages.length).toBeGreaterThan(0);
+  });
+});

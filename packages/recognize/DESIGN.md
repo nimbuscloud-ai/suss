@@ -1048,7 +1048,10 @@ const FASTAPI_ROUTES: RouteTableDeclaration = {
   since the router is built with its own prefix.
 - `joins` puts a prefix and a path together as strings: `asWritten`
   writes one after the other, as FastAPI does, and `merged` then merges
-  repeated slashes, as Werkzeug serves a path. A reader that reads an
+  repeated slashes, as Werkzeug serves a path. `nested` is how axum's
+  `nest` joins the two: the path `/` is served at the prefix itself, and
+  a prefix that ends in a slash gets the path without its own. A reader
+  that reads an
   entry's own path itself puts it after the outcome's `prefix` through
   `joinedTablePath`, the same join.
 - `unlessDropped` leaves out a root its function drops, as

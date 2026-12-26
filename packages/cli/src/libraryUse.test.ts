@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { packSides } from "@suss/ir-core";
 
 import { builtinDeclarations } from "./extract.js";
+import { languageOfEcosystem } from "./language.js";
 import { firstServingFile, packsUsedIn } from "./libraryUse.js";
 
 import type { Language } from "./language.js";
@@ -168,10 +169,12 @@ const SERVING: Record<
 };
 
 describe("whether a file serves requests", () => {
-  it("is asked of every pack that reads routes from an app's own files", async () => {
+  it("is asked of every pack that reads routes from an app's own files, in a language the CLI runs", async () => {
     const serving = (await builtinDeclarations()).filter(
       ({ declares }) =>
-        declares.dependencies.length > 0 &&
+        declares.dependencies.some(
+          ({ ecosystem }) => languageOfEcosystem(ecosystem) !== null,
+        ) &&
         packSides(declares).some(
           (side) => side.semantics === "rest" && side.role === "provider",
         ),
