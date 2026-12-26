@@ -100,6 +100,7 @@ The remaining 131 are ordinary. They are exports whose only callers are inside t
 - `callerLiteralReads` and `forwardedParameter` in `@suss/runtime-node` each call `findEnclosingFunction(node).getParameters()`. `findEnclosingFunction` returns whichever function-like ancestor it reached, and `getParameters` is a method ts-morph declares on that node's type. The adapter's own code does not build it.
 - `forwardedParameter` also calls `symbolBehind(reference)?.getValueDeclaration()`, and so does `directEnvRead`, since it stopped matching a parameter by its spelling and started comparing declarations. This is the same pattern one call further in. `symbolBehind` returns a ts-morph symbol, and `getValueDeclaration` is a method on that symbol.
 - The remaining six are the same thing in three more packs. `propertyOf(...).getText()` and `propertyValueOf(...).getText()` are in `@suss/contract-storybook`. `writtenNodeOf(...).getExpression()`, `writtenNodeOf(...).getArguments()` and `arrayLiteralOf(...).getElements()` are in `@suss/framework-drizzle`. `climbSyntax(...).getParent()` is in `@suss/framework-aws-sqs`, and it appeared when that pack stopped climbing past casts and parentheses by itself.
+- The TypeScript adapter calls `openGroup(...).derive()`, `openGroup(...).leadsOf(...)` and `openGroup(...).walk(...)`, which are methods of the `QuestionGroup` class in `@suss/resolution`. `openGroup` returns either the group it kept in a map or a new one, so its body doesn't always build what it returns.
 
 To find the method, every one of these needs suss to read a declared or inferred type. `factorySurface` does not do that. It reads what a function's own body returns and never asks the type checker what that return value is. The count goes up each time another pack drops its own reader and calls the adapter's resolvers instead, since every one of those resolvers returns a ts-morph node.
 
@@ -115,7 +116,7 @@ CI checks two things, and they fail for different reasons.
 
 1. Every function a package declares as a callable export has a provider summary. The declared set comes from each manifest's `exports` map, read through the TypeScript compiler, so it is a second opinion that nothing in suss produced. The export count reads the same set from the same place, so the count and the invariant always agree on what a package exposes.
 2. Every summary a pack recognised has the package and export path we build a pairing key from. The transitive closure is the exception, since a helper it reached is not on a boundary.
-3. No more consumers go unpaired while their provider is in the same run than `KNOWN_UNPAIRED_CONSUMERS` allows, which is 13.
+3. No more consumers go unpaired while their provider is in the same run than `KNOWN_UNPAIRED_CONSUMERS` allows, which is 16.
 
 These stay true however the source changes. Move an export between packages and both sides still balance. Delete one and there is nothing left to require. Strip a package back to types and it requires nothing at all.
 
