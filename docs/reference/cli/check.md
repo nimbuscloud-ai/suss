@@ -560,7 +560,23 @@ A GraphQL field is listed when an operation selects it, suss didn't find its res
 
 #### `unchecked.stores`
 
-A read or write of a store is listed when suss couldn't read the store's name, such as `SELECT id FROM ${table}`, and a store declared in this run may be the one it goes to. `store` is what suss did read, `postgresql:{table}` or `postgresql:archive_{table}`. An access without a column isn't listed, since the check compares columns. A column that only such a query uses is [reported with low confidence](/reference/findings/generic#boundaryfieldunused).
+A read or write of a store is listed when suss couldn't read the store's name, such as `SELECT id FROM ${table}`, and a store declared in this run may be the one it goes to:
+
+```json
+{
+  "consumer": "shop::src/export.ts::exportRows",
+  "name": "exportRows",
+  "store": "postgresql:archive_{table}",
+  "kind": "read",
+  "file": "src/export.ts",
+  "line": 12,
+  "reason": "suss read only part of the name, and it may be archive_orders or archive_users"
+}
+```
+
+`store` is what suss did read. When only one declared store fits a name like `archive_{table}`, `check` compares the query with it and doesn't list it here. An access without a column isn't listed either, since the check compares columns.
+
+A column that only a listed query uses is [reported with low confidence](/reference/findings/generic#boundaryfieldunused). The text report says how many queries weren't checked and gives the unit and line of each.
 
 ### `--at` fields
 
