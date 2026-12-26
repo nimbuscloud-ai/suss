@@ -18,7 +18,7 @@ import {
   statusMembersOf,
   testsStatus,
 } from "@suss/behavioral-ir";
-import { MAX_HELPER_PATHS } from "@suss/extractor";
+import { pathsForCaller } from "@suss/extractor";
 
 import { predicateOfCondition } from "./predicates.js";
 import { isBodyMember } from "./shapes/fieldAccesses.js";
@@ -211,28 +211,26 @@ export function wrapperStatusPaths(
   wrapper: BehavioralSummary,
 ): RawBranch[] | null {
   const members = statusMembersOf(readHttpMetadata(wrapper) ?? {});
-  const testsTheStatus = wrapper.transitions.some((t) =>
-    t.conditions.some((p) => testsStatus(p, members)),
+  const paths = wrapper.transitions.map(
+    (transition): RawBranch => ({
+      conditions: transition.conditions.map((structured) => {
+        const from = helperTesting(transition, structured);
+        return {
+          sourceText: JSON.stringify(structured),
+          structured,
+          polarity: "positive",
+          source: "explicit",
+          ...(from === undefined ? {} : { from }),
+        };
+      }),
+      terminal: wrapperTerminal(transition),
+      effects: [],
+      location: transition.location,
+      isDefault: transition.isDefault,
+    }),
   );
-  if (!testsTheStatus || wrapper.transitions.length > MAX_HELPER_PATHS) {
-    return null;
-  }
-  return wrapper.transitions.map((transition) => ({
-    conditions: transition.conditions.map((structured) => ({
-      sourceText: JSON.stringify(structured),
-      structured,
-      polarity: "positive",
-      source: "explicit",
-      from: helperTesting(transition, structured) ?? {
-        file: wrapper.location.file,
-        name: wrapper.identity.name,
-      },
-    })),
-    terminal: wrapperTerminal(transition),
-    effects: [],
-    location: transition.location,
-    isDefault: transition.isDefault,
-  }));
+  const from = { file: wrapper.location.file, name: wrapper.identity.name };
+  return pathsForCaller(paths, from, (test) => testsStatus(test, members));
 }
 
 function wrapperTerminal(transition: Transition): RawTerminal {

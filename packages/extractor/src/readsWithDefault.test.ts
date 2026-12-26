@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { fieldsWithDefault } from "@suss/behavioral-ir";
 
-import { mergeReadShapes } from "./helperHandOff.js";
+import { mergeReadShapes } from "./mergedReads.js";
 import { type ResponseRead, readShapeOf } from "./responseReads.js";
 
 /** One value of the choice `of`, which picks between `among` values. */
