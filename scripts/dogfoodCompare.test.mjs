@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { assembleBaseline } from "./dogfoodBaseline.mjs";
-import { compareCounts, parseDeclarations } from "./dogfoodCompare.mjs";
+import {
+  compareCounts,
+  mergeDeclarations,
+  parseDeclarations,
+  parsePullRequestDeclarations,
+} from "./dogfoodCompare.mjs";
 
 const ALPHA = {
   name: "@suss/alpha",
@@ -232,4 +237,192 @@ test("a declaration that names no count at the base is reported", () => {
     "Dogfood: @suss/alpah internal -3\nDogfood: @suss/alpha internal -3",
   ]);
   assert.deepEqual(result.unmatched, ["@suss/alpah internal"]);
+});
+
+test("declarations from pull request text and commit messages merge by larger allowance without adding up", () => {
+  const head = counts({ ...ALPHA, internal: 88, unfollowedCalls: 9 });
+
+  const onlyInText = mergeDeclarations(
+    parseDeclarations([]),
+    parsePullRequestDeclarations(
+      "Summary of changes.\n\nDogfood: @suss/alpha internal -12\nDogfood: @suss/alpha unfollowedCalls +4\n",
+    ),
+  );
+  assert.deepEqual(
+    compareCounts({ base: counts(ALPHA), head, declared: onlyInText })
+      .regressions,
+    [],
+  );
+
+  const onlyInCommit = mergeDeclarations(
+    parseDeclarations([
+      "fix: trim helper\n\nDogfood: @suss/alpha internal -12\nDogfood: @suss/alpha unfollowedCalls +4",
+    ]),
+    parsePullRequestDeclarations(""),
+  );
+  assert.deepEqual(
+    compareCounts({ base: counts(ALPHA), head, declared: onlyInCommit })
+      .regressions,
+    [],
+  );
+
+  // Same line in both places must not double the allowance (two -6 lines stay -6, not -12).
+  const sameInBoth = mergeDeclarations(
+    parseDeclarations([
+      "Dogfood: @suss/alpha internal -6\nDogfood: @suss/alpha unfollowedCalls +2",
+    ]),
+    parsePullRequestDeclarations(
+      "Dogfood: @suss/alpha internal -6\nDogfood: @suss/alpha unfollowedCalls +2",
+    ),
+  );
+  assert.deepEqual(Object.fromEntries(sameInBoth), {
+    "@suss/alpha internal": { change: -6, gone: false },
+    "@suss/alpha unfollowedCalls": { change: 2, gone: false },
+  });
+  assert.deepEqual(
+    declarationsOf(
+      compareCounts({ base: counts(ALPHA), head, declared: sameInBoth }),
+    ),
+    [
+      "Dogfood: @suss/alpha internal -6",
+      "Dogfood: @suss/alpha unfollowedCalls +2",
+    ],
+  );
+
+  // Different numbers in commit messages and pull request text: larger allowance wins,
+  // while multiple commits still add up before comparing against the pull request text.
+  const textLarger = mergeDeclarations(
+    parseDeclarations([
+      "Dogfood: @suss/alpha internal -3",
+      "Dogfood: @suss/alpha internal -2\nDogfood: @suss/alpha unfollowedCalls +1",
+    ]),
+    parsePullRequestDeclarations(
+      "Dogfood: @suss/alpha internal -12\nDogfood: @suss/alpha unfollowedCalls +4",
+    ),
+  );
+  assert.deepEqual(Object.fromEntries(textLarger), {
+    "@suss/alpha internal": { change: -12, gone: false },
+    "@suss/alpha unfollowedCalls": { change: 4, gone: false },
+  });
+
+  const commitsLarger = mergeDeclarations(
+    parseDeclarations([
+      "Dogfood: @suss/alpha internal -7",
+      "Dogfood: @suss/alpha internal -5\nDogfood: @suss/alpha unfollowedCalls +4",
+    ]),
+    parsePullRequestDeclarations(
+      "Dogfood: @suss/alpha internal -4\nDogfood: @suss/alpha unfollowedCalls +2",
+    ),
+  );
+  assert.deepEqual(Object.fromEntries(commitsLarger), {
+    "@suss/alpha internal": { change: -12, gone: false },
+    "@suss/alpha unfollowedCalls": { change: 4, gone: false },
+  });
+  assert.deepEqual(
+    compareCounts({ base: counts(ALPHA), head, declared: commitsLarger })
+      .regressions,
+    [],
+  );
+});
+
+test("a commit with +169 and a text with +172", () => {
+  const base = counts(ALPHA);
+  const head = counts({
+    ...ALPHA,
+    unfollowedCalls: ALPHA.unfollowedCalls + 172,
+  });
+  const fromCommits = parseDeclarations([
+    "feat: wire package\n\nDogfood: @suss/alpha unfollowedCalls +169",
+  ]);
+
+  // With only the commit's +169, the commit hint asks for +3 while the pull request text hint asks for the whole +172.
+  const beforeText = compareCounts({
+    base,
+    head,
+    declared: mergeDeclarations(fromCommits, parsePullRequestDeclarations("")),
+    fromCommits,
+  });
+  assert.equal(beforeText.regressions.length, 1);
+  assert.equal(
+    beforeText.regressions[0].declare,
+    "Dogfood: @suss/alpha unfollowedCalls +3",
+  );
+  assert.equal(
+    beforeText.regressions[0].declareTotal,
+    "Dogfood: @suss/alpha unfollowedCalls +172",
+  );
+
+  // Pasting only +3 into the pull request text keeps the larger allowance (169) and still fails.
+  const withSmallText = compareCounts({
+    base,
+    head,
+    declared: mergeDeclarations(
+      fromCommits,
+      parsePullRequestDeclarations("Dogfood: @suss/alpha unfollowedCalls +3"),
+    ),
+    fromCommits,
+  });
+  assert.equal(withSmallText.regressions.length, 1);
+
+  // Putting the whole +172 in the pull request text passes.
+  const withFullText = compareCounts({
+    base,
+    head,
+    declared: mergeDeclarations(
+      fromCommits,
+      parsePullRequestDeclarations("Dogfood: @suss/alpha unfollowedCalls +172"),
+    ),
+    fromCommits,
+  });
+  assert.deepEqual(withFullText.regressions, []);
+
+  // When nothing is declared yet, both commit and pull request lines are identical.
+  const fresh = compareCounts({
+    base,
+    head,
+    declared: new Map(),
+    fromCommits: new Map(),
+  });
+  assert.equal(fresh.regressions[0].declare, fresh.regressions[0].declareTotal);
+  assert.equal(
+    fresh.regressions[0].declare,
+    "Dogfood: @suss/alpha unfollowedCalls +172",
+  );
+});
+
+test("a text with the same line twice", () => {
+  const text = [
+    "Quoted in notes:",
+    "```",
+    "Dogfood: @suss/alpha unfollowedCalls +169",
+    "```",
+    "Repeated at the end:",
+    "Dogfood: @suss/alpha unfollowedCalls +169",
+  ].join("\n");
+  const parsed = parsePullRequestDeclarations(text);
+  assert.deepEqual(Object.fromEntries(parsed), {
+    "@suss/alpha unfollowedCalls": { change: 169, gone: false },
+  });
+
+  // Two different lines in the same text also take the larger allowance rather than adding up.
+  const mixed = parsePullRequestDeclarations(
+    "Dogfood: @suss/alpha unfollowedCalls +169\nDogfood: @suss/alpha unfollowedCalls +172",
+  );
+  assert.deepEqual(Object.fromEntries(mixed), {
+    "@suss/alpha unfollowedCalls": { change: 172, gone: false },
+  });
+
+  const head = counts({
+    ...ALPHA,
+    unfollowedCalls: ALPHA.unfollowedCalls + 172,
+  });
+  assert.equal(
+    compareCounts({ base: counts(ALPHA), head, declared: parsed }).regressions
+      .length,
+    1,
+  );
+  assert.deepEqual(
+    compareCounts({ base: counts(ALPHA), head, declared: mixed }).regressions,
+    [],
+  );
 });

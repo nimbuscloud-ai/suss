@@ -30,7 +30,9 @@ To check only the packages you changed, run `node scripts/dogfood.mjs --package 
 
 `npm run check:dogfood` compares those counts with the counts of the commit your branch left `main` at, and fails when one comes out lower, or when `unfollowedCalls` comes out higher. CI runs the same check. Nothing about the counts is committed, so two branches never conflict over them, and a count that goes up needs nothing from you.
 
-If your change deletes exports, moves them between packages, inlines a private helper, or narrows a recognizer that was firing too often, the check fails and prints one line for each count that moved, such as `Dogfood: @suss/cli internal -12`. Add those lines to a commit message on your branch, where a reviewer reads them. A count that falls further than its line says still fails. `design/docs-internal/dogfooding.md` has the full table of what fails and what to do about it.
+If your change deletes exports, moves them between packages, inlines a private helper, or narrows a recognizer that was firing too often, the check fails and prints one line for each count that moved, such as `Dogfood: @suss/cli internal -12`. Add those lines to a commit message on your branch or to the pull request text, where a reviewer reads them.
+
+After editing the pull request text, `gh run rerun <run> --failed` rechecks it without pushing again. The pull request text states the whole change from the base, so repeated lines in the text do not add up, and a count in both places takes the larger allowance. A count that falls further than its line says still fails. `design/docs-internal/dogfooding.md` has the full table of what fails and what to do about it.
 
 The check reads the base's counts from `refs/dogfood/<tree>` on origin, where CI records the counts of every tree it measured. After each merge, `.github/workflows/dogfood-counts.yml` records the commits CI didn't measure, which takes a few minutes. If the record isn't there yet, the check builds the base in a worktree under the temp directory and runs its dogfood there, which takes a few minutes the first time and is reused after that.
 

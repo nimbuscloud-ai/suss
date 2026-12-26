@@ -129,14 +129,14 @@ The check gets the base's counts from the first of three places that has them:
 2. The `dogfood-baseline.json` files a commit from before the counts left git committed. Those are what the check compared against until then.
 3. A build of the base, in the worktree under the temp directory that the byte check and the perf check also use, and the base's own dogfood run over its own source. This happens in the minutes after a merge, before the workflow has measured it. In CI it adds the base's install, build and dogfood to the behaviour job, several minutes, and the `ci` job records those counts too, so each main commit is built at most once.
 
-A branch that moves a count on purpose says so in a commit message, with a line the failing check prints for it:
+A branch that moves a count on purpose says so in a commit message or in the pull request text, with a line the failing check prints for it:
 
 ```
 Dogfood: @suss/cli internal -12
 Dogfood: unfollowedCalls +3
 ```
 
-A count is named the way the check prints it: a package name and a field, or a field alone for the totals. `-12` lets a count fall by up to 12, `+3` lets a ceiling rise by up to 3, and `gone` accepts a count the run no longer produces. Lines for one count add up across commits. A count that moves further than its lines allow still fails, so a recognizer that stops firing shows up even beside a deletion someone declared.
+A count is named the way the check prints it: a package name and a field, or a field alone for the totals. `-12` lets a count fall by up to 12, `+3` lets a ceiling rise by up to 3, and `gone` accepts a count the run no longer produces. Lines for one count add up across commits. The pull request text states the whole change from the base, so repeated lines in the text never add up, and when both a commit message and the pull request text declare the same count, the larger allowance wins. After editing the pull request text, `gh run rerun <run> --failed` rechecks it without pushing again. A count that moves further than its lines allow still fails, so a recognizer that stops firing shows up even beside a deletion someone declared.
 
 We keep the counts because the invariants cannot see a recognizer that stops firing at some call sites and keeps firing at others. Every declared export still has its summary and every boundary still has its key. The only thing that changed is how much of the closure suss reached. The closure makes up most of the library summaries (the internal count is several times the export count), so without a guard on it, most of the run would have no guard. The internal line is where such a change shows up. If the closure stops expanding, the internal count drops to nothing while every export and every invariant still passes.
 
@@ -165,7 +165,7 @@ A count going down fails the build. We want that, and it means the ordinary chan
 
 | What you did | What to do |
 |---|---|
-| Deleted an export or folded two helpers into one | Add the `Dogfood:` lines the check prints to a commit message |
+| Deleted an export or folded two helpers into one | Add the `Dogfood:` lines the check prints to a commit message or to the pull request text |
 | Inlined a private helper, or moved one behind a call the closure cannot follow | Same. The internal line drops and the export line stays put |
 | Moved an export from one package to another | Same, for the losing package. The gaining package's line rises and needs nothing |
 | Narrowed a recognizer that was over-firing | Same. Be careful with this case, since the numbers look identical to a regression |
@@ -173,7 +173,7 @@ A count going down fails the build. We want that, and it means the ordinary chan
 | Moved a package to a different directory | Declare what the totals lose, if anything. The old path leaves and the new one enters, and the totals catch what the move lost |
 | Added code that calls a method on an interface nothing wires up | Same, and this one raises `unfollowedCalls` instead of lowering a count. Check the new gaps look the way you expect before you declare them |
 
-The `Dogfood:` lines show up in the pull request's commits, and that is where a reviewer reads them. A drop nobody can explain is the warning sign. Only a line in a commit on the branch lets a count fall, so a drop cannot get through without someone seeing it.
+The `Dogfood:` lines show up in the pull request's commits or text, and that is where a reviewer reads them. A drop nobody can explain is the warning sign. Only a line in a commit on the branch or in the pull request text lets a count fall, so a drop cannot get through without someone seeing it.
 
 ### Its relationship to `check:self`
 
