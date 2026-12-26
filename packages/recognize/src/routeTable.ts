@@ -591,14 +591,15 @@ export function composeRoutes(
   };
   const appRoots: Root[] = [];
   let isImported = false;
-  for (const { module, displayPath } of sources.files) {
+  for (const file of sources.files) {
+    const { module, displayPath } = file;
     const names = namesImported(module, table);
     if (names === null) {
       continue;
     }
     isImported = true;
     walk.names = names;
-    for (const { owner, root } of rootsIn(module, displayPath, walk)) {
+    for (const { owner, root } of rootsIn(file, walk)) {
       collectRoot(walk, appRoots, sources.ownerOf(owner), root);
     }
     if (table.roots.elements === true) {
@@ -1112,11 +1113,11 @@ function inFile(walk: Walk, file: string, run: () => void): void {
  * among the children of a call there, however deep, since a library's
  * hook such as `after_initialize do` can hold one. A table read `in` the
  * whole file lists every call the file writes, inside functions too, so
- * there is nothing more to look inside.
+ * there is nothing more to look inside. In a file that is only there for
+ * routes, a call that runs other code may write roots of its own.
  */
 function rootsIn(
-  module: ModuleOps,
-  displayPath: string,
+  { module, displayPath, onlyRoutes }: RouteSources["files"][number],
   walk: Walk,
 ): { owner: string; root: Root }[] {
   const scope = walk.table.roots.in ?? "moduleBody";
@@ -1126,6 +1127,10 @@ function rootsIn(
     if (root !== null) {
       found.push(root);
       return;
+    }
+    if (onlyRoutes === true && runsOtherCode(call, walk)) {
+      const name = nameOf(call);
+      walk.gaps.push({ kind: "unread", file: displayPath, name });
     }
     if (scope === "file") {
       return;
@@ -3608,6 +3613,22 @@ function pushUnread(entry: Entry, walk: Walk): void {
   walk.gaps.push({ kind: "unread", file: walk.file, name: entry.name });
 }
 
+/** Records a call that may serve anything under the path of the router it is made on. */
+function pushUnreadUnder(
+  name: string,
+  scope: Scope,
+  walk: Walk,
+  through: readonly CallOps[] = [],
+): void {
+  walk.gaps.push({
+    kind: "unread",
+    file: walk.file,
+    name,
+    ...(pathKnown(scope) ? { at: scopePath(scope) } : {}),
+    ...(through.length === 0 ? {} : { through }),
+  });
+}
+
 /** Whether the source writes the value out as a list here. */
 function writtenAsList(value: ValueOps): boolean {
   return value.shape?.()?.type === "array";
@@ -4191,7 +4212,7 @@ function readItem(
   }
 
   if (item.form === "call" && hasReceiver(item.call)) {
-    replayLiteralLoop(item.call, scope, walk);
+    readCallOnValue(item.call, scope, walk);
     return scope;
   }
 
@@ -4296,13 +4317,8 @@ function readLink(item: LinkItem, scope: Scope, walk: Walk): void {
   if (name !== null && handsOn(name, item, walk)) {
     return;
   }
-  walk.gaps.push({
-    kind: "unread",
-    file: walk.file,
-    name: name ?? item.call.calleeText(),
-    ...(pathKnown(scope) ? { at: scopePath(scope) } : {}),
-    ...(scope.through.length === 0 ? {} : { through: scope.through }),
-  });
+  const written = name ?? item.call.calleeText();
+  pushUnreadUnder(written, scope, walk, scope.through);
   const unread: LinkUnread = {
     kind: "unread",
     reason: "chainLinkUnread",
@@ -4357,7 +4373,9 @@ const UNMATCHED: {
       walkChildren(wrapped, scope, walk);
       return;
     }
-    walk.gaps.push({ kind: "unread", file: walk.file, name });
+    if (!loadsLibrary(source.call, walk)) {
+      pushUnreadUnder(name, scope, walk);
+    }
   },
   element: (source, scope, walk) => {
     const inside = childrenOf(source, { in: "elements" }, null, walk);
@@ -4382,13 +4400,53 @@ function wrapsEntries(children: Children, walk: Walk): boolean {
   );
 }
 
+/** Whether the call runs a file or a text the table doesn't read. */
+function runsOtherCode(call: CallOps, walk: Walk): boolean {
+  return (
+    !hasReceiver(call) &&
+    Object.hasOwn(walk.table.outside?.runs ?? {}, nameOf(call)) &&
+    call.argumentCount() > 0 &&
+    !loadsLibrary(call, walk)
+  );
+}
+
+/** Whether the call loads what its text says, which the table takes for a library. */
+function loadsLibrary(call: CallOps, walk: Walk): boolean {
+  return (
+    walk.table.outside?.runs[nameOf(call)] === "unlessLiteral" &&
+    (call.valueAt(0)?.text() ?? null) !== null
+  );
+}
+
 /**
- * `%w[users u].each do |root_path| ... end` declares its children once
- * per element, so they are walked once per element with the variable
- * bound. A loop over anything but a list written out in place is
- * skipped, because its elements are unknown here.
+ * Whether a call on another value may add entries: it is handed the
+ * router, or something in its block is called on the router, as in
+ * `Dir["routes/*.rb"].each { |file| instance_eval(File.read(file)) }`.
  */
-function replayLiteralLoop(call: CallOps, scope: Scope, walk: Walk): void {
+function mayAddEntries(call: CallOps, walk: Walk): boolean {
+  const router = walk.table.outside?.router;
+  if (positionalOf(call).some((value) => value.source?.() === router)) {
+    return true;
+  }
+  const rule = walk.table.roots.children;
+  const inside = childrenOf({ form: "call", call }, rule, null, walk);
+  return (inside?.entries ?? []).some(
+    (inner) =>
+      inner.form === "call" &&
+      (hasReceiver(inner.call)
+        ? mayAddEntries(inner.call, walk)
+        : !loadsLibrary(inner.call, walk)),
+  );
+}
+
+/**
+ * A call on another value. `%w[users u].each do |root_path| ... end`
+ * declares its children once per element, so they are walked once per
+ * element with the variable bound. Any other call, and an element that
+ * reads as no word, is unread when it may add entries.
+ */
+function readCallOnValue(call: CallOps, scope: Scope, walk: Walk): void {
+  const outside = walk.table.outside !== undefined;
   const loop = call.loopsOver?.() ?? null;
   const children = childrenOf(
     { form: "call", call },
@@ -4402,11 +4460,17 @@ function replayLiteralLoop(call: CallOps, scope: Scope, walk: Walk): void {
     !walk.table.loops.includes(call.method() ?? "") ||
     !writtenAsList(loop.over)
   ) {
+    if (outside && mayAddEntries(call, walk)) {
+      pushUnreadUnder(call.calleeText(), scope, walk);
+    }
     return;
   }
   loop.over.items().forEach((item, position) => {
     const word = wordOf(item, scope);
     if (word === null) {
+      if (outside) {
+        pushUnreadUnder(call.calleeText(), scope, walk);
+      }
       return;
     }
     const bindings = new Map(scope.bindings);

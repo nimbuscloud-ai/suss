@@ -3,12 +3,14 @@
  * `Bundler.require` in `config/application.rb` loads every gem in the
  * Gemfile, and each gem's railtie can add routes, or middleware that
  * responds to a request itself. Middleware the project adds through
- * `config.middleware` can respond to any request as well. suss reads
- * neither, so each covers every path, and a missing-route check leaves
+ * `config.middleware` can respond to any request as well, and a file
+ * added to `config.paths["config/routes.rb"]` has routes. suss reads none
+ * of them, so each covers every path, and a missing-route check leaves
  * the service out. A list of the gems that do neither is what would let
  * such a service be checked again.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 
 import { moduleOpsForFile } from "@suss/adapter-ruby";
@@ -29,6 +31,10 @@ const MIDDLEWARE_CHANGES = new Set([
 
 const BUNDLER = spelled("Bundler");
 
+/** `config.paths["config/routes.rb"] << file`, `.concat(files)`, `= files`, and `config.paths.add "config/routes.rb"`. */
+const ADDS_ROUTES_FILES =
+  /^[^#\n]*\bpaths(?:\.add\b\s*\(?\s*|\[\s*)["']config\/routes(?:\.rb)?["']/m;
+
 /** Each file under `config/` that hands the app to code suss does not read, once for each way it does, covering every path. */
 export function configuredBeside(
   railsRoot: string,
@@ -40,12 +46,13 @@ export function configuredBeside(
     const written = moduleOpsForFile(file)
       .calls("file")
       .flatMap((call) => writtenFor(call, file === application));
-    return [...new Set(written)].map((one) => ({
-      by: "unread" as const,
-      file: displayPathOf(file),
-      line: 1,
-      written: one,
-    }));
+    const at = { by: "unread" as const, file: displayPathOf(file), line: 1 };
+    return [
+      ...[...new Set(written)].map((one) => ({ ...at, written: one })),
+      ...(ADDS_ROUTES_FILES.test(fs.readFileSync(file, "utf8"))
+        ? [{ ...at, written: "config.paths: routes files", routerUnread: true }]
+        : []),
+    ];
   });
 }
 

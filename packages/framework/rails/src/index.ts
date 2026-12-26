@@ -27,7 +27,12 @@ import {
 } from "./engines.js";
 import { filesIn } from "./folders.js";
 import { inflectionFiles, readInflections } from "./inflections.js";
-import { drawDirectoryOf, readRoutes, restfulRoutes } from "./routes.js";
+import {
+  drawDirectoryOf,
+  filesRequiredBy,
+  readRoutes,
+  restfulRoutes,
+} from "./routes.js";
 import { LIBRARY_EXCEPTIONS, RACK_STATUS_CODE_NAMES } from "./statusCodes.js";
 
 import type {
@@ -299,8 +304,10 @@ export function railsFramework(options: RailsPackOptions = {}): RubyPack {
     path.isAbsolute(file) ? path.relative(railsRoot, file) : file;
   const engineRoots = () =>
     expandPatterns(options.configDirectory, options.engineRoots);
-  const extraRoutesFiles = () =>
-    expandPatterns(options.configDirectory, options.routesFiles);
+  const extraRoutesFiles = () => [
+    ...filesRequiredBy(routesFile),
+    ...expandPatterns(options.configDirectory, options.routesFiles),
+  ];
 
   // Rails reads its initializers and application.rb from the app's own
   // root, which a config file kept outside the project is not in.

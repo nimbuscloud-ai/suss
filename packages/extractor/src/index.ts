@@ -489,6 +489,7 @@ export type {
   MountRole,
   NameInPath,
   NoValue,
+  OutsideCode,
   PathAt,
   PathDoubt,
   ProgramStarts,
