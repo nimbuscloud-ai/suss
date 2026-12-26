@@ -2025,6 +2025,13 @@ const STATED_RULES = [
     [v("r"), v("f")],
     [lit("binds", v("c"), v("f")), lit("call", v("r"), v("c"))],
   ),
+  // A read of a local can have the key of its value, as `run` has in
+  // `run = lambda x: x`, and there's no `binds` for that name.
+  rule(
+    "callsNamed",
+    [v("r"), v("f")],
+    [lit("call", v("r"), v("f")), lit("func", v("f"))],
+  ),
   rule(
     "callsNamed",
     [v("r"), v("f")],
