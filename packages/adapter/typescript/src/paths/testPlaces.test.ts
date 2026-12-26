@@ -53,6 +53,7 @@ describe("two tests with the same text", () => {
     "switch (conn) { case 1: return; } conn = open(); switch (conn) { case 1: close(); }",
     "{ let one = open(); if (one) return; } { let one = open(); if (one) close(); }",
     "if (conn) return; later(() => { if (conn) close(); }); conn = open();",
+    "let late; later(async () => { if (late) return; await other; if (late) close(); }); late = open();",
   ])("may read other values in %s", (body) => {
     expect(bothReadSame(body)).toBe(false);
   });
@@ -66,6 +67,7 @@ describe("two tests with the same text", () => {
     "if (state.conn) return; if (state.conn) close();",
     "if (state.conn) return; state.other = 1; if (state.conn) close();",
     "if (conn) return; later(() => { if (conn) close(); });",
+    "const one = open(); later(async () => { if (one) return; await other; if (one) close(); });",
     "switch (conn) { case 1: return; } switch (conn) { case 1: close(); }",
   ])("read the same values in %s", (body) => {
     expect(bothReadSame(body)).toBe(true);

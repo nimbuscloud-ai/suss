@@ -96,18 +96,18 @@ function readsSameValues(
   const body = bodyAround(file, [...first, ...second]);
   const read = readBy(body, first);
   const readAgain = readBy(body, second);
-  if (!areSameVariables(read.variables, readAgain.variables)) {
+  if (
+    read === null ||
+    readAgain === null ||
+    !areSameVariables(read.variables, readAgain.variables)
+  ) {
     return false;
   }
   const changes = changesTo(read, body, calls);
-  if (changes.length === 0) {
-    return true;
-  }
   return (
-    read.isInItsSteps &&
-    readAgain.isInItsSteps &&
-    !runInOtherRounds(body, changes, [first, second]) &&
-    nothingRunsBetween(body, [first, second], changes, calls)
+    changes.length === 0 ||
+    (!runInOtherRounds(body, changes, [first, second]) &&
+      nothingRunsBetween(body, [first, second], changes, calls))
   );
 }
 
@@ -144,19 +144,14 @@ function eachPart(steps: Steps, see: (part: Part) => void): void {
 const hasBody = (part: Part): part is FunctionValue | ClassValue =>
   part.kind === "function" || part.kind === "class";
 
-/** The body of the function or class directly in this one that all these places are in. */
-function innerBodyAround(body: Body, places: PlacesOfTest): Body | null {
+/** The innermost body with all of these places in it. */
+function bodyAround(body: Body, places: PlacesOfTest): Body {
   let inner: Body | null = null;
   eachPart(body.steps, (part) => {
     if (hasBody(part) && isAround(part, places)) {
       inner = part.body;
     }
   });
-  return inner;
-}
-
-function bodyAround(body: Body, places: PlacesOfTest): Body {
-  const inner = innerBodyAround(body, places);
   return inner === null ? body : bodyAround(inner, places);
 }
 
@@ -167,28 +162,25 @@ interface ReadByTest {
   readonly fields: ReadonlySet<string>;
   /** Whether it reads something that code anywhere may change, such as an element or what a call gives. */
   readonly readsMore: boolean;
-  /** False for a test in a function further in, which runs at some other time. */
-  readonly isInItsSteps: boolean;
 }
 
-function readBy(body: Body, test: PlacesOfTest): ReadByTest {
-  const inner = innerBodyAround(body, test);
-  if (inner !== null) {
-    return { ...readBy(inner, test), isInItsSteps: false };
-  }
+/** Null when nothing in the body is written where the test is. */
+function readBy(body: Body, test: PlacesOfTest): ReadByTest | null {
   const parts: Part[] = [];
-  eachPart(body.steps, (part) => {
+  eachPart(bodyAround(body, test).steps, (part) => {
     if (isPartOf(part, test)) {
       parts.push(part);
     }
   });
+  if (parts.length === 0) {
+    return null;
+  }
   return {
     variables: parts.flatMap(variableOf).filter(({ name }) => name !== null),
     fields: new Set(
       parts.flatMap((part) => (part.kind === "member" ? [part.name] : [])),
     ),
     readsMore: parts.some(({ kind }) => READS_MORE.has(kind)),
-    isInItsSteps: parts.length > 0,
   };
 }
 
@@ -298,14 +290,15 @@ function isWrittenByOthers(variable: Variable, body: Body): boolean {
   const isIt = (target: Target): boolean =>
     target.kind === "read" && target.variable === variable;
   eachPart(declaredBy.steps, (part) => {
-    if (part.kind === "write" && isIt(part.to)) {
-      writes += 1;
-    }
+    const isGivenValue = part.kind === "write" && isIt(part.to);
+    const startsWithNone =
+      part.kind === "declare" && part.isWritten && part.variable === variable;
+    writes += isGivenValue || startsWithNone ? 1 : 0;
     isShared ||=
       (hasBody(part) && part.writes.includes(variable)) ||
       (part.kind === "reference" && isIt(part.to));
   });
-  // The first write is over by the time a function that reads the variable runs.
+  // The first value is there by the time a function that reads the variable runs.
   return isShared || (declaredBy !== body && writes > 1);
 }
 
