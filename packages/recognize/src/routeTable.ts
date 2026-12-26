@@ -5022,6 +5022,8 @@ function readHandlers(
   if (handlers === null) {
     if (entry.source.form === "call") {
       sayLinkUnread(entry.source.call, entry.name, scope, walk);
+    } else {
+      pushUnreadUnder(entry.name, scope, walk, scope.through);
     }
     return;
   }

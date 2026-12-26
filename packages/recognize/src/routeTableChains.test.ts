@@ -581,6 +581,134 @@ function chi(): RouteSet {
   );
 }
 
+/** The axum table with a link that takes a list of handlers, whose methods and paths are in a decorator on each. */
+const DOCUMENTED_ROUTES: RouteTableDeclaration = {
+  ...AXUM_ROUTES,
+  joins: "nested",
+  roles: {
+    ...AXUM_ROUTES.roles,
+    routes: {
+      role: "handlers",
+      list: { at: 0, madeBy: imported({ from: ["docs"], named: ["list"] }) },
+      decorator: imported({ from: ["docs"], named: ["path"] }),
+      methods: { get: "GET", head: "HEAD", post: "POST" },
+      several: "method",
+      path: [{ keyword: "path" }],
+      prefix: { keyword: "context_path" },
+    },
+  },
+};
+
+describe("a link that takes a list of handlers, each with its methods and path in a decorator", () => {
+  type Keywords = Readonly<Record<string, ValueOps>>;
+
+  function decorated(
+    handler: string,
+    args: readonly ValueOps[],
+    keywords: Keywords,
+  ): ValueOps {
+    const from = { module: "docs", name: "path" };
+    const decorator = {
+      ...call({ name: "path", args, from }),
+      keywordAt: (word: string) => keywords[word] ?? null,
+    } as CallOps;
+    const decorators = () => [
+      { form: "value", value: name("traced") },
+      { form: "call", call: decorator },
+    ];
+    return { ...name(handler), decorators } as unknown as ValueOps;
+  }
+
+  /** Two methods written as one argument, `method(get, head)`. */
+  const both = (...words: string[]): ValueOps => {
+    const several = call({ name: "method", args: words.map(name) });
+    return { ...name("method(..)"), asCall: () => several } as ValueOps;
+  };
+
+  const listed = (...handlers: ValueOps[]): CallOps =>
+    call({
+      name: "list",
+      args: handlers,
+      from: { module: "docs", name: "list" },
+    });
+
+  /** The routes of a router nested at `/orders`, with one link that takes the value. */
+  function servedFrom(given: ValueOps): string[] {
+    const inner = call({ name: "Router", file: USERS });
+    const end = link(inner, "routes", [given], USERS);
+    link(call({ name: "Router" }), "nest", [
+      path("/orders"),
+      built(end, "orders()"),
+    ]);
+    const files = [MAIN, USERS].map((file) => module(file, AXUM_NAMES));
+    return said(composeAppRoutes(DOCUMENTED_ROUTES, files));
+  }
+
+  it("serves each handler at its path, with a prefix of its own, an empty path and several methods", () => {
+    const handlers = listed(
+      decorated("list", [name("get")], { path: path("") }),
+      decorated("create", [name("post")], { path: path("") }),
+    );
+    expect(servedFrom(built(handlers))).toEqual([
+      "GET /orders list",
+      "POST /orders create",
+    ]);
+
+    writtenIn.clear();
+    const shown = decorated("show", [both("get", "head")], {
+      path: path("/{id}"),
+      context_path: path("/old"),
+    });
+    // The list may have links of its own.
+    const layered = link(listed(shown), "layer", [name("cors")]);
+    expect(servedFrom(built(layered))).toEqual([
+      "GET /orders/old/{id} show",
+      "HEAD /orders/old/{id} show",
+    ]);
+  });
+
+  it("serves every handler at each path when the handlers of one list state two", () => {
+    const handlers = listed(
+      decorated("list", [name("get")], { path: path("/a") }),
+      decorated("create", [name("post")], { path: path("/b") }),
+    );
+
+    expect(servedFrom(built(handlers))).toEqual([
+      "GET /orders/a list",
+      "GET /orders/b list",
+      "POST /orders/a create",
+      "POST /orders/b create",
+    ]);
+  });
+
+  it.each([
+    ["no decorator", name("list")],
+    ["a decorator without a method", decorated("list", [], { path: path("") })],
+    ["a word that is no method", decorated("list", [name("toString")], {})],
+    ["no path", decorated("list", [name("get")], {})],
+    [
+      "a path that doesn't read",
+      decorated("list", [name("get")], { path: name("PATH") }),
+    ],
+    [
+      "a prefix that doesn't read",
+      decorated("list", [name("get")], {
+        path: path("/a"),
+        context_path: name("PREFIX"),
+      }),
+    ],
+  ])("claims no path for a handler with %s", (_what, handler) => {
+    expect(servedFrom(built(listed(handler)))).toEqual(["pathUnread list"]);
+  });
+
+  it.each([
+    ["a value that comes to no call", name("handlers")],
+    ["another call", built(call({ name: "collected" }))],
+  ])("says the link is unread for %s", (_what, given) => {
+    expect(servedFrom(given)).toEqual(["chainLinkUnread routes"]);
+  });
+});
+
 describe("a chi router mounted onto another", () => {
   it("serves a mounted router's routes under the mount alone, and at the top level too when the program serves it outside a test", () => {
     const apiRouter = call({ name: "NewRouter", file: API_GO });
