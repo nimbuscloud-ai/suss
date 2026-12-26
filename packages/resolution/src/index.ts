@@ -166,7 +166,12 @@ export {
   type UnderOutcome,
   underQuestionSpend,
 } from "./program.js";
-export { closeGroup, closeIfFull, openGroup } from "./questionGroup.js";
+export {
+  closeGroup,
+  closeIfFull,
+  keepNotes,
+  openGroup,
+} from "./questionGroup.js";
 export { REACH_QUESTION } from "./reach.js";
 export {
   type BodyReach,

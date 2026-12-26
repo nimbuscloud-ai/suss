@@ -47,7 +47,7 @@ import {
   queryFacts,
   resolutionProgram,
 } from "./program.js";
-import { closeGroup, openGroup } from "./questionGroup.js";
+import { closeGroup, keepNotes, openGroup } from "./questionGroup.js";
 
 // Pinned so a run repeats and a counterexample can be reproduced from
 // the seed alone. The nightly fuzz job sets SUSS_FUZZ_SEED from its run
@@ -661,6 +661,7 @@ describe("deriving the resolution rules on demand", () => {
     fc.assert(
       fc.property(arbAnyFacts, arbQuestions, (facts, questions) => {
         const shared = fill(facts);
+        keepNotes(shared);
         for (const [asking, row] of questions) {
           ask(shared, asking, row);
         }
@@ -680,6 +681,7 @@ describe("deriving the resolution rules on demand", () => {
     fc.assert(
       fc.property(arbAnyFacts, arbQuestions, (facts, questions) => {
         const shared = fill(facts);
+        keepNotes(shared);
         const askAll = () => {
           for (const [asking, row] of questions) {
             const group = openGroup(shared, resolutionProgram());
