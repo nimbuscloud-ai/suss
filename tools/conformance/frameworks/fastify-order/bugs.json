@@ -35,25 +35,6 @@
       "bug": "Fastify serves /item under /param-a and /param-b. suss loses the prefix parameter when mountByPrefix is called twice with different prefixes and emits unmounted GET /item."
     },
     {
-      "row": { "kind": "route", "path": "/loop/alpha/ping" },
-      "missing": true,
-      "bug": "Fastify registers the first loop iteration's plugin under /loop/alpha and serves GET /loop/alpha/ping. suss does not resolve a plugin prefix that uses a loop variable."
-    },
-    {
-      "row": { "kind": "route", "path": "/loop/beta/ping" },
-      "missing": true,
-      "bug": "Fastify registers the second loop iteration's plugin under /loop/beta and serves GET /loop/beta/ping. suss does not resolve a plugin prefix that uses a loop variable."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/ping",
-        "statuses": [200]
-      },
-      "bug": "Fastify serves /ping under /loop/alpha and /loop/beta. suss leaves the route unmounted when app.register's prefix uses a loop variable."
-    },
-    {
       "row": { "kind": "route", "path": "/reset/b" },
       "missing": true,
       "bug": "Fastify mounts the plugin created by the called reset closure under /reset and serves GET /reset/b. suss does not resolve a plugin variable reassigned by a closure."
