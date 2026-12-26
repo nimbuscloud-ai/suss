@@ -11,9 +11,9 @@ Every pack ships inside the CLI, so there is one install and nothing else to add
 npm install --save-dev @suss/cli
 ```
 
-Seventy-five packs read code today, across sixty-one frameworks, eleven HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
+Seventy-six packs read code today, across sixty-one frameworks, twelve HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
 
-Most of the packs read TypeScript and JavaScript. The Python and Ruby ones read routes, database calls, outbound HTTP, background jobs and tests, and the [Python and Ruby guide](/guides/python-and-ruby) shows how to run them. The Go ones read routes in net/http, Gin, chi and gorilla/mux, and the standard library's requests and database calls, and [Go](/reference/compatibility#go) says where they stop. The Rust one reads routes. A pack's row says which of those languages it reads, and rspec reads Ruby.
+Most of the packs read TypeScript and JavaScript. The Python and Ruby ones read routes, database calls, outbound HTTP, background jobs and tests, and the [Python and Ruby guide](/guides/python-and-ruby) shows how to run them. The Go ones read routes in net/http, Gin, chi and gorilla/mux, and the standard library's requests and database calls, and [Go](/reference/compatibility#go) says where they stop. The Rust ones read axum's routes and the requests sent with reqwest. A pack's row says which of those languages it reads, and rspec reads Ruby.
 
 The quickest way to find your packs is to let suss look:
 
@@ -45,7 +45,7 @@ The first column of every table below is the name `-f` takes, and `-f` is repeat
 | NestJS with TypeORM repositories | add `-f typeorm` |
 | Go with net/http and database/sql | `-f go-net-http -f go-http`, and `-f database-sql=suss.database-sql.json` |
 | Go with Gin, chi or gorilla/mux | the row above, and add `-f gin`, `-f chi` or `-f gorilla-mux` |
-| Rust with axum | `-f axum` |
+| Rust with axum and reqwest | `-f axum -f reqwest` |
 
 ## Frameworks
 
@@ -117,6 +117,7 @@ A client pack finds the call sites on the other side and binds each one to the m
 | [`net-http`](../../packages/client/net-http) | Net::HTTP call sites (Ruby): the module methods that send on their own, given a URL or a host and a path, and a request object built with `Net::HTTP::Get` and its siblings, with the URL read through `URI`. | ![](../../.github/badges/coverage-net-http.svg) |
 | [`openapi-fetch`](../../packages/client/openapi-fetch) | openapi-fetch call sites: `client.GET(path)` and the other verb methods on a client `createClient` made. | ![](../../.github/badges/coverage-openapi-fetch.svg) |
 | [`requests`](../../packages/client/requests) | requests call sites (Python): the seven verb functions, `requests.request`, a `Session`, and a `Request` a session's `send` sends, each bound to the method and path the call states. | ![](../../.github/badges/coverage-requests.svg) |
+| [`reqwest`](../../packages/client/reqwest) | reqwest call sites (Rust): `get`, `post`, `put`, `patch`, `delete`, `head` and `request` on a `Client`, a blocking one or one with middleware, read where `send` sends the request, and `reqwest::get`. | ![](../../.github/badges/coverage-reqwest.svg) |
 
 <!-- end client -->
 

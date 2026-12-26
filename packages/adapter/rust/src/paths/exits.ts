@@ -172,7 +172,8 @@ export function variantOutcome(
 
 const CALLS: ReadonlySet<string> = new Set(["call_expression"]);
 
-const UNWRAPS: ReadonlySet<string> = new Set(["unwrap", "expect"]);
+/** The methods that give the value inside a `Result` or an `Option`, and panic when there is none. */
+export const UNWRAPS: ReadonlySet<string> = new Set(["unwrap", "expect"]);
 
 /**
  * The `.unwrap()` and `.expect(..)` calls in `fn`'s own body. Each one

@@ -33,6 +33,9 @@
       "path": "../client/web/tsconfig.typecheck.json"
     },
     {
+      "path": "../client/reqwest/tsconfig.typecheck.json"
+    },
+    {
       "path": "../contract/graphql/tsconfig.typecheck.json"
     },
     {

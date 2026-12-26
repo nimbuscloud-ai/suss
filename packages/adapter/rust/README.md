@@ -63,7 +63,9 @@ resolvedFunctions(db, calleeKey); // the function `cart.total` in `cart.total()`
 
 `extractRustProject` does all of that for a project and runs its packs,
 which are declared with [`@suss/recognize`](../../recognize). It gives a
-summary for each route, with a branch for each response:
+summary for each route, with a branch for each response, and one for
+each request the code sends, with the statuses and the body fields it
+handles:
 
 ```ts
 import { extractRustProject } from "@suss/adapter-rust";

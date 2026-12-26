@@ -577,7 +577,7 @@ export interface RawCondition {
    * is, so it does not count as code suss could not read.
    */
   testedByFramework?: true;
-  /** Set when the condition replaces tests that suss did read, so it doesn't count as code suss could not read either. */
+  /** Set when suss read the test and has no predicate for it, or left it out for a shorter one, so it doesn't count as code suss could not read either. */
   readAndLeftOut?: true;
   /**
    * For a `catch`, the file and lines of the try whose handler the path

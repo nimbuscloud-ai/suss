@@ -5,23 +5,37 @@
  * http crate's own type under their own path, so the adapter states the
  * table once and no pack repeats it. The names and numbers are the
  * `status_codes!` list in the http crate's `status.rs`. A project's own
- * status constants come through the facts and need no table.
+ * status constants come through the facts and need no table. The crate's
+ * `Method` constants are read the same way, `Method::PUT` as `PUT`.
  */
+
+import type { StatusBounds } from "@suss/behavioral-ir";
 
 /** The paths `StatusCode` is the http crate's type under. */
 export const STATUS_TYPES: readonly string[] = [
-  "http",
-  "http::status",
-  "axum::http",
-  "axum::http::status",
-  "hyper",
-  "hyper::http",
-  "reqwest",
-  "actix_web::http",
-  "actix_http",
-].map((module) => `${module}::StatusCode`);
+  "http::StatusCode",
+  "http::status::StatusCode",
+  "axum::http::StatusCode",
+  "axum::http::status::StatusCode",
+  "hyper::StatusCode",
+  "hyper::http::StatusCode",
+  "reqwest::StatusCode",
+  "actix_web::http::StatusCode",
+  "actix_http::StatusCode",
+];
 
-const STATUS_TYPE_SET: ReadonlySet<string> = new Set(STATUS_TYPES);
+/** The paths `Method` is the http crate's type under. */
+const METHOD_TYPES: ReadonlySet<string> = new Set([
+  "http::Method",
+  "http::method::Method",
+  "axum::http::Method",
+  "axum::http::method::Method",
+  "hyper::Method",
+  "hyper::http::Method",
+  "reqwest::Method",
+  "actix_web::http::Method",
+  "actix_http::Method",
+]);
 
 const STATUS_CODES: Readonly<Record<string, number>> = {
   CONTINUE: 100,
@@ -88,17 +102,35 @@ const STATUS_CODES: Readonly<Record<string, number>> = {
   NETWORK_AUTHENTICATION_REQUIRED: 511,
 };
 
-/** Whether a type's path, as its import gives it, is the http crate's `StatusCode`. */
-export function isStatusType(module: string): boolean {
-  return STATUS_TYPE_SET.has(module);
+/** Each `StatusCode` constant, by its path. */
+const CODES_BY_PATH: ReadonlyMap<string, number> = new Map(
+  STATUS_TYPES.flatMap((type) =>
+    Object.entries(STATUS_CODES).map(([name, status]): [string, number] => [
+      `${type}::${name}`,
+      status,
+    ]),
+  ),
+);
+
+/** The number of `StatusCode::NAME` or the text of `Method::NAME`, for a name the http crate defines, or null. `type` is the type's path as its import gives it. */
+export function httpConstant(
+  type: string,
+  name: string,
+): string | number | null {
+  // Each of the crate's `Method` constants has its own name as its text.
+  return METHOD_TYPES.has(type) && /^[A-Z]+$/.test(name)
+    ? name
+    : (CODES_BY_PATH.get(`${type}::${name}`) ?? null);
 }
 
-/** The number of `StatusCode::NAME`, for a name the http crate defines, or null. */
-export function statusNumber(name: string): number | null {
-  return Object.hasOwn(STATUS_CODES, name)
-    ? (STATUS_CODES[name] ?? null)
-    : null;
-}
+/** The statuses each method of `StatusCode` that asks for a range is true for. */
+export const STATUS_RANGE_METHODS: ReadonlyMap<string, StatusBounds> = new Map([
+  ["is_informational", [100, 199]],
+  ["is_success", [200, 299]],
+  ["is_redirection", [300, 399]],
+  ["is_client_error", [400, 499]],
+  ["is_server_error", [500, 599]],
+]);
 
 /** The lowest and highest numbers `StatusCode::from_u16` accepts. */
 export const STATUS_RANGE = { lowest: 100, highest: 999 } as const;

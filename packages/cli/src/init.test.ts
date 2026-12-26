@@ -707,7 +707,7 @@ describe("inspectProject", () => {
     expect((await inspectProject(dir)).recognizedWithoutPack).toEqual(["Echo"]);
   });
 
-  it("suggests axum for a Rust workspace, and lists the libraries without a pack", async () => {
+  it("suggests axum and reqwest for a Rust workspace, and lists the libraries without a pack", async () => {
     writeProject({
       "Cargo.toml": '[workspace]\nmembers = ["api"]\n',
       "api/Cargo.toml": [
@@ -716,6 +716,7 @@ describe("inspectProject", () => {
         "",
         "[dependencies]",
         'axum = "0.8"',
+        'reqwest = "0.12"',
         'sqlx = "0.8"',
         "",
         "[dev-dependencies]",
@@ -727,10 +728,13 @@ describe("inspectProject", () => {
     const report = await inspectProject(dir);
 
     expect(report.languages).toEqual(["rust"]);
-    expect(report.suggestions.map(({ name }) => name)).toEqual(["axum"]);
+    expect(report.suggestions.map(({ name }) => name).sort()).toEqual([
+      "axum",
+      "reqwest",
+    ]);
     expect(report.recognizedWithoutPack).toEqual(["sqlx"]);
     expect(formatInitReport(report)).toContain(
-      "suss extract --lang rust -f axum",
+      "suss extract --lang rust -f axum -f reqwest",
     );
   });
 

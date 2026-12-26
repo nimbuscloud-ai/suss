@@ -153,12 +153,12 @@ The panel shows `"none"` as the plan of a closed account, because it never reads
 
 ### Does it work with our stack?
 
-suss reads TypeScript and JavaScript, Python, Ruby, Go and Rust, through 75 packs. These are the main ones:
+suss reads TypeScript and JavaScript, Python, Ruby, Go and Rust, through 76 packs. These are the main ones:
 
 | | TypeScript and JavaScript | Python | Ruby | Go | Rust |
 |---|---|---|---|---|---|
 | Server | Express, Fastify, Hono, NestJS, Next.js, ts-rest, Lambda handlers | FastAPI and flask-restx routes | Rails controllers, graphql-ruby | net/http, Gin, chi and gorilla/mux routes | axum routes |
-| Client | fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates, Apollo Client | requests, httpx and aiohttp calls | Faraday and Net::HTTP calls | net/http calls | |
+| Client | fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates, Apollo Client | requests, httpx and aiohttp calls | Faraday and Net::HTTP calls | net/http calls | reqwest calls |
 | Storage | Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis, BigQuery | SQLAlchemy, SQLModel | ActiveRecord | database/sql | |
 | AWS | The AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM | | | | |
 | Jobs | BullMQ | Celery tasks | ActiveJob and Sidekiq jobs | | |
@@ -171,7 +171,7 @@ suss doesn't read these yet:
 - Django and Django REST framework, plain Flask, Quart and Bottle in Python, and Sinatra and Grape in Ruby.
 - Koa, hapi and tRPC on a TypeScript server, and Angular's HttpClient, urql and Relay on the client.
 - Echo, Fiber, GORM and sqlx in Go.
-- Actix Web, Rocket, warp, sqlx, Diesel, SeaORM and reqwest in Rust.
+- Actix Web, Rocket, warp, sqlx, Diesel and SeaORM in Rust.
 - gRPC, and Kafka outside NestJS microservices.
 - Any other language, such as Java, C# or PHP.
 

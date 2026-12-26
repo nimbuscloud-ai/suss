@@ -1,5 +1,6 @@
-// `suss extract` over a Rust workspace: what comes out, and which files
-// it reads.
+// `suss extract` and `suss check` over a Rust workspace: what comes out,
+// which files it reads, and where one crate's requests and the routes
+// that another crate serves disagree.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -7,6 +8,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { checkAll } from "@suss/checker";
 
 import { partsBeside } from "./__fixtures__/unreadNote.js";
 import { readRustDependencies } from "./dependencyManifests.js";
@@ -40,12 +43,21 @@ afterEach(() => {
 function read(
   options: Partial<ExtractOptions> = {},
 ): Promise<BehavioralSummary[]> {
-  return extract({ dir: root, frameworks: ["axum"], output, ...options });
+  return extract({
+    dir: root,
+    frameworks: ["axum", "reqwest"],
+    output,
+    ...options,
+  });
 }
 
-/** Each route, with the statuses it can send. */
-function routesOf(summaries: readonly BehavioralSummary[]): string[] {
+/** Each route that one kind of unit serves or calls, with the statuses it can send. */
+function routesOf(
+  summaries: readonly BehavioralSummary[],
+  kind = "handler",
+): string[] {
   return summaries
+    .filter((summary) => summary.kind === kind)
     .flatMap(({ identity, transitions }) => {
       const semantics = identity.boundaryBinding?.semantics;
       const statuses = transitions.flatMap(({ output }) =>
@@ -71,9 +83,35 @@ describe("extract over a Rust workspace", () => {
     expect(routesOf(await read())).toEqual(ROUTES);
   });
 
+  it("reads the requests another crate sends", async () => {
+    const called = routesOf(await read(), "client").map((route) =>
+      route.trim(),
+    );
+    expect(called).toEqual(["GET /orders/{id}", "POST /orders"]);
+  });
+
+  it("finds the statuses of a route that its client doesn't expect, and nothing about the other one", async () => {
+    const { findings } = checkAll(await read());
+
+    expect(
+      findings.map(
+        ({ kind, description, provider, consumer, confidence }) =>
+          `${kind} ${provider.summary} ${consumer.summary} ${description} ${confidence?.level ?? "high"}`,
+      ),
+    ).toEqual(
+      [400, 404].map(
+        (status) =>
+          `unhandledProviderCase api/src/orders.rs::show worker/src/main.rs::total_of Provider produces status ${status} but no consumer branch handles it high`,
+      ),
+    );
+  });
+
   it("writes paths relative to the project", async () => {
     const files = (await read()).map(({ location }) => location.file);
-    expect([...new Set(files)]).toEqual(["api/src/orders.rs"]);
+    expect([...new Set(files)].sort()).toEqual([
+      "api/src/orders.rs",
+      "worker/src/main.rs",
+    ]);
   });
 
   it("leaves the tests out, and writes down how many files that was", async () => {
@@ -108,12 +146,13 @@ describe("the crates a Rust project depends on", () => {
   it("are the ones its own code uses, with the manifest each is in", () => {
     const { named, unread } = readRustDependencies(root);
 
-    expect(named).toEqual(
-      ["axum", "serde", "tokio"].map((name) => ({
-        name,
-        where: path.join("api", "Cargo.toml"),
-      })),
-    );
+    const usedBy = (crate: string, names: readonly string[]) =>
+      names.map((name) => ({ name, where: path.join(crate, "Cargo.toml") }));
+
+    expect(named).toEqual([
+      ...usedBy("api", ["axum", "serde", "tokio"]),
+      ...usedBy("worker", ["reqwest", "serde", "serde_json", "tokio"]),
+    ]);
     expect(unread).toEqual([]);
   });
 

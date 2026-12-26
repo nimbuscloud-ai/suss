@@ -56,7 +56,7 @@ export function patternPositions(pattern: RustNode): RustNode[] {
  * `Ok` or a `Some`. An `Err` or a `None` has neither field, so it adds
  * no answer, and the `?` leaves the function on that path instead.
  */
-const SUCCESS_FIELDS: readonly string[] = [
+export const SUCCESS_FIELDS: readonly string[] = [
   variantField("Ok", "0"),
   variantField("Some", "0"),
 ];

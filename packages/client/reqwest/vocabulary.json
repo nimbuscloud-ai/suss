@@ -1,0 +1,14 @@
+{
+  "auth": "suss: the part of a request its Authorization header is read as",
+  "reqwest": "reqwest: the crate, and the module Client and get are exported from",
+  "reqwest_middleware": "reqwest-middleware: the crate, and the module its ClientBuilder is exported from",
+  "get": "reqwest: reqwest::get, which sends a GET",
+  "Client": "reqwest: the client type, async and blocking",
+  "ClientBuilder": "reqwest: the builder of a client, and in reqwest-middleware the one that adds middleware",
+  "ClientWithMiddleware": "reqwest-middleware: a client that runs middleware around each request",
+  "send": "reqwest: RequestBuilder::send, which sends the request",
+  "json": "reqwest: RequestBuilder::json, which sets the body, and Response::json, which reads it",
+  "status": "reqwest: Response::status, the status of the reply",
+  "bytes": "reqwest: Response::bytes, which reads the body as bytes",
+  "error_for_status": "reqwest: Response::error_for_status, an error for 400 to 599"
+}

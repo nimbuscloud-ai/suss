@@ -1,5 +1,5 @@
 [workspace]
-members = ["api"]
+members = ["api", "worker"]
 resolver = "2"
 
 [workspace.dependencies]

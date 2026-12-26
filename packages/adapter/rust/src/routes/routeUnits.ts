@@ -12,8 +12,8 @@
 import { restBinding } from "@suss/behavioral-ir";
 import { spanOfKey } from "@suss/resolution";
 
+import { implTypeOf } from "../clients/functionNames.js";
 import { rustNodeAt } from "../factSource.js";
-import { typeNameNode } from "../facts/names.js";
 import { rustRouteSets } from "../pack.js";
 import { FUNCTION_TYPES, firstLineOf, lastLineOf } from "../paths/syntax.js";
 import { rustResponseBranches } from "../responses/branches.js";
@@ -292,12 +292,8 @@ function labelOf(at: ServedAt, written: string): string {
 
 /** A function's name, after the type whose impl block it is in. */
 function exportPathOf(fn: RustNode, name: string): string[] {
-  const block = fn.parent?.parent;
-  const type =
-    block?.type === "impl_item"
-      ? typeNameNode(block.childForFieldName("type"))
-      : null;
-  return type === null ? [name] : [type.text, name];
+  const type = implTypeOf(fn);
+  return type === null ? [name] : [type, name];
 }
 
 /** A unit where a route or a link is written, for one whose handler suss doesn't read. */

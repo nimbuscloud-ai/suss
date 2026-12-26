@@ -598,6 +598,25 @@ export function lowerRustBody(
   };
 }
 
+/** One function's body lowered for paths to the nodes the caller passes, with its exits left out. */
+export function lowerRustNodes(
+  fn: RustNode,
+  terminals: readonly RustNode[],
+): Pick<RustLowering, "statements"> & {
+  readonly terminalsByStmt: Map<Piece, readonly RustNode[]>;
+} {
+  const { statements, terminalsByStmt } = lowerRustBody(fn, { terminals });
+  return {
+    statements,
+    terminalsByStmt: new Map(
+      [...terminalsByStmt].map(([piece, found]) => [
+        piece,
+        found.filter((one): one is RustNode => !("node" in one)),
+      ]),
+    ),
+  };
+}
+
 /** The parts of an expression that `pathKeyOf` keys a path on, by the field each is in. */
 const KEY_FIELDS: Record<string, ReadonlySet<string>> = {
   if_expression: new Set(["condition"]),

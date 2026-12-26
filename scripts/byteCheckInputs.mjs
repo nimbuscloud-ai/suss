@@ -783,7 +783,7 @@ export const FIXTURE_INPUTS = [
   fixture("rust-orders", [
     ...lang("rust"),
     ...dir("fixtures/rust-orders"),
-    ...packs("axum"),
+    ...packs("axum", "reqwest"),
   ]),
   ...[
     "runtime-config",

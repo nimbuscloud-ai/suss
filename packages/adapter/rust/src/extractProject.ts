@@ -1,6 +1,7 @@
 /**
  * Reads a Rust project into summaries: the routes the packs find, with
- * what each handler takes from the request and what it sends.
+ * what each handler takes from the request and what it sends, and the
+ * functions that send a request, with what each one reads of the reply.
  *
  * The facts for the whole project are stated first. The value engine and
  * the packs' readers all ask about them, so nothing else gets the
@@ -29,6 +30,7 @@ import {
 } from "@suss/extractor";
 import { stateImplementations } from "@suss/resolution";
 
+import { rustClientUnits } from "./clients/clientUnits.js";
 import { bindRustProject } from "./factSource.js";
 import { emitRustFacts, readRustFiles } from "./facts/modules.js";
 import { rustPackRows, rustPackWords } from "./pack.js";
@@ -128,9 +130,17 @@ function summarized(
   const listed = new Set(
     project.files.map((file) => path.relative(project.root, file.path)),
   );
-  const structures = routes.units
-    .map(({ structure }) => structure)
-    .filter(({ identity }) => listed.has(identity.file));
+  const clients = timer.time("discover", () =>
+    files
+      .filter((file) => listed.has(file.displayPath))
+      .flatMap((file) => rustClientUnits(file, packs, run, tallies)),
+  );
+  const structures = [
+    ...routes.units
+      .map(({ structure }) => structure)
+      .filter(({ identity }) => listed.has(identity.file)),
+    ...clients,
+  ];
   for (const { boundaryBinding } of structures) {
     tallyUnit(tallies, boundaryBinding?.recognition);
   }
