@@ -61,6 +61,8 @@ const QUERY_FACTS = queryFacts(PROGRAM);
 
 const ASKING: ReadonlySet<string> = new Set(ASKING_RELATIONS);
 
+type Facts = Array<[string, Tuple]>;
+
 const NOT_FROM_SOURCE = new Set([
   ...ASKING_RELATIONS,
   ...[...COMPLETE, ...ON_DEMAND].map((one) => one.head.relation),
@@ -273,20 +275,29 @@ for (const { body } of COMPLETE) {
 }
 
 /** Facts for any rule there is, over fewer values than `arbFacts` since most relations get none. */
-const arbAnyFacts = fc.array(
+const arbAnyFact = (values: readonly string[]) =>
   fc
     .constantFrom(...SOURCE_COLUMNS)
     .chain(([relation, columns]) =>
       fc
         .tuple(
           ...columns.map((constants) =>
-            fc.constantFrom<Atom>("a", "b", "c", "0", ...constants),
+            fc.constantFrom<Atom>(...values, ...constants),
           ),
         )
         .map((row) => [relation, row] as [string, Tuple]),
-    ),
-  { minLength: 100, maxLength: 300 },
-);
+    );
+
+const arbAnyFacts = fc.array(arbAnyFact(["a", "b", "c", "0"]), {
+  minLength: 100,
+  maxLength: 300,
+});
+
+/** Few enough facts that one more often changes an answer. Every value is a key, as each one that joins two facts is. */
+const arbFewFacts = fc.array(arbAnyFact(["a", "b", "c", "d"]), {
+  minLength: 10,
+  maxLength: 60,
+});
 
 /** A question of any kind. Only one kind asks about a pair. */
 const arbQuestions = fc.array(
@@ -373,6 +384,34 @@ function runOver(
       dependencies: ledger.store(charge),
     })),
   };
+}
+
+/**
+ * Run these questions, each asked twice, without `added` and then with
+ * it. Work whose answer changed must not be reused. Gives back how much
+ * of the work that was.
+ */
+function askedAgainOnceAdded(
+  without: Facts,
+  added: Facts[number],
+  asked: Facts,
+  closing: boolean,
+): number {
+  const questions = [...asked, ...asked];
+  const before = runOver(without, questions, closing);
+  const after = runOver([...without, added], questions, closing);
+  const changes = {
+    files: new Set<number>(),
+    values: after.log.changedValues(new Set(), before.stored),
+    lookAgain: () => null,
+  };
+  const changed = before.work.filter(
+    ({ answers: found }, at) => found !== after.work[at]?.answers,
+  );
+  for (const { dependencies } of changed) {
+    expect(stillValid(dependencies, changes)).toBe(false);
+  }
+  return changed.length;
 }
 
 /** Facts in, rules to fixpoint, answers out. */
@@ -659,30 +698,79 @@ describe("deriving the resolution rules on demand", () => {
     fc.assert(
       fc.property(arbFacts, fc.nat(), fc.boolean(), (facts, pick, closing) => {
         const asked = facts.filter(([relation]) => ASKING.has(relation));
-        const questions = [...asked, ...asked];
         const stated = facts.filter(([relation]) => !ASKING.has(relation));
         const first = stated[pick % stated.length];
         if (first === undefined) {
           return;
         }
         const without = stated.filter(([relation]) => relation !== first[0]);
-        const before = runOver(without, questions, closing);
-        const after = runOver([...without, first], questions, closing);
-        const changes = {
-          files: new Set<number>(),
-          values: after.log.changedValues(new Set(), before.stored),
-          lookAgain: () => null,
-        };
-        before.work.forEach(({ answers: found, dependencies }, at) => {
-          if (found !== after.work[at]?.answers) {
-            changed += 1;
-            expect(stillValid(dependencies, changes)).toBe(false);
-          }
-        });
+        changed += askedAgainOnceAdded(without, first, asked, closing);
       }),
       { numRuns: 1000, seed: PROPERTY_SEED },
     );
     expect(changed).toBeGreaterThan(10);
+  });
+
+  it("tells a later run to ask again when any new row changes the answer", () => {
+    let changed = 0;
+    fc.assert(
+      fc.property(
+        arbFewFacts,
+        arbQuestions,
+        fc.nat(),
+        fc.boolean(),
+        (facts, questions, pick, closing) => {
+          const added = facts[pick % facts.length];
+          if (added === undefined) {
+            return;
+          }
+          const without = facts.filter(
+            (one) => JSON.stringify(one) !== JSON.stringify(added),
+          );
+          changed += askedAgainOnceAdded(without, added, questions, closing);
+        },
+      ),
+      { numRuns: 1000, seed: PROPERTY_SEED },
+    );
+    expect(changed).toBeGreaterThan(10);
+  });
+
+  // The value in the middle is in no row the question derives while the
+  // second fact about it is missing.
+  it.each<[string, Facts, Facts[number], Facts[number]]>([
+    [
+      "an import of the object a member is read off",
+      [["readsProperty", ["d", "b", "n"]]],
+      ["imports", ["b", "lib", "*"]],
+      ["wantedCallOrigin", ["d"]],
+    ],
+    [
+      "that a nested function runs inline",
+      [
+        ["containsFn", ["d", "a"]],
+        ["makesCall", ["a", "a"]],
+      ],
+      ["inlineFn", ["a"]],
+      ["wantedReach", ["d"]],
+    ],
+    [
+      "that a nested function whose call has another key runs inline",
+      [
+        ["containsFn", ["d", "f"]],
+        ["makesCall", ["f", "a"]],
+      ],
+      ["inlineFn", ["f"]],
+      ["wantedReach", ["d"]],
+    ],
+  ])("asks again once a file states %s", (_, facts, added, question) => {
+    const beside: Facts = [
+      ["imports", ["c", "app", "n"]],
+      ["inlineFn", ["c"]],
+    ];
+    expect(askedAgainOnceAdded(facts, added, [question], false)).toBe(2);
+    expect(
+      askedAgainOnceAdded([...facts, ...beside], added, [question], true),
+    ).toBe(2);
   });
 
   it("leaves the chains nobody asked about alone", () => {
