@@ -96,9 +96,12 @@ export {
 export {
   type AbandonedQuestion,
   chargeAbandoned,
+  chargeGroupClosed,
+  chargeGroupQuestion,
   chargeQuestion,
   type EvaluationProfile,
   formatProfile,
+  type GroupTally,
   profileEvaluation,
   profileEvaluationAsync,
   type QuestionOutcome,

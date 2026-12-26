@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { Database } from "@suss/datalog";
+import { Database, profileEvaluation } from "@suss/datalog";
 
 import { DependencyLedger } from "./dependencyLedger.js";
+import { GROUP_ROWS } from "./groupLimit.js";
 import { RESOLUTION_QUESTIONS, RESOLUTION_RULES } from "./index.js";
 import {
   askResolution,
@@ -16,7 +17,6 @@ import {
 import {
   closeGroup,
   closeIfFull,
-  GROUP_ROWS,
   keepNotes,
   openGroup,
 } from "./questionGroup.js";
@@ -49,6 +49,16 @@ const TWO_NAMES: Array<[string, ...string[]]> = [
   ["func", "load"],
   ["binds", "run", "load"],
   ["binds", "again", "run"],
+];
+
+/** A name with this many functions behind it, and two more names for the same. */
+const wideName = (width: number): Array<[string, ...string[]]> => [
+  ["binds", "sameAsWide", "wide"],
+  ["binds", "alsoWide", "wide"],
+  ...Array.from({ length: width }, (_, at): [string, ...string[]][] => [
+    ["binds", "wide", `value${at}`],
+    ["func", `value${at}`],
+  ]).flat(),
 ];
 
 const comesTo = (db: Database, key: string) =>
@@ -93,26 +103,74 @@ describe("a group of questions", () => {
     expect(closeIfFull(db, 0)).toBe(false);
   });
 
-  it("gives the whole answer to a question that needs more rows than a group may keep", () => {
-    const width = 50_000;
-    const db = databaseOf([
-      ...TWO_NAMES,
-      ...Array.from({ length: width }, (_, at): [string, ...string[]][] => [
-        ["binds", "wide", `value${at}`],
-        ["func", `value${at}`],
-      ]).flat(),
-    ]);
-    const group = openGroup(db, PROGRAM);
-    group.ask("wanted", [{ key: "wide", row: ["wide"] }]);
-    expect(group.rows()).toBeGreaterThan(GROUP_ROWS);
+  it("keeps the rows of a question that needs more than the usual limit, and derives them once", () => {
+    const db = databaseOf(wideName(50_000));
 
-    askResolution(db, ["run"]);
+    const { profile } = profileEvaluation(() => {
+      for (const name of ["wide", "sameAsWide", "alsoWide"]) {
+        askResolution(db, [name]);
+        expect(new Set(comesTo(db, name)).size, name).toBe(50_000);
+      }
+    });
 
+    const { questions, closings, largestQuestion } = profile.groups;
+    expect({ questions, closings }).toEqual({ questions: 3, closings: 0 });
+    expect(largestQuestion).toBeGreaterThan(GROUP_ROWS);
+    expect(openGroup(db, PROGRAM).rows()).toBeLessThan(2 * largestQuestion);
+  });
+
+  it("gives the whole answer to a question that needs more rows than the group may keep", () => {
+    const db = databaseOf([...TWO_NAMES, ...wideName(100)]);
+    askResolution(db, ["wide"]);
+    const rows = groupRows(db);
+
+    const { profile } = profileEvaluation(() => closeIfFull(db, rows - 1));
+
+    expect(profile.groups).toMatchObject({ closings: 1, rowsDropped: rows });
     expect(groupRows(db)).toBe(0);
-    expect(new Set(comesTo(db, "wide")).size).toBe(width);
+    expect(new Set(comesTo(db, "wide")).size).toBe(100);
+    askResolution(db, ["run"]);
     expect(comesTo(db, "run")).toEqual(["load"]);
+  });
+
+  it("measures what a question needs by the rows it adds, which is all of them in a new group", () => {
+    const db = databaseOf(TWO_NAMES);
+    const largestOf = (ask: () => void) =>
+      profileEvaluation(ask).profile.groups.largestQuestion;
+    const first = largestOf(() => askResolution(db, ["run"]));
+    const later = largestOf(() => askResolution(db, ["again"]));
+    closeGroup(db);
+    const alone = databaseOf(TWO_NAMES);
+    askResolution(alone, ["again"]);
+
+    expect(first).toBeGreaterThan(0);
+    expect(later).toBeLessThan(groupRows(alone));
+    expect(
+      largestOf(() => {
+        openGroup(db, PROGRAM).ask("wanted", [
+          { key: "again", row: ["again"] },
+        ]);
+        closeIfFull(db);
+      }),
+    ).toBe(groupRows(alone));
+  });
+
+  it("doesn't take the questions of a group it replaces for one large question", () => {
+    const db = databaseOf(TWO_NAMES);
+    askResolution(db, ["run"]);
     askResolution(db, ["again"]);
-    expect(comesTo(db, "again")).toEqual(["load"]);
+    db.add("objectValue", ["box"]);
+    db.add("holdsProperty", ["box", "run", "load"]);
+    db.add("readsProperty", ["box.run", "box", "run"]);
+
+    const { profile } = profileEvaluation(() => {
+      askResolution(db, ["box.run"]);
+      askResolution(db, ["load"]);
+    });
+
+    expect(comesTo(db, "box.run")).toEqual(["load"]);
+    expect(profile.groups.questions).toBe(2);
+    expect(profile.groups.largestQuestion).toBeLessThan(groupRows(db) / 2);
   });
 
   it("drops the notes on answers too, which would keep every row they lead to", () => {

@@ -2,8 +2,10 @@
  * Questions that share their work. A database keeps the rows the rules
  * derive for one question, so the next question that needs one of them
  * finds it there. The rows can't all stay, since a large project would
- * run out of memory. So the group closes once it has `GROUP_ROWS` of
- * them, and the next question starts a new one. Answers stay either way.
+ * run out of memory. So the group closes once it has as many of them as
+ * `groupLimit` allows, and the next question starts a new one. Answers
+ * stay either way. A question that needs more rows than that still gets
+ * its whole answer, since a group only closes between two questions.
  *
  * A question may find what it needs already derived. What it depends on
  * is therefore found by following the notes from its own row, and the
@@ -12,6 +14,8 @@
  */
 
 import {
+  chargeGroupClosed,
+  chargeGroupQuestion,
   clearRelations,
   type Database,
   evaluate,
@@ -25,6 +29,7 @@ import {
   type Tuple,
 } from "@suss/datalog";
 
+import { groupLimit } from "./groupLimit.js";
 import {
   ASKING_RELATIONS,
   fittedTo,
@@ -34,15 +39,6 @@ import {
 } from "./program.js";
 
 import type { DependencyLedger } from "./dependencyLedger.js";
-
-/**
- * How many rows a group may have before it closes, which is about 0.1 GB.
- * The largest question measured on a public project needs 322,000, so a
- * group has room for any one of them and for the small ones around it.
- * A question that needs more still gets its whole answer, since a group
- * only closes between two questions.
- */
-export const GROUP_ROWS = 500_000;
 
 type Relation = NonNullable<ReturnType<Database["relationOf"]>>;
 
@@ -114,6 +110,9 @@ export class QuestionGroup {
   private lookedAt = 0;
   private rowCount = 0;
   private derivedSinceCount = true;
+  /** How many rows it had before the question that is open. */
+  private rowsBefore = 0;
+  private tookOver = false;
 
   constructor(
     readonly db: Database,
@@ -142,6 +141,7 @@ export class QuestionGroup {
     for (const [asking, rows] of questions) {
       for (const row of rows) {
         this.db.add(asking, row);
+        this.tookOver = true;
       }
     }
   }
@@ -196,6 +196,20 @@ export class QuestionGroup {
       this.rowCount += relation.tuples.length;
     }
     return this.rowCount;
+  }
+
+  /**
+   * How many rows the question added that was asked since the last call.
+   * In a new group that is all it needed. Later it may have found some
+   * there already, but once those go, the next question that needs them
+   * adds them all. Zero after `takeOver`, when it adds what the questions
+   * of the other group needed too.
+   */
+  rowsOfQuestion(): number {
+    const added = this.tookOver ? 0 : this.rows() - this.rowsBefore;
+    this.tookOver = false;
+    this.rowsBefore = this.rows();
+    return added;
   }
 
   /** The note on each question's own row, which leads to every row it needed. */
@@ -272,12 +286,27 @@ export function closeGroup(db: Database): void {
   openGroups.delete(db);
 }
 
-/** Close the group if it has more rows than it may keep, and say whether it did. */
-export function closeIfFull(db: Database, limit: number = GROUP_ROWS): boolean {
+/** The most rows that one question of a database needed so far. */
+const largestQuestions = new WeakMap<Database, number>();
+
+/**
+ * Close the group if it has more rows than it may keep, and say whether
+ * it did. Call this after every question, since the limit follows the
+ * largest one. Without `limit`, `groupLimit` decides.
+ */
+export function closeIfFull(db: Database, limit?: number): boolean {
   const open = openGroups.get(db);
-  if (open === undefined || open.rows() < limit) {
+  if (open === undefined) {
     return false;
   }
+  const added = open.rowsOfQuestion();
+  const largest = Math.max(largestQuestions.get(db) ?? 0, added);
+  largestQuestions.set(db, largest);
+  chargeGroupQuestion(added);
+  if (open.rows() < (limit ?? groupLimit(largest))) {
+    return false;
+  }
+  chargeGroupClosed(open.rows());
   closeGroup(db);
   return true;
 }

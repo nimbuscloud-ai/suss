@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   chargeAbandoned,
+  chargeGroupClosed,
+  chargeGroupQuestion,
   chargeQuestion,
   clearRelations,
   Database,
@@ -89,6 +91,25 @@ describe("evaluation profiling", () => {
     });
     expect(formatProfile(profile)).toContain(
       "4 questions under a site: 1 given up part way, 2 never put",
+    );
+  });
+
+  it("counts the questions that shared their rows, and what went when there were too many", () => {
+    const { profile } = profileEvaluation(() => {
+      chargeGroupQuestion(40);
+      chargeGroupQuestion(70);
+      chargeGroupClosed(110);
+      chargeGroupQuestion(60);
+    });
+
+    expect(profile.groups).toEqual({
+      questions: 3,
+      closings: 1,
+      rowsDropped: 110,
+      largestQuestion: 70,
+    });
+    expect(formatProfile(profile)).toContain(
+      "3 questions shared their rows, the largest added 70, and 1 closings dropped 110",
     );
   });
 

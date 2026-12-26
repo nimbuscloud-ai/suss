@@ -3526,15 +3526,34 @@ or a base class is behind many values.
 The rows can't stay for a whole run, because a large project would need
 many times its memory for them. So the questions come in groups.
 `askResolution` puts a question into the open group and closes the group
-once it has `GROUP_ROWS` rows. Closing clears every relation in
-`queryFacts` and leaves the answers, apart from one that another rule
-reads. It happens between two questions only, so a question that needs
-more rows than that still gets its whole answer.
+once it has as many rows as `groupLimit` allows. Closing clears every
+relation in `queryFacts` and leaves the answers, apart from one that
+another rule reads. It happens between two questions only, so a question
+that needs more rows than that still gets its whole answer.
 
 The limit weighs time against memory. A smaller group derives the same
 rows more often, and a larger one keeps rows that nobody asks about any
-more. A question under an allocation site also has a budget. One that
-runs out of it takes back the rows it added and leaves the others.
+more. For most projects it's `GROUP_ROWS`.
+
+A project may have a question that needs about as many rows as that by
+itself. In the TypeScript adapter, the functions that walk a syntax tree
+call each other, so a question about one of their parameters needs most
+of the package. With a fixed limit, the group closed after each such
+question, the next one derived the same rows again, and the package took
+13 times as long. So the limit follows the largest question of the
+database so far. A group has room for four of those, up to an eighth of
+the heap. If even that is less than a question needs, the run is slow
+again, but it doesn't run out of memory.
+
+The rows a question adds measure its size. A question adds less than it
+needs when some of the rows are there already. Once a group closes they
+are gone, and the next question that needs them adds them all. The rule
+profiler counts the questions, the closings and the rows that went. When
+the rows that went are many times what the largest question added, the
+run is deriving the same rows over and over.
+
+A question under an allocation site also has a budget. One that runs out
+of it takes back the rows it added and leaves the others.
 
 ### Rules that fit the project
 
