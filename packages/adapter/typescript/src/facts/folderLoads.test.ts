@@ -174,6 +174,37 @@ describe("the files a loop over a folder loads", () => {
        load(path.join(dir, "admin"));`,
       EVERY,
     ],
+    [
+      "a function in the function with the loop, which reads a name around both",
+      `function start(app) {
+         function pathOf(file) { return path.join(dir, file); }
+         for (const file of fs.readdirSync(dir)) { app.use(require(pathOf(file))); }
+         app.listen(3000);
+       }
+       start(app);`,
+      TOP,
+    ],
+    [
+      "a function that reads several names set in the function with the loop",
+      `function start(app) {
+         const from = dir;
+         const inside = "admin";
+         const ending = "";
+         for (const file of fs.readdirSync(path.join(dir, "admin"))) { app.use(require(pathOf(file))); }
+         function pathOf(file) { return path.join(from, inside, nameOf(file)); }
+         function nameOf(file) { return file + ending; }
+         app.listen(3000);
+       }
+       start(app);`,
+      ["routes/admin/audit.js"],
+    ],
+    [
+      "a function beside a loop that other statements come after",
+      `function pathOf(file) { return path.join(dir, file); }
+       for (const file of fs.readdirSync(dir)) { app.use(require(pathOf(file))); }
+       app.listen(3000);`,
+      TOP,
+    ],
   ])("follows %s", (_form, loop, expected) => {
     expect(filesLoaded(REQUIRES + loop)).toEqual(expected);
   });

@@ -2012,7 +2012,6 @@ export {
   TEST_DIRECTORIES,
 } from "./projectSourcePaths.js";
 export {
-  firstLineOfError,
   type ManifestUnread,
   NOTHING_UNREAD,
   type RegistrationUnread,
@@ -2021,6 +2020,7 @@ export {
   type SkippedFile,
   skippedFile,
   type UnreadFunction,
+  unreadFunction,
   withFoldersSkipped,
 } from "./runUnread.js";
 export {

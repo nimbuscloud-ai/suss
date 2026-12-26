@@ -9,7 +9,7 @@
 
 import path from "node:path";
 
-import { systemWordsFor } from "./systemErrors.js";
+import { machineRanOut, systemWordsFor } from "./systemErrors.js";
 
 import type { LoadedFilesLeftOut } from "@suss/behavioral-ir";
 import type { PackFailure, PackTally } from "./extractionReport.js";
@@ -93,9 +93,24 @@ export function skippedFile(file: string, error: unknown): SkippedFile {
 }
 
 /** The first line of what an error says, for a list that has one line for each. */
-export function firstLineOfError(error: unknown): string {
+function firstLineOfError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.split("\n")[0] ?? "";
+}
+
+/**
+ * The record of a function suss threw an error on. An error about the
+ * machine, such as too many open files, is thrown again. The cache would
+ * keep the record long after the machine has room.
+ */
+export function unreadFunction(
+  at: Omit<UnreadFunction, "message">,
+  error: unknown,
+): UnreadFunction {
+  if (machineRanOut(error)) {
+    throw error;
+  }
+  return { ...at, message: firstLineOfError(error) };
 }
 
 /** The record of a folder the system didn't let suss list. */

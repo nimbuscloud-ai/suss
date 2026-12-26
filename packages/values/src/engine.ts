@@ -118,11 +118,22 @@ interface State {
    */
   readonly madeFrom: number;
   /**
+   * The function this one is written in, as it was at the call that runs
+   * this one. Null when nothing on the way here called it from there.
+   */
+  readonly around: StateAround | null;
+  /**
    * Set on the state a run that takes arms builds for the function the
    * evaluated expression is written in, and nowhere else, so a fork in an
    * inlined call or an outer read is joined as it always is.
    */
   picks: Picks | null;
+}
+
+interface StateAround {
+  /** The function the state is of, by `idOf`. */
+  readonly root: unknown;
+  readonly state: State;
 }
 
 /** A try the run is inside, for whatever ends early or fails there. */
@@ -550,6 +561,7 @@ export class Evaluator<N extends object> {
         heap: state.heap,
         parameters: new Set(),
         madeFrom: this.nextAllocation,
+        around: fn === null ? null : this.stateAround(fn, call, state),
         picks: null,
       };
       this.bindParameters(callee, args, inner, 0);
@@ -1744,7 +1756,7 @@ export class Evaluator<N extends object> {
       if (this.sound) {
         return this.unwritten(node);
       }
-      return this.outer(node, shape.text, !state.parameters.has(shape.text));
+      return this.outer(node, shape.text, state);
     }
     if (this.sound && (shape.kind === "member" || shape.kind === "element")) {
       // A getter, a prototype or a write through another name can each
@@ -2019,16 +2031,17 @@ export class Evaluator<N extends object> {
    * written. An unfilled parameter skips the enclosing scopes, since
    * only a call site can supply its value.
    */
-  private outer(node: N, name: string, throughScopes: boolean): Value {
+  private outer(node: N, name: string, state: State): Value {
     const id = this.idOf(node);
     const cached = this.remembers() ? this.memo.outerByNode.get(id) : undefined;
     if (cached !== undefined) {
       return cached;
     }
+    const throughScopes = !state.parameters.has(name);
     const value = this.deferred(
       () =>
         throughScopes
-          ? this.outerName(node, name)
+          ? this.outerName(node, name, state.around)
           : this.outerValue(node, CONTEXT_FREE),
       name,
     );
@@ -2038,7 +2051,11 @@ export class Evaluator<N extends object> {
     return value;
   }
 
-  private outerName(node: N, name: string): Value {
+  private outerName(
+    node: N,
+    name: string,
+    calledFrom: StateAround | null,
+  ): Value {
     const site = this.lowering.siteOf(node);
     let root = site?.root ?? null;
     while (root !== null) {
@@ -2046,7 +2063,9 @@ export class Evaluator<N extends object> {
       if (parent === null) {
         break;
       }
-      const state = this.stateAt(parent, null, 0);
+      const state =
+        this.linkTo(parent.root, calledFrom)?.state ??
+        this.stateAt(parent, null, 0);
       const bound = state.bindings.get(name);
       if (
         state.parameters.has(name) &&
@@ -2311,8 +2330,13 @@ export class Evaluator<N extends object> {
       args.some(
         (arg) => this.lowering.expression(arg.node).kind === "function",
       );
+    // Statements after this one may set a name again before the call is run.
+    const atCall =
+      this.givenById === undefined
+        ? state
+        : { ...state, bindings: new Map(state.bindings) };
     const returned = (): Value => {
-      const value = this.inlineOrEscape(node, argValues, state, depth);
+      const value = this.inlineOrEscape(node, argValues, atCall, depth);
       return receiver !== null && this.methodRows.has(callee.name ?? "")
         ? this.readOffUnread(this.contentOf(receiver, state), value)
         : value;
@@ -2528,6 +2552,7 @@ export class Evaluator<N extends object> {
       heap: state.heap,
       parameters: new Set(),
       madeFrom: this.nextAllocation,
+      around: this.stateAround(fn, node, state),
       picks: null,
     };
     this.bindParameters(shape, args, inner, depth);
@@ -2586,11 +2611,43 @@ export class Evaluator<N extends object> {
       heap: state.heap,
       parameters: new Set(inSight ? state.parameters : []),
       madeFrom: this.nextAllocation,
+      around: this.stateAround(lowered.node, written.node, state),
       picks: null,
     };
     const passed = { positional: [...given], named: new Map(), placed: true };
     this.bindParameters(shape, passed, inner, depth);
     return this.valueReturned(lowered.node, shape, inner, depth);
+  }
+
+  /**
+   * What the names around `fn` are when the caller runs it from `at`, for a
+   * run with given values. Such a run keeps nothing for later. Without this
+   * it would run the code around `fn` again to look one up, which has the
+   * same call in it, and never end.
+   */
+  private stateAround(fn: N, at: N, caller: State): StateAround | null {
+    const writtenIn = this.lowering.siteOf(fn)?.root;
+    const calledIn = this.lowering.siteOf(at)?.root;
+    if (
+      this.givenById === undefined ||
+      writtenIn === undefined ||
+      calledIn === undefined
+    ) {
+      return null;
+    }
+
+    const from = { root: this.idOf(calledIn), state: caller };
+    return this.linkTo(writtenIn, from);
+  }
+
+  /** The nearest state of a function among the one given and those around it. */
+  private linkTo(root: N, from: StateAround | null): StateAround | null {
+    const id = this.idOf(root);
+    let link = from;
+    while (link !== null && link.root !== id) {
+      link = link.state.around;
+    }
+    return link;
   }
 
   /** Runs a function's body with its parameters bound, and joins what its `return`s give. */
@@ -2964,6 +3021,7 @@ function emptyState(): State {
     heap: new Map(),
     parameters: new Set(),
     madeFrom: 0,
+    around: null,
     picks: null,
   };
 }
@@ -2978,6 +3036,7 @@ function cloneState(state: State): State {
     heap: new Map(state.heap),
     parameters: state.parameters,
     madeFrom: state.madeFrom,
+    around: state.around,
     picks: state.picks === null ? null : copyPicks(state.picks),
   };
 }
@@ -3146,6 +3205,7 @@ function combineStates(
     heap,
     parameters: a.parameters,
     madeFrom: a.madeFrom,
+    around: a.around,
     picks: meetPicks(a.picks, b.picks),
   };
 }
