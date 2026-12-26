@@ -5,7 +5,7 @@ import {
   describeTsconfigProblem,
   evaluatePackHealth,
   formatPackHealth,
-  javascriptLeftOutCheck,
+  leftOutCheck,
   packConfigCheck,
   packGradients,
   packPathCheck,
@@ -568,7 +568,7 @@ describe("the tsconfig check", () => {
   });
 });
 
-describe("the check on JavaScript a tsconfig leaves out", () => {
+describe("the check on files a tsconfig leaves out", () => {
   const strays = {
     tsconfig: "tsconfig.json",
     included: 40,
@@ -578,17 +578,32 @@ describe("the check on JavaScript a tsconfig leaves out", () => {
 
   it("fires past twenty files and says how to read them", () => {
     expect(
-      formatPackHealth(
-        [javascriptLeftOutCheck({ ...strays, count: 1200 })],
-        ["run"],
-      ),
+      formatPackHealth([leftOutCheck({ ...strays, count: 1200 })], ["run"]),
     ).toContain(
       "left-out  typescript  tsconfig.json includes 40 files here and leaves out 1,200 JavaScript files, such as tidy.js. To read JavaScript too, set `allowJs`",
     );
   });
 
   it("stays quiet about a few strays and about a run that left nothing out", () => {
-    expect(javascriptLeftOutCheck(strays).violations).toEqual([]);
-    expect(javascriptLeftOutCheck(null).violations).toEqual([]);
+    expect(leftOutCheck(strays).violations).toEqual([]);
+    expect(leftOutCheck(null).violations).toEqual([]);
+  });
+
+  it("fires for the files that a loop loads, however few there are", () => {
+    const loaded = (count: number, example: string) => ({
+      file: "src/app.ts",
+      folder: "src/routes",
+      count,
+      example,
+      tsconfig: "tsconfig.json",
+    });
+    const { violations } = leftOutCheck(null, [
+      loaded(3, "src/routes/orders.ts"),
+      loaded(1, "src/routes/orders.js"),
+    ]);
+    expect(violations.map((one) => one.detail)).toEqual([
+      "tsconfig.json leaves out 3 files of src/routes that src/app.ts loads, such as src/routes/orders.ts. To read them too, make that tsconfig include them, or pass `suss extract` another one with -p.",
+      "tsconfig.json leaves out 1 file of src/routes that src/app.ts loads, src/routes/orders.js. To read it too, set `allowJs` in that tsconfig and make it include it, or pass `suss extract` another one with -p.",
+    ]);
   });
 });

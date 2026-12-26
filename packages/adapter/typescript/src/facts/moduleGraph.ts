@@ -21,6 +21,7 @@ import { Database, evaluate, lit, rule, variable as v } from "@suss/datalog";
 import { createPerFileCache } from "../perFileCache.js";
 import { moduleFileOf } from "../walk/moduleSpecifier.js";
 import { statementsOfKind } from "../walk/rawDescent.js";
+import { filesLoadedInLoops } from "./folderLoads.js";
 import { type GeneratedModules, NO_GENERATOR } from "./generatedModules.js";
 import {
   loadedFileOf,
@@ -343,12 +344,13 @@ const resolvedSpecifiers = createPerFileCache<SourceFile[]>();
 
 function resolveModuleSpecifiers(sourceFile: SourceFile): SourceFile[] {
   const known = resolvedSpecifiers.get(sourceFile);
-  if (known !== undefined) {
-    return known;
+  const written = known ?? resolveModuleSpecifiersOf(sourceFile);
+  if (known === undefined) {
+    resolvedSpecifiers.set(sourceFile, written);
   }
-  const resolved = resolveModuleSpecifiersOf(sourceFile);
-  resolvedSpecifiers.set(sourceFile, resolved);
-  return resolved;
+  // A folder can gain a file while the text that lists it stays the same.
+  const listed = filesLoadedInLoops(sourceFile);
+  return listed.length === 0 ? written : [...written, ...listed];
 }
 
 function resolveModuleSpecifiersOf(sourceFile: SourceFile): SourceFile[] {

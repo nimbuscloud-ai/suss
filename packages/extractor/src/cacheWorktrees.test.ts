@@ -394,6 +394,15 @@ describe("a cache shared by the worktrees of a repository", () => {
             'suss found no source file for the "./body" entry ("./dist/body.js")',
         },
       ],
+      loadedFilesLeftOut: [
+        {
+          file: path.join(checkout, "src/a.ts"),
+          folder: path.join(checkout, "routes"),
+          count: 2,
+          example: path.join(checkout, "routes/orders.ts"),
+          tsconfig: path.join(checkout, "tsconfig.json"),
+        },
+      ],
     });
     const { summaries, attribution } = summariesIn(main);
     const written = inputIn(main);

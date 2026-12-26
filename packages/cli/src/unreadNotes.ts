@@ -29,6 +29,7 @@ import {
 
 import type {
   JavaScriptLeftOut,
+  LoadedFilesLeftOut,
   UnreadPart,
   UnreadSide,
 } from "@suss/behavioral-ir";
@@ -258,6 +259,16 @@ export function unreadPartsOfRun(
     ...unread.manifestsUnread.map((one) =>
       manifestUnreadPart(one, roots, place),
     ),
+    ...unread.loadedFilesLeftOut.map((one): UnreadPart => {
+      const { file, ...rest } = loadedFilesSpelled(one, roots.run);
+      return {
+        kind: "loadedFilesLeftOut",
+        ...at,
+        files: [file],
+        sides: [...place.sides],
+        ...rest,
+      };
+    }),
     // Every read in the repository lists each submodule, so the part
     // leaves out the read's service and the reads' parts merge.
     ...returned.missingSubmodules.map(
@@ -298,6 +309,21 @@ export function unreadPartsOfRun(
         ]),
     ...returned.formats.map((one) => formatNotReadPart(one, place.workspace)),
   ];
+}
+
+/** With each path as the run's summaries spell it. */
+export function loadedFilesSpelled(
+  { file, folder, count, example, tsconfig }: LoadedFilesLeftOut,
+  root: string,
+): LoadedFilesLeftOut {
+  const inSummaries = (one: string): string => pathInProject(one, root);
+  return {
+    file: inSummaries(file),
+    folder: inSummaries(folder),
+    count,
+    example: inSummaries(example),
+    tsconfig: inSummaries(tsconfig),
+  };
 }
 
 /**

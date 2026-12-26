@@ -27,6 +27,7 @@ const SHOWN_BY: Readonly<Record<UnreadKind, ShownBy>> = {
   packNeedsConfig: "sides",
   projectNotRead: "sides",
   sourceNotRead: "sides",
+  loadedFilesLeftOut: "sides",
   javascriptLeftOut: "file",
   sourceOutsideProjects: "file",
   packPathMissing: null,

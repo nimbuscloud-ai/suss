@@ -65,6 +65,8 @@ async function orders(one: FastifyInstance) {
 
 suss follows each plugin written in the project and puts the prefix in front of its routes, so this gives `GET /v1/orders/:id`. A plugin can register others, and their prefixes add up. A plugin wrapped in `fastify-plugin` registers on the app outside it and ignores the prefix, as in Fastify.
 
+It also follows a loop that lists a folder and registers the plugin of each file, as in `for (const file of fs.readdirSync(jobs)) app.register(import(path.join(jobs, file)), { prefix: "/jobs" })`.
+
 ## Route helpers
 
 ```ts
@@ -89,7 +91,7 @@ suss tells you about some of the calls it skips:
 
 | You write | What suss says |
 |---|---|
-| `app.register(autoload, { dir })`, or a plugin that a loop over `readdirSync` imports | `suss check` lists the call under `Not read`, with its file and line. The routes that plugin adds are missing. A client's call under the plugin's prefix isn't reported, because the route may be in there. |
+| `app.register(autoload, { dir })`, or a plugin from a folder whose name is in an environment variable | `suss check` lists the call under `Not read`, with its file and line. The routes that plugin adds are missing. A client's call under the plugin's prefix isn't reported, because the route may be in there. |
 | `app.register(cookie)`, or another plugin that `src/packages.ts` lists as adding no route | Nothing. |
 | `app.register(somePlugin)` from a package that isn't listed | The call is under `Not read`. A client's call under the plugin's prefix to a route suss doesn't have is reported at low confidence. |
 | `app.addHook("preHandler", app.authenticate)`, or any hook suss can't follow to a function in the project | The call is under `Not read`. Each route the hook runs for also gets a gap saying the hook may change what the route sends. |

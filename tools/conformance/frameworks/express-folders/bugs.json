@@ -1,0 +1,23 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "path": "/fountains" },
+      "missing": true,
+      "bug": "Express serves GET /fountains, which the mount method of a class adds. The app makes an object of each class it loads from src/made and calls mount(app) on it. suss does not follow a call on an object to the class it was made of."
+    },
+    {
+      "row": { "kind": "route", "path": "/kiosks" },
+      "missing": true,
+      "bug": "Express serves GET /kiosks from src/away. The app loads each file of the folder that an environment variable says, and suss does not know what the variable is set to."
+    },
+    {
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/benches/drafts",
+        "statuses": [200]
+      },
+      "bug": "The app passes over every file whose name starts with an underscore, so Express does not serve GET /benches/drafts. suss takes any function with a parameter typed Express for one that the app is given."
+    }
+  ]
+}

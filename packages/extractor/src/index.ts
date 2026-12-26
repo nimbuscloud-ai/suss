@@ -282,7 +282,7 @@ export {
   type WhenMissing,
 } from "./responseReads.js";
 export { type BranchOnPath, carryRethrows } from "./rethrowsCarried.js";
-export { RunReads } from "./runReads.js";
+export { type FolderEntry, RunReads } from "./runReads.js";
 export { stampServedBeside, staticDirectoryEntries } from "./servedBeside.js";
 export { type ServesInFront, servesInFront } from "./servesInFront.js";
 export { isListedTestFile, matchesTestFileName } from "./testFiles.js";
@@ -1984,7 +1984,11 @@ export {
   packagesFound,
 } from "./installedPackages.js";
 export { KeptParses } from "./keptParses.js";
-export { linkOutOnTheWayTo, obstacleOnTheWay } from "./linkedFolders.js";
+export {
+  linkOutOnTheWayTo,
+  obstacleOnTheWay,
+  wouldBeInRepositoryOf,
+} from "./linkedFolders.js";
 export { byOrigin, lastValueWins } from "./ops.js";
 export { type PackageEntry, packageEntriesOf } from "./packageEntries.js";
 export {
@@ -1993,7 +1997,7 @@ export {
   distinctTsconfigProblems,
   evaluatePackHealth,
   formatPackHealth,
-  javascriptLeftOutCheck,
+  leftOutCheck,
   packConfigCheck,
   packGradients,
   packPathCheck,

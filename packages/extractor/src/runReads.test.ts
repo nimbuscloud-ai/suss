@@ -127,6 +127,52 @@ describe("RunReads", () => {
     expect(listingsChanged(reads.listings)).toEqual([at("public/*")]);
   });
 
+  describe("a listing with a limit", () => {
+    it.each([
+      ["public/*", 3, 3],
+      // Both folders count, though the listing only has files.
+      ["public/**", 4, 2],
+    ])("gives null for %s with more entries than that", (glob, met, listed) => {
+      const reads = new RunReads();
+      expect(reads.listUpTo(at(glob), met)).toHaveLength(listed);
+      expect(reads.listUpTo(at(glob), met - 1)).toBeNull();
+    });
+
+    it("counts as changed when the folder passes the limit, and not when it stays past it", () => {
+      const reads = new RunReads();
+      reads.listUpTo(at("public/*"), 3);
+      write("public/one.txt");
+      expect(listingsChanged(reads.listings)).toHaveLength(1);
+
+      const past = new RunReads();
+      past.listUpTo(at("public/*"), 3);
+      write("public/two.txt");
+      expect(listingsChanged(past.listings)).toEqual([]);
+
+      fs.rmSync(at("public/one.txt"));
+      fs.rmSync(at("public/two.txt"));
+      expect(listingsChanged(past.listings)).toHaveLength(1);
+    });
+
+    it("doesn't take the place of a full listing of the same folder", () => {
+      const reads = new RunReads();
+      reads.listUpTo(at("public/*"), 1);
+      reads.list(at("public/*"));
+      reads.listUpTo(at("public/*"), 1);
+      write("public/one.txt");
+      expect(listingsChanged(reads.listings)).toHaveLength(1);
+    });
+  });
+
+  it("keeps a listing of an earlier run as it was", () => {
+    const [before, now] = [new RunReads(), new RunReads()];
+    before.listUpTo(at("public/*"), 1);
+    for (const [glob, hash] of before.listings) {
+      now.noteListing(glob, hash);
+    }
+    expect([...now.listings]).toEqual([...before.listings]);
+  });
+
   it("gives two checkouts with the same files the same hash", () => {
     const [here, there] = [new RunReads(), new RunReads()];
     fs.cpSync(at("public"), at("copy/public"), { recursive: true });

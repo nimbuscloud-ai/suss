@@ -240,6 +240,18 @@ export interface Site<N> {
   readonly path: readonly N[];
 }
 
+/**
+ * Where a function declared at `site` may be called: after every other
+ * statement around it, since `function load() { ... }` runs nothing itself.
+ */
+export function siteOfItsCalls<N>(
+  site: Site<N>,
+  around: FunctionShape<N> | null,
+): Site<N> {
+  const last = around === null ? undefined : statementsOf(around.body).at(-1);
+  return last === undefined ? site : { root: site.root, path: [last] };
+}
+
 /** A parameter that its own function writes again. */
 export interface RewrittenParameter<N> {
   /** The function that declares it. */
@@ -406,6 +418,12 @@ export interface CallInput {
   readonly complete?: boolean;
   /** The content behind a `ref`, for a row that copies rather than aliases. */
   contentOf(value: Value): Value;
+  /**
+   * What the function written as the argument at `position` returns when
+   * the row calls it with `given`, as `filter` calls it with an element.
+   * Null for an argument that isn't a function the engine can run.
+   */
+  returnedBy?(position: number, given: readonly Value[]): Value | null;
 }
 
 export interface CallOutput {

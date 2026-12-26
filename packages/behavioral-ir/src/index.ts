@@ -378,6 +378,7 @@ export {
   distinctUnreadSides,
   type JavaScriptLeftOut,
   type JavaScriptRead,
+  type LoadedFilesLeftOut,
   type PackConfigNeed,
   type PackPathMissing,
   type ServingFile,
@@ -397,6 +398,7 @@ export {
 export {
   describeJavaScriptLeftOut,
   describeJavaScriptRead,
+  describeLoadedFilesLeftOut,
   describeMissingPath,
   describeSourceOutside,
   describeTsconfigProblem,

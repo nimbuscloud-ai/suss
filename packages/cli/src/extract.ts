@@ -44,7 +44,7 @@ import {
   evaluatePackHealth,
   FileNotOpened,
   formatPackHealth,
-  javascriptLeftOutCheck,
+  leftOutCheck,
   NOTHING_UNREAD,
   packConfigCheck,
   packPathCheck,
@@ -119,6 +119,7 @@ import {
 } from "./stubs.js";
 import { foldersBelow } from "./unreadFormats.js";
 import {
+  loadedFilesSpelled,
   type ReadPlace,
   type ReadReturned,
   type ReadRoots,
@@ -2105,7 +2106,12 @@ async function runExtract(
         packConfigCheck(packsNeedingConfig),
         packPathCheck(packPathsMissing),
         tsconfigCheck(tsconfigProblems),
-        javascriptLeftOutCheck(saidLeftOut ? null : run.javascriptLeftOut),
+        leftOutCheck(
+          saidLeftOut ? null : run.javascriptLeftOut,
+          run.unread.loadedFilesLeftOut.map((one) =>
+            loadedFilesSpelled(one, run.root),
+          ),
+        ),
       ],
       options.explain === true ? ["run", "pack"] : ["run"],
     ),

@@ -11,6 +11,7 @@ Read the message first. A command that comes up empty prints the stage where it 
 |---|---|
 | `That tsconfig doesn't match any source files.` | [Pass the tsconfig that covers your source.](#wrong-tsconfig) |
 | `... leaves out 340 JavaScript files` | [Change what the tsconfig says, or pass another one.](#javascript-left-out) |
+| `... leaves out 3 files of src/routes that src/app.ts loads` | [Make the tsconfig include them.](#loaded-files-left-out) |
 | `... but that package is not installed here.` | [Install the project's dependencies.](#missing-dependency) |
 | `The project's files don't import anything <pack> looks for.` | [Run `init` to see which packs match.](#wrong-pack) |
 | `no-config` under Pack health | [Write the option the pack needs to a JSON file.](#missing-pack-option) |
@@ -104,6 +105,23 @@ tsconfig.json includes 5 files here and leaves out 1 JavaScript file, server.min
 When your own code imports a built file, suss still follows the import into it.
 
 Without a tsconfig, suss reads all of a project's JavaScript.
+
+## Loaded files left out
+
+```
+Pack health (1):
+  left-out  typescript  tsconfig.json leaves out 3 files of src/routes that src/app.ts loads, such as src/routes/orders.ts. To read them too, make that tsconfig include them, or pass `suss extract` another one with -p.
+```
+
+The app lists a folder and loads every file in it, and the tsconfig doesn't include those files:
+
+```ts
+for (const file of fs.readdirSync(routes)) {
+  app.use((await import(path.join(routes, file))).default);
+}
+```
+
+TypeScript doesn't follow a path that's put together when the app runs, so it leaves the files out unless `include` has them. suss doesn't read them either, and their routes are missing from the summaries. Until the tsconfig includes them, `check` lists a call to a route it can't find as not checked, because the route may be in one of those files.
 
 ## Missing dependency
 

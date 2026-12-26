@@ -1,0 +1,18 @@
+{
+  "packages": { "express": "5.3.0" },
+  "routes": [
+    { "method": "GET", "path": "/areas/north/gates", "statuses": [200] },
+    { "method": "GET", "path": "/areas/paths", "statuses": [200] },
+    { "method": "POST", "path": "/benches", "statuses": [201] },
+    { "method": "GET", "path": "/bins", "statuses": [200] },
+    { "method": "GET", "path": "/fountains", "statuses": [200] },
+    { "method": "GET", "path": "/kiosks", "statuses": [200] },
+    { "method": "GET", "path": "/lights/lamps", "statuses": [200] },
+    { "method": "GET", "path": "/named/ponds", "statuses": [200] },
+    { "method": "GET", "path": "/named/trees/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/signs", "statuses": [200] }
+  ],
+  "unserved": [
+    { "method": "GET", "path": "/benches/drafts", "statuses": [404] }
+  ]
+}

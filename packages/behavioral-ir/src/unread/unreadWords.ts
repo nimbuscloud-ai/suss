@@ -16,6 +16,7 @@ import { languageLabel } from "@suss/ir-core";
 import type {
   JavaScriptLeftOut,
   JavaScriptRead,
+  LoadedFilesLeftOut,
   PackPathMissing,
   SourceOutsideProjects,
   TsconfigProblem,
@@ -169,6 +170,36 @@ export function describeJavaScriptLeftOut(leftOut: JavaScriptLeftOut): {
         : `${tsconfig} includes ${counted(included, "file")} here and leaves out ${files}${because}.`,
     fix: remedy,
   };
+}
+
+/** The files a loop loads that a run left out, worded once for the extract and for a list of what was not read. */
+export function describeLoadedFilesLeftOut(leftOut: LoadedFilesLeftOut): {
+  problem: string;
+  fix: string;
+} {
+  return {
+    problem: `${leftOut.tsconfig} leaves out ${loadedFilesOf(leftOut, `${leftOut.file} loads`)}.`,
+    fix: readLoadedFiles(leftOut),
+  };
+}
+
+function loadedFilesOf(
+  { folder, count, example }: Omit<LoadedFilesLeftOut, "file">,
+  loadedBy: string,
+): string {
+  const from = folder === "." ? "the project root" : folder;
+  return `${counted(count, "file")} of ${from} that ${loadedBy}, ${count === 1 ? "" : "such as "}${example}`;
+}
+
+function readLoadedFiles({
+  count,
+  example,
+}: Omit<LoadedFilesLeftOut, "file">): string {
+  const them = itOrThem(count);
+  const change = /\.[cm]?jsx?$/.test(example)
+    ? `set \`allowJs\` in that tsconfig and make it include ${them}`
+    : `make that tsconfig include ${them}`;
+  return `To read ${them} too, ${change}, or pass \`suss extract\` another one with -p.`;
 }
 
 /**
@@ -374,6 +405,16 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
     why: whyLeftOut(part).why,
     remedy: whyLeftOut(part).remedy,
   }),
+  loadedFilesLeftOut: (part) => {
+    const file = filesOf(part);
+    return {
+      where: file,
+      what: loadedFilesOf(part, "it loads"),
+      object: loadedFilesOf(part, `${file} loads`),
+      why: `${part.tsconfig} doesn't include ${itOrThem(part.count)}`,
+      remedy: readLoadedFiles(part),
+    };
+  },
   fileSkipped: (part) => ({
     where: filesOf(part),
     object: filesOf(part),

@@ -49,6 +49,8 @@ export interface Run {
   readonly readAgain: number;
   /** The same file as `text`, read back, with what it shares written out. */
   readonly summaries: readonly BehavioralSummary[];
+  /** What the run printed about files the tsconfig leaves out. */
+  readonly leftOut: readonly string[];
 }
 
 export interface BothWays {
@@ -201,6 +203,9 @@ export async function runIn(
     missReason: /cache: miss \(([\w-]+)\)/.exec(said.join(""))?.[1],
     readAgain: Number(/(\d+) re-extracted/.exec(said.join(""))?.[1] ?? 0),
     summaries: readSummaries(output),
+    leftOut: [...said.join("").matchAll(/^ *left-out +(.*)$/gm)].map(
+      ([, line]) => line ?? "",
+    ),
   };
 }
 

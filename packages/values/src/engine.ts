@@ -16,6 +16,7 @@
 import {
   type CallExpression,
   type Callee,
+  type CallInput,
   type Catching,
   type Declaration,
   type Element,
@@ -2295,6 +2296,7 @@ export class Evaluator<N extends object> {
       receiver,
       { ...argValues, placed: argValues.placed && leavesOut !== true },
       state,
+      (position, given) => this.returnedBy(args, position, given, state, depth),
     );
     if (fromRow !== null) {
       return fromRow;
@@ -2442,6 +2444,7 @@ export class Evaluator<N extends object> {
     receiver: Value | null,
     { positional: args, named, placed }: Arguments,
     state: State,
+    returnedBy: NonNullable<CallInput["returnedBy"]>,
   ): Value | null {
     if (callee.name === null) {
       return null;
@@ -2459,6 +2462,7 @@ export class Evaluator<N extends object> {
           named,
           complete: placed,
           contentOf: (value) => this.contentOf(value, state),
+          returnedBy,
         });
         const forced = force(receiver);
         if (output.receiver !== undefined && forced.kind === "ref") {
@@ -2490,6 +2494,7 @@ export class Evaluator<N extends object> {
       named,
       complete: placed,
       contentOf: (value) => this.contentOf(value, state),
+      returnedBy,
     });
     if (output.result === "receiver") {
       return receiver ?? hole("value");
@@ -2539,6 +2544,62 @@ export class Evaluator<N extends object> {
         );
       }
     }
+    return this.valueReturned(fn, shape, inner, depth);
+  }
+
+  /** What a row gets back when it calls the function given as one of its call's arguments. */
+  private returnedBy(
+    args: readonly Element<N>[],
+    position: number,
+    given: readonly Value[],
+    state: State,
+    depth: number,
+  ): Value | null {
+    const before = args.slice(0, position + 1);
+    const written = before[position];
+    if (
+      written === undefined ||
+      depth >= INLINE_DEPTH_CAP ||
+      before.some((one) => one.kind !== "value")
+    ) {
+      return null;
+    }
+
+    const lowered = this.lowering.expression(written.node);
+    const shape =
+      lowered.kind === "function"
+        ? this.lowering.functionOf(lowered.node)
+        : null;
+    if (
+      lowered.kind !== "function" ||
+      shape === null ||
+      this.containsLoop(shape.body)
+    ) {
+      return null;
+    }
+
+    // A function written in the call reads the names in sight there. One
+    // given by its name was written in another scope.
+    const inSight = this.same(lowered.node, written.node);
+    const inner: State = {
+      bindings: new Map(inSight ? state.bindings : []),
+      heap: state.heap,
+      parameters: new Set(inSight ? state.parameters : []),
+      madeFrom: this.nextAllocation,
+      picks: null,
+    };
+    const passed = { positional: [...given], named: new Map(), placed: true };
+    this.bindParameters(shape, passed, inner, depth);
+    return this.valueReturned(lowered.node, shape, inner, depth);
+  }
+
+  /** Runs a function's body with its parameters bound, and joins what its `return`s give. */
+  private valueReturned(
+    fn: N,
+    shape: FunctionShape<N>,
+    inner: State,
+    depth: number,
+  ): Value {
     const returned = expressionBodyOf(shape.body);
     if (returned !== null) {
       return this.expression(returned, inner, depth + 1);

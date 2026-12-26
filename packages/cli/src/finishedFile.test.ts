@@ -163,6 +163,21 @@ const EDITS: readonly Edit[] = [
     edit: writes({ "src/late.ts": "export const extra = () => fetch('/x');" }),
   },
   {
+    name: "a file appears in a folder whose files the app loads",
+    files: {
+      "tsconfig.json": json({ compilerOptions, include: ["src/app.ts"] }),
+      "src/app.ts": `import fs from "node:fs";
+import express from "express";
+const app = express();
+for (const file of fs.readdirSync(\`\${import.meta.dirname}/routes\`)) {
+  app.use((await import(\`./routes/\${file}\`)).extra);
+}
+`,
+      "src/routes/first.ts": ROUTE,
+    },
+    edit: writes({ "src/routes/second.ts": ROUTE.replace("/extra", "/late") }),
+  },
+  {
     name: "a file appears in public/, which is sent before the route of that path",
     files: {
       "package.json": json({ name: "shop", dependencies: { next: "^14.0.0" } }),

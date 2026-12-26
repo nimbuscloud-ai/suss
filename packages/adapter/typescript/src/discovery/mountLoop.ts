@@ -18,6 +18,7 @@ import { valuesOfEachWrite } from "../facts/assignments.js";
 import { globalNameOf, nodeId } from "../facts/extract.js";
 import { localOf } from "../facts/localReads.js";
 import { peelSyntax, peelValue } from "../walk/unwrap.js";
+import { folderReadersOf } from "./folderMounts.js";
 import { changeToList, changeToLocal, type ListChange } from "./listChanges.js";
 import {
   arrayElementsOf,
@@ -102,6 +103,11 @@ export function mountReadersOf(
   };
   if (resolution === undefined) {
     return outsideALoop;
+  }
+
+  const overAFolder = folderReadersOf(call, parts, resolution);
+  if (overAFolder !== null) {
+    return { ...outsideALoop, readers: overAFolder };
   }
 
   const reads = new Map<Node, LoopedRead>();

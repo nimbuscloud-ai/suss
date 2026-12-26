@@ -357,6 +357,7 @@ const RUN_FINDING_OF_PART: Readonly<Record<UnreadKind, FindingPart | null>> = {
   packPathMissing: "packPathMissing",
   tsconfigPartlyRead: "tsconfigPartlyRead",
   javascriptLeftOut: null,
+  loadedFilesLeftOut: null,
   fileSkipped: null,
   functionThrew: null,
   exportsUnread: null,
