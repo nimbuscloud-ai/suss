@@ -572,7 +572,7 @@ project isn't read through its `lock()`.
 ### The pack runner
 
 `pack.ts` gives `@suss/recognize`'s runner what it needs to know about
-Rust. Go runs the same one.
+Rust.
 
 | Function | What it runs |
 |---|---|
