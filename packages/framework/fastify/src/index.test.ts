@@ -589,7 +589,9 @@ describe("fastifyFramework: the calls suss doesn't read", () => {
     unread: string[];
   }> {
     const project = createTestProject();
-    for (const [name, text] of Object.entries(files)) {
+    const { "package.json": manifest = "{}", ...sources } = files;
+    project.getFileSystem().writeFileSync("/shop/package.json", manifest);
+    for (const [name, text] of Object.entries(sources)) {
       project.createSourceFile(`/shop/src/${name}`, text);
     }
     let unread: string[] = [];
