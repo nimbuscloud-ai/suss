@@ -17,6 +17,9 @@ import {
   deployedValues,
   namePatternFromSub,
   parameterNamed,
+  patternFilledIn,
+  referenceName,
+  referencesInPattern,
   summaryIdentifier,
   variableAsked,
 } from "@suss/behavioral-ir";
@@ -51,6 +54,12 @@ export interface Grounding {
     summary: BehavioralSummary,
     reference: Reference | null,
   ): GroundedName[];
+  /**
+   * What a name built around variables is in each runtime that sets one
+   * of them, such as `orders-dev` for `orders-{STAGE}`. A hole that a
+   * runtime does not settle stays in the name.
+   */
+  filledIn(summary: BehavioralSummary, pattern: string): GroundedName[];
   /**
    * What would ground a reference: the variable whose deployed value
    * settles it, or null when a caller's argument would.
@@ -127,6 +136,7 @@ export function groundReferences(summaries: BehavioralSummary[]): Grounding {
 
   return {
     groundedNamesFor,
+    filledIn: (summary, pattern) => filledInBy(configured, summary, pattern),
     namesFor(summary, reference) {
       return [
         ...new Set(
@@ -209,6 +219,36 @@ function configuredNames(
       role: "runtime" as const,
     }));
   };
+}
+
+/**
+ * One name per runtime, so two holes of a name never take their values
+ * from two deployments.
+ */
+function filledInBy(
+  configured: (
+    summary: BehavioralSummary,
+    reference: Reference,
+  ) => GroundedName[],
+  summary: BehavioralSummary,
+  pattern: string,
+): GroundedName[] {
+  const setBy = new Map<BehavioralSummary, Map<string | null, string>>();
+  for (const reference of referencesInPattern(pattern)) {
+    for (const { name, source } of configured(summary, reference)) {
+      const values = setBy.get(source) ?? new Map();
+      values.set(referenceName(reference), name);
+      setBy.set(source, values);
+    }
+  }
+  return [...setBy].map(([source, values]) => ({
+    name: patternFilledIn(
+      pattern,
+      (reference) => values.get(referenceName(reference)) ?? null,
+    ),
+    source,
+    role: "runtime" as const,
+  }));
 }
 
 /** The call this effect makes, when it records which summary it reaches. */

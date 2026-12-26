@@ -414,6 +414,9 @@ describe("buildMessageBusSummaries", () => {
             Environment: {
               Variables: {
                 API_KEY_SECRET_ID: "prod/app/api-key",
+                // `!Sub "orders-${Stage}"` parses to this string.
+                ORDERS_TABLE: "orders-${Stage}",
+                GREETING: "hello ${!name}",
                 ORDERS_QUEUE_URL: { Ref: "OrdersQueue" },
               },
             },
@@ -430,6 +433,8 @@ describe("buildMessageBusSummaries", () => {
 
     expect(readRuntimeContractMetadata(runtime)?.envVarValues).toEqual({
       API_KEY_SECRET_ID: "prod/app/api-key",
+      ORDERS_TABLE: "orders-{Stage}",
+      GREETING: "hello ${!name}",
     });
   });
 

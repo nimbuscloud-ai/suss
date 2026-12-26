@@ -22,7 +22,11 @@ Keeping the prefix before `#` identical lets flow analysis scope both documents 
 
 ## Variable resolution
 
-`createVariableResolver` resolves `${self:...}` references (with fallbacks) against the document before translation. Deploy-time references (`env:`, `opt:`, `cf:`, `ssm:`, `param:`, `file(...)`, or plugin sources) keep their symbolic token (such as `env:AUDIT_QUEUE_ARN`) for queue, topic, and environment bindings, while CloudFormation intrinsics like `${AWS::Region}` inside `Fn::Sub` pass through unchanged.
+`createVariableResolver` resolves `${self:...}` references (with fallbacks) against the document before translation. Deploy-time references (`env:`, `opt:`, `cf:`, `ssm:`, `param:`, `file(...)`, or plugin sources) keep their symbolic token (such as `env:AUDIT_QUEUE_ARN`) for queue and topic bindings, while CloudFormation intrinsics like `${AWS::Region}` inside `Fn::Sub` pass through unchanged.
+
+An environment variable keeps the whole reference, as in `orders-${opt:stage}`. The CloudFormation reader then records the value with a hole, `orders-{opt:stage}`, which is also how the Terraform reader writes it. Without the braces, `STAGE: ${opt:stage}` would look like a stage called `opt:stage`.
+
+`${self:provider.stage}` is the stage the file gives, also when somebody deploys with `--stage`. The framework reads `self:` from the file as written, and `${sls:stage}` is the reference that follows the option.
 
 ## Package dependencies
 

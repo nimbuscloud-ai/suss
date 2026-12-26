@@ -262,3 +262,39 @@ export function referenceOf(name: BoundaryName): Reference | null {
 export function referenceFromName(name: string): Reference | null {
   return referenceOf(parseBoundaryName(name));
 }
+
+/** The reference each hole of a pattern makes by itself, such as `STAGE` in `orders-{STAGE}`. */
+export function referencesInPattern(name: string): Reference[] {
+  const parsed = parseBoundaryName(name);
+  return parsed.type === "pattern"
+    ? parsed.parts.flatMap((part) => holeReference(part) ?? [])
+    : [];
+}
+
+/**
+ * The pattern with a value in each hole that `valueFor` has one for. The
+ * other holes stay, and so does a hole inside a value.
+ */
+export function patternFilledIn(
+  name: string,
+  valueFor: (reference: Reference) => string | null,
+): string {
+  const parsed = parseBoundaryName(name);
+  if (parsed.type !== "pattern") {
+    return name;
+  }
+
+  return parsed.parts
+    .map((part) => {
+      const reference = holeReference(part);
+      const value = reference === null ? null : valueFor(reference);
+      return value ?? dispatchByType(partString, part);
+    })
+    .join("");
+}
+
+function holeReference(part: NamePart): Reference | null {
+  return part.type === "hole"
+    ? referenceOf({ type: "reference", path: part.label.split(".") })
+    : null;
+}

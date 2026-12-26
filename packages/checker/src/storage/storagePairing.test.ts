@@ -2328,6 +2328,121 @@ describe("an access whose store the deployment sets a variable to", () => {
     expect(containers.join("\n")).toContain("staging-orders-v2");
   });
 
+  describe("when only a part of the name is a variable", () => {
+    const table = (container: string): BehavioralSummary =>
+      makeProvider({
+        container,
+        storageSystem: "aws.dynamodb",
+        fields: [{ name: "id" }],
+        fieldSet: "partial",
+        keyFields: ["id"],
+      });
+    const deployed = (
+      instanceName: string,
+      values: Record<string, string>,
+    ): BehavioralSummary =>
+      runtime({ instanceName, codeScope: "services/orders", values });
+    const reading = (container: string): BehavioralSummary =>
+      makeAccessSummary({
+        name: "listOrders",
+        file: "services/orders/src/dao.ts",
+        accesses: [
+          {
+            container,
+            storageSystem: "aws.dynamodb",
+            kind: "read",
+            fields: ["id"],
+            selector: ["customerId"],
+          },
+        ],
+      });
+
+    /** The tables a check compares the read with, one per finding about its key. */
+    const comparedWith = (...summaries: BehavioralSummary[]): string[] =>
+      checkStorage(summaries).map(({ kind, provider }) =>
+        kind === "boundarySelectorMismatch" ? provider.summary : kind,
+      );
+    const reached = (...summaries: BehavioralSummary[]): string[] =>
+      groundStorageAccesses(summaries).accesses.flatMap((access) =>
+        access.reached.map(({ name }) => name),
+      );
+
+    it("pairs with the table the variable's value gives, and not with a longer name that fits too", () => {
+      expect(
+        comparedWith(
+          table("orders-dev"),
+          table("orders-prod"),
+          deployed("order-router", { STAGE: "dev" }),
+          reading("orders-{STAGE}"),
+        ),
+      ).toEqual([expect.stringContaining("orders-dev")]);
+    });
+
+    it("reaches a table per deployment, with every part from the same one", () => {
+      expect(
+        reached(
+          deployed("us", { REGION: "us", STAGE: "prod" }),
+          deployed("eu", { REGION: "eu", STAGE: "dev" }),
+          reading("{REGION}-orders-{STAGE}"),
+        ),
+      ).toEqual(["us-orders-prod", "eu-orders-dev"]);
+    });
+
+    it("keeps the gap for a part no deployment sets, or sets to a reference", () => {
+      expect(
+        reached(
+          deployed("order-router", { STAGE: "{opt:stage}" }),
+          reading("{REGION}-orders-{STAGE}"),
+        ),
+      ).toEqual(["{REGION}-orders-{opt:stage}"]);
+      expect(reached(reading("orders-{STAGE}"))).toEqual(["orders-{STAGE}"]);
+    });
+
+    it("says which deployment the name comes from", () => {
+      const [access] = groundStorageAccesses([
+        deployed("order-router", { STAGE: "prod" }),
+        reading("orders-{STAGE}"),
+      ]).accesses;
+
+      expect(access?.reached[0]?.groundedBy?.summary.identity.name).toBe(
+        "order-router",
+      );
+    });
+  });
+
+  it("pairs a table and a variable set to one reference that nothing here settles", () => {
+    const summaries = (value: string): BehavioralSummary[] => [
+      makeProvider({
+        container: "opt:table",
+        storageSystem: "aws.dynamodb",
+        fields: [{ name: "id" }],
+        fieldSet: "partial",
+        keyFields: ["id"],
+      }),
+      runtime({
+        instanceName: "order-router",
+        codeScope: "services/orders",
+        values: { ORDER_TABLE: value },
+      }),
+      makeAccessSummary({
+        name: "listOrders",
+        file: "services/orders/src/dao.ts",
+        accesses: [
+          {
+            container: "{ORDER_TABLE}",
+            storageSystem: "aws.dynamodb",
+            kind: "read",
+            fields: ["id"],
+            selector: ["customerId"],
+          },
+        ],
+      }),
+    ];
+
+    expect(checkStorage(summaries("{opt:table}"))).toHaveLength(1);
+    expect(checkStorage(summaries("{opt:other}"))).toEqual([]);
+  });
+
   it("reports the runtime that supplied the variable's value", () => {
     const grounded = groundStorageAccesses([
       runtime({
