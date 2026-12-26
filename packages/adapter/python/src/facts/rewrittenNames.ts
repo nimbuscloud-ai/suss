@@ -14,6 +14,7 @@ import {
   type AskedVariable,
   keyOfWrite,
   ReadsOfNames,
+  type StoredNames,
   type WrittenPoint,
 } from "@suss/resolution";
 
@@ -67,6 +68,8 @@ export interface NamesOfFile {
   /** The key of the node with these offsets. */
   readonly keyAt: (at: Pick<PyNode, "startIndex" | "endIndex">) => string;
   readonly keepsEveryRead: boolean;
+  /** What an earlier run found in the same text, or null to read the bodies. */
+  readonly stored: StoredNames | null;
 }
 
 /** The names of a file that have a different value in different places. */
@@ -105,6 +108,7 @@ export function rewrittenNamesIn(
       known: KNOWN_CALLS,
       keepsEveryRead: file.keepsEveryRead,
     },
+    file.stored,
   );
   return { names, texts, reads };
 }

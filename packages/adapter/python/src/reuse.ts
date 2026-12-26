@@ -31,6 +31,7 @@ import type { Database } from "@suss/datalog";
 import type {
   Changes,
   StoredFileRecord,
+  StoredNames,
   StoredWalkRecord,
 } from "@suss/resolution";
 import type { BoundPythonFile } from "./boundFiles.js";
@@ -94,6 +95,8 @@ export interface PythonFileRecord
   readonly units: readonly StoredUnit[];
   readonly registrations: readonly StoredRegistration[];
   readonly module: StoredModule;
+  /** What gave each read of a rewritten name its value, or null for a file without such names. */
+  readonly names: StoredNames | null;
 }
 
 /** Which of a stored entry's records a Python run can replay. */

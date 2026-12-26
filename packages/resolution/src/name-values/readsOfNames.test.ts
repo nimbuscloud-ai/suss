@@ -8,6 +8,7 @@ import { type AskedInBodies, ReadsOfNames } from "./readsOfNames.js";
 
 import type { Expression, Place, Step, Variable } from "../body/body.js";
 import type { WrittenPoints } from "./stated.js";
+import type { StoredNames } from "./storedNames.js";
 
 /** Every place in a test starts at a different offset, and a read or a write of `x` ends there. */
 let offset = 0;
@@ -61,10 +62,22 @@ interface Program {
   readonly seen: string[];
 }
 
+interface Options {
+  readonly isParameter?: boolean;
+  readonly keepsEveryRead?: boolean;
+  readonly stored?: StoredNames | null;
+  readonly path?: string;
+}
+
 /** One function whose parameter `x` the steps read and write. */
 function program(
   steps: (x: Variable) => Step[],
-  { isParameter = true, keepsEveryRead = false } = {},
+  {
+    isParameter = true,
+    keepsEveryRead = false,
+    stored = null,
+    path = "f.py",
+  }: Options = {},
 ): Program {
   offset = 0;
   const parameters: Contents["parameters"][number][] = [];
@@ -95,16 +108,18 @@ function program(
     });
   }
   const askedIn = vi.fn(
-    () => new Map([[body, new Map([[x, { id: "f#x 0", key: "f#x" }]])]]),
+    () =>
+      new Map([
+        [body, new Map([[x, { id: `${path}#x 0`, key: `${path}#x` }]])],
+      ]),
   );
   const seen: string[] = [];
-  const keyOf = ({ start }: Place) => `f.py:${start}-${start}`;
-  const reads = new ReadsOfNames(askedIn, {
-    path: "f.py",
-    keyOf,
-    known: {},
-    keepsEveryRead,
-  });
+  const keyOf = ({ start }: Place) => `${path}:${start}-${start}`;
+  const reads = new ReadsOfNames(
+    askedIn,
+    { path, keyOf, known: {}, keepsEveryRead },
+    stored,
+  );
   for (const one of written) {
     if (one.kind === "run") {
       seen.push(keyOf(one.value));
@@ -116,7 +131,7 @@ function program(
 /** Each write gives the value whose key is the write's, and the caller gives `x` its first one. */
 const WRITTEN: WrittenPoints = {
   describe: () => ({ isStated: true, placeholder: false, construction: null }),
-  valueOf: (point) => (point === "f#x 0" ? "f#x" : `value of ${point}`),
+  valueOf: (point) => (point === "f.py#x 0" ? "f.py#x" : `value of ${point}`),
 };
 
 function factsOf(reads: ReadsOfNames, isOfModule = false): string[] {
@@ -140,8 +155,8 @@ describe("ReadsOfNames", () => {
 
   it("gives a read of what the caller passed the key of the parameter, and states nothing for it", () => {
     const { reads, seen } = program((x) => [see(x)]);
-    expect(seen.map((read) => reads.keyOf(read))).toEqual(["f#x"]);
-    expect(seen.map((read) => reads.nameOf(read))).toEqual(["f#x"]);
+    expect(seen.map((read) => reads.keyOf(read))).toEqual(["f.py#x"]);
+    expect(seen.map((read) => reads.nameOf(read))).toEqual(["f.py#x"]);
     expect(factsOf(reads)).toEqual([]);
   });
 
@@ -156,7 +171,7 @@ describe("ReadsOfNames", () => {
     ]);
     const [, second, third, last] = seen as [string, string, string, string];
     expect(seen.map((read) => reads.keyOf(read))).toEqual([
-      "f#x",
+      "f.py#x",
       second,
       second,
       last,
@@ -204,8 +219,64 @@ describe("ReadsOfNames", () => {
   it("says which name a read has only for a name of the module", () => {
     const { reads, seen } = program((x) => [write(x, "a"), see(x)]);
     const named = factsOf(reads, true).filter((one) => one.startsWith("reads"));
-    expect(named).toEqual([`readsName ${seen[0]}, f#x`]);
+    expect(named).toEqual([`readsName ${seen[0]}, f.py#x`]);
     expect(factsOf(reads).join()).not.toContain("readsName");
+  });
+
+  describe("from what an earlier run stored", () => {
+    const steps = (x: Variable): Step[] => [
+      see(x),
+      either([write(x, "a")], [write(x, "b")]),
+      see(x),
+      see(x),
+      {
+        kind: "throw",
+        ...place(),
+        isWritten: true,
+        value: text("e"),
+        cause: null,
+      },
+      see(x),
+    ];
+    const storedBy = ({ reads }: Program): StoredNames =>
+      JSON.parse(JSON.stringify(reads.toStore()));
+
+    it.each([true, false])(
+      "says the same without the bodies, when the name being a parameter is %s",
+      (isParameter) => {
+        const first = program(steps, { isParameter });
+        const again = program(steps, { isParameter, stored: storedBy(first) });
+
+        expect(factsOf(again.reads, true)).toEqual(factsOf(first.reads, true));
+        for (const read of first.seen) {
+          expect(again.reads.keyOf(read)).toBe(first.reads.keyOf(read));
+          expect(again.reads.nameOf(read)).toBe("f.py#x");
+        }
+        expect(again.reads.points).toEqual(first.reads.points);
+        expect(again.reads.toStore()).toEqual(first.reads.toStore());
+        expect(again.askedIn).not.toHaveBeenCalled();
+      },
+    );
+
+    it("gives the keys the path that the file has now", () => {
+      const stored = storedBy(program(steps));
+      const moved = program(steps, { stored, path: "/work/g.py" });
+      const there = program(steps, { path: "/work/g.py" });
+
+      expect(JSON.stringify(stored)).not.toContain("f.py");
+      expect(factsOf(moved.reads, true)).toEqual(factsOf(there.reads, true));
+      expect(moved.askedIn).not.toHaveBeenCalled();
+    });
+
+    it("still knows a name that nothing reads", () => {
+      const steps = (x: Variable) => [write(x, "a"), write(x, "b")];
+      const stored = storedBy(program(steps));
+      const { reads } = program(steps, { stored });
+      expect(["f.py#x", "f.py#y"].map((name) => reads.hasName(name))).toEqual([
+        true,
+        false,
+      ]);
+    });
   });
 
   it("has nothing for a place that isn't one of the reads", () => {

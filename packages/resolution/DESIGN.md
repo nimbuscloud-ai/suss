@@ -1084,6 +1084,13 @@ about as many rows as it has writes and branches. Joins that lead to
 each other, as the ones of nested loops do, become one, and following
 `mayHold` from a join always ends.
 
+Which write a read got its value from depends on the text of its file
+alone. Python and Ruby put it in the cache with the file's record, as
+`StoredNames`, with each key written without the path. A run after an edit
+gives it to `ReadsOfNames`, which then doesn't read the bodies of a file
+that didn't change. It still states the facts again, because the value of a
+write can depend on another file.
+
 When every write behind a join builds the same thing, the answer is the
 last of them. The join still leads to each one, because each builds an
 object of its own, and a route added to the first router is served even

@@ -90,7 +90,12 @@ import {
   statusCallsOf,
 } from "./exceptionClasses.js";
 import { exitSites, type FileExits, markExitCodeFunctions } from "./exits.js";
-import { emitValueFacts, nodeId } from "./facts/values.js";
+import {
+  emitValueFacts,
+  namesToStore,
+  nodeId,
+  useStoredNames,
+} from "./facts/values.js";
 import { emitModuleImportFacts } from "./facts.js";
 import { importedDefinitionLookup } from "./importedDefinitions.js";
 import { bindJobQueues, jobConsumerUnits } from "./jobQueues.js";
@@ -143,6 +148,7 @@ import type {
   Dependencies,
   StoredDependencies,
   StoredFacts,
+  StoredNames,
 } from "@suss/resolution";
 import type { BoundPythonFile } from "./boundFiles.js";
 import type { PythonPack } from "./pack.js";
@@ -635,6 +641,9 @@ async function runPython(
   const bindFile = async (file: string): Promise<void> => {
     const source = fs.readFileSync(file, "utf8");
     const { root, module } = await parses.parse(file, source, parseAndBind);
+    if (previous?.plan.changed.has(file) === false) {
+      useStoredNames(root.tree, previous.records.get(file)?.names ?? null);
+    }
     bound.push({ file, displayPath: displayPathOf(file), root, module });
   };
   for (const file of files) {
@@ -1253,6 +1262,12 @@ async function runPython(
                 ),
                 factsKeptFrom(files, changesSince),
               ),
+              names: new Map(
+                bound.map(({ file, root }) => [
+                  file,
+                  namesToStore(file, root.tree),
+                ]),
+              ),
             }),
       );
     } catch {
@@ -1380,6 +1395,7 @@ function pythonAttribution(args: {
   reached: ReachedUnits;
   reuse: PythonEntryReuse | null;
   facts: ReadonlyMap<string, StoredFacts>;
+  names: ReadonlyMap<string, StoredNames | null>;
   ledger: DependencyLedger;
 }): CacheAttribution<PythonFileRecord> {
   const walkedByFile = walkRecordsByFile({
@@ -1408,6 +1424,7 @@ function pythonAttribution(args: {
         module: args.modules.get(file) ?? found.module,
         walked: walkedByFile.get(file) ?? [],
         facts: args.facts.get(file) ?? { own: "", joined: "" },
+        names: args.names.get(file) ?? null,
       },
     };
   });

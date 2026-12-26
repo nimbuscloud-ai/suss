@@ -23,6 +23,7 @@ import {
   SELF_AS_CLASS_NAME,
   SELF_AS_INSTANCE_NAME,
   SPREAD_ENTRY,
+  type StoredNames,
   startsAtName,
   type TemplatePiece,
   UNPLACED_STORE_NAME,
@@ -269,6 +270,7 @@ function namesOf(filePath: string, tree: RbTree): NamesOfTree {
         ...keysOfFile(filePath),
         written,
         keepsEveryRead: keepsEveryName,
+        stored: storedNames.get(tree) ?? null,
       }),
       ...keysOfValues(filePath, keepsEveryName ? [] : written),
     };
@@ -282,6 +284,20 @@ export const rewrittenNamesOf = (
   filePath: string,
   tree: RbTree,
 ): RewrittenNames | null => namesOf(filePath, tree).rewritten;
+
+const storedNames = new WeakMap<RbTree, StoredNames | null>();
+
+/** Gives a tree what the cache has from an earlier run over the same text. */
+export function useStoredNames(tree: RbTree, names: StoredNames | null): void {
+  storedNames.set(tree, names);
+}
+
+/** What `useStoredNames` takes in the next run, or null for a file where no local is written more than once. */
+export const namesToStore = (
+  filePath: string,
+  tree: RbTree,
+): StoredNames | null =>
+  rewrittenNamesOf(filePath, tree)?.reads.toStore() ?? null;
 
 const treesWithEveryName = new WeakSet<RbTree>();
 
@@ -385,7 +401,7 @@ export function parameterWrittenAgain(
     return null;
   }
   const key = rewritten.reads.nameOf(nodeId(filePath, name));
-  const found = key === null ? undefined : rewritten.variables().names.get(key);
+  const found = key === null ? undefined : rewritten.names.get(key);
   const [parameter, ...others] = (found?.writes ?? []).filter(
     (write) => write.fromParameter,
   );
@@ -2980,10 +2996,7 @@ function emitScopeWrites(
     }
     // A read before the first write leads to a parameter's key, so the key
     // has what a caller or a loop passes and nothing else.
-    if (
-      startsAsParameter(group) &&
-      rewritten?.variables().names.has(key) === true
-    ) {
+    if (startsAsParameter(group) && rewritten?.reads.hasName(key) === true) {
       emitCandidates(emitter, key, {
         ...group,
         writes: group.writes.filter((write) => write.fromParameter),

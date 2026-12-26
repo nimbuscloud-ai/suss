@@ -83,7 +83,7 @@ export async function rubyLinesListed(source: string): Promise<LinesSeen> {
     return new Map();
   }
   const { points } = rewritten.reads;
-  const { given } = rewritten.variables();
+  const { given } = rewritten;
   const parameters = new Set<string>();
   const placeOf = (point: string): string => {
     const write = given.get(point)?.write;
