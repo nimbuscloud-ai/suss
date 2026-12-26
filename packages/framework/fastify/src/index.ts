@@ -7,6 +7,8 @@ import {
 } from "@suss/extractor";
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
+import { SERVED_BESIDE } from "./servedBeside.js";
+
 import type {
   DiscoveryPattern,
   HookValue,
@@ -275,6 +277,7 @@ export function fastifyFramework(
     name: "fastify",
     protocol: "http",
     languages: ["typescript", "javascript"],
+    servedBeside: SERVED_BESIDE,
 
     // The app factory is the package's default export and also its
     // `fastify` export, and both register routes the same way.
