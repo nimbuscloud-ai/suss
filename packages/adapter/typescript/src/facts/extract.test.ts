@@ -438,11 +438,13 @@ describe("a property written through a name", () => {
     "export const job = new ReportJob();",
   ];
 
-  /** The stores written through a name, as source text. */
-  function namedStores(source: string[]): string[][] {
+  /** The stores of one kind, as source text. */
+  function storesOf(kind: "name" | "unplaced", source: string[]): string[][] {
     const { db, table } = factsFor({ "/mod.ts": source.join("\n") });
-    return rows(db, table, "storesProperty").filter((row) => row[3] === "name");
+    return rows(db, table, "storesProperty").filter((row) => row[3] === kind);
   }
+
+  const namedStores = (source: string[]) => storesOf("name", source);
 
   it("is keyed on a module-level name", () => {
     expect(namedStores([...job, "job.retries = first();"])).toEqual([
@@ -501,6 +503,46 @@ describe("a property written through a name", () => {
         ...job,
         "job.retries = first();",
         "if (slow) { job.retries = second(); }",
+      ]),
+    ).toEqual([]);
+  });
+
+  it("is unplaced through a parameter, a name another body declares, or a property", () => {
+    expect(
+      storesOf("unplaced", [
+        ...job,
+        "export function setup(other: ReportJob, app: any) {",
+        "  other.retries = first();",
+        "  job.retries = second();",
+        "  app.locals.save = setup;",
+        "}",
+      ]),
+    ).toEqual([
+      ["other", "retries", "first()", "unplaced"],
+      ["job", "retries", "second()", "unplaced"],
+      ["app.locals", "save", expect.any(String), "unplaced"],
+    ]);
+  });
+
+  it("is unplaced for each of two writes that a branch decides between", () => {
+    expect(
+      storesOf("unplaced", [
+        ...job,
+        "job.retries = first();",
+        "if (slow) { job.retries = second(); }",
+      ]).map((row) => row[2]),
+    ).toEqual(["first()", "second()"]);
+  });
+
+  it("isn't unplaced as well when it has a place, is an export, or adds to what was there", () => {
+    expect(
+      storesOf("unplaced", [
+        ...job,
+        "job.retries = first();",
+        "exports.first = first;",
+        "module.exports.second = second;",
+        "const next = new ReportJob();",
+        "next.retries += 1;",
       ]),
     ).toEqual([]);
   });

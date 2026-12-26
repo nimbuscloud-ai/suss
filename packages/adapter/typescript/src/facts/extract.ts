@@ -42,6 +42,7 @@ import {
   SELF_AS_INSTANCE_NAME,
   SPREAD_ENTRY,
   type TemplatePiece,
+  UNPLACED_STORE_NAME,
   VALUE_ENTRY,
   valueLeftByWrites,
   type WrittenEntry,
@@ -87,6 +88,7 @@ import {
   namedStoresOf,
   notePropertyWrite,
   storesToField,
+  unplacedStoresOf,
   valuesOfEachWrite,
   writesToBinding,
   writesToField,
@@ -2499,21 +2501,31 @@ function emitFieldStores(
   }
 }
 
-/** What a body leaves in each property it writes through a name it declares. */
-function emitNamedStores(
+/** What a body leaves in each property it writes through a name, and what it writes somewhere else. */
+function emitPropertyStores(
   db: Database,
   table: NodeTable,
   writes: BodyPropertyWrites,
 ): void {
-  for (const store of namedStoresOf(writes)) {
-    fact(
-      db,
-      "storesProperty",
-      emitValue(db, table, store.receiver),
-      store.property,
-      emitValue(db, table, store.value),
-      NAMED_STORE_NAME,
-    );
+  const named = namedStoresOf(writes);
+  // An export has a fact of its own.
+  const unplaced = unplacedStoresOf(writes, named).filter(
+    ({ receiver }) => !isOwnExportsObject(receiver),
+  );
+  for (const [stores, kind] of [
+    [named, NAMED_STORE_NAME],
+    [unplaced, UNPLACED_STORE_NAME],
+  ] as const) {
+    for (const { receiver, property, value } of stores) {
+      fact(
+        db,
+        "storesProperty",
+        emitValue(db, table, receiver),
+        property,
+        emitValue(db, table, value),
+        kind,
+      );
+    }
   }
 }
 
@@ -2564,7 +2576,7 @@ function emitConstructorFacts(
   forEachDescendantOfKinds(body, BODY_FACT_KINDS, (descendant) =>
     recordBodyCalls(db, table, classId, descendant, writes),
   );
-  emitNamedStores(db, table, writes);
+  emitPropertyStores(db, table, writes);
 }
 
 /**
@@ -2735,7 +2747,7 @@ function emitFunctionFacts(db: Database, table: NodeTable, fn: Node): void {
       forEachDescendantOfKinds(body, BODY_FACT_KINDS, (descendant) =>
         recordBodyNode(db, table, fnId, descendant, returns, writes),
       );
-      emitNamedStores(db, table, writes);
+      emitPropertyStores(db, table, writes);
       if (Node.isBlock(body)) {
         emitBodyCallPositions(db, table, fnId, body.getStatements());
       }
@@ -3117,7 +3129,7 @@ function emitTopLevelStatements(
       });
     }
   }
-  emitNamedStores(db, table, writes);
+  emitPropertyStores(db, table, writes);
   emitBodyCallPositions(
     db,
     table,

@@ -824,10 +824,11 @@ const OWN_BODY_KINDS: ReadonlySet<SyntaxKind> = new Set([
 ]);
 
 /**
- * The writes one body makes to a property of a plain name,
- * `client.timeout = 5`, noted by the walk that already visits the body.
- * `owner` is the function or file the body belongs to, and `statements`
- * is the list its own statements are written in.
+ * The writes one body makes to a property of a name, `client.timeout = 5`,
+ * or of something read off one, `app.locals.save = save`, noted by the
+ * walk that already visits the body. `owner` is the function or file the
+ * body belongs to, and `statements` is the list its own statements are
+ * written in.
  */
 export interface BodyPropertyWrites {
   owner: Node;
@@ -835,7 +836,7 @@ export interface BodyPropertyWrites {
   found: BinaryExpression[];
 }
 
-/** Notes the node when it writes a property of a plain name. */
+/** Notes the node when it writes a property of a name, or of something read off one. */
 export function notePropertyWrite(
   writes: BodyPropertyWrites,
   node: Node,
@@ -847,9 +848,13 @@ export function notePropertyWrite(
     return;
   }
   const target = node.getLeft();
+  if (!Node.isPropertyAccessExpression(target)) {
+    return;
+  }
+  const receiver = target.getExpression();
   if (
-    Node.isPropertyAccessExpression(target) &&
-    Node.isIdentifier(target.getExpression())
+    Node.isIdentifier(receiver) ||
+    Node.isPropertyAccessExpression(receiver)
   ) {
     writes.found.push(node);
   }
@@ -866,16 +871,19 @@ export interface NamedStore {
  * The value each property written through a name ends up with, for a
  * name the same body declares. A name declared anywhere else is written
  * at a time this body cannot order against its reads, and a parameter
- * leads to no object, so neither is written down. The writes to one
+ * leads to no object, so `unplacedStoresOf` has those. The writes to one
  * property settle the way a reassigned binding's do: they run once each
  * in order with no read of the property before the last, or they build
- * the same value, or they state nothing.
+ * the same value. Otherwise they are unplaced too.
  */
 export function namedStoresOf(writes: BodyPropertyWrites): NamedStore[] {
   const byDeclaration = new Map<Node, Map<string, BinaryExpression[]>>();
   for (const write of writes.found) {
     const target = write.getLeft() as PropertyAccessExpression;
-    const declaration = declarationHere(target.getExpression(), writes.owner);
+    const receiver = target.getExpression();
+    const declaration = Node.isIdentifier(receiver)
+      ? declarationHere(receiver, writes.owner)
+      : null;
     if (declaration === null) {
       continue;
     }
@@ -895,6 +903,28 @@ export function namedStoresOf(writes: BodyPropertyWrites): NamedStore[] {
     }
   }
   return stores;
+}
+
+/** The writes that `namedStoresOf` can't place on an object. They still say under which name a value went somewhere. */
+export function unplacedStoresOf(
+  writes: BodyPropertyWrites,
+  placed: readonly NamedStore[],
+): NamedStore[] {
+  const isPlaced = new Set(placed.map(({ value }) => value));
+  return writes.found
+    .filter(
+      (write) =>
+        writesItsWholeValue(write.getOperatorToken().getKind()) &&
+        !isPlaced.has(write.getRight()),
+    )
+    .map((write) => {
+      const target = write.getLeft() as PropertyAccessExpression;
+      return {
+        receiver: target.getExpression(),
+        property: target.getName(),
+        value: write.getRight(),
+      };
+    });
 }
 
 /** The value one property's writes settle on, or null. */
