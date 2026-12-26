@@ -15,9 +15,9 @@ Every adapter keys an expression on its node: the file path and the
 node's start and end offsets. The TypeScript adapter keys a name that
 way too, and links each reference to its declaration with `binds`. The
 Python and Ruby adapters key a name on the scope that declares it plus
-the name, so every read of one name is the same key and needs no
-`binds` row. In Python that is only so for a name written once, and
-each read of any other name is keyed on its node. `refersToParam`
+the name, so every read of a name written once is the same key and needs
+no `binds` row. Each read of a name written more than once is keyed on
+its node, except a Ruby constant's. `refersToParam`
 accepts both spellings of a parameter read. A position or a count is
 written as a decimal string.
 
@@ -894,6 +894,30 @@ from `comesTo`, the rule set would stop being stratifiable. The
 on-demand rewrite refuses any negation anyway, before the engine gets as
 far as stratifying.
 
+A project often moves part of a query into a helper that takes the
+relation and gives back a narrower one:
+
+```ruby
+def filter_logs(logs, params)
+  logs.where(open: true).order(:id)
+end
+
+logs = filter_logs(Log.joins(:user), params)
+logs.to_a
+```
+
+Inside the helper `logs` has no class, since every caller passes its
+own. `queryOnParam(value, param, base)` therefore says only that `value`
+is a declared method called on the parameter, or on another such query.
+When the helper returns one, a call of it steps to the class of the
+argument at that parameter. Each call reads its own argument, so two
+callers with different models keep their own class. A helper that hands
+its parameter to another helper is followed the same way. So is one that
+ends in an `if` or a `case`, when one arm is such a query or the
+parameter itself. In Python,
+`query = filter_orders(session.query(Order), params)` goes through the
+same rules.
+
 SQLAlchemy and SQLModel take the class as an argument instead of as the
 receiver: `session.get(User, id)`, `session.query(User)`,
 `select(User)`. Two more pack facts cover that.
@@ -1071,6 +1095,74 @@ answer with sets of writes, which costs too much to run on a project,
 and the tests compare the two on random programs. Each table is also
 checked with random programs in its language. A test runs them, and
 every value a read got has to be on the walk's list.
+
+## What runs before what
+
+```ts
+app.use(cors());
+app.use("/admin", requireAdmin);
+app.get("/admin/users", listUsers);
+app.use(rateLimit());
+```
+
+`requireAdmin` runs before `listUsers` and can refuse the request.
+`rateLimit` is registered later, so it can't. `ORDER_RULES` work out what
+runs before a given thing, for anything whose parts run in a known order:
+what an app registers, the callbacks of a class, the lines of a function.
+These facts describe such a sequence:
+
+```
+part(x, s, n)               x is the nth part of the sequence s
+opens(x, s, sure)           x runs the sequence s, always, sometimes,
+                            or at a time nobody knows. An `if` opens
+                            its arms, a loop its round, and a line that
+                            makes a function opens that function's body
+writtenIn(s, x, sure)       x is the only part that runs s, so whatever
+                            is in s got there through x
+repeats(s, a)               s can run again with the same a, as a loop's
+                            round does for a name declared outside it
+unordered(s)                nothing says in which order s runs its parts
+skips(r, y)                 y doesn't apply to the run r, as a guard on
+                            another path doesn't
+```
+
+A question says what it is about. `asksAbout(r, a)` is a run to ask for
+and `affects(y, a)` is a part that matters to it, so the rules leave out
+every part that has nothing to do with `a`:
+
+```
+before(r, y, sure)          y runs before the run r
+```
+
+`sure` is `always`, `sometimes`, `earlierRound` or `notKnown`. An
+earlier round is kept apart from this one, because a later line of this
+round still comes after what the round before did. A function made in one
+round may run at any point of a later round, so everything in the round
+is `notKnown` for it.
+
+Whether `opens` says always or sometimes matters where a path can leave:
+
+- An arm that returns isn't opened by its `if`, since nothing after the
+  `if` runs after that arm. Whatever the arm goes on to opens it: a
+  `break` goes on after the loop, and in a `try` the `catch` and the
+  `finally` come after what the arm did.
+- A block with a label that some path leaves early is opened `sometimes`,
+  because that path skips the rest of it.
+- An arm that never ends, as a loop that serves for ever, is still opened
+  `sometimes`. Nothing comes after it, but a function made earlier can
+  run while the arm does.
+
+An app's registrations use the same facts. Each `app.use` and `app.get`
+is a part of the app's sequence, and mounting a router opens the
+router's sequence. A guard that `affects` requests and comes `before` a
+route can refuse it.
+
+The rules use negation, and a question asked on demand can't. A caller
+puts the facts of one body in a database of their own, evaluates the
+rules there, and copies the rows it asked for. No adapter states these
+facts yet. What a name has at a read comes from the walk under "What a
+name has at each read", which costs less than these rules do and tells
+which writes a later one hides.
 
 ## What an instance reads
 
@@ -3392,10 +3484,10 @@ stays unresolved on purpose.
 **An element of an array.** No fact records what an array contains, so
 `all[0]` has nothing to step to.
 
-**Which write a read sees, for a whole name.** TypeScript and Python
-state what a name has at each read, as described under "What a name has
-at each read". Ruby has one answer for a whole name, and so does Python
-for a module's name when another file imports it. A name
+**Which write a read sees, for a whole name.** Every adapter states what
+a local has at each read, as described under "What a name has at each
+read". One answer for a whole name is left for a Ruby constant and for a
+Python module's name when another file imports it. A name
 written twice in a module's own statement list does resolve that way.
 Those statements run once each, top to bottom, so anything importing the
 name gets the last write, and the adapter records that with

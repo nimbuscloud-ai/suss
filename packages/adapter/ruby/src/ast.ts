@@ -383,6 +383,16 @@ export function statementsWritten(code: RbNode): RbNode[] {
     : children(body).filter((child) => child.type !== "comment");
 }
 
+const AFTER_LAST_STATEMENT = new Set(["comment", "heredoc_body"]);
+
+/**
+ * The last of these that runs. A comment can come after it, and so can
+ * the text of a heredoc it starts, which the tree lists as a statement.
+ */
+export function lastStatement(written: readonly RbNode[]): RbNode | undefined {
+  return written.filter((one) => !AFTER_LAST_STATEMENT.has(one.type)).at(-1);
+}
+
 /**
  * Whether a definition inside `body` defines a class method, because it
  * is inside a declared body block that defines class methods.
@@ -958,6 +968,56 @@ export function isShorthandKey(
     node.type === "hash_key_symbol" &&
     parent?.type === "pair" &&
     field(parent, "value") === null
+  );
+}
+
+/** Nodes that match a value with a pattern, in their `pattern` field. */
+export const MATCHES_A_PATTERN: ReadonlySet<string> = new Set([
+  "in_clause",
+  "match_pattern",
+  "test_pattern",
+]);
+
+/** `^id` and `^(expr)`, which compare with a value that is there already. */
+const PATTERN_READS = new Set([
+  "variable_reference_pattern",
+  "expression_reference_pattern",
+]);
+
+/** The names a pattern gives a value. In `{ id:, tags: [first, *] }` they are the key `id` and `first`. */
+export function namesBoundBy(pattern: RbNode): RbNode[] {
+  if (pattern.type === "identifier") {
+    return [pattern];
+  }
+  if (PATTERN_READS.has(pattern.type)) {
+    return [];
+  }
+  const key = field(pattern, "key");
+  return pattern.type === "keyword_pattern" &&
+    key?.type === "hash_key_symbol" &&
+    field(pattern, "value") === null
+    ? [key]
+    : children(pattern).flatMap(namesBoundBy);
+}
+
+const NAMED_GROUP = /\(\?<([a-z_]\w*)>/g;
+
+/**
+ * The locals `/(?<year>\d+)/ =~ text` writes, one for each named group.
+ * Ruby does that only for a regular expression written there in full.
+ */
+export function groupsWrittenBy(match: RbNode): string[] {
+  const regex = field(match, "left");
+  if (
+    match.type !== "binary" ||
+    regex?.type !== "regex" ||
+    field(match, "operator")?.text !== "=~" ||
+    children(regex).some((part) => part.type === "interpolation")
+  ) {
+    return [];
+  }
+  return [...regex.text.matchAll(NAMED_GROUP)].map(
+    ([, name]) => name as string,
   );
 }
 

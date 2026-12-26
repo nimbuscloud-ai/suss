@@ -19,6 +19,7 @@ import {
   addRestParameterRows,
   addSpreadRestRows,
   addTemplateRows,
+  keyOfWrite,
   NAMED_STORE_NAME,
   RECEIVER_STORE_NAME,
   REST_ENTRIES,
@@ -50,6 +51,7 @@ import {
   parameterNameAndType,
   restParameterName,
   runsInline,
+  scopeOfName,
   splatPatternOf,
   stringContentValue,
   stringLiteralValue,
@@ -70,11 +72,19 @@ import {
   namedRestName,
   namedRestUse,
 } from "./namedRest.js";
+import { namesBoundBy } from "./nameFlow.js";
+import {
+  type RawWrite,
+  type RewrittenNames,
+  rewrittenNamesIn,
+  stateRewrittenReads,
+  type WrittenName,
+} from "./rewrittenNames.js";
 
 import type { Database } from "@suss/datalog";
 import type { Splats } from "@suss/extractor";
 import type { ChainReads, NameReads, NameWrite } from "@suss/resolution";
-import type { Parameter } from "@suss/values";
+import type { Parameter, RewrittenParameter } from "@suss/values";
 import type { PyNode } from "../parser.js";
 
 /**
@@ -143,7 +153,17 @@ export function readKey(
     return nodeId(filePath, node);
   }
   return (
-    loopVariableKey(filePath, node) ?? nameKeyIn(filePath, enclosing, node.text)
+    loopVariableKey(filePath, node) ??
+    ownReadKey(filePath, node) ??
+    nameKeyIn(filePath, scopeOfName(node, enclosing), node.text)
+  );
+}
+
+/** The key every mention of one name shares, for a caller that asks whether two mentions are of the same name. */
+export function sharedNameKey(filePath: string, name: PyNode): string {
+  return (
+    loopVariableKey(filePath, name) ??
+    ownedKey(filePath, functionBinding(name), name.text)
   );
 }
 
@@ -313,17 +333,20 @@ export function parameterShapes(fn: PyNode, skip = 0): Parameter<PyNode>[] {
 }
 
 /** Every name a parameter list binds in the body, `*args` and `**kwargs` included. */
-function boundParameterNames(fn: PyNode): string[] {
+function boundParameters(fn: PyNode): PyNode[] {
   const params = field(fn, "parameters");
-  const names: string[] = [];
+  const names: PyNode[] = [];
   for (const param of params === null ? [] : children(params)) {
     const name = parameterIdentifier(splatPatternOf(param) ?? param);
     if (name !== null) {
-      names.push(name.text);
+      names.push(name);
     }
   }
   return names;
 }
+
+const boundParameterNames = (fn: PyNode): string[] =>
+  boundParameters(fn).map((name) => name.text);
 
 /**
  * The function whose `*args` a name refers to, or null for any other
@@ -442,6 +465,8 @@ interface FunctionScope {
 interface Emitter {
   db: Database;
   filePath: string;
+  /** The names of the file whose value depends on where they are read, or null when it has none. */
+  rewritten: RewrittenNames | null;
   /** The function whose body is being walked, and the functions around it. Null at module level. */
   enclosing: FunctionScope | null;
   /** Whether the body being walked runs with a receiver, so a call in it has one too. */
@@ -464,10 +489,12 @@ interface NamedWrites {
   body: PyNode;
   /** Whether the body declares the name, which is the only case its writes are settled here. */
   declares: (name: string) => boolean;
-  byProperty: Map<
-    string,
-    { receiverKey: string; property: string; writes: ReceiverWrite[] }
-  >;
+  byProperty: Map<string, { property: string; writes: NamedWrite[] }>;
+}
+
+/** One `job.name = value`, with the key `job` has there. */
+interface NamedWrite extends ReceiverWrite {
+  objectKey: string;
 }
 
 /** A call of `callee`, and which side of test code the call is written on. */
@@ -501,6 +528,17 @@ function nameKey(
     }
   }
   return nameId(filePath, name);
+}
+
+/** The key of a name that belongs to `owner`, or to the module for null. */
+function ownedKey(
+  filePath: string,
+  owner: PyNode | null,
+  name: string,
+): string {
+  return owner === null
+    ? nameId(filePath, name)
+    : `${nodeId(filePath, owner)}#${name}`;
 }
 
 /** The chain of functions a node is written inside, innermost first. */
@@ -773,6 +811,7 @@ function valueKey(emitter: Emitter, value: PyNode): string {
   }
   return (
     loopVariableKey(emitter.filePath, value) ??
+    ownReadKey(emitter.filePath, value) ??
     nameKey(emitter.filePath, emitter.enclosing, value.text)
   );
 }
@@ -1363,22 +1402,30 @@ function emitElementTaken(
       ? [{ node: target, part: null }]
       : partsTakenApart(target);
   for (const variable of variables) {
-    const key = valueKey(emitter, variable.node);
-    if (variable.part === null) {
-      add(emitter, "elementOf", key, overKey);
-      continue;
+    for (const key of targetKeys(emitter, variable.node)) {
+      if (variable.part === null) {
+        add(emitter, "elementOf", key, overKey);
+        continue;
+      }
+      add(emitter, "elementPartOf", key, overKey, variable.part);
     }
-    add(emitter, "elementPartOf", key, overKey, variable.part);
   }
   const [first] = variables;
   if (position !== null && first !== undefined) {
-    add(
-      emitter,
-      "positionOf",
-      valueKey(emitter, position),
-      valueKey(emitter, first.node),
-    );
+    for (const at of targetKeys(emitter, position)) {
+      for (const element of targetKeys(emitter, first.node)) {
+        add(emitter, "positionOf", at, element);
+      }
+    }
   }
+}
+
+/** The key of a name a loop writes, and for a rewritten one the key of this write too, which its reads lead to. */
+function targetKeys(emitter: Emitter, target: PyNode): string[] {
+  const name = valueKey(emitter, target);
+  return emitter.rewritten?.names.has(name) === true
+    ? [name, keyOfWrite(nodeId(emitter.filePath, target))]
+    : [name];
 }
 
 /**
@@ -1986,11 +2033,7 @@ function collectReceiverProperty(
   emitter.placedWrites.add(nodeId(emitter.filePath, assignment));
   const written = stores.get(property.text) ?? [];
   written.push({
-    write: describeWrite(
-      emitter,
-      { value: right, given: null, at: assignment, direct: false },
-      property.text,
-    ),
+    write: describeWrite(emitter, { value: right, given: null }, property.text),
     spelling: left.text,
     at: left,
     direct: isDirectStatement(assignment, body),
@@ -2063,19 +2106,15 @@ function collectNamedWrite(emitter: Emitter, assignment: PyNode): void {
     return;
   }
   emitter.placedWrites.add(nodeId(emitter.filePath, assignment));
-  const receiverKey = valueKey(emitter, object);
-  const key = `${receiverKey} ${property.text}`;
+  const { filePath, enclosing } = emitter;
+  const key = `${nameKey(filePath, enclosing, object.text)} ${property.text}`;
   const group = collected.byProperty.get(key) ?? {
-    receiverKey,
     property: property.text,
     writes: [],
   };
   group.writes.push({
-    write: describeWrite(
-      emitter,
-      { value: right, given: null, at: assignment, direct: false },
-      property.text,
-    ),
+    objectKey: valueKey(emitter, object),
+    write: describeWrite(emitter, { value: right, given: null }, property.text),
     spelling: left.text,
     at: left,
     direct: isDirectStatement(assignment, collected.body),
@@ -2100,23 +2139,18 @@ function emitNamedStores(emitter: Emitter): void {
       described,
       writesRunInOrder(collected.body, spelling, group.writes, ATTRIBUTE_READS),
     );
-    if (settled !== null) {
-      add(
-        emitter,
-        "storesProperty",
-        group.receiverKey,
-        group.property,
-        settled,
-        NAMED_STORE_NAME,
-      );
+    for (const { write, objectKey } of group.writes) {
+      if (write.value !== null) {
+        add(
+          emitter,
+          "storesProperty",
+          objectKey,
+          group.property,
+          write.value,
+          write.value === settled ? NAMED_STORE_NAME : UNPLACED_STORE_NAME,
+        );
+      }
     }
-    emitUnplacedWrites(
-      emitter,
-      group.receiverKey,
-      group.property,
-      described,
-      (write) => write.value === settled,
-    );
   }
 }
 
@@ -2635,21 +2669,8 @@ function emitDecoratedWith(
   }
 }
 
-/** One write to a name in a scope, before its value is keyed. */
-interface RawWrite {
-  /** The expression written, or null when the write states no value of its own. */
-  value: PyNode | null;
-  /** A value the source never writes out, such as the argument a parameter receives. */
-  given: string | null;
-  /** The node whose position orders this write among the scope's others. */
-  at: PyNode;
-  /** Whether the write is a direct statement of the scope's own statement list. */
-  direct: boolean;
-  /** The call a `with` opened, when this write is the `as` target of one. */
-  entered?: PyNode;
-  /** The list an unpacked target takes one entry of, and which entry the name gets. */
-  taken?: { list: PyNode; entry: number };
-}
+/** What a write gives, for a write to a property as well as one to a name. */
+type WrittenValue = Pick<RawWrite, "value" | "given" | "taken">;
 
 /** What a scope's own statements write, and which names are local to it. */
 interface ScopeReading {
@@ -2670,16 +2691,17 @@ const readingsByTree: RememberedByTree<ScopeReading> = new WeakMap();
 
 /** The function whose scope a name read here belongs to, or null for the module's. */
 export function functionBinding(name: PyNode): PyNode | null {
-  for (
-    let fn = enclosingFunction(name);
-    fn !== null;
-    fn = enclosingFunction(fn)
-  ) {
+  return functionOwning(name.text, scopeOfName(name));
+}
+
+/** The nearest function that has the name for its own, from `scope` outwards, or null for the module. */
+function functionOwning(name: string, scope: PyNode | null): PyNode | null {
+  for (let fn = scope; fn !== null; fn = scopeOfName(fn)) {
     const reading = scopeReadingOf(fn);
-    if (reading.globals.has(name.text)) {
+    if (reading.globals.has(name)) {
       return null;
     }
-    if (reading.locals.has(name.text)) {
+    if (reading.locals.has(name)) {
       return fn;
     }
   }
@@ -2777,6 +2799,132 @@ function rememberedFor<Read>(
   return found;
 }
 
+const moduleReadings = new WeakMap<object, ScopeReading>();
+
+/** What the statements of a module write, outside any function or class. */
+function moduleReadingOf(root: PyNode): ScopeReading {
+  let reading = moduleReadings.get(root.tree);
+  if (reading === undefined) {
+    reading = readScope(root, []);
+    moduleReadings.set(root.tree, reading);
+  }
+  return reading;
+}
+
+/** Kept for each file of a tree, since the key of every name asks. */
+const rewrittenByTree = new WeakMap<
+  object,
+  Map<string, RewrittenNames | null>
+>();
+
+export function rewrittenNamesOf(
+  filePath: string,
+  { rootNode }: PyNode["tree"],
+): RewrittenNames | null {
+  let byPath = rewrittenByTree.get(rootNode.tree);
+  if (byPath === undefined) {
+    byPath = new Map();
+    rewrittenByTree.set(rootNode.tree, byPath);
+  }
+  let found = byPath.get(filePath);
+  if (found === undefined) {
+    const [functions, imports] = functionsAndImportsIn(rootNode);
+    found = rewrittenNamesIn(rootNode, {
+      path: filePath,
+      functions,
+      imports,
+      written: writtenNamesIn(filePath, rootNode, functions),
+      keyOfName: (name) => ownedKey(filePath, functionBinding(name), name.text),
+      keyOfNode: (node) => nodeId(filePath, node),
+      boundInClass: bodyWrites,
+    });
+    byPath.set(filePath, found);
+  }
+  return found;
+}
+
+const FUNCTIONS_AND_IMPORTS = [
+  ...FUNCTION_TYPES,
+  "import_statement",
+  "import_from_statement",
+];
+
+/** Every function and every import of a file, found in one look at its nodes. */
+function functionsAndImportsIn(root: PyNode): [PyNode[], PyNode[]] {
+  const functions: PyNode[] = [];
+  const imports: PyNode[] = [];
+  for (const node of root.descendantsOfType(FUNCTIONS_AND_IMPORTS)) {
+    (isFunction(node) ? functions : imports).push(node);
+  }
+  return [functions, imports];
+}
+
+/** The key a read of a rewritten name has for itself, or null for any other node. */
+function ownReadKey(filePath: string, name: PyNode): string | null {
+  const rewritten = rewrittenNamesOf(filePath, name.tree);
+  if (rewritten === null || !rewritten.texts.has(name.text)) {
+    return null;
+  }
+  const key = nodeId(filePath, name);
+  return rewritten.points.reads.has(key) ? key : null;
+}
+
+/** The parameter a name reads and where its function writes it again, or null for a name that isn't one of those. */
+export function parameterWrittenAgain(
+  filePath: string,
+  name: PyNode,
+): RewrittenParameter<PyNode> | null {
+  const rewritten = rewrittenNamesOf(filePath, name.tree);
+  const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
+  const found = key === undefined ? undefined : rewritten?.names.get(key);
+  return found === undefined || found.owner === null || found.parameter === null
+    ? null
+    : {
+        root: found.owner,
+        parameter: found.parameter,
+        writes: found.writes.map((write) => write.target),
+      };
+}
+
+const isOfComprehension = ({ at }: RawWrite): boolean =>
+  at.type === "for_in_clause";
+
+/** Every name a file writes, whichever functions the writes are in. */
+function writtenNamesIn(
+  filePath: string,
+  root: PyNode,
+  functions: readonly PyNode[],
+): WrittenName[] {
+  const found = new Map<string, WrittenName>();
+  const note = (scope: PyNode | null, reading: ScopeReading): void => {
+    for (const [name, all] of reading.writes) {
+      const owner = scope === null ? null : functionOwning(name, scope);
+      const key = ownedKey(filePath, owner, name);
+      const known = found.get(key);
+      const inComprehension = all.some(isOfComprehension);
+      const writes = all.filter(
+        (write) => write.given === null && !isOfComprehension(write),
+      );
+      found.set(key, {
+        key,
+        name,
+        owner,
+        parameter:
+          (owner === null ? [] : boundParameters(owner)).find(
+            (one) => one.text === name,
+          ) ?? null,
+        writes: [...(known?.writes ?? []), ...writes],
+        isInComprehension: known?.isInComprehension === true || inComprehension,
+      });
+    }
+  };
+  note(null, moduleReadingOf(root));
+  for (const fn of functions) {
+    note(fn, scopeReadingOf(fn));
+  }
+  return [...found.values()];
+}
+
 /** The node types of an unpacked target, as in `a, b = ...` and `for k, v in ...`. */
 const TARGET_PATTERN_TYPES = new Set([
   "pattern_list",
@@ -2827,6 +2975,7 @@ function readAssignment(node: PyNode, sink: WriteSink): void {
       value: names.length === 1 ? written : null,
       given: null,
       at: node,
+      target: name,
       direct: isDirectStatement(node, sink.bodyOwner),
       ...(right === null ? {} : entryTaken(left, name, right)),
     });
@@ -2861,6 +3010,7 @@ function readAugmentedAssignment(node: PyNode, sink: WriteSink): void {
     value: null,
     given: null,
     at: node,
+    target: left,
     direct: isDirectStatement(node, sink.bodyOwner),
   });
 }
@@ -2878,6 +3028,21 @@ function readIterationTarget(node: PyNode, sink: WriteSink): void {
       value: null,
       given: null,
       at: node,
+      target: name,
+      direct: false,
+    });
+  }
+}
+
+/** The names a `case` takes the subject apart into. No expression is one of those parts. */
+function readCaseNames(node: PyNode, sink: WriteSink): void {
+  const patterns = children(node).filter((one) => one.type === "case_pattern");
+  for (const name of patterns.flatMap(namesBoundBy)) {
+    sink.record(name.text, {
+      value: null,
+      given: null,
+      at: node,
+      target: name,
       direct: false,
     });
   }
@@ -2898,13 +3063,14 @@ function identifierOf(node: PyNode): PyNode | null {
  * `except` writes the clause to the name, meaning what the clause caught.
  */
 function readAsPattern(node: PyNode, sink: WriteSink): void {
-  const target = field(node, "alias") ?? children(node)[1];
-  const name = target === undefined ? null : identifierOf(target);
-  if (name === null) {
+  // `case Point() as found` has no such field, and `readCaseNames` reads it.
+  const target = field(node, "alias");
+  const name = target === null ? null : identifierOf(target);
+  if (target === null || name === null) {
     return;
   }
   const opened = children(node)[0];
-  const namesOneThing = target !== undefined && target.text === name.text;
+  const namesOneThing = target.text === name.text;
   const handler = EXCEPT_CLAUSES.has(node.parent?.type ?? "")
     ? node.parent
     : null;
@@ -2912,6 +3078,7 @@ function readAsPattern(node: PyNode, sink: WriteSink): void {
     value: handler,
     given: null,
     at: node,
+    target: name,
     direct: false,
     ...(namesOneThing && opened?.type === "call" ? { entered: opened } : {}),
   });
@@ -2929,6 +3096,7 @@ function readWalrus(node: PyNode, sink: WriteSink): void {
     value: field(node, "value"),
     given: null,
     at: node,
+    target: name,
     direct: false,
   });
 }
@@ -2954,6 +3122,7 @@ const WRITE_READERS: Record<string, (node: PyNode, sink: WriteSink) => void> = {
   augmented_assignment: readAugmentedAssignment,
   for_statement: readIterationTarget,
   for_in_clause: readIterationTarget,
+  case_clause: readCaseNames,
   as_pattern: readAsPattern,
   named_expression: readWalrus,
   global_statement: readGlobalStatement,
@@ -3005,6 +3174,7 @@ function readScope(
           value: node,
           given: null,
           at: node,
+          target: name,
           direct: isDirectStatement(node, bodyOwner),
         });
       }
@@ -3068,7 +3238,8 @@ function addParameterWrite(later: RawWrite[] | undefined, name: string): void {
   if (later === undefined || first === undefined) {
     return;
   }
-  later.unshift({ value: null, given: name, at: first.at, direct: false });
+  const { at, target } = first;
+  later.unshift({ value: null, given: name, at, target, direct: false });
 }
 
 /** The statement a node is written in, which is a child of a block or of the module. */
@@ -3177,17 +3348,30 @@ const CONSTRUCTION_TYPES = new Set([
 ]);
 
 /** The key of a value that a write gets without the source writing it out: an argument, also one taken out of `args`. */
-function givenKey(emitter: Emitter, write: RawWrite): string | null {
-  const taken =
-    write.taken === undefined
-      ? null
-      : restEntryRead(emitter, write.taken.list, write.taken.entry);
-  return taken ?? write.given;
+function givenKey(emitter: Emitter, write: WrittenValue): string | null {
+  return keyTakenBy(emitter, write) ?? write.given;
+}
+
+/** The key of the argument that `url` gets in `method, url = args`, or null for any other write. */
+function keyTakenBy(
+  emitter: Emitter,
+  { taken }: Pick<RawWrite, "taken">,
+): string | null {
+  return taken === undefined
+    ? null
+    : restEntryRead(emitter, taken.list, taken.entry);
+}
+
+/** The text of a value built where it is written, or null for a name of something else. */
+function constructionOf(value: PyNode): string | null {
+  return CONSTRUCTION_TYPES.has(value.type)
+    ? value.text.replace(/\s+/g, " ").trim()
+    : null;
 }
 
 function describeWrite(
   emitter: Emitter,
-  write: RawWrite,
+  write: WrittenValue,
   name: string,
 ): NameWrite {
   const given = givenKey(emitter, write);
@@ -3202,9 +3386,7 @@ function describeWrite(
   return {
     value: valueKey(emitter, write.value),
     placeholder: write.value.type === "none",
-    construction: CONSTRUCTION_TYPES.has(write.value.type)
-      ? write.value.text.replace(/\s+/g, " ").trim()
-      : null,
+    construction: constructionOf(write.value),
     narrowsName:
       write.value.type === "call" &&
       startsAtName(write.value, name, NAME_READS),
@@ -3246,8 +3428,13 @@ function emitScopeWrites(
   atModule: boolean,
 ): void {
   for (const [name, writes] of reading.writes) {
-    const settled = settledValue(emitter, reading, name, writes);
     const key = nameKey(emitter.filePath, emitter.enclosing, name);
+    // A read before the first write leads to a parameter's key, so the
+    // key has what callers pass and nothing else.
+    if (emitter.rewritten?.names.get(key)?.parameter != null) {
+      continue;
+    }
+    const settled = settledValue(emitter, reading, name, writes);
     if (settled === null) {
       emitCandidates(emitter, key, name, writes);
       continue;
@@ -3312,9 +3499,11 @@ export function emitValueFacts(
   root: PyNode,
 ): void {
   let moduleNames: ReadonlySet<string> | null = null;
+  const rewritten = rewrittenNamesOf(filePath, root.tree);
   const emitter: Emitter = {
     db,
     filePath,
+    rewritten,
     enclosing: null,
     insideMethod: false,
     inTests: isTestFileIn(db, filePath),
@@ -3329,8 +3518,16 @@ export function emitValueFacts(
     },
   };
   emitNestedDefinitions(emitter, root);
-  emitScopeWrites(emitter, readScope(root, []), true);
+  emitScopeWrites(emitter, moduleReadingOf(root), true);
   emitExpressionFacts(emitter, root);
   emitBodyCallPositions(emitter, filePath, children(root));
   emitNamedStores(emitter);
+  if (rewritten !== null) {
+    stateRewrittenReads(db, rewritten, {
+      keyOfNode: (node) => nodeId(filePath, node),
+      keyOfValue: (value) => readKey(filePath, value, enclosingFunction(value)),
+      constructionOf,
+      keyTakenBy: (write) => keyTakenBy(emitter, write),
+    });
+  }
 }

@@ -39,6 +39,10 @@ once, for the engine. Negation (`notLit`) is *stratified*: a rule set
 with a negation cycle is a hard error at evaluation time. Because of
 that, you can check an individual rule without thinking about the engine.
 
+A rule body can also compare two values its other literals have bound,
+with `less`, `atMost` and `differs`, as in
+`[lit("line", v("a"), v("n")), lit("line", v("b"), v("m")), less(v("n"), v("m"))]`.
+
 Rules are plain data, without DSL strings or embedded code, so the same
 rule set can later run on a faster external engine. An analysis written
 against a set of facts (`calls`, `throws`, `handles`, and so on) does

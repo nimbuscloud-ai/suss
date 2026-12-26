@@ -273,7 +273,8 @@ export function resolveMethodOn(
     method,
     onClassItself: readsOffClassItself(
       receiver,
-      key,
+      site.file,
+      site.method,
       classLocalsFor(receiver, site),
     ),
   };
@@ -392,7 +393,8 @@ function sendFits(
       ? inClassMethod(site, ctx)
       : readsOffClassItself(
           receiver,
-          readKey(site.file, receiver, site.method),
+          site.file,
+          site.method,
           classLocalsFor(call, site),
         );
   return (target) =>
@@ -571,7 +573,8 @@ function spellingFor(call: RbNode, site: CallSite): CalleeSpelling {
     method: methodName,
     onClassItself: readsOffClassItself(
       receiver,
-      key,
+      site.file,
+      site.method,
       classLocalsFor(call, site),
     ),
   };

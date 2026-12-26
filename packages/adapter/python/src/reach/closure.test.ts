@@ -1261,7 +1261,7 @@ describe("the spellings a callee can have", () => {
     );
   });
 
-  it("keeps a reassigned parameter caller-supplied, and stops when a fresh value replaces it", async () => {
+  it("keeps a reassigned parameter caller-supplied, and follows the fresh value that replaces one", async () => {
     write("app/main.py", [
       ...APP_HEADER,
       "class Entity:",
@@ -1290,15 +1290,9 @@ describe("the spellings a callee can have", () => {
         (gap) => gap.type === "unfollowedCall",
       ),
     ).toEqual([]);
-    expect(
-      unitNamed(summaries, "replace").gaps.filter(
-        (gap) => gap.type === "unfollowedCall",
-      ),
-    ).toEqual([
-      expect.objectContaining({
-        callee: "thing.run",
-        description: expect.stringContaining("more than one possible source"),
-      }),
+    expect(calls(unitNamed(summaries, "replace"))).toContainEqual([
+      "thing.run",
+      summaryIdentifier(unitNamed(summaries, "run")),
     ]);
   });
 
@@ -1408,6 +1402,37 @@ describe("a call on what a model query gave back", () => {
     expect(callTo(unitNamed(summaries, "read_item"), "item.deactivate")).toBe(
       summaryIdentifier(model),
     );
+  });
+
+  it("follows a method read off a query that a helper filtered", async () => {
+    writeItemModel();
+    write("app/main.py", [
+      ...APP_HEADER,
+      "from app.models import Item",
+      "",
+      "def filter_items(query, name=None):",
+      "    if name:",
+      "        query = query.filter(Item.name == name)",
+      "    return query",
+      "",
+      "def names_of(query):",
+      "    return [item.name for item in query.all()]",
+      "",
+      '@app.get("/items")',
+      "def read_item(session, name):",
+      "    query = session.query(Item)",
+      "    query = filter_items(query, name)",
+      "    query.first().deactivate()",
+      "    names = names_of(query)",
+      "    return names.deactivate()",
+    ]);
+
+    const summaries = await extractWithModels();
+    const route = unitNamed(summaries, "read_item");
+    expect(callTo(route, "query.first().deactivate")).toBe(
+      summaryIdentifier(unitNamed(summaries, "deactivate")),
+    );
+    expect(callTo(route, "names.deactivate")).toBe(undefined);
   });
 
   it("follows a method read off what a condition or a helper looks up only sometimes", async () => {

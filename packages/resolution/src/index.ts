@@ -127,6 +127,7 @@ export {
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";
+export { ORDER_RULES, type Sureness } from "./order.js";
 export {
   type AssociationConstructor,
   addPackWords,
@@ -320,6 +321,7 @@ import { MAY_BE_GIVEN_RULES, mayBeGivenQuestion } from "./mayBeGiven.js";
 import { METHOD_SET_QUESTIONS } from "./methodSets.js";
 import { PASSED_ON_RULES, USES_QUESTIONS } from "./passedOn.js";
 import { passedThroughQuestions } from "./passedThrough.js";
+import { queryOnParameterRules } from "./queryOnParameter.js";
 import { REACH_QUESTIONS, REACH_RULES } from "./reach.js";
 import { SELF_QUESTIONS, SELF_RULES } from "./receiverSelf.js";
 import { RUNS_CALL_QUESTIONS, RUNS_CALL_RULES } from "./runsCall.js";
@@ -2593,6 +2595,8 @@ const STATED_RULES = [
   ...PASSED_ON_RULES,
 
   ...heldByRules(NAMESPACE_IMPORT),
+
+  ...queryOnParameterRules(INSTANCE_STEP),
 
   ...SELF_RULES,
 

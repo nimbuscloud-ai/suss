@@ -11,6 +11,7 @@ import {
   caseRows,
   changedInPlaceRows,
   concat,
+  constant,
   environmentRows,
   equals,
   extended,
@@ -130,6 +131,17 @@ function stripRow(method: string, side: "both" | "start" | "end"): Row {
     }),
   };
 }
+
+const objectRows: Row[] = [
+  {
+    kind: "method",
+    method: "nil?",
+    on: "any",
+    apply: ({ receiver }) => ({
+      result: equals(operand(receiver), constant(null)),
+    }),
+  },
+];
 
 const stringRows: Row[] = [
   {
@@ -297,6 +309,7 @@ const calleeRows: Row[] = [
 
 export const rubyRows: readonly Row[] = [
   ...operatorRows,
+  ...objectRows,
   ...stringRows,
   ...sequenceRows,
   ...hashRows,

@@ -24,6 +24,7 @@ import {
   hashKeySymbolName,
   isRaiseCall,
   isShorthandKey,
+  lastStatement,
   NESTING_TYPES,
   numberLiteralValue,
   pairValue,
@@ -43,6 +44,7 @@ import type {
   Lowering,
   Origin,
   Parameter,
+  RewrittenParameter,
   Row,
   Site,
   Statement,
@@ -59,6 +61,8 @@ export interface EvaluationContext {
   writtenTo(node: RbNode, site?: string): RbNode | null;
   /** `writtenTo` for the evaluator, which runs a call itself, so a name set to one comes to the call. */
   evaluatedAs(node: RbNode, site?: string): RbNode | null;
+  /** The parameter a name reads, for one its method or block writes again, as `Lowering.parameterWrittenAgain` asks. */
+  parameterWrittenAgain(read: RbNode): RewrittenParameter<RbNode> | null;
   /** The method definition a call's callee resolves to, or null. */
   callable(call: RbNode): RbNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
@@ -142,6 +146,8 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     functionOf,
     writtenTo: (node, site) =>
       context === null ? null : context.evaluatedAs(node, site),
+    parameterWrittenAgain: (read) =>
+      context === null ? null : context.parameterWrittenAgain(peelValue(read)),
     callable,
     mutatedInNestedFunction: (root, name) => {
       let mutated = mutatedByRoot.get(root.id);
@@ -810,8 +816,7 @@ export function isTailExpression(node: RbNode): boolean {
 }
 
 function isLastStatement(node: RbNode, statements: readonly RbNode[]): boolean {
-  const last = statements[statements.length - 1];
-  return last !== undefined && last.id === node.id;
+  return lastStatement(statements)?.id === node.id;
 }
 
 /** A block handed to a call runs as its own scope; the block inside a `-> {}` is the lambda's. */

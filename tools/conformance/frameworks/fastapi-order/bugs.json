@@ -4,33 +4,6 @@
       "extra": {
         "kind": "route",
         "method": "GET",
-        "path": "/reassign/dropped",
-        "statuses": [200, 419]
-      },
-      "bug": "FastAPI never serves /reassign/dropped because router is reassigned before app.include_router(router, prefix=\"/reassign\"). suss attaches the /reassign prefix to both routers and reports /reassign/dropped."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/reassign-first/b",
-        "statuses": [200, 419]
-      },
-      "bug": "FastAPI serves /b only under /reassign-second because both is reassigned between include_router calls. suss combines every route on both with every prefix and reports /reassign-first/b."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/reassign-second/a",
-        "statuses": [200, 419]
-      },
-      "bug": "FastAPI serves /a only under /reassign-first because both is reassigned between include_router calls. suss combines every route on both with every prefix and reports /reassign-second/a."
-    },
-    {
-      "extra": {
-        "kind": "route",
-        "method": "GET",
         "path": "/if-replaced/base",
         "statuses": [200, 419]
       },
@@ -71,19 +44,13 @@
       "bug": "FastAPI serves GET /default/orders when _mount_default_collection(app) sets key = \"orders\" for None. suss does not resolve the omitted parameter's fallback value and emits GET /default/{}."
     },
     {
-      "row": { "kind": "route", "path": "/reset/b" },
-      "missing": true,
-      "bug": "FastAPI includes the router created by the called nonlocal reset closure under /reset and serves GET /reset/b. suss does not resolve a router reassigned through nonlocal."
-    },
-    {
-      "row": { "kind": "route", "path": "/uncalled-reset/a" },
-      "missing": true,
-      "bug": "FastAPI includes uncalled under /uncalled-reset and serves GET /uncalled-reset/a because never_called is never invoked. suss treats the uncalled nonlocal reassignment as a write and drops the route."
-    },
-    {
-      "row": { "kind": "route", "path": "/uncalled-reset/b" },
-      "missing": true,
-      "bug": "FastAPI serves GET /uncalled-reset/b on uncalled because never_called is never invoked. suss treats the uncalled nonlocal reassignment as a write and drops the route."
+      "extra": {
+        "kind": "route",
+        "method": "GET",
+        "path": "/reset/a",
+        "statuses": [200, 419]
+      },
+      "bug": "FastAPI never serves /reset/a because the nonlocal reset closure replaces the router before include_router. suss does not know which of the two routers the variable has after the call and attaches /reset to both."
     },
     {
       "row": { "kind": "route", "path": "/if-status" },
@@ -387,6 +354,45 @@
         "statuses": [419]
       },
       "bug": "FastAPI always sends 200 from GET /reassign/kept. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getReassignKept for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /reset/b",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getResetB",
+        "statuses": [419]
+      },
+      "bug": "FastAPI always sends 200 from GET /reset/b. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getResetB for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /uncalled-reset/a",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getUncalledResetA",
+        "statuses": [419]
+      },
+      "bug": "FastAPI always sends 200 from GET /uncalled-reset/a. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getUncalledResetA for not handling 419."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "unhandledProviderCase",
+        "boundary": "GET /uncalled-reset/b",
+        "severity": "warning",
+        "confidence": "high",
+        "unit": "getUncalledResetB",
+        "statuses": [419]
+      },
+      "bug": "FastAPI always sends 200 from GET /uncalled-reset/b. Because suss attaches 419 from app-level HTTP middleware to every route on app, check flags getUncalledResetB for not handling 419."
     }
   ]
 }

@@ -4,6 +4,7 @@ import {
   evalPredicate,
   fieldsWithDefault,
   neededKeys,
+  optionalShape,
   replacePredicateRefs,
 } from "@suss/behavioral-ir";
 import { assessConfidence, raiseLeaves } from "@suss/extractor";
@@ -21,7 +22,7 @@ import { parsePython } from "./parser.js";
 import { factsForFile } from "./project.js";
 import { bindModule } from "./scope.js";
 
-import type { ValueRef } from "@suss/behavioral-ir";
+import type { TypeShape, ValueRef } from "@suss/behavioral-ir";
 import type {
   ClientResponse,
   RawBranch,
@@ -501,6 +502,44 @@ describe("a function that calls a request function", () => {
     ]);
   });
 
+  const unknown: TypeShape = { type: "unknown" };
+  const record = (
+    properties: Record<string, TypeShape>,
+    more: { nullSafe?: true } = {},
+  ): TypeShape => ({ type: "record", properties, ...more });
+
+  it.each<[string, string[], Record<string, TypeShape>]>([
+    [
+      "what its variable is at that line",
+      ['kind = body["kind"]', 'body = body["data"]'],
+      { kind: unknown, data: record({ items: unknown }) },
+    ],
+    [
+      "both of its values when an `if` may have unwrapped the body",
+      ['kind = body["kind"]', "if is_wrapped:", '    body = body["data"]'],
+      {
+        kind: unknown,
+        data: record({ items: optionalShape(unknown) }, { nullSafe: true }),
+        items: optionalShape(unknown),
+      },
+    ],
+  ])("reads a body field off %s", async (_title, lines, properties) => {
+    const [unit] = await unitsIn(
+      [
+        "import httpclient",
+        "",
+        "def load(is_wrapped):",
+        '    body = httpclient.get("/orders").json()',
+        ...lines.map((line) => `    ${line}`),
+        '    return kind, body["items"]',
+      ].join("\n"),
+      httpclient({ body: ["json"] }),
+    );
+    expect(unit?.branches.map((branch) => branch.expectedInput)).toEqual([
+      record({ json: record(properties) }),
+    ]);
+  });
+
   it.each([
     ['body["message"]', [["message"]]],
     ['body.get("message")', [["message"]]],
@@ -562,7 +601,7 @@ describe("a function that calls a request function", () => {
     expect(choicesWithDefaultIn(unit)).toEqual(choices);
   });
 
-  it("drops reads off a key lookup whose default can be the body, another variable, a call or a non-empty dict", async () => {
+  it("reads a field off a key lookup and off its default in the body, and leaves it out when the default is another variable, a call or a non-empty dict", async () => {
     const units = await unitsIn(
       [
         "import httpclient",
@@ -675,20 +714,27 @@ describe("a function that calls a request function", () => {
       properties: { items: { type: "unknown" } },
     };
 
+    const itemsIfThere = { items: optionalShape(unknown) };
+    const oneOfTwo = optionalShape(record(itemsIfThere, { nullSafe: true }));
+
     for (const name of [
       "or_body",
       "get_body",
       "get_body_inline",
       "get_alias_body",
-      "get_other_field",
-      "get_other_var",
-      "get_call",
-      "get_const_dict",
     ]) {
+      const read = record({ ...itemsIfThere, data: oneOfTwo });
+      expect(byName.get(name), name).toEqual(
+        record({ json: optionalShape(read) }),
+      );
+    }
+    expect(byName.get("get_other_field")).toEqual(
+      record({ json: record({ data: oneOfTwo, payload: oneOfTwo }) }),
+    );
+
+    for (const name of ["get_other_var", "get_call", "get_const_dict"]) {
       expect(dataField(name), name).toEqual(optionalUnknown);
     }
-    expect(byName.get("get_body")).toEqual(byName.get("or_body"));
-    expect(byName.get("get_body_inline")).toEqual(byName.get("or_body"));
 
     for (const name of [
       "get_empty_dict",
@@ -702,7 +748,7 @@ describe("a function that calls a request function", () => {
     }
   });
 
-  it("puts a read of a reused name on no request but the one it can only have held", async () => {
+  it("puts a read of a reused name on the request it has there", async () => {
     const units = await unitsIn(
       [
         "import httpclient",
@@ -727,9 +773,7 @@ describe("a function that calls a request function", () => {
       );
       return `${path}: ${read.join(",")}`;
     });
-    // The first read comes before the second request is written. The
-    // last could be either response to the walk, so it goes on neither.
-    expect(fields).toEqual(["/invoices: payer_name", "/receipts: "]);
+    expect(fields).toEqual(["/invoices: payer_name", "/receipts: total"]);
   });
 
   it("reads whether one call follows redirects off the pack's keyword", async () => {
@@ -1506,6 +1550,19 @@ describe("the ways a caller tests a status", () => {
     ).toEqual(MISSING_ONLY);
   });
 
+  it("reads a copied status after the response's name is given something else", async () => {
+    expect(
+      await paths(
+        GET,
+        "status = r.status_code",
+        "r = other.send()",
+        "if status == 404:",
+        "    return None",
+        "return 1",
+      ),
+    ).toEqual(MISSING_ONLY);
+  });
+
   it("leaves a local that two statements set unread", async () => {
     const all = "return 200 302 404 500";
 
@@ -1653,10 +1710,6 @@ describe("the ways a caller tests a status", () => {
     [
       "something other than the response",
       [GET, "status = other.status_code", "other.reload()"],
-    ],
-    [
-      "a response the function sends again",
-      [GET, "status = r.status_code", "r = other.send()"],
     ],
     [
       "a status the function sets",

@@ -13,6 +13,7 @@ import {
   askSources,
   callsRun,
   declaredTypesOf,
+  earlierBuildsOf,
   environmentsReaching,
   evaluatedValueOf,
   fallbackAroundOne,
@@ -213,6 +214,12 @@ export function evaluatedAsUnder(
 export function writtenValuesOf(db: Database, key: string): string[] {
   resolveWritten(db, [key]);
   return sharedWrittenValuesOf(db, key, (keys) => resolveWritten(db, keys));
+}
+
+/** The expressions `writtenValueOf` leaves out because a later write of the name builds the same thing. */
+export function builtEarlier(db: Database, key: string): string[] {
+  resolveWritten(db, [key]);
+  return earlierBuildsOf(db, key);
 }
 
 /**

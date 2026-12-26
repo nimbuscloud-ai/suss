@@ -13,6 +13,8 @@
  * DESIGN.md has the worked examples and the costs.
  */
 
+import { onlyFilters } from "./comparison.js";
+
 import type { Literal, Rule, Term } from "./index.js";
 
 /**
@@ -458,8 +460,8 @@ function boundFirst(
       (term) => term.type === "constant" || bound.has(term.name),
     );
 
-  const remaining = r.body.filter((literal) => !literal.negated);
-  const checks = r.body.filter((literal) => literal.negated);
+  const remaining = r.body.filter((literal) => !onlyFilters(literal));
+  const checks = r.body.filter(onlyFilters);
   const body: Literal[] = [];
   // A check goes in as soon as its variables are bound, so a row it turns
   // away asks for nothing further along the body.

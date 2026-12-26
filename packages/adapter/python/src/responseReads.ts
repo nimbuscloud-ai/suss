@@ -7,17 +7,19 @@
  *
  * A read is a subscript or a `.get` with a key the evaluator settles to
  * one string. The walk in `@suss/resolution` says where the value it is
- * read off came from, and `placesInResponse` follows that back through
+ * read off came from, and `everyPlaceInResponse` follows that back through
  * the response's body members and the standard library's decoders to
  * the request. Only a read under one of the pack's body members is a
  * field of the body. Each read goes on the paths `readsOn` puts it on.
  */
 
 import {
+  areInBody,
   decidesResponse,
+  everyPlaceInResponse,
   namesInDefaults,
-  placesInResponse,
   readShapeOf,
+  readsAtPlaces,
   readsOn,
   whenMissingAt,
 } from "@suss/extractor";
@@ -67,34 +69,32 @@ export function withResponseReads(
     return [...branches];
   }
   const reading = responseReading(reads);
-  const placeOf = placesInResponse(found, reading);
-  const placed = found.flatMap((node) => {
-    const path = placeOf(node);
-    return path !== null &&
-      path.length > 1 &&
-      reads.bodyMembers.includes(path[0] ?? "")
-      ? [{ node, path }]
-      : [];
-  });
+  const placesOf = everyPlaceInResponse(found, reading);
+  const placed = found
+    .map((node) => ({ node, paths: placesOf(node) }))
+    .filter(({ paths }) => areInBody(paths, reads.bodyMembers));
   const fallbacks = fallbackReading(
     new NodeSet(placed.map(({ node }) => node)),
     reads.facts,
   );
-  const inDefaults = namesInDefaults(body, fallbacks).flatMap((node) => {
-    const path = placeOf(node);
-    return path === null ? [] : [{ node, path }];
-  });
+  const inDefaults = namesInDefaults(body, fallbacks).map((node) => ({
+    node,
+    paths: placesOf(node),
+  }));
   const taken = [...placed, ...inDefaults];
   const siteOf = effectSitesIn(
     body,
     taken.map(({ node }) => node),
     reads.facts,
   );
-  const fieldReads = taken.map(({ node, path }) => ({
-    path,
-    whenMissing: whenMissingAt(node, fallbacks),
-    site: siteOf(node),
-  }));
+  const fieldReads = taken.flatMap(({ node, paths }) => {
+    const whenMissing = whenMissingAt(node, fallbacks);
+    const site = siteOf(node);
+    return readsAtPlaces(
+      paths.map((path) => [{ path, whenMissing }]),
+      node.id,
+    ).map((read) => ({ ...read, site }));
+  });
   const decides = decidesResponse(reads.statusMembers);
   return branches.map((branch) => {
     const expectedInput = readShapeOf(

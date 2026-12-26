@@ -35,6 +35,7 @@ import type {
   FunctionShape,
   Lowering,
   Origin,
+  RewrittenParameter,
   Row,
   Site,
   Statement,
@@ -50,6 +51,8 @@ export interface EvaluationContext {
    * to when its receiver is the instance built at that site.
    */
   evaluatedAs(node: PyNode, site?: string): PyNode | null;
+  /** The parameter a name reads, for one its function writes again, as `Lowering.parameterWrittenAgain` asks. */
+  parameterWrittenAgain(read: PyNode): RewrittenParameter<PyNode> | null;
   /** The function definition a call's callee resolves to, or null. */
   callable(call: PyNode): PyNode | null;
   /** Whether a call the engine can't follow only reads what it is given, as `Lowering.leavesArgumentsAlone` asks. */
@@ -178,6 +181,8 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     functionOf,
     writtenTo: (node, site) =>
       context === null ? null : context.evaluatedAs(node, site),
+    parameterWrittenAgain: (read) =>
+      context === null ? null : context.parameterWrittenAgain(peelValue(read)),
     callable: (node) => {
       if (context === null || hasDictionarySplat(node)) {
         return null;

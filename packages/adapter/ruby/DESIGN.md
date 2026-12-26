@@ -222,7 +222,27 @@ Ruby has no local declarations. Assigning a name anywhere in a method body makes
 
 Two methods in one file that both assign `query` have two separate names. Keying both on the file would give the rules one name with every value from both methods, and the rules refuse to settle a name like that. Only a name at the top level of a file is recorded as something another file can read.
 
-When a name is written more than once, something has to decide which write a reader sees. The adapter collects the writes in source order and passes them to `@suss/resolution`, which makes that decision the same way for every language. `writesRunInOrder` works out whether the scope's own statements put the writes in order, using a description of Ruby's grammar that this adapter passes in. `valueLeftByWrites` then picks the value the name ends up with. A name written once gets `binds`. A reassigned name that the helper settles gets `endsHolding`, and one it cannot settle does not get either fact. These count as writes: plain assignment, `||=` and `&&=` (which write their whole right side), `+=` and the other compound operators (which write a value the source never states), a multiple assignment, a `for` variable, and a block parameter. A parameter counts as the first write of its name, which is why a parameter that the body assigns again settles on nothing.
+When a name is written more than once, something has to decide which write a reader sees. The adapter collects the writes in source order and passes them to `@suss/resolution`, which makes that decision the same way for every language. `writesRunInOrder` works out whether the scope's own statements put the writes in order, using a description of Ruby's grammar that this adapter passes in. `valueLeftByWrites` then picks the value the name ends up with. A name written once gets `binds`. A reassigned name that the helper settles gets `endsHolding`, and one it cannot settle does not get either fact. These count as writes: plain assignment, `||=` and `&&=` (which write their whole right side), `+=` and the other compound operators (which write a value the source never states), a multiple assignment, a `for` variable, and a block parameter. A parameter counts as the first write of its name, which is why a parameter that the body assigns again settles on nothing. That answer covers the whole name. What one read of a local has is a separate question, and the next section describes it.
+
+## What a rewritten name has at each read
+
+```ruby
+orders = Order.where(open: true)
+orders.count                       # the open orders
+orders = orders.where(paid: false) # its receiver has the open orders
+orders.each { |order| remind(order) } # the unpaid ones
+```
+
+Each read of a local that is written more than once is a key of its own, and binds to what the local has there. The resolution package's DESIGN.md describes the walk that works it out, and `facts/nameFlow.ts` is the table it reads Ruby through.
+
+- A method is walked by itself, together with the blocks and the arrow lambdas in it, because they share its locals. The statements of a file are walked the same way, and so is an arrow lambda in the body of a class.
+- A block given to `each`, `map`, `tap` and the other methods in `RUNS_BLOCK_IN_PLACE` runs where the call is, any number of times. Any other block, and a lambda, can run from there on.
+- Two blocks that both write `row` for the first time each have a `row` of their own. The key of the whole name is still one for both, and the walk tells them apart by where each one starts.
+- A local that starts as a parameter keeps the parameter alone under the name's key. A read that no write comes before leads there, and gets what the callers or the loop pass.
+- `x = x.where(...)` gives `x` the call. A rule follows the call's receiver only where a pack or the language says the method gives back the same kind of thing.
+- `exit` and `abort` don't end a path, as in the lowering of a body to its paths. A constant isn't walked.
+
+A test checks the table against that lowering, since both say which ways out of a body there are. `tools/differential` runs random programs under Ruby and checks that every value a read got is one the walk lists.
 
 ## Finding the definition behind a constant
 

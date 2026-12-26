@@ -33,50 +33,6 @@
         "severity": "error"
       },
       "bug": "fetch_messages reads page[\"next\"] only when page isn't None. A test on a name isn't a read in Python, so suss takes the read for one that fails when the server sends null."
-    },
-    {
-      "language": "python",
-      "row": {
-        "kind": "client",
-        "path": "/accounts"
-      },
-      "removes": {
-        "reads": ["region"]
-      },
-      "bug": "fetch_limits gives the second response the name of the first one. suss can't tell which of the two region is read off, and leaves the read out."
-    },
-    {
-      "language": "python",
-      "row": {
-        "kind": "client",
-        "path": "/limits"
-      },
-      "removes": {
-        "reads": ["limit"]
-      },
-      "bug": "fetch_limits gives the second response the name of the first one. suss can't tell which of the two limit is read off, and leaves the read out."
-    },
-    {
-      "language": "ruby",
-      "row": {
-        "kind": "client",
-        "path": "/accounts"
-      },
-      "removes": {
-        "reads": ["region"]
-      },
-      "bug": "fetch_limits gives the second response the name of the first one. suss can't tell which of the two region is read off, and leaves the read out."
-    },
-    {
-      "language": "ruby",
-      "row": {
-        "kind": "client",
-        "path": "/limits"
-      },
-      "removes": {
-        "reads": ["limit"]
-      },
-      "bug": "fetch_limits gives the second response the name of the first one. suss can't tell which of the two limit is read off, and leaves the read out."
     }
   ]
 }

@@ -25,7 +25,7 @@ import {
   originsOf,
   subjectConstructions,
 } from "./facts/resolve.js";
-import { nameKeyIn, readKey } from "./facts/values.js";
+import { readKey, sharedNameKey } from "./facts/values.js";
 import { constructionBehind, moduleOf } from "./values/evaluator.js";
 import { originOf } from "./values/origin.js";
 
@@ -151,15 +151,14 @@ export function receiverTypeOrigins(
       ...openedCallOrigins(stated, options),
     ];
   }
-  const key = nameKeyIn(
-    options.filePath,
-    enclosingFunction(receiver),
-    receiver.text,
+  const declared = declaredTypeOrigins(
+    options.facts,
+    sharedNameKey(options.filePath, receiver),
   );
-  const declared = declaredTypeOrigins(options.facts, key);
   if (declared.length > 0) {
     return declared;
   }
+  const key = readKey(options.filePath, receiver, enclosingFunction(receiver));
   // The rules also see a call of what a library call built, such as
   // `SessionLocal()` after `SessionLocal = sessionmaker()`, which the
   // callee's own import does not say.

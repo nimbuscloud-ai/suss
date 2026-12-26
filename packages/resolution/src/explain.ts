@@ -20,6 +20,7 @@ import {
   NAME_HOP_RULE,
   NAMESPACE_MEMBER_RULE,
 } from "./index.js";
+import { QUERY_ON_ARGUMENT_RULE } from "./queryOnParameter.js";
 
 import type { Atom, Proof, ProofDerived, Tuple } from "@suss/datalog";
 
@@ -211,6 +212,15 @@ const DEFAULT_PHRASES: Record<string, StepPhrase> = {
       reason: `${describe(tuple[0])} calls ${method} on ${describe(tuple[1])}, which gives back one of it`,
       assumptions: [
         `a pack declares that ${method} on a class extending ${base} gives back one of that class`,
+      ],
+    };
+  },
+  [QUERY_ON_ARGUMENT_RULE]: ({ tuple, premises, describe }) => {
+    const [, argument, base] = premises[1].tuple;
+    return {
+      reason: `${describe(tuple[0])} calls a function that gives back a query on ${describe(argument)}, which is one of ${describe(tuple[1])}`,
+      assumptions: [
+        `a pack declares that the methods the function calls on a class extending ${String(base)} give back one of that class`,
       ],
     };
   },
@@ -442,13 +452,13 @@ export interface ExplainOptions {
 /**
  * Flatten a proof of one resolution answer into its chain. Returns
  * null for a proof that is not over these rules: an absence (the fact
- * was never derived), or some other rule set's relation.
+ * was never derived), a comparison, or some other rule set's relation.
  */
 export function explainResolutionProof(
   proof: Proof,
   options: ExplainOptions,
 ): ResolutionExplanation | null {
-  if (proof.kind === "absence") {
+  if (proof.kind === "absence" || proof.kind === "comparison") {
     return null;
   }
   if (proof.kind === "derived" && !CHAIN_RELATIONS.has(proof.relation)) {

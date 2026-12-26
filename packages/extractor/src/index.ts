@@ -246,7 +246,7 @@ export {
   valueToReadFurtherFrom,
   writtenReading,
 } from "./reading.js";
-export { readsAtPlaces } from "./readsAtPlaces.js";
+export { areInBody, readsAtPlaces } from "./readsAtPlaces.js";
 export { type RequestFields, requestFieldsOf } from "./requestFields.js";
 export { requestKey } from "./requestKey.js";
 export {
