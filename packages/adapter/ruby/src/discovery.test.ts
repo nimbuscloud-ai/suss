@@ -1455,6 +1455,50 @@ describe("discoverUnits: controller actions", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it("reports a routed inherited action on an empty controller class with no body", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-ruby-empty-"));
+    const baseFile = path.join(tmpDir, "items_controller.rb");
+    fs.writeFileSync(
+      baseFile,
+      "class ItemsController < ApplicationController\n" +
+        "  def index\n" +
+        "    render json: []\n" +
+        "  end\nend\n",
+    );
+    const source = "class PensController < ItemsController\nend\n";
+    const tree = await parseRuby(source);
+    const units = await discoverUnits(tree.rootNode, {
+      packs: [
+        railsTestPack({
+          root: tmpDir,
+          routesFor: (controller, action) =>
+            controller === "PensController" && action === "index"
+              ? [{ method: "GET", path: "/pens" }]
+              : [],
+        }),
+      ],
+      filePath: "pens_controller.rb",
+      cache: diskCache(),
+    });
+
+    expect(
+      units.map((u) => [
+        u.identity.name,
+        u.identity.file,
+        u.identity.exportPath,
+        u.boundaryBinding?.semantics,
+      ]),
+    ).toEqual([
+      [
+        "index",
+        baseFile,
+        ["PensController", "index"],
+        expect.objectContaining({ method: "GET", path: "/pens" }),
+      ],
+    ]);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
   it("discovers a controller nested in a module whose bare superclass is defined at top level", async () => {
     const units = await discoverActions(
       "module Api\n" +

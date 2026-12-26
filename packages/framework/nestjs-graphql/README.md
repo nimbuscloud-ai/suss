@@ -59,7 +59,6 @@ statements:
 - `@Args("id")` records that the resolver reads `args`, not the individual argument name `"id"`. Custom parameter decorators built with `createParamDecorator(...)` aren't mapped.
 - `@ResolveField()` on a bare `@Resolver()` without a parent type argument records a resolver without a parent type and doesn't pair.
 - When the name a decorator gives a field or a type doesn't come to one string, such as `@Query(process.env.FIELD)`, suss records the resolver without that part. It doesn't pair.
-- Resolver methods declared on an abstract base class without `@Resolver()` aren't discovered on the base class or inherited onto `@Resolver()` subclasses.
 
 ## More
 

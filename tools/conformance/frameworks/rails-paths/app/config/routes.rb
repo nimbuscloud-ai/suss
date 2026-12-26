@@ -25,4 +25,7 @@ Rails.application.routes.draw do
 
   # environment-by-key: route matched when REGION is "west".
   get "/by-key/west/stock", to: "paths#region_stock"
+
+  # empty-controller-subclass: inherited action on a controller with an empty class body.
+  get "/pens", to: "pens#index"
 end

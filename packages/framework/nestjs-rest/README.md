@@ -163,7 +163,6 @@ suss can't see what a decorator from a package does with its arguments. It takes
 - When a guard throws an error that isn't an `HttpException`, suss records the throw without the 500 NestJS sends for it. It does the same for a handler.
 - `PickType(CreateCat, ["name"])` and `OmitType` count as having a rule when any field of `CreateCat` has one, even if that field isn't in the new class.
 - When one run includes multiple Nest apps whose `setGlobalPrefix` calls disagree, suss leaves the prefix off every controller.
-- Route methods declared on a base class without `@Controller` aren't discovered on the base class and are missing from the `@Controller` subclass too.
 
 ## More
 

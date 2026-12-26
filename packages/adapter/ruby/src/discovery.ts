@@ -737,8 +737,9 @@ async function controllerActionUnits(
   options: DiscoveryOptions,
 ): Promise<RawCodeStructure[]> {
   if (
-    info.bodyNode === null ||
-    pattern.baseClassNames.includes(info.qualifiedName)
+    info.kind !== "class" ||
+    pattern.baseClassNames.includes(info.qualifiedName) ||
+    ownBlocks[0]?.info !== info
   ) {
     return [];
   }

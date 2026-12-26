@@ -54,6 +54,8 @@ interface ValueSpec {
   readonly list?: readonly ValueOps[];
   /** A class's methods, by name. */
   readonly methods?: readonly string[];
+  /** Methods inherited from a base class, by name to source label. */
+  readonly inheritedMethods?: Readonly<Record<string, string>>;
 }
 
 function value(spec: ValueSpec): ValueOps {
@@ -73,7 +75,7 @@ function value(spec: ValueSpec): ValueOps {
     items: () => spec.list ?? [],
     shape: () => (spec.list === undefined ? null : { type: "array" }),
     asClass: () =>
-      spec.methods === undefined
+      spec.methods === undefined && spec.inheritedMethods === undefined
         ? null
         : {
             members: () =>
@@ -82,6 +84,15 @@ function value(spec: ValueSpec): ValueOps {
                 value: value({ source: `${spec.source}.${name}` }),
                 line: null,
               })),
+            method: (name: string) => {
+              if ((spec.methods ?? []).includes(name)) {
+                return value({ source: `${spec.source}.${name}` });
+              }
+              const inherited = spec.inheritedMethods?.[name];
+              return inherited === undefined
+                ? null
+                : value({ source: inherited });
+            },
           },
     ast: () => spec.source,
   } as unknown as ValueOps;
@@ -2104,5 +2115,50 @@ describe("a root with a path of its own and a carrier", () => {
         app({ keywords: { prefix: path("/v2") } }),
       ),
     ).toEqual(["unreached either"]);
+  });
+
+  it("serves inherited verb methods on an empty resource subclass, and lets the subclass override one", () => {
+    const base = app();
+    const ns = call({ name: "Namespace", args: [path("items")] });
+    const mount = call({
+      name: "add",
+      on: base,
+      args: [value({ source: "ns", built: ns })],
+    });
+    const emptySub = value({
+      source: "PensView",
+      methods: [],
+      inheritedMethods: { get: "ItemsView.get" },
+    });
+    const overrideSub = value({
+      source: "BooksView",
+      methods: ["post"],
+      inheritedMethods: { get: "ItemsView.get", post: "ItemsView.post" },
+    });
+    const outcomes = compose(
+      [
+        {
+          path: MAIN,
+          calls: [base, ns, mount],
+          imports: WEB,
+          decorated: [
+            under(
+              emptySub,
+              call({ name: "route", on: ns, args: [path("/pens")] }),
+            ),
+            under(
+              overrideSub,
+              call({ name: "route", on: ns, args: [path("/books")] }),
+            ),
+          ],
+        },
+      ],
+      TABLE,
+    );
+    expect(said(outcomes)).toEqual([
+      "GET /items/pens ItemsView.get",
+      "POST /items/books BooksView.post",
+      "GET /items/books ItemsView.get",
+    ]);
   });
 });

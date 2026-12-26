@@ -12,6 +12,7 @@
       "url": "/api/sales/eu/lines",
       "unserved": true
     },
-    { "route": "GET /by-key/west/stock", "url": "/by-key/west/stock" }
+    { "route": "GET /by-key/west/stock", "url": "/by-key/west/stock" },
+    { "route": "GET /pens", "url": "/pens" }
   ]
 }

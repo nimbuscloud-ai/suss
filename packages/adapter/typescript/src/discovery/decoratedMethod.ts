@@ -9,8 +9,8 @@ import { force, literalOf, type Value } from "@suss/values";
 import { evaluatedValue } from "../values/evaluator.js";
 import { boundValue, passedFor } from "./boundExpression.js";
 import {
-  decoratedCallablesOf,
   importedDecoratorLocals,
+  inheritedDecoratedCallablesOf,
 } from "./decoratedMembers.js";
 import { classDecoratorStandingFor } from "./decoratorComposition.js";
 import {
@@ -165,20 +165,30 @@ export function discoverDecoratedMethods(
   kind: string,
   resolution?: ResolutionStore,
 ): DiscoveredUnit[] {
-  // A file that imports none of the method decorators from the framework
-  // isn't written against it, whatever its own decorators are called.
+  const classes = sourceFile.getClasses();
+  if (classes.length === 0) {
+    return [];
+  }
+  // A resolver with no method decorators of its own can still inherit
+  // decorated handlers from a base class it extends.
   const acceptedModules = [match.importModule].flat();
   const localMethodDecorators = importedDecoratorLocals(
     sourceFile,
     acceptedModules,
     match.methodDecorators,
   );
-  if (localMethodDecorators.size === 0) {
+  const hasExtendedClass = classes.some(
+    (cls) => cls.getExtends() !== undefined,
+  );
+  if (localMethodDecorators.size === 0 && !hasExtendedClass) {
     return [];
   }
 
+  const localsByFile = new Map<SourceFile, Map<string, string>>([
+    [sourceFile, localMethodDecorators],
+  ]);
   const results: DiscoveredUnit[] = [];
-  for (const cls of sourceFile.getClasses()) {
+  for (const cls of classes) {
     const marker = classDecoratorStandingFor(
       cls,
       match.classDecorators,
@@ -195,14 +205,17 @@ export function discoverDecoratedMethods(
     );
 
     const className = cls.getName() ?? "<anon-class>";
-    for (const handler of decoratedCallablesOf(cls, [
-      ...localMethodDecorators.keys(),
-    ])) {
+    for (const handler of inheritedDecoratedCallablesOf(
+      cls,
+      acceptedModules,
+      match.methodDecorators,
+      resolution,
+      localsByFile,
+    )) {
       const fieldName = fieldNameOf(handler, resolution);
       const typeName = resolverTypeName({
         classTypeName,
-        decoratorName:
-          localMethodDecorators.get(handler.standsFor) ?? handler.standsFor,
+        decoratorName: handler.canonicalName,
         typeMap: match.methodDecoratorTypeMap,
       });
 

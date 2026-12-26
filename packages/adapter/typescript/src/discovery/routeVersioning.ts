@@ -328,7 +328,7 @@ function versionsIn(value: Value): StatedVersion {
 /** What every route in one file needs to read the versions it serves. */
 export interface RouteVersions {
   app: AppVersioning;
-  decorators: readonly string[];
+  decoratorsIn: (file: SourceFile) => readonly string[];
   versioning: RouteVersioning;
   modules: string[];
   resolution: ResolutionStore | undefined;
@@ -341,13 +341,31 @@ export function routeVersionsIn(
   resolution: ResolutionStore | undefined,
   index: MountPrefixIndex | undefined,
 ): RouteVersions {
+  const byFile = new Map<SourceFile, readonly string[]>([
+    [
+      sourceFile,
+      [
+        ...importedDecoratorLocals(sourceFile, modules, [
+          versioning.decorator,
+        ]).keys(),
+      ],
+    ],
+  ]);
+  const decoratorsIn = (file: SourceFile): readonly string[] => {
+    let found = byFile.get(file);
+    if (found === undefined) {
+      found = [
+        ...importedDecoratorLocals(file, modules, [
+          versioning.decorator,
+        ]).keys(),
+      ];
+      byFile.set(file, found);
+    }
+    return found;
+  };
   return {
     app: versioningOf(index, routeVersioningKey(versioning)),
-    decorators: [
-      ...importedDecoratorLocals(sourceFile, modules, [
-        versioning.decorator,
-      ]).keys(),
-    ],
+    decoratorsIn,
     versioning,
     modules,
     resolution,
@@ -360,14 +378,14 @@ export function routeVersionSegments(
   onClass: BoundExpression | undefined,
   routeDecorator: Node,
 ): ReadonlyArray<string | null> | null {
-  const { app, decorators, versioning, modules, resolution } = versions;
+  const { app, decoratorsIn, versioning, modules, resolution } = versions;
   if (app.kind === "off") {
     return [null];
   }
   const stated =
     methodVersionOf(
       routeDecorator,
-      decorators,
+      decoratorsIn,
       versioning,
       modules,
       resolution,
@@ -386,7 +404,7 @@ export function mayBeDefaultVersion(
 /** What the version decorator on the route's own method states, when it has one. */
 function methodVersionOf(
   routeDecorator: Node,
-  decorators: readonly string[],
+  decoratorsIn: (file: SourceFile) => readonly string[],
   versioning: RouteVersioning,
   modules: string[],
   resolution: ResolutionStore | undefined,
@@ -395,7 +413,7 @@ function methodVersionOf(
   if (member === undefined || !Node.isMethodDeclaration(member)) {
     return null;
   }
-  for (const name of decorators) {
+  for (const name of decoratorsIn(member.getSourceFile())) {
     const decorator = member.getDecorator(name);
     if (decorator === undefined) {
       continue;

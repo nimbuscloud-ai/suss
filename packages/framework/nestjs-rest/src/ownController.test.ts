@@ -378,3 +378,44 @@ describe("the version under a project's own controller decorator", () => {
     expect(pathsIn(summaries).sort()).toEqual(paths);
   });
 });
+
+describe("routes inherited by an empty controller subclass", () => {
+  it("discovers base routes when the subclass only writes its decorator", async () => {
+    const summaries = await summariesOf({
+      items: `
+        import { Get } from "@nestjs/common";
+        export class ItemsController {
+          @Get()
+          index() { return []; }
+
+          @Get(":id")
+          show() { return {}; }
+        }
+      `,
+      pens: `
+        import { Controller } from "@nestjs/common";
+        import { ItemsController } from "./items";
+
+        @Controller("pens")
+        export class PensController extends ItemsController {}
+      `,
+      books: `
+        import { Controller, Get } from "@nestjs/common";
+        import { ItemsController } from "./items";
+
+        @Controller("books")
+        export class BooksController extends ItemsController {
+          @Get("one/:id")
+          show() { return { book: true }; }
+        }
+      `,
+    });
+
+    expect(pathsIn(summaries).sort()).toEqual([
+      "/books",
+      "/books/one/:id",
+      "/pens",
+      "/pens/:id",
+    ]);
+  });
+});

@@ -16,8 +16,8 @@
     },
     {
       "row": { "kind": "route", "method": "GET", "path": "/api/tours/count" },
-      "missing": true,
-      "bug": "ToursController gets this route from its base class. suss doesn't find a route on a base class, which the pack's README states."
+      "removes": { "statuses": [503] },
+      "bug": "The maintenance middleware runs for the route that ToursController gets from its base class too. suss leaves out the 503 it sends."
     },
     {
       "extra": {

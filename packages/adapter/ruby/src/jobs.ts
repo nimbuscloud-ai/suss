@@ -103,7 +103,7 @@ export function jobHandlersOf(
   bodyBlocks: BodyBlocks | undefined,
 ): JobHandler[] {
   const body = info.bodyNode;
-  if (body === null || info.kind !== "class") {
+  if (info.kind !== "class") {
     return [];
   }
   const classKey = nodeId(file, info.node);
@@ -138,7 +138,7 @@ interface HandlerRead {
   info: ClassInfo;
   file: string;
   classKey: string;
-  body: RbNode;
+  body: RbNode | null;
   declaration: RbJobDeclaration;
   facts: Database;
   bodyBlocks: BodyBlocks | undefined;
@@ -171,6 +171,9 @@ function jobClassHandlers(
 
 /** Every public instance method a mailer defines is a message it can send. */
 function mailerHandlers(read: HandlerRead): JobHandler[] {
+  if (read.body === null) {
+    return [];
+  }
   const className = read.info.qualifiedName;
   const visibility = instanceMethodVisibility(read.body);
   const handlers: JobHandler[] = [];
@@ -209,6 +212,9 @@ function declaredQueue(
   pattern: RbJobClasses,
   read: HandlerRead,
 ): string | null {
+  if (read.body === null) {
+    return null;
+  }
   for (const statement of runStatements(read.body)) {
     if (statement.type !== "call" || field(statement, "receiver") !== null) {
       continue;

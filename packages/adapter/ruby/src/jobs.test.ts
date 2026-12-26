@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -243,5 +245,39 @@ describe("background jobs in Ruby", () => {
       [],
     );
     expect(summaries.flatMap((summary) => sends(summary))).toEqual([]);
+  });
+
+  it("runs an inherited perform on an empty job subclass, and reads no message from an empty mailer", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-ruby-job-"));
+    try {
+      fs.writeFileSync(
+        path.join(tmpDir, "order_job.rb"),
+        "class OrderJob < ApplicationJob\n  def perform(id)\n    id\n  end\nend\n",
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, "urgent_order_job.rb"),
+        "class UrgentOrderJob < OrderJob\nend\n",
+      );
+      fs.writeFileSync(
+        path.join(tmpDir, "order_mailer.rb"),
+        "class OrderMailer < ActionMailer::Base\nend\n",
+      );
+      const { summaries } = await extractRubyProject({
+        files: findRubyFiles(tmpDir),
+        packs: [activeJobTestPack()],
+        workspaceRoot: tmpDir,
+      });
+      const urgent = named(summaries, "UrgentOrderJob#perform");
+      expect(urgent?.kind).toBe("consumer");
+      expect(urgent?.location.file).toBe("order_job.rb");
+      expect(urgent?.identity.boundaryBinding?.semantics).toMatchObject({
+        channel: "UrgentOrderJob",
+      });
+      expect(
+        summaries.filter(({ identity }) => /Mailer/.test(identity.name)),
+      ).toEqual([]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

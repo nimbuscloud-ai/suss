@@ -62,6 +62,7 @@ import {
   DependencyLedger,
   FactLog,
   factsKeptFrom,
+  fileOfKey,
   importedFilesByFile,
   mergeStoredDependencies,
   noDependencies,
@@ -716,6 +717,9 @@ async function runPython(
       : watchRouteTables(plainRoutes, db, positions);
 
   const filesByPath = new Map(bound.map((one) => [one.file, one]));
+  const boundByDisplayPath = new Map(
+    bound.map((one) => [one.displayPath, one]),
+  );
   const storageFor = (file: BoundPythonFile): StorageLookup | undefined =>
     declaredHooks.length > 0
       ? {
@@ -821,6 +825,8 @@ async function runPython(
         gapHandling,
         wrappers: wrapperIndex,
         importedDefinition,
+        filesByPath,
+        storageFor,
         facts: db,
         tallies,
         ...(storage === undefined ? {} : { storage }),
@@ -922,10 +928,12 @@ async function runPython(
     tallyUnit(tallies, raw.boundaryBinding?.recognition);
     // Two routes on one function, such as one per method, share a seed.
     const span = raw.identity.span;
+    const ownerFile =
+      boundByDisplayPath.get(summary.location.file) ?? boundFile;
     const key =
-      span === undefined ? null : `${boundFile.file}:${span.start}-${span.end}`;
+      span === undefined ? null : `${ownerFile.file}:${span.start}-${span.end}`;
     if (key !== null) {
-      seedFrom(key, boundFile, summary);
+      seedFrom(key, ownerFile, summary);
     }
     return { summary, seedKey: key };
   };
@@ -941,7 +949,9 @@ async function runPython(
         summaries.push(summary);
         tallyUnit(tallies, unit.recognition);
         if (unit.seedKey !== undefined) {
-          seedFrom(unit.seedKey, boundFile, summary);
+          const ownerFile =
+            filesByPath.get(fileOfKey(unit.seedKey)) ?? boundFile;
+          seedFrom(unit.seedKey, ownerFile, summary);
         }
       }
     } else {
@@ -1109,9 +1119,6 @@ async function runPython(
 
   summaries.push(...reached.summaries);
   if (subUnits !== null) {
-    const boundByDisplayPath = new Map(
-      bound.map((one) => [one.displayPath, one]),
-    );
     const claimedIn = (parent: BehavioralSummary): SubUnitSummary[] => {
       const file = boundByDisplayPath.get(parent.location.file);
       return file === undefined

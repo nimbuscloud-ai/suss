@@ -6,6 +6,7 @@
     { "method": "GET", "path": "/health", "statuses": [200] },
     { "method": "GET", "path": "/pages/about", "statuses": [200] },
     { "method": "GET", "path": "/pages/home", "statuses": [200] },
+    { "method": "GET", "path": "/pens", "statuses": [200] },
     { "method": "POST", "path": "/pkg/reports", "statuses": [200] },
     { "method": "GET", "path": "/v2/items", "statuses": [200] }
   ],
