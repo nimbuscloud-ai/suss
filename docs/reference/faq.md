@@ -153,11 +153,11 @@ The panel shows `"none"` as the plan of a closed account, because it never reads
 
 ### Does it work with our stack?
 
-suss reads TypeScript and JavaScript, Python, Ruby and Go, through 71 packs. These are the main ones:
+suss reads TypeScript and JavaScript, Python, Ruby and Go, through 74 packs. These are the main ones:
 
 | | TypeScript and JavaScript | Python | Ruby | Go |
 |---|---|---|---|---|
-| Server | Express, Fastify, Hono, NestJS, Next.js, ts-rest, Lambda handlers | FastAPI and flask-restx routes | Rails controllers, graphql-ruby | net/http routes |
+| Server | Express, Fastify, Hono, NestJS, Next.js, ts-rest, Lambda handlers | FastAPI and flask-restx routes | Rails controllers, graphql-ruby | net/http, Gin, chi and gorilla/mux routes |
 | Client | fetch, axios, openapi-fetch, the clients `@hey-api/openapi-ts` generates, Apollo Client | requests, httpx and aiohttp calls | Faraday and Net::HTTP calls | net/http calls |
 | Storage | Prisma, Drizzle, TypeORM, Mongoose, node-postgres, Redis, BigQuery | SQLAlchemy, SQLModel | ActiveRecord | database/sql |
 | AWS | The AWS clients for SQS, SNS, EventBridge, DynamoDB, S3, Secrets Manager and SSM | | | |
@@ -170,7 +170,7 @@ suss doesn't read these yet:
 
 - Django and Django REST framework, plain Flask, Quart and Bottle in Python, and Sinatra and Grape in Ruby.
 - Koa, hapi and tRPC on a TypeScript server, and Angular's HttpClient, urql and Relay on the client.
-- Gin, chi, Echo, Fiber, gorilla/mux, GORM and sqlx in Go.
+- Echo, Fiber, GORM and sqlx in Go.
 - gRPC, and Kafka outside NestJS microservices.
 - Any other language, such as Java, C# or PHP.
 

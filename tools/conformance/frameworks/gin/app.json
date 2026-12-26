@@ -1,0 +1,8 @@
+{
+  "lang": "go",
+  "packs": ["gin", "go-http"],
+  "install": "go",
+  "start": ["./.app-bin"],
+  "packages": ["github.com/gin-gonic/gin"],
+  "versions": ["1"]
+}

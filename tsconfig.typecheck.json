@@ -149,6 +149,9 @@
       "path": "packages/framework/celery/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/chi/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/aws-sqs/tsconfig.typecheck.json"
     },
     {
@@ -179,7 +182,13 @@
       "path": "packages/framework/gcs/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/gin/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/go-net-http/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/gorilla-mux/tsconfig.typecheck.json"
     },
     {
       "path": "packages/framework/connect/tsconfig.typecheck.json"

@@ -11,9 +11,9 @@ Every pack ships inside the CLI, so there is one install and nothing else to add
 npm install --save-dev @suss/cli
 ```
 
-Seventy-one packs read code today, across fifty-seven frameworks, eleven HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
+Seventy-four packs read code today, across sixty frameworks, eleven HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
 
-Most of the packs read TypeScript and JavaScript. The Python and Ruby ones read routes, database calls, outbound HTTP, background jobs and tests, and the [Python and Ruby guide](/guides/python-and-ruby) shows how to run them. The Go ones read the standard library's routes, requests and database calls, and [Go](/reference/compatibility#go) says where they stop. A pack's row says which of those languages it reads, and rspec reads Ruby.
+Most of the packs read TypeScript and JavaScript. The Python and Ruby ones read routes, database calls, outbound HTTP, background jobs and tests, and the [Python and Ruby guide](/guides/python-and-ruby) shows how to run them. The Go ones read routes in net/http, Gin, chi and gorilla/mux, and the standard library's requests and database calls, and [Go](/reference/compatibility#go) says where they stop. A pack's row says which of those languages it reads, and rspec reads Ruby.
 
 The quickest way to find your packs is to let suss look:
 
@@ -44,6 +44,7 @@ The first column of every table below is the name `-f` takes, and `-f` is repeat
 | MongoDB through Mongoose | add `-f mongoose` |
 | NestJS with TypeORM repositories | add `-f typeorm` |
 | Go with net/http and database/sql | `-f go-net-http -f go-http`, and `-f database-sql=suss.database-sql.json` |
+| Go with Gin, chi or gorilla/mux | the row above, and add `-f gin`, `-f chi` or `-f gorilla-mux` |
 
 ## Frameworks
 
@@ -60,6 +61,7 @@ A framework pack finds the units a framework defines: a route handler, a compone
 | [`aws-lambda-ruby`](../../packages/framework/aws-lambda) | AWS Lambda handlers written in Ruby, found from the Handler a SAM template or serverless.yml gives each function, including a class method written `file.Module::Class.method`. | ![](../../.github/badges/coverage-aws-lambda.svg) |
 | [`bullmq`](../../packages/framework/bullmq) | BullMQ workers and queues: each worker's processor is a consumer on its queue, and each add to a queue is a message send on it. | ![](../../.github/badges/coverage-bullmq.svg) |
 | [`celery`](../../packages/framework/celery) | Celery tasks (Python). A function under `@app.task` or `@shared_task` is the consumer of its task, and `.delay`, `.apply_async` and `send_task` are sends to it, so a route that enqueues a task reaches what the task does. | ![](../../.github/badges/coverage-celery.svg) |
+| [`chi`](../../packages/framework/chi) | chi routes on `chi.NewRouter()` (Go, v1 and v5), `Route` / `Group` / `With` / `Use` scopes, `Mount` sub-routers, and responses sent through `http.ResponseWriter` or `github.com/go-chi/render`. | ![](../../.github/badges/coverage-chi.svg) |
 | [`cloudflare-workers`](../../packages/framework/cloudflare-workers) | A Cloudflare Workers entrypoint: one unit per trigger the default export defines, and the bindings its code reads off the argument they arrive in. | ![](../../.github/badges/coverage-cloudflare-workers.svg) |
 | [`connect`](../../packages/framework/connect) | Connect services and clients written with Connect-ES. The pack has no patterns yet, so it doesn't read anything. | ![](../../.github/badges/coverage-connect.svg) |
 | [`express`](../../packages/framework/express) | Express handlers. | ![](../../.github/badges/coverage-express.svg) |
@@ -68,7 +70,9 @@ A framework pack finds the units a framework defines: a route handler, a compone
 | [`fastapi`](../../packages/framework/fastapi) | FastAPI routes (Python). The verb comes from the decorator's attribute name, or from the `methods` an `api_route` decorator lists. `APIRouter` prefixes are composed through every `include_router` mount on the way from the app, and `response_model` and `status_code` are taken as the declared contract. | ![](../../.github/badges/coverage-fastapi.svg) |
 | [`fastify`](../../packages/framework/fastify) | Fastify handlers. | ![](../../.github/badges/coverage-fastify.svg) |
 | [`flask-restx`](../../packages/framework/flask-restx) | flask-restx `Resource` routes (Python), including a project's own wrapper module that re-exports the route decorator. A route is served under its blueprint's `url_prefix`, its `Api`'s `prefix` and its namespace's `path`, or its namespace's name when that states no path. | ![](../../.github/badges/coverage-flask-restx.svg) |
+| [`gin`](../../packages/framework/gin) | Gin routes on `gin.Default()` and `gin.New()` (Go), groups, `Use` and per-route middleware, and responses sent through `*gin.Context`. | ![](../../.github/badges/coverage-gin.svg) |
 | [`go-net-http`](../../packages/framework/go-net-http) | Routes registered on net/http's `ServeMux` (Go), with the method and wildcards of Go 1.22 patterns. The status is the first `WriteHeader` on the path, or 200, and `http.Error`, `http.NotFound` and `http.Redirect` send their own. | ![](../../.github/badges/coverage-go-net-http.svg) |
+| [`gorilla-mux`](../../packages/framework/gorilla-mux) | gorilla/mux routes on `mux.NewRouter()` (Go, v1.7 and v1.8), chained `Methods` / `Path` / `PathPrefix` / `Subrouter` builders, `Use` middleware, narrowing matchers (`Queries`, `Host`, `Schemes`, `Headers`), and responses sent through `http.ResponseWriter`. | ![](../../.github/badges/coverage-gorilla-mux.svg) |
 | [`graphql-ruby`](../../packages/framework/graphql-ruby) | graphql-ruby class-based field DSL (Ruby). The pack follows `mutation:` and `resolver:` wiring to the referenced class, wherever the run declares it, and reads its arguments, its payload, its `resolve` method and the `ready?` and `authorized?` hooks that run first. It follows `resolver_method:` to the type's own method. Each path through that method records what the field returns, from its declared type with null where the schema allows it and the object type's fields, and the errors it raises or returns. It also records the model a resolver reads through `dataloader`, when a storage pack in the run recognizes that model. | ![](../../.github/badges/coverage-graphql-ruby.svg) |
 | [`grpc-js`](../../packages/framework/grpc-js) | gRPC services and clients written with @grpc/grpc-js. The pack has no patterns yet, so it doesn't read anything. | ![](../../.github/badges/coverage-grpc-js.svg) |
 | [`grpc-ruby`](../../packages/framework/grpc-ruby) | gRPC services and clients written with the grpc gem (Ruby). The pack has no patterns yet, so it doesn't read anything. | ![](../../.github/badges/coverage-grpc-ruby.svg) |
