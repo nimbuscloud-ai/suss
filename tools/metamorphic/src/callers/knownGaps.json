@@ -202,7 +202,6 @@
       "a function called through a decorator": "missed indirect_caller without note",
       "two objects across files (a.handlers.save)": "missed indirect_caller without note",
       "receiver from a conditional expression": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
-      "receiver from a conditional local": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
       "receiver is a subclass or its base class": "missed indirect_caller on Derived.close without note; missed indirect_caller on Base.close without note",
       "receiver from a map entry by key": "missed indirect_caller without note",
       "method with a same-named call on an unread receiver": "missed indirect_caller without note",
@@ -218,8 +217,6 @@
       "two objects across files (a.handlers.save)": "missed indirect_caller without note",
       "an unreadable value in between": "missed indirect_caller without note",
       "receiver from a conditional expression": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
-      "receiver from a conditional local": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
-      "receiver from a case expression": "missed indirect_caller on Gold.close without note; missed indirect_caller on Plain.close without note",
       "receiver is a subclass or its base class": "missed indirect_caller on Derived.close without note; missed indirect_caller on Base.close without note",
       "receiver from a map entry by key": "missed indirect_caller without note",
       "imported helper stored in a constant": "missed indirect_caller without note",
@@ -459,9 +456,12 @@
       "a field written after the object is made": "no value"
     },
     "python, stored callers": {
+      "receiver from a conditional local": "missed indirect_caller on Gold.close; missed indirect_caller on Plain.close",
       "receiver set in two branches": "missed indirect_caller on Gold.close; missed indirect_caller on Plain.close"
     },
     "ruby, stored callers": {
+      "receiver from a conditional local": "missed indirect_caller on Gold.close; missed indirect_caller on Plain.close",
+      "receiver from a case expression": "missed indirect_caller on Gold.close; missed indirect_caller on Plain.close",
       "receiver set in two branches": "missed indirect_caller on Gold.close; missed indirect_caller on Plain.close"
     }
   }
