@@ -12,6 +12,7 @@ export type RequestFields = Pick<
   | "redirectDelivery"
   | "failureDelivery"
   | "urlPartUnread"
+  | "unreadPathParts"
   | "methodMayBeReplaced"
 >;
 
@@ -24,6 +25,9 @@ export function requestFieldsOf(claim: RequestClaim): RequestFields {
       ? {}
       : { failureDelivery: claim.failureDelivery }),
     ...(claim.urlPartUnread === true ? { urlPartUnread: true } : {}),
+    ...(claim.unreadPathParts === undefined
+      ? {}
+      : { unreadPathParts: claim.unreadPathParts }),
     ...(claim.methodMayBeReplaced === true
       ? { methodMayBeReplaced: true }
       : {}),

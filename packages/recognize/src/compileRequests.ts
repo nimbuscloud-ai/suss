@@ -750,6 +750,7 @@ function readingOf(
     ...(redirectDelivery === undefined ? {} : { redirectDelivery }),
     ...(failureDelivery === undefined ? {} : { failureDelivery }),
     ...(partUnread ? { urlPartUnread: true as const } : {}),
+    ...environmentPartsUnder(base?.url, own),
     ...(sent.methodMayBeReplaced === true
       ? { methodMayBeReplaced: true as const }
       : {}),
@@ -1352,6 +1353,18 @@ export function joinedPath(
   path: string,
 ): string {
   return JOINED[joins](base, path);
+}
+
+/** The environment variables in the path a call sends to. An absolute URL replaces the base, and the variables in it. */
+export function environmentPartsUnder(
+  base: Pick<UrlTarget, "fromEnvironment"> | undefined,
+  own: Partial<Pick<UrlTarget, "host" | "fromEnvironment">>,
+): Pick<RequestClaim, "unreadPathParts"> {
+  const ofBase = own.host === undefined ? base?.fromEnvironment : undefined;
+  const unreadPathParts = [
+    ...new Set([...(ofBase ?? []), ...(own.fromEnvironment ?? [])]),
+  ];
+  return unreadPathParts.length === 0 ? {} : { unreadPathParts };
 }
 
 /**

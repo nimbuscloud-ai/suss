@@ -54,13 +54,18 @@ export const LANGUAGE_CALLS_LEAVING_ARGUMENTS_ALONE: ReadonlySet<string> =
     "Number.isNaN",
   ]);
 
-/** The globals that convert their first argument to another type. */
-export const CONVERTING_GLOBALS: ReadonlySet<string> = new Set([
+/** The globals that convert their first argument to a number. */
+export const NUMBER_GLOBALS: ReadonlySet<string> = new Set([
   "Number",
-  "String",
   "parseInt",
   "parseFloat",
   "BigInt",
+]);
+
+/** The globals that convert their first argument to another type. */
+export const CONVERTING_GLOBALS: ReadonlySet<string> = new Set([
+  ...NUMBER_GLOBALS,
+  "String",
 ]);
 
 /**

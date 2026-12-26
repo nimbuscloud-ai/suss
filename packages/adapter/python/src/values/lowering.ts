@@ -9,6 +9,7 @@
  * `EvaluationContext`.
  */
 
+import { readSpellingsOf } from "@suss/recognize";
 import { readingMethods } from "@suss/values";
 
 import {
@@ -23,6 +24,7 @@ import { BUILTINS_LEAVING_ARGUMENTS_ALONE } from "../facts/languageWords.js";
 import { parameterShapes } from "../facts/values.js";
 import { exceptsAround } from "../handlers.js";
 import { takesReceiver, writtenReceiver } from "../receivers.js";
+import { ENVIRONMENT } from "../stdlib/environment.js";
 import { declaredValueOf } from "./declaredType.js";
 import { pythonTruthiness } from "./truthiness.js";
 
@@ -103,6 +105,42 @@ function libraryNumberAt(
     : (constants.byPath.get(`${origin.module}.${origin.name}`) ?? null);
 }
 
+/** The paths the environment is imported as, `os.environ`. */
+const ENVIRONMENT_PATHS: ReadonlySet<string> = new Set(
+  readSpellingsOf(ENVIRONMENT.declared).paths,
+);
+const ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(
+  [...ENVIRONMENT_PATHS].map((path) => path.slice(path.lastIndexOf(".") + 1)),
+);
+
+/** Whether a node is the environment. An import can give it another name, and an attribute read can't. */
+function isEnvironment(
+  node: PyNode,
+  originOf: LoweringOptions["originOf"],
+): boolean {
+  const attribute =
+    node.type === "attribute" ? field(node, "attribute")?.text : undefined;
+  const mayBe =
+    node.type === "identifier" ||
+    (attribute !== undefined && ENVIRONMENT_NAMES.has(attribute));
+  const origin = mayBe ? originOf(node) : null;
+  return (
+    origin !== null && ENVIRONMENT_PATHS.has(`${origin.module}.${origin.name}`)
+  );
+}
+
+/** The variable a subscript reads, `AREA` for `os.environ["AREA"]`. A deployment that sets it is found by this name. */
+function environmentVariableOf(
+  node: PyNode,
+  originOf: LoweringOptions["originOf"],
+): string | null {
+  const object = node.type === "subscript" ? field(node, "value") : null;
+  const key = field(node, "subscript");
+  return object !== null && key !== null && isEnvironment(object, originOf)
+    ? stringLiteralValue(key)
+    : null;
+}
+
 const ROOT_TYPES = new Set(["module", "function_definition", "lambda"]);
 
 const numberLiteral = (node: PyNode): Expression<PyNode> => {
@@ -162,7 +200,13 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
       );
     },
     freeNamesOf,
-    holeNameOf: placeholderName,
+    holeNameOf: (node) =>
+      environmentVariableOf(peelValue(node), originOf) ?? placeholderName(node),
+    mayBeEnvironment: (node) => {
+      const read = peelValue(node);
+      const object = read.type === "subscript" ? field(read, "value") : null;
+      return isEnvironment(object ?? read, originOf) ? () => true : null;
+    },
     declaredValueOf: (node) => declaredValueOf(peelValue(node), writtenAs),
     truthiness: pythonTruthiness,
     rows,

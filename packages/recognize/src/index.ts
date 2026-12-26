@@ -13,6 +13,7 @@ export {
 export { callbackHandedOver, compile } from "./compile.js";
 export { readSpellingsOf, siteReadOf } from "./compileReads.js";
 export {
+  environmentPartsUnder,
   joinedPath,
   leftAloneBy,
   methodsReadBy,

@@ -1830,6 +1830,100 @@ describe("assessConfidence", () => {
     expect(readHttpMetadata(summary)?.unreadPath).toEqual(unreadPath);
   });
 
+  describe("a route whose path has a value suss couldn't read in it", () => {
+    const at = (path: string, more: Partial<RawCodeStructure>) =>
+      assembleSummary({
+        ...twoPathRaw,
+        boundaryBinding: {
+          transport: "http",
+          semantics: { name: "rest", method: "GET", path },
+          recognition: "express",
+        },
+        ...more,
+      });
+
+    it("keeps its path and its confidence, and says which paths it may have", () => {
+      const summary = at("/pages{name}/:id", { unreadPathParts: ["name"] });
+
+      expect(summary.identity.boundaryBinding?.semantics).toMatchObject({
+        path: "/pages{name}/:id",
+      });
+      expect(summary.confidence.level).toBe("high");
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why: "suss couldn't read `name` in this route's path, and the value may contain a slash",
+        fits: ["/pages*/:id"],
+      });
+    });
+
+    it.each([
+      ["/pages{name}", "/pages*"],
+      ["/pages/{name}", "/pages/{name*}"],
+    ])("says that one at the end of %s may be empty too", (path, fit) => {
+      const summary = at(path, { unreadPathParts: ["name"] });
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why: "suss couldn't read `name` in this route's path, and the value may be empty or contain a slash",
+        fits: [fit],
+      });
+    });
+
+    it("says nothing when the only one is the base in front of the path", () => {
+      const summary = at("{BASE}/orders", { unreadPathParts: ["BASE"] });
+      expect(readHttpMetadata(summary)?.unreadPath).toBeUndefined();
+    });
+
+    it.each([
+      [["value"], "a part of this route's path"],
+      [["param"], "a part of this route's path"],
+      [["A", "B"], "`A` and `B` in this route's path"],
+    ])("words %j as %s", (unreadPathParts, said) => {
+      const summary = at("/{value}/{param}/{A}/{B}", { unreadPathParts });
+      expect(readHttpMetadata(summary)?.unreadPath?.why).toContain(
+        `suss couldn't read ${said}`,
+      );
+    });
+
+    it.each([
+      ["AREA", "`AREA`"],
+      ["value", "a part of this call's path"],
+    ])(
+      "says for a call that the deployment sets %s, since its adapter gives no other part",
+      (part, said) => {
+        const summary = at(`/api/{${part}}/orders`, {
+          identity: { ...twoPathRaw.identity, kind: "client" },
+          unreadPathParts: [part],
+        });
+        expect(summary.confidence.level).toBe("high");
+        expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+          why: `the deployment sets ${said}, and the value may contain a slash`,
+          fits: [`/api/{${part}+}/orders`],
+        });
+      },
+    );
+
+    it("leaves the base in front of a call's path out of the reason", () => {
+      const summary = at("{API_URL}/{AREA}/orders", {
+        identity: { ...twoPathRaw.identity, kind: "client" },
+        unreadPathParts: ["API_URL", "AREA"],
+      });
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why: "the deployment sets `AREA`, and the value may contain a slash",
+        fits: ["{API_URL}/{AREA+}/orders"],
+      });
+    });
+
+    it("counts a prefix that is missing as well", () => {
+      const why = "the mount at app.ts:4 has a prefix suss couldn't read";
+      const summary = at("/orders/{X}", {
+        unreadPathParts: ["X"],
+        uncertainPath: { why, missingPrefix: true },
+      });
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why,
+        fits: ["/{path*}/orders/{X*}"],
+      });
+    });
+  });
+
   it("doesn't record an unread return twice when the path is in doubt too", () => {
     const raw: RawCodeStructure = {
       ...twoPathRaw,

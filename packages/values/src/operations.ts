@@ -13,7 +13,9 @@ import {
   concat,
   constant,
   constantOf,
+  environmentHole,
   force,
+  fromSamePlace,
   hole,
   holePiece,
   type Item,
@@ -25,6 +27,7 @@ import {
   overUnread,
   overwritable,
   type Piece,
+  type Range,
   record,
   replaceable,
   string,
@@ -102,7 +105,7 @@ export function joined(sequence: Value, separator: Value | undefined): Value {
     if (item.presence === "optional") {
       pieces.push(
         literal === null
-          ? holePiece(value.kind === "hole" ? value.name : "value", "optional")
+          ? holeInPlaceOf(value, "optional")
           : textPiece([`${lead}${literal}`, ""]),
       );
       return;
@@ -116,9 +119,16 @@ export function joined(sequence: Value, separator: Value | undefined): Value {
       pieces.push(...value.pieces);
       return;
     }
-    pieces.push(holePiece(value.kind === "hole" ? value.name : "value"));
+    pieces.push(holeInPlaceOf(value, "one"));
   });
   return string(pieces);
+}
+
+function holeInPlaceOf(value: Value, range: Range): Piece {
+  return fromSamePlace(
+    value,
+    holePiece(value.kind === "hole" ? value.name : "value", range),
+  );
 }
 
 function constantText(value: Value): string | null {
@@ -658,7 +668,7 @@ export function environmentRead(args: readonly Value[]): Value {
   if (fallbackValue !== undefined) {
     return overUnread(force(fallbackValue), name ?? "value");
   }
-  return hole(name ?? "value");
+  return environmentHole(name ?? "value");
 }
 
 /** Where a getter takes its key and its fallback: an argument, or a block, which has no value to read. */

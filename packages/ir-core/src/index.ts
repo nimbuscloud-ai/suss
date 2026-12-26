@@ -245,6 +245,10 @@ export {
   withOptionalFormat,
 } from "./semantics/rest.js";
 export {
+  pathsForAnyValueOf,
+  unreadPastBase,
+} from "./semantics/unreadPathPart.js";
+export {
   applySuppressionsToFindings,
   countsForThreshold,
   type FindingSuppression,

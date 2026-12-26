@@ -18,6 +18,7 @@ import { patternHole, rangedHole, setPiece } from "@suss/ir-core";
 import {
   defaultTakenOver,
   force,
+  isFromEnvironment,
   literalOf,
   takenOverUnread,
 } from "./value.js";
@@ -111,16 +112,14 @@ function originEndOf(flattened: string, end: PathEnd): number {
 
 // A query string can start partway through a piece of text. Nothing
 // after it belongs to the path, including a later hole.
-function appendPathText(
-  path: string,
+function pathTextIn(
   text: string,
   end: PathEnd,
-): { path: string; stop: boolean } {
+): { text: string; stop: boolean } {
   const idx = endOfPath(text, end);
-  if (idx === -1) {
-    return { path: path + text, stop: false };
-  }
-  return { path: path + text.slice(0, idx), stop: true };
+  return idx === -1
+    ? { text, stop: false }
+    : { text: text.slice(0, idx), stop: true };
 }
 
 /** A protocol-relative string needs a scheme added before it will parse. */
@@ -172,22 +171,34 @@ function flattenedPiece(piece: Piece): string {
  * is one of a few texts is written as that set, so a version prefix
  * assigned in a branch comes back as each of its branches.
  */
-function openPiece(piece: Piece): string {
+function openPiece(piece: Piece): PathPart {
   if (piece.kind === "hole") {
-    return rangedHole(piece.name, piece.range);
+    return {
+      written: rangedHole(piece.name, piece.range),
+      unread: piece.name,
+      hole: piece,
+    };
   }
-  return setPiece(piece.options) ?? patternHole("value");
+
+  const set = setPiece(piece.options);
+  return set === null
+    ? { written: patternHole("value"), unread: "value" }
+    : { written: set };
+}
+
+/** A stretch of a path as it's written. `unread` is set on a hole, to what is between its braces. */
+interface PathPart {
+  readonly written: string;
+  readonly unread?: string;
+  readonly hole?: Piece;
 }
 
 // A string with holes in it: `/pet/{id}` for `` `/pet/${id}` ``. A hole
 // before the authority's closing "/" is part of the authority whatever
 // it is, and a hole after the path ends is not part of anything.
-function pathFromPieces(
-  pieces: readonly Piece[],
-  end: PathEnd,
-): string | undefined {
+function pathPartsOf(pieces: readonly Piece[], end: PathEnd): PathPart[] {
   const originEnd = originEndOf(pieces.map(flattenedPiece).join(""), end);
-  let path = "";
+  const parts: PathPart[] = [];
   let stop = false;
   // Where the piece currently being read starts in the flattened text.
   let at = 0;
@@ -199,20 +210,28 @@ function pathFromPieces(
     const flattened = flattenedPiece(piece);
     if (flattened === SUBSTITUTION) {
       if (at >= originEnd) {
-        path += openPiece(piece);
+        parts.push(openPiece(piece));
       }
     } else {
-      const appended = appendPathText(
-        path,
+      const read = pathTextIn(
         flattened.slice(Math.max(0, originEnd - at)),
         end,
       );
-      path = appended.path;
-      stop = appended.stop;
+      parts.push({ written: read.text });
+      stop = read.stop;
     }
     at += flattened.length;
   }
+  return parts;
+}
 
+function pathFromPieces(
+  pieces: readonly Piece[],
+  end: PathEnd,
+): string | undefined {
+  const path = pathPartsOf(pieces, end)
+    .map(({ written }) => written)
+    .join("");
   return path === "" ? undefined : path;
 }
 
@@ -241,9 +260,9 @@ export function isLocalUrl(value: Value): boolean {
  * Where a request with this URL goes: its path, its host, whether part
  * of it is a fallback's default taken over a value that did not read,
  * the name of a value that did not read when the URL is that value or a
- * string with exactly one default taken over such a value in it, and
- * whether it is the empty string. Every adapter's client reader reads a
- * URL through this.
+ * string with exactly one default taken over such a value in it, whether
+ * it is the empty string, and which holes in the path are environment
+ * variables. Every adapter's client reader reads a URL through this.
  *
  * The empty string and a value suss could not read both give no path
  * and no host. A reader tells them apart here, from the value that gave
@@ -256,15 +275,29 @@ export function requestUrlOf(value: Value): {
   tookDefault?: true;
   unreadName?: string;
   empty?: true;
+  fromEnvironment?: readonly string[];
 } {
   const unreadName = unreadNameOf(value);
+  const fromEnvironment = environmentPartsOf(value);
   return {
     path: pathOf(value),
     host: hostOf(value),
     ...(takenOverUnread(value) ? { tookDefault: true as const } : {}),
     ...(unreadName === undefined ? {} : { unreadName }),
     ...(literalOf(value) === "" ? { empty: true as const } : {}),
+    ...(fromEnvironment.length === 0 ? {} : { fromEnvironment }),
   };
+}
+
+/** The holes in a request's path that are environment variables, `AREA` for `/api/${process.env.AREA}`. */
+export function environmentPartsOf(value: Value): string[] {
+  if (value.kind !== "string") {
+    return [];
+  }
+  const parts = pathPartsOf(value.pieces, REQUEST_PATH_END);
+  return unreadNamesIn(
+    parts.filter(({ hole }) => hole !== undefined && isFromEnvironment(hole)),
+  );
 }
 
 function unreadNameOf(value: Value): string | undefined {
@@ -381,6 +414,21 @@ function withoutUserInfo(authority: string): string {
  */
 export function routePatternOf(value: Value): string | undefined {
   return pathEndingAt(value, ROUTE_PATTERN_END);
+}
+
+/**
+ * The parts of a route's path that suss couldn't read, `PREFIX` for
+ * `/admin/${PREFIX}`. A path parameter is text the code writes, `:id` or
+ * `{id}`, so it isn't one of them.
+ */
+export function unreadInRoutePattern(value: Value): string[] {
+  const parts =
+    value.kind === "string" ? pathPartsOf(value.pieces, ROUTE_PATTERN_END) : [];
+  return unreadNamesIn(parts);
+}
+
+function unreadNamesIn(parts: readonly PathPart[]): string[] {
+  return [...new Set(parts.flatMap(({ unread }) => unread ?? []))];
 }
 
 function pathEndingAt(value: Value, end: PathEnd): string | undefined {

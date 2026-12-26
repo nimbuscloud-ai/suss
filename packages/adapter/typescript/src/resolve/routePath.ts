@@ -5,12 +5,20 @@
  * as one in any other language.
  */
 
-import { routePatternOf } from "@suss/values";
+import { routePatternOf, unreadInRoutePattern } from "@suss/values";
 
 import { evaluatedValue } from "../values/evaluator.js";
 
 import type { Node } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
+
+/** A route's path as one argument states it. */
+export interface WrittenRoutePath {
+  /** Null when suss couldn't read it. */
+  path: string | null;
+  /** The holes in the path that are values suss couldn't read, and not path parameters. */
+  unreadParts?: readonly string[];
+}
 
 /**
  * The route pattern a server registers at a call site, such as Express's
@@ -20,6 +28,9 @@ import type { ResolutionStore } from "../facts/store.js";
 export function routePatternFromArgument(
   arg: Node,
   resolution?: ResolutionStore,
-): string | undefined {
-  return routePatternOf(evaluatedValue(arg, resolution));
+): WrittenRoutePath {
+  const value = evaluatedValue(arg, resolution);
+  const path = routePatternOf(value) ?? null;
+  const unreadParts = path === null ? [] : unreadInRoutePattern(value);
+  return unreadParts.length === 0 ? { path } : { path, unreadParts };
 }

@@ -23,11 +23,11 @@ import {
 
 import type { RouteHook, RouteOptions } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
+import type { WrittenRoutePath } from "../resolve/routePath.js";
 
 /** A method or a path is null when the options state it as something suss could not read. */
-export interface OptionsRoute {
+export interface OptionsRoute extends WrittenRoutePath {
   method: string | null;
-  path: string | null;
 }
 
 export interface ReadRouteOptions {
@@ -60,21 +60,21 @@ export function readRouteOptions(
 
   const set = settingsOf(object, resolution);
   const methods = methodsIn(set, options, resolution);
-  const path = pathIn(set, options, resolution);
+  const written = pathIn(set, options, resolution);
   return {
     routes: statesRoute(options)
-      ? methods.map((method) => ({ method, path }))
+      ? methods.map((method) => ({ method, ...written }))
       : [],
     handler: valueAlong(options.handler, set, resolution),
     hooks: options.hooks.flatMap((hook, stage) => {
-      const written = set.get(hook.option);
-      if (written === undefined) {
+      const setTo = set.get(hook.option);
+      if (setTo === undefined) {
         return [];
       }
-      const values = arrayElementsOf(written, resolution) ?? [written];
+      const values = arrayElementsOf(setTo, resolution) ?? [setTo];
       return [{ hook, stage, values }];
     }),
-    unread: unreadPartOf(object, options, methods, path, resolution),
+    unread: unreadPartOf(object, options, methods, written.path, resolution),
   };
 }
 
@@ -140,12 +140,12 @@ function pathIn(
   set: ReadonlyMap<string, Node>,
   options: RouteOptions,
   resolution: ResolutionStore | undefined,
-): string | null {
+): WrittenRoutePath {
   const key = options.path?.find((name) => set.has(name));
   const written = key === undefined ? undefined : set.get(key);
   return written === undefined
-    ? null
-    : (routePatternFromArgument(written, resolution) ?? null);
+    ? { path: null }
+    : routePatternFromArgument(written, resolution);
 }
 
 function unreadPartOf(

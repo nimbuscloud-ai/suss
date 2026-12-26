@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
+import { readHttpMetadata } from "@suss/behavioral-ir";
 import {
   callsThatMayReturnAnother,
   callsThatReturnIt,
@@ -107,6 +108,23 @@ describe("app.route()", () => {
     ],
   ])("reads %s", async (_spelling, app) => {
     expect(await routesIn(app)).toEqual(["GET /items 200"]);
+  });
+
+  it("keeps a url with a value it can't read in it, for each method", async () => {
+    const summaries = await summariesOf(
+      `declare const config: any; app.route({ method: ["GET", "POST"], url: \`/items/\${config.area}\`, handler: list });`,
+    );
+    expect(
+      summaries
+        .filter(isRoute)
+        .map((one) => [
+          routeLine(one),
+          readHttpMetadata(one)?.unreadPath?.fits,
+        ]),
+    ).toEqual([
+      ["GET /items/{area} 200", ["/items/{area*}"]],
+      ["POST /items/{area} 200", ["/items/{area*}"]],
+    ]);
   });
 
   it("gives a route for each method in a list", async () => {
