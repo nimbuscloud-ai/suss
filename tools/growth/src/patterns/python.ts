@@ -41,7 +41,7 @@ export const PYTHON_PATTERNS: readonly Pattern[] = [
     description:
       "Two helpers returning their argument wrapped around one value, called from N functions as `options = with_defaults(with_headers(options))`.",
     packs: ["httpx"],
-    baseN: 50,
+    baseN: 75,
     expects: (n) => ({ clients: n, clientsWithPath: n }),
     generate: (n) => {
       const lines = [
@@ -136,6 +136,44 @@ export const PYTHON_PATTERNS: readonly Pattern[] = [
           `@app.get("/r/${i}")`,
           `def route_${i}():`,
           `    return {"id": ${i}}`,
+          "",
+        );
+      }
+      return { "main.py": `${lines.join("\n")}\n` };
+    },
+  },
+  {
+    id: "same-method-name/python",
+    family: "same-method-name",
+    language: "python",
+    description:
+      "One FastAPI app passed to `register` of 9N objects, where N of them register a route on it.",
+    packs: ["fastapi"],
+    baseN: 60,
+    expects: (n) => ({ routes: n }),
+    generate: (n) => {
+      const lines = ["from fastapi import FastAPI", "", "app = FastAPI()", ""];
+      for (const i of range(n)) {
+        lines.push(
+          `class Plugin${i}:`,
+          "    def register(self, target):",
+          `        @target.get("/r/${i}")`,
+          `        def route_${i}():`,
+          `            return {"id": ${i}}`,
+          "",
+          `plugin_${i} = Plugin${i}()`,
+          `plugin_${i}.register(app)`,
+          "",
+        );
+      }
+      for (const i of range(8 * n)) {
+        lines.push(
+          `class Idle${i}:`,
+          "    def register(self, target):",
+          "        pass",
+          "",
+          `idle_${i} = Idle${i}()`,
+          `idle_${i}.register(app)`,
           "",
         );
       }

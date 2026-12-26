@@ -128,6 +128,19 @@ async function discover(source = SOURCE) {
   });
 }
 
+/** The first line of the source that a key is about. A receiver here has the key of the call its local was given. */
+function lineAt(source: string, key: string): string {
+  const [, start, end] = /:(\d+)-(\d+)$/.exec(key) ?? [];
+  const [line = ""] = source.slice(Number(start), Number(end)).split("\n");
+  return line;
+}
+
+const SESSION = "httpclient.Session()";
+
+const receiversIn = (keys: readonly string[]): string[] => [
+  ...new Set(keys.filter((key) => lineAt(SOURCE, key) === SESSION)),
+];
+
 describe("discovery over a file with three client calls", () => {
   beforeEach(() => {
     asked.length = 0;
@@ -141,22 +154,16 @@ describe("discovery over a file with three client calls", () => {
       "load_tags",
     ]);
 
-    const first = asked[0] ?? [];
-    expect(
-      ["orders", "carts", "tags"].filter((name) =>
-        first.some((key) => key.endsWith(`#${name}`)),
-      ),
-    ).toEqual(["orders", "carts", "tags"]);
+    expect(receiversIn(asked[0] ?? [])).toHaveLength(3);
   });
 
   it("asks nothing per call site that the one question did not settle", async () => {
     await discover();
     const [first = [], ...rest] = asked;
-    const settled = new Set(first);
-    const perSite = rest
-      .flat()
-      .filter((key) => !settled.has(key) && /#(orders|carts|tags)$/.test(key));
-    expect(perSite).toEqual([]);
+    const settled = new Set(receiversIn(first));
+    expect(receiversIn(rest.flat()).filter((key) => !settled.has(key))).toEqual(
+      [],
+    );
   });
 });
 
@@ -170,10 +177,10 @@ describe("discovery over a module with one request among other calls", () => {
     expect(units.map((unit) => unit.identity.name)).toEqual(["load_order"]);
 
     const values = [...new Set(asked.flat())];
-    expect(values.flatMap((key) => key.split("#").slice(1))).toEqual([
-      "session",
+    expect(values.map((key) => lineAt(ORDINARY, key)).sort()).toEqual([
+      '"/orders"',
+      "def load_order(order_id):",
+      SESSION,
     ]);
-    // The others are what `session` was written as, the URL, and `load_order`.
-    expect(values).toHaveLength(4);
   });
 });

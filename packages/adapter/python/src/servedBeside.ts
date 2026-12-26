@@ -24,11 +24,12 @@ import {
   pickedFrom,
 } from "@suss/recognize";
 import { factCallOps } from "@suss/recognize/ops";
+import { fileOfKey } from "@suss/resolution";
 
 import { field, rangeOf } from "./ast.js";
 import { pythonModuleOps } from "./declaredDiscovery.js";
 import { routePathIn } from "./discovery.js";
-import { factSourceOf, fileWriting } from "./factSource.js";
+import { factSourceOf } from "./factSource.js";
 import { heldUsesIn } from "./facts/resolve.js";
 import {
   importOriginsOf,
@@ -409,7 +410,7 @@ function unreadAt(key: string, held: HeldReading): ServedBesideEntry {
     factCallOps(key, held.source)?.calleeText() ?? node?.text.split("\n")[0];
   return {
     by: "unread",
-    file: fileWriting(key),
+    file: fileOfKey(key),
     line: node === null ? 1 : rangeOf(node).start,
     ...(written === undefined ? {} : { written }),
   };

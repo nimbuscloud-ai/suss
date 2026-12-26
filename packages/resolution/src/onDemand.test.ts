@@ -17,6 +17,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import {
+  type Atom,
   clearRelations,
   Database,
   deriveOnDemand,
@@ -25,12 +26,27 @@ import {
 } from "@suss/datalog";
 
 import {
+  DependencyLedger,
+  FactLog,
+  noDependencies,
+  stillValid,
+} from "./dependencyLedger.js";
+import {
   ANSWER_RELATIONS,
   NAMESPACE_IMPORT_NAME,
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
+  TAKEN_OUT_QUESTION,
 } from "./index.js";
-import { ASKING_RELATIONS, queryFacts } from "./program.js";
+import {
+  ASKING_RELATIONS,
+  askResolution,
+  askResolutionUnder,
+  observeDemand,
+  queryFacts,
+  resolutionProgram,
+} from "./program.js";
+import { closeGroup, openGroup } from "./questionGroup.js";
 
 // Pinned so a run repeats and a counterexample can be reproduced from
 // the seed alone. The nightly fuzz job sets SUSS_FUZZ_SEED from its run
@@ -45,6 +61,11 @@ const ON_DEMAND = PROGRAM.rules;
 const QUERY_FACTS = queryFacts(PROGRAM);
 
 const ASKING: ReadonlySet<string> = new Set(ASKING_RELATIONS);
+
+const NOT_FROM_SOURCE = new Set([
+  ...ASKING_RELATIONS,
+  ...[...COMPLETE, ...ON_DEMAND].map((one) => one.head.relation),
+]);
 
 /** The questions whose answers `readableFor` reads back. */
 const READ_BACK = new Set(["wanted", "wantedOrigin", "wantedCallOrigin"]);
@@ -216,6 +237,131 @@ function readableFor(
   };
 }
 
+/** The columns of every relation the rules read from source, with the constants they compare each one to. */
+const SOURCE_COLUMNS = new Map<string, Set<Atom>[]>();
+for (const { body } of COMPLETE) {
+  for (const { relation, terms } of body) {
+    if (NOT_FROM_SOURCE.has(relation)) {
+      continue;
+    }
+    const columns = SOURCE_COLUMNS.get(relation) ?? terms.map(() => new Set());
+    SOURCE_COLUMNS.set(relation, columns);
+    terms.forEach((term, at) => {
+      if (term.type === "constant") {
+        columns[at]?.add(term.value);
+      }
+    });
+  }
+}
+
+/** Facts for any rule there is, over fewer values than `arbFacts` since most relations get none. */
+const arbAnyFacts = fc.array(
+  fc
+    .constantFrom(...SOURCE_COLUMNS)
+    .chain(([relation, columns]) =>
+      fc
+        .tuple(
+          ...columns.map((constants) =>
+            fc.constantFrom<Atom>("a", "b", "c", "0", ...constants),
+          ),
+        )
+        .map((row) => [relation, row] as [string, Tuple]),
+    ),
+  { minLength: 100, maxLength: 300 },
+);
+
+/** `TAKEN_OUT_QUESTION` has no answer of its own. It only makes `HOLDERS_QUESTION` find more, so asking it here would change that one's answer. */
+const STANDS_ALONE = ASKING_RELATIONS.filter(
+  (asking) => asking !== TAKEN_OUT_QUESTION,
+);
+
+/** A question of any kind. Only one kind asks about a pair. */
+const arbQuestions = fc.array(
+  fc
+    .tuple(
+      fc.constantFrom(...STANDS_ALONE),
+      fc.constantFrom("a", "b", "c"),
+      fc.constantFrom("a", "b", "c"),
+    )
+    .map(([asking, key, site]): [string, string[]] => [
+      asking,
+      asking === "wantedUnder" ? [key, site] : [key],
+    ]),
+  { minLength: 1, maxLength: 5 },
+);
+
+function ask(db: Database, asking: string, row: readonly string[]): void {
+  const [key, site] = row as [string, string];
+  if (asking === "wantedUnder") {
+    askResolutionUnder(db, [[key, site]]);
+  } else {
+    askResolution(db, [key], asking);
+  }
+}
+
+/** Every row the notes lead to from one question of the open group. */
+function rowsBehind(db: Database, asking: string, question: Tuple): string[] {
+  const group = openGroup(db, resolutionProgram());
+  const rows = new Set<string>();
+  group.walk(group.leadsOf(asking, [question]), (lead) => {
+    for (const row of group.rowsBehind(lead)) {
+      rows.add(row.join("|"));
+    }
+  });
+  return [...rows].sort();
+}
+
+/** Every row in a database that didn't come from source: its questions, and what the rules derived for them. */
+function rowsDerivedIn(db: Database): string[] {
+  const rows = new Set(
+    [...NOT_FROM_SOURCE].flatMap((relation) =>
+      db.facts(relation).map((row) => row.join("|")),
+    ),
+  );
+  return [...rows].sort();
+}
+
+/**
+ * One run over these facts, in which every question is a piece of work of
+ * its own: its answers, what it depended on, and the facts as a cache
+ * stores them. Each value counts as a file, so each is a key. With
+ * `closing`, the rows of one question are gone when the next is asked.
+ */
+function runOver(
+  facts: Array<[string, Tuple]>,
+  questions: Array<[string, Tuple]>,
+  closing: boolean,
+) {
+  const files = [...VALUES, ...MODULES];
+  const ledger = new DependencyLedger(files);
+  const db = new Database();
+  observeDemand(db, ledger);
+  const log = new FactLog(db, ledger);
+  log.startJoined();
+  for (const [relation, tuple] of facts) {
+    db.add(relation, tuple);
+  }
+  log.endJoined();
+  const work = questions.map(([asking, row]) => {
+    const alone = fill(facts);
+    ask(alone, asking, row.map(String));
+    const charge = noDependencies();
+    ledger.charging(charge, () => ask(db, asking, row.map(String)));
+    if (closing) {
+      closeGroup(db);
+    }
+    return { answers: JSON.stringify(answersFrom(alone)), charge };
+  });
+  return {
+    log,
+    stored: log.stored(files, new Map(), new Set()),
+    work: work.map(({ answers: found, charge }) => ({
+      answers: found,
+      dependencies: ledger.store(charge),
+    })),
+  };
+}
+
 /** Facts in, rules to fixpoint, answers out. */
 function answers(
   facts: Array<[string, Tuple]>,
@@ -348,6 +494,83 @@ describe("deriving the resolution rules on demand", () => {
       }),
       { numRuns: 200, seed: PROPERTY_SEED },
     );
+  });
+
+  it("gives a question in a group everything it derives alone, whatever it asks", () => {
+    // What work depended on is read from the rows behind its questions, so
+    // a row missing here is an edit that a later run doesn't notice.
+    fc.assert(
+      fc.property(arbAnyFacts, arbQuestions, (facts, questions) => {
+        const shared = fill(facts);
+        for (const [asking, row] of questions) {
+          ask(shared, asking, row);
+        }
+        for (const [asking, row] of questions) {
+          const alone = fill(facts);
+          ask(alone, asking, row);
+          expect(rowsBehind(shared, asking, row)).toEqual(rowsDerivedIn(alone));
+        }
+      }),
+      { numRuns: 150, seed: PROPERTY_SEED },
+    );
+  });
+
+  it("gives a question asked again in a later group everything it derives alone", () => {
+    // The answers are still there from the first time, and the rows behind
+    // them have to be found all the same.
+    fc.assert(
+      fc.property(arbAnyFacts, arbQuestions, (facts, questions) => {
+        const shared = fill(facts);
+        const askAll = () => {
+          for (const [asking, row] of questions) {
+            const group = openGroup(shared, resolutionProgram());
+            group.ask(asking, [{ key: row.join(" "), row }]);
+          }
+        };
+        askAll();
+        closeGroup(shared);
+        askAll();
+        for (const [asking, row] of questions) {
+          const alone = fill(facts);
+          ask(alone, asking, row);
+          expect(rowsBehind(shared, asking, row)).toEqual(rowsDerivedIn(alone));
+        }
+      }),
+      { numRuns: 150, seed: PROPERTY_SEED },
+    );
+  });
+
+  it("tells a later run to ask again when a relation's first row changes the answer", () => {
+    // A rule doesn't run while a relation it reads is empty, so the rows
+    // behind the question have to lead to the keys that a first row mentions.
+    let changed = 0;
+    fc.assert(
+      fc.property(arbFacts, fc.nat(), fc.boolean(), (facts, pick, closing) => {
+        const asked = facts.filter(([relation]) => ASKING.has(relation));
+        const questions = [...asked, ...asked];
+        const stated = facts.filter(([relation]) => !ASKING.has(relation));
+        const first = stated[pick % stated.length];
+        if (first === undefined) {
+          return;
+        }
+        const without = stated.filter(([relation]) => relation !== first[0]);
+        const before = runOver(without, questions, closing);
+        const after = runOver([...without, first], questions, closing);
+        const changes = {
+          files: new Set<number>(),
+          values: after.log.changedValues(new Set(), before.stored),
+          lookAgain: () => null,
+        };
+        before.work.forEach(({ answers: found, dependencies }, at) => {
+          if (found !== after.work[at]?.answers) {
+            changed += 1;
+            expect(stillValid(dependencies, changes)).toBe(false);
+          }
+        });
+      }),
+      { numRuns: 1000, seed: PROPERTY_SEED },
+    );
+    expect(changed).toBeGreaterThan(10);
   });
 
   it("leaves the chains nobody asked about alone", () => {

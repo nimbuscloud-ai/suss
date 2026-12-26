@@ -5,7 +5,7 @@ import { Project, SyntaxKind } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
-import { resolutionProgram, resolutionUnderProgram } from "@suss/resolution";
+import { resolutionProgram } from "@suss/resolution";
 
 import { createNodeTable } from "./extract.js";
 import { stateElementsWritten } from "./jsxWrites.js";
@@ -219,22 +219,20 @@ describe("restOf", () => {
 
 describe("the JSX rows and restOf", () => {
   it("are read by no rule, since a row exists only for a function some reader asked about", () => {
-    const readers = [resolutionProgram(), resolutionUnderProgram()]
-      .flatMap((program) => program.rules)
-      .filter((rule) =>
-        rule.body.some(
-          (literal) =>
-            "relation" in literal &&
-            [
-              "writesElement",
-              "jsxAttribute",
-              "jsxSpread",
-              "jsxChild",
-              "jsxParent",
-              "restOf",
-            ].includes(literal.relation),
-        ),
-      );
+    const readers = resolutionProgram().rules.filter((rule) =>
+      rule.body.some(
+        (literal) =>
+          "relation" in literal &&
+          [
+            "writesElement",
+            "jsxAttribute",
+            "jsxSpread",
+            "jsxChild",
+            "jsxParent",
+            "restOf",
+          ].includes(literal.relation),
+      ),
+    );
 
     expect(readers).toEqual([]);
   });

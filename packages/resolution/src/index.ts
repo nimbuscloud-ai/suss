@@ -2,7 +2,6 @@ export {
   type CalleeOutcome,
   calleeOutcomeOf,
   calleeOutcomes,
-  couldBeSettled,
   returnedOutcome,
   returnedValues,
   writtenSourcesOf,
@@ -41,7 +40,6 @@ export {
   EntryReuse,
   type FileChanges,
   factsKeptFrom,
-  fileOfKey,
   recordsToReplay,
   replayChanges,
   type StoredFileRecord,
@@ -76,6 +74,20 @@ export {
   type SlashBefore,
 } from "./mount.js";
 export {
+  type AskedNames,
+  type KnownCalls,
+  statementsOfBody,
+} from "./name-values/fromBody.js";
+export { type NamePoints, pointsOf } from "./name-values/points.js";
+export {
+  hasNoSource,
+  keyOfWrite,
+  NameValues,
+  type WrittenPoint,
+  type WrittenPoints,
+} from "./name-values/stated.js";
+export { declarationKeysOf } from "./nameDeclaration.js";
+export {
   type ChainReads,
   type NameReads,
   type OrderedWrite,
@@ -86,11 +98,16 @@ export {
 export {
   byFileAndPlace,
   bySourceOrder,
+  fileOfKey,
+  type KeyParts,
   type KeySpan,
+  nameOfKey,
   nodeOfKey,
+  partsOfKey,
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";
+export { ORDER_RULES, type Sureness } from "./order.js";
 export {
   type AssociationConstructor,
   addPackWords,
@@ -124,12 +141,12 @@ export {
   observeDemand,
   queryFacts,
   resolutionProgram,
-  resolutionUnderProgram,
   UNDER_QUESTION_ROW_BUDGET,
   UNDER_RUN_ROW_BUDGET,
   type UnderOutcome,
   underQuestionSpend,
 } from "./program.js";
+export { closeGroup, closeIfFull, openGroup } from "./questionGroup.js";
 export {
   keptVariants,
   plainKeyOf,
@@ -166,7 +183,13 @@ export {
 export { ELEMENTS_RUN_QUESTION, readElementsRun } from "./runsElement.js";
 export { explainResolvedKey, proofRules } from "./session.js";
 export {
+  couldBeSettled,
+  type SettlingFact,
+  settlingFacts,
+} from "./settlingFacts.js";
+export {
   answersFor,
+  earlierBuildsOf,
   givenBackFunction,
   resolvedFunctions,
   settledFunction,
@@ -223,6 +246,7 @@ export type {
   StepContext,
   StepPhrase,
 } from "./explain.js";
+export type { Statement } from "./name-values/statements.js";
 export type {
   ExplainResolvedKeyOptions,
   ExplainStats,
@@ -792,6 +816,20 @@ const STATED_RULES = [
       lit("objectOf", v("a"), v("cls")),
     ],
     "declared import finder",
+  ),
+
+  // A conditional is one of the class an arm of it is one of. An arm that
+  // comes to no class, like the missing `else` of Ruby's `find(id) if id`,
+  // makes no claim, the way a branch of a fallback doesn't.
+  rule(
+    "hop",
+    [v("x"), v("cls"), INSTANCE_STEP],
+    [
+      lit("conditionalBranch", v("x"), v("b")),
+      lit("reaches", v("b"), v("cls"), INSTANCE_STEP),
+      lit("objectValue", v("cls")),
+    ],
+    "instance in one arm",
   ),
 
   // A block opened over a library's own constructor. The pack says
@@ -1914,12 +1952,14 @@ const STATED_RULES = [
   // A function written on an object, called off it: `client.get(o)`.
   // The receiver comes from the object through `refersToObject`, not from
   // `objectOf`: a walk from every reader of the name was most of a run.
+  // It comes before `holdsProperty`, because a question about the call
+  // would otherwise join every property of that name in the project.
   rule(
     "callsFunction",
     [v("r"), v("f")],
     [
-      lit("holdsProperty", v("obj"), v("n"), v("f")),
       lit("refersToObject", v("o"), v("obj")),
+      lit("holdsProperty", v("obj"), v("n"), v("f")),
       lit("readsProperty", v("c"), v("o"), v("n")),
       lit("call", v("r"), v("c")),
     ],
@@ -2629,6 +2669,30 @@ function argumentAnswers(asking: string): Rule[] {
 }
 
 /**
+ * A parameter that may be written again counts as an unread argument until
+ * some call passes it a value, since the write says nothing about callers.
+ */
+function passedOrWrittenAnswers(asking: string): Rule[] {
+  const through = [
+    lit(asking, v("x")),
+    lit("writtenThroughParameter", v("x"), v("p")),
+    lit("passedOrWritten", v("p")),
+  ];
+  return [
+    rule("wantedArgumentPassed", [v("x"), v("p")], through),
+    rule(
+      "wantedArgumentSettled",
+      [v("x"), v("p")],
+      [
+        ...through,
+        lit("passesArgument", v("r"), v("p"), v("a")),
+        lit("isWrittenAs", v("a"), v("z")),
+      ],
+    ),
+  ];
+}
+
+/**
  * What a value is written as, and what reading it needs besides: the
  * fallbacks the walk passed, the members a property read finds or sees
  * overridden, and the returns and arguments a value's answers come
@@ -2643,6 +2707,7 @@ function writtenAnswers(asking: string): Rule[] {
     ),
     ...callReturnAnswers(asking),
     ...argumentAnswers(asking),
+    ...passedOrWrittenAnswers(asking),
     rule(
       "wantedFallbackBehind",
       [v("x"), v("f")],
@@ -3477,19 +3542,4 @@ export const RESOLUTION_QUESTIONS = [
 /** The relations `RESOLUTION_QUESTIONS` answers into. */
 export const ANSWER_RELATIONS = [
   ...new Set(RESOLUTION_QUESTIONS.map((r) => r.head.relation)),
-];
-
-/**
- * The ones of those a caller asks under one allocation site.
- *
- * They are listed apart because leaving them out of what a program has
- * to answer drops the whole second closure from it. A run that never
- * mentions a context would otherwise carry a thousand rewritten rules
- * it can never fire, and the engine reads every rule once a round.
- */
-export const UNDER_ANSWER_RELATIONS = [
-  "wantedIsWrittenAsUnder",
-  "wantedComesToUnder",
-  "wantedObjectOfUnder",
-  "wantedFallbackBehindUnder",
 ];

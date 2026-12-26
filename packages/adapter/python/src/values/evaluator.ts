@@ -11,7 +11,7 @@
  */
 
 import { writtenValueRef } from "@suss/extractor";
-import { nodeOfKey, noteKeyRead } from "@suss/resolution";
+import { fileOfKey, nodeOfKey, noteKeyRead } from "@suss/resolution";
 import { Evaluator, force, literalOf, writtenLiteralOf } from "@suss/values";
 
 import { enclosingFunction, field } from "../ast.js";
@@ -20,7 +20,6 @@ import {
   constructionSites,
   evaluatedAsOf,
   evaluatedAsUnder,
-  evaluatingUnderSite,
   originsOf,
   resolveCalls,
   settledFunction,
@@ -28,7 +27,12 @@ import {
   writtenOrFallbackOf,
   writtenValuesOf,
 } from "../facts/resolve.js";
-import { parameterShapes, readKey } from "../facts/values.js";
+import {
+  localWithValue,
+  parameterShapes,
+  parameterWrittenAgain,
+  readKey,
+} from "../facts/values.js";
 import { bindModule } from "../scope.js";
 import { HTTP_STATUS } from "../stdlib/httpStatus.js";
 import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
@@ -218,10 +222,37 @@ export function writtenNodesOf(
   ) {
     return [];
   }
-  return writtenValuesOf(db, key).map((answer) => {
+  return valuesWrittenAs(db, bound, node, key).map((answer) => {
     noteKeyRead(db, answer);
     return nodeOfKey(bound.roots, answer);
   });
+}
+
+/**
+ * The expressions the rules say a node was written as. A local with one
+ * value has the key of that value, and the rules never list a value among
+ * what it was itself written as.
+ */
+function valuesWrittenAs(
+  db: Database,
+  bound: BoundProject,
+  node: PyNode,
+  key: string,
+): string[] {
+  const written = writtenValuesOf(db, key);
+  return written.length === 0 && valueOfLocal(bound, node, key) !== null
+    ? [key]
+    : written;
+}
+
+/** The expression a local was given, when its reads have that expression's key. */
+function valueOfLocal(
+  { roots }: Pick<BoundProject, "roots">,
+  name: PyNode,
+  key: string,
+): PyNode | null {
+  const value = name.type === "identifier" ? nodeOfKey(roots, key) : null;
+  return value === null || value.id === name.id ? null : value;
 }
 
 /**
@@ -261,6 +292,16 @@ export function nodeOfResolutionKey(
 ): PyNode | null {
   const bound = db === undefined ? undefined : projects.get(db);
   return bound === undefined ? null : nodeOfKey(bound.roots, key);
+}
+
+/** What the source calls the value at a key, when a local's reads have the key of the local's value. */
+export function localWithKey(
+  key: string,
+  db: Database | undefined,
+): string | null {
+  const file = fileOfKey(key);
+  const root = db === undefined ? undefined : projects.get(db)?.roots.get(file);
+  return root === undefined ? null : localWithValue(file, root.tree, key);
 }
 
 /** A place a name comes from, and whether it is a file of the run. */
@@ -327,7 +368,7 @@ export function constructionBehind(
     return NOTHING_BUILT;
   }
 
-  const built = writtenValuesOf(db, key)
+  const built = valuesWrittenAs(db, bound, node, key)
     .map((answer) => {
       noteKeyRead(db, answer);
       return constructionAt(answer, bound.roots);
@@ -403,15 +444,11 @@ export function evaluatedValue(
   site?: string,
   arms?: ReadonlyMap<string, number>,
 ): Value {
-  const evaluator = evaluatorFor(node, db);
-  const taking = arms === undefined ? {} : { arms };
-  if (site === undefined) {
-    return force(evaluator.evaluate(node, taking));
-  }
-
-  const underSite = (): Value =>
-    force(evaluator.evaluate(node, { site, ...taking }));
-  return db === undefined ? underSite() : evaluatingUnderSite(db, underSite);
+  const taking = {
+    ...(site === undefined ? {} : { site }),
+    ...(arms === undefined ? {} : { arms }),
+  };
+  return force(evaluatorFor(node, db).evaluate(node, taking));
 }
 
 /**
@@ -592,6 +629,13 @@ function projectOver(
     return nodeOfKey(rootsByFile, answer);
   };
 
+  const localsValue = (node: PyNode): PyNode | null => {
+    const key = node.type === "identifier" ? keyOf(node) : null;
+    return key === null
+      ? null
+      : valueOfLocal({ roots: rootsByFile }, node, key);
+  };
+
   const context: EvaluationContext = {
     leavesArgumentsAlone: argumentsLeftAloneIn(
       db,
@@ -599,13 +643,20 @@ function projectOver(
       fileOf,
       calleeOrigin,
     ),
-    writtenTo: (node) => answerFor(node, (key) => writtenOrFallbackOf(db, key)),
+    writtenTo: (node) =>
+      answerFor(node, (key) => writtenOrFallbackOf(db, key)) ??
+      localsValue(node),
     evaluatedAs: (node, site) =>
+      localsValue(node) ??
       answerFor(node, (key) =>
         site === undefined
           ? evaluatedAsOf(db, key)
           : evaluatedAsUnder(db, key, site),
       ),
+    parameterWrittenAgain: (read) => {
+      const file = read.type === "identifier" ? fileOf(read) : null;
+      return file === null ? null : parameterWrittenAgain(file, read);
+    },
     callable: (call) => {
       const callee = field(call, "function");
       const key = callee === null ? null : keyOf(callee);

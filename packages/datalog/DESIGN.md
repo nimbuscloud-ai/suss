@@ -12,6 +12,12 @@ The [README](./README.md) says what `@suss/datalog` is for.
 3. **Negation must be sound.** The engine checks that the rules
    stratify. Every variable in a negated literal must be bound by an
    earlier positive literal.
+4. **A rule can compare two bound values.** `less`, `atMost` and
+   `differs` make a literal the join works out instead of looking up.
+   Both variables have to be bound by positive literals of the same
+   body. New facts can't change what a comparison comes to, so it adds
+   no strata, and a rule set that uses one can still resume and still be
+   asked on demand.
 
 ## What it does to stay quick
 
@@ -131,8 +137,8 @@ there and no other literal is read. A rule like `out(x, y) :- asked(x),
 wide(x, y), narrow(x, y)` reads one narrow row and then one wide row,
 whichever way it was written. A fixed order that put `wide` second would
 read every wide row for `x` and then reject all but one. A negated
-literal only filters, so the join checks it as soon as its variables
-are bound. A literal that shares no bound variable is scanned only when
+literal or a comparison only filters, so the join checks it as soon as
+its variables are bound. A literal that shares no bound variable is scanned only when
 nothing else is left. The join produces the same rows in any order, so
 the ordering changes what a round costs and leaves what it derives
 alone. An evaluation with a tag algebra joins in the same order, and a
@@ -414,13 +420,12 @@ because a fact leaving the database can remove a conclusion drawn
 anywhere. With `clearRelations` the next run resumes. It empties each
 relation in one step, dropping the facts, the trie and the column
 indexes together, and leaves the database as retracting every fact
-one at a time would. A caller that asks one question at a time clears
-after each one, so every question starts from empty demand relations. By passing these
-relations, the caller promises that nothing outside them was derived
-from them. That is true of the relations `deriveOnDemand` restricts. Every one of them is derived under a demand fact, and only
-the relations you listed as complete read from them. The complete
-relations keep what they already contain, which is the answers you have
-read.
+one at a time would. By passing these relations, the caller promises
+that nothing outside them was derived from them. That is true of the
+relations `deriveOnDemand` restricts. Every one of them is derived under
+a demand fact, and only the relations you listed as complete read from
+them. The complete relations keep what they already contain, which is
+the answers you have read.
 
 The resume also needs every cleared row to come back when a later
 question needs it. A complete relation has no demand of its own, so a
@@ -446,6 +451,56 @@ rule("answer", [v("x"), v("z")], [
 ]);
 ```
 
+### Keeping the rows of many questions
+
+Clearing after every question derives the same rows many times when the
+questions overlap. A caller can keep them for a while and clear once
+there are too many. A question then finds part of its chain already
+there, so the new rows no longer show what it depended on. For that the
+database keeps notes of which row led to which:
+
+```ts
+const notes = new LeadNotes(planLeads(program, new Set(["asked"])));
+db.leadNotes = notes;
+
+db.add("asked", ["a"]);
+evaluate(db, program.rules);
+db.add("asked", ["b"]); // the chain from b is part of the one from a
+evaluate(db, program.rules);
+
+const start = notes.leadOf(db.relationOf("asked"), ["b"]);
+notes.walk([start], (lead) => {
+  notes.rowsBehind(db, lead); // b's rows, and nothing from a alone
+});
+```
+
+A rule that passes demand on, or fills in an answer, notes the row it
+started from beside the row it derived: the question led to the demand
+on `b`, and that one to the demand on `c`. A rule that reads the
+question starts there, even when the question is last in its body. The
+rows that fill in a demand are the most by far, and they get no notes. A
+demand row says which columns it fixes, so `rowsBehind` finds its rows
+with one lookup.
+
+The rows found this way are the ones the question derives in a database
+of its own. A property test compares the two over random rules, facts
+and questions, also with facts that arrive between two questions. If
+facts alone can fill a demand, the notes miss the rows behind it,
+because no question led there, so `resolutionProgram` refuses such
+rules.
+
+An answer stays after a clear, and a note on it would keep all the rows
+it leads to in memory. So call `forget` when you clear, and start the
+next questions with a new `LeadNotes`.
+
+A question with a row budget can run out of it while other questions'
+rows are there. The evaluation takes its own rows back, but a retract
+sends the rules back to the base facts. `settledBefore` remembers that
+the rules had seen everything up to that point, and lets them go on
+from there once the question itself is out again.
+
+### Separate relations for facts and conclusions
+
 Keep the facts you add and the facts the rules derive in separate
 relations. When a conclusion is taken back, the engine cannot tell the
 two apart. Most Datalog is written with them split anyway.
@@ -465,12 +520,13 @@ each time.
 ### Reading what the rules are waiting on
 
 A caller can also read the demand. `program.demands` lists each demand
-relation, the relation it serves, and which of that relation's columns
-a demand row fixes, in column order:
+relation, the relation it serves, which of that relation's columns
+a demand row fixes, in column order, and the relation the rules put the
+rows in that were asked for:
 
 ```ts
 program.demands;
-// [{ relation: "reaches", bound: [true, false], demand: "wanted:reaches" }]
+// [{ relation: "reaches", bound: [true, false], demand: "wanted:reaches", fills: "reaches" }]
 db.facts("wanted:reaches"); // [["a"], ["b"], ["c"]]
 ```
 
@@ -479,73 +535,6 @@ load next. Evaluate, read the demand rows on the relation whose base
 facts come from somewhere else, fetch those, evaluate again, and stop
 when no demand row is new. The rules then determine what gets loaded,
 and the caller never has to guess how far a chain runs.
-
-### Telling whether an answer read before is still right
-
-A caller that asks the same question again after facts arrived
-elsewhere can skip the work when none of those facts could change the
-answer. `noteReads` runs the question and notes what the join looked
-up. Each lookup is a relation, a column, and the value the join wanted
-there. A relation the join read whole, or found empty when deciding
-whether a rule could run at all, is noted whole. When the question
-ends, it counts the facts each lookup finds. Later, `unchangedIn`
-counts again and says whether every count is the same.
-
-```ts
-const skipped = new Set([...program.demandDriven, "asked"]);
-const { value, reads } = noteReads(db, skipped, () => {
-  db.add("asked", ["a"]);
-  evaluate(db, program.rules);
-  return db.lookup("answer", 0, "a");
-});
-clearRelations(db, program.rules, [...skipped]);
-
-db.add("edge", ["m", "o"]);
-evaluate(db, program.rules);
-reads?.unchangedIn(db); // true: the chain from a never looked up m
-db.add("edge", ["c", "d"]);
-evaluate(db, program.rules);
-reads?.unchangedIn(db); // false: it looked up what leaves c
-```
-
-Here is why a fact nothing looked up cannot change the answer. Suppose
-asking again would derive something new, and take the first rule
-application in that derivation that uses a new fact. Every other fact
-in that application was there the first time, and at least one of them
-was derived during the question, because the skipped relations started
-empty. When the last of them arrived, the join ran the rule with the
-same bindings and reached the new fact's literal in one of three ways.
-It looked the literal up by a column the new fact agrees with, it read
-the relation whole, or it found the relation empty and skipped the
-rule. All three are noted, so the new fact changes a count.
-
-One column per lookup is enough, because a fact that would join agrees
-with every column the join fixed. The join notes a column a variable
-fixed before one written as a constant, since a constant such as a
-node's kind matches facts from every file. When the join reads a
-literal before a round's new facts, it notes each new fact's value for
-the variable the two share, which is the lookup it would have made
-the other way round.
-
-The argument needs four things, and the first two are checked for you.
-The skipped relations have to be empty when the question starts and
-when the answer is checked. Otherwise the question could build on facts
-nothing noted, so `noteReads` returns null reads in the first case and
-`unchangedIn` says no in the second. Nothing may be retracted from a
-noted relation, which also lets one sum of the counts stand for all of
-them, and `unchangedIn` says no after a retraction. The rules may not
-use negation, which `deriveOnDemand` already refuses. Last, evaluate
-after adding facts and before checking, since a fact added since the
-last evaluation has not yet reached the relations kept between
-questions.
-
-A question tends to look the same values up in many columns: one that
-follows a value through a TypeScript project looks up about 950 values
-across about 40 columns, 7,000 lookups in all. So the reads keep each
-value once, as a reference to the atom the facts already contain, and
-each column keeps a bit per value. Nothing is indexed by lookup. A
-check first adds up the sizes of the relations read, and counts the
-lookups again only when one of those relations has grown.
 
 The fact sets one extraction produces run to thousands of tuples. If
 they grow far past that, replace this evaluator and keep the rule data

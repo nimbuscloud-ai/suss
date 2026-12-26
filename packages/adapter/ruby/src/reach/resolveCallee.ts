@@ -44,7 +44,11 @@ import {
   SENDING_METHODS,
   TAP_METHOD,
 } from "../facts/languageWords.js";
-import { RUBY_PROGRAM, resolveValues } from "../facts/resolve.js";
+import {
+  RUBY_PROGRAM,
+  RUBY_SETTLING_FACTS,
+  resolveValues,
+} from "../facts/resolve.js";
 import {
   classLocalsAt,
   nodeId,
@@ -273,7 +277,8 @@ export function resolveMethodOn(
     method,
     onClassItself: readsOffClassItself(
       receiver,
-      key,
+      site.file,
+      site.method,
       classLocalsFor(receiver, site),
     ),
   };
@@ -392,7 +397,8 @@ function sendFits(
       ? inClassMethod(site, ctx)
       : readsOffClassItself(
           receiver,
-          readKey(site.file, receiver, site.method),
+          site.file,
+          site.method,
           classLocalsFor(call, site),
         );
   return (target) =>
@@ -493,7 +499,8 @@ export function mightReadAsACall(
     return true;
   }
   return (
-    spelling.kind === "receiver" && couldBeSettled(ctx.facts, spelling.key)
+    spelling.kind === "receiver" &&
+    couldBeSettled(ctx.facts, spelling.key, RUBY_SETTLING_FACTS)
   );
 }
 
@@ -571,7 +578,8 @@ function spellingFor(call: RbNode, site: CallSite): CalleeSpelling {
     method: methodName,
     onClassItself: readsOffClassItself(
       receiver,
-      key,
+      site.file,
+      site.method,
       classLocalsFor(call, site),
     ),
   };

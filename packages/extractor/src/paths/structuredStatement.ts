@@ -77,6 +77,8 @@ export interface CaseGroup<Cond> {
 export interface LoweredStatementParts<Cond> {
   readonly exitKind: ExitKind;
   readonly callbacks?: readonly StatementBlock<Cond>[];
+  /** Functions the statement gives back. They run once the unit is done, so their branches aren't the unit's. */
+  readonly later?: readonly StatementBlock<Cond>[];
   /**
    * The lines a loop or a try is written on, from its first line to the
    * end of its body. Without them, a branch cannot say which calls in a
@@ -127,6 +129,12 @@ export type StructuredStatement<Cond = unknown> =
       /** Display text for the loop header. The engine builds two synthetic conditions out of it: "some iteration of: ..." and "loop exited via ...: ...". */
       readonly condition: ConditionHandle<Cond>;
       readonly body: StatementBlock<Cond>;
+      /**
+       * Set for a loop without an end of its own, like `while True`. What
+       * comes after it runs only when a `leave` jumps out to a block, or a
+       * handler catches something.
+       */
+      readonly isEndless?: true;
     })
   | (LoweredStatementParts<Cond> & {
       readonly kind: "try";
@@ -155,8 +163,28 @@ export type StructuredStatement<Cond = unknown> =
       readonly site?: unknown;
     })
   | (LoweredStatementParts<Cond> & {
+      /** Statements that a `leave` can jump out of. The path goes on with what comes after them. */
+      readonly kind: "block";
+      readonly body: StatementBlock<Cond>;
+      /** What a `leave` refers to the block by. */
+      readonly site: unknown;
+    })
+  | (LoweredStatementParts<Cond> & {
       readonly kind: "exit";
-      readonly exit: "return" | "throw" | "break" | "continue";
+      /** `quit` ends the process, so no handler and no cleanup around it runs. Its `exitKind` is `return`. */
+      readonly exit:
+        | "return"
+        | "throw"
+        | "quit"
+        | "break"
+        | "continue"
+        | "leave";
+      /**
+       * For a `leave`, the `site` of the block it jumps out of. It's left
+       * out when the path ends a round of a loop or the loop itself, since
+       * the engine goes on after a loop however the loop ended.
+       */
+      readonly site?: unknown;
       /**
        * For a throw, the tries around it whose handlers may catch it,
        * innermost first. A path that ends here goes on into each handler

@@ -280,6 +280,103 @@ The order of the statements counts. A guard above the statement that changes the
 
 tree-sitter hands back a fresh wrapper object every time a child is read, so two reads of one node are never `===` and a plain `Set` or `Map` keyed on a node matches nothing. Use `NodeSet` and `NodeMap`, which key on the node id. `npm run check:style` fails a build that keys either one on a node.
 
+## The body of a function
+
+`src/body/` turns a file into bodies: one for the file, and one for each
+function, class and generator expression in it. The README in
+`packages/resolution/src/body` says what a body is, and these are the
+parts that are special to Python.
+
+```python
+ids = [row.id for row in rows if row.ok]
+```
+
+```
+~ write t1 = []
+~ loop over rows
+    declare row
+    write row = item
+    if row.ok is true
+    ~ write next place of t1 = row.id
+  write ids = t1
+```
+
+- A comprehension is a loop with a variable of its own. A generator
+  expression is a function that gets its first collection, because its
+  loop runs when somebody asks for a value.
+- A `with` is a `try`. Whether it goes on after an error is up to its
+  object, `handler for what t1 decides`.
+- A default value runs where the `def` is, so it's kept in a variable
+  unless it's a literal. The function starts with an `if` for each one.
+- A class body is a body too. A function in the class doesn't see its
+  names, and neither does a comprehension.
+- `match` is a `switch`. A body can't ask how long a list is, so
+  `case [first, second]:` has a test that suss doesn't know the result of.
+- `except*` is `unknown`, because more than one of them can run for one
+  error. suss then expects any part of the `try` to run any number of
+  times, in any order.
+
+`kinds.ts` lists every kind of node in the grammar, and a test fails when
+a new version of the grammar has one that isn't there.
+
+## What a rewritten name has at each read
+
+```python
+router = APIRouter(prefix="/v1")
+
+@router.get("/ping")      # the first router
+def ping(): ...
+
+router = APIRouter(prefix="/v2")
+app.include_router(router) # the second one
+```
+
+A local that one assignment gives its value has the key of that value
+wherever it's read, also in a function inside. In `case = get_case(id)`,
+every read of `case` has the key of the call. The local has no fact of its
+own, and no rule has to follow it. These names keep a key of their own:
+
+- a parameter, and what a `for`, a `with` or an unpacking gives, because
+  there's no expression for the value
+- a name at the top of a module, because other files import it by name
+- a local with a type, `case: Case = get_case(id)`, because the type is a
+  fact about the name
+- another name for a name, `kept = case`, because a summary may show what
+  the source calls the value, and two locals can't share one key for that
+
+`localWithValue` gives the local that a value's key belongs to. A pack may
+ask how something is written: whether a call is chained on another one in
+place, or whether an argument is a name. For such a question the answer is
+still the local.
+
+`suss ask why` shows the step through every local, so its session keeps a
+key and a `binds` for each of them (`keepEveryName`).
+
+Each read of a name that a function or a module writes more than once is
+a key of its own, and binds to what the name has there. The answer comes
+from the function's body. The resolution package's DESIGN.md describes
+the walk that works it out.
+
+- A method can run from the first mention of its class on, and a
+  function or a lambda from the first mention of its name. One with a
+  decorator can run from where it's written, since the decorator is
+  given it.
+- A `with` whose manager is `suppress`, `assertRaises` or
+  `assertRaisesRegex` may leave its body early. suss takes any other
+  manager to let an exception through.
+- A name keeps one key for all its reads when an `import` in the file
+  gives it a value, since the walk doesn't list imports as writes.
+- A comprehension's variable isn't the function's, even when they have
+  the same name. Each of its reads gets an element of its own loop.
+- A name that a class body writes belongs to the class, so reads of it
+  aren't the function's either.
+- What another file imports is still the name as a whole: the last write
+  when every write is a statement of the module, and any of them when one
+  is in a branch.
+
+`tools/differential` runs random programs under python3 and checks that
+every value a read got is one the walk lists.
+
 ## What a body calls out to
 
 A pack declares the requests its library sends with `@suss/recognize`'s `httpRequests`, which compiles to the pack's `requestRecognizers`. The recognize package's DESIGN.md, under "A request a library sends", says how a chain reads one call.

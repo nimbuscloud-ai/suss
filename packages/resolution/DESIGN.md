@@ -15,9 +15,11 @@ Every adapter keys an expression on its node: the file path and the
 node's start and end offsets. The TypeScript adapter keys a name that
 way too, and links each reference to its declaration with `binds`. The
 Python and Ruby adapters key a name on the scope that declares it plus
-the name, so every read of one name is the same key and needs no
-`binds` row. `refersToParam` accepts both spellings of a parameter
-read. A position or a count is written as a decimal string.
+the name, so every read of a name written once is the same key and needs
+no `binds` row. Each read of a name written more than once is keyed on
+its node, except a Ruby constant's. `refersToParam`
+accepts both spellings of a parameter read. A position or a count is
+written as a decimal string.
 
 A line that ends by naming adapters is a fact only those adapters
 emit. The rest come from all three.
@@ -166,7 +168,14 @@ Names:
 
 ```
 binds(x, y)                 the name x is declared as y, or x is a
-                            reference to the declaration y
+                            reference to the declaration y. A read of a
+                            name written more than once binds to the
+                            value it has there, or to the join of the
+                            writes that may have given it one
+readsName(r, x)             the read r of a name written more than once
+                            is a read of x. No rule follows it, since r
+                            binds to one of x's values.
+                            declarationKeysOf reads it (TypeScript)
 endsHolding(x, y)           the name x is written more than once and
                             is left with y once the writes have run.
                             valueLeftByWrites picks y
@@ -177,6 +186,12 @@ writesAllStated(x)          every write to x states a value, so the
 writesUnstated(x)           a write to x states no value at all. The
                             value readers in this package read it, and
                             no rule does
+builtAgain(x, y)            x and y are two writes to one name that
+                            build the same thing, y the later one. When
+                            both are answers, answersFor sets x aside,
+                            and no rule reads it
+passedOrWritten(p)          a read of the parameter p can have what a
+                            caller passed or what a later write gave it
 fallbackBranch(x, b)        x is a fallback expression, a || b or
                             a ?? b, or a or b in Python and Ruby, and b
                             is one of its branches. Python also states
@@ -187,8 +202,9 @@ conditionalBranch(x, b)     x is a conditional expression and b is one
                             used as a value. Every language keeps a
                             conditional a written value, which the value
                             evaluator reads with its test, so only
-                            passedOn and a call through a table read
-                            in a branch read this
+                            passedOn, a call through a table read in a
+                            branch, and the step to the class an arm is
+                            one of read this
 instanceOf(x, cls)          x is one of cls, and nothing says which: a
                             method's receiver, or a name Python
                             annotates with a type. cls can be a name
@@ -855,6 +871,140 @@ Two cases keep both methods. A class with two bases that each write the
 method, where Python's method order would pick the first, and a Ruby
 class whose included modules both write it.
 
+## What a name has at each read
+
+```ts
+let url = base;
+if (isTest) {
+  url = mock;
+}
+fetch(url); // base or mock
+url = other;
+log(url); // other
+```
+
+A name written more than once has a different value in different places,
+so each read of it is a key of its own. The code in `name-values/` walks
+a body once and says where each read got its value. That is one write, or
+a join, which is the point where paths that wrote different values meet.
+
+```
+binds(fetch's url, join)    mayHold(join, base)
+binds(log's url, other)     mayHold(join, mock)
+                            writesAllStated(join)
+```
+
+A join can lead to another join, so a long body with many branches has
+about as many rows as it has writes and branches. Joins that lead to
+each other, as the ones of nested loops do, become one, and following
+`mayHold` from a join always ends.
+
+When every write behind a join builds the same thing, the answer is the
+last of them. The join still leads to each one, because each builds an
+object of its own, and a route added to the first router is served even
+when a later line may build another. The walk states `builtAgain` for
+the earlier ones, and `earlierBuildsOf` gives them to a reader that
+collects what is done to an object.
+
+Some writes give a value the source doesn't write out, such as a loop's
+target. Such a write has a key of its own, the target's with a `=` after
+it, so that an adapter can say `elementOf` or `entersAs` about it. The
+read, or the join, then has `writesUnstated`.
+
+The walk goes through the few statements in `statements.ts` in order,
+with one point for each name. `statementsOfBody` makes them from the
+function's body, which `src/body/README.md` describes. Syntax that the
+body doesn't know may run any part of itself, so nothing written before
+it is hidden.
+
+- At the top of a loop a name has a join of what it had before the loop
+  and what the end of a round leaves in it.
+- A `catch` starts with a join of every value a name had in the `try`,
+  since a call anywhere in there may throw. What a `finally` leaves alone
+  has the value from the way into it.
+- A function can run at any time once it exists. It starts with what a
+  name had where the function was made and with every write after that.
+  What it writes to a name from outside can land after any other write,
+  so each later read of the name lists it. A function with a name exists
+  from the first statement of its scope that mentions the name, since
+  nothing can call it sooner. In Python and Ruby a `try` or a loop isn't
+  a scope, and code after it can call a function made in it. Such a
+  function exists from where it is written.
+
+Two methods check the walk. `reachingWrites.ts` works out the same
+answer with sets of writes, which costs too much to run on a project,
+and the tests compare the two on random programs. Python and Ruby are
+also checked with random programs in the language itself. A test runs
+them, and every value a read got has to be on the walk's list.
+
+## What runs before what
+
+```ts
+app.use(cors());
+app.use("/admin", requireAdmin);
+app.get("/admin/users", listUsers);
+app.use(rateLimit());
+```
+
+`requireAdmin` runs before `listUsers` and can refuse the request.
+`rateLimit` is registered later, so it can't. `ORDER_RULES` work out what
+runs before a given thing, for anything whose parts run in a known order:
+what an app registers, the callbacks of a class, the lines of a function.
+These facts describe such a sequence:
+
+```
+part(x, s, n)               x is the nth part of the sequence s
+opens(x, s, sure)           x runs the sequence s, always, sometimes,
+                            or at a time nobody knows. An `if` opens
+                            its arms, a loop its round, and a line that
+                            makes a function opens that function's body
+writtenIn(s, x, sure)       x is the only part that runs s, so whatever
+                            is in s got there through x
+repeats(s, a)               s can run again with the same a, as a loop's
+                            round does for a name declared outside it
+unordered(s)                nothing says in which order s runs its parts
+skips(r, y)                 y doesn't apply to the run r, as a guard on
+                            another path doesn't
+```
+
+A question says what it is about. `asksAbout(r, a)` is a run to ask for
+and `affects(y, a)` is a part that matters to it, so the rules leave out
+every part that has nothing to do with `a`:
+
+```
+before(r, y, sure)          y runs before the run r
+```
+
+`sure` is `always`, `sometimes`, `earlierRound` or `notKnown`. An
+earlier round is kept apart from this one, because a later line of this
+round still comes after what the round before did. A function made in one
+round may run at any point of a later round, so everything in the round
+is `notKnown` for it.
+
+Whether `opens` says always or sometimes matters where a path can leave:
+
+- An arm that returns isn't opened by its `if`, since nothing after the
+  `if` runs after that arm. Whatever the arm goes on to opens it: a
+  `break` goes on after the loop, and in a `try` the `catch` and the
+  `finally` come after what the arm did.
+- A block with a label that some path leaves early is opened `sometimes`,
+  because that path skips the rest of it.
+- An arm that never ends, as a loop that serves for ever, is still opened
+  `sometimes`. Nothing comes after it, but a function made earlier can
+  run while the arm does.
+
+An app's registrations use the same facts. Each `app.use` and `app.get`
+is a part of the app's sequence, and mounting a router opens the
+router's sequence. A guard that `affects` requests and comes `before` a
+route can refuse it.
+
+The rules use negation, and a question asked on demand can't. A caller
+puts the facts of one body in a database of their own, evaluates the
+rules there, and copies the rows it asked for. No adapter states these
+facts yet. What a name has at a read comes from the walk under "What a
+name has at each read", which costs less than these rules do and tells
+which writes a later one hides.
+
 ## What an instance reads
 
 A class body can assign two kinds of value, and they reach an instance
@@ -1217,13 +1367,12 @@ every caller. Conditions are not evaluated either, so
 `comesToUnder` and `objectOfUnder` read the answers. `objectOfUnder`
 returns a site, because a context is a site, and `objectOf` does not.
 
-The three questions run on their own program, `resolutionUnderProgram`.
-Because the ordinary program does not have to answer them, the rewrite
-drops every rule behind them there, and a run that never mentions a
-context derives none of the second closure. This matters because the
-engine reads every rule once a round. The thousand rules the rewrite
-makes of `reachesUnder` took two and a half times the wall time of a
-whole extraction when they were measured.
+The three questions are part of the same program as all the others, so
+a language has one program. A run that never mentions a context pays
+nothing for the second closure, since the engine only runs a rule when
+one of the relations it reads has new rows. Two programs over one
+database would each derive the same rows, because a program knows
+nothing about what the other one derived.
 
 The closure is written with the walk so far first and the next hop after
 it: `reaches(x, z) <- reaches(x, y), stepsTo(y, z)`. The order matters
@@ -1383,8 +1532,7 @@ about is among them.
 
 Following those calls is what makes asking where a name came from
 expensive. `callsInto` walks every call the function makes, then every
-call those functions make, and a question's walk is cleared once it is
-answered, so the next question walks it again. `wantedOrigin` derives
+call those functions make. `wantedOrigin` derives
 it for the TypeScript store, which reads which library a project's own
 decorator calls into. A reader that wants only where the name came from
 and what it comes to asks `wantedNameOrigin`, which gives the same
@@ -1995,6 +2143,23 @@ by the value asked about: `wantedSourceHop`, `wantedSourceRead`,
 the members. `sourceLeavesOf` rebuilds the walk from them and returns
 each place it ended, with the path of properties read on the way.
 
+Two ways can lead to the same member, and each gives a place:
+
+```ts
+let body = await res.json();
+if (isWrapped) {
+  body = body.data;
+}
+return body.items; // `items` or `data.items` of the response
+```
+
+Both ways end at `res.json()`, one with an empty path and one with
+`data`, so the answer has that member twice. A reader that needs one
+place can tell that there isn't one. In a loop, `page = page.next` makes
+the path longer every time round, and the walk goes round once. A run of
+`out = out.data || out` doubles the paths at each line, so the walk
+follows at most eight paths to one member.
+
 A parameter ends the walk whatever steps lead on from it. A parameter
 of the unit is an input, and the adapter writes it as an `input`
 value. A parameter of a helper the walk entered through a call's
@@ -2122,6 +2287,14 @@ caller (`wantedArgumentParam`). `writtenAnswersFor` gives the value no
 answer when an argument is in the first and in neither of the others.
 The check is in the reader for the same reason as the check on a call's
 returns: the demand rewrite refuses the negation a rule would need.
+
+A parameter can also be written again in its own function, as in
+`if path is None: path = "/orders"`. A read after that has either what
+the caller passed or `/orders`. When suss doesn't know any caller, the
+only answer the rules can give is `/orders`, and the parameter can still
+be anything. The adapter states `passedOrWritten(p)` for such a
+parameter, the question lists it under `wantedArgumentPassed`, and it
+counts as settled once a call passes it something the rules can read.
 
 A caller that passes on its own parameter makes no claim, as for types.
 The difference from types is that every parameter on the way is
@@ -2402,6 +2575,39 @@ functions take a `describe` callback that turns an atom into source
 terms. `renderExplanation` turns the flattened chain into printable
 lines. `suss ask 'why does … reach …'` runs this whole pipeline.
 
+## Questions share their rows
+
+A question about `run` and one about `again` in the code below walk the
+same alias to the same function:
+
+```ts
+const run = load;
+const again = run;
+```
+
+The second question finds the walk from `run` already derived and adds
+one hop to it. Most questions of a run overlap this way, since a helper
+or a base class is behind many values.
+
+The rows can't stay for a whole run, because a large project would need
+many times its memory for them. So the questions come in groups.
+`askResolution` puts a question into the open group and closes the group
+once it has `GROUP_ROWS` rows. Closing clears every relation in
+`queryFacts` and leaves the answers, apart from one that another rule
+reads. It happens between two questions only, so a question that needs
+more rows than that still gets its whole answer.
+
+The limit weighs time against memory. A smaller group derives the same
+rows more often, and a larger one keeps rows that nobody asks about any
+more. A question under an allocation site also has a budget. One that
+runs out of it takes back the rows it added and leaves the others.
+
+An adapter that reads files while a question is open, as the TypeScript
+store does, finds out which files the rules wait for by following the
+notes from the question's own row. The demand relations also contain
+what earlier questions waited for, and reading those files again would
+make an answer depend on what was asked before it.
+
 ## What a piece of work depended on
 
 A cache that keeps one file's results after another file changes has
@@ -2410,19 +2616,25 @@ that out from the questions the work asked. An adapter registers it on
 the database with `observeDemand` and runs each piece of work, one
 file's discovery or one function's scan, inside `charging`.
 
-After each evaluation, and before the clear, `askResolution` and
-`askResolutionUnder` hand the ledger every value in the relations the
-question derived for itself, and every value in the rows it added to
-the answers. The relations derived for the question include the
-`wanted:` demand relations the on-demand rewrite adds, which is where
-the demand that travels down from a question ends up. The asking
-relations only ever contain the caller's own keys.
+Work depends on every value in the rows its questions led to: the
+question's own row, the `wanted:` demand rows the on-demand rewrite
+derives from it, the rows those ask for, and the answers. A question may
+find some of these already there from an earlier one, so what it added
+to the database says too little. The engine notes which row led to which
+instead, as `@suss/datalog`'s DESIGN.md describes, and the ledger
+follows those notes from the question's row.
+
+`askResolution` and `askResolutionUnder` tell the ledger where the notes
+of each question start. The ledger reads the rows behind them once, when
+the group closes or when the work is stored. A question asked a second
+time starts from the same note. When a group closes, the ledger writes
+down the keys behind each of its questions, and work that asks one of
+them later is charged with those. It reads the rows question by question
+for that, so it leaves out a question with more than 1,000 noted rows.
+Such a question is asked again in the open group if some work needs it.
 
 Every key a tree-sitter adapter writes starts with its file, so the
-ledger keeps the values that are keys and drops names. A question asked
-a second time is answered from the database without evaluating
-anything, so the ledger keeps what each asked key touched and charges
-it again to whoever asks next.
+ledger keeps the values that are keys and drops names.
 
 Three kinds of read go around the rules, and the adapter charges them
 itself:
@@ -2450,7 +2662,9 @@ inside `Api::V1` changes, so the work that asked about one of those
 references runs again. The other keys in a row are hashed without their
 offsets, so an edit that shifts the rest of a file leaves the digest of
 an untouched key alone. Work that used a key which moved has that key
-among its own values, and is checked on it.
+among its own values, and is checked on it. An adapter may ask questions
+before every joining row is in. The digests leave out what those
+questions derived, because the rows of a group are not facts.
 
 `EntryReuse` puts these together. A stored record is replayed when none
 of its files changed, none of its keys' facts changed, and every lookup
@@ -2504,11 +2718,11 @@ The order of a rule's body decides where its demand comes from. The
 on-demand rewrite passes demand down a body from the literals before
 each derived one. In a rule for an answer relation, which has no demand
 of its own, those literals can all be facts read from source, and then
-the demand they produce comes from no question. Every adapter clears
-the demand relations after each question, and the next evaluation
+the demand they produce comes from no question. The demand relations are
+cleared when a group of questions closes, and the next evaluation
 resumes from the facts added since, so those rows come back only while
-the facts behind them are new. The first question to read a file sees
-them, and every later question goes without.
+the facts behind them are new. The first group to read a file sees
+them, and every later group goes without.
 
 The namespace-member rules of `wantedCallOriginPair` used to start at
 `imports`:
@@ -2519,22 +2733,31 @@ mod.readFile(path);
 ```
 
 Asking where `mod.readFile` comes from gave `readFile` from
-`./reader.js` when it was the first question about the file, and
-nothing once any other question had read the file first. Those rules
-now start at `callOriginChain`, which only the question fills.
-`resolutionProgram` refuses to build a program in which a relation that
-is cleared after each question can be derived from facts read from
-source alone, and the error says which relation it is.
+`./reader.js` until the first clear after the file was read, and nothing
+from then on. Those rules now start at `callOriginChain`, which only the
+question fills. `resolutionProgram` refuses to build a program in which
+a relation that is cleared can be derived from facts read from source
+alone, and the error says which relation it is.
 
 The same thing goes wrong the other way round, when a relation that
 keeps its rows feeds one that is cleared. `callOriginChain` starts at
 the question and passes demand on to `nameHop`. If the chain kept its
-rows, asking about the same callee again after the store had read
-another file would derive the chain's first row a second time, which
-is no change, so the demand on `nameHop` would never come back and the
-answer would miss the file. `queryFacts` therefore clears every
+rows, asking about the same callee again after a clear, once the store
+had read another file, would derive the chain's first row a second time,
+which is no change, so the demand on `nameHop` would never come back and
+the answer would miss the file. `queryFacts` therefore lists every
 relation a question fills that a cleared relation reads, and the
-answers the callers read are the only rows a question leaves behind.
+answers the callers read are the only rows a closed group leaves behind.
+
+The order also decides what a new fact costs. A group keeps its demand,
+so the facts of every file read later are joined with it. The rule for
+a method called off an object, `client.get(o)`, used to read
+`holdsProperty` before `refersToObject`. For each property in a new
+file it then went through every read of that name in the project, and
+looked up last whether the two are about the same object. With
+`refersToObject` first, it goes from the receiver to its object and
+looks the property up there. So put a literal that shares a value
+before one that shares only a name.
 
 ## What is not modelled
 
@@ -2552,20 +2775,18 @@ stays unresolved on purpose.
 **An element of an array.** No fact records what an array contains, so
 `all[0]` has nothing to step to.
 
-**Which write a read sees, once control flow decides it.** A name
-written twice in a module's own statement list does resolve. Those
-statements run once each, top to bottom, so anything importing the name
-gets the last write, and the adapter records that with `endsHolding`. A
-write inside a branch, a loop or a function body is different. For those
-the adapter records `mayHold` once per write, and the rules step the
-name to every one of them. A caller that can use several values gets
-them all, and a caller that needs one value gets none. Which write a
-particular read sees is still unanswered.
-
-Answering that in general is reaching definitions, computed per use
-instead of per name. It needs facts about which statement follows which
-and which branch each statement is in, and no adapter emits any of those
-today.
+**Which write a read sees, for a whole name.** Every adapter states what
+a local has at each read, as described under "What a name has at each
+read". One answer for a whole name is left for a Ruby constant and for a
+Python module's name when another file imports it. A name
+written twice in a module's own statement list does resolve that way.
+Those statements run once each, top to bottom, so anything importing the
+name gets the last write, and the adapter records that with
+`endsHolding`. A write
+inside a branch, a loop or a function body is different. For those the
+adapter records `mayHold` once per write, and the rules step the name to
+every one of them. A caller that can use several values gets them all,
+and a caller that needs one value gets none.
 
 The adapter picks the write, instead of a rule, because of cost.
 Ordering writes inside the rules means asking which writes have no later

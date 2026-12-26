@@ -6,7 +6,7 @@ import { Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
-import { resolutionProgram, resolutionUnderProgram } from "@suss/resolution";
+import { resolutionProgram } from "@suss/resolution";
 
 import { createNodeTable, extractFileFacts } from "./extract.js";
 
@@ -81,15 +81,13 @@ describe("jsxElement", () => {
 
 describe("the facts only a discovery pattern reads", () => {
   it("are read by no rule", () => {
-    const readers = [resolutionProgram(), resolutionUnderProgram()]
-      .flatMap((program) => program.rules)
-      .filter((rule) =>
-        rule.body.some(
-          (literal) =>
-            "relation" in literal &&
-            ["marks", "jsxElement"].includes(literal.relation),
-        ),
-      );
+    const readers = resolutionProgram().rules.filter((rule) =>
+      rule.body.some(
+        (literal) =>
+          "relation" in literal &&
+          ["marks", "jsxElement"].includes(literal.relation),
+      ),
+    );
 
     expect(readers).toEqual([]);
   });

@@ -13,6 +13,8 @@
  * DESIGN.md has the worked examples and the costs.
  */
 
+import { isComparison } from "./comparison.js";
+
 import type { Literal, Rule, Term } from "./index.js";
 
 /**
@@ -64,6 +66,8 @@ export interface Demand {
    * columns' values, in the relation's column order.
    */
   demand: string;
+  /** The relation the rewritten rules put the rows that were asked for in. */
+  fills: string;
 }
 
 /** A rewritten rule set, and which of its relations demand restricts. */
@@ -193,12 +197,15 @@ export function deriveOnDemand(
 
   for (const adorned of asked.values()) {
     if (anyBound(adorned.adornment)) {
-      demandDriven.add(nameOf(adorned.relation, adorned.adornment));
-      demandDriven.add(demandOn(adorned.relation, adorned.adornment));
+      const fills = nameOf(adorned.relation, adorned.adornment);
+      const demand = demandOn(adorned.relation, adorned.adornment);
+      demandDriven.add(fills);
+      demandDriven.add(demand);
       demands.push({
         relation: adorned.relation,
         bound: adorned.adornment,
-        demand: demandOn(adorned.relation, adorned.adornment),
+        demand,
+        fills,
       });
     }
     for (const written of rulesByHead.get(adorned.relation) ?? []) {
@@ -322,12 +329,22 @@ function boundFirst(
         bound.has(term.name),
     ).length;
 
+  // A demand rule's body is what comes before a literal, so a comparison
+  // goes in only once its variables have values.
+  const weight = (literal: Literal): number =>
+    isComparison(literal) &&
+    literal.terms.some(
+      (term) => term.type === "variable" && !bound.has(term.name),
+    )
+      ? -1
+      : boundColumns(literal);
+
   const remaining = [...r.body];
   const body: Literal[] = [];
   while (remaining.length > 0) {
     let pick = 0;
     for (let at = 1; at < remaining.length; at++) {
-      if (boundColumns(remaining[at]) > boundColumns(remaining[pick])) {
+      if (weight(remaining[at]) > weight(remaining[pick])) {
         pick = at;
       }
     }

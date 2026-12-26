@@ -12,7 +12,12 @@
  */
 
 import { writtenValueRef } from "@suss/extractor";
-import { nodeOfKey, noteKeyRead, writtenValuesByKey } from "@suss/resolution";
+import {
+  fileOfKey,
+  nodeOfKey,
+  noteKeyRead,
+  writtenValuesByKey,
+} from "@suss/resolution";
 import {
   Evaluator,
   force,
@@ -22,6 +27,7 @@ import {
 } from "@suss/values";
 
 import { children, enclosingDefinition, field, METHOD_TYPES } from "../ast.js";
+import { contains } from "../facts/locals.js";
 import {
   constructionSites,
   evaluatedAsOf,
@@ -31,7 +37,12 @@ import {
   writtenOrFallbackOf,
   writtenValuesOf,
 } from "../facts/resolve.js";
-import { nodeId, readKey } from "../facts/values.js";
+import {
+  localWithValue,
+  nodeId,
+  parameterWrittenAgain,
+  readKey,
+} from "../facts/values.js";
 import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
 import { forkTests } from "./forks.js";
 import { declaredParameters, rubyLowering } from "./lowering.js";
@@ -258,13 +269,41 @@ export function writtenNodesOf(
   if (db === undefined || roots === undefined || file === undefined) {
     return [];
   }
-  return writtenValuesOf(
-    db,
-    readKey(file, node, enclosingDefinition(node)),
-  ).map((answer) => {
+  const key = readKey(file, node, enclosingDefinition(node));
+  const written = writtenValuesOf(db, key);
+  // The rules never list a value among what it was itself written as.
+  const settled = written.length === 0 && valueOfLocal(roots, node, key);
+  return (settled ? [key] : written).map((answer) => {
     noteKeyRead(db, answer);
     return rubyNodeOfKey(roots, answer);
   });
+}
+
+/** The expression a local was given, when `read` is a read of it and has that expression's key. */
+function valueOfLocal(
+  roots: ReadonlyMap<string, RbNode>,
+  read: RbNode,
+  key: string,
+): RbNode | null {
+  const isRead =
+    LOCAL_READ_TYPES.has(read.type) &&
+    localWithValue(fileOfKey(key), read.tree, key) !== null;
+  const value = isRead ? rubyNodeOfKey(roots, key) : null;
+  return value === null || contains(read, value) ? null : value;
+}
+
+/** `{ id: }` and `(id)` read the local `id` too. */
+const LOCAL_READ_TYPES = new Set([
+  "identifier",
+  "hash_key_symbol",
+  "parenthesized_statements",
+]);
+
+/** What the source calls the value at a key, when a local's reads have the key of the local's value. */
+export function localWithKey(key: string, db: Database): string | null {
+  const file = fileOfKey(key);
+  const root = rootsByDb.get(db)?.get(file);
+  return root === undefined ? null : localWithValue(file, root.tree, key);
 }
 
 /**
@@ -624,9 +663,26 @@ function contextOver(db: Database, nodes: ProjectNodes): EvaluationContext {
     return rubyNodeOfKey(rootsByFile, answer);
   };
 
+  const localsValue = (node: RbNode): RbNode | null => {
+    const file = LOCAL_READ_TYPES.has(node.type) ? fileOf(node) : null;
+    return file === null
+      ? null
+      : valueOfLocal(
+          rootsByFile,
+          node,
+          readKey(file, node, enclosingDefinition(node)),
+        );
+  };
+
   return {
-    writtenTo: (node, site) => answerFor(node, site, writtenOrFallbackOf),
-    evaluatedAs: (node, site) => answerFor(node, site, evaluatedAsOf),
+    writtenTo: (node, site) =>
+      answerFor(node, site, writtenOrFallbackOf) ?? localsValue(node),
+    evaluatedAs: (node, site) =>
+      localsValue(node) ?? answerFor(node, site, evaluatedAsOf),
+    parameterWrittenAgain: (read) => {
+      const file = read.type === "identifier" ? fileOf(read) : null;
+      return file === null ? null : parameterWrittenAgain(file, read);
+    },
     callable: (call) => {
       const file = fileOf(call);
       const method = field(call, "method");

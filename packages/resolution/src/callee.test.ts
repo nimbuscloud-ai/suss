@@ -5,17 +5,11 @@ import { describe, expect, it } from "vitest";
 
 import { constant, Database, lit, rule, variable as v } from "@suss/datalog";
 
-import {
-  calleeOutcomeOf,
-  calleeOutcomes,
-  couldBeSettled,
-  returnedOutcome,
-} from "./callee.js";
+import { calleeOutcomeOf, calleeOutcomes, returnedOutcome } from "./callee.js";
 import { RESOLUTION_QUESTIONS, RESOLUTION_RULES, VALUE_STEP } from "./index.js";
 import {
   ASKING_RELATIONS,
   askResolution,
-  queryFacts,
   resolutionProgram,
 } from "./program.js";
 
@@ -290,42 +284,6 @@ describe("returnedOutcome", () => {
   });
 });
 
-describe("couldBeSettled", () => {
-  const over = (facts: Array<[string, ...string[]]>, key: string): boolean => {
-    const db = new Database();
-    for (const [name, ...tuple] of facts) {
-      db.add(name, tuple);
-    }
-    return couldBeSettled(db, key);
-  };
-
-  it("says yes to a name something wrote to", () => {
-    expect(over([["binds", "run", "load"]], "run")).toBe(true);
-  });
-
-  it("says yes to a value the run states outright", () => {
-    expect(over([["func", "load"]], "load")).toBe(true);
-    expect(over([["objectValue", "Service"]], "Service")).toBe(true);
-  });
-
-  it("says yes to a read off another value, and to what a call gave back", () => {
-    expect(over([["readsProperty", "host", "config", "host"]], "host")).toBe(
-      true,
-    );
-    expect(over([["call", "made", "build"]], "made")).toBe(true);
-  });
-
-  it("says no to a key this run says nothing about", () => {
-    expect(over([["binds", "other", "load"]], "run")).toBe(false);
-  });
-
-  it("agrees with the outcome, which is undeclared for such a key", () => {
-    expect(outcomeOf([["binds", "other", "load"]], "run").kind).toBe(
-      "undeclared",
-    );
-  });
-});
-
 describe("askResolution", () => {
   const asked = (): Database => {
     const db = new Database();
@@ -335,14 +293,6 @@ describe("askResolution", () => {
     askResolution(db, ["run"]);
     return db;
   };
-
-  it("leaves the question and everything derived under it behind", () => {
-    const db = asked();
-    for (const relation of queryFacts(resolutionProgram())) {
-      expect([relation, db.facts(relation).length]).toEqual([relation, 0]);
-    }
-    expect(db.facts("wantedComesTo")).toEqual([["run", "load"]]);
-  });
 
   it("keeps the answer to a question asked twice, and settles a new one", () => {
     const db = asked();
@@ -355,7 +305,6 @@ describe("askResolution", () => {
       kind: "function",
       key: "load",
     });
-    expect(db.facts("wanted")).toEqual([]);
   });
 
   it("asks with the relation the caller names", () => {

@@ -11,6 +11,8 @@
  * class of the run, and every call of a round is asked about together.
  */
 
+import { nameOfKey } from "@suss/resolution";
+
 import { enclosingFunction, field } from "../ast.js";
 import { constructedClasses, constructionRef } from "../constructions.js";
 import {
@@ -43,8 +45,7 @@ export function ownReceiverName(
   if (row === undefined) {
     return null;
   }
-  const param = String(row[1]);
-  return param.slice(param.lastIndexOf("#") + 1);
+  return nameOfKey(String(row[1]));
 }
 
 /** A call on the body's own receiver, or null for one on anything else. */
@@ -90,12 +91,11 @@ export function receiverConstructions(
     ),
   );
   // A receiver written as a call, `Repo(session).get_one(1)`, is the
-  // construction itself.
-  const written = asked.map(({ call, receiver, key }) => ({
-    call,
-    key,
-    values: receiver.type === "call" ? [key] : writtenValuesOf(facts, key),
-  }));
+  // construction itself, and so is a local set to one.
+  const written = asked.map(({ call, receiver, key }) => {
+    const values = receiver.type === "call" ? [] : writtenValuesOf(facts, key);
+    return { call, key, values: values.length === 0 ? [key] : values };
+  });
   const made = constructedClasses(
     [...new Set(written.flatMap(({ values }) => values))],
     facts,

@@ -40,6 +40,7 @@ connected, and the sound-tier property runs against both.
 | `src/corpus.test.ts` | permanent shrunk-counterexample corpus |
 | `src/jsx/*` | the render boundary: component DSL, TSX transpile + stub `createElement` execution, tree-admissibility judge, its own sound tier / milestone / corpus |
 | `src/python/*` | the Python target: Flask/FastAPI program DSL + generators, extraction through `@suss/adapter-python`, a python3 observer harness, and the route-claim adjudicator |
+| `src/name-values/*` | random programs that write a few names over and over, run by the language itself, against what the adapter says each read has |
 | `src/client-urls/*` | the client URL check: the URL each HTTP client pack claims against the URL the library builds (see below) |
 | `src/values-across-calls/*` | programs with several functions in JavaScript, Python and Ruby: the paths suss is sure of against the paths a run sends (see below) |
 | `ruby/`, `node/` | the Ruby and JavaScript clients the client URL check asks, each pinned in its own manifest |
@@ -78,8 +79,15 @@ SUSS_FUZZ_SEED=12345 npx vitest run     # reproduce a specific CI run
 npx tsup && node longrun.mjs sound 1500 4 fastify   # exploratory session
 node longFuzz.mjs 4000                  # the scheduled run, every family
 node fuzzPython.mjs 200                 # the Python differential (needs python3 + python/requirements.txt)
+SUSS_FUZZ_NAME_PROGRAMS=5000 npx vitest run src/name-values
 npm run check:client-urls               # from the repo root, after npm run build
 ```
+
+`src/name-values` needs Python 3.11 and Ruby 3.1 or later.
+`SUSS_FUZZ_RUBY` points at another Ruby. In a long run about one Ruby
+program in 15,000 fails without a mistake in suss: when a `next` goes
+through two `ensure` clauses and the outer one raises, Ruby runs the
+inner one a second time.
 
 ## The client URL check
 

@@ -14,15 +14,18 @@
  */
 
 import type { Atom, Tuple } from "./index.js";
+import type { Lead } from "./leads.js";
 
 /**
  * What identifies one fact inside one relation. Opaque: a key means
  * nothing to the relation that did not hand it out, and nothing outside
- * this module reads its fields.
+ * this package reads its fields.
  */
 export class FactKey {
   present = false;
   tag: unknown = undefined;
+  /** What this fact led to, while its database keeps notes. */
+  lead: Lead | undefined = undefined;
 
   constructor(readonly tuple: Tuple) {}
 }

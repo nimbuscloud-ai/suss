@@ -41,6 +41,7 @@ import {
   callStatementsIn,
   children,
   definesClassMethod,
+  enclosingDefinition,
   field,
   INCLUDE_CALL,
   isLambdaArgument,
@@ -103,6 +104,14 @@ import {
   SPREADS_LIST,
 } from "./restParameters.js";
 import {
+  type KeysOfFile,
+  type RewrittenNames,
+  rewrittenNamesIn,
+  startsAsParameter,
+  stateRewrittenReads,
+  writtenNamesIn,
+} from "./rewrittenNames.js";
+import {
   groupClassRead,
   groupNameOwner,
   groupNameReadsClass,
@@ -110,8 +119,9 @@ import {
 
 import type { Database } from "@suss/datalog";
 import type { ChainReads, NameWrite } from "@suss/resolution";
+import type { RewrittenParameter } from "@suss/values";
 import type { BodyBlocks } from "../ast.js";
-import type { RbNode } from "../parser.js";
+import type { RbNode, RbTree } from "../parser.js";
 import type { HandedBlock } from "./handedBlocks.js";
 import type { LocalWrite, NameWrites } from "./locals.js";
 import type { RestOwner } from "./restParameters.js";
@@ -120,7 +130,10 @@ import type { RestOwner } from "./restParameters.js";
  * A node's key across the whole run. It includes the end offset because a
  * call and its receiver start at the same offset.
  */
-export function nodeId(filePath: string, node: RbNode): string {
+export function nodeId(
+  filePath: string,
+  node: Pick<RbNode, "startIndex" | "endIndex">,
+): string {
   return `${filePath}:${node.startIndex}-${node.endIndex}`;
 }
 
@@ -176,12 +189,30 @@ function groupOwnerOf(node: RbNode, enclosing: RbNode | null): RbNode | null {
  * `parent` is the node the expression is written in, when the caller has
  * it, since reading a node's parent off the tree costs a walk from the root.
  *
- * Two kinds of name are keyed on their node instead of on the name. The
- * tree has no node for the `receiver.method` part of a call, so the
- * callee is keyed on the method name's node. A bare name that Ruby runs
- * as a method is the call itself.
+ * Some names are keyed on their node instead of on the name. The tree has
+ * no node for the `receiver.method` part of a call, so the callee is keyed
+ * on the method name's node. A bare name that Ruby runs as a method is the
+ * call itself. A read of a rewritten local has its own key, since what the
+ * local has depends on the place. A local that one write gives its value
+ * has the key of that value.
  */
 export function readKey(
+  filePath: string,
+  written: RbNode,
+  enclosing: RbNode | null,
+  parent?: RbNode | null,
+): string {
+  const node = readThrough(written);
+  const key = sharedNameKey(filePath, written, enclosing, parent);
+  if (node.type !== "identifier" && node.type !== "hash_key_symbol") {
+    return key;
+  }
+  const { rewritten, keyOfValue } = namesOf(filePath, node.tree);
+  return ownReadKey(filePath, node, rewritten) ?? keyOfValue.get(key) ?? key;
+}
+
+/** The same, with one key for every mention of a name, to ask whether two mentions are of the same one. */
+export function sharedNameKey(
   filePath: string,
   written: RbNode,
   enclosing: RbNode | null,
@@ -205,6 +236,160 @@ export function readKey(
     return nodeId(filePath, node);
   }
   return nameKey(filePath, node, enclosing);
+}
+
+/** What the names of a file have. */
+interface NamesOfTree {
+  readonly rewritten: RewrittenNames | null;
+  /** The key of the value of each local whose reads have that one, by the key every mention of the local shares. */
+  readonly keyOfValue: ReadonlyMap<string, string>;
+  /** What those locals are called, by the key of the value. */
+  readonly localWithValue: ReadonlyMap<string, string>;
+}
+
+/** Kept for each file of a tree, since the key of every name asks. */
+const namesByTree = new WeakMap<RbTree, Map<string, NamesOfTree>>();
+
+function namesOf(filePath: string, tree: RbTree): NamesOfTree {
+  let byPath = namesByTree.get(tree);
+  if (byPath === undefined) {
+    byPath = new Map();
+    namesByTree.set(tree, byPath);
+  }
+  let found = byPath.get(filePath);
+  if (found === undefined) {
+    const written = writtenNamesIn(tree.rootNode);
+    const file = keysOfFile(filePath);
+    found = {
+      rewritten: rewrittenNamesIn(tree.rootNode, written, file),
+      ...keysOfValues(filePath, treesWithEveryName.has(tree) ? [] : written),
+    };
+    byPath.set(filePath, found);
+  }
+  return found;
+}
+
+/** What the reads of a file's rewritten locals have, or null when none is rewritten. */
+export const rewrittenNamesOf = (
+  filePath: string,
+  tree: RbTree,
+): RewrittenNames | null => namesOf(filePath, tree).rewritten;
+
+const treesWithEveryName = new WeakSet<RbTree>();
+
+/** Gives every local of a tree its own key and a `binds`, for a reader that wants to show the step through the name. */
+export function keepEveryName(tree: RbTree): void {
+  treesWithEveryName.add(tree);
+}
+
+function keysOfValues(
+  filePath: string,
+  written: readonly NameWrites[],
+): Pick<NamesOfTree, "keyOfValue" | "localWithValue"> {
+  const keyOfValue = new Map<string, string>();
+  const localWithValue = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const group of written) {
+    const own = scopedNameKey(filePath, group);
+    const value = valueInPlaceOf(group);
+    const other = keyOfValue.get(own);
+    // A method and a lambda in it can each write the same local.
+    if (other !== undefined) {
+      keyOfValue.delete(own);
+      localWithValue.delete(other);
+    } else if (value !== null && !seen.has(own)) {
+      const key = nodeId(filePath, value);
+      keyOfValue.set(own, key);
+      localWithValue.set(key, group.name);
+    }
+    seen.add(own);
+  }
+  return { keyOfValue, localWithValue };
+}
+
+/**
+ * The value whose key the reads of a local have, as in `user = find(id)`, or
+ * null for a local that keeps a key of its own. Another name for a name does,
+ * as in `kept = user` or `klass = User`, so that a reader can still say `kept`.
+ */
+function valueInPlaceOf({ owner, writes }: NameWrites): RbNode | null {
+  const [write, ...more] = writes;
+  if (
+    owner === null ||
+    write === undefined ||
+    more.length > 0 ||
+    write.fromParameter ||
+    write.value === null ||
+    write.at.type !== "assignment"
+  ) {
+    return null;
+  }
+  const value = readThrough(write.value);
+  return isAnotherName(value) ? null : value;
+}
+
+function isAnotherName(value: RbNode): boolean {
+  return (
+    CONSTANT_REF_TYPES.has(value.type) ||
+    (value.type === "identifier" &&
+      (groupClassRead(value) !== null ||
+        !isBareCall(value, enclosingDefinition(value))))
+  );
+}
+
+/** What the local is called whose reads have this key, `user` for the key of the call in `user = find(id)`. */
+export function localWithValue(
+  filePath: string,
+  tree: RbTree,
+  key: string,
+): string | null {
+  return namesOf(filePath, tree).localWithValue.get(key) ?? null;
+}
+
+const keysOfFile = (path: string): KeysOfFile => ({
+  path,
+  keyOfNode: (node) => nodeId(path, node),
+  keyOfName: (group) => scopedNameKey(path, group),
+});
+
+/** The key a read of a rewritten name has for itself, or null for any other name. */
+function ownReadKey(
+  filePath: string,
+  node: RbNode,
+  rewritten: RewrittenNames | null,
+): string | null {
+  if (rewritten === null || !rewritten.texts.has(node.text)) {
+    return null;
+  }
+  const key = nodeId(filePath, node);
+  return rewritten.points.reads.has(key) ? key : null;
+}
+
+/**
+ * The parameter a name reads and where its method or block writes it
+ * again, or null for a name that isn't one of those. Two blocks can share
+ * a name's facts, and then nothing says which one's parameter it is.
+ */
+export function parameterWrittenAgain(
+  filePath: string,
+  name: RbNode,
+): RewrittenParameter<RbNode> | null {
+  const rewritten = rewrittenNamesOf(filePath, name.tree);
+  const key = rewritten?.nameOfRead.get(nodeId(filePath, name));
+  const found = key === undefined ? undefined : rewritten?.names.get(key);
+  const [parameter, ...others] = (found?.writes ?? []).filter(
+    (write) => write.fromParameter,
+  );
+  if (!found?.owner || parameter === undefined || others.length > 0) {
+    return null;
+  }
+  return {
+    root: found.owner,
+    parameter: parameter.target,
+    writes: found.writes.flatMap((write) =>
+      write.fromParameter ? [] : [write.target],
+    ),
+  };
 }
 
 /** Whether this name is the method of a `receiver.method` call. */
@@ -341,10 +526,7 @@ interface NamedWrites {
   body: RbNode;
   /** The method's parameters, which lead to no object the rules can find. */
   parameters: ReadonlySet<string>;
-  byProperty: Map<
-    string,
-    { receiverKey: string; property: string; writes: InstanceWrite[] }
-  >;
+  byProperty: Map<string, { property: string; writes: NamedWrite[] }>;
 }
 
 /** A call of `callee`, and which side of test code the call is written on. */
@@ -665,7 +847,7 @@ function emitSentChoice(emitter: Emitter, site: CallSite): void {
   add(emitter, "callsChosenEntry", site.key);
   const written = symbolValue(name) ?? stringLiteralValue(name);
   if (written !== null) {
-    for (const spelled of namesReadAs(emitter, receiver, objectKey, written)) {
+    for (const spelled of namesReadAs(emitter, receiver, written)) {
       add(emitter, "choosesNamedEntry", site.key, objectKey, spelled);
     }
     return;
@@ -675,7 +857,7 @@ function emitSentChoice(emitter: Emitter, site: CallSite): void {
     add(emitter, "choosesEntry", site.key, objectKey);
     return;
   }
-  for (const start of namesReadAs(emitter, receiver, objectKey, ends.start)) {
+  for (const start of namesReadAs(emitter, receiver, ends.start)) {
     add(emitter, "choosesEntryLike", site.key, objectKey, start, ends.end);
   }
 }
@@ -727,12 +909,7 @@ function emitMethodReference(emitter: Emitter, site: CallSite): void {
   if (written === null) {
     return;
   }
-  for (const spelled of namesReadAs(
-    emitter,
-    receiver,
-    emitter.selfKey,
-    written,
-  )) {
+  for (const spelled of namesReadAs(emitter, receiver, written)) {
     add(emitter, "readsProperty", site.key, emitter.selfKey, spelled);
   }
 }
@@ -788,7 +965,7 @@ function emitMessageSent(emitter: Emitter, site: CallSite): boolean {
   if (objectKey === null) {
     return true;
   }
-  for (const name of namesReadAs(emitter, receiver, objectKey, method.text)) {
+  for (const name of namesReadAs(emitter, receiver, method.text)) {
     add(emitter, "readsProperty", calleeKey, objectKey, name);
   }
   return true;
@@ -802,13 +979,13 @@ function emitMessageSent(emitter: Emitter, site: CallSite): boolean {
 function namesReadAs(
   emitter: Emitter,
   receiver: RbNode | null,
-  receiverKey: string,
   name: string,
 ): string[] {
   if (receiver === null || readThrough(receiver).type === "self") {
     return SELF_READS[emitter.selfRuns](name);
   }
-  return readsOffClassItself(receiver, receiverKey, emitter.classLocals)
+  const { filePath, enclosing, classLocals } = emitter;
+  return readsOffClassItself(receiver, filePath, enclosing, classLocals)
     ? [classSpelling(name)]
     : [name];
 }
@@ -821,7 +998,8 @@ function namesReadAs(
  */
 export function readsOffClassItself(
   receiver: RbNode,
-  receiverKey: string,
+  filePath: string,
+  enclosing: RbNode | null,
   classLocals: ReadonlySet<string>,
 ): boolean {
   const written = readThrough(receiver);
@@ -830,14 +1008,15 @@ export function readsOffClassItself(
   }
   return (
     written.type === "identifier" &&
-    (classLocals.has(receiverKey) || groupNameReadsClass(written))
+    (classLocals.has(sharedNameKey(filePath, written, enclosing)) ||
+      groupNameReadsClass(written))
   );
 }
 
 /**
  * The locals among these writes that every write gives a class constant,
- * keyed the way a read of the local is. A parameter is left out, since
- * its caller can pass anything.
+ * by the key every mention of the local shares. A parameter is left out,
+ * since its caller can pass anything.
  */
 export function classLocalsOf(
   filePath: string,
@@ -860,7 +1039,7 @@ function writesAConstant(write: LocalWrite): boolean {
   );
 }
 
-/** The key a scope's writes to one name are recorded under, which a read of the name also has. */
+/** The key a scope's writes to one name are recorded under, which every mention of the name shares. */
 function scopedNameKey(filePath: string, group: NameWrites): string {
   return group.owner === null
     ? nameId(filePath, group.name)
@@ -1972,6 +2151,11 @@ interface InstanceWrite {
   target: RbNode;
 }
 
+/** One `job.retries = 3`, with the key `job` has there. */
+interface NamedWrite extends InstanceWrite {
+  objectKey: string;
+}
+
 /**
  * Collects an assignment to `@name` or through a local's setter, for the
  * body being walked. Returns whether it collected one.
@@ -2137,14 +2321,14 @@ function collectNamedWrite(
   ) {
     return false;
   }
-  const receiverKey = valueKey(emitter, receiver, left);
-  const key = `${receiverKey} ${method.text}`;
+  const { filePath, enclosing } = emitter;
+  const key = `${sharedNameKey(filePath, receiver, enclosing, left)} ${method.text}`;
   const group = collected.byProperty.get(key) ?? {
-    receiverKey,
     property: method.text,
     writes: [],
   };
   group.writes.push({
+    objectKey: valueKey(emitter, receiver, left),
     write: describeWrite(emitter, {
       name: method.text,
       target: left,
@@ -2193,19 +2377,18 @@ function emitNamedStores(emitter: Emitter): void {
         targets,
       ),
     );
-    if (settled !== null) {
-      add(
-        emitter,
-        "storesProperty",
-        group.receiverKey,
-        group.property,
-        settled,
-        NAMED_STORE_NAME,
-      );
+    for (const { write, objectKey } of group.writes) {
+      if (write.value !== null) {
+        add(
+          emitter,
+          "storesProperty",
+          objectKey,
+          group.property,
+          write.value,
+          write.value === settled ? NAMED_STORE_NAME : UNPLACED_STORE_NAME,
+        );
+      }
     }
-    emitUnplacedWrites(emitter, group.receiverKey, group.property, described, [
-      settled,
-    ]);
   }
 }
 
@@ -2523,7 +2706,7 @@ function emitMethodFacts(emitter: Emitter, method: RbNode): string {
   }
   expressionFacts.flushInto(emitter.db);
   emitNamedStores(inside);
-  emitScopeWrites(inside, writes);
+  emitScopeWrites(inside, writes, method.tree);
   // A lambda can be assigned to a name and called later, so it gets the
   // same facts as a method.
   for (const definition of nested) {
@@ -2698,10 +2881,22 @@ function takenKey(emitter: Emitter, { taken }: LocalWrite): string | null {
     : listEntryKey(emitter, taken.list, taken.entry);
 }
 
+/** The key of the value a write gives a name, read in the lambda when the write is in one. */
+function writtenKey(
+  emitter: Emitter,
+  write: LocalWrite,
+  value: RbNode,
+): string {
+  return readKey(emitter.filePath, value, write.lambda ?? emitter.enclosing);
+}
+
 function describeWrite(emitter: Emitter, write: LocalWrite): NameWrite {
   const value = write.value === null ? null : readThrough(write.value);
   return {
-    value: value === null ? takenKey(emitter, write) : valueKey(emitter, value),
+    value:
+      value === null
+        ? takenKey(emitter, write)
+        : writtenKey(emitter, write, value),
     placeholder: value?.type === "nil",
     construction:
       value !== null && isConstruction(value) ? sourceOf(value) : null,
@@ -2730,17 +2925,32 @@ function settledValue(emitter: Emitter, group: NameWrites): string | null {
 
 /**
  * Records the value of each name a scope writes. A name written once gets
- * `binds`. A reassigned name gets `endsHolding` when its writes settle on
- * one value, and one candidate per write when control flow decides which
- * write a reader sees.
+ * `binds`, unless its reads have the key of its value already. A reassigned
+ * name gets `endsHolding` when its writes settle on one value, and one
+ * candidate per write when control flow decides which write a reader sees.
  */
 function emitScopeWrites(
   emitter: Emitter,
   groups: readonly NameWrites[],
+  tree: RbTree,
 ): void {
+  const { filePath } = emitter;
+  const { rewritten, keyOfValue } = namesOf(filePath, tree);
   for (const group of groups) {
+    const key = scopedNameKey(filePath, group);
+    if (keyOfValue.has(key)) {
+      continue;
+    }
+    // A read before the first write leads to a parameter's key, so the key
+    // has what a caller or a loop passes and nothing else.
+    if (rewritten?.names.has(key) === true && startsAsParameter(group)) {
+      emitCandidates(emitter, key, {
+        ...group,
+        writes: group.writes.filter((write) => write.fromParameter),
+      });
+      continue;
+    }
     const settled = settledValue(emitter, group);
-    const key = scopedNameKey(emitter.filePath, group);
     if (settled === null) {
       emitCandidates(emitter, key, group);
       continue;
@@ -2753,8 +2963,26 @@ function emitScopeWrites(
     );
     // Another file can read only a name written at the top of a file.
     if (group.owner === null) {
-      add(emitter, "exportsAs", emitter.filePath, group.name, settled);
+      add(emitter, "exportsAs", filePath, group.name, settled);
     }
+  }
+}
+
+/** States what each read of a rewritten local in a file has. */
+function emitRewrittenReads(emitter: Emitter, tree: RbTree): void {
+  const { db, filePath } = emitter;
+  const rewritten = rewrittenNamesOf(filePath, tree);
+  if (rewritten !== null) {
+    stateRewrittenReads(db, rewritten, {
+      ...keysOfFile(filePath),
+      keyOfValue: (value) =>
+        readKey(filePath, value, enclosingDefinition(value)),
+      describe: (write) =>
+        describeWrite(
+          { ...emitter, enclosing: enclosingDefinition(write.target) },
+          write,
+        ),
+    });
   }
 }
 
@@ -2789,7 +3017,7 @@ function emitCandidates(
       continue;
     }
     if (!describeWrite(emitter, write).narrowsName) {
-      add(emitter, "mayHold", key, valueKey(emitter, write.value));
+      add(emitter, "mayHold", key, writtenKey(emitter, write, write.value));
       stated += 1;
     }
   }
@@ -3122,7 +3350,8 @@ export function emitValueFacts(
   emitExpressionFacts(emitter, root);
   emitBodyCallPositions(emitter, filePath, root);
   emitNamedStores(emitter);
-  emitScopeWrites(emitter, writes);
+  emitScopeWrites(emitter, writes, root.tree);
+  emitRewrittenReads(emitter, root.tree);
   emitLambdasIn(emitter, root);
   // Every store holding Ruby values needs the language's words, a single
   // file's and a why session's included, and a second file adds nothing.

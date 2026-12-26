@@ -2135,6 +2135,80 @@ describe("the calls chained on a result, over the facts", () => {
   });
 });
 
+describe("a local that has the key of its value, over the facts", () => {
+  // q = records.update(t)
+  // q.set(v).where(cond)
+  const from = builder({
+    localOf: (key) => (key === "update" ? "q" : null),
+    literalOf: () => "written",
+  });
+
+  it("isn't a call that the next one is chained on in place", () => {
+    expect(opsAt("update", from).chainedOn?.()).toBeNull();
+    expect(opsAt("set", from).chainedOn?.()?.method()).toBe("where");
+  });
+
+  it("is still a name where the source passes it", () => {
+    const read = factValueOps("update", from);
+
+    expect([read.source?.(), read.form?.(), read.literal?.()]).toEqual([
+      "q",
+      "name",
+      null,
+    ]);
+    expect(factValueOps("t.a.gt", from).literal?.()).toBe("written");
+  });
+
+  it("isn't a list or an object written in place", () => {
+    // options = { users: 1 }
+    // fields = ["users"]
+    const kept = (names: Record<string, string>) =>
+      builder(
+        {
+          localOf: (key) => names[key] ?? null,
+          shapeOf: (key) => (key === "options" ? "object" : null),
+          writtenItemsOf: () => ["users"],
+          typeShapeOf: () => ({ type: "array", items: { type: "text" } }),
+        },
+        [
+          ["holdsProperty", "options", "users", "one"],
+          ["writtenEntryAt", "options", "0", "one", "value"],
+        ],
+      );
+    const asked = (from: FactSource) => {
+      const options = factValueOps("options", from);
+      return [
+        options.ownProperty?.("users")?.source?.() ?? null,
+        options.writtenItems?.(),
+        options.shape?.()?.type,
+      ];
+    };
+
+    expect(asked(kept({}))).toEqual(["one", ["users"], "array"]);
+    expect(asked(kept({ options: "options" }))).toEqual([
+      null,
+      null,
+      "unknown",
+    ]);
+  });
+
+  it("is the same object as a second name for it", () => {
+    // again = q
+    // q.id
+    const two = builder(
+      {
+        localOf: (key) => (key === "update" ? "q" : null),
+        writtenAs: (key) => (key === "again" ? "update" : null),
+      },
+      [["readsProperty", "q.id", "update", "id"]],
+    );
+
+    expect(
+      factValueOps("q.id", two).readsOff?.(factValueOps("again", two)),
+    ).toEqual(["id"]);
+  });
+});
+
 describe("the comparisons, the class and the receiver a query reads, over the facts", () => {
   it("reads each comparison row on the value's own key, with its operator, in the order stated", () => {
     // a < b <= c
@@ -2287,6 +2361,24 @@ describe("the comparisons, the class and the receiver a query reads, over the fa
   it("gives the value a method is called on as written, and none for a call that is not a method call", () => {
     expect(opsAt("set").receiverValue?.()?.source?.()).toBe("client");
     expect(opsAt("send").receiverValue?.()).toBeNull();
+  });
+
+  it("gives the calls that a later write of the name makes again", () => {
+    const db = new Database();
+    db.add("call", ["first", "Router"]);
+    db.add("call", ["again", "Router"]);
+    const facts = source({
+      db,
+      builtEarlier: (key) => (key === "router" ? ["first"] : []),
+    });
+    const earlier = (from: FactSource, key: string) =>
+      factValueOps(key, from)
+        .earlierCalls?.()
+        .map((call) => call.site?.());
+
+    expect(earlier(facts, "router")).toEqual(["first"]);
+    expect(earlier(facts, "again")).toEqual([]);
+    expect(earlier(source({ db }), "router")).toEqual([]);
   });
 });
 
@@ -3014,6 +3106,19 @@ describe("what a route table asks of the facts", () => {
         .asCalls?.()
         .map((call) => call.site?.()),
     ).toEqual([]);
+  });
+
+  it("lists each call a function returns for a call to it, and none when it returns one", () => {
+    const returning = (...calls: string[]) =>
+      factValueOps(
+        "send",
+        source({ writtenAsEach: (key) => (key === "send" ? calls : []) }),
+      )
+        .asCalls?.()
+        .map((call) => call.site?.());
+    expect(returning("new", "put")).toEqual(["new", "put"]);
+    expect(returning("new")).toEqual([]);
+    expect(returning()).toEqual([]);
   });
 
   it("gives each value in the collection a call returns, and nothing where the adapter settles none", () => {

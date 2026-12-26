@@ -234,6 +234,10 @@ const DEFAULT_PHRASES: Record<string, StepPhrase> = {
       ],
     };
   },
+  "instance in one arm": ({ tuple, premises, describe, inline }) => ({
+    reason: `${describe(tuple[0])} is a conditional, and one arm of it, ${describe(premises[0].tuple[1])}, gives an instance of ${describe(tuple[1])}`,
+    notes: inline(premises[1]),
+  }),
   "call result": ({ tuple, premises, describe, inline }) => {
     const invokes = premises[0];
     const invoked = invokes.tuple[1];
@@ -427,13 +431,13 @@ export interface ExplainOptions {
 /**
  * Flatten a proof of one resolution answer into its chain. Returns
  * null for a proof that is not over these rules: an absence (the fact
- * was never derived), or some other rule set's relation.
+ * was never derived), a comparison, or some other rule set's relation.
  */
 export function explainResolutionProof(
   proof: Proof,
   options: ExplainOptions,
 ): ResolutionExplanation | null {
-  if (proof.kind === "absence") {
+  if (proof.kind === "absence" || proof.kind === "comparison") {
     return null;
   }
   if (proof.kind === "derived" && !CHAIN_RELATIONS.has(proof.relation)) {

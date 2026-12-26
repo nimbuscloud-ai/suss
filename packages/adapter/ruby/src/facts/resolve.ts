@@ -13,15 +13,16 @@ import {
   askResolution,
   askResolutionUnder,
   askSources,
+  earlierBuildsOf,
   evaluatedValueOf,
   fallbackAroundOne,
   fallbackAroundOneUnder,
   INSTANCE_STEP,
   readUses,
   resolutionProgram,
-  resolutionUnderProgram,
   SELF_AS_CLASS,
   SELF_AS_INSTANCE,
+  settlingFacts,
   writtenValueOf as sharedWrittenValueOf,
   writtenValuesOf as sharedWrittenValuesOf,
   writtenValueUnder as sharedWrittenValueUnder,
@@ -92,6 +93,9 @@ export const RUBY_RULES = alsoSteps([
  * run shares one evaluation state.
  */
 export const RUBY_PROGRAM = resolutionProgram(RUBY_RULES);
+
+/** The facts one of which a value needs before `RUBY_PROGRAM` can settle it. */
+export const RUBY_SETTLING_FACTS = settlingFacts(RUBY_RULES);
 
 /** Asks what these values come down to, and adds the answers to `db`. */
 export function resolveValues(db: Database, keys: readonly string[]): void {
@@ -207,10 +211,9 @@ export function evaluatedAsUnder(
   if (written === null) {
     return null;
   }
-  const program = resolutionUnderProgram(RUBY_RULES);
   return (
     fallbackAroundOneUnder(db, key, site, (pairs) => {
-      askResolutionUnder(db, pairs, program);
+      askResolutionUnder(db, pairs, RUBY_PROGRAM);
     }) ?? written
   );
 }
@@ -227,6 +230,12 @@ export function writtenValuesOf(db: Database, key: string): string[] {
   return sharedWrittenValuesOf(db, key, (keys) => resolveValues(db, keys));
 }
 
+/** The expressions `writtenValueOf` leaves out because a later write of the name builds the same thing. */
+export function builtEarlier(db: Database, key: string): string[] {
+  resolveValues(db, [key]);
+  return earlierBuildsOf(db, key);
+}
+
 /**
  * The single expression a value was written as, when its receiver is the
  * instance one construction site made. An instance variable that two
@@ -241,12 +250,11 @@ export function writtenValueUnder(
   key: string,
   site: string,
 ): string | null {
-  const program = resolutionUnderProgram(RUBY_RULES);
-  if (askResolutionUnder(db, [[key, site]], program) === "abandoned") {
+  if (askResolutionUnder(db, [[key, site]], RUBY_PROGRAM) === "abandoned") {
     return null;
   }
   return sharedWrittenValueUnder(db, key, site, (pairs) => {
-    askResolutionUnder(db, pairs, program);
+    askResolutionUnder(db, pairs, RUBY_PROGRAM);
   });
 }
 

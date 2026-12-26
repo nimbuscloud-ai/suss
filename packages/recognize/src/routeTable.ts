@@ -4061,9 +4061,9 @@ const UNLISTED: Mounted = { kind: "unlisted" };
  * no call, is one the table cannot list.
  */
 function mountedOf(value: ValueOps | undefined, walk: Walk): Mounted {
-  const built = value === undefined ? null : routerBuilt(value, walk);
-  if (built !== null) {
-    return { kind: "values", calls: [built] };
+  const built = value === undefined ? [] : routersBuilt(value, walk);
+  if (built.length > 0) {
+    return { kind: "values", calls: built };
   }
   if (!walk.table.loops.includes(FOR_LOOP)) {
     return { kind: "values", calls: [] };
@@ -4080,30 +4080,47 @@ function mountedOf(value: ValueOps | undefined, walk: Walk): Mounted {
   if (items === null) {
     return UNLISTED;
   }
-  const calls = items.flatMap((item) => routerBuilt(item, walk) ?? []);
-  return calls.length === items.length ? { kind: "values", calls } : UNLISTED;
+  const calls = items.map((item) => routersBuilt(item, walk));
+  return calls.every((built) => built.length > 0)
+    ? { kind: "values", calls: calls.flat() }
+    : UNLISTED;
 }
 
 /**
  * The call that built the router a value is: followed through names,
  * fields and the project functions that return it, and for a table that
  * reads chains, back to the first call of the chain it ends. A name
- * written as two values counts when both come to one chain, as a router
- * a branch adds a mount to does.
+ * written as two values, or a function that returns two, counts when both
+ * come to one chain, as a router a branch adds a mount to does.
  */
 function routerBuilt(value: ValueOps, walk: Walk): CallOps | null {
   const built = value.asCall?.({ follow: "writtenAs" }) ?? null;
   if (!readsChains(walk.table)) {
     return built;
   }
-  if (built !== null) {
-    return chainStart(built);
-  }
+  const each = value.asCalls?.() ?? [];
+  const one = built === null ? [] : [built];
   const starts = distinctCalls(
-    (value.asCalls?.() ?? []).map((one) => chainStart(one)),
+    (each.length > 0 ? each : one).map((call) => chainStart(call)),
   );
   const [only] = starts;
   return only !== undefined && starts.length === 1 ? only : null;
+}
+
+/**
+ * Each router a value may be. There are several when every write of a name
+ * makes the same call, as `router = APIRouter()` does again in a branch. An
+ * entry made on such a name is on the last one, so a mount of the name has
+ * it once, beside what was added to the others before.
+ */
+function routersBuilt(value: ValueOps, walk: Walk): readonly CallOps[] {
+  const built = routerBuilt(value, walk);
+  return built === null
+    ? []
+    : distinctCalls([
+        ...(value.earlierCalls?.() ?? []).map((one) => routerOf(one, walk)),
+        built,
+      ]);
 }
 
 /**

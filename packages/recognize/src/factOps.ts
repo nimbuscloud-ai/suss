@@ -19,6 +19,7 @@ import {
   bySourceOrder,
   classMemberName,
   classMemberOf,
+  declarationKeysOf,
   fileOfKey,
   inSourceOrder,
   spanOfKey,
@@ -209,7 +210,7 @@ class FactCall implements CallOps {
   }
 
   calleeText(): string {
-    return this.source.textOf(this.calleeKey);
+    return spellingOf(this.calleeKey, this.source);
   }
 
   argumentCount(): number {
@@ -281,6 +282,9 @@ class FactCall implements CallOps {
    * `chainedCall` rule, and a result stored in a name first has none.
    */
   chainedOn(): CallOps | null {
+    if (isLocal(this.key, this.source)) {
+      return null;
+    }
     const { db } = this.source;
     const outer = only(
       db
@@ -425,7 +429,9 @@ class FactCall implements CallOps {
   }
 
   passedTo(): PassedTo | null {
-    return passedToAt(this.key, this.source);
+    return isLocal(this.key, this.source)
+      ? null
+      : passedToAt(this.key, this.source);
   }
 
   block(): ValueOps | null {
@@ -511,7 +517,7 @@ class FactCall implements CallOps {
   receiverSpelled(origin: Spelled): boolean {
     return (
       this.calleeRead !== null &&
-      origin.names.includes(this.source.textOf(this.calleeRead.object))
+      origin.names.includes(spellingOf(this.calleeRead.object, this.source))
     );
   }
 
@@ -1015,7 +1021,9 @@ class FactValue implements ValueOps {
   }
 
   literal(): string | number | boolean | null {
-    return this.facts.literalOf(this.key);
+    return isLocal(this.key, this.facts)
+      ? null
+      : this.facts.literalOf(this.key);
   }
 
   name(unsettled: UnsettledName): string | null {
@@ -1188,7 +1196,7 @@ class FactValue implements ValueOps {
   }
 
   source(): string {
-    return this.facts.textOf(this.key);
+    return spellingOf(this.key, this.facts);
   }
 
   site(): string {
@@ -1196,15 +1204,22 @@ class FactValue implements ValueOps {
   }
 
   writtenItems(): readonly string[] | null {
-    return this.facts.writtenItemsOf?.(this.key) ?? null;
+    return isLocal(this.key, this.facts)
+      ? null
+      : (this.facts.writtenItemsOf?.(this.key) ?? null);
   }
 
   form(): ValueForm {
-    return this.facts.formOf?.(this.key) ?? "other";
+    return isLocal(this.key, this.facts)
+      ? "name"
+      : (this.facts.formOf?.(this.key) ?? "other");
   }
 
   ownProperty(name: string): ValueOps | null {
-    if (this.facts.shapeOf(this.key) !== "object") {
+    if (
+      isLocal(this.key, this.facts) ||
+      this.facts.shapeOf(this.key) !== "object"
+    ) {
       return null;
     }
     const own = writtenEntries(this.key, "unread", this.facts).filter(
@@ -1220,7 +1235,9 @@ class FactValue implements ValueOps {
 
   /** Asked of the value as written here, since a shape follows no name. */
   shape(): TypeShape | null {
-    return this.facts.typeShapeOf?.(this.key) ?? null;
+    return isLocal(this.key, this.facts)
+      ? { type: "unknown" }
+      : (this.facts.typeShapeOf?.(this.key) ?? null);
   }
 
   /**
@@ -1231,6 +1248,9 @@ class FactValue implements ValueOps {
    * when it is written the same way.
    */
   readsOff(object: ValueOps): readonly string[] {
+    if (isLocal(this.key, this.facts)) {
+      return [];
+    }
     const other = keysOfValues.get(object) ?? null;
     const target = other === null ? null : nameWrittenAs(other, this.facts);
     const written = object.source?.() ?? null;
@@ -1241,7 +1261,7 @@ class FactValue implements ValueOps {
         if (settled !== null || target !== null) {
           return settled === target;
         }
-        return written !== null && this.facts.textOf(key) === written;
+        return written !== null && spellingOf(key, this.facts) === written;
       },
       this.facts,
     );
@@ -1249,6 +1269,9 @@ class FactValue implements ValueOps {
 
   /** The `comparesWith` rows on the value's own key, in the order stated. */
   comparisons(): readonly Comparison[] {
+    if (isLocal(this.key, this.facts)) {
+      return [];
+    }
     return this.facts.db.lookup("comparesWith", 0, this.key).map((row) => ({
       left: factValueOps(String(row[1]), this.facts),
       operator: String(row[2]),
@@ -1475,16 +1498,28 @@ class FactValue implements ValueOps {
   }
 
   asCalls(): readonly CallOps[] {
-    if (this.asCall({ follow: "namesAndFields" }) !== null) {
+    const isCallHere = isCall(this.key, this.facts);
+    if (!isCallHere && this.asCall({ follow: "namesAndFields" }) !== null) {
       return [];
     }
-    return (this.facts.writtenAsEach?.(this.key) ?? []).flatMap(
-      (key) => factCallOps(key, this.facts) ?? [],
+    const each = this.facts.writtenAsEach?.(this.key) ?? [];
+    return isCallHere && each.length === 1
+      ? []
+      : each.flatMap((key) => factCallOps(key, this.facts) ?? []);
+  }
+
+  earlierCalls(): readonly CallOps[] {
+    return (this.facts.builtEarlier?.(this.key) ?? []).flatMap(
+      (key) =>
+        factCallOps(constructionMadeBy(key, this.facts), this.facts) ?? [],
     );
   }
 
   nothing(): boolean {
-    return this.facts.writesNothing?.(this.key) ?? false;
+    return (
+      !isLocal(this.key, this.facts) &&
+      (this.facts.writesNothing?.(this.key) ?? false)
+    );
   }
 
   elements(tag: string): readonly ElementOps[] {
@@ -1645,7 +1680,7 @@ function memberDeclaration(
 /**
  * Where the value at `key` is declared, for an adapter that states every
  * fact up front: through `imports` to what the module exports, or else the
- * `exportsAs` row of the value or what it `binds` to in its own file.
+ * `exportsAs` row of the value or of its declaration in its own file.
  */
 function declarationInFacts(
   key: string,
@@ -1660,10 +1695,7 @@ function declarationInFacts(
   if (imported.length > 0) {
     return importedDeclaration(imported, source, seen);
   }
-  for (const declared of [
-    key,
-    ...source.db.lookup("binds", 0, key).map((row) => String(row[1])),
-  ]) {
+  for (const declared of [key, ...declarationKeysOf(source.db, key)]) {
     const [row] = source.db.lookup("exportsAs", 2, declared);
     if (row !== undefined) {
       return { file: String(row[0]), name: String(row[1]) };
@@ -2900,19 +2932,33 @@ function madeThroughProjectCall<K extends string | null>(
 
 /** What a name was written as, or null for a key that is not a name or that nothing settles. */
 function nameWrittenAs(key: string, source: FactSource): string | null {
-  return isName(key, source) ? source.writtenAs(key) : null;
+  if (!isName(key, source)) {
+    return null;
+  }
+  return source.writtenAs(key) ?? (isLocal(key, source) ? key : null);
 }
 
-/** Whether the key is a name: stated as none of a call, a read, an object or a written value. */
+/** Whether the key is a name: a local with the key of its value, or stated as none of a call, a read, an object or a written value. */
 function isName(key: string, source: FactSource): boolean {
   const { db } = source;
   return (
-    db.lookup("call", 0, key).length === 0 &&
-    db.lookup("readsProperty", 0, key).length === 0 &&
-    db.lookup("objectValue", 0, key).length === 0 &&
-    db.lookup("writtenValue", 0, key).length === 0 &&
-    db.lookup("func", 0, key).length === 0
+    isLocal(key, source) ||
+    (db.lookup("call", 0, key).length === 0 &&
+      db.lookup("readsProperty", 0, key).length === 0 &&
+      db.lookup("objectValue", 0, key).length === 0 &&
+      db.lookup("writtenValue", 0, key).length === 0 &&
+      db.lookup("func", 0, key).length === 0)
   );
+}
+
+/** Whether the value at the key was given to a local, so that whatever reads it reads that local. */
+function isLocal(key: string, source: FactSource): boolean {
+  return (source.localOf?.(key) ?? null) !== null;
+}
+
+/** The value as it's written where it's read: a local's name, or else the text of the expression. */
+function spellingOf(key: string, source: FactSource): string {
+  return source.localOf?.(key) ?? source.textOf(key);
 }
 
 function isCall(key: string, source: FactSource): boolean {
@@ -2978,18 +3024,19 @@ function isReadOff(key: string, source: FactSource): boolean {
  * reference to its declaration and the declaration to its value, so both
  * rows count, and a read copied into a second name is not reached. Python
  * and Ruby bind a name to its value directly, so there the second row
- * reaches through one copy.
+ * reaches through one copy. A local with the key of its value has no row.
  */
 function declaredValuesOf(name: string, source: FactSource): string[] {
   const bound = (key: string): string[] => {
+    if (isLocal(key, source)) {
+      return [key];
+    }
     source.read(key);
     return source.db.lookup("binds", 0, key).map((row) => String(row[1]));
   };
   const direct = bound(name);
-  return [
-    ...direct,
-    ...direct.filter((key) => isName(key, source)).flatMap(bound),
-  ];
+  const behind = direct.filter((key) => isName(key, source)).flatMap(bound);
+  return [...new Set([...direct, ...behind])];
 }
 
 /**
@@ -3157,7 +3204,7 @@ function constructorName(key: string, source: FactSource): string {
   return (
     source.constructedClass?.(key) ??
     memberRead(key, source)?.name ??
-    source.textOf(key)
+    spellingOf(key, source)
   );
 }
 

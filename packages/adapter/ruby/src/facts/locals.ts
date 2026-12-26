@@ -20,9 +20,11 @@ import {
   bodyStatements,
   enclosingDefinition,
   field,
+  groupsWrittenBy,
   isShorthandKey,
   LAMBDA_TYPE,
   NodeMap,
+  namesBoundBy,
   OWN_BODY_TYPES,
   readAsType,
 } from "../ast.js";
@@ -40,7 +42,7 @@ export const RUBY_NAME_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** The left sides of a multiple assignment that contain more targets. */
-const TARGET_LIST_TYPES = new Set([
+export const TARGET_LIST_TYPES: ReadonlySet<string> = new Set([
   "left_assignment_list",
   "destructured_left_assignment",
   "rest_assignment",
@@ -60,7 +62,7 @@ export const WHOLE_VALUE_OPERATORS: ReadonlySet<string> = new Set([
 /** One write to a name, at the node it happens. */
 export interface LocalWrite {
   name: string;
-  /** The identifier written to. */
+  /** The identifier written to, or the whole match for a named group of a regular expression. */
   target: RbNode;
   /** The expression written, or null when the write states no value of its own. */
   value: RbNode | null;
@@ -70,6 +72,8 @@ export interface LocalWrite {
   fromParameter: boolean;
   /** The list a multiple assignment takes apart, and which entry of it the name gets. */
   taken?: { list: RbNode; entry: number };
+  /** The arrow lambda the write is in, when the name belongs to a scope around it. */
+  lambda?: RbNode;
 }
 
 /** Every write to one name in one scope, and whether the scope's own statements order them. */
@@ -86,6 +90,15 @@ export function paramNameOf(param: RbNode): RbNode | null {
   return param.type === "identifier" ? param : (field(param, "name") ?? null);
 }
 
+/** Every name a parameter declares. `(name, (kind, *))` takes its argument apart into two. */
+export function namesDeclaredBy(param: RbNode): RbNode[] {
+  if (param.type === "destructured_parameter") {
+    return bodyStatements(param).flatMap(namesDeclaredBy);
+  }
+  const name = paramNameOf(param);
+  return name === null ? [] : [name];
+}
+
 export function parametersOf(owner: RbNode): RbNode[] {
   const params = field(owner, "parameters");
   return params === null ? [] : bodyStatements(params);
@@ -93,14 +106,11 @@ export function parametersOf(owner: RbNode): RbNode[] {
 
 /** The names a method or a block declares as parameters. */
 function parameterNames(owner: RbNode): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const param of parametersOf(owner)) {
-    const name = paramNameOf(param);
-    if (name !== null) {
-      names.add(name.text);
-    }
-  }
-  return names;
+  return new Set(
+    parametersOf(owner)
+      .flatMap(namesDeclaredBy)
+      .map((name) => name.text),
+  );
 }
 
 /** Every name an assignment's left side writes to. `a, (b, c) = pair` writes three. */
@@ -187,14 +197,24 @@ function readRescueVariable(node: RbNode): LocalWrite[] {
 }
 
 function readBlockParameters(node: RbNode): LocalWrite[] {
-  const found: LocalWrite[] = [];
-  for (const param of parametersOf(node)) {
-    const name = paramNameOf(param);
-    if (name !== null) {
-      found.push(writeOf(name, null, param, true));
-    }
-  }
-  return found;
+  return parametersOf(node).flatMap((param) =>
+    namesDeclaredBy(param).map((name) => writeOf(name, null, param, true)),
+  );
+}
+
+/** `case row in { id: }` and `row => { id: }` write the names in the pattern, which outlive the match. */
+function readPattern(node: RbNode): LocalWrite[] {
+  const pattern = field(node, "pattern");
+  return pattern === null
+    ? []
+    : namesBoundBy(pattern).map((name) => writeOf(name, null, node, false));
+}
+
+function readNamedGroups(node: RbNode): LocalWrite[] {
+  return groupsWrittenBy(node).map((name) => ({
+    ...writeOf(node, null, node, false),
+    name,
+  }));
 }
 
 const WRITE_READERS: Record<string, WriteReader> = {
@@ -204,14 +224,28 @@ const WRITE_READERS: Record<string, WriteReader> = {
   rescue: readRescueVariable,
   block: readBlockParameters,
   do_block: readBlockParameters,
+  in_clause: readPattern,
+  match_pattern: readPattern,
+  test_pattern: readPattern,
+  binary: readNamedGroups,
 };
 
-/** Every write under a body, stopping where a nested definition starts a scope of its own. */
-function writesUnder(body: RbNode): LocalWrite[] {
+/**
+ * Every write under a body, in source order, stopping where a nested
+ * definition starts a scope of its own. `ofLambda` picks which writes in a
+ * lambda count too, given the writes found before it.
+ */
+function writesUnder(
+  body: RbNode,
+  ofLambda: (lambda: RbNode, before: readonly LocalWrite[]) => LocalWrite[],
+): LocalWrite[] {
   const found: LocalWrite[] = [];
   const visit = (node: RbNode): void => {
     for (const child of bodyStatements(node)) {
       const type = child.type;
+      if (type === LAMBDA_TYPE) {
+        found.push(...ofLambda(child, found));
+      }
       if (OWN_BODY_TYPES.has(type)) {
         continue;
       }
@@ -223,6 +257,86 @@ function writesUnder(body: RbNode): LocalWrite[] {
   return found;
 }
 
+/**
+ * Every write to a name of one scope. An arrow lambda shares the locals
+ * that exist where it is written, so in `found = nil; run = ->(row) {
+ * found = row }` the second write is one of the scope around the lambda.
+ */
+function writesOfScope(scope: RbNode | null, body: RbNode): LocalWrite[] {
+  const parameters: ReadonlySet<string> =
+    scope === null ? new Set() : parameterNames(scope);
+  const found = writesUnder(body, (lambda, before) =>
+    writesLeaving(lambda).filter(
+      ({ name }) =>
+        parameters.has(name) ||
+        before.some(
+          (write) => write.name === name && isSeenFrom(write, lambda),
+        ),
+    ),
+  );
+  if (scope === null || scope.type !== LAMBDA_TYPE) {
+    return found;
+  }
+  const outside = scopesAround(enclosingDefinition(scope)).map(
+    (around) => namesOfScope(around, scope).writtenByLambdas,
+  );
+  return found.filter(
+    ({ target }) => !outside.some((targets) => targets.has(target.id)),
+  );
+}
+
+/** The writes in a lambda to any name that neither it nor a block in it declares as a parameter. */
+function writesLeaving(lambda: RbNode): LocalWrite[] {
+  const body = field(lambda, "body");
+  if (body === null) {
+    return [];
+  }
+  const parameters = parameterNames(lambda);
+  const found = writesUnder(body, (inner) =>
+    writesLeaving(inner).filter(
+      ({ name }) => blockDeclaring(inner, name) === null,
+    ),
+  );
+  return found
+    .filter(
+      (write) =>
+        !parameters.has(write.name) &&
+        (write.lambda !== undefined || isLocalWrite(write)),
+    )
+    .map((write) => ({ lambda, ...write }));
+}
+
+/** Whether a write is to a local, and not to a constant or a parameter of a block around it. */
+function isLocalWrite({ target, name, fromParameter }: LocalWrite): boolean {
+  return (
+    !fromParameter &&
+    target.type !== "constant" &&
+    blockDeclaring(target, name) === null
+  );
+}
+
+/**
+ * Whether the local this write starts is still there at a later node. Ruby
+ * gives a local first written inside a block to that block, so two blocks
+ * that both write `row_id` each have their own.
+ */
+function isSeenFrom({ target }: LocalWrite, later: RbNode): boolean {
+  if (target.startIndex >= later.startIndex) {
+    return false;
+  }
+  const body = bodyAround(target);
+  return body === null || contains(body, later);
+}
+
+/** The nearest block or definition a node is in. A lambda's statements are in a block of its own, which counts as the lambda. */
+function bodyAround(node: RbNode): RbNode | null {
+  let around = node.parent;
+  while (around !== null && !LATER_BODY_TYPES.has(around.type)) {
+    around = around.parent;
+  }
+  return around?.parent?.type === LAMBDA_TYPE ? around.parent : around;
+}
+
 /** The names one scope has, computed once because every key needs them. */
 interface ScopeNames {
   /** Its parameters and every name its body writes to. */
@@ -231,11 +345,15 @@ interface ScopeNames {
   blockParams: ReadonlySet<string>;
   /** The one write to each local that a single statement sets, where it states a value. */
   soleWrites: ReadonlyMap<string, LocalWrite>;
+  /** The ids of the targets that arrow lambdas in it write, where the name is one of its own. */
+  writtenByLambdas: ReadonlySet<number>;
 }
 
 interface TreeCache {
   file: ScopeNames | null;
   byMethod: NodeMap<ScopeNames>;
+  /** What `collectWrites` found in each body, which the walk of rewritten names asks for again. */
+  writesByBody: NodeMap<readonly NameWrites[]>;
 }
 
 const namesByTree = new WeakMap<RbTree, TreeCache>();
@@ -245,16 +363,22 @@ function cacheFor(tree: RbTree): TreeCache {
   if (known !== undefined) {
     return known;
   }
-  const fresh: TreeCache = { file: null, byMethod: new NodeMap<ScopeNames>() };
+  const fresh: TreeCache = {
+    file: null,
+    byMethod: new NodeMap<ScopeNames>(),
+    writesByBody: new NodeMap<readonly NameWrites[]>(),
+  };
   namesByTree.set(tree, fresh);
   return fresh;
 }
 
-/** The names of a scope with these parameters whose body makes these writes. */
+/** The names of a scope, or of the file for null, whose body makes these writes. */
 function scopeNames(
-  parameters: ReadonlySet<string>,
+  scope: RbNode | null,
   bodyWrites: readonly LocalWrite[],
 ): ScopeNames {
+  const parameters: ReadonlySet<string> =
+    scope === null ? new Set() : parameterNames(scope);
   const locals = new Set<string>(parameters);
   const blockParams = new Set<string>();
   for (const write of bodyWrites) {
@@ -262,13 +386,38 @@ function scopeNames(
       blockParams.add(write.name);
       continue;
     }
-    locals.add(write.name);
+    if (!blockParams.has(write.name) || !isOfBlock(write, scope)) {
+      locals.add(write.name);
+    }
   }
   return {
     locals,
     blockParams,
     soleWrites: soleWritesIn(parameters, bodyWrites),
+    writtenByLambdas: new Set(
+      bodyWrites.flatMap(({ lambda, target }) =>
+        lambda === undefined ? [] : [target.id],
+      ),
+    ),
   };
+}
+
+/**
+ * Whether a block inside the scope declares the name as a parameter, so
+ * the write is the block's. A lambda in the block can write it as well.
+ */
+function isOfBlock(
+  { target, name }: LocalWrite,
+  scope: RbNode | null,
+): boolean {
+  let from: RbNode | null = target;
+  while (from !== null && from.id !== scope?.id) {
+    if (blockDeclaring(from, name) !== null) {
+      return true;
+    }
+    from = enclosingDefinition(from);
+  }
+  return false;
 }
 
 function soleWritesIn(
@@ -316,7 +465,7 @@ function maySkip(statement: RbNode, read: RbNode): boolean {
   return false;
 }
 
-function contains(node: RbNode, inner: RbNode): boolean {
+export function contains(node: RbNode, inner: RbNode): boolean {
   return node.startIndex <= inner.startIndex && node.endIndex >= inner.endIndex;
 }
 
@@ -364,8 +513,8 @@ function namesOfMethod(method: RbNode): ScopeNames {
   }
   const body = field(method, "body");
   const names = scopeNames(
-    parameterNames(method),
-    body === null ? [] : writesUnder(body),
+    method,
+    body === null ? [] : writesOfScope(method, body),
   );
   cache.byMethod.set(method, names);
   return names;
@@ -374,7 +523,7 @@ function namesOfMethod(method: RbNode): ScopeNames {
 /** The names a file has outside any definition, which is a scope with no parameters. */
 function namesOfFile(tree: RbTree): ScopeNames {
   const cache = cacheFor(tree);
-  cache.file ??= scopeNames(new Set(), writesUnder(tree.rootNode));
+  cache.file ??= scopeNames(null, writesOfScope(null, tree.rootNode));
   return cache.file;
 }
 
@@ -392,7 +541,7 @@ function rememberScopeNames(
   const cache = cacheFor(body.tree);
   if (method === null) {
     if (cache.file === null && body.id === body.tree.rootNode.id) {
-      cache.file = scopeNames(new Set(), bodyWrites);
+      cache.file = scopeNames(null, bodyWrites);
     }
     return;
   }
@@ -400,7 +549,7 @@ function rememberScopeNames(
     cache.byMethod.get(method) === undefined &&
     field(method, "body")?.id === body.id
   ) {
-    cache.byMethod.set(method, scopeNames(parameterNames(method), bodyWrites));
+    cache.byMethod.set(method, scopeNames(method, bodyWrites));
   }
 }
 
@@ -438,12 +587,15 @@ export function ownerOfName(
   if (readAsType(node) === "constant") {
     return null;
   }
+  // A lambda also sees the parameters of the blocks it is written in, so
+  // the search in the scope around it goes on from the lambda.
+  let from = node;
   for (const scope of scopesAround(enclosing)) {
     const names = namesOfScope(scope, node);
     // Walking up the parents allocates a wrapper per step, so the scope's
     // own names rule out every name no block declares before that walk.
     if (names.blockParams.has(name)) {
-      const block = blockDeclaring(node, name);
+      const block = blockDeclaring(from, name);
       if (block !== null) {
         return block;
       }
@@ -451,6 +603,7 @@ export function ownerOfName(
     if (scope !== null && names.locals.has(name)) {
       return scope;
     }
+    from = scope ?? from;
   }
   return null;
 }
@@ -465,14 +618,16 @@ export function isLocalName(
   name: string,
   enclosing: RbNode | null,
 ): boolean {
+  let from = node;
   for (const scope of scopesAround(enclosing)) {
     const names = namesOfScope(scope, node);
-    if (names.blockParams.has(name) && blockDeclaring(node, name) !== null) {
+    if (names.blockParams.has(name) && blockDeclaring(from, name) !== null) {
       return true;
     }
     if (names.locals.has(name)) {
       return true;
     }
+    from = scope ?? from;
   }
   return false;
 }
@@ -493,14 +648,9 @@ function blockDeclaring(node: RbNode, name: string): RbNode | null {
 }
 
 function parameterWrites(method: RbNode | null): LocalWrite[] {
-  const found: LocalWrite[] = [];
-  for (const param of method === null ? [] : parametersOf(method)) {
-    const name = paramNameOf(param);
-    if (name !== null) {
-      found.push(writeOf(name, name, param, true));
-    }
-  }
-  return found;
+  return (method === null ? [] : parametersOf(method)).flatMap((param) =>
+    namesDeclaredBy(param).map((name) => writeOf(name, name, param, true)),
+  );
 }
 
 /**
@@ -512,8 +662,18 @@ function parameterWrites(method: RbNode | null): LocalWrite[] {
 export function collectWrites(
   method: RbNode | null,
   body: RbNode,
-): NameWrites[] {
-  const bodyWrites = writesUnder(body);
+): readonly NameWrites[] {
+  const { writesByBody } = cacheFor(body.tree);
+  let found = writesByBody.get(body);
+  if (found === undefined) {
+    found = groupedWrites(method, body);
+    writesByBody.set(body, found);
+  }
+  return found;
+}
+
+function groupedWrites(method: RbNode | null, body: RbNode): NameWrites[] {
+  const bodyWrites = writesOfScope(method, body);
   rememberScopeNames(method, body, bodyWrites);
   const writes = [...parameterWrites(method), ...bodyWrites].sort(
     (left, right) => left.target.startIndex - right.target.startIndex,
@@ -522,7 +682,7 @@ export function collectWrites(
 
   const groups = new Map<string, NameWrites>();
   for (const write of writes) {
-    const owner = ownerOfName(write.target, write.name, method);
+    const owner = ownerOfName(write.target, write.name, write.lambda ?? method);
     const key = `${owner === null ? "" : owner.id} ${write.name}`;
     const group = groups.get(key);
     if (group === undefined) {

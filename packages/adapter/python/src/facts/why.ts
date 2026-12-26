@@ -35,7 +35,7 @@ import { parsePythonSync } from "../parser.js";
 import { findPythonFiles, packWordsOf } from "../project.js";
 import { bindModule } from "../scope.js";
 import { pythonSourceRoots } from "../sourceRoots.js";
-import { emitValueFacts, nodeId, readKey } from "./values.js";
+import { emitValueFacts, keepEveryName, nodeId, readKey } from "./values.js";
 
 import type { ValueLocation, WhyExplained } from "@suss/resolution";
 import type { PythonPack } from "../pack.js";
@@ -185,7 +185,9 @@ export class PythonWhySession {
 
     for (const file of findPythonFiles(this.root)) {
       const source = fs.readFileSync(file, "utf8");
-      const root = parsePythonSync(source).rootNode;
+      const tree = parsePythonSync(source);
+      const root = tree.rootNode;
+      keepEveryName(tree);
       this.trees.set(file, root);
       emitModuleImportFacts(this.db, file, bindModule(root), { roots });
       emitValueFacts(this.db, file, root);

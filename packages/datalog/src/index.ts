@@ -12,17 +12,18 @@
  * positions, which suits the thousands of tuples extraction produces.
  */
 
+import { isTrueOf } from "./comparison.js";
 import { FactIndex, type FactKey } from "./factIndex.js";
 import {
   type ConstantColumns,
   followingStep,
-  groundNegated,
+  groundFilter,
   headTuple,
   type JoinPlan,
   type LiteralStep,
   type SharedLiteral,
   type StepPlan,
-  unboundNegated,
+  unboundFilter,
   unify,
 } from "./joinPlan.js";
 import { isDemandRewritten } from "./onDemand.js";
@@ -35,7 +36,6 @@ import {
   chargeRule,
   isProfiling,
 } from "./profile.js";
-import { noteIn, type ReadLog } from "./reads.js";
 import {
   addToBucket,
   addToCombined,
@@ -49,11 +49,21 @@ import {
 } from "./relation.js";
 import { planStratum, rulesReading, type Stratum } from "./stratum.js";
 
+import type { LeadNotes } from "./leads.js";
+
+export { atMost, differs, less } from "./comparison.js";
 export {
   type ConfidenceLevel,
   confidence,
   confidenceWith,
 } from "./confidence.js";
+export {
+  derivedUnasked,
+  type Lead,
+  LeadNotes,
+  type LeadPlan,
+  planLeads,
+} from "./leads.js";
 export { type Demand, deriveOnDemand, type OnDemandRules } from "./onDemand.js";
 export {
   type AbandonedQuestion,
@@ -67,7 +77,6 @@ export {
   type QuestionTally,
   type RuleCost,
 } from "./profile.js";
-export { noteReads, type ReadsNoted } from "./reads.js";
 export { tupleKey, tupleKeyParts } from "./tupleKey.js";
 export {
   type Proof,
@@ -180,8 +189,8 @@ export class Database {
   /** @internal Nesting depth of active evaluate() calls on this database. */
   derivingDepth = 0;
 
-  /** @internal Where reads are noted while `noteReads` runs. */
-  readLog: ReadLog | null = null;
+  /** Which rows led to which, for a caller that keeps the rows of many questions. */
+  leadNotes: LeadNotes | null = null;
 
   /** @internal Per join plan, by its id, the relation behind each body literal. */
   joinRelations: (readonly (Relation | undefined)[] | undefined)[] = [];
@@ -202,7 +211,6 @@ export class Database {
       tuples: [],
       columns: [],
       combined: new Map(),
-      removed: 0,
     };
     this.relations.push(created);
     this.store.set(name, created);
@@ -291,7 +299,6 @@ export class Database {
 
   /** The tag stored for this fact, or undefined when there is none. */
   tagOf(relationName: string, tuple: Tuple): unknown {
-    this.noteTupleRead(relationName, tuple);
     const relation = this.store.get(relationName);
     if (relation === undefined) {
       return undefined;
@@ -301,22 +308,10 @@ export class Database {
   }
 
   has(relationName: string, tuple: Tuple): boolean {
-    this.noteTupleRead(relationName, tuple);
     return this.store.get(relationName)?.index.find(tuple) !== undefined;
   }
 
-  /** A fact matching the whole tuple agrees on its first column, so that lookup is enough to note. */
-  private noteTupleRead(relationName: string, tuple: Tuple): void {
-    const first = tuple[0];
-    if (first === undefined) {
-      this.readLog?.readWhole(relationName);
-      return;
-    }
-    this.readLog?.lookedUp(relationName, 0, first);
-  }
-
   facts(relationName: string): readonly Tuple[] {
-    this.readLog?.readWhole(relationName);
     return this.store.get(relationName)?.tuples ?? [];
   }
 
@@ -330,7 +325,6 @@ export class Database {
    * gets an index.
    */
   lookup(relationName: string, column: number, value: Atom): readonly Tuple[] {
-    this.readLog?.lookedUp(relationName, column, value);
     const relation = this.store.get(relationName);
     return relation === undefined ? [] : bucketIn(relation, column, value);
   }
@@ -368,10 +362,8 @@ export class Database {
     for (const key of going) {
       index.remove(key);
     }
-    relation.removed += going.size;
-    // `clearRelations` empties relations after every question. When
-    // nothing is left, reset the list instead of filtering every tuple
-    // out of it.
+    // When nothing is left, reset the list instead of filtering every
+    // tuple out of it.
     if (index.size === 0) {
       relation.tuples = [];
       index.clear();
@@ -414,7 +406,6 @@ export class Database {
       return 0;
     }
     const removed = relation.tuples.length;
-    relation.removed += removed;
     relation.tuples = [];
     relation.index.clear();
     relation.columns.length = 0;
@@ -424,20 +415,13 @@ export class Database {
   }
 
   size(relationName: string): number {
-    this.readLog?.readWhole(relationName);
-    return sizeOf(this, relationName);
+    return this.store.get(relationName)?.tuples.length ?? 0;
   }
 
   relationNames(): string[] {
     return [...this.store.keys()];
   }
 }
-
-// The engine's own bookkeeping, such as which facts are new since the
-// last run, reads relations through these, so `noteReads` lists only
-// what a join looked up.
-const sizeOf = (db: Database, relation: string): number =>
-  db.relationOf(relation)?.tuples.length ?? 0;
 
 // ---------------------------------------------------------------------------
 // Tag algebra
@@ -460,7 +444,7 @@ const sizeOf = (db: Database, relation: string): number =>
 export interface TagAlgebra<Tag> {
   /** What a fact nobody tagged contributes, i.e. every caller-asserted fact. */
   asserted: Tag;
-  /** What a matched negated literal contributes: there is no fact to read. */
+  /** What a matched negated literal or comparison contributes: there is no fact to read. */
   absent: Tag;
   /** The head's tag from the body's, in rule-body order, once per derivation. */
   combine(bodyTags: readonly Tag[], derivation: Derivation): Tag;
@@ -477,12 +461,14 @@ export interface TagAlgebra<Tag> {
 
 /**
  * How one body literal was satisfied: the fact a positive literal
- * matched, or the grounded tuple that was not in the database when a
- * negated literal checked, kept so a proof can point at the absence.
+ * matched, the grounded tuple that was not in the database when a
+ * negated literal checked, kept so a proof can point at the absence, or
+ * the two values a comparison was true of.
  */
 export type BodyMatch =
   | { kind: "fact"; relation: string; tuple: Tuple }
-  | { kind: "absence"; relation: string; tuple: Tuple };
+  | { kind: "absence"; relation: string; tuple: Tuple }
+  | { kind: "comparison"; relation: string; tuple: Tuple };
 
 /**
  * One rule firing, handed to `combine` beside the body tags: the rule
@@ -672,13 +658,19 @@ interface EmitContext {
   pending: Tuple[] | null;
 }
 
-function emitTuple(emit: EmitContext, tuple: Tuple): void {
+/** The relation this rule derives into, looked up by name once per database. */
+function headRelationOf(emit: EmitContext): Relation {
   let headRel = emit.headRel;
   if (headRel === undefined) {
     headRel = emit.db.ensureRelation(emit.headName);
     emit.db.headRelations[emit.planId] = headRel;
     emit.headRel = headRel;
   }
+  return headRel;
+}
+
+function emitTuple(emit: EmitContext, tuple: Tuple): void {
+  const headRel = headRelationOf(emit);
   if (emit.db.addToRelation(headRel, tuple) === "added") {
     addTo(emit.delta, headRel.name, tuple);
     if (emit.derived !== null) {
@@ -728,6 +720,10 @@ function evalStep(
 ): void {
   if (at.taken === plan.whole) {
     const tuple = headTuple(plan, values);
+    const { leadNotes } = emit.db;
+    if (leadNotes !== null) {
+      leadNotes.note(plan, relations, values, headRelationOf(emit), tuple);
+    }
     if (emit.pending !== null) {
       emit.pending.push(tuple);
     } else {
@@ -739,9 +735,9 @@ function evalStep(
   if (index === -1) {
     return;
   }
-  const literal = plan.rule.body[index];
-  if (literal.negated) {
-    if (!emit.db.has(literal.relation, groundNegated(plan, index, values))) {
+  if ((at.literals[index] as LiteralStep).filters) {
+    const literal = plan.rule.body[index] as Literal;
+    if (letsThrough(emit.db, literal, groundFilter(plan, index, values))) {
       evalStep(
         emit,
         plan,
@@ -754,6 +750,13 @@ function evalStep(
     return;
   }
   evalWalk(emit, plan, relations, values, budget, index, nextSource, at);
+}
+
+/** Whether a literal that only filters lets these values through. */
+function letsThrough(db: Database, literal: Literal, tuple: Tuple): boolean {
+  return literal.negated
+    ? !db.has(literal.relation, tuple)
+    : isTrueOf(literal.relation, tuple);
 }
 
 /**
@@ -816,7 +819,6 @@ function evaluateRule(
       const byValue = newFactsByColumn(rows, start.column, budget);
       const reading = plan.start.literals[start.index] as LiteralStep;
       const after = followingStep(plan, plan.start, start.index);
-      noteSharedLookups(db, plan, start, rows);
       const startSource = start.source;
       for (let i = 0; i < startSource.length; i++) {
         budget.examined++;
@@ -985,9 +987,9 @@ let nextSource: readonly Tuple[] = [];
 
 /**
  * Which body literal a join reads next, once the literals the step has
- * taken have matched and filled `values`. A negated literal only
- * filters, so it comes as soon as its variables are bound. Otherwise the
- * positive literal with the fewest rows under the bound values comes
+ * taken have matched and filled `values`. A negated literal or a
+ * comparison only filters, so it comes as soon as its variables are
+ * bound. Otherwise the literal with the fewest rows under the bound values comes
  * next, and one that shares no bound variable is scanned whole only when
  * nothing else is left. For a positive literal, the join reads the rows
  * it finds in `nextSource`. Returns -1 when a literal has no rows under
@@ -1005,7 +1007,7 @@ function nextLiteral(
   let fewest = 0;
   for (const index of at.candidates) {
     const reading = at.literals[index] as LiteralStep;
-    if (reading.negated) {
+    if (reading.filters) {
       return index;
     }
     const column = narrowestFixed(
@@ -1014,7 +1016,6 @@ function nextLiteral(
       values,
     );
     if (fewestRows === 0) {
-      noteLookup(db, plan.rule.body[index], reading, values);
       return -1;
     }
     if (pick === -1 || fewestRows < fewest) {
@@ -1024,11 +1025,9 @@ function nextLiteral(
     }
   }
   if (pick !== -1) {
-    const reading = at.literals[pick] as LiteralStep;
-    noteLookup(db, plan.rule.body[pick], reading, values);
     nextSource = narrowedFurther(
       relations[pick] as Relation,
-      reading,
+      at.literals[pick] as LiteralStep,
       pickColumn,
       fewest,
       values,
@@ -1039,81 +1038,8 @@ function nextLiteral(
     nextSource = db.facts(plan.rule.body[at.scanWhole].relation);
     return at.scanWhole;
   }
-  // Only negated literals with a variable nothing binds are left.
-  throw unboundNegated(plan, at);
-}
-
-/**
- * Note, while `noteReads` runs, the lookup the join made for a literal
- * with a fixed column. A fact that would join there agrees with every
- * fixed column, so noting one is enough. The first column a variable
- * fixed is noted before any written as a constant, since a constant
- * such as a node's kind is shared by facts from every file.
- */
-function noteLookup(
-  db: Database,
-  literal: Literal,
-  reading: LiteralStep,
-  values: readonly (Atom | undefined)[],
-): void {
-  const reads = db.readLog?.readsOf(literal.relation) ?? null;
-  if (reads === null) {
-    return;
-  }
-  if (reading.noteColumn !== -1) {
-    noteIn(reads, reading.noteColumn, values[reading.noteSlot] as Atom);
-    return;
-  }
-  const column = fewestFactsUnderConstant(db, literal);
-  const term = literal.terms[column];
-  if (term?.type === "constant") {
-    noteIn(reads, column, term.value);
-  }
-}
-
-/** Of the columns a literal writes a constant in, the one with the fewest facts under it. */
-function fewestFactsUnderConstant(db: Database, literal: Literal): number {
-  const relation = db.relationOf(literal.relation);
-  let best = -1;
-  let bestFacts = Number.POSITIVE_INFINITY;
-  for (let column = 0; column < literal.terms.length; column++) {
-    const term = literal.terms[column] as Term;
-    if (term.type !== "constant") {
-      continue;
-    }
-    const facts =
-      relation === undefined ? 0 : bucketSize(relation, column, term.value);
-    if (facts < bestFacts) {
-      best = column;
-      bestFacts = facts;
-    }
-  }
-  return best;
-}
-
-/**
- * Note the lookups a join reading `first` before a round's new facts
- * would otherwise have made, one per new fact. A fact in `first` that
- * arrives later would join one of them on the variable they share.
- */
-function noteSharedLookups(
-  db: Database,
-  plan: JoinPlan,
-  start: SmallerStart,
-  rows: readonly Tuple[],
-): void {
-  const reads =
-    db.readLog?.readsOf(plan.rule.body[start.index].relation) ?? null;
-  if (reads === null) {
-    return;
-  }
-  const column = plan.termSlots[start.index].indexOf(start.slot);
-  for (const row of rows) {
-    const value = row[start.column];
-    if (value !== undefined) {
-      noteIn(reads, column, value);
-    }
-  }
+  // Only literals that filter, with a variable nothing binds, are left.
+  throw unboundFilter(plan, at);
 }
 
 /** How many rows the column `narrowestFixed` picked has, or 0 when one of the columns is empty. */
@@ -1344,17 +1270,17 @@ function evaluateRuleTagged<Tag>(
     if (index === -1) {
       return;
     }
-    const literal = body[index];
-    if (literal.negated) {
-      const grounded = groundNegated(plan, index, values);
-      if (!db.has(literal.relation, grounded)) {
+    if ((at.literals[index] as LiteralStep).filters) {
+      const literal = body[index] as Literal;
+      const tuple = groundFilter(plan, index, values);
+      if (letsThrough(db, literal, tuple)) {
         if (readsTags) {
           bodyTags[index] = algebra.absent;
         }
         bodyMatches[index] = {
-          kind: "absence",
+          kind: literal.negated ? "absence" : "comparison",
           relation: literal.relation,
-          tuple: grounded,
+          tuple,
         };
         step(followingStep(plan, at, index));
       }
@@ -1629,6 +1555,24 @@ export function clearRelations(
 }
 
 /**
+ * What an evaluation that ran out of budget needs when the database
+ * keeps earlier questions. It takes its own rows back, which leaves the
+ * fixpoint from before it, but every retract sends the rules back to the
+ * base facts. Take this before the question is added, and call the
+ * result once the question is out again, so the rules resume from there.
+ */
+export function settledBefore(db: Database): () => void {
+  const settled = db.ruleStates.filter(
+    (one) => one.validMarks && one.dirty.length === 0,
+  );
+  return () => {
+    for (const state of settled) {
+      resetAllMarks(db, state);
+    }
+  };
+}
+
+/**
  * What a rule set is called and how it stratifies, worked out once. A
  * store evaluating after every wave of facts runs the same array
  * thousands of times, and re-deriving these each time charges every
@@ -1674,8 +1618,6 @@ const EMPTY_SEED: Map<string, readonly Tuple[]> = new Map();
  * positive literal, so one of them being empty means there is nothing to
  * find, and a rule set has rules for code patterns a given project never uses.
  * A relation that fills up later gets the rule run in a later round.
- * Any fact in the empty relation could change that, so the read is the
- * whole relation.
  */
 function couldProduce(db: Database, plan: JoinPlan): boolean {
   const positives = plan.positives;
@@ -1684,7 +1626,6 @@ function couldProduce(db: Database, plan: JoinPlan): boolean {
     for (let k = 0; k < positives.length; k++) {
       const rel = cached[positives[k] as number] as Relation;
       if (rel.tuples.length === 0) {
-        db.readLog?.readWhole(rel.name);
         return false;
       }
     }
@@ -1695,7 +1636,6 @@ function couldProduce(db: Database, plan: JoinPlan): boolean {
     const literal = body[positives[k] as number] as Literal;
     const rel = db.relationOf(literal.relation);
     if (rel === undefined || rel.tuples.length === 0) {
-      db.readLog?.readWhole(literal.relation);
       return false;
     }
   }
@@ -1847,7 +1787,7 @@ function runRules<Tag>(
       }
       const r = plan.rule;
       const startedAt = performance.now();
-      const before = sizeOf(db, r.head.relation);
+      const before = db.size(r.head.relation);
       const readBefore = budget.examined;
       deriveInto(plan, seed, deltaIndex, seedRows);
       chargeRule(
@@ -1855,7 +1795,7 @@ function runRules<Tag>(
         r.head.relation,
         r.body.map(literalName),
         performance.now() - startedAt,
-        sizeOf(db, r.head.relation) - before,
+        db.size(r.head.relation) - before,
         budget.examined - readBefore,
       );
     };

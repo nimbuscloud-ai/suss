@@ -578,6 +578,7 @@ describe("the rewrite itself", () => {
         relation: "moduleExport",
         bound: [true, true, false],
         demand: "wanted:moduleExport",
+        fills: "moduleExport",
       },
     ]);
 
