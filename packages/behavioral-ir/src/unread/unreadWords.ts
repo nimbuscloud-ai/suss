@@ -16,6 +16,7 @@ import { languageLabel } from "@suss/ir-core";
 import type {
   JavaScriptLeftOut,
   PackPathMissing,
+  SourceOutsideProjects,
   TsconfigProblem,
   UnreadKind,
   UnreadPart,
@@ -98,13 +99,43 @@ export function isLeftOutWorthSaying({
   included,
   count,
   entry,
+  serves,
 }: JavaScriptLeftOut): boolean {
   return (
     included === 0 ||
+    serves !== undefined ||
     count > LEFT_OUT_UNMENTIONED ||
     entry === "app" ||
     (entry === "bin" && count > 1)
   );
+}
+
+/** The same for source outside every project below a folder. */
+export function isOutsideWorthSaying({
+  count,
+  serves,
+}: Pick<SourceOutsideProjects, "count" | "serves">): boolean {
+  return serves !== undefined || count > LEFT_OUT_UNMENTIONED;
+}
+
+/** Source outside every project, worded once for `init` and the list of what a check didn't read. */
+export function describeSourceOutside(
+  { projects, count, example }: SourceOutsideProjects,
+  language: string | undefined,
+): { what: string; why: string; remedy: string } {
+  const label = language === undefined ? "" : `${languageLabel(language)} `;
+  const files = counted(count, `${label}source file`);
+  const [first, second, ...more] = projects;
+  const folders =
+    more.length > 0
+      ? `${first} and ${projects.length - 1} other folders with a manifest`
+      : [first, second].filter((one) => one !== undefined).join(" and ");
+  return {
+    what: `${files} outside ${folders}, ${count === 1 ? "" : "such as "}${example}`,
+    why: "suss reads a folder that has a manifest by itself",
+    remedy:
+      "To read it too, add an entry for the root, with the packs it uses, to `read` in suss.json.",
+  };
 }
 
 /**
@@ -331,6 +362,10 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
     ),
     why: "suss didn't find a pack for it",
   }),
+  sourceOutsideProjects: (part) => {
+    const said = describeSourceOutside(part, part.language);
+    return { ...said, where: folderOf(part), object: said.what };
+  },
   folderLeftOut: (part) => ({
     ...inFolder(part, `what ${packsOf(part.packs)} would read`),
     why: withoutFullStop(part.reason),
@@ -447,6 +482,9 @@ export function unreadWords(part: UnreadPart): UnreadWords {
 
 /** Whether a list for people includes the part. The JSON has every one. */
 export function isUnreadShown(part: UnreadPart): boolean {
+  if (part.kind === "sourceOutsideProjects") {
+    return isOutsideWorthSaying(part);
+  }
   return part.kind !== "javascriptLeftOut" || isLeftOutWorthSaying(part);
 }
 

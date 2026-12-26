@@ -7,6 +7,12 @@ import {
 } from "@suss/ir-core";
 
 import { makeSide } from "../coverage/responseMatch.js";
+import { servesCall } from "../unknown-route/servedBeside.js";
+import {
+  projectOf,
+  routersNotFollowed,
+  serversNotRead,
+} from "../unread/unreadServers.js";
 import { readDeclaredContract } from "./declaredContract.js";
 import { handlersServing } from "./operationMatch.js";
 
@@ -14,24 +20,32 @@ import type {
   BehavioralSummary,
   BoundaryBinding,
   Finding,
+  UnreadRecord,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "../pairing/comparedPair.js";
 
 /**
- * A contract document whose operations the run compared with nothing:
- * no extracted handler serves one and no consumer calls one. It may
- * describe a service this code calls in a way suss does not read, or a
- * server suss could not read, so its operations are not reported as
- * unimplemented.
+ * Operations of a contract document that the run compared with nothing,
+ * so they are not reported as unimplemented. With `notServedOrCalled`,
+ * no extracted handler serves any operation of the document and no
+ * consumer calls one. It may describe a service this code calls in a way
+ * suss does not read, or a server suss could not read.
+ *
+ * With the other two, suss found a handler for some of the document, and
+ * not for these. `serverNotRead` means the run left out code that could
+ * have them, and `routerNotFollowed` that an app or a router goes into a
+ * call suss couldn't follow, which could add them.
  */
 export interface UncheckedContract {
   /** The label the document's summaries have as their file, such as `openapi:openapi/ledger.json`. */
   document: string;
   /** The reader that read it, such as `openapi`. */
   source: string;
-  /** How many operations it declares. */
+  /** How many of its operations were compared with nothing. */
   operations: number;
-  reason: "notServedOrCalled";
+  reason: "notServedOrCalled" | "serverNotRead" | "routerNotFollowed";
+  /** The code or the calls that could have the handlers, worded to follow "suss didn't read" or "suss couldn't follow". */
+  notRead?: string[];
 }
 
 /**
@@ -43,15 +57,16 @@ export interface UncheckedContract {
  * code is not in the run, so its operations are left alone, and when no
  * consumer calls one either it goes in `unchecked`. Once one operation
  * is served, the document and the code describe the same service, and a
- * declared operation with no implementation is a finding. The other
- * direction is not reported. Specs leave out routes such as health
- * checks and docs on purpose, and reporting those would bury the useful
- * findings.
+ * declared operation with no implementation is a finding, unless code
+ * suss didn't read or follow could have it. The other direction is not
+ * reported. Specs leave out routes such as health checks and docs on
+ * purpose, and reporting those would bury the useful findings.
  */
 export function checkContractCompleteness(
   summaries: BehavioralSummary[],
   compared: readonly ComparedPair[] = [],
   unchecked?: UncheckedContract[],
+  unread: UnreadRecord = [],
 ): Finding[] {
   const stubsByDocument = new Map<string, BehavioralSummary[]>();
   const implemented: BehavioralSummary[] = [];
@@ -97,17 +112,84 @@ export function checkContractCompleteness(
       continue;
     }
 
-    for (const stub of stubs) {
-      if (isServed(stub) || servedBySpanningRoute(stub, spanning)) {
-        continue;
-      }
-      const finding = unimplementedFinding(stub);
-      if (finding !== null) {
-        findings.push(finding);
-      }
+    const missing = stubs.filter(
+      (stub) => !isServed(stub) && !servedBySpanningRoute(stub, spanning),
+    );
+    const { elsewhere, ...why } = servedElsewhere(
+      missing,
+      [...served.values()].flat(),
+      unread,
+    );
+    if (elsewhere.size > 0) {
+      unchecked?.push({
+        ...documentOf(document, stubs),
+        operations: elsewhere.size,
+        ...why,
+      });
     }
+
+    findings.push(
+      ...missing
+        .filter((stub) => !elsewhere.has(stub))
+        .flatMap((stub) => unimplementedFinding(stub) ?? []),
+    );
   }
   return findings;
+}
+
+/**
+ * The operations without a handler that code suss didn't read or follow
+ * may serve, and that code. A document whose handlers are in one project
+ * describes that project, and one with handlers in several can describe
+ * any.
+ */
+function servedElsewhere(
+  missing: readonly BehavioralSummary[],
+  handlers: readonly BehavioralSummary[],
+  unread: UnreadRecord,
+): Pick<UncheckedContract, "reason" | "notRead"> & {
+  elsewhere: ReadonlySet<BehavioralSummary>;
+} {
+  const [project = null, ...others] = new Set(
+    handlers.map((handler) => projectOf(handler.location)),
+  );
+  const servers = serversNotRead(others.length > 0 ? null : project, unread);
+  if (servers.length > 0) {
+    return {
+      elsewhere: new Set(missing),
+      reason: "serverNotRead",
+      notRead: servers,
+    };
+  }
+
+  const serving = routersNotFollowed(handlers).map(({ where, entry }) => ({
+    where,
+    stubs: missing.filter((stub) => {
+      const semantics = stub.identity.boundaryBinding?.semantics;
+      return (
+        semantics?.name === "rest" &&
+        semantics.path !== null &&
+        servesCall(entry, semantics.method, semantics.path)
+      );
+    }),
+  }));
+  return {
+    elsewhere: new Set(serving.flatMap(({ stubs }) => stubs)),
+    reason: "routerNotFollowed",
+    notRead: serving
+      .filter(({ stubs }) => stubs.length > 0)
+      .map(({ where }) => where),
+  };
+}
+
+function documentOf(
+  document: string,
+  stubs: readonly BehavioralSummary[],
+): Pick<UncheckedContract, "document" | "source"> {
+  return {
+    document,
+    source: stubs[0]?.identity.boundaryBinding?.recognition ?? "",
+  };
 }
 
 function comparedWithNothing(
@@ -115,8 +197,7 @@ function comparedWithNothing(
   stubs: readonly BehavioralSummary[],
 ): UncheckedContract {
   return {
-    document,
-    source: stubs[0]?.identity.boundaryBinding?.recognition ?? "",
+    ...documentOf(document, stubs),
     operations: stubs.length,
     reason: "notServedOrCalled",
   };

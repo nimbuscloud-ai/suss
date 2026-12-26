@@ -19,6 +19,7 @@ import {
   readCommands,
   settledValues,
   setupStepLines,
+  sourceLeftOut,
   unnamedLanguages,
 } from "./init.js";
 import { bold, cyan, dim, green, yellow } from "./style.js";
@@ -123,6 +124,7 @@ export function initJson(
     root,
     projects: targets.map((target) => {
       const { report } = target;
+      const outside = sourceLeftOut(report);
       return {
         directory: target.directory,
         label: target.label,
@@ -147,6 +149,7 @@ export function initJson(
         ...(report.javascriptLeftOut === undefined
           ? {}
           : { javascriptLeftOut: report.javascriptLeftOut }),
+        ...(outside.length === 0 ? {} : { sourceOutside: outside }),
         unnamedLanguages: unnamedLanguages(report),
         ...(report.sharedLibrary === undefined
           ? {}
@@ -165,7 +168,12 @@ function packJson(
   const settled =
     configuration === undefined
       ? null
-      : settledValues(configuration, projectRoot, suggestion.language);
+      : settledValues(
+          configuration,
+          projectRoot,
+          suggestion.language,
+          suggestion.listedIn,
+        );
   return {
     name: suggestion.name,
     package: suggestion.packageName,

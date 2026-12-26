@@ -269,7 +269,11 @@ describe("an extract through a tsconfig that leaves out JavaScript", () => {
     ["a stray script", {}],
     ["a lone launcher under bin", { bin: "server.js" }],
   ])("keeps %s to the JSON", async (_what, manifest) => {
-    write({ ...EXPRESS_APP, "package.json": { name: "gadgets", ...manifest } });
+    write({
+      ...EXPRESS_APP,
+      "package.json": { name: "gadgets", ...manifest },
+      "server.js": 'console.log("seeded");\n',
+    });
 
     const { stderr, output } = await extractRepo();
     const { unread, text } = checkReport(output);
@@ -277,6 +281,19 @@ describe("an extract through a tsconfig that leaves out JavaScript", () => {
     expect(stderr).not.toContain("JavaScript file");
     expect(text).not.toContain("JavaScript file");
     expect(unread.map(({ part }) => part.kind)).toContain("javascriptLeftOut");
+  });
+
+  it("says it about one file that package.json doesn't point to when the file serves requests", async () => {
+    write({ ...EXPRESS_APP, "package.json": { name: "gadgets" } });
+
+    const { stderr, output } = await extractRepo();
+
+    expect(stderr).toContain("leaves out 1 JavaScript file, server.js.");
+    expect(partsBeside(output, "javascriptLeftOut")).toEqual([
+      expect.objectContaining({
+        serves: { pack: "express", file: "server.js" },
+      }),
+    ]);
   });
 
   it("doesn't say it for a run given its files by name", async () => {

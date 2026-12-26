@@ -107,6 +107,12 @@ export interface PackDeclaration {
    * strength of this pack alone.
    */
   sourcePattern?: RegExp;
+  /**
+   * Text that shows a file serves requests, for a framework whose server
+   * files don't have to import it, or whose library a page in the browser
+   * imports too. Left out, importing one of `dependencies` shows it.
+   */
+  servesWhen?: RegExp;
   /** The line the packages page shows, one sentence, what it reads. */
   reads: string;
   /** Set when the pack needs a value from the project to run at all. */

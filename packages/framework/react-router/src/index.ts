@@ -288,6 +288,9 @@ export const declares: PackDeclaration = {
     { ecosystem: "npm", name: "react-router" },
     { ecosystem: "npm", name: "react-router-dom" },
   ],
+  // Every page with a link imports the library, and only these serve.
+  servesWhen:
+    /\bexport\s+(?:async\s+)?(?:function|const)\s+(?:loader|action)\b/,
   reads: "React Router loaders, actions and routes.",
 };
 

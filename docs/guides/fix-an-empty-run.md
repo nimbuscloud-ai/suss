@@ -75,7 +75,7 @@ npx @suss/cli extract -p tsconfig.suss.json -f express -o summaries/code.json
 
 A bare `suss check` uses it when the read in `suss.json` has `"project": "tsconfig.suss.json"`.
 
-suss prints this when package.json points to a file that was left out, when more than 20 files were, or when the tsconfig doesn't include any file. It doesn't print it when the only file left out is a launcher listed under `bin`. Otherwise the count is only in [the note beside the summaries](/reference/cli/extract#incomplete-reads) and in `check --json`. Tests, tooling, bundles and compiled code don't count.
+suss prints this in four cases: package.json points to a file that was left out, one of the files serves requests, more than 20 files were left out, or the tsconfig doesn't include any file. It doesn't print it when the only file left out is a launcher listed under `bin`. Otherwise the count is only in [the note beside the summaries](/reference/cli/extract#incomplete-reads) and in `check --json`. Tests, tooling, bundles and compiled code don't count.
 
 A project without a tsconfig doesn't need any of this. suss reads its JavaScript.
 

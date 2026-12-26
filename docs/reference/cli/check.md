@@ -525,7 +525,7 @@ Each finding has its `confidence` and its `causes`, as [the findings catalog](/r
 | Key | One entry for each | Fields |
 |---|---|---|
 | `unchecked.runtimeConfig` | environment read the check didn't judge | `{ runtime, reader, variable, reason }` |
-| `unchecked.contracts` | contract document the code doesn't serve or call | `{ document, source, operations, reason }` |
+| `unchecked.contracts` | contract document with operations the check didn't compare | `{ document, source, operations, reason, notRead? }` |
 | `unchecked.routes` | REST call suss couldn't compare with the route it goes to | `{ consumer, name, call, reason }` |
 | `unchecked.graphqlFields` | GraphQL root field whose resolver suss didn't find, although the service may have one | `{ consumer, name, field, reason }` |
 
@@ -533,9 +533,17 @@ An environment read is listed when it's in a file the runtime loads and its hand
 
 Only a read that would otherwise have been a finding is listed. The text report prints one line for each runtime that has any.
 
-A contract document is listed when the code doesn't serve or call it, such as an OpenAPI document for another team's service. Its operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about it.
+A contract document is listed in three cases, and `operations` counts what the check didn't compare:
+
+- The code doesn't serve or call it (`notServedOrCalled`), such as an OpenAPI document for another team's service.
+- suss found the code for some of its operations, and didn't read a server that may have the others (`serverNotRead`). `notRead` lists the server.
+- suss found the code for some of its operations, and the app or a router goes into a call suss couldn't follow, which may add the others (`routerNotFollowed`). `notRead` lists the calls.
+
+Those operations aren't reported as unimplemented, and the run gets a [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about the document.
 
 A REST call is listed when suss couldn't tie it to a service. Without a service, suss doesn't judge whether the route it calls exists. [`restMethodOnUnknownPath`](/reference/findings/rest#restmethodonunknownpath) says when a call is judged.
+
+A call is listed too when none of the routes suss read takes it, and the project has a server that suss didn't read, such as JavaScript the tsconfig leaves out. The reason says which file that is.
 
 A call is also listed when one handler serves every method, tests `req.method` itself, and suss didn't read a response for the method the call sends. When suss did read one, `check` compares the call with the responses for its method and leaves the others out.
 

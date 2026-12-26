@@ -156,6 +156,7 @@ function withSettledConfig(entry: ReadEntry, report: InitReport): ReadEntry {
               suggestion.configuration,
               report.root,
               suggestion.language,
+              suggestion.listedIn,
             );
       return values === null ? spec : `${spec}=${JSON.stringify(values)}`;
     }),

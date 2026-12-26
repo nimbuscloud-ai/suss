@@ -1421,6 +1421,8 @@ const ServedBesideEntrySchema = z.object({
   line: z.number(),
   /** What the source writes, such as the rewrite's `source`. */
   written: z.string().optional(),
+  /** Set when an app or a router goes into code here that suss couldn't follow, so any number of routes may be added in there. */
+  routerUnread: z.boolean().optional(),
 });
 
 export type ServedBesideEntry = z.infer<typeof ServedBesideEntrySchema>;

@@ -30,6 +30,7 @@ import {
   routePathFromFile,
   routingDirectoryOf,
 } from "./discovery/filenameRoute.js";
+import { fromPackage } from "./discovery/registeredWrappers.js";
 import {
   type ExpandedRegistrations,
   expandedAtCallSites,
@@ -251,17 +252,24 @@ function heldEntries(
     const runnerReads = new Set(
       one.partArguments.filter((p) => runs(p.call)).map((p) => p.read),
     );
+    const handedOn = one.arguments.filter(
+      (call) => !one.into.has(call) && !onServers.has(call) && !runs(call),
+    );
     return [
-      ...one.calls.filter((c) => !known.has(c.method)).map((c) => c.call),
-      ...one.arguments.filter(
-        (call) => !one.into.has(call) && !onServers.has(call) && !runs(call),
+      ...handedOn.flatMap((call) =>
+        goesToPackage(call, run.store)
+          ? at(call)
+          : at(call).map((entry) => ({ ...entry, routerUnread: true })),
       ),
-      ...one.stored.filter((object) => !run.listedMounts.has(object)),
-      ...one.partCalls.filter((p) => !inert.has(p.member)).map((p) => p.call),
-      ...one.partsPassed
-        .filter((p) => !inert.has(p.member) && !runnerReads.has(p.read))
-        .map((p) => p.read),
-    ].flatMap(at);
+      ...[
+        ...one.calls.filter((c) => !known.has(c.method)).map((c) => c.call),
+        ...one.stored.filter((object) => !run.listedMounts.has(object)),
+        ...one.partCalls.filter((p) => !inert.has(p.member)).map((p) => p.call),
+        ...one.partsPassed
+          .filter((p) => !inert.has(p.member) && !runnerReads.has(p.read))
+          .map((p) => p.read),
+      ].flatMap(at),
+    ];
   });
   return [
     ...new Map(
@@ -355,6 +363,23 @@ function runnerTest(
     const ops = opsOverFacts(node, { resolution: store, originatesFrom });
     return runners.some((origin) => ops.isFrom(origin));
   };
+}
+
+/**
+ * Whether the call at a key runs a package's function, such as
+ * `Sentry.setupExpressErrorHandler(app)`. A package may add a page of its
+ * own to the app, and none of the project's routes.
+ */
+function goesToPackage(key: string, store: ResolutionStore): boolean {
+  let called = store.factAccess().nodeOf(key);
+  while (
+    Node.isCallExpression(called) ||
+    Node.isNewExpression(called) ||
+    Node.isPropertyAccessExpression(called)
+  ) {
+    called = called.getExpression();
+  }
+  return called !== undefined && fromPackage(called, store);
 }
 
 /** An entry saying what is at a key may serve any path. */
@@ -780,6 +805,7 @@ function mountEntries(mounts: readonly MountBeside[]): ServedBesideEntry[] {
       file: mount.file,
       line: mount.line,
       written: mount.written,
+      ...(mount.routerUnread === true ? { routerUnread: true } : {}),
     };
   });
 }

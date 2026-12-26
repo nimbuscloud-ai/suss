@@ -308,6 +308,12 @@ When the code doesn't serve any operation of a document, its operations aren't r
 
 The document may be the contract of a service this code calls, or of a server suss couldn't read. When the code doesn't call it either, the run gets one [`contractUnpaired`](/reference/findings/meta-and-runs#contractunpaired) note about it.
 
+The code may serve some operations of a document while another server in the project wasn't read, such as JavaScript the tsconfig leaves out. The missing operations may be served there. They go in one `contractUnpaired` note together, and this finding isn't reported for them.
+
+A file counts as a server only when it uses a library that a pack reads routes from, or has a handler in it. A script or a page that wasn't read doesn't change anything. A server in another package counts only when several packages serve the document.
+
+The same goes for an app or a router that the code hands to a function suss couldn't follow, since any route may be added in there. When it's mounted under a path, only the operations under that path go in the note.
+
 #### Route matching
 
 An operation meets a route of the same shape however each side spells the parameter. `/orders/{order_id}` is served by `/orders/:pk`.
@@ -377,6 +383,8 @@ A call that doesn't pair with anything is reported only when suss read enough to
 A GET route also takes a HEAD call in Express, Next.js, Flask and Rails, and the first three respond to OPTIONS at a route's path. FastAPI sends a 405 for both, so suss reports them there.
 
 A call that meets everything but the first goes under `unchecked.routes` in the JSON, with the reason, and the text report lists it.
+
+So does a call that no route takes when the run left out a server of that service, such as JavaScript the tsconfig doesn't include. The route may be in there. When only a base URL says where the call goes, a server that wasn't read in any package counts.
 
 That keeps "suss checked and didn't find anything" apart from "suss couldn't tell which service the call goes to". The usual case is a relative call from a frontend package that doesn't serve any routes itself and reaches the API through a proxy.
 

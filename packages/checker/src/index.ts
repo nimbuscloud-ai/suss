@@ -595,7 +595,12 @@ export function checkAll(
   findings.push(...checkContractAgreement(production));
   const uncheckedContracts: UncheckedContract[] = [];
   findings.push(
-    ...checkContractCompleteness(production, pairInfo, uncheckedContracts),
+    ...checkContractCompleteness(
+      production,
+      pairInfo,
+      uncheckedContracts,
+      unread,
+    ),
   );
   findings.push(...checkContractImplementation(production, pairInfo));
   findings.push(...checkGraphqlContractAgreement(production));
@@ -634,7 +639,12 @@ export function checkAll(
     ...otherMethodsOnly(restPairs.filter(pairIsCheckable)),
   ];
   findings.push(
-    ...checkUnknownRoutes(production, unmatched.consumers, uncheckedRoutes),
+    ...checkUnknownRoutes(
+      production,
+      unmatched.consumers,
+      uncheckedRoutes,
+      unread,
+    ),
   );
 
   // Pairing matches on method and path, so it lists a store or a queue as

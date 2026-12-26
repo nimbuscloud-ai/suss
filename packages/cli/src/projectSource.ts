@@ -104,8 +104,8 @@ export function headOf(file: string, bytes: number): string {
     }
   }
 }
-/** How many files the search for a call looks at before it gives up. */
-const MATCH_FILES = 5000;
+/** How many files a search of the project's text looks at before it gives up. */
+export const MATCH_FILES = 5000;
 /** A file this large is a bundle or generated code, not something the project wrote. */
 const MATCH_FILE_BYTES = 512 * 1024;
 
@@ -125,7 +125,7 @@ export function firstSourceMatching(
     }
 
     budget -= 1;
-    if (matchesText(file, pattern)) {
+    if (pattern.test(sourceText(file))) {
       return path.relative(root, file);
     }
   }
@@ -259,13 +259,13 @@ function* filesInProject(
   }
 }
 
-function matchesText(file: string, pattern: RegExp): boolean {
+/** The text of a source file, or "" for a bundle and for a file that can't be read. */
+export function sourceText(file: string): string {
   try {
-    if (fs.statSync(file).size > MATCH_FILE_BYTES) {
-      return false;
-    }
-    return pattern.test(fs.readFileSync(file, "utf8"));
+    return fs.statSync(file).size > MATCH_FILE_BYTES
+      ? ""
+      : fs.readFileSync(file, "utf8");
   } catch {
-    return false;
+    return "";
   }
 }

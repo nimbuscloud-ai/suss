@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
 
+import { builtinDeclarations } from "./extract.js";
 import {
   declaredPacks,
   inspectProject,
@@ -26,10 +27,12 @@ import { LANGUAGES } from "./language.js";
 import { hasProjectSource } from "./projectSource.js";
 import { hasManifest, manifestsBelow } from "./projectsBelow.js";
 import { withSharedLibraries } from "./sharedLibraries.js";
+import { sourceOutsideManifests } from "./sourceOutside.js";
 import { readWorkspace } from "./workspaces.js";
 
 import type { InitReport } from "./init.js";
 import type { Language } from "./language.js";
+import type { NamedPack } from "./libraryUse.js";
 import type { Workspace } from "./workspaces.js";
 
 export interface InitTarget {
@@ -80,14 +83,17 @@ export async function findInitTargets(root: string): Promise<InitTarget[]> {
   // A folder leaves the specs in the folders below it to them before any
   // spec is read. Copies are then compared across every folder, since one
   // check reads all of their summaries.
-  const below = withoutContractsOfProjectsBelow(inspected);
+  const packs = await builtinDeclarations();
+  const below = withoutContractsOfProjectsBelow(
+    await withSourceOutside(root, inspected, { inWorkspace, packs }),
+  );
   const reports = await withContractsReadOnce(
     root,
     below.map((target) => target.report),
   );
   const targets = below.map((target, index) => ({
     ...target,
-    report: withReadableCode(reports[index] ?? target.report),
+    report: withReadableCode(reports[index] ?? target.report, packs),
   }));
 
   const reported = withSharedLibraries(
@@ -96,6 +102,77 @@ export async function findInitTargets(root: string): Promise<InitTarget[]> {
     withoutLanguagesCoveredBelow(targets),
   ).filter(isWorthReporting);
   return withRepositoryNotesOnce(reported);
+}
+
+/**
+ * The targets with the root's source that no folder with a manifest has.
+ * When that source goes by a manifest below, the root is the project, and
+ * the manifest's folder leaves its code to the root's read. In a
+ * workspace the root's own code is tooling, so nothing changes hands.
+ */
+async function withSourceOutside(
+  root: string,
+  targets: InitTarget[],
+  options: { inWorkspace: boolean; packs: readonly NamedPack[] },
+): Promise<InitTarget[]> {
+  const atRoot = targets.find((target) => target.directory === ".");
+  if (atRoot === undefined) {
+    return targets;
+  }
+
+  const found = LANGUAGES.filter(
+    (language) =>
+      !(options.inWorkspace && language === "typescript") &&
+      !declaredAtRoot(atRoot.report, language),
+  ).flatMap(
+    (language) => sourceOutsideManifests(root, language, options.packs) ?? [],
+  );
+  const manifests = options.inWorkspace
+    ? []
+    : found.flatMap((one) => one.manifests);
+  const outside = found.flatMap((one) => one.outside ?? []);
+  const report =
+    manifests.length === 0
+      ? atRoot.report
+      : await inspectProject(root, manifests);
+  return targets.map((target) =>
+    target === atRoot
+      ? {
+          ...target,
+          report:
+            outside.length === 0
+              ? report
+              : { ...report, sourceOutside: outside },
+        }
+      : withoutCodeIn(
+          target,
+          manifests
+            .filter((manifest) => manifest.directory === target.directory)
+            .map((manifest) => manifest.language),
+        ),
+  );
+}
+
+/** The target without its code in these languages, which another target's read covers. */
+function withoutCodeIn(
+  target: InitTarget,
+  languages: readonly Language[],
+): InitTarget {
+  const { report } = target;
+  return {
+    ...target,
+    report: {
+      ...report,
+      languages: (report.languages ?? []).filter(
+        (language) => !languages.includes(language),
+      ),
+      suggestions: report.suggestions.filter(
+        (suggestion) =>
+          suggestion.kind === "contract" ||
+          !languages.includes(languageOf(suggestion)),
+      ),
+    },
+  };
 }
 
 /**
@@ -244,6 +321,7 @@ function withoutLanguagesCoveredBelow(targets: InitTarget[]): InitTarget[] {
     targets
       .filter((target) => target.directory !== ".")
       .flatMap((target) => declaredPacks(target.report))
+      .filter((suggestion) => suggestion.kind !== "contract")
       .map(languageOf),
   );
   return targets.map((target) =>
@@ -251,7 +329,7 @@ function withoutLanguagesCoveredBelow(targets: InitTarget[]): InitTarget[] {
       ? {
           ...target,
           report: {
-            ...target.report,
+            ...withSourceOutsideOf(target.report, coveredBelow),
             languages: (target.report.languages ?? []).filter(
               (language) => !coveredBelow.has(language),
             ),
@@ -265,6 +343,18 @@ function withoutLanguagesCoveredBelow(targets: InitTarget[]): InitTarget[] {
         }
       : target,
   );
+}
+
+/** The report with the source outside every project kept for the languages something is read in. */
+function withSourceOutsideOf(
+  { sourceOutside, ...report }: InitReport,
+  coveredBelow: ReadonlySet<Language>,
+): InitReport {
+  const kept = (sourceOutside ?? []).filter(
+    ({ language }) =>
+      coveredBelow.has(language) || declaredAtRoot(report, language),
+  );
+  return kept.length === 0 ? report : { ...report, sourceOutside: kept };
 }
 
 /** Whether a manifest at the root, rather than a call in a file, led to a pack in this language. */
@@ -285,6 +375,7 @@ const worthReporting = (report: InitReport): boolean =>
   readsSomething(report) ||
   (report.unread ?? []).length > 0 ||
   (report.emptyExtracts ?? []).length > 0 ||
+  (report.sourceOutside ?? []).length > 0 ||
   unnamedLanguages(report).length > 0;
 
 const readsSomething = (report: InitReport): boolean =>

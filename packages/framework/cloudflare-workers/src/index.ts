@@ -153,6 +153,7 @@ export const declares: PackDeclaration = {
     { ecosystem: "npm", name: "wrangler" },
     { ecosystem: "npm", name: "@cloudflare/workers-types" },
   ],
+  servesWhen: /\bexport\s+default\s*\{\s*(?:async\s+)?fetch\b/,
   reads:
     "A Cloudflare Workers entrypoint: one unit per trigger the default export defines, and the bindings its code reads off the argument they arrive in.",
 };

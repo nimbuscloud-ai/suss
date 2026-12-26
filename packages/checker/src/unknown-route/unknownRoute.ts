@@ -37,6 +37,7 @@ import {
 import { markedLow, sideReason } from "../confidence.js";
 import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
+import { serversNotRead } from "../unread/unreadServers.js";
 import { servesCall } from "./servedBeside.js";
 
 import type {
@@ -44,11 +45,12 @@ import type {
   BoundaryBinding,
   Finding,
   ServedBesideEntry,
+  UnreadRecord,
 } from "@suss/behavioral-ir";
 import type { Deployment } from "@suss/ir-core";
 import type { SeveralMethods } from "../pairing/pairing.js";
 
-/** A call suss read in full whose service it could not settle, so nothing judged it. */
+/** A call suss read in full and could not judge, because its service or the code of that service isn't known in full. */
 export interface UncheckedRoute {
   consumer: string;
   name: string;
@@ -71,8 +73,13 @@ interface Service {
   beside: Map<string, ServedBesideEntry[]>;
 }
 
+/**
+ * Where a call goes. `onlyOneRead` means that the service was picked
+ * because no other one that suss read could take the call, so a service
+ * that suss didn't read may be the one.
+ */
 type Target =
-  | { kind: "service"; service: Service }
+  | { kind: "service"; service: Service; onlyOneRead: boolean }
   | { kind: "unsettled"; reason: string }
   | { kind: "elsewhere" };
 
@@ -86,12 +93,13 @@ const OPENING_HOLE = /^\{[^{}]+\}(.*)$/;
 /**
  * Report each unpaired REST consumer that calls a path its service does
  * not serve. `unchecked` collects the calls whose service suss could not
- * settle.
+ * settle, and those a server the run didn't read may take.
  */
 export function checkUnknownRoutes(
   production: readonly BehavioralSummary[],
   unpairedConsumers: readonly BehavioralSummary[],
   unchecked: UncheckedRoute[],
+  unread: UnreadRecord = [],
 ): Finding[] {
   const services = servicesIn(production);
   const deployment = deploymentOf([...production]);
@@ -112,26 +120,40 @@ export function checkUnknownRoutes(
     if (call === null) {
       continue;
     }
-    const target = targetOf(consumer, binding, call, services, deployed);
-    if (target.kind === "unsettled") {
+    const notJudged = (reason: string) => {
       unchecked.push({
         consumer: summaryIdentifier(consumer),
         name: consumer.identity.name,
         call: callLabel(call),
-        reason: target.reason,
+        reason,
       });
+    };
+    const target = targetOf(consumer, binding, call, services, deployed);
+    if (target.kind === "unsettled") {
+      notJudged(target.reason);
       continue;
     }
+
     if (target.kind === "service") {
-      findings.push(
-        ...missingRouteFinding(
-          consumer,
-          binding,
-          grounded,
-          call,
-          target.service,
-        ),
+      const { service } = target;
+      const found = missingRouteFinding(
+        consumer,
+        binding,
+        grounded,
+        call,
+        service,
       );
+      const [server] =
+        found.length === 0
+          ? []
+          : serversNotRead(target.onlyOneRead ? null : service.name, unread);
+      if (server === undefined) {
+        findings.push(...found);
+      } else {
+        notJudged(
+          `none of the routes suss read takes it, and suss didn't read ${server}, so the route may be there`,
+        );
+      }
     }
   }
   return findings;
@@ -269,7 +291,7 @@ function ownService(
         "the code that makes the call doesn't serve any routes, so whatever is in front of it, such as a proxy or a gateway, decides where the call goes",
     };
   }
-  return { kind: "service", service: own };
+  return { kind: "service", service: own, onlyOneRead: false };
 }
 
 /**
@@ -313,7 +335,11 @@ function serviceUnderBase(
   if (serving.length !== 1) {
     return { kind: "unsettled", reason: baseServedBy(serving.length, prefix) };
   }
-  return { kind: "service", service: serving[0] as Service };
+  return {
+    kind: "service",
+    service: serving[0] as Service,
+    onlyOneRead: true,
+  };
 }
 
 function baseServedBy(services: number, prefix: string): string {

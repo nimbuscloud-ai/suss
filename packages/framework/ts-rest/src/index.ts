@@ -97,6 +97,8 @@ export const declares: PackDeclaration = {
     { semantics: "rest", role: "consumer" },
   ],
   dependencies: [{ ecosystem: "npm", name: "@ts-rest/core" }],
+  // A client imports the core package too, so an adapter for a server shows it.
+  servesWhen: /["']@ts-rest\/(?:express|fastify|nest|next|serverless)\b/,
   reads:
     "ts-rest handlers and clients, and the contract both sides are built from.",
 };

@@ -509,7 +509,10 @@ function unreadSupportNeeds(
       continue;
     }
 
-    if (part.kind === "javascriptLeftOut") {
+    if (
+      part.kind === "javascriptLeftOut" ||
+      part.kind === "sourceOutsideProjects"
+    ) {
       lines.push(unreadLine(part));
     } else if (part.kind === "libraryWithoutPack") {
       if (seenLibraries.has(part.library)) {

@@ -485,7 +485,7 @@ function callOnReceiver(
 }
 
 /** Whether a package gives it, written there as `helmet()` or kept in a constant first. */
-function fromPackage(entry: Node, resolution: ResolutionStore): boolean {
+export function fromPackage(entry: Node, resolution: ResolutionStore): boolean {
   const written = [entry, writtenNodeOf(entry, resolution)];
   return written.some((value) => {
     if (value === null) {

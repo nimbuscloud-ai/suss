@@ -25,12 +25,17 @@ import {
 } from "@suss/recognize";
 import { factCallOps } from "@suss/recognize/ops";
 
-import { rangeOf } from "./ast.js";
+import { field, rangeOf } from "./ast.js";
 import { pythonModuleOps } from "./declaredDiscovery.js";
 import { routePathIn } from "./discovery.js";
 import { factSourceOf, fileWriting } from "./factSource.js";
 import { heldUsesIn } from "./facts/resolve.js";
-import { nodeOfResolutionKey } from "./values/evaluator.js";
+import {
+  importOriginsOf,
+  nodeOfResolutionKey,
+  readsArgumentsOnly,
+  writtenNodesOf,
+} from "./values/evaluator.js";
 
 import type {
   BehavioralSummary,
@@ -290,7 +295,11 @@ function serverEntries(
     ),
     ...uses.arguments
       .filter((call) => !handedSafely(call, uses.into, held))
-      .map((call) => unreadAt(call, held)),
+      .map((call) =>
+        goesToPackage(call, held.reading.facts)
+          ? unreadAt(call, held)
+          : { ...unreadAt(call, held), routerUnread: true },
+      ),
     ...uses.stored.map((object) => unreadAt(object, held)),
     ...uses.partCalls
       .filter(({ member }) => !inert.has(member))
@@ -336,6 +345,34 @@ function handedSafely(
     ops !== null &&
     (held.declared.servers.some((server) => ops.isFrom(server.made)) ||
       runsAsItIs(call, held))
+  );
+}
+
+/**
+ * Whether the call runs a package's function, such as `add_pagination(app)`,
+ * or a builtin. A package may add a page of its own to the app, and none of
+ * the project's routes.
+ */
+function goesToPackage(key: string, facts: Database): boolean {
+  const call = nodeOfResolutionKey(key, facts);
+  let called = call;
+  while (called !== null && ["call", "attribute"].includes(called.type)) {
+    called = field(called, called.type === "call" ? "function" : "object");
+  }
+  if (call === null || called === null) {
+    return false;
+  }
+  const origins = [called, ...writtenNodesOf(called, facts)].flatMap((node) =>
+    node === null
+      ? []
+      : importOriginsOf(
+          node.type === "call" ? (field(node, "function") ?? node) : node,
+          facts,
+        ),
+  );
+  return (
+    readsArgumentsOnly(call, facts) ||
+    (origins.length > 0 && origins.every((one) => !one.inProject))
   );
 }
 
@@ -712,6 +749,7 @@ function unfollowedEntries(
         file: files.get(gap.file) ?? gap.file,
         line: 1,
         written: gap.name,
+        ...(gap.kind === "unread" ? { routerUnread: true } : {}),
       };
       return gap.kind === "unread" && gap.at !== undefined
         ? {

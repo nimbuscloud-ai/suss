@@ -69,7 +69,11 @@ import { checkOneTsMorph, formatSecondCopies } from "./oneTsMorph.js";
 import { splitSpec } from "./packSpec.js";
 import { forgetOwnHosts, projectHosts } from "./projectHosts.js";
 import { projectModules } from "./projectModules.js";
-import { formatProjectsBelow, projectsBelow } from "./projectsBelow.js";
+import {
+  formatProjectsBelow,
+  hasManifest,
+  projectsBelow,
+} from "./projectsBelow.js";
 import { repositoryRecord, stampRepository } from "./repositoryRecord.js";
 import {
   retiredOptionRefusal,
@@ -130,6 +134,7 @@ import type { Diagnosis } from "./diagnosis.js";
 import type { Submodule } from "./gitSubmodules.js";
 import type { KeptAdapters } from "./keptAdapters.js";
 import type { Language } from "./language.js";
+import type { NamedPack } from "./libraryUse.js";
 
 /** Each pack types its own options, so the CLI keeps them untyped. */
 type PackFactory = (...args: never[]) => PatternPack;
@@ -621,7 +626,9 @@ interface LoadedFactory {
   unmetConfig: PackConfigNeed | null;
   /** Path options in the config file where nothing exists. */
   missingPaths: PackPathMissing[];
-  /** The sides of boundaries the pack reads, from the module the run uses. */
+  /** What the pack declares about itself, from the module the run uses. */
+  declares: PackDeclaration | undefined;
+  /** The sides of boundaries it reads, by the same declaration. */
   sides: readonly PackSide[];
   /** The `-f` names of the packs whose patterns this one has too. */
   includes: readonly string[];
@@ -788,6 +795,7 @@ async function loadPackFactory(
         configFile,
         projectRoot,
       ),
+      declares: mod.declares,
       sides: sidesOf(mod.declares),
       includes: mod.declares?.includes ?? [],
     };
@@ -884,7 +892,10 @@ async function packsToReadWith(
     }
     needs.push(loaded.unmetConfig);
   }
-  return { configured, needs, missingPaths, sides };
+  const declared = asked.flatMap(({ loaded: { name, declares } }) =>
+    declares === undefined ? [] : [{ name, declares }],
+  );
+  return { configured, needs, missingPaths, sides, declared };
 }
 
 /** What the run's packs said before it read anything. */
@@ -893,6 +904,8 @@ interface PacksOfRun {
   missingPaths: PackPathMissing[];
   /** The sides each pack reads, by its name, whether or not the run left it out. */
   sides: ReadonlyMap<string, readonly PackSide[]>;
+  /** What each of them declares, for one that declares itself. */
+  declared: readonly NamedPack[];
 }
 
 function assertPackLanguage(name: string, language: Language): void {
@@ -1390,7 +1403,11 @@ async function runTypeScript(
       packs.length > 0 && packs.every((p) => p.discovery.length === 0),
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
-    ...tsconfigLimits(source, runRoot, namedFiles.length > 0, kept),
+    ...tsconfigLimits(source, runRoot, {
+      filesNamed: namedFiles.length > 0,
+      kept,
+      packs: packConfig.declared,
+    }),
     unread: reports.unread ?? NOTHING_UNREAD,
     unreadManifests: [],
     packSides: packConfig.sides,
@@ -1405,8 +1422,15 @@ async function runTypeScript(
 function tsconfigLimits(
   source: Source,
   runRoot: string,
-  filesNamed: boolean,
-  kept: KeptAdapters | undefined,
+  {
+    filesNamed,
+    kept,
+    packs,
+  }: {
+    filesNamed: boolean;
+    kept: KeptAdapters | undefined;
+    packs: readonly NamedPack[];
+  },
 ): Pick<LanguageRun, "tsconfigProblems" | "javascriptLeftOut"> {
   if (source.kind === "directory") {
     return { tsconfigProblems: [], javascriptLeftOut: null };
@@ -1423,6 +1447,7 @@ function tsconfigLimits(
           source.walkedDirectory ?? source.root,
           (file) => pathInProject(file, runRoot),
           read,
+          packs,
         ),
   };
 }
@@ -1684,6 +1709,29 @@ function specLanguage(spec: string): Language {
   return runLanguageOf(splitSpec(spec).name);
 }
 
+/** The manifests of projects below `root`, without the one `root` goes by itself, such as `install/requirements.txt`. */
+async function projectsReadAsOne(
+  root: string,
+  language: Language,
+): Promise<string[]> {
+  const below = projectsBelow(root, language);
+  if (below.length === 0 || hasManifest(root, language)) {
+    return below;
+  }
+
+  const { sourceOutsideManifests } = await import("./sourceOutside.js");
+  const goesBy = sourceOutsideManifests(
+    root,
+    language,
+    await builtinDeclarations(),
+  )?.manifests;
+  return below.filter(
+    (manifest) =>
+      goesBy?.some(({ directory }) => directory === path.dirname(manifest)) !==
+      true,
+  );
+}
+
 export async function extract(
   options: ExtractOptions,
 ): Promise<BehavioralSummary[]> {
@@ -1707,7 +1755,7 @@ export async function extract(
     resolveSource(options).kind === "directory"
   ) {
     process.stderr.write(
-      formatProjectsBelow(projectsBelow(root, language), language),
+      formatProjectsBelow(await projectsReadAsOne(root, language), language),
     );
   }
 

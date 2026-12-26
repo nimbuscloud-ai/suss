@@ -19,11 +19,13 @@ import {
 } from "@suss/adapter-typescript/project-files";
 import { isSameOrUnder } from "@suss/behavioral-ir/files";
 
+import { firstServingFile } from "./libraryUse.js";
 import { filesOfProject, isProjectSourcePath } from "./projectSource.js";
 import { readJson } from "./workspaces.js";
 
 import type { TsconfigRead } from "@suss/adapter-typescript/project-files";
 import type { JavaScriptLeftOut } from "@suss/behavioral-ir";
+import type { NamedPack } from "./libraryUse.js";
 
 const JAVASCRIPT = /\.[cm]?jsx?$/;
 
@@ -39,6 +41,8 @@ export function javascriptLeftOut(
   folder: string,
   spell: (file: string) => string = (file) => path.relative(folder, file),
   read: TsconfigRead = readTsconfig(tsconfig),
+  /** The packs the folder is read with, to tell whether a file left out serves requests. */
+  packs: readonly NamedPack[] = [],
 ): JavaScriptLeftOut | null {
   const included = read.fileNames
     .map((file) => path.resolve(file))
@@ -54,21 +58,28 @@ export function javascriptLeftOut(
   }
 
   const entry = entriesOf(folder).find(({ file }) => left.has(file));
+  const serving = firstServingFile([...left], "typescript", packs);
   return {
     tsconfig: spell(tsconfig),
     included: included.length,
     count: left.size,
     example: spell(entry?.file ?? first),
     ...(entry === undefined ? {} : { entry: entry.from }),
+    ...(serving === null
+      ? {}
+      : { serves: { pack: serving.pack, file: spell(serving.file) } }),
   };
 }
 
 /** What an extract of `root` given no tsconfig would leave out, through the one it finds, with paths relative to `root`. */
 export function javascriptLeftOutOfRead(
   root: string,
+  packs: readonly NamedPack[] = [],
 ): JavaScriptLeftOut | null {
   const tsconfig = findNearestTsconfig(root);
-  return tsconfig === null ? null : javascriptLeftOut(tsconfig, root);
+  return tsconfig === null
+    ? null
+    : javascriptLeftOut(tsconfig, root, undefined, undefined, packs);
 }
 
 /** An `outDir` at or above the folder has the source in it too, so it says nothing about which files are compiled. */

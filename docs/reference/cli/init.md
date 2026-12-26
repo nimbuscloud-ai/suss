@@ -107,6 +107,12 @@ A folder below the root is shown when a pack matched there, or when its own mani
 
 The commands for a project in a folder below the root name that folder with `--dir` and start every path from the root. Paste them where you ran `init`. Each writes its own file in one `summaries/` folder, and a folder with more than one language gets `--lang` on every extract.
 
+### A manifest beside the source
+
+Some projects keep their only manifest in a folder of its own, such as `install/package.json`, with the app in `src`. When a file outside that folder imports a library the manifest lists, `init` sets up the root as the project and takes its packs from that manifest. One read then covers both folders. The same goes for `requirements.txt`, `pyproject.toml` and `Gemfile`.
+
+The root is set up this way only when it has more source of its own than all the folders with a manifest together. Two services with some code beside them stay two projects. The report then has a "Source left out" note about the code beside them, when it serves requests or is more than 20 files.
+
 ### Shared workspace packages
 
 A service in a workspace usually depends on sibling packages, such as `packages/db` with the database helpers every service calls. The service's read follows its calls into the sibling's code.
