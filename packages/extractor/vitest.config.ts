@@ -7,5 +7,7 @@ export default packageConfig({
   coverageExclude: [
     // framework.ts is pure type declarations, no executable code to cover.
     "src/framework.ts",
+    // Test code: it makes up the bodies that a test reads.
+    "src/paths/__fixtures__/smallBodies.ts",
   ],
 });

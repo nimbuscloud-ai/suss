@@ -208,6 +208,13 @@ export {
   type StatementSites,
   statementSites,
 } from "./paths/statementSites.js";
+export {
+  type PathStatements,
+  type PlacedTerminals,
+  statementsOfPaths,
+  statementsOfSteps,
+  terminalsByStatement,
+} from "./paths/statementsOfPaths.js";
 export { commonDirectoryOf, runRootOf } from "./projectRoot.js";
 export {
   type CaughtTest,
@@ -400,6 +407,20 @@ export type {
 export type { Identified } from "./paths/nodeIdentity.js";
 export type { ParsedNode } from "./paths/nodeReads.js";
 export type { ChildrenOf, NodeVisitor } from "./paths/nodeWalk.js";
+export type {
+  CallEnding,
+  Catches,
+  EntersOn,
+  ErrorInstead,
+  FunctionArm,
+  FunctionRuns,
+  PathQuestions,
+  StopsErrors,
+  TakenErrors,
+  Thrown,
+  WrittenTest,
+} from "./paths/pathQuestions.js";
+export type { Home, Span } from "./paths/statementPlaces.js";
 export type {
   CaseGroup,
   CaughtIn,

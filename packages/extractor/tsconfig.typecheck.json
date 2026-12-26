@@ -13,6 +13,9 @@
     },
     {
       "path": "../datalog/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../resolution/tsconfig.typecheck.json"
     }
   ]
 }
