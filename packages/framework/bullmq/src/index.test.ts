@@ -367,6 +367,48 @@ describe("a worker", () => {
     expect(consumersOf(summaries)).toEqual([]);
   });
 
+  it.each([
+    ["nothing ends", "", ["receive, save"]],
+    [
+      "a throw can end",
+      'if (!mail) { throw new Error("gone"); }',
+      ["receive, save", "receive, save"],
+    ],
+    [
+      "a return can end",
+      "if (!mail) { return; }",
+      ["receive, save", "receive, save"],
+    ],
+    ["a break can end", "if (!mail) { break; }", ["receive, save, after"]],
+  ])(
+    "keeps the receive and the write of an endless loop that %s",
+    async (_, stop, expected) => {
+      const summaries = await extract({
+        "/worker.ts": `
+          import { Worker } from "bullmq";
+          declare function receive(): Promise<string | null>;
+          declare function save(mail: string | null): Promise<void>;
+          declare function after(): void;
+          export const worker = new Worker("emails", async () => {
+            while (true) {
+              const mail = await receive();
+              ${stop}
+              await save(mail);
+            }
+            after();
+          });
+        `,
+      });
+      const [consumer] = consumersOf(summaries);
+      const calls = consumer?.transitions.map(({ effects }) =>
+        effects
+          .flatMap((one) => (one.type === "invocation" ? [one.callee] : []))
+          .join(", "),
+      );
+      expect(calls).toEqual(expected);
+    },
+  );
+
   it("leaves alone a Worker that is not BullMQ's", async () => {
     const summaries = await extract({
       "/worker.ts": `
