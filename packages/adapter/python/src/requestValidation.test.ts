@@ -142,7 +142,6 @@ describe("the response a library sends when an input doesn't validate", () => {
     ["q: list[str] = Query([])", undefined],
     ["db=Depends(search)", undefined],
     ["db=Depends(looped)", undefined],
-    ["token=Depends(bearer)", undefined],
   ])(
     "is left out when every input takes any text: %s",
     async (signature, at) => {
@@ -152,6 +151,15 @@ describe("the response a library sends when an input doesn't validate", () => {
       });
     },
   );
+
+  it("leaves out the 422 and notes the unread dependency for a security bearer instance", async () => {
+    expect(await refusalOf("token=Depends(bearer)")).toEqual({
+      refused: null,
+      gaps: [
+        "The dependency bearer runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+      ],
+    });
+  });
 
   it.each([
     ["id: int", '"/x/{id}"'],

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { callbackPositions, callbacks } from "./callbacks.js";
+import { callbackCalls, callbackPositions, callbacks } from "./callbacks.js";
 import { callbackHandedOver, compile } from "./compile.js";
-import { constructedFrom, global, modulesOf } from "./ops.js";
+import { constructedFrom, global, imported, modulesOf } from "./ops.js";
 import { pack, subUnitsOf } from "./pack.js";
 
 import type { Effect } from "@suss/behavioral-ir";
@@ -596,6 +596,33 @@ describe("the position each method of a callbacks chain takes its callback at", 
       ["Depends", 0],
       ["later", 1],
       ["Security", 0],
+    ]);
+  });
+
+  it("reads the modules and keyword positions of a callbacks chain", () => {
+    const chain = callbacks({
+      client: imported({ from: ["fastapi"] }),
+    }).methods({
+      Depends: {
+        callback: { written: "argument", at: 0, keyword: "dependency" },
+      },
+      positionalOnly: {
+        callback: { written: "argument", at: 1 },
+      },
+      blockOnly: {
+        callback: { written: "block" },
+      },
+      Security: {
+        callback: { written: "argument", at: 0, keyword: "dependency" },
+      },
+    }).declared;
+
+    const info = callbackCalls(chain);
+    expect(info.modules).toEqual(["fastapi"]);
+    expect([...info.methods]).toEqual([
+      ["Depends", { at: 0, keyword: "dependency" }],
+      ["positionalOnly", { at: 1 }],
+      ["Security", { at: 0, keyword: "dependency" }],
     ]);
   });
 });

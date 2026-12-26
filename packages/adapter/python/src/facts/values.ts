@@ -1719,6 +1719,35 @@ function emitExpressionFacts(emitter: Emitter, node: PyNode): void {
   });
 }
 
+function emitExpressionTree(emitter: Emitter, node: PyNode): void {
+  const type = node.type;
+  if (FUNCTION_TYPES.has(type)) {
+    return;
+  }
+  emitExpressionFact(emitter, node, type);
+  emitExpressionFacts(emitter, node);
+}
+
+/**
+ * Calls written inside a parameter's annotation, such as `Depends(f)` in
+ * `Annotated[User, Depends(f)]`, without reading generic subscripts like
+ * `list[int]` as container reads.
+ */
+function emitAnnotationCalls(emitter: Emitter, node: PyNode): void {
+  const type = node.type;
+  if (FUNCTION_TYPES.has(type)) {
+    return;
+  }
+  if (type === "call") {
+    emitExpressionFact(emitter, node, type);
+    emitExpressionFacts(emitter, node);
+    return;
+  }
+  for (const child of children(node)) {
+    emitAnnotationCalls(emitter, child);
+  }
+}
+
 /**
  * The value `yield x` hands out. `yield from xs` hands out each item of
  * `xs`, and no expression in the source is one of those items, so it
@@ -1812,6 +1841,9 @@ function emitFunctionFacts(
   }
 
   const params = field(fn, "parameters");
+  if (params !== null) {
+    emitNestedDefinitions(emitter, params);
+  }
   // A method's first parameter is the receiver, which the caller does not
   // write, so counting it would put the first written argument in it.
   const form = classKey === undefined ? null : receiverFormOf(fn);
@@ -1848,13 +1880,14 @@ function emitFunctionFacts(
       const fallback = field(param, "value");
       if (fallback !== null) {
         add(emitter, "paramDefault", paramKey, valueKey(emitter, fallback));
+        emitExpressionTree(emitter, fallback);
       }
       // The annotation is read in the scope around the function.
-      emitStatedType(
-        emitter,
-        paramKey,
-        parameterNameAndType(param)?.typeNode ?? null,
-      );
+      const typeNode = parameterNameAndType(param)?.typeNode ?? null;
+      emitStatedType(emitter, paramKey, typeNode);
+      if (typeNode !== null) {
+        emitAnnotationCalls(emitter, typeNode);
+      }
     }
     position += 1;
   }

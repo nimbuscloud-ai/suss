@@ -12,16 +12,16 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /bound/secret",
         "severity": "warning",
-        "confidence": "high",
+        "confidence": "low",
         "unit": "getBoundSecret",
         "statuses": [403]
       },
-      "bug": "Because suss misses the 403 from the functools.partial dependency, it warns at high confidence that get_bound_secret's 403 branch is dead."
+      "bug": "Because suss cannot follow the functools.partial dependency, the 403 is missing from GET /bound/secret and get_bound_secret's 403 branch is reported as dead at low confidence."
     },
     {
       "row": { "kind": "route", "method": "GET", "path": "/table-guard/data" },
       "removes": { "statuses": [401] },
-      "bug": "Depends(GUARDS[guard_mode]) selects a dependency from a dict by an environment value. suss reports 200 with high confidence instead of marking extra statuses in doubt."
+      "bug": "Depends(GUARDS[guard_mode]) selects a dependency from a dict by an environment value. suss notes the unread dependency and leaves 401 out of the route's statuses."
     },
     {
       "extra": {
@@ -30,11 +30,11 @@
         "finding": "deadConsumerBranch",
         "boundary": "GET /table-guard/data",
         "severity": "warning",
-        "confidence": "high",
+        "confidence": "low",
         "unit": "getTableGuardData",
         "statuses": [401]
       },
-      "bug": "Because suss is sure the unread dict dependency adds no status, it warns at high confidence that get_table_guard_data's 401 branch is dead."
+      "bug": "Because suss cannot follow the dict dependency on GET /table-guard/data, the 401 is missing and get_table_guard_data's 401 branch is reported as dead at low confidence."
     },
     {
       "row": {

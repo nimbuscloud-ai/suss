@@ -1,6 +1,10 @@
 // @suss/recognize: write a pack as data, and let any adapter run it.
 
-export { callbackPositions, callbacks } from "./callbacks.js";
+export {
+  callbackCalls,
+  callbackPositions,
+  callbacks,
+} from "./callbacks.js";
 export { callCaseRuns, caseAt, sharedGroupsWritten } from "./caseCalls.js";
 export {
   association,
@@ -94,7 +98,11 @@ export type {
   ProjectHelper,
   ProjectHelpers,
 } from "@suss/extractor";
-export type { Callbacks, CallbacksSpec } from "./callbacks.js";
+export type {
+  CallbackCallInfo,
+  Callbacks,
+  CallbacksSpec,
+} from "./callbacks.js";
 export type { CaseRunsWith, SharedGroupsWritten } from "./caseCalls.js";
 export type {
   AccessKind,

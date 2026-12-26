@@ -87,7 +87,7 @@ export function fastapiTestRoutes(
 }
 
 const HANDED_FIRST: CallbackMethod = {
-  callback: { written: "callback", at: 0 },
+  callback: { written: "argument", at: 0, keyword: "dependency" },
 };
 
 /** What FastAPI runs around a route, as the pack declares it. */

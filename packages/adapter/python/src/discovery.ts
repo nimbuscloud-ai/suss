@@ -64,6 +64,7 @@ import { checkBefore } from "./checkingDecorators.js";
 import { clientCallReceivers, clientCallUnits } from "./clientCalls.js";
 import { readCallArguments } from "./decorators.js";
 import { libraryClassRaised, withStatusAttribute } from "./exceptionClasses.js";
+import { inModule } from "./factSource.js";
 import { nodeId } from "./facts/values.js";
 import { enqueueEffects, enqueuesAmong } from "./jobQueues.js";
 import { plainResponse, REQUEST, responseReadingOf } from "./modelKeys.js";
@@ -92,12 +93,13 @@ import {
   wholeRequest,
 } from "./requestValidation.js";
 import { isSentThroughModel } from "./returnedModel.js";
-import { scopeAt } from "./scope.js";
+import { resolveName, scopeAt } from "./scope.js";
 import { stdlibEffects } from "./stdlib/dispatch.js";
 import { bodyStorage, declaredCallIds, type StorageLookup } from "./storage.js";
 import {
   askWrittenValues,
   evaluatedValue,
+  importOriginsOf,
   moduleOf,
   nodeOfResolutionKey,
   parameterDefaults,
@@ -1860,6 +1862,8 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
     pathParamNames: template?.paramNames ?? null,
     pathConverters: template?.converters ?? NO_PATH_PARAMS.converters,
     requestBodyFromAnnotatedClass,
+    importModules: pattern.importModule ?? [],
+    wrapperIndex: options.wrapperIndex,
     injectedCallees,
     injectedTypes: new Set(pattern.injectedParameterTypes ?? []),
     requestTypes: new Set(pattern.requestParameters?.types ?? []),
@@ -2358,6 +2362,8 @@ interface ParameterReading {
   /** The converter the path gives each parameter that has one, by name. */
   pathConverters: ReadonlyMap<string, string>;
   requestBodyFromAnnotatedClass: boolean;
+  importModules: readonly string[];
+  wrapperIndex?: PythonWrapperIndex | undefined;
   injectedCallees: ReadonlySet<string>;
   injectedTypes: ReadonlySet<string>;
   requestTypes: ReadonlySet<string>;
@@ -2440,13 +2446,14 @@ function readParameter(
       typeNode,
     };
   }
-  const declared = declaringCall(
+  const declaredMatch = declaredCallNamed(
     param,
     new Set(Object.keys(reading.sources)),
     reading,
   );
+  const declared = declaredMatch?.call ?? null;
   const source =
-    declared === null ? undefined : reading.sources[calleeName(declared) ?? ""];
+    declaredMatch === null ? undefined : reading.sources[declaredMatch.name];
   const role =
     source?.role ??
     roleOf(
@@ -2613,19 +2620,103 @@ function annotatedAs(
 function declaringCall(
   param: PyNode,
   callees: ReadonlySet<string>,
-  reading: Pick<ParameterReading, "scope" | "ctx">,
+  reading: Pick<
+    ParameterReading,
+    "scope" | "ctx" | "importModules" | "wrapperIndex"
+  >,
 ): PyNode | null {
+  return declaredCallNamed(param, callees, reading)?.call ?? null;
+}
+
+function declaredCallNamed(
+  param: PyNode,
+  callees: ReadonlySet<string>,
+  reading: Pick<
+    ParameterReading,
+    "scope" | "ctx" | "importModules" | "wrapperIndex"
+  >,
+): { call: PyNode; name: string } | null {
   if (callees.size === 0) {
     return null;
   }
 
+  let matchedName: string | null = null;
   const isOne = (node: PyNode): boolean => {
-    const name = calleeName(node);
-    return node.type === "call" && name !== null && callees.has(name);
+    if (node.type !== "call") {
+      return false;
+    }
+    const name = matchedParameterCallee(node, callees, reading);
+    if (name === null) {
+      return false;
+    }
+    matchedName = name;
+    return true;
   };
 
   const byDefault = field(param, "value");
-  return byDefault !== null && isOne(byDefault)
-    ? byDefault
-    : callInAnnotation(field(param, "type"), isOne, reading);
+  const found =
+    byDefault !== null && isOne(byDefault)
+      ? byDefault
+      : callInAnnotation(field(param, "type"), isOne, reading);
+  return found === null || matchedName === null
+    ? null
+    : { call: found, name: matchedName };
+}
+
+function matchedParameterCallee(
+  call: PyNode,
+  callees: ReadonlySet<string>,
+  reading: Pick<ParameterReading, "ctx" | "importModules" | "wrapperIndex">,
+): string | null {
+  const callee = field(call, "function");
+  if (callee === null) {
+    return null;
+  }
+  const written = calleeName(call);
+  if (reading.importModules.length === 0) {
+    return written !== null && callees.has(written) ? written : null;
+  }
+  const mod = moduleOf(callee);
+  const single = reading.ctx.facts === undefined ? originOf(callee, mod) : null;
+  const origins =
+    reading.ctx.facts !== undefined
+      ? importOriginsOf(callee, reading.ctx.facts)
+      : single === null
+        ? []
+        : [{ ...single, inProject: single.module.startsWith(".") }];
+  const fromPack = origins.find((origin) =>
+    reading.importModules.some((packMod) => inModule(origin.module, packMod)),
+  );
+  if (fromPack !== undefined) {
+    return callees.has(fromPack.name) ? fromPack.name : null;
+  }
+  const isExternal =
+    reading.wrapperIndex !== undefined
+      ? origins.some(
+          (origin) =>
+            reading.wrapperIndex?.isExternalModule(origin.module) === true,
+        )
+      : origins.length > 0 && origins.every((origin) => !origin.inProject);
+  if (isExternal || isLocalOrProjectCallee(callee, mod, reading.wrapperIndex)) {
+    return null;
+  }
+  if (written !== null && callees.has(written)) {
+    return written;
+  }
+  return origins.find((origin) => callees.has(origin.name))?.name ?? null;
+}
+
+function isLocalOrProjectCallee(
+  callee: PyNode,
+  mod: ModuleBinding,
+  wrapperIndex: PythonWrapperIndex | undefined,
+): boolean {
+  if (wrapperIndex !== undefined) {
+    return wrapperIndex.isProjectCallee(callee);
+  }
+  const binding =
+    callee.type === "identifier"
+      ? resolveName(scopeAt(callee, mod), callee.text)
+      : undefined;
+  return binding?.kind === "functionDef" || binding?.kind === "classDef";
 }

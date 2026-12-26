@@ -28,12 +28,13 @@ const HEADER = [
   "import pathlib",
   "import typing",
   "from typing import Annotated, Any, List, Literal, NewType, Optional, Union",
-  "from fastapi import APIRouter, Body, Cookie, Depends, FastAPI, File, Form, Header, Path, Query, Request, Response, UploadFile",
+  "import fastapi",
+  "from fastapi import APIRouter, Body, Cookie, Depends, Depends as D, FastAPI, File, Form, Header, Path, Query, Request, Response, UploadFile",
   "from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm",
   "from pydantic import AfterValidator, BaseModel, EmailStr, StringConstraints, conlist, constr",
   "from uuid import UUID",
   "from outside import OutsideType, outside_dependency",
-  "from shared import CurrentPage, ShortName, get_tenant",
+  "from shared import CurrentPage, Depends as SharedDepends, ShortName, get_tenant",
   "",
   "app = FastAPI()",
   'oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")',
@@ -291,10 +292,12 @@ describe("a body", () => {
 describe("a dependency", () => {
   it.each([
     "db=Depends(get_db)",
+    "db=D(get_db)",
+    "db=SharedDepends(get_db)",
+    "db=fastapi.Depends(get_db)",
     "q=Depends(search)",
     "sort: Nothing = Depends()",
     "sort: Annotated[Nothing, Depends()]",
-    "token: str = Depends(oauth2_scheme)",
     "tenant=Depends(get_tenant)",
   ])(
     "whose inputs take any text adds no 422 and no gap: %s",
@@ -305,6 +308,15 @@ describe("a dependency", () => {
       expect(route.gaps).toEqual([]);
     },
   );
+
+  it("whose security instance takes no validated input adds no 422 and notes the unread dependency", async () => {
+    const route = await routeWith("token: str = Depends(oauth2_scheme)");
+
+    expect(refusal(route)).toBeNull();
+    expect(route.gaps.map((gap) => gap.description)).toEqual([
+      "The dependency oauth2_scheme runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+    ]);
+  });
 
   it.each([
     ["q=Depends(required_search)", "/orders"],
@@ -341,6 +353,8 @@ describe("a dependency", () => {
 
   it.each([
     ["x=Depends(outside_dependency)", "outside_dependency"],
+    ["x=D(outside_dependency)", "outside_dependency"],
+    ["x=SharedDepends(outside_dependency)", "outside_dependency"],
     ["x=Depends(is_admin)", "is_admin"],
     ['x=Depends(RoleChecker("a"))', 'RoleChecker("a")'],
     ["x: Paging = Depends(dependable(Paging))", "dependable(Paging)"],
