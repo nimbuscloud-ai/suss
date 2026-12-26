@@ -2046,6 +2046,14 @@ export {
   withFoldersSkipped,
 } from "./runUnread.js";
 export {
+  placesInTrees,
+  type ReadsPlace,
+  rawConditionOf,
+  type TestedAt,
+  testedAt,
+  withPlaceOf,
+} from "./sameTest.js";
+export {
   type SettledCondition,
   withSettledCondition,
 } from "./settledConditions.js";

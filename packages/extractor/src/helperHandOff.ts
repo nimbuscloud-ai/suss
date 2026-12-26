@@ -16,7 +16,6 @@
 import { predicateRefs, replacePredicateRefs } from "@suss/behavioral-ir";
 
 import {
-  conditionKey,
   type EffectSite,
   firesOn,
   firesOnLastPass,
@@ -27,6 +26,7 @@ import {
 import { pathsForCaller } from "./helperPaths.js";
 import { mergeReadShapes } from "./mergedReads.js";
 import { unmodeledFlowCondition } from "./paths/enumeratePaths.js";
+import { agree, withPlaceOf } from "./sameTest.js";
 
 import type { Predicate, ValueRef } from "@suss/behavioral-ir";
 import type { RawBranch, RawCondition, RawTerminal } from "./index.js";
@@ -110,10 +110,10 @@ function readingsOf(
 
 function negated(guard: RawCondition): RawCondition {
   const { neverHolds: _neverHolds, ...rest } = guard;
-  return {
+  return withPlaceOf(guard, {
     ...rest,
     polarity: guard.polarity === "positive" ? "negative" : "positive",
-  };
+  });
 }
 
 /**
@@ -262,9 +262,7 @@ function withTooManyWays(branch: RawBranch): RawBranch {
     source,
     structured: null,
   };
-  const marked = branch.conditions.some(
-    (condition) => conditionKey(condition) === conditionKey(marker),
-  );
+  const marked = branch.conditions.some((one) => agree(one, marker));
   return {
     ...branch,
     conditions: marked ? branch.conditions : [...branch.conditions, marker],
@@ -453,12 +451,11 @@ function together(one: RawBranch, other: RawBranch): RawBranch {
     one.expectedInput ?? null,
     other.expectedInput ?? null,
   );
-  const otherKeys = new Set(other.conditions.map(conditionKey));
   return {
     ...rest,
     ...(expectedInput === null ? {} : { expectedInput }),
     conditions: one.conditions.filter((condition) =>
-      otherKeys.has(conditionKey(condition)),
+      other.conditions.some((one) => agree(one, condition)),
     ),
     isDefault: one.isDefault || other.isDefault,
   };
@@ -501,13 +498,14 @@ export function helperPathsOnVariables(
 ): RawBranch[] | null {
   const renamed = helperBranches.map((branch) => ({
     ...branch,
-    conditions: branch.conditions.map((condition) => ({
-      ...condition,
-      structured:
-        condition.structured === null
-          ? null
-          : onCallerVariables(condition.structured, passed),
-    })),
+    conditions: branch.conditions.map((condition) =>
+      condition.structured === null
+        ? condition
+        : withPlaceOf(condition, {
+            ...condition,
+            structured: onCallerVariables(condition.structured, passed),
+          }),
+    ),
   }));
   const variables = new Set(passed.values());
   return pathsForCaller(renamed, helper, (test) =>
@@ -560,6 +558,6 @@ export function onHelperNamesAsText(
     );
   return condition.structured !== null &&
     predicateRefs(condition.structured).some(ownName)
-    ? { ...condition, structured: null }
+    ? withPlaceOf(condition, { ...condition, structured: null })
     : condition;
 }

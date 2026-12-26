@@ -20,6 +20,7 @@ import {
   handOffAt,
   MAX_HELPER_PATHS,
   onHelperNamesAsText,
+  rawConditionOf,
   reachingEnd,
   sharedGatingConditions,
   skippedBy,
@@ -56,6 +57,7 @@ import {
   negationsAround,
   settledConditionOf,
 } from "./paths/settledConditions.js";
+import { placeOfTest } from "./paths/testPlaces.js";
 import { guardInputs } from "./provenance.js";
 import { raisedTerminal } from "./raisedStatuses.js";
 import { raisesIn } from "./raises.js";
@@ -453,16 +455,14 @@ function conditionOf(
   const expression = condition.expression;
   const responded =
     expression === null ? null : respondedTest(expression, reading.responded);
-  const raw: RawCondition = {
-    sourceText: condition.sourceText,
-    structured:
-      responded?.predicate ??
+  const raw = rawConditionOf(
+    condition,
+    responded?.predicate ??
       (expression === null
         ? null
         : predicateOf(expression, reading.inputs, reading.facts)),
-    polarity: condition.polarity,
-    source: condition.source,
-  };
+    placeOfTest,
+  );
   return withSettledCondition(
     raw,
     expression?.id ?? null,
@@ -1219,7 +1219,10 @@ export function responseBranches(
   // so it knows the test a helper in the other arm runs under.
   const sites = handOffs.map(({ site }, index) => ({
     ...site,
-    preconditions: sharedGatingConditions(pathsTo(enumerated.keys[index])),
+    preconditions: sharedGatingConditions(
+      pathsTo(enumerated.keys[index]),
+      placeOfTest,
+    ),
   }));
   const reaching = sites.flatMap((site, index) => {
     const key = enumerated.keys[index];

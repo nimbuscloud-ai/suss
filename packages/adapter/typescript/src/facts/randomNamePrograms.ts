@@ -599,18 +599,31 @@ export type LinesSeen = ReadonlyMap<string, ReadonlySet<number>>;
 
 export function linesSeen(source: string, runs: number): LinesSeen {
   const seen = new Map<string, Set<number>>();
-  const run = new Function(
-    ...Object.keys(new World(new Random(0), 0, seen).functions),
-    source.replace(MODULE, ""),
-  );
+  runMany(source, runs, seen);
+  return seen;
+}
+
+/** What a caller gives a program in place of some of its functions, or besides them. */
+type Replaced = (functions: World["functions"]) => Record<string, unknown>;
+
+export function runMany(
+  source: string,
+  runs: number,
+  seen: Map<string, Set<number>> = new Map(),
+  replaced: Replaced = () => ({}),
+): void {
   for (let i = 0; i < runs; i++) {
     const world = new World(new Random(i), i % 2 === 0 ? 0 : 0.08, seen);
-    world.stoppedByThrow(() => run(...Object.values(world.functions)));
+    const functions = { ...world.functions, ...replaced(world.functions) };
+    const run = new Function(
+      ...Object.keys(functions),
+      source.replace(MODULE, ""),
+    );
+    world.stoppedByThrow(() => run(...Object.values(functions)));
     for (let round = 0; round < 3; round++) {
       world.flush((work) => world.stoppedByThrow(work));
     }
   }
-  return seen;
 }
 
 /** The functions a program calls, for one run. */

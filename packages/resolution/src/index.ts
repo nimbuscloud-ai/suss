@@ -138,6 +138,10 @@ export {
   TestedValues,
   type TestedWith,
 } from "./name-values/testedValues.js";
+export {
+  type PlacesOfTest,
+  TestsOfFile,
+} from "./name-values/testsOfFile.js";
 export { declarationKeysOf } from "./nameDeclaration.js";
 export {
   type ChainReads,

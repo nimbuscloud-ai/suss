@@ -13,6 +13,7 @@ import {
   effectsFiringOn,
   pathsThatRespond,
   pathsToNodes,
+  rawConditionOf,
   skippedBy,
   withSettledCondition,
 } from "@suss/extractor";
@@ -29,6 +30,7 @@ import {
   statusSetLastOn,
   statusSetSomewhere,
 } from "./statusWrites.js";
+import { placeOfTest } from "./testPlaces.js";
 
 import type { Predicate, RaisedClass } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -280,16 +282,14 @@ export function enumerateBodyBranches(
   const settled = new Map<number, SettledCondition | null>();
   const conditionOf = (condition: ConditionInfo<PyNode>): RawCondition => {
     const expression = condition.expression;
-    const raw: RawCondition = {
-      sourceText: condition.sourceText,
-      structured:
-        expression === null
-          ? null
-          : (returnsWhen.get(expression) ??
+    const raw = rawConditionOf(
+      condition,
+      expression === null
+        ? null
+        : (returnsWhen.get(expression) ??
             predicateOf(expression, options.facts, inputs)),
-      polarity: condition.polarity,
-      source: condition.source,
-    };
+      placeOfTest,
+    );
     return withSettledCondition(raw, expression?.id ?? null, settled, () =>
       expression === null
         ? null

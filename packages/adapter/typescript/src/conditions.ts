@@ -12,8 +12,11 @@ import {
   Node,
 } from "ts-morph";
 
+import { rawConditionOf } from "@suss/extractor";
+
 import { lineRangeOf } from "./lines.js";
 import { caseArmOf, caseArmText } from "./paths/caseArms.js";
+import { placeOfTest } from "./paths/testPlaces.js";
 import { predicateOfCondition } from "./predicates.js";
 
 import type { LineRange, RawCondition } from "@suss/extractor";
@@ -216,20 +219,12 @@ export function conditionInfoToRawCondition(
     info.expression !== null
       ? predicateOfCondition(info.expression, unit)
       : null;
-  const condition: RawCondition = {
-    sourceText: info.sourceText,
-    structured,
-    polarity: info.polarity,
-    source: info.source,
-    ...(info.handlerOf === undefined
-      ? {}
-      : {
-          handlerOf: {
-            ...info.handlerOf,
-            file: unit.getSourceFile().getFilePath(),
-          },
-        }),
-  };
+  const condition = rawConditionOf(info, structured, placeOfTest);
+  if (info.handlerOf !== undefined) {
+    const file = unit.getSourceFile().getFilePath();
+    condition.handlerOf = { ...info.handlerOf, file };
+  }
+
   if (info.expression !== null) {
     nodeOfCondition.set(condition, info.expression);
   }
