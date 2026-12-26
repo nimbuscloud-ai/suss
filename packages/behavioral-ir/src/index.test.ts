@@ -161,6 +161,37 @@ describe("diffSummaries", () => {
     expect(diff.removedTransitions).toHaveLength(0);
   });
 
+  it("ignores a change in how many types a receiver may be, and reports one in what the call may run", () => {
+    const savesThrough = (receiverTypes: number, may: string[]) =>
+      makeSummary([
+        {
+          ...makeTransition("t1", { type: "void" }),
+          effects: [
+            {
+              type: "invocation",
+              callee: "s.store.Save",
+              args: [],
+              async: false,
+              possibleSummaries: may,
+              receiverTypes,
+            },
+          ],
+        },
+      ]);
+    const before = savesThrough(2, ["Mem.Save", "Pg.Save"]);
+
+    expect(
+      diffSummaries(before, savesThrough(3, ["Mem.Save", "Pg.Save"]))
+        .changedTransitions,
+    ).toEqual([]);
+    expect(
+      diffSummaries(
+        before,
+        savesThrough(3, ["Fake.Save", "Mem.Save", "Pg.Save"]),
+      ).changedTransitions,
+    ).toHaveLength(1);
+  });
+
   it("reports a transition that moved and also changed", () => {
     const before = makeSummary([
       makeTransition("t1", {

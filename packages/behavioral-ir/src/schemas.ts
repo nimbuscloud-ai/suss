@@ -612,6 +612,19 @@ export const EffectSchema = z.discriminatedUnion("type", [
      */
     possibleSummaries: z.array(z.string()).optional(),
     /**
+     * How many types the value a method is called on may be, when that
+     * decides which method runs. Two types can share a method, so
+     * `possibleSummaries` may list fewer. Absent for a call that isn't a
+     * method of such a value.
+     */
+    receiverTypes: z.number().int().min(2).optional(),
+    /**
+     * Set when what the call runs is a task beside this unit, as Go's
+     * `go refresh()` starts. The unit may return before the task does
+     * anything, and an error in the task isn't the unit's.
+     */
+    startsTask: z.literal(true).optional(),
+    /**
      * Set when the callee is one of this unit's own parameters: its
      * index among them. A caller elsewhere that passes a function into
      * that parameter (`argsSummary` at the matching position) reaches

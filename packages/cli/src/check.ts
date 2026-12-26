@@ -366,6 +366,8 @@ const RUN_FINDING_OF_PART: Readonly<Record<UnreadKind, FindingPart | null>> = {
   sourceOutsideProjects: null,
   folderLeftOut: null,
   formatNotRead: null,
+  testFilesNotRead: null,
+  sourceNotRead: null,
   libraryWithoutPack: null,
   manifestReadInPart: null,
   contractUnread: null,

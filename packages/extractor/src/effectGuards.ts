@@ -55,6 +55,12 @@ export interface EffectSite {
    * there doesn't test `catch`.
    */
   catchLines?: LineRange | undefined;
+  /**
+   * For a call the unit puts off until it leaves, as Go's `defer` does, its
+   * place among the calls put off that way. The last one put off runs
+   * first, and none runs on a path that ends the process.
+   */
+  deferredOrder?: number | undefined;
 }
 
 /** An effect, and where it was written. */
@@ -130,14 +136,24 @@ export function readsOn(
   );
 }
 
-/** The effects that can run before the branch reaches its terminal, in the order given. */
+/** The effects that can run before the branch reaches its terminal, in the order given, and then the ones put off until the unit leaves. */
 export function effectsFiringOn<E>(
   placed: readonly PlacedEffect<E>[],
   branch: BranchEnding,
 ): E[] {
-  return placed
-    .filter((one) => firesOn(one.site, branch))
-    .map((one) => one.effect);
+  const firing = placed.filter((one) => firesOn(one.site, branch));
+  const onPath = firing.filter((one) => one.site.deferredOrder === undefined);
+  const putOff =
+    branch.terminal.kind === "exit"
+      ? []
+      : firing
+          .filter((one) => one.site.deferredOrder !== undefined)
+          .sort((a, b) => orderOf(b) - orderOf(a));
+  return [...onPath, ...putOff].map((one) => one.effect);
+}
+
+function orderOf({ site }: PlacedEffect<unknown>): number {
+  return site.deferredOrder ?? 0;
 }
 
 /**

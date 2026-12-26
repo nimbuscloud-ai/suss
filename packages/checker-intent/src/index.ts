@@ -159,7 +159,8 @@ export interface UncheckedIntent {
     | "unreadValue"
     | "unreadMethod"
     | "unfollowedCall"
-    | "possibleCall";
+    | "possibleCall"
+    | "backgroundCall";
   /** The outcome the claim is on, for a claim narrower than the document. */
   outcomeId?: string;
   /** The scenario the claim is on, by its title or its position, for a covering test. */

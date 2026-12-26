@@ -66,6 +66,7 @@ describe("testFilesUnder", () => {
     ["engines/billing/billing.gemspec", "engines/billing/spec/support/a.rb"],
     ["modules/auth/Gemfile", "modules/auth/spec/spec_helper.rb"],
     ["tools/cli/setup.cfg", "tools/cli/tests/utils.py"],
+    ["plugins/mail/go.mod", "plugins/mail/test/server.go"],
   ])(
     "reads a test folder at the top of a project under %s",
     (manifest, file) => {

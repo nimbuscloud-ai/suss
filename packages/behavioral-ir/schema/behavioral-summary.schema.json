@@ -1148,6 +1148,15 @@
                           "type": "string"
                         }
                       },
+                      "receiverTypes": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 9007199254740991
+                      },
+                      "startsTask": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "calleeParameter": {
                         "type": "number"
                       },

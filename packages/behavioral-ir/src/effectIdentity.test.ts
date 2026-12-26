@@ -52,6 +52,19 @@ describe("effectKey", () => {
     );
   });
 
+  it("gives a call the same key however many types its receiver may be", () => {
+    const save = { ...call("s.Save"), possibleSummaries: ["Pg.Save"] };
+    expect(effectKey({ ...save, receiverTypes: 3 })).toBe(
+      effectKey({ ...save, receiverTypes: 2 }),
+    );
+  });
+
+  it("tells a call that starts a task from one that runs in place", () => {
+    expect(effectKey({ ...call("refresh"), startsTask: true })).not.toBe(
+      effectKey(call("refresh")),
+    );
+  });
+
   it("gives two effects that differ in any other field different keys", () => {
     const read: Interaction = {
       ...tableWrite(),

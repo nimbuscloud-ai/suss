@@ -383,6 +383,22 @@ export const UNREAD_WORDS: { [K in UnreadKind]: Worder<K> } = {
       why: "suss doesn't read that format",
     };
   },
+  testFilesNotRead: (part) => ({
+    ...inFolder(
+      part,
+      `${part.count} test ${part.count === 1 ? "file" : "files"}`,
+    ),
+    why: `suss doesn't read ${part.language === undefined ? "them" : `${languageLabel(part.language)} tests`} yet`,
+  }),
+  sourceNotRead: (part) => {
+    const file = filesOf(part);
+    return {
+      where: file,
+      what: "all of it",
+      object: file,
+      why: withoutFullStop(part.reason),
+    };
+  },
   libraryWithoutPack: (part) => ({
     where: folderOf(part),
     what: `the code that uses ${part.library}`,
