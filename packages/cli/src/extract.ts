@@ -626,7 +626,9 @@ interface LoadedFactory {
   unmetConfig: PackConfigNeed | null;
   /** Path options in the config file where nothing exists. */
   missingPaths: PackPathMissing[];
-  /** The sides of boundaries the pack reads, from the module the run uses. */
+  /** What the pack declares about itself, from the module the run uses. */
+  declares: PackDeclaration | undefined;
+  /** The sides of boundaries it reads, by the same declaration. */
   sides: readonly PackSide[];
   /** The `-f` names of the packs whose patterns this one has too. */
   includes: readonly string[];
@@ -793,6 +795,7 @@ async function loadPackFactory(
         configFile,
         projectRoot,
       ),
+      declares: mod.declares,
       sides: sidesOf(mod.declares),
       includes: mod.declares?.includes ?? [],
     };
@@ -889,7 +892,10 @@ async function packsToReadWith(
     }
     needs.push(loaded.unmetConfig);
   }
-  return { configured, needs, missingPaths, sides };
+  const declared = asked.flatMap(({ loaded: { name, declares } }) =>
+    declares === undefined ? [] : [{ name, declares }],
+  );
+  return { configured, needs, missingPaths, sides, declared };
 }
 
 /** What the run's packs said before it read anything. */
@@ -898,6 +904,8 @@ interface PacksOfRun {
   missingPaths: PackPathMissing[];
   /** The sides each pack reads, by its name, whether or not the run left it out. */
   sides: ReadonlyMap<string, readonly PackSide[]>;
+  /** What each of them declares, for one that declares itself. */
+  declared: readonly NamedPack[];
 }
 
 function assertPackLanguage(name: string, language: Language): void {
@@ -1398,9 +1406,7 @@ async function runTypeScript(
     ...tsconfigLimits(source, runRoot, {
       filesNamed: namedFiles.length > 0,
       kept,
-      packs: (await builtinDeclarations()).filter(({ name }) =>
-        packConfig.sides.has(name),
-      ),
+      packs: packConfig.declared,
     }),
     unread: reports.unread ?? NOTHING_UNREAD,
     unreadManifests: [],
