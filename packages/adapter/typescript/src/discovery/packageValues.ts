@@ -21,7 +21,11 @@ import { packagePartOf, packagesDeclaring } from "../facts/extract.js";
 import { aliasedInPaths, specifierTargets } from "../facts/specifierTargets.js";
 import { peelValue } from "../walk/unwrap.js";
 import { workspaceAt } from "../workspacePatterns.js";
-import { functionValueOf, writtenNodeOf } from "./resolveValue.js";
+import {
+  functionValueOf,
+  stringValueOf,
+  writtenNodeOf,
+} from "./resolveValue.js";
 
 import type { ResolutionStore } from "../facts/store.js";
 
@@ -189,5 +193,17 @@ function madeFrom(value: Node): Node {
 
 /** The module a `require("cors")` or an `import("cors")` loads, or null for any other value. */
 export function requiredModule(value: Node): string | null {
-  return runtimeLoadOf(value)?.specifier ?? null;
+  return runtimeLoadOf(value)?.specifier ?? moduleOfTypedRequire(value);
+}
+
+/** The same for a file without Node's types, which writes `declare const require: any` itself. */
+function moduleOfTypedRequire(value: Node): string | null {
+  if (
+    !Node.isCallExpression(value) ||
+    value.getExpression().getText() !== "require"
+  ) {
+    return null;
+  }
+  const module = value.getArguments()[0];
+  return module === undefined ? null : stringValueOf(module, undefined);
 }
