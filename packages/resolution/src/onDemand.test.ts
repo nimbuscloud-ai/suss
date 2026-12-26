@@ -23,7 +23,12 @@ import {
   Database,
   deriveOnDemand,
   evaluate,
+  lit,
+  notLit,
+  type OnDemandRules,
+  rule,
   type Tuple,
+  variable,
 } from "@suss/datalog";
 
 import {
@@ -34,13 +39,15 @@ import {
 } from "./dependencyLedger.js";
 import {
   ANSWER_RELATIONS,
+  CALLERS_QUESTION,
   NAMESPACE_IMPORT_NAME,
+  PASSED_CALLEE_QUESTION,
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
 } from "./index.js";
 import {
   ASKING_RELATIONS,
-  askResolution,
+  askResolutionRows,
   askResolutionUnder,
   NAME_COLUMNS,
   observeDemand,
@@ -307,27 +314,39 @@ const arbFewFacts = fc.array(
   { minLength: 10, maxLength: 60 },
 );
 
-/** A question of any kind. Only one kind asks about a pair. */
+/** The questions that take more than a key to ask. */
+const COLUMNS_ASKED: Partial<Record<string, number>> = {
+  wantedUnder: 2,
+  [PASSED_CALLEE_QUESTION]: 3,
+};
+
+/** A question of any kind. An empty third column asks about the parameter itself, not a method of it. */
 const arbQuestions = fc.array(
   fc
     .tuple(
       fc.constantFrom(...ASKING_RELATIONS),
       fc.constantFrom("a", "b", "c"),
       fc.constantFrom("a", "b", "c"),
+      fc.constantFrom("a", "b", ""),
     )
-    .map(([asking, key, site]): [string, string[]] => [
+    .map(([asking, ...columns]): [string, string[]] => [
       asking,
-      asking === "wantedUnder" ? [key, site] : [key],
+      columns.slice(0, COLUMNS_ASKED[asking] ?? 1),
     ]),
   { minLength: 1, maxLength: 5 },
 );
 
-function ask(db: Database, asking: string, row: readonly string[]): void {
+function ask(
+  db: Database,
+  asking: string,
+  row: readonly string[],
+  program: OnDemandRules = resolutionProgram(),
+): void {
   const [key, site] = row as [string, string];
   if (asking === "wantedUnder") {
-    askResolutionUnder(db, [[key, site]]);
+    askResolutionUnder(db, [[key, site]], program);
   } else {
-    askResolution(db, [key], asking);
+    askResolutionRows(db, [row], asking, program);
   }
 }
 
@@ -596,6 +615,22 @@ describe("deriving the resolution rules on demand", () => {
     }
   });
 
+  it("builds a language's program when somebody first reads its rules", () => {
+    // The rewrite refuses this rule, so it says when the rewrite runs.
+    const refused = rule(
+      "stepsTo",
+      [variable("x"), variable("y")],
+      [
+        lit("aliases", variable("x"), variable("y")),
+        notLit("func", variable("x")),
+      ],
+    );
+
+    const program = resolutionProgram([refused]);
+
+    expect(() => program.rules).toThrow("its rule uses negation");
+  });
+
   it("derives nothing a question takes back until a question is asked", () => {
     // A cleared row derived from the facts alone would come back only
     // while those facts are new, so a later question would go without it.
@@ -715,23 +750,29 @@ describe("deriving the resolution rules on demand", () => {
           const whole = fill(early);
           // A database whose notes are kept runs every rule.
           keepNotes(whole);
-          for (const db of [fitted, whole]) {
+          // The rounds would share a program, and it would soon leave nothing out.
+          const ofThisRound = resolutionProgram([]);
+          for (const [db, program] of [
+            [fitted, ofThisRound],
+            [whole, resolutionProgram()],
+          ] as const) {
             const [last, ...before] = questions;
             for (const [asking, row] of before) {
-              ask(db, asking, row);
+              ask(db, asking, row, program);
             }
             for (const [relation, row] of late) {
               db.add(relation, row);
             }
             if (last !== undefined) {
-              ask(db, ...last);
+              ask(db, ...last, program);
             }
           }
           expect(answersFrom(fitted)).toEqual(answersFrom(whole));
           answered += Object.values(answersFrom(whole)).flat().length;
         },
       ),
-      { numRuns: 150, seed: PROPERTY_SEED },
+      // Each round builds two programs, which is most of its time.
+      { numRuns: 60, seed: PROPERTY_SEED },
     );
     expect(answered).toBeGreaterThan(100);
   });
@@ -767,6 +808,7 @@ describe("deriving the resolution rules on demand", () => {
     expect(withNames.sort()).toMatchInlineSnapshot(`
       [
         "associationConstructor(key, name)",
+        "bindsArgumentsFrom(name, name)",
         "callArg(key, name, key)",
         "callKeywordArg(key, name, key)",
         "choosesNamedEntry(key, key, name)",
@@ -797,6 +839,8 @@ describe("deriving the resolution rules on demand", () => {
         "readsEntry(key, key, name)",
         "readsProperty(key, key, name)",
         "returnsReceiver(name)",
+        "runsForSubscript(name, key)",
+        "runsReceiver(name)",
         "soleImplementation(key, name, key)",
         "storesProperty(key, name, key, key)",
         "suppliesParameter(key, name)",
@@ -811,7 +855,11 @@ describe("deriving the resolution rules on demand", () => {
     fc.assert(
       fc.property(
         arbFewFacts,
-        arbQuestions,
+        // A function's calls are found by name, so `callersOf` notes a
+        // lookup, and the rows behind the question don't have to say enough.
+        arbQuestions.map((questions) =>
+          questions.filter(([asking]) => asking !== CALLERS_QUESTION),
+        ),
         fc.nat(),
         fc.boolean(),
         (facts, questions, pick, closing) => {

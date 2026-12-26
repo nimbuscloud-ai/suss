@@ -398,7 +398,7 @@ describe("askResolution", () => {
   });
 
   it("refuses a rule that derives a cleared relation from facts read from source alone", () => {
-    // With the import first, the demand on the chain comes from every
+    // With the import first, the demand on `comesTo` comes from every
     // namespace read in the project rather than from the question.
     const importsFirst = rule(
       "wantedCallOriginPair",
@@ -406,11 +406,11 @@ describe("askResolution", () => {
       [
         lit("imports", v("o"), v("m"), constant("*")),
         lit("readsProperty", v("y"), v("o"), v("p")),
-        lit("callOriginChain", v("x"), v("y")),
+        lit("comesTo", v("x"), v("y")),
       ],
     );
-    expect(() => resolutionProgram([importsFirst])).toThrow(
-      /derived from facts read from source alone.*wanted:callOriginChain:fb/,
+    expect(() => resolutionProgram([importsFirst]).rules).toThrow(
+      /derived from facts read from source alone.*wanted:comesTo:fb/,
     );
   });
 });

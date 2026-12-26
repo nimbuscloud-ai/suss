@@ -16,6 +16,7 @@ import { Node, SyntaxKind } from "ts-morph";
 import { normalizeCalleeText } from "@suss/behavioral-ir";
 
 import { toFunctionRoot } from "../discovery/index.js";
+import { FUNCTION_METHODS } from "../facts/languageWords.js";
 import { hasSeveralValues, readsVaryingModule } from "./severalWrites.js";
 import {
   declarationsBehind,
@@ -31,6 +32,10 @@ import type {
   Symbol as TsSymbol,
 } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
+import type {
+  FunctionMethod,
+  FunctionMethodUse,
+} from "../facts/languageWords.js";
 import type { TsSubclass } from "./receiverClass.js";
 
 export interface ReachableCandidate {
@@ -131,26 +136,6 @@ export function functionCalledAt(
   }
   return functionAmong(declarationsBehind(callee.getSymbol()));
 }
-
-/** The methods the language gives every function. */
-export type FunctionMethod = "call" | "apply" | "bind";
-
-interface FunctionMethodUse {
-  /** Whether calling the method runs the function, which `bind` does not. */
-  runs: boolean;
-  /** Which argument the function is handed first, or null when they go in an array. */
-  argumentsFrom: number | null;
-}
-
-/**
- * `fn.call(self, a)` and `fn.apply(self, [a])` run `fn`, and
- * `fn.bind(self)` hands back a function that runs it.
- */
-const FUNCTION_METHODS: Record<FunctionMethod, FunctionMethodUse> = {
-  call: { runs: true, argumentsFrom: 1 },
-  apply: { runs: true, argumentsFrom: null },
-  bind: { runs: false, argumentsFrom: 1 },
-};
 
 const FUNCTION_METHOD_NAMES: ReadonlySet<string> = new Set(
   Object.keys(FUNCTION_METHODS),

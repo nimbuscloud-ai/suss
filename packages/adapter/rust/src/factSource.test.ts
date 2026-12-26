@@ -50,6 +50,45 @@ describe("the Rust fact source", () => {
     expect(() => rustFactSource(new Database())).toThrow(/bindRustProject/);
   });
 
+  it("goes from a function to the calls that run it, by its path, on a value and through a parameter", async () => {
+    const at = await packProject({
+      [MAIN]: lines(
+        "struct Shelf {}",
+        "impl Shelf {",
+        "    fn made() -> Shelf { Shelf {} }",
+        "    fn count(&self, n: i32) -> i32 { n }",
+        "    fn recount(&self, n: i32) -> i32 { self.count(n) }",
+        "}",
+        "fn passed(n: i32) -> i32 { n }",
+        "fn run(each: fn(i32) -> i32) -> i32 { each(9) }",
+        "fn main() {",
+        "    let kept = Shelf::made();",
+        "    kept.count(3);",
+        "    kept.recount(4);",
+        "    run(passed);",
+        "}",
+      ),
+    });
+    const functions = at.db.facts("func").map(([key]) => String(key));
+    const callers = at.source.callers?.callersOf(functions);
+    const listed = functions.flatMap((key) => {
+      const name = /^fn (\w+)/.exec(at.source.textOf(key))?.[1];
+      const calls = callers?.get(key) ?? [];
+      return name === undefined
+        ? []
+        : [[name, calls.map(({ call }) => at.source.textOf(call))]];
+    });
+
+    expect(Object.fromEntries(listed)).toEqual({
+      made: ["Shelf::made()"],
+      count: ["self.count(n)", "kept.count(3)"],
+      recount: ["kept.recount(4)"],
+      passed: ["each(9)"],
+      run: ["run(passed)"],
+      main: [],
+    });
+  });
+
   it("finds a node inside a macro's tokens, and none for a key that isn't one of the project's", async () => {
     const at = await packProject(
       {

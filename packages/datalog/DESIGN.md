@@ -389,6 +389,14 @@ constants left out, the two literals tie at one fixed column each and
 written order puts `initializes` first. Summaries came out identical on
 five projects, and a Python service read 6% fewer rows.
 
+A relation that some rule asks for with nothing fixed comes out whole.
+Every other rule reads those rows too, and nobody asks for part of it.
+That lets a rule filter with the relation it derives. Take `near(x) <-
+candidate(x), step(x, y), near(y)`. The walk goes forward from each
+candidate, and `near` only checks where it arrived. If `near(y)` went
+first, as the literal that binds the most, `step` would be asked
+backward from every `y`.
+
 A demand doesn't always include every column that is fixed. Take a walk,
 which follows a value to everything it leads to:
 
@@ -522,6 +530,17 @@ question starts there, even when the question is last in its body. The
 rows that fill in a demand are the most by far, and they get no notes. A
 demand row says which columns it fixes, so `rowsBehind` finds its rows
 with one lookup.
+
+A rule may use the question and an answer to it in one body:
+
+```
+answer(a, c) :- reaches(a, b), reaches(b, c), asked(a).
+```
+
+The note has to start at `asked(a)`. The rows of `reaches` are there
+because somebody asked, and that may have been another question, so a
+note from one of them would charge the answer to the wrong question.
+`planLeads` takes the question wherever the body has it.
 
 The rows found this way are the ones the question derives in a database
 of its own. A property test compares the two over random rules, facts

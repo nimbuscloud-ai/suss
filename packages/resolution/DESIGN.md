@@ -28,6 +28,8 @@ Values and objects:
 
 ```
 func(f)                     f is a function
+signatureOnly(f)            f is declared without a body, as in a
+                            library's type declarations (TypeScript)
 objectValue(o)              o is an object written out: a literal, or a
                             class, whose properties are its methods
 writtenValue(x)             x is an expression written out in source
@@ -72,6 +74,10 @@ readsEntry(site, o, n)      site reads the entry of o under the key n,
                             written with under n, the way
                             choosesWrittenEntry does (Python, Ruby,
                             Rust, Go)
+subscript(site, o, x)       site is o[x], whether or not the key x is
+                            written out. When o's class says what a
+                            subscript does, site is a call of that
+                            method (Python, Ruby)
 assigns(site, v)            site is the left side of a plain =, an
                             entry or a property, and v the value written
                             on the right, as in process.exitCode = v.
@@ -279,8 +285,8 @@ elementOf(x, over)          the parameter, loop variable or block variable
                             Ruby map or each block that takes one. A Ruby
                             for loop is left out, since its variable
                             belongs to the method around it. Ruby's
-                            define_method reader reads it, and no rule
-                            does
+                            define_method reader reads it, and so does
+                            the rule for a call of x
 eachElement(c, x)           every element of the collection c is built
                             from x. When c is a call, x is the function
                             it hands over and each element is what that
@@ -369,10 +375,11 @@ storesProperty(r, n, x, k)  x is written to the property n of r. k is
                             through a parameter or one of several
                             writes that never settle. No rule places
                             an unplaced write on an object. passedOn
-                            and heldBy read where the value went.
-                            TypeScript states r["n"] = x this way too,
-                            since it reads r["n"] as the property n,
-                            and r[k] = x is holdsUnderKey
+                            and heldBy read where the value went, and
+                            storedAs under which name. TypeScript
+                            states r["n"] = x this way too, since it
+                            reads r["n"] as the property n, and
+                            r[k] = x is holdsUnderKey
 ```
 
 Calls:
@@ -745,6 +752,19 @@ returnsReceiver(m)          calling a method named m hands back the
 returnsReceiverAt(r)        the call r hands back the object it was
                             called on, where another call of a method
                             with that name runs the project's own (Rust)
+bindsArgumentsFrom(m, k)    a call of a method named m gives back its
+                            receiver with the arguments from position k
+                            on already in place, as bind does from 1
+                            (TypeScript)
+runsReceiver(m)             a call of a method named m runs the function
+                            it is called on, with a receiver as the
+                            first argument, as call and apply do
+                            (TypeScript)
+runsForSubscript(m, form)   o[x] runs the method named m of o's class,
+                            with x as the argument. form says whether o
+                            is an instance or the class itself. An
+                            instance's is [] in Ruby and __getitem__ in
+                            Python, and Ruby's class method is .[]
 suppliesParameter(mod, n)   a parameter decorated with a call of the n
                             that module mod exports takes that call as
                             its value (TypeScript)
@@ -2718,6 +2738,142 @@ object that `objectOf` finds. A text has no property to read, so it
 counts as unknown. A placeholder or a `null` counts as known, because
 the read fails there and gives no value.
 
+## What a call passes
+
+```js
+// routes/helpers.js
+helpers.setupApiRoute = (router, verb, name, ...args) => { ... };
+
+// routes/write/users.js
+const { setupApiRoute } = require("../helpers");
+setupApiRoute(router, "get", "/:uid", controllers.get);
+```
+
+A function leaves part of what it does to its callers, here the method
+and the path. `passesArgument` goes from an argument to a parameter
+through the name a function was declared under, and it doesn't find this
+call. These relations start at the call and follow what it calls:
+
+```
+runs(c, f)                the call c may run the function f: through any
+                          name, member, import, fallback or factory that
+                          leads to it, as a constructor, as a subclass's
+                          method, or as an entry of a table
+arrives(c, p, x)          c gives the parameter p of such a function the
+                          value written at x. When x is a parameter too,
+                          the reader asks about that one next
+arrivesByDefault(c, p, d) p has the default d. A reader drops it when the
+                          same call has an arrives row for p, or may have
+                          passed it something nobody read
+arrivesUnread(c, k)       nothing says what c passes from position k on,
+                          after a spread or a bind
+choosesCallee(c, x)       the function is one of several, so c may run
+                          something else instead
+mayRunEntry(c, f, x, n)   c takes f out of a table under the name n, with
+                          a key that is only partly written out. dispatch.ts
+                          compares the two, since a rule can't
+handsOver(c, y, x)        c passes y, which is x or an object written with
+                          x in it, so code behind c may call x
+```
+
+`arrivalsAt` asks about calls and `callersOf` about functions. Both read
+the same `runs`.
+
+**From a function to its calls.** Following the callee of every call in a
+project to find the few that run one function would cost more than the
+rest of a run. So `mayRun(c)`, in `mayRun.ts`, picks calls by name, and
+`runs` says what each of those runs. The walk asks what a call runs too,
+and the engine keeps the rows, so a call on the list costs little more
+than looking it up. The walk doesn't ask about most calls in tests, and
+those never count for production code. So `worthAsking(c)` leaves them out
+before anybody asks what they run, unless one of the functions is a
+test's own.
+
+`mayBe(x)` starts at the function and goes to every name that a binding,
+an import, an export, a parameter or a factory gives it. If something
+stores it under the name `get`, every call of a `.get` in the project may
+run it, whatever the call is made on.
+
+A `.get` that isn't called may be the function too, as in
+`const read = store.get`. In a project where forty classes have a `get`,
+taking each of them for the function would soon bring in most of the
+project. So a member with the right name is only `worthFollowing`, and so
+is a call that the function is passed to. One step on from there says
+whether it leads back to the function.
+
+`table[name]` and `send(name)` don't say which entry they take. Each one
+in the project is worth following when something stores the function under
+a name. A subscript in Ruby or Python never gives back a member of a
+class, so those only count for a function written into a list or a hash.
+
+The search never looks for the objects that have the function. An earlier
+one did, to leave out the calls made on something else. In a Rails app it
+marked 20,000 objects to find the callers of 12 functions, because every
+module and instance around such an object may have it too, and that made
+the first run 40% longer.
+
+When an object's class has a method for it, a subscript runs that method:
+`def [](key)` or `def self.[](key)` in Ruby, and `__getitem__` in Python.
+`runs` and `arrives` find the method through `subscript(site, o, x)`. The
+step that leads from `o` to the class says whether `o` is an instance or
+the class itself, and `runsForSubscript` says which method each one runs.
+Nothing goes on from the subscript to what the method returns, so
+`fetch(Config["URL"])` still has a URL that nobody read.
+
+`mayRun` still has more rows than are true, and `runs` decides. It must
+not have fewer. A step that `runs` follows and `mayBe` doesn't take loses
+a caller. None of these relations says which function a row is for,
+because a row for each pair of an expression and a function runs out of
+memory in a large project.
+
+**A call that runs what its caller passes.** Two callers can share one
+call and mean different functions:
+
+```js
+const relay = (fn, key) => fn(key);
+relay(load, "PORT");
+relay(store, "HOST");
+```
+
+`runs` gives `fn(key)` both `load` and `store`, and the second caller
+never runs `load`. `calledParameter.ts` has what a reader needs to tell
+them apart. `calleeChecksAt` says which parameter a callee comes from, and
+which functions the call runs whoever calls it. `calleesPassedAt` says
+what one call passes for that parameter, or that it passes on a parameter
+of its own, and then the reader goes on to the next caller. They are two
+questions because the first is asked at every call of a chain and the
+second only where a parameter decides.
+
+**Callers nobody can read.** `pool.submit(load, "/users")` runs `load`,
+and the call is in a library. `callersOf` gives that call too, with
+`passes: "handedOver"`, unless a function of the project takes `load` in
+a parameter or the call gives it back, since the rules go on from both. A
+bound function is `"moved"`, and so is `load.call(null, "/users")`,
+because the arguments of the call are not where the parameters say. The
+reader then knows that the function runs from there with something it
+can't read. A class instance passed to a library counts for none of its
+methods.
+
+`box.save(key)` is harder, when `save` is a name of the function and
+nothing says which object `box` is. The call may belong to any class with
+a `save`, so it is not in the list. `mayHaveUnreadCallers` says that there
+is such a call. A receiver that a library exports doesn't count, and
+neither does one that the rules found an object for. For a method that a
+subscript runs it always says so, without a look at what each subscript
+in the project is on.
+
+Nothing here follows a decorator's own code into the function it wraps
+when the decorator is a library's, so a route handler has no caller.
+
+**In a cache.** A question about a call depends on the keys in the rows
+behind it, and a later run asks it again when a fact about one of them
+changed. A question about a function also depends on every call by one of
+its names, and a call written since the last run has a key the last run
+never saw. So `callersOf` notes a lookup with the callers it gave, and
+`callersAgain` makes the same lookup in the later run. TypeScript doesn't
+need it. Its cache goes by files, and `readPossibleCallersOf` records the
+search for the files that may have a caller.
+
 ## The anchor behind a receiver
 
 Sometimes a pack needs the call itself back, and a yes or no is not
@@ -3395,6 +3551,18 @@ relations this package fills in while it answers questions, and the rules
 that read those always stay in. When a relation that kept a rule out gets its
 first row between two questions, the group closes, and the next one
 starts with that rule back in and asks the earlier questions again.
+
+Rewriting those rules and planning their joins takes about 20 ms, which
+is more than every question about a small database costs. So the small
+databases of one process share a program. When one has rows in a relation
+that the last program left out, `fittedTo` builds a program that leaves
+out only what is empty in both, and that one fits the next database more
+often. A test file has a database for each test, and builds a few
+programs in place of one per test.
+
+After many databases the shared program leaves almost nothing out. That
+would slow a large project down, so a database with
+`ROWS_WORTH_A_PROGRAM` rows or more gets its own.
 
 A group with notes keeps every rule. Its readers have to see that a
 question looked in an empty relation: a cached answer depends on that

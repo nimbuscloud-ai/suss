@@ -2951,6 +2951,10 @@ function emitFunctionFacts(db: Database, table: NodeTable, fn: Node): void {
 
     const returns: ReturnState = { stated: false };
     const body = fn.getBody?.();
+    if (body === undefined) {
+      fact(db, "signatureOnly", fnId);
+    }
+
     if (body !== undefined && Node.isBlock(body)) {
       for (const word of directivesOf(body.getStatements())) {
         fact(db, "marks", fnId, word);

@@ -22,7 +22,7 @@ import {
   nodesUnder,
   packRunner,
 } from "@suss/recognize/ops";
-import { askResolution } from "@suss/resolution";
+import { askResolution, once } from "@suss/resolution";
 
 import { factSourceOf, goNodeAt } from "./factSource.js";
 import { nodeKey, specsOf } from "./facts/names.js";
@@ -33,7 +33,6 @@ import { libraryRouters } from "./libraryRouters.js";
 import { goMounts } from "./mountReads.js";
 import { packageVariables, withNamesSetAgain } from "./namesSetAgain.js";
 import { nameUses } from "./nameUses.js";
-import { once } from "./once.js";
 import { goPathReaders } from "./pathReads.js";
 import { goRouterFlow } from "./routerFlow.js";
 import { withSpreadRead } from "./spreadArguments.js";

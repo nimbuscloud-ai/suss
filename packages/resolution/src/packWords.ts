@@ -14,6 +14,7 @@
 import { classMemberName } from "./classMember.js";
 
 import type { Database } from "@suss/datalog";
+import type { SelfForm } from "./receiverSelf.js";
 
 /** A method on a class reaching `base` gives back one of that class. */
 export interface GivesBackOne {
@@ -70,6 +71,12 @@ export interface SuppliesParameter {
   name: string;
 }
 
+/** `object[key]` runs the object's `method`, on an instance or on the class itself. */
+export interface RunsForSubscript {
+  method: string;
+  on: SelfForm;
+}
+
 /** What a run's packs say about their own libraries, in one language-neutral shape. */
 export interface PackWords {
   givesBackOne?: ReadonlyArray<GivesBackOne>;
@@ -81,6 +88,7 @@ export interface PackWords {
   associationConstructor?: ReadonlyArray<AssociationConstructor>;
   /** Methods that hand back the object they are called on, by name. */
   returnsReceiver?: ReadonlyArray<string>;
+  runsForSubscript?: ReadonlyArray<RunsForSubscript>;
   suppliesParameter?: ReadonlyArray<SuppliesParameter>;
 }
 
@@ -137,6 +145,9 @@ export function addPackWords(db: Database, words: PackWords): void {
   }
   for (const method of (words.returnsReceiver ?? []).flatMap(readOffAnything)) {
     db.add("returnsReceiver", [method]);
+  }
+  for (const word of words.runsForSubscript ?? []) {
+    db.add("runsForSubscript", [word.method, word.on]);
   }
   for (const word of words.suppliesParameter ?? []) {
     db.add("suppliesParameter", [word.module, word.name]);

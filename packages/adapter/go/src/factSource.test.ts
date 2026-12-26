@@ -39,6 +39,56 @@ describe("the Go fact source", () => {
     expect(() => goFactSource(new Database())).toThrow(/bindGoProject/);
   });
 
+  it("goes from a function to the calls that run it, under another name, on a value and through a parameter", async () => {
+    const at = await packProject({
+      "shelf/shelf.go": `package shelf
+
+type Shelf struct{}
+
+func (s *Shelf) Count(n int) int { return n }
+
+func (s *Shelf) Recount(n int) int { return s.Count(n) }
+
+func Stock(n int) int { return n }
+`,
+      "main.go": `package main
+
+import "example.com/app/shelf"
+
+func passed(n int) int { return n }
+
+func run(each func(int) int) int { return each(9) }
+
+func main() {
+	fill := shelf.Stock
+	fill(1)
+	shelf.Stock(2)
+	kept := &shelf.Shelf{}
+	kept.Count(3)
+	kept.Recount(4)
+	run(passed)
+}
+`,
+    });
+    const functions = at.db.facts("func").map(([key]) => String(key));
+    const callers = at.source.callers?.callersOf(functions);
+    const listed = functions.map((key) => [
+      /^func (?:\(.*?\) )?(\w+)/.exec(at.source.textOf(key))?.[1],
+      (callers?.get(key) ?? [])
+        .map(({ call }) => at.source.textOf(call))
+        .sort(),
+    ]);
+
+    expect(Object.fromEntries(listed)).toEqual({
+      Count: ["kept.Count(3)", "s.Count(n)"],
+      Recount: ["kept.Recount(4)"],
+      Stock: ["fill(1)", "shelf.Stock(2)"],
+      passed: ["each(9)"],
+      run: ["run(passed)"],
+      main: [],
+    });
+  });
+
   it("drops the member names a range, an index or a second result state, and keeps a field", async () => {
     const at = await packProject({ "app/app.go": "package app\n" });
 

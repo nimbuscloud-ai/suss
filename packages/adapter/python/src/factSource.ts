@@ -9,6 +9,7 @@
 import { referenceName } from "@suss/behavioral-ir";
 import {
   answersFor,
+  callerQuestions,
   classBodyCalls,
   fileOfKey,
   givenBackFunction,
@@ -298,6 +299,7 @@ export function pythonFactSource(
       resolveCalls(db, [key]);
       return givenBackFunction(db, key);
     },
+    callers: callerQuestions(db),
     importSpecifierOf: (key) => moduleImportedAs(db, key),
     declares: (call, module) =>
       receiverClassesOf(call, db).some((origin) => origin.module === module),

@@ -113,6 +113,7 @@ import {
   emitConstantBindings,
   type FileConstants,
 } from "./facts/constants.js";
+import { RUBY_PROGRAM } from "./facts/resolve.js";
 import { emitDefinedMethod, emitValueFacts, nodeId } from "./facts/values.js";
 import { emitRequireFacts } from "./facts.js";
 import { projectGemfileLock } from "./gemfileLock.js";
@@ -891,7 +892,7 @@ async function runRuby(
   const tallies = createPackTallies(options.packs, beforeLookup, () =>
     ledger?.hookThrew(),
   );
-  const log = ledger === null ? null : new FactLog(db, ledger);
+  const log = ledger === null ? null : new FactLog(db, ledger, RUBY_PROGRAM);
   if (ledger !== null) {
     observeDemand(db, ledger);
   }

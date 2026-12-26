@@ -1,4 +1,30 @@
 export {
+  ARRIVALS_QUESTION,
+  type ArgumentsPassed,
+  arrivalsAt,
+  CALLERS_QUESTION,
+  type CallArrivals,
+  type Caller,
+  callersAgain,
+  callersOf,
+  parametersSurelyGiven,
+  readArrivals,
+  readCallersOf,
+} from "./arrives.js";
+export {
+  CALLEE_CHECK_QUESTION,
+  type CalleeCheck,
+  type CalleeParameter,
+  calleeChecksAt,
+  calleesPassedAt,
+  PASSED_CALLEE_QUESTION,
+  type PassedCallee,
+  type PassedQuestion,
+  passedQuestionRow,
+  readCalleeCheck,
+  readPassedCallee,
+} from "./calledParameter.js";
+export {
   type CalleeOutcome,
   calleeOutcomeOf,
   calleeOutcomes,
@@ -6,6 +32,7 @@ export {
   returnedValues,
   writtenSourcesOf,
 } from "./callee.js";
+export { type CallerQuestions, callerQuestions } from "./callerQuestions.js";
 export {
   CLASS_BODY_QUESTION,
   classBodyCalls,
@@ -127,6 +154,7 @@ export {
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";
+export { once } from "./once.js";
 export { ORDER_RULES, type Sureness } from "./order.js";
 export {
   type AssociationConstructor,
@@ -247,6 +275,7 @@ export {
   objectOfUnder,
   writtenValueUnder,
 } from "./underContext.js";
+export { mayHaveUnreadCallers } from "./unreadCallers.js";
 export {
   type AddRow,
   addEntryRows,
@@ -319,6 +348,11 @@ export type {
 
 import { constant, lit, notStated, rule, variable as v } from "@suss/datalog";
 
+import {
+  ARRIVES_QUESTIONS,
+  arrivesRules,
+  CALLERS_QUESTION,
+} from "./arrives.js";
 import { CALLER_RULES } from "./callerDecides.js";
 import { CLASS_BODY_QUESTIONS, CLASS_BODY_RULES } from "./classBody.js";
 import { HELD_BY_QUESTIONS, heldByRules } from "./heldBy.js";
@@ -345,10 +379,12 @@ import {
 import { RUNS_CALL_QUESTIONS, RUNS_CALL_RULES } from "./runsCall.js";
 import { RUNS_ELEMENT_QUESTIONS, RUNS_ELEMENT_RULES } from "./runsElement.js";
 import { INSTANCE_STEP, RESULT_STEP, VALUE_STEP } from "./stepKinds.js";
+import { exceptTestCallingProduction } from "./testCalls.js";
+import { calledByNameQuestions } from "./unreadCallers.js";
 import { SPREAD_ENTRY, VALUE_ENTRY } from "./valuePositions.js";
 import { WRITTEN_FUNCTION_QUESTIONS } from "./writtenFunctions.js";
 
-import type { Rule, Term } from "@suss/datalog";
+import type { Rule } from "@suss/datalog";
 
 /**
  * The name a whole-module import records itself under, whatever the
@@ -636,27 +672,6 @@ const DISPATCH_RULES: readonly Rule[] = [
   // so a write through a name for it lands on it.
   rule("refersToObject", [v("c"), v("c")], [lit("collectionValue", v("c"))]),
 ];
-
-/**
- * A rule where `call` fills a parameter of `fn`, held back when the call
- * is in test code and the function is not. A test calls production code
- * with stand-ins, so what it passes never decides what production code
- * reads, and a parameter only a test fills is as open as one nobody
- * fills. A test calling its own helper still fills the helper's
- * parameter. The demand rewrite refuses negation, so the rule comes back
- * twice: once for a call written outside test code, and once for a
- * function written inside it.
- */
-function exceptTestCallingProduction(
-  call: Term,
-  fn: Term,
-  filling: Rule,
-): Rule[] {
-  return [
-    { ...filling, body: [...filling.body, lit("callOutsideTests", call)] },
-    { ...filling, body: [lit("functionInTests", fn), ...filling.body] },
-  ];
-}
 
 /**
  * The rules every language adapter shares. Concatenate a language's own
@@ -2650,6 +2665,8 @@ const STATED_RULES = [
 
   ...CALLER_RULES,
 
+  ...arrivesRules(VALUE_STEP, [INSTANCE_STEP, RESULT_STEP]),
+
   ...CLASS_BODY_RULES,
 
   ...RUNS_ELEMENT_RULES,
@@ -3492,6 +3509,9 @@ export const RESOLUTION_QUESTIONS = [
 
   ...REACH_QUESTIONS,
   ...WRITTEN_FUNCTION_QUESTIONS,
+
+  ...ARRIVES_QUESTIONS,
+  ...calledByNameQuestions(CALLERS_QUESTION, VALUE_STEP),
 
   ...CLASS_BODY_QUESTIONS,
   ...RUNS_ELEMENT_QUESTIONS,

@@ -25,6 +25,7 @@ import {
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
 } from "./index.js";
+import { once } from "./once.js";
 import { closeIfFull, openGroup, type Question } from "./questionGroup.js";
 
 import type { Database, FactColumn, OnDemandRules, Rule } from "@suss/datalog";
@@ -69,6 +70,10 @@ export const ASKING_RELATIONS: readonly string[] = [
   "wantedMethodSet",
   "wantedFieldInterfaces",
   "wantedPassed",
+  "wantedArrivals",
+  "wantedCallers",
+  "wantedCalleeCheck",
+  "wantedPassedCallee",
 ];
 
 /**
@@ -125,7 +130,8 @@ function refuseClearedRowsFromSource(program: OnDemandRules): void {
  * The shared rules, whatever the language states of its own, and the
  * questions, rewritten so a relation is derived only where a question
  * reaches it. Built once per language and kept, because the rewrite
- * does not depend on the facts.
+ * does not depend on the facts. Nothing is built until somebody reads
+ * the rules, so a run that asks no question doesn't pay for them.
  *
  * The questions under an allocation site are in it too, although few
  * callers ask one. A second program for those would derive the same rows
@@ -148,10 +154,25 @@ export function resolutionProgram(
     ...languageRules,
     ...RESOLUTION_QUESTIONS,
   ];
-  const program = rewritten(rules, statedLate);
+  const program = builtWhenRead(() => rewritten(rules, statedLate));
   writtenAs.set(program, { rules, statedLate });
   ofLanguage.set(late, program);
   return program;
+}
+
+function builtWhenRead(build: () => OnDemandRules): OnDemandRules {
+  const built = once(build);
+  return {
+    get rules() {
+      return built().rules;
+    },
+    get demandDriven() {
+      return built().demandDriven;
+    },
+    get demands() {
+      return built().demands;
+    },
+  };
 }
 
 function rewritten(
@@ -181,8 +202,19 @@ export interface FittedProgram {
   readonly empty: readonly string[];
 }
 
-/** The last one built from each program. A run seldom needs a second. */
+/** The last one built from each program. */
 const fitted = new WeakMap<OnDemandRules, FittedProgram>();
+
+/**
+ * From how many rows on a database gets a program of its own. Building one
+ * takes about 20 ms. On generated facts, the rules it leaves out would have
+ * cost more than that somewhere between 10,000 and 20,000 rows.
+ */
+export const ROWS_WORTH_A_PROGRAM = 10_000;
+
+function rowsIn(db: Database): number {
+  return db.relations.reduce((total, { tuples }) => total + tuples.length, 0);
+}
 
 /**
  * The relations that can get their first row once questions are asked: the
@@ -205,17 +237,29 @@ const FILLED_LATER: ReadonlySet<string> = new Set([
  * relation the shared rules read. Go has no keyword arguments, for
  * example, and a rule that ends in one would still have every call of a
  * function looked up first.
+ *
+ * Building one takes longer than all the questions about a small database,
+ * so small ones share a program. That one leaves out only what is empty in
+ * each of them, which is less every time, so a large one gets its own.
  */
 export function fittedTo(db: Database, program: OnDemandRules): FittedProgram {
   const source = writtenAs.get(program);
   if (source === undefined) {
     return { program, empty: [] };
   }
+  const last = fitted.get(program);
+  const shares = last !== undefined && rowsIn(db) < ROWS_WORTH_A_PROGRAM;
+  if (shares && last.empty.every((relation) => isEmpty(db, relation))) {
+    return last;
+  }
+  const leftOut = shares ? new Set(last.empty) : null;
   const { live, empty } = liveRules(
     source.rules,
-    (relation) => FILLED_LATER.has(relation) || !isEmpty(db, relation),
+    (relation) =>
+      FILLED_LATER.has(relation) ||
+      leftOut?.has(relation) === false ||
+      !isEmpty(db, relation),
   );
-  const last = fitted.get(program);
   if (last !== undefined && tupleKey(last.empty) === tupleKey(empty)) {
     return last;
   }
@@ -239,7 +283,7 @@ export function isEmpty(db: Database, relation: string): boolean {
  * questions, and every relation derived under one.
  */
 export function queryFacts(program: OnDemandRules): readonly string[] {
-  const known = queryFactsByProgram.get(program);
+  const known = queryFactsByRules.get(program.rules);
   if (known !== undefined) {
     return known;
   }
@@ -249,11 +293,11 @@ export function queryFacts(program: OnDemandRules): readonly string[] {
     ...QUESTION_SCOPED_RELATIONS,
   ];
   const all = [...new Set([...cleared, ...filledAndRead(program, cleared)])];
-  queryFactsByProgram.set(program, all);
+  queryFactsByRules.set(program.rules, all);
   return all;
 }
 
-const queryFactsByProgram = new WeakMap<OnDemandRules, readonly string[]>();
+const queryFactsByRules = new WeakMap<Rule[], readonly string[]>();
 
 /**
  * The relations a question fills that another rule reads, so they have to
@@ -401,12 +445,37 @@ export function askResolution(
   asking = "wanted",
   program: OnDemandRules = resolutionProgram(),
 ): void {
-  const observer = observersByDb.get(db);
-  const { fresh, again } = splitByAsked(
+  askAbout(
     db,
-    asking,
     [...keys].map((key) => ({ key, row: [key] })),
+    asking,
+    program,
   );
+}
+
+/** `askResolution` for a question that takes more than one column to ask. */
+export function askResolutionRows(
+  db: Database,
+  rows: readonly (readonly string[])[],
+  asking: string,
+  program: OnDemandRules = resolutionProgram(),
+): void {
+  askAbout(
+    db,
+    rows.map((row) => ({ key: tupleKey(row), row })),
+    asking,
+    program,
+  );
+}
+
+function askAbout(
+  db: Database,
+  questions: readonly Question[],
+  asking: string,
+  program: OnDemandRules,
+): void {
+  const observer = observersByDb.get(db);
+  const { fresh, again } = splitByAsked(db, asking, questions);
   const needed = [...fresh, ...(observer?.askedAgain(asking, again) ?? [])];
   if (needed.length === 0) {
     return;
