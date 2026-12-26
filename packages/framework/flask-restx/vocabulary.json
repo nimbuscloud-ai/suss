@@ -58,7 +58,7 @@
   "logger": "Flask: the app's logger",
   "cli": "Flask: the app's and a blueprint's command group, for commands `flask` runs",
   "extensions": "Flask: the app's dict where an extension keeps its state",
-  "run": "Flask: the app method that starts the development server",
+  "run": "suss: the step of a body that runs an expression. Flask: the app method that starts the development server",
   "test_client": "Flask: the app method that builds a client calling the app in place",
   "app_context": "Flask: the app method that pushes an application context",
   "test_request_context": "Flask: the app method that pushes a request context for a test",

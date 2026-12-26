@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { enumerateStructuredPaths } from "@suss/extractor";
+import { pathsToNodes } from "@suss/extractor";
 
 import { field } from "../ast.js";
 import { parsePython } from "../parser.js";
-import { lowerPythonBody } from "./lowering.js";
 import { operandsOf, predicateOf } from "./predicates.js";
+import { bodyWithNodes } from "./statementsIn.js";
 
 import type { PyNode } from "../parser.js";
 
 async function pathsFor(source: string) {
   const tree = await parsePython(source);
   const fn = tree.rootNode.namedChildren[0] as PyNode;
-  const body = field(fn, "body");
+  const body = field(fn, "body") as PyNode;
   const returns: PyNode[] = [];
   const walk = (n: PyNode) => {
     for (const c of n.namedChildren) {
@@ -28,16 +28,12 @@ async function pathsFor(source: string) {
       walk(c);
     }
   };
-  walk(body as PyNode);
-  const lowered = lowerPythonBody(body, returns);
-  const result = enumerateStructuredPaths({
-    statements: lowered.statements,
-    terminalsByStmt: lowered.terminalsByStmt,
-  });
+  walk(body);
+  const result = pathsToNodes(bodyWithNodes(body), { ends: returns });
   return { returns, result };
 }
 
-describe("python lowering feeds the shared path engine", () => {
+describe("the paths to each return of a body", () => {
   it("gives each return of an if/else its own condition set", async () => {
     const { returns, result } = await pathsFor(
       [
@@ -365,7 +361,8 @@ describe("a try with several clauses", () => {
     });
   });
 
-  it("reads except* the same way", async () => {
+  // One group of errors can run both of them.
+  it("gives each except* paths of its own", async () => {
     expect(
       await returnsOf(
         "try:",
@@ -376,7 +373,7 @@ describe("a try with several clauses", () => {
         "    x = 2",
         "return 200",
       ),
-    ).toEqual({ "return 200": ["", "catch"] });
+    ).toEqual({ "return 200": ["", "catch", "catch"] });
   });
 });
 
@@ -448,11 +445,7 @@ describe("a with", () => {
     const fn = tree.rootNode.namedChildren[1] as PyNode;
     const body = field(fn, "body") as PyNode;
     const returned = body.namedChildren[1] as PyNode;
-    const lowered = lowerPythonBody(body, [returned]);
-    const result = enumerateStructuredPaths({
-      statements: lowered.statements,
-      terminalsByStmt: lowered.terminalsByStmt,
-    });
+    const result = pathsToNodes(bodyWithNodes(body), { ends: [returned] });
     expect(
       result.byTerminal
         .get(returned)
@@ -464,6 +457,52 @@ describe("a with", () => {
     expect(
       await returnsOf("with suppress(A):", "    x = read()", "return 200"),
     ).toEqual({ "return 200": [""] });
+  });
+});
+
+describe("a loop that never ends by itself", () => {
+  it("is left through a break, also one in a try", async () => {
+    expect(
+      await returnsOf(
+        "while True:",
+        "    if a:",
+        "        break",
+        "return 200",
+      ),
+    ).toEqual({ "return 200": [""] });
+    expect(
+      await returnsOf(
+        "while True:",
+        "    try:",
+        "        read()",
+        "        break",
+        "    finally:",
+        "        done()",
+        "return 200",
+      ),
+    ).toEqual({ "return 200": [""] });
+  });
+
+  it("has no path past it when nothing breaks out of it", async () => {
+    expect(
+      await returnsOf(
+        "while True:",
+        "    if a:",
+        "        return 404",
+        "return 200",
+      ),
+    ).toEqual({
+      "return 404": ["some iteration of: True and a"],
+      "return 200": [],
+    });
+  });
+});
+
+describe("an assert", () => {
+  it("leaves the paths after it as they are", async () => {
+    expect(await returnsOf('assert a, "no a"', "return 200")).toEqual({
+      "return 200": [""],
+    });
   });
 });
 
@@ -483,10 +522,7 @@ describe("a loop's else", () => {
   });
 
   it("runs only when the loop wasn't broken out of", async () => {
-    const expected = {
-      "return 404": ["loop ended without break: items"],
-      "return 200": ["not loop ended without break: items"],
-    };
+    const notBroken = { "return 404": ["not loop exited via break: items"] };
     expect(
       await returnsOf(
         "for item in items:",
@@ -496,7 +532,10 @@ describe("a loop's else", () => {
         "    return 404",
         "return 200",
       ),
-    ).toEqual(expected);
+    ).toEqual({
+      ...notBroken,
+      "return 200": ["some iteration of: items and item"],
+    });
     // A break in an inner loop's else ends the outer loop.
     expect(
       await returnsOf(
@@ -509,7 +548,12 @@ describe("a loop's else", () => {
         "    return 404",
         "return 200",
       ),
-    ).toEqual(expected);
+    ).toEqual({
+      ...notBroken,
+      "return 200": [
+        "some iteration of: items and not loop exited via break: item",
+      ],
+    });
     expect(
       await returnsOf(
         "while items:",
@@ -519,6 +563,9 @@ describe("a loop's else", () => {
         "    return 404",
         "return 200",
       ),
-    ).toEqual(expected);
+    ).toEqual({
+      ...notBroken,
+      "return 200": ["some iteration of: items"],
+    });
   });
 });

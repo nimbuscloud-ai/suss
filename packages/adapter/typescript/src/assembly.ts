@@ -21,6 +21,7 @@ import {
   classTestsOn,
   firesOn,
   handOffAt,
+  pathsThatRespond,
   runsBefore,
   skippedBy,
   splitAtHandOffs,
@@ -524,28 +525,17 @@ interface UnreadWays {
   caughtThrows: (readonly CaughtThrow<Node>[])[];
 }
 
-/**
- * The ways off the end of a function, and into a loop that never ends. A
- * request gets no response while its handler stays in a loop. So when a
- * return or a throw can end the loop, only the path to that one is kept.
- */
+/** The ways off the end of a function, and into a loop that never ends. */
 function waysOffTheEnd(
-  {
-    fallthrough,
-    fallthroughEnds,
-    fallthroughCaughtThrows,
-  }: PathConditionsResult,
+  result: PathConditionsResult,
   { kind }: RawTerminal,
 ): UnreadWays {
-  const kept = fallthrough.flatMap((way, at) =>
-    kind === "response" && fallthroughEnds[at] === "loopWithExits"
-      ? []
-      : [{ way, caughtThrows: fallthroughCaughtThrows?.[at] ?? [] }],
-  );
+  const { fallthrough, fallthroughCaughtThrows } =
+    kind === "response" ? pathsThatRespond(result) : result;
   return {
-    ways: kept.map(({ way }) => way),
+    ways: fallthrough,
     texts: [],
-    caughtThrows: kept.map(({ caughtThrows }) => caughtThrows),
+    caughtThrows: fallthroughCaughtThrows ?? [],
   };
 }
 

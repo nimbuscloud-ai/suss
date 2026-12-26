@@ -185,6 +185,7 @@ export {
   leavesOnEveryPath,
   MAX_PATHS,
   PathBudgetExceeded,
+  pathsThatRespond,
   placeTerminals,
   UnmodeledFlow,
   unmodeledFlowCondition,
@@ -205,6 +206,25 @@ export {
 } from "./paths/mirroredTree.js";
 export { IdMap, IdSet } from "./paths/nodeIdentity.js";
 export { EnclosingNodes } from "./paths/nodeReads.js";
+export {
+  type DecidedBy,
+  type Decides,
+  handleOf,
+  isWithin,
+  NO_TEXT,
+  NodesByPlace,
+  placeKey,
+} from "./paths/nodesByPlace.js";
+export {
+  type BodyWithNodes,
+  type NodesInBody,
+  type PathsToNodes,
+  type PathTarget,
+  pathsToNodes,
+  type StatementsWithEnds,
+  sitesOfNodes,
+  statementsWithEnds,
+} from "./paths/nodesInBody.js";
 export { SKIP_CHILDREN, walkDescendants } from "./paths/nodeWalk.js";
 export {
   type JumpSyntax,

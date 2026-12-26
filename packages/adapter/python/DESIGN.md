@@ -143,35 +143,34 @@ That leaves one case the reader cannot see. If the dictionary sets the prefix ke
 
 A prefix written with a trailing slash leaves the composed path with two slashes. Werkzeug serves such a rule at the merged path and redirects the written one, so `/api/v1//orders` is reached at `/api/v1/orders`. flask-restx's table declares `joins: "merged"`, and every path the table composes, and every route path discovery puts after a prefix, has its repeated slashes merged. Starlette does not merge them, so FastAPI's table declares `asWritten` and its paths stay as composed.
 
-## What a body lowers to
+## The paths through a body
 
-A route produces a transition for each place it returns or raises. To find those places, the adapter lowers a function body into the statement form that the shared path engine in `@suss/extractor` walks. The engine is generic over the language's own condition handle and never looks inside one. So Python shares the path enumeration, the negation of earlier arms, and the budget with TypeScript.
+A route produces a transition for each place it returns or raises. The files in `body/` write down what a function does as steps. The shared reader in `@suss/extractor` makes statements out of the steps, and the shared engine walks those. All languages have the same steps, so the order things run in is decided in one place.
 
-| Python | Lowers to |
+Python's own part is `paths/bodyQuestions.ts`. The reader asks it for the text of a test, for the calls that end a path, and whether an `except` takes what a raise raises.
+
+| Python | On a path |
 | --- | --- |
-| `if` / `elif` / `else` | one `if` per test, with the elif chain nested into the else arm the way Python reads it |
-| `while`, `for` | `loop` |
-| a loop's `else` | the statements after the loop. When the loop has a `break` of its own, they are in an `if` on `loop ended without break` |
-| `try` / `except` / `else` / `finally` | `try`, with one handler per `except` or `except*`, and `else` as the else body |
-| `with`, `async with` | an `opaque` for what it enters, then its body's statements in the list around it |
-| `with suppress(...)` | an `opaque`, then a `try` with one empty handler |
-| `match` / `case` | `switch`, one group per case that never falls into the next, with `case _` or a case that binds a bare name as the default group |
-| `return`, `raise` | `exit`, so each of them gets its own transition |
-| `break`, `continue` | `exit`, which the engine uses for reachability and does not report as an outcome |
-| `x = find() or abort(404)`, and any other call inside an expression that always raises | an `if` for each operator, ternary or comprehension clause the call is under, in the list before the statement itself |
-| anything else | `opaque` |
+| `if` / `elif` / `else` | one condition per test, with the false tests before it |
+| `while`, `for` | the condition `some iteration of:` for what a round returns or raises. `while True` has a path past it only through a `break` |
+| a loop's `else` | runs unless the loop was left by a `break` |
+| `try` / `except` / `else` / `finally` | `catch` for each `except`. An `except` gets a raise in the body when its class fits |
+| `except*` | a `try` of its own around the one before it, since one group of errors can run several |
+| `with`, `async with` | nothing, except when its object stops errors (below) |
+| `match` / `case` | one condition per case. `case _` and a case with only a name are what's left when no other case fits |
+| `assert` | nothing. The paths go on after it as if its test always held |
+| `x = find() or abort(404)` | the condition of each operator, ternary or comprehension clause around a call that raises |
+| Python 2 statements, and an `except` whose class has to be computed first | no conditions. When a path ends inside one, the paths of the whole function aren't read |
 
-A case's condition compares the subject with its pattern, so `case "put" | "patch"` under `match verb` reads `verb == "put" or verb == "patch"`. A literal or a dotted name is compared with `==`, and `None` with `is`. A class, a sequence or a mapping pattern matches some other way, which the condition vocabulary cannot say, so it stays opaque and quotes the source, `verb matches Point(x=0)`. A guard is joined with `and`. `paths/caseArms.ts` reads a case once for the lowering, which writes the text, and for `predicateOf`, which writes the comparison.
+A case's condition compares the subject with its pattern, so `case "put" | "patch"` under `match verb` reads `verb == "put" or verb == "patch"`. A literal or a dotted name is compared with `==`, and `None` with `is`. A class, a sequence or a mapping pattern matches some other way, which the condition vocabulary cannot say, so it stays opaque and quotes the source, `verb matches Point(x=0)`. A guard is joined with `and`. `paths/caseArms.ts` reads a case once for the text of the condition, and for `predicateOf`, which writes the comparison.
 
-A context manager may swallow what its body raises, and only `contextlib.suppress` is known to. A raise under any other manager is an outcome of the function, which is right for a lock, a file or a session and wrong for a project's own manager whose `__exit__` returns true. When a `with` leaves on every path and code follows it, that code can only run after a swallowed raise, so the `with` is lowered as a `try` with one empty handler and the code after it stays an outcome, under `catch`:
+A context manager may swallow what its body raises. `contextlib.suppress` swallows the classes it's called with. A raise under any other manager is an outcome of the function, which is right for a lock, a file or a session and wrong for a project's own manager whose `__exit__` returns true. When a `with` leaves on every path and code follows it, that code can only run after a swallowed raise, so it stays an outcome, under `catch`:
 
 ```python
 with session.begin() as tx:
     return save(tx)
 return None  # reached under catch
 ```
-
-A statement's exit kind comes from scanning its own subtree for a return or a raise. The scan stops at a nested `def` or `lambda`, because those belong to the function they declare. When the subtree has both, the raise wins, wherever each of them is.
 
 So a handler written this way:
 

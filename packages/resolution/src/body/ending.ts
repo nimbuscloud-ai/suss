@@ -60,11 +60,21 @@ const ENDINGS: {
   },
 
   try: ({ steps, handlers, otherwise, cleanup }, left) => {
+    const leftBefore: Left = new Set();
     const ends = [
-      goesOn([...steps, ...otherwise], left),
-      ...handlers.map((handler: Handler) => goesOn(handler.steps, left)),
+      goesOn([...steps, ...otherwise], leftBefore),
+      ...handlers.map((handler: Handler) => goesOn(handler.steps, leftBefore)),
     ];
-    return goesOn(cleanup, left) && anyOf(ends);
+
+    // A cleanup that returns takes the place of a `break` before it.
+    if (!goesOn(cleanup, left)) {
+      return false;
+    }
+
+    for (const block of leftBefore) {
+      left.add(block);
+    }
+    return anyOf(ends);
   },
 
   unknown: ({ steps }, left) => {

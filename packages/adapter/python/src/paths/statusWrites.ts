@@ -90,13 +90,13 @@ function statusWriteAt(
  * when the path set none on them. `passed` is the marks in the order the
  * path passed them, and two writes in one statement count in source order.
  */
-export function statusSetLastOn(
-  passed: readonly PyNode[],
-  writesAt: ReadonlyMap<number, readonly StatusWrite[]>,
+export function statusSetLastOn<Mark>(
+  passed: readonly Mark[],
+  writesAt: ReadonlyMap<Mark, readonly StatusWrite[]>,
   targets: readonly string[],
 ): Reading<number> | null {
   for (let at = passed.length - 1; at >= 0; at--) {
-    const writes = writesAt.get((passed[at] as PyNode).id) ?? [];
+    const writes = writesAt.get(passed[at] as Mark) ?? [];
     const last = [...writes]
       .reverse()
       .find((write) => targets.includes(write.target));

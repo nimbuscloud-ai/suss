@@ -3,6 +3,7 @@
  * class and a file into, and what reads it.
  */
 
+export { BodiesByTree } from "./bodiesByTree.js";
 export {
   counted,
   inKey,
@@ -30,6 +31,7 @@ export {
   testValue,
   written,
 } from "./making.js";
+export { tryAt } from "./tryAt.js";
 export {
   type Fragment,
   type Visitor,

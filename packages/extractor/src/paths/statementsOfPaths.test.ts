@@ -24,6 +24,7 @@ import {
   statementsFor,
   unwritten,
   when,
+  within,
   word,
 } from "./__fixtures__/smallBodies.js";
 import { UnmodeledFlow } from "./enumeratePaths.js";
@@ -33,7 +34,7 @@ import {
   terminalsByStatement,
 } from "./statementsOfPaths.js";
 
-import type { Expression, Step } from "@suss/resolution/body";
+import type { Body, Expression, Step } from "@suss/resolution/body";
 
 describe("statementsOfPaths, branches", () => {
   it("lists a branch with the test the source has", () => {
@@ -970,36 +971,62 @@ describe("statementsOfPaths, functions passed to a call", () => {
     });
   });
 
+  // `return function walk() { if (a) return; };`
+  it("does the same for one that is given back by its own name", () => {
+    const walk = fn((self) => [when("a", [back(self)]), end(self)]);
+    const body = bodyOf((method) => [
+      keep(walk),
+      back(method, { ...word("walk"), start: walk.start, end: walk.end }),
+    ]);
+    const { statements } = statementsOfPaths(body, [], QUESTIONS);
+    expect(statements.map(({ kind }) => kind)).toEqual(["exit"]);
+    expect(resultsOf(body)).toEqual({ walk: ["always"] });
+  });
+
   describe("in a step that nobody wrote", () => {
     const testing = (name: string) =>
       fn((own) => [
         when(name, [run("save")], [run("skip")]),
         unwritten(back(own)),
       ]);
-    // The steps in front of `row(button(() => { ... }), label ?? "none")`.
-    const parts = () => [
-      keep(call("later", testing("a"))),
-      unwritten(when("label", [keep(word("none"))])),
-    ];
+    // `row(button(() => { ... }), label ?? "none")` in the statement given.
+    const withParts = (whole: Step): Step[] =>
+      within(whole, [
+        keep(call("later", testing("a"))),
+        unwritten(when("label", [keep(word("none"))])),
+      ]);
 
     it("splits the return around it", () => {
-      const body = bodyOf((self) => [...parts(), back(self, call("row"))]);
+      const body = bodyOf((self) => withParts(back(self, call("row"))));
       expect(resultsOf(body)).toEqual({ row: ["always", "a", "not a"] });
     });
 
     it("splits the return around it from an arm too", () => {
       const button = call("later", testing("a"));
+      const body = bodyOf((self) =>
+        within(back(self, call("row")), [
+          when("inline", [keep(button)], [keep(word("none"))]),
+        ]),
+      );
+      expect(resultsOf(body)).toEqual({ row: ["always", "a", "not a"] });
+    });
+
+    // `label or button(...)`, and then another statement.
+    it("leaves a statement that is made of parts only to itself", () => {
+      const button = call("later", testing("a"));
       const body = bodyOf((self) => [
-        when("inline", [keep(button)], [keep(word("none"))]),
+        unwritten(when("label", [], [keep(button)])),
         back(self, call("row")),
       ]);
-      expect(resultsOf(body)).toEqual({ row: ["always", "a", "not a"] });
+      const { statements } = statementsOfPaths(body, [], QUESTIONS);
+      expect(statements.map(({ callbacks = [] }) => callbacks.length)).toEqual([
+        1, 0,
+      ]);
     });
 
     it("leaves nothing on the next statement", () => {
       const body = bodyOf((self) => [
-        ...parts(),
-        run("row"),
+        ...withParts(run("row")),
         run("done"),
         end(self),
       ]);
@@ -1011,17 +1038,15 @@ describe("statementsOfPaths, functions passed to a call", () => {
 
     it("runs after one that is written before it in the statement", () => {
       const first = testing("b");
-      const body = bodyOf((self) => [
-        ...parts(),
-        back(self, call("later", first)),
-      ]);
+      const body = bodyOf((self) =>
+        withParts(back(self, call("later", first))),
+      );
       expect(resultsOf(body)["later"]?.at(-1)).toBe("not b, not a");
     });
 
     it("runs before a call that ends every path", () => {
       const body = bodyOf((self) => [
-        ...parts(),
-        run("quit"),
+        ...withParts(run("quit")),
         back(self, call("row")),
       ]);
       const { statements } = statementsOfPaths(body, [], QUESTIONS);
@@ -1140,11 +1165,19 @@ describe("statementsOfPaths, functions passed to a call", () => {
 });
 
 describe("statementsOfSteps", () => {
-  const kindsOf = (steps: Step[]): string[] =>
-    statementsOfSteps(steps, [], QUESTIONS).statements.map(({ kind }) => kind);
+  const kindsOf = (stepsIn: (self: Body) => Step[]): string[] => {
+    const unit = bodyOf((self) => [back(self)]);
+    const { statements } = statementsOfSteps(
+      unit,
+      stepsIn(unit),
+      [],
+      QUESTIONS,
+    );
+    return statements.map(({ kind }) => kind);
+  };
 
   it("reads the steps of a handler alone", () => {
-    expect(kindsOf([when("a", [raise("Busy")]), run("log")])).toEqual([
+    expect(kindsOf(() => [when("a", [raise("Busy")]), run("log")])).toEqual([
       "if",
       "opaque",
     ]);
@@ -1152,7 +1185,17 @@ describe("statementsOfSteps", () => {
 
   it("ends the path at a jump to something around the steps", () => {
     const around = block((exit) => [leave(exit)]);
-    expect(kindsOf([...around.steps])).toEqual(["exit"]);
+    expect(kindsOf(() => [...around.steps])).toEqual(["exit"]);
+  });
+
+  it("runs to the end of the steps where the body gives back a value that nobody returned", () => {
+    expect(kindsOf((self) => [run("log"), unwritten(back(self))])).toEqual([
+      "opaque",
+    ]);
+    expect(kindsOf((self) => [run("log"), back(self)])).toEqual([
+      "opaque",
+      "exit",
+    ]);
   });
 });
 

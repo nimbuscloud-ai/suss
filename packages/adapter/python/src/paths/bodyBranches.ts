@@ -1,7 +1,7 @@
 /**
  * One branch per place a function body ends, with the conditions that
- * gate it. The shared path engine enumerates the paths. This module lowers
- * the Python body for it and turns each path back into a `RawBranch`.
+ * gate it. The shared path engine enumerates the paths, and this module
+ * turns each one into a `RawBranch`.
  *
  * The caller decides what each terminal means through `branchOf`. A
  * return in a route responds, and a return in a dependency hands the
@@ -11,17 +11,19 @@
 import {
   carryRethrows,
   effectsFiringOn,
-  enumerateWithCalls,
+  pathsThatRespond,
+  pathsToNodes,
   skippedBy,
   withSettledCondition,
 } from "@suss/extractor";
 
 import { children, NodeMap, NodeSet } from "../ast.js";
-import { catchersIn, handlersIn, rethrownTry } from "../caughtBy.js";
+import { catchesIn, handlersIn, rethrownTry } from "../caughtBy.js";
 import { guardInputs } from "../provenance.js";
-import { lowerPythonBody } from "./lowering.js";
 import { type GuardInputs, operandsOf, predicateOf } from "./predicates.js";
+import { endingCallIn } from "./raisedResponses.js";
 import { settledConditionOf } from "./settledConditions.js";
+import { bodyWithNodes } from "./statementsIn.js";
 import {
   type StatusWrite,
   statusSetLastOn,
@@ -35,6 +37,7 @@ import type {
   CaughtThrow,
   ConditionInfo,
   KeepsArms,
+  PathTarget,
   PlacedEffect,
   RawBranch,
   RawCondition,
@@ -46,9 +49,16 @@ import type {
 } from "@suss/extractor";
 import type { HandlersIn } from "../caughtBy.js";
 import type { PyNode } from "../parser.js";
+import type { EndingCall } from "./bodyQuestions.js";
 import type { RaisedResponse } from "./raisedResponses.js";
 
 export type InvocationEffect = Extract<RawEffect, { type: "invocation" }>;
+
+/** A call that hands the request on, and the statement it is written in. */
+export interface Continuation {
+  statement: PyNode;
+  call: PyNode;
+}
 
 /** One place a body ends: a return, a raise, or a call that hands the request on to what the function wraps. */
 export type BodyTerminal =
@@ -59,7 +69,14 @@ export type BodyTerminal =
       terminal: RawTerminal;
       raised?: RaisedClass | undefined;
     }
-  | { type: "continuation"; statement: PyNode };
+  | ({ type: "continuation" } & Continuation);
+
+/** What the engine finds the paths to. */
+type End = PathTarget<PyNode, PyNode>;
+
+/** A body ends at the call that hands the request on, before the rest of its statement runs. */
+const endOf = (found: BodyTerminal): PyNode =>
+  found.type === "continuation" ? found.call : found.statement;
 
 /** Everything about a branch except the conditions and the effects on the path that reaches it. */
 export type TerminalBranch = Pick<RawBranch, "terminal" | "location"> &
@@ -91,11 +108,11 @@ export function returnStatements(
 export function bodyTerminals(
   body: PyNode | null,
   raised: readonly RaisedResponse[],
-  continuations: readonly PyNode[] = [],
+  continuations: readonly Continuation[] = [],
 ): BodyTerminal[] {
   // `return await call_next(request)` both hands on and returns. It counts
   // as a continuation, because the request goes on to the handler.
-  const handsOn = new NodeSet(continuations);
+  const handsOn = new NodeSet(continuations.map((one) => one.statement));
   const found: BodyTerminal[] = [
     ...returnStatements(body)
       .filter((statement) => !handsOn.has(statement))
@@ -109,14 +126,14 @@ export function bodyTerminals(
       }),
     ),
     ...continuations.map(
-      (statement): BodyTerminal => ({ type: "continuation", statement }),
+      (one): BodyTerminal => ({ type: "continuation", ...one }),
     ),
   ];
   return found.sort((a, b) => a.statement.startIndex - b.statement.startIndex);
 }
 
 export interface EnumerateBodyOptions {
-  body: PyNode | null;
+  body: PyNode;
   terminals: readonly BodyTerminal[];
   raised: readonly RaisedResponse[];
   effects: readonly PlacedEffect<InvocationEffect>[];
@@ -153,7 +170,7 @@ function conditionInputs(
   pathSets: ReadonlyArray<readonly ConditionInfo<PyNode>[][]>,
   options: EnumerateBodyOptions,
 ): GuardInputs | undefined {
-  const unit = options.body?.parent ?? null;
+  const unit = options.body.parent;
   if (options.facts === undefined || unit === null) {
     return undefined;
   }
@@ -175,12 +192,12 @@ function conditionInputs(
 /** The class a branch raises and the handlers it is written under. */
 function underHandlers(
   found: BodyTerminal,
-  handlers: HandlersIn | null,
+  handlers: HandlersIn,
 ): Pick<RawBranch, "raised" | "caughtBy"> {
   if (found.type !== "raise" || found.raised === undefined) {
     return {};
   }
-  const caughtBy = handlers?.around(found.statement) ?? [];
+  const caughtBy = handlers.around(found.statement);
   return {
     raised: found.raised,
     ...(caughtBy.length === 0 ? {} : { caughtBy: [caughtBy] }),
@@ -190,7 +207,7 @@ function underHandlers(
 /** Which objects' status a terminal sends, and the marks each path to it passed. */
 interface StatusSent {
   on: readonly string[];
-  passed: readonly (readonly PyNode[])[];
+  passed: readonly (readonly End[])[];
 }
 
 const NOTHING_SENT: StatusSent = { on: [], passed: [] };
@@ -215,19 +232,7 @@ function withStatusSet(
 export function enumerateBodyBranches(
   options: EnumerateBodyOptions,
 ): RawBranch[] {
-  const statements = options.terminals.map((found) => found.statement);
-  // A raise statement ends the unit by itself. A declared status call or a
-  // continuation ends it through a call, which the lowering would otherwise
-  // treat as an ordinary step in the body.
-  const continuations = options.terminals
-    .filter((found) => found.type === "continuation")
-    .map((found) => found.statement);
-  const leavesByCall = new NodeSet([
-    ...options.raised
-      .filter((response) => response.thrownByCall)
-      .map((response) => response.statement),
-    ...continuations,
-  ]);
+  const { body } = options;
   const returnsWhen = new NodeMap<Predicate>();
   for (const { statement, unless } of options.raised) {
     if (unless !== undefined) {
@@ -237,38 +242,28 @@ export function enumerateBodyBranches(
   const { keepsArms } = options;
   const calls = options.pathsToCalls ?? [];
   const writes = options.statusWrites ?? [];
-  const handlers =
-    options.body === null ? null : handlersIn(options.body, options.facts);
-  const catchers =
-    handlers === null
-      ? undefined
-      : catchersIn(
-          handlers,
-          options.facts,
-          options.raised,
-          new NodeSet(continuations),
-        );
-  const enumerated = enumerateWithCalls({
-    body: options.body,
-    own: statements,
-    calls: calls.map(({ call }) => call),
-    marks: writes.map((write) => write.node),
-    lower: (terminals) =>
-      lowerPythonBody(options.body, terminals, leavesByCall, catchers, {
-        mayReturn: returnsWhen,
-        onTest: keepsArms,
-        onReturned: options.splitsOnReturned,
-      }),
-    keepsArms:
-      keepsArms === undefined
-        ? undefined
-        : (condition) => returnsWhen.has(condition) || keepsArms(condition),
-  });
-  const writesAt = new Map<number, StatusWrite[]>();
+  const handlers = handlersIn(body, options.facts);
+  const enumerated = pathsToNodes(
+    bodyWithNodes(body, {
+      endings: endingsOf(options),
+      splits: { onTest: keepsArms, onReturned: options.splitsOnReturned },
+      catches: catchesIn(handlers, options.facts, options.raised),
+    }),
+    {
+      ends: options.terminals.map(endOf),
+      calls: calls.map(({ call }) => call),
+      marks: writes.map((write) => write.node),
+      keepsArms:
+        keepsArms === undefined
+          ? undefined
+          : (condition) => returnsWhen.has(condition) || keepsArms(condition),
+    },
+  );
+  const writesAt = new Map<End, StatusWrite[]>();
   writes.forEach((write, index) => {
-    const key = enumerated.markKeys[index];
-    if (key !== undefined) {
-      writesAt.set(key.id, [...(writesAt.get(key.id) ?? []), write]);
+    const end = enumerated.markEnds[index] ?? null;
+    if (end !== null) {
+      writesAt.set(end, [...(writesAt.get(end) ?? []), write]);
     }
   });
   const sendsStatusOf = options.sendsStatusOf ?? (() => []);
@@ -301,12 +296,12 @@ export function enumerateBodyBranches(
         : settledConditionOf(expression, options.facts),
     );
   };
-  const branches: BranchOnPath<PyNode | null>[] = [];
+  const branches: BranchOnPath<End | null>[] = [];
   const push = (
     branch: TerminalBranch,
     terminal: PyNode | null,
     paths: readonly ConditionInfo<PyNode>[][],
-    caughtThrows: readonly (readonly CaughtThrow<PyNode>[])[],
+    caughtThrows: readonly (readonly CaughtThrow<End>[])[],
     placement: TerminalPlacement | undefined,
     sent: StatusSent = NOTHING_SENT,
   ): void => {
@@ -331,23 +326,24 @@ export function enumerateBodyBranches(
       });
     }
   };
-  const pathsTo = (key: PyNode) => ({
-    paths: enumerated.byTerminal.get(key),
-    caughtThrows: enumerated.caughtThrows.get(key) ?? [],
+  const pathsTo = (end: End) => ({
+    paths: enumerated.byTerminal.get(end),
+    caughtThrows: enumerated.caughtThrows.get(end) ?? [],
   });
 
   for (const found of options.terminals) {
-    const { paths, caughtThrows } = pathsTo(found.statement);
+    const end = endOf(found);
+    const { paths, caughtThrows } = pathsTo(end);
     if (paths !== undefined) {
       push(
         { ...options.branchOf(found), ...underHandlers(found, handlers) },
-        found.statement,
+        end,
         paths,
         caughtThrows,
-        enumerated.placement.get(found.statement),
+        enumerated.placement.get(end),
         {
           on: sendsStatusOf(found),
-          passed: enumerated.marks.get(found.statement) ?? [],
+          passed: enumerated.marks.get(end) ?? [],
         },
       );
     }
@@ -356,25 +352,58 @@ export function enumerateBodyBranches(
     ? options.fallthrough
     : (options.fallthroughUnproven?.() ?? options.fallthrough);
   if (offTheEnd !== undefined) {
+    const paths =
+      offTheEnd.terminal.kind === "response"
+        ? pathsThatRespond(enumerated)
+        : enumerated;
     push(
       offTheEnd,
       null,
-      enumerated.fallthrough,
-      enumerated.fallthroughCaughtThrows,
+      paths.fallthrough,
+      paths.fallthroughCaughtThrows ?? [],
       undefined,
-      { on: sendsStatusOf(null), passed: enumerated.fallthroughMarks },
+      { on: sendsStatusOf(null), passed: paths.fallthroughMarks },
     );
   }
   calls.forEach(({ ending }, index) => {
-    const key = enumerated.keys[index];
+    const end = enumerated.callEnds[index] ?? null;
     const { paths, caughtThrows } =
-      key === undefined ? { paths: undefined, caughtThrows: [] } : pathsTo(key);
-    // A call's ending can be filed under a raise's statement, and is not that raise.
-    if (key !== undefined && paths !== undefined) {
-      push(ending, null, paths, caughtThrows, enumerated.placement.get(key));
+      end === null ? { paths: undefined, caughtThrows: [] } : pathsTo(end);
+    // A raise in the call's statement has a branch of its own.
+    if (end !== null && paths !== undefined) {
+      push(ending, null, paths, caughtThrows, enumerated.placement.get(end));
     }
   });
   return carryRethrows(branches, (terminal) =>
-    terminal === null ? undefined : rethrownTry(terminal, options.facts),
+    terminal === null || "kind" in terminal
+      ? undefined
+      : rethrownTry(terminal, options.facts),
   );
+}
+
+/**
+ * The calls a path goes no further than. A `raise` ends one by itself, and
+ * a call is an ordinary step in the body unless the caller says so.
+ */
+function endingsOf({ raised, terminals }: EnumerateBodyOptions): EndingCall[] {
+  return [
+    ...raised
+      .filter((response) => response.thrownByCall)
+      .map(
+        ({ statement, unless }): EndingCall => ({
+          call: endingCallIn(statement),
+          exit: "throw",
+          ...(unless === undefined
+            ? {}
+            : {
+                unless: { sourceText: statement.text, expression: statement },
+              }),
+        }),
+      ),
+    ...terminals.flatMap((found): EndingCall[] =>
+      found.type === "continuation"
+        ? [{ call: found.call, exit: "return" }]
+        : [],
+    ),
+  ];
 }
