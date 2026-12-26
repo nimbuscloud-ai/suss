@@ -287,13 +287,32 @@ describe("the functions a route reaches", () => {
     expect(storage).toHaveLength(1);
   });
 
-  it("leaves a name two wildcard imports could each define as an unfollowed call", async () => {
+  it("follows a name two wildcard imports bring in to the later one", async () => {
     write("app/first.py", ["def load():", "    return 1"]);
     write("app/second.py", ["def load():", "    return 2"]);
     write("app/main.py", [
       ...APP_HEADER,
       "from app.first import *",
       "from app.second import *",
+      "",
+      '@app.get("/things")',
+      "def list_things():",
+      "    return load()",
+    ]);
+
+    const load = unitNamed(await extract(), "load");
+    expect(load.location.file).toMatch(/second\.py$/);
+  });
+
+  it("leaves a name two wildcard imports could each define as an unfollowed call", async () => {
+    write("app/first.py", ["def load():", "    return 1"]);
+    write("app/second.py", ["def load():", "    return 2"]);
+    write("app/main.py", [
+      ...APP_HEADER,
+      "try:",
+      "    from app.first import *",
+      "except ImportError:",
+      "    from app.second import *",
       "",
       '@app.get("/things")',
       "def list_things():",

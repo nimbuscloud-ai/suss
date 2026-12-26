@@ -19,6 +19,7 @@ import {
   isType,
   stripDecorators,
 } from "./ast.js";
+import { starImportsIn } from "./moduleWrites.js";
 
 import type { PyNode } from "./parser.js";
 
@@ -69,13 +70,12 @@ export interface ModuleBinding {
   moduleScope: Scope;
   /** The scope a class_definition, a function_definition, or the module node opens, keyed by that node's id. */
   scopeFor: Map<number, Scope>;
-  /** The modules a `from X import *` pulls in. The binder cannot list what a wildcard brings in, so nothing expands them here. */
+  /** The modules a `from X import *` pulls in, including one inside an `if` or a `try`. The binder cannot list what a wildcard brings in, so nothing expands them here. */
   openImports: string[];
 }
 
 export function bindModule(root: PyNode): ModuleBinding {
   const scopeFor = new Map<number, Scope>();
-  const openImports: string[] = [];
   const moduleScope: Scope = {
     kind: "module",
     node: root,
@@ -83,14 +83,11 @@ export function bindModule(root: PyNode): ModuleBinding {
     bindings: new Map(),
   };
   scopeFor.set(root.id, moduleScope);
-  bindBody(root, moduleScope, scopeFor, openImports);
-  return { moduleScope, scopeFor, openImports };
+  bindBody(root, moduleScope, { scopeFor });
+  return { moduleScope, scopeFor, openImports: starImportsIn(root) };
 }
 
-interface BinderContext {
-  scopeFor: Map<number, Scope>;
-  openImports: string[];
-}
+type BinderContext = Pick<ModuleBinding, "scopeFor">;
 
 /**
  * A `global` or `nonlocal` that already claimed the name wins. It can be written
@@ -106,13 +103,7 @@ function bindName(scope: Scope, name: string, binding: Binding): void {
   scope.bindings.set(name, binding);
 }
 
-function bindBody(
-  bodyOwner: PyNode,
-  scope: Scope,
-  scopeFor: Map<number, Scope>,
-  openImports: string[],
-): void {
-  const ctx: BinderContext = { scopeFor, openImports };
+function bindBody(bodyOwner: PyNode, scope: Scope, ctx: BinderContext): void {
   for (const stmt of bodyStatements(bodyOwner)) {
     bindStatement(stmt, scope, ctx);
   }
@@ -263,11 +254,7 @@ function relativeImportParts(node: PyNode): {
   return { relativeLevel, module };
 }
 
-function bindImportFromStatement(
-  stmt: PyNode,
-  scope: Scope,
-  ctx: BinderContext,
-): void {
+function bindImportFromStatement(stmt: PyNode, scope: Scope): void {
   const moduleNode = field(stmt, "module_name");
   if (moduleNode === null) {
     return;
@@ -276,16 +263,6 @@ function bindImportFromStatement(
     moduleNode.type === "relative_import"
       ? relativeImportParts(moduleNode)
       : { module: moduleNode.text, relativeLevel: 0 };
-
-  const hasWildcard = children(stmt).some(
-    (child) => child.type === "wildcard_import",
-  );
-  if (hasWildcard) {
-    ctx.openImports.push(
-      relativeLevel > 0 ? `${".".repeat(relativeLevel)}${module}` : module,
-    );
-    return;
-  }
 
   for (const nameNode of fields(stmt, "name")) {
     if (nameNode.type === "aliased_import") {
@@ -345,7 +322,7 @@ function bindFunctionDefinition(
 
   const bodyNode = field(stmt, "body");
   if (bodyNode !== null) {
-    bindBody(bodyNode, functionScope, ctx.scopeFor, ctx.openImports);
+    bindBody(bodyNode, functionScope, ctx);
   }
 }
 
@@ -401,7 +378,7 @@ function bindClassDefinition(
 
   const bodyNode = field(stmt, "body");
   if (bodyNode !== null) {
-    bindBody(bodyNode, classScope, ctx.scopeFor, ctx.openImports);
+    bindBody(bodyNode, classScope, ctx);
   }
 }
 

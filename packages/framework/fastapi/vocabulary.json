@@ -155,7 +155,7 @@
   "WrapSerializer": "pydantic: what an Annotated type lists to send its value through a function that is handed the usual serializer",
   "when_used": "pydantic: the serializer keyword that limits which values it sends",
   "always": "pydantic: the when_used value under which a serializer sends every value",
-  "__all__": "pydantic: the key under which an include or an exclude says what applies to every item of a list",
+  "__all__": "language: Python's list of the names a star import brings in, and pydantic's key under which an include or an exclude says what applies to every item of a list",
   "humps": "pyhumps: the package whose functions many projects use as an alias generator",
   "camelFromWords": "suss: PyKeyRule, defined in @suss/adapter-python; pydantic's to_camel",
   "pascalFromWords": "suss: PyKeyRule, defined in @suss/adapter-python; pydantic's to_pascal",

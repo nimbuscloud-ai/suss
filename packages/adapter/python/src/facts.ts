@@ -115,12 +115,7 @@ function emitSubmoduleImportFacts(
   db.add("imports", [nameKey, submodule.file, NAMESPACE_IMPORT_NAME]);
 }
 
-/**
- * A `from x import *` binds every name `x` declares, so another file can
- * import any of them from this one, as a package's `__init__.py` lets it
- * import a class from a module beside it. The shared rules forward them
- * the way they forward TypeScript's `export * from`.
- */
+/** The modules a file stars. What each one brings in takes both files, so it is stated apart from these. */
 function emitWildcardImportFacts(
   db: Database,
   filePath: string,
@@ -137,7 +132,6 @@ function emitWildcardImportFacts(
     db.add("importsModule", [filePath, written]);
     if (resolution.status === "resolved") {
       db.add("importsFile", [filePath, resolution.file]);
-      db.add("reExportsAll", [filePath, resolution.file]);
     }
   }
 }

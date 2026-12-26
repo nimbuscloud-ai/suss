@@ -658,6 +658,13 @@ jsxParent(v, p)             p is the nearest element written with
                             does not, so they are partial and no rule
                             reads them (TypeScript)
 reExports(m, n, m2, n2)     m's n is m2's n2 (TypeScript)
+exportsOver(m, n, m2)       reExportsAll(m, m2) doesn't bring in the
+                            name n: m exports its own n, or m2 keeps n to
+                            itself, such as export default or a private
+                            Rust item. With m2 = m, m's own n is the one
+                            left out, as when a Python star written after
+                            it brings in another n. Stated before any
+                            question is asked about the exports of m
 reExportsAll(m, m2)         m forwards everything m2 exports: export *
                             from in TypeScript, from m2 import * in
                             Python
@@ -710,6 +717,9 @@ returnsReceiver(m)          calling a method named m hands back the
                             freeze and dup in Ruby. A pack adds a name
                             only its library uses, as Fastify's
                             withTypeProvider (TypeScript, Ruby)
+returnsReceiverAt(r)        the call r hands back the object it was
+                            called on, where another call of a method
+                            with that name runs the project's own (Rust)
 suppliesParameter(mod, n)   a parameter decorated with a call of the n
                             that module mod exports takes that call as
                             its value (TypeScript)

@@ -36,6 +36,7 @@ import {
   askResolutionUnder,
   givenBackFunction,
   noteKeyRead,
+  resolvedFunctions,
   spanOfKey,
   writtenValueOf,
   writtenValuesOf,
@@ -197,6 +198,13 @@ export function bindRustProject(db: Database, project: RustBoundProject): void {
       ...CLONES.map((module) => ({ module, name: "clone", argument: 0 })),
     ],
   });
+  // Every fact that needs no question is stated above here. A key asked
+  // about before a fact arrives keeps its first answer, so a fact stated
+  // for the whole project goes above this line.
+  receiversReturned(
+    db,
+    returning.filter((name) => own.has(name)),
+  );
 }
 
 /** The traits whose methods hand back a copy or a borrow of the receiver, whichever type implements them. */
@@ -228,6 +236,30 @@ function ownMethodNames(
       .flatMap((block) => block?.childForFieldName("body")?.namedChildren ?? [])
       .flatMap((member) => member.childForFieldName("name")?.text ?? []),
   );
+}
+
+/**
+ * States each call of these methods that hands back its receiver, where
+ * the project has a method of the same name. A call that runs the
+ * project's is left out, so `door.lock()` is what `Door::lock` returns
+ * while `mutex.lock()` is still the value inside.
+ */
+function receiversReturned(db: Database, methods: readonly string[]): void {
+  const callees = methods
+    .flatMap((method) => db.lookup("readsProperty", 2, method))
+    .map((row) => String(row[0]))
+    .filter((callee) => db.lookup("call", 1, callee).length > 0);
+  if (callees.length === 0) {
+    return;
+  }
+  askResolution(db, callees, "wanted");
+  for (const callee of callees) {
+    if (resolvedFunctions(db, callee).length === 0) {
+      for (const [call] of db.lookup("call", 1, callee)) {
+        db.add("returnsReceiverAt", [String(call)]);
+      }
+    }
+  }
 }
 
 /**
@@ -716,7 +748,8 @@ function receiverReturned(db: Database, call: string): string | null {
   const callee = calleeKeyOf(db, call);
   const [read] = callee === null ? [] : db.lookup("readsProperty", 0, callee);
   return read !== undefined &&
-    db.lookup("returnsReceiver", 0, String(read[2])).length > 0
+    (db.has("returnsReceiverAt", [call]) ||
+      db.lookup("returnsReceiver", 0, String(read[2])).length > 0)
     ? String(read[1])
     : null;
 }

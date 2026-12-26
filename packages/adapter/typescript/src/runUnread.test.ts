@@ -288,6 +288,46 @@ describe("a handler that calls a function a CommonJS file requires", () => {
   });
 });
 
+describe("a handler that calls a function through a file with export *", () => {
+  const STAR = 'export * from "./sub";\n';
+  const total = (from: string): string =>
+    `export function total(): string {\n  return "${from}";\n}\n`;
+
+  // Each edit is undone afterwards, so both directions replay.
+  it.each([
+    ["exports the name itself", `${STAR}${total("own")}`],
+    [
+      "exports the name from a third file",
+      `${STAR}export { total } from "./third";\n`,
+    ],
+  ])(
+    "is read again once the file %s, and again once it doesn't",
+    async (_which, barrel) => {
+      const callee = (found: Run): string[] =>
+        found.summaries
+          .filter((one) => one.identity.name === "total")
+          .map((one) => path.basename(one.location.file));
+      fs.writeFileSync(file("sub.ts"), total("sub"));
+      fs.writeFileSync(file("third.ts"), total("third"));
+      fs.writeFileSync(file("barrel.ts"), STAR);
+      fs.writeFileSync(
+        file("caller.ts"),
+        'import { total } from "./barrel";\nexport function handler(): string {\n  return total();\n}\n',
+      );
+      const first = await run([HANDLERS]);
+      expect(callee(first)).toEqual(["sub.ts"]);
+
+      fs.writeFileSync(file("barrel.ts"), barrel);
+      const changed = await partialRun([HANDLERS]);
+      expect(callee(changed)).toHaveLength(1);
+      expect(callee(changed)).not.toEqual(["sub.ts"]);
+
+      fs.writeFileSync(file("barrel.ts"), STAR);
+      expect(callee(await partialRun([HANDLERS]))).toEqual(["sub.ts"]);
+    },
+  );
+});
+
 describe("a pack hook that throws on one file", () => {
   /** Whether the hook throws, so a test can fix it without editing a file. */
   let broken: boolean;

@@ -136,9 +136,10 @@ describe("the Rust fact source", () => {
     );
   });
 
-  it("reads a project's own lock() as what it returns", async () => {
+  it("reads a project's own lock() as what it returns, and keeps the lock beside it a lock", async () => {
     const at = await packProject({
       [MAIN]: lines(
+        "use std::sync::Mutex;",
         "use lib::Client;",
         "struct Door { key: u8 }",
         "impl Door {",
@@ -147,7 +148,8 @@ describe("the Rust fact source", () => {
         "}",
         "fn main() {",
         "    let door = Door { key: 1 };",
-        "    take(door.lock(), door.ok());",
+        "    let shared = Mutex::new(Client::open());",
+        "    take(door.lock(), door.ok(), shared.lock().unwrap());",
         "}",
       ),
     });
@@ -157,7 +159,7 @@ describe("the Rust fact source", () => {
         const written = at.source.writtenAs(key);
         return written === null ? null : at.source.textOf(written);
       }),
-    ).toEqual(["Client::new()", "lib::code()"]);
+    ).toEqual(["Client::new()", "lib::code()", "Client::open()"]);
   });
 
   it("reads through a wrapper around a call that can fail, and through a copy of it kept in a name", async () => {

@@ -35,6 +35,7 @@ import { parsePythonSync } from "../parser.js";
 import { findPythonFiles, packWordsOf } from "../project.js";
 import { bindModule } from "../scope.js";
 import { pythonSourceRoots } from "../sourceRoots.js";
+import { emitStarImportFacts, type StarImporter } from "../starImports.js";
 import { emitValueFacts, nodeId, readKey } from "./values.js";
 
 import type { ValueLocation, WhyExplained } from "@suss/resolution";
@@ -183,14 +184,18 @@ export class PythonWhySession {
       ...(options.additionalRoots ?? []),
     ];
 
+    const modules: StarImporter[] = [];
     for (const file of findPythonFiles(this.root)) {
       const source = fs.readFileSync(file, "utf8");
       const root = parsePythonSync(source).rootNode;
       this.trees.set(file, root);
-      emitModuleImportFacts(this.db, file, bindModule(root), { roots });
+      const module = bindModule(root);
+      modules.push({ file, module });
+      emitModuleImportFacts(this.db, file, module, { roots });
       emitValueFacts(this.db, file, root);
       indexFile(file, root, this.locations);
     }
+    emitStarImportFacts(this.db, modules, { roots });
     addPackWords(this.db, packWordsOf(options.packs ?? []));
   }
 
