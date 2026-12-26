@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { discoverRustProject } from "./project.js";
+import { discoverRustProject, withFiles, withoutTestFiles } from "./project.js";
 
 import type { CargoPackage, RustProject } from "./project.js";
 
@@ -899,5 +899,35 @@ describe("discoverRustProject", () => {
       ["demo/snippet.rs", undefined],
       ["shop/src/lib.rs", "shop"],
     ]);
+  });
+});
+
+describe("a project with some files left out", () => {
+  function shop(): RustProject {
+    write({
+      "Cargo.toml": cargo(["[package]", 'name = "shop"']),
+      "examples/demo.rs": "fn main() {}\n",
+      "src/lib.rs": "mod testing;\n",
+      "src/testing/mod.rs": "",
+      "tests/orders.rs": "",
+    });
+    return discoverRustProject(root);
+  }
+
+  it("loses its test and example crates, and keeps a testing folder that other modules use", () => {
+    const project = shop();
+    const without = withoutTestFiles(project);
+
+    expect(Object.keys(filesOf(without))).toEqual([
+      "src/lib.rs",
+      "src/testing/mod.rs",
+    ]);
+    expect(without.packages).toBe(project.packages);
+  });
+
+  it("keeps the files a run asks for", () => {
+    const asked = withFiles(shop(), (file) => file.path.endsWith("lib.rs"));
+
+    expect(Object.keys(filesOf(asked))).toEqual(["src/lib.rs"]);
   });
 });
