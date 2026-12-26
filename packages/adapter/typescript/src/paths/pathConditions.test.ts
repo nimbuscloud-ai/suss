@@ -783,6 +783,30 @@ describe("computePathConditions, jumps out of more than one statement", () => {
       [],
     );
   });
+
+  it.each(["for (;;)", "while (true)", "do"])(
+    "gets past `%s` through a break, also one in a try",
+    (loop) => {
+      const end = loop === "do" ? "while (true);" : "";
+      const afterLoop = (rounds: string): string[] => {
+        const fn = getFunction(`
+          export function handler(next: () => string, a: boolean) {
+            ${loop} { ${rounds} } ${end}
+            return { status: 200 };
+          }
+        `);
+        const terminals = returnTerminals(fn);
+        const { byTerminal } = computePathConditions(fn, terminals);
+        return pathSigs(byTerminal.get(terminals.at(-1) as Node));
+      };
+
+      expect(afterLoop("if (a) { break; } next();")).not.toEqual([]);
+      expect(afterLoop("try { next(); break; } catch { next(); }")).not.toEqual(
+        [],
+      );
+      expect(afterLoop("if (a) { return; } next();")).toEqual([]);
+    },
+  );
 });
 
 describe("computePathConditions, a call that ends the path inside an expression", () => {
