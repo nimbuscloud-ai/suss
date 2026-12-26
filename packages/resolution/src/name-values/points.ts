@@ -17,6 +17,7 @@ import {
   type Body,
   type FunctionLine,
   type Line,
+  type PassedLine,
   partsOf,
   type StartsNew,
   type Statement,
@@ -50,6 +51,26 @@ export function pointsOf(
   prefix: string,
 ): NamePoints {
   return new Points(statements, prefix).found();
+}
+
+/** The tests that a value has passed, by the keys of their lines. */
+export type Passed = ReadonlySet<string>;
+
+/**
+ * The writes behind each read, each one with the tests that its value has
+ * passed on every way to the read:
+ *
+ *   message = data.get("error")
+ *   if not message:
+ *       message = data.get("message")
+ *   show(message)
+ *
+ * The `error` that gets to `show` is one that `not message` was false for.
+ */
+export function writesWithTests(
+  statements: readonly Statement[],
+): Map<string, ReadonlyMap<Point, Passed>> {
+  return new Points(statements, "join").withTests();
 }
 
 interface State {
@@ -103,6 +124,8 @@ class Points {
   private made = 0;
   private readonly inputs = new Map<Point, Set<Point>>();
   private readonly byInputs = new Map<string, Point>();
+  /** The points with one input that say which test it passed. */
+  private readonly passed = new Map<Point, string>();
   private readonly reads = new Map<string, Point | null>();
   /** What gets every write to a name that a function makes, since nothing says when it runs. */
   private readonly loose = new Map<string, Point>();
@@ -227,6 +250,9 @@ class Points {
     if (line.kind === "write") {
       this.write(line.key, line.name, state, place);
     }
+    if (line.kind === "passed") {
+      this.pass(line, state, place);
+    }
   }
 
   private write(key: Point, name: string, state: State, place: Place): void {
@@ -235,11 +261,28 @@ class Points {
       this.gets(after.point, key);
       after.isUsed = true;
     }
-    if (place.inside !== null && !place.inside.startsNew(name)) {
+    if (isFromOutside(name, place)) {
       this.gets(this.looseOf(name), key);
     }
+    this.putNow(key, name, state, place);
+  }
+
+  /** Puts a point for a name, with what a function may have written to it by the next line. */
+  private putNow(point: Point, name: string, state: State, place: Place): void {
     const loose = state.loosened.has(name) ? this.looseOf(name) : undefined;
-    this.put(name, this.join([key, loose]), state, place);
+    this.put(name, this.join([point, loose]), state, place);
+  }
+
+  /** In a function, other code can write a name from outside right after the test. */
+  private pass({ key, name }: PassedLine, state: State, place: Place): void {
+    const from = state.at.get(name);
+    if (from === undefined || isFromOutside(name, place)) {
+      return;
+    }
+    const point = this.open();
+    this.gets(point, from);
+    this.passed.set(point, key);
+    this.putNow(point, name, state, place);
   }
 
   private functionMade(line: FunctionLine, state: State, place: Place): void {
@@ -543,7 +586,44 @@ class Points {
     );
     return { reads, joins };
   }
+
+  withTests(): Map<string, ReadonlyMap<Point, Passed>> {
+    return new Map(
+      [...this.reads].map(([key, from]) => [key, this.writesBehind(from)]),
+    );
+  }
+
+  /** Goes back from a read to every write. Two ways to one point leave it the tests that both have. */
+  private writesBehind(from: Point | null): ReadonlyMap<Point, Passed> {
+    const found = new Map<Point, Passed>();
+    const ways: { to: Point; passed: Passed }[] =
+      from === null ? [] : [{ to: from, passed: new Set() }];
+    for (const { to, passed } of ways) {
+      const known = found.get(to);
+      const left = inBoth(known, passed);
+      if (left.size === known?.size) {
+        continue;
+      }
+      found.set(to, left);
+      const test = this.passed.get(to);
+      const before = test === undefined ? left : new Set([...left, test]);
+      for (const input of this.inputs.get(to) ?? []) {
+        ways.push({ to: input, passed: before });
+      }
+    }
+    return new Map([...found].filter(([point]) => !this.inputs.has(point)));
+  }
 }
+
+/** Whether the statement is in a function that uses the name without starting a new one. */
+const isFromOutside = (name: string, { inside }: Place): boolean =>
+  inside !== null && !inside.startsNew(name);
+
+/** What both have, or `more` when there's nothing to compare it with yet. */
+const inBoth = (known: Passed | undefined, more: Passed): Passed =>
+  known === undefined
+    ? more
+    : new Set([...known].filter((one) => more.has(one)));
 
 const emptyState = (): State => ({ at: new Map(), loosened: new Set() });
 

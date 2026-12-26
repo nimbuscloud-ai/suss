@@ -7,10 +7,13 @@
  *   data.get("error", {})    # gives the default
  */
 
-import { valuesAtRead } from "@suss/resolution";
+import { valuesInTrees, writtenValues } from "@suss/extractor";
+import { TestedValues } from "@suss/resolution";
 
 import { raisesWithout } from "./absentPath.js";
 import { children, field, isFunction } from "./ast.js";
+import { bodiesOf } from "./body/index.js";
+import { KNOWN_CALLS } from "./body/knownCalls.js";
 import { classesListed } from "./exceptionClasses.js";
 import { callArguments, onlyValueSetTo } from "./facts/values.js";
 import { exceptParts, exceptsAround } from "./handlers.js";
@@ -23,11 +26,7 @@ import {
   testAround,
   testsBefore,
 } from "./presence.js";
-import {
-  nodeOfResolutionKey,
-  resolutionKeyOf,
-  stringValueOf,
-} from "./values/evaluator.js";
+import { resolutionKeyOf, stringValueOf } from "./values/evaluator.js";
 import { peelValue } from "./values/lowering.js";
 
 import type { Database } from "@suss/datalog";
@@ -117,12 +116,7 @@ export function keyedReading(
     throwsWhenMissing: raises,
     valuesOf: (name) => {
       const only = onlyValueSetTo(name);
-      const key = only === null ? resolutionKeyOf(name, facts) : null;
-      return key === null
-        ? [only]
-        : valuesAtRead(facts, key).map((value) =>
-            value === null ? null : nodeOfResolutionKey(value, facts),
-          );
+      return only === null ? writtenValues(testedValuesOf(name)) : [only];
     },
     nameKey: (name) => resolutionKeyOf(name, facts),
     membersRead: () => 1,
@@ -151,6 +145,10 @@ export function keyedReading(
     textOf: (node) => node.text,
   };
 }
+
+const testedValuesOf = valuesInTrees(
+  (root) => new TestedValues(() => bodiesOf(root).file.body, KNOWN_CALLS),
+);
 
 /** Whether a read raises for a missing key, as `body["a"]` does and `body.get("a")` doesn't. */
 const raises = (read: PyNode): boolean => read.type === "subscript";

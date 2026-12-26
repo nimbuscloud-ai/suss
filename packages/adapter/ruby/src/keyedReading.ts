@@ -8,7 +8,8 @@
  *   data.fetch("error", {})        # gives the default
  */
 
-import { valuesAtRead } from "@suss/resolution";
+import { valuesInTrees, writtenValues } from "@suss/extractor";
+import { TestedValues } from "@suss/resolution";
 
 import { raisesWithout } from "./absentPath.js";
 import {
@@ -19,6 +20,8 @@ import {
   readAsType,
   readCallArgs,
 } from "./ast.js";
+import { bodiesOf } from "./body/index.js";
+import { KNOWN_CALLS } from "./body/knownCalls.js";
 import { maySkip, soleValueOf } from "./facts/locals.js";
 import { rescuesAround } from "./handlers.js";
 import { classesListedIn } from "./listedClasses.js";
@@ -35,11 +38,7 @@ import {
   testsBefore,
 } from "./presence.js";
 import { nestingAt } from "./scope.js";
-import {
-  nodeOfResolutionKey,
-  resolutionKeyOf,
-  stringValueOf,
-} from "./values/evaluator.js";
+import { resolutionKeyOf, stringValueOf } from "./values/evaluator.js";
 import { peelValue } from "./values/lowering.js";
 
 import type { Database } from "@suss/datalog";
@@ -152,14 +151,11 @@ export function keyedReading(
     throwsWhenMissing: raises,
     valuesOf: (name) => {
       const only = soleValueOf(name);
-      const key = only === null ? resolutionKeyOf(name) : null;
-      return key === null
-        ? [only]
-        : valuesAtRead(facts, key).map((value) => {
-            const node =
-              value === null ? null : nodeOfResolutionKey(value, facts);
-            return node === null || maySkip(node, name) ? null : node;
-          });
+      return only === null
+        ? writtenValues(testedValuesOf(name)).map((value) =>
+            value === null || maySkip(value, name) ? null : value,
+          )
+        : [only];
     },
     nameKey: resolutionKeyOf,
     membersRead: (read) => keyRead(read, facts)?.keys.length ?? 0,
@@ -188,6 +184,10 @@ export function keyedReading(
     textOf: (node) => node.text,
   };
 }
+
+const testedValuesOf = valuesInTrees(
+  (root) => new TestedValues(() => bodiesOf(root).file.body, KNOWN_CALLS),
+);
 
 /** Whether a read raises for a missing key, as `body.fetch("a")` does and `body["a"]` doesn't. */
 function raises(read: RbNode): boolean {

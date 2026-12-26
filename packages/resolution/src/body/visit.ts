@@ -71,6 +71,33 @@ export function visitTest(test: Test, visitor: Visitor): void {
   visitParts(TEST_PARTS, test, visitor);
 }
 
+/** Everything a visitor gets to that isn't a fragment. */
+export type Part = Step | Expression | Target | Test;
+
+/** A visitor that goes into every part and shows it to `see` first. */
+export function showingEachTo(see: (part: Part) => void): Visitor {
+  const visitor: Visitor = {
+    step: (step) => {
+      see(step);
+      visitStep(step, visitor);
+    },
+    expression: (expression) => {
+      see(expression);
+      visitExpression(expression, visitor);
+    },
+    target: (target) => {
+      see(target);
+      visitTarget(target, visitor);
+    },
+    test: (test) => {
+      see(test);
+      visitTest(test, visitor);
+    },
+    fragment: nothing,
+  };
+  return visitor;
+}
+
 const nothing = (): void => {};
 
 function each(steps: Steps, visitor: Visitor): void {

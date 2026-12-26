@@ -305,6 +305,11 @@ export {
   writtenValueRef,
 } from "./valueSources.js";
 export {
+  type ValuesOfName,
+  valuesInTrees,
+  writtenValues,
+} from "./valuesInTrees.js";
+export {
   type DefaultNamesReading,
   type Fallback,
   type FallbackReading,

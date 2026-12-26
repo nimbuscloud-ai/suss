@@ -183,9 +183,9 @@ binds(x, y)                 the name x is declared as y, or x is a
 readsName(r, x)             the read r of a name written more than once
                             is a read of x. No rule follows it, since r
                             binds to one of x's values.
-                            declarationKeysOf reads it, and so does
-                            valuesAtRead, which gives the values the name
-                            may have at r
+                            declarationKeysOf reads it. Python and Ruby
+                            state it for a name of the file only, which
+                            another file can import
 endsHolding(x, y)           the name x is written more than once and
                             is left with y once the writes have run.
                             valueLeftByWrites picks y
@@ -1095,6 +1095,18 @@ it is hidden.
   nothing can call it sooner. In Python and Ruby a `try` or a loop isn't
   a scope, and code after it can call a function made in it. Such a
   function exists from where it is written.
+
+A reader that needs the expressions themselves asks `TestedValues` for
+one read of a name, and no fact is stated. It also says which tests came
+out one way after each value was written:
+
+```python
+message = data.get("error")
+if not message:
+    message = data.get("message")
+show(message)   # data.get("error"), where `not message` was false,
+                # or data.get("message")
+```
 
 Two methods check the walk. `reachingWrites.ts` works out the same
 answer with sets of writes, which costs too much to run on a project,

@@ -10,7 +10,7 @@ import { type Body, type Line, partsOf, type Statement } from "./statements.js";
 
 /** A program before its keys, names and labels are filled in. A number picks one of what is in reach. */
 type Plan =
-  | { readonly kind: "read" | "write"; readonly name: number }
+  | { readonly kind: "read" | "write" | "passed"; readonly name: number }
   | { readonly kind: "leave"; readonly to: number }
   | { readonly kind: "return" | "throw" }
   | {
@@ -31,7 +31,7 @@ type Plan =
 const number = fc.nat({ max: 5 });
 
 const line = fc.record({
-  kind: fc.constantFrom("read" as const, "write" as const),
+  kind: fc.constantFrom("read" as const, "write" as const, "passed" as const),
   name: number,
 });
 
@@ -153,6 +153,7 @@ class Builder {
   } = {
     read: ({ name }, names) => [this.line("read", name, names)],
     write: ({ name }, names) => [this.line("write", name, names)],
+    passed: ({ name }, names) => [this.line("passed", name, names)],
     leave: ({ to }, _names, labels) => {
       const label = labels[to % Math.max(labels.length, 1)];
       return label === undefined
@@ -223,7 +224,7 @@ class Builder {
   };
 
   private line(
-    kind: "read" | "write",
+    kind: "read" | "write" | "passed",
     name: number,
     names: readonly string[],
   ): Statement {
@@ -249,18 +250,27 @@ class Leave {
 
 const TOO_LONG = Symbol("too long");
 
+/** What a write gave a name, and the tests that it has passed since. */
+interface Value {
+  readonly write: string;
+  readonly passed: Set<string>;
+}
+
 /** The variables in reach. A function keeps those of the place that made it. */
 interface Variables {
-  readonly own: Map<string, string | null>;
+  readonly own: Map<string, Value | null>;
   readonly around: Variables | null;
 }
 
-/** Which writes each read got its value from, over `runs` runs. */
+/** For each read, the writes it got its value from, and the tests that each one's value had always passed by then. */
+export type Seen = Map<string, Map<string, ReadonlySet<string>>>;
+
+/** What the reads got over `runs` runs. */
 export function writesSeen(
   statements: readonly Statement[],
   runs: number,
-): Map<string, Set<string>> {
-  const seen = new Map<string, Set<string>>();
+): Seen {
+  const seen: Seen = new Map();
   for (let seed = 1; seed <= runs; seed++) {
     new Run(seed, seen).program(statements);
   }
@@ -277,7 +287,7 @@ class Run {
 
   constructor(
     private state: number,
-    private readonly seen: Map<string, Set<string>>,
+    private readonly seen: Seen,
   ) {}
 
   program(statements: readonly Statement[]): void {
@@ -339,7 +349,7 @@ class Run {
       .forEach((name) => this.variables.own.set(name, null));
   }
 
-  private whereIs(name: string): Map<string, string | null> {
+  private whereIs(name: string): Map<string, Value | null> {
     let at = this.variables;
     while (!at.own.has(name) && at.around !== null) {
       at = at.around;
@@ -367,17 +377,29 @@ class Run {
       this.made.push({ body: one.body, variables: this.variables });
       return;
     }
-    if (one.kind === "write") {
-      this.whereIs(one.name).set(one.name, one.key);
+    if (one.kind === "mention") {
       return;
     }
-    if (one.kind === "read") {
-      const value = this.whereIs(one.name).get(one.name) ?? null;
-      const known = this.seen.get(one.key) ?? new Set();
-      this.seen.set(one.key, known);
-      if (value !== null) {
-        known.add(value);
-      }
+    if (one.kind === "write") {
+      const value = { write: one.key, passed: new Set<string>() };
+      this.whereIs(one.name).set(one.name, value);
+      return;
+    }
+    const value = this.whereIs(one.name).get(one.name) ?? null;
+    if (one.kind === "passed") {
+      value?.passed.add(one.key);
+      return;
+    }
+    this.readGets(one.key, value);
+  }
+
+  private readGets(read: string, value: Value | null): void {
+    const known = this.seen.get(read) ?? new Map();
+    this.seen.set(read, known);
+    if (value !== null) {
+      const { write, passed } = value;
+      const before = known.get(write) ?? passed;
+      known.set(write, new Set([...before].filter((test) => passed.has(test))));
     }
   }
 
