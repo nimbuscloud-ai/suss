@@ -120,7 +120,10 @@ import type {
   OriginatesFrom,
   RecognizedEffectLocation,
 } from "./resolve/invocationEffects.js";
-import type { ResponseHandOffOptions } from "./responseHandOff.js";
+import type {
+  HelperReader,
+  ResponseHandOffOptions,
+} from "./responseHandOff.js";
 import type { StatusFromError } from "./terminals/errorStatus.js";
 import type { ResolveCallee } from "./terminals/helperResolution.js";
 import type { HelperCall } from "./terminals/returnedHelper.js";
@@ -1157,6 +1160,10 @@ function handOffSites(
   reading: HelperReading,
 ): HandOffCall<Node>[] {
   const sites: HandOffCall<Node>[] = [];
+  const reader: HelperReader = {
+    patterns: reading.terminalPatterns,
+    branchesOf: (helper) => readHelper(helper, reading),
+  };
   for (const site of invocations) {
     if (
       !Node.isCallExpression(site.node) ||
@@ -1166,9 +1173,7 @@ function handOffSites(
     }
     const handed = responseHandedAt(site.node, handOff);
     const helper =
-      handed === null
-        ? null
-        : helperPathsFor(handed, readHelper(handed.helper, reading), handOff);
+      handed === null ? null : helperPathsFor(handed, reader, handOff);
     if (helper === null) {
       continue;
     }
