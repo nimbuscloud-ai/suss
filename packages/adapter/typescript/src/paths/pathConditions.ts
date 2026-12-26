@@ -34,7 +34,11 @@ import {
   collectAncestorConditionInfosBelow,
   type FunctionRoot,
 } from "../conditions.js";
-import { type DescentBarriers, NO_BARRIERS } from "../walk/descent.js";
+import {
+  type DescentBarriers,
+  NO_BARRIERS,
+  runsInline,
+} from "../walk/descent.js";
 import {
   NO_ENDINGS,
   type StatementsIn,
@@ -190,7 +194,33 @@ function withMarksApart(
   return { terminalsByStmt, marksByStmt };
 }
 
-/** Adds the tests between a terminal and its statement after the ones on the path. */
+/**
+ * The tests inside statements that a path has to pass to get to a node. In
+ * `found && found.forEach((one) => { send(one); })` the callback's own
+ * statement has none, and `found` is around the callback.
+ */
+function testsInside(
+  node: Node,
+  home: Node,
+  func: FunctionRoot,
+): ConditionInfo[] {
+  const tests = collectAncestorConditionInfosBelow(node, home);
+  if (home === func) {
+    return tests;
+  }
+  const callback = home.getFirstAncestor(
+    (one) => one === func || runsInline(one),
+  );
+  if (callback === undefined || callback === func) {
+    return tests;
+  }
+  const statement = callback.getFirstAncestor(
+    (one) => one === func || Node.isStatement(one),
+  );
+  return [...testsInside(callback, statement ?? func, func), ...tests];
+}
+
+/** Adds the tests inside statements after the ones on the path. */
 function withTestsInside(
   func: FunctionRoot,
   result: StructuredPathConditionsResult<ConditionNode, Node>,
@@ -198,10 +228,7 @@ function withTestsInside(
 ): Omit<PathConditionsResult, "conditionalMarks"> {
   const byTerminal = new Map<Node, TerminalPaths>();
   for (const [terminal, paths] of result.byTerminal) {
-    const inside = collectAncestorConditionInfosBelow(
-      terminal,
-      homes.get(terminal) ?? func,
-    );
+    const inside = testsInside(terminal, homes.get(terminal) ?? func, func);
     byTerminal.set(
       terminal,
       paths.map((onPath) => [...onPath, ...inside]),

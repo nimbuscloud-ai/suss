@@ -1301,6 +1301,47 @@ describe("computePathConditions, branches written inside a callback", () => {
     ]);
   });
 
+  it("a declaration with several names leaves nothing of its callback on what follows", () => {
+    const fn = getFunction(`
+      export function upload(page: any, chooser: any) {
+        const [first, second] = chooser.map((one: any) => {
+          if (one.isInput) {
+            one.click();
+          }
+        });
+        return page.send(first);
+      }
+    `);
+    const [sent] = returnTerminals(fn);
+    const result = computePathConditions(fn, [sent as Node]);
+    expect(pathSigs(result.byTerminal.get(sent as Node))).toEqual([
+      "<unconditional>",
+    ]);
+  });
+
+  it("a terminal in a callback has the tests the callback is written under", () => {
+    const fn = getFunction(`
+      export function reply(ids: string[]) {
+        return ids.length > 0
+          ? ids.map((id) => {
+              if (!id) {
+                return null;
+              }
+              return load(id);
+            })
+          : [];
+      }
+    `);
+    const [, none, loaded] = returnTerminals(fn);
+    const result = computePathConditions(fn, returnTerminals(fn));
+    expect(pathSigs(result.byTerminal.get(none as Node))).toEqual([
+      "positive:explicit:!id ∧ positive:explicit:ids.length > 0",
+    ]);
+    expect(pathSigs(result.byTerminal.get(loaded as Node))).toEqual([
+      "negative:earlyReturn:!id ∧ positive:explicit:ids.length > 0",
+    ]);
+  });
+
   it("an arrow without braces is a terminal for what it returns", () => {
     const file = createTestProject().createSourceFile(
       "expr.ts",
