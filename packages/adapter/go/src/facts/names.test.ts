@@ -506,6 +506,34 @@ describe("the statements that write a name", () => {
     expect(at.rows("writesAllStated", mode)).toEqual([""]);
   });
 
+  it("counts the nil a function variable starts as beside each function a branch sets it to", async () => {
+    const at = await project({
+      "step.go": `package app
+
+func trace() {}
+
+func run(verbose bool) {
+	var step func()
+	if verbose {
+		step = trace
+	}
+	step()
+}
+`,
+    });
+    const step = nameKey(
+      at.key("step.go", "func run", "function_declaration"),
+      "step",
+    );
+    const startsAs = at.key("step.go", "func()\n", "function_type");
+
+    expect(at.rows("placeholderValue", startsAs)).toEqual([""]);
+    expect(at.rows("mayHold", step)).toContain(startsAs);
+    expect(at.resolvesTo(step)).toEqual([
+      at.key("step.go", "func trace", "function_declaration"),
+    ]);
+  });
+
   it("does not take a write to a field for a write to the name it is read off", async () => {
     const at = await project(STATEMENTS);
     const reset = fn(at, "reset");
@@ -591,6 +619,174 @@ func handle(store *Store) int { return store.Get() }
     expect(
       at.resolvesTo(at.key("app/store.go", "store.Get", "selector_expression")),
     ).toEqual([get]);
+  });
+});
+
+describe("a name a function declares that is also its package's", () => {
+  const USER = `package user
+
+type User struct{}
+
+func (u *User) Save(n int) {}
+
+func New(n int) *User { return &User{} }
+
+func Save(n int) {}
+`;
+
+  /** What a call in a file importing `user` runs, by the text of the call: the User method, the package's function, or neither. */
+  async function runs(source: string): Promise<(call: string) => string[]> {
+    const at = await project({
+      "user/user.go": USER,
+      "app/app.go": `package app
+
+import "example.com/app/user"
+
+type Account struct{}
+
+${source}`,
+    });
+    const known = new Map([
+      [
+        at.key("user/user.go", "func (u *User) Save", "method_declaration"),
+        "method",
+      ],
+      [
+        at.key("user/user.go", "func Save", "function_declaration"),
+        "package function",
+      ],
+      [at.key("user/user.go", "func New", "function_declaration"), "New"],
+    ]);
+    return (call) =>
+      at
+        .resolvesTo(at.key("app/app.go", call, "selector_expression"))
+        .map((key) => known.get(key) ?? key);
+  }
+
+  it("is the package in a signature and the parameter or result in the body", async () => {
+    const run = await runs(`
+func parameter(user *user.User) { user.Save(1) }
+
+func several(id int, user, other *user.User, last user.User) (err error) {
+	user.Save(2)
+	other.Save(3)
+	last.Save(4)
+	return nil
+}
+
+func result(id int) (user *user.User) {
+	user.Save(5)
+	return
+}
+
+func unnamed(id int) *user.User { return user.New(6) }
+`);
+
+    for (const call of [
+      "user.Save(1)",
+      "user.Save(2)",
+      "other.Save(3)",
+      "last.Save(4)",
+      "user.Save(5)",
+    ]) {
+      expect(run(call)).toEqual(["method"]);
+    }
+    expect(run("user.New(6)")).toEqual(["New"]);
+  });
+
+  it("is the package in the signature of a method whose receiver has the name", async () => {
+    const run = await runs(`
+func (user *Account) Save(n int) {}
+
+func (user *Account) Copy(from *user.User) (to *user.User) {
+	user.Save(1)
+	from.Save(2)
+	to.Save(3)
+	return
+}
+`);
+
+    expect(run("from.Save(2)")).toEqual(["method"]);
+    expect(run("to.Save(3)")).toEqual(["method"]);
+    const [own, ...rest] = run("user.Save(1)");
+    expect(own).toContain("app/app.go");
+    expect(rest).toEqual([]);
+  });
+
+  it("is the package again where a closure's parameter is out of scope", async () => {
+    const run = await runs(`
+func closures() {
+	each := func(user *user.User) (err error) {
+		user.Save(1)
+		return nil
+	}
+	each(nil)
+	user.Save(2)
+	func(id int) (user *user.User) {
+		user.Save(3)
+		return
+	}(1)
+}
+`);
+
+    expect(run("user.Save(1)")).toEqual(["method"]);
+    expect(run("user.Save(2)")).toEqual(["package function"]);
+    expect(run("user.Save(3)")).toEqual(["method"]);
+  });
+
+  it("is the package up to the end of the statement that declares a variable of the name", async () => {
+    const run = await runs(`
+func declared() {
+	user.Save(1)
+	var user *user.User
+	user.Save(2)
+}
+
+func short() {
+	user := user.New(3)
+	user.Save(4)
+}
+
+func inHeader() {
+	if user := user.New(5); user != nil {
+		user.Save(6)
+	}
+	user.Save(7)
+}
+`);
+
+    expect(run("user.Save(1)")).toEqual(["package function"]);
+    expect(run("user.Save(2)")).toEqual(["method"]);
+    expect(run("user.New(3)")).toEqual(["New"]);
+    expect(run("user.Save(4)")).toEqual(["method"]);
+    expect(run("user.New(5)")).toEqual(["New"]);
+    expect(run("user.Save(6)")).toEqual(["method"]);
+    expect(run("user.Save(7)")).toEqual(["package function"]);
+  });
+
+  it("is the package in the types a type switch's case lists, and the value in the case's body", async () => {
+    const run = await runs(`
+func inCase(value any) {
+	switch user := value.(type) {
+	case *user.User:
+		user.Save(1)
+	}
+}
+`);
+
+    expect(run("user.Save(1)")).toEqual(["method"]);
+  });
+
+  it("is the type in a receiver that has the name of its own type", async () => {
+    const run = await runs(`
+type ledger struct{}
+
+func (ledger *ledger) Post(n int) {}
+
+func (ledger *ledger) Close() { ledger.Post(1) }
+`);
+
+    expect(run("ledger.Post(1)")).toHaveLength(1);
   });
 });
 

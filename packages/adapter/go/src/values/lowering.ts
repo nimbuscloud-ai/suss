@@ -110,14 +110,34 @@ function freeNamesOf(fn: GoValueNode): readonly string[] {
   return [...found];
 }
 
+/**
+ * Lowers each node once. An evaluator runs the statements ahead of a value
+ * again for most values it is asked for, and what a node lowers to depends
+ * only on the facts, which an evaluator never outlives.
+ */
+function onceForEach<T extends object>(
+  lower: (node: GoValueNode) => T,
+): (node: GoValueNode) => T {
+  const lowered = new Map<unknown, T>();
+  return (node) => {
+    const id = idOf(node);
+    const known = lowered.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    const fresh = lower(node);
+    lowered.set(id, fresh);
+    return fresh;
+  };
+}
+
 export function goLowering(options: LoweringOptions): Lowering<GoValueNode> {
   const { context, rows } = options;
   const lowerOne = options.statement ?? plainStatement;
-  const statement = (node: GoValueNode): Statement<GoValueNode> =>
-    lowerOne(node, context);
+  const statement = onceForEach((node) => lowerOne(node, context));
   return {
     idOf,
-    expression: (node) => lowerExpression(node, context),
+    expression: onceForEach((node) => lowerExpression(node, context)),
     statement,
     siteOf: siteFinder(statement, functionOf),
     functionOf,

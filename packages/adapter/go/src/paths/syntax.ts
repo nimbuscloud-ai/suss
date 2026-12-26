@@ -202,3 +202,8 @@ export function firstLineOf(node: GoNode): number {
 export function lastLineOf(node: GoNode): number {
   return node.endPosition.row + 1;
 }
+
+/** The lines a node spans, one-based. */
+export function linesOf(node: GoNode): { start: number; end: number } {
+  return { start: firstLineOf(node), end: lastLineOf(node) };
+}

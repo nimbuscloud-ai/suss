@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { importsIn } from "./modules.js";
 import { parseGo } from "./parser.js";
-import { discoverGoProject, testCodeIn } from "./project.js";
+import {
+  discoverGoProject,
+  testCodeIn,
+  withFiles,
+  withoutTestFiles,
+} from "./project.js";
 
 import type { GoProject } from "./project.js";
 
@@ -46,7 +51,7 @@ async function testCodeOf(project: GoProject): Promise<Record<string, string>> {
       importsIn(tree.rootNode).map((spec) => spec.path),
     );
   }
-  const reasons = testCodeIn(project, imports);
+  const reasons = testCodeIn(project, imports, new Set());
   return Object.fromEntries(
     [...reasons].map(([file, reason]) => [path.relative(root, file), reason]),
   );
@@ -204,6 +209,52 @@ describe("discoverGoProject", () => {
     expect(
       project.packages.get(path.join(root, "broken"))?.importPath,
     ).toBeNull();
+  });
+
+  it("doesn't report a broken go.mod that a test keeps in testdata", () => {
+    write({
+      "go.mod": "module example.com/shop\n",
+      "loader/testdata/broken/go.mod": "go 1.26\n",
+      "loader/testdata/broken/main.go": goFile("main"),
+    });
+    expect(discoverGoProject(root).unread).toEqual([]);
+  });
+});
+
+describe("withFiles", () => {
+  it("keeps the files it is told to, and drops a package that has none left", () => {
+    write({
+      "go.mod": "module example.com/shop\n",
+      "shop.go": goFile("shop"),
+      "orders/orders.go": goFile("orders"),
+      "orders/list.go": goFile("orders"),
+    });
+    const all = discoverGoProject(root);
+    const project = withFiles(all, (file) => file.path.endsWith("list.go"));
+
+    expect(relativeFiles(project)).toEqual(["orders/list.go"]);
+    expect([...project.packages.keys()]).toEqual([path.join(root, "orders")]);
+    expect(project.modules).toEqual(all.modules);
+  });
+});
+
+describe("withoutTestFiles", () => {
+  it("leaves out _test.go files and testdata, and keeps a test folder that other packages can import", () => {
+    write({
+      "go.mod": "module example.com/shop\n",
+      "shop.go": goFile("shop"),
+      "shop_test.go": goFile("shop"),
+      "testing/fake.go": goFile("testing"),
+      "loader/testdata/app/main.go": goFile("main"),
+      "e2e/e2e_test.go": goFile("e2e"),
+    });
+    const project = withoutTestFiles(discoverGoProject(root));
+
+    expect(relativeFiles(project)).toEqual(["shop.go", "testing/fake.go"]);
+    expect([...project.packages.keys()].sort()).toEqual([
+      root,
+      path.join(root, "testing"),
+    ]);
   });
 });
 

@@ -292,6 +292,35 @@ func Fail(w http.ResponseWriter) {
       valueAt(at, file, "strconv.Itoa(http.StatusNotFound)", "call_expression"),
     ).toBe("404");
   });
+
+  it("reads a status name off the package, and off a parameter with the package's name in that body alone", async () => {
+    const at = await project({
+      "api/client.go": `package api
+
+import "net/http"
+
+type settings struct{ StatusOK string }
+
+func use(values ...any) {}
+
+func Send(http *http.Client) { use(http.StatusOK) }
+
+func Local() {
+	http := settings{StatusOK: "fine"}
+	use(http.StatusOK, 1)
+}
+
+func Reply() { use(http.StatusOK, 2) }
+`,
+    });
+    const file = "api/client.go";
+    const read = (text: string): string =>
+      valueAt(at, file, text, "selector_expression");
+
+    expect(read("http.StatusOK)")).not.toBe("200");
+    expect(read("http.StatusOK, 1")).toBe("fine");
+    expect(read("http.StatusOK, 2")).toBe("200");
+  });
 });
 
 describe("assignments", () => {
@@ -1106,5 +1135,30 @@ func Cases(kind string) {
         evaluatedValue(node, at.db, undefined, new Map([[`kind == "a"`, 1]])),
       ),
     ).toBe("402");
+  });
+
+  it("evaluates net/http Method* constants to their HTTP verb strings", async () => {
+    const at = await project({
+      "api/methods.go": `package api
+
+import "net/http"
+
+func use(values ...any) {}
+
+func Verbs() {
+	use(http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete)
+}
+`,
+    });
+    const verbs = ["Get", "Post", "Patch", "Delete"].map((name) =>
+      valueAt(
+        at,
+        "api/methods.go",
+        `http.Method${name}`,
+        "selector_expression",
+      ),
+    );
+
+    expect(verbs).toEqual(["GET", "POST", "PATCH", "DELETE"]);
   });
 });

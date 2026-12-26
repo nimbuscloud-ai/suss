@@ -59,6 +59,19 @@ describe("reading the files", () => {
     ).toEqual([run]);
   });
 
+  it("marks a package called after a standard library package with test after it as a test helper", async () => {
+    const at = await project({
+      "db/sqltest/db.go": "package sqltest\n",
+      "conf/configtest/conf.go": "package configtest\n",
+      "conf/conf.go": "package conf\n",
+    });
+    const mock = (relative: string): string | null | undefined =>
+      at.read.files.find((file) => file.path === at.path(relative))?.mock;
+
+    expect(mock("db/sqltest/db.go")).toBe("testHelper");
+    expect(mock("conf/configtest/conf.go")).toBeNull();
+  });
+
   it("lists a file with no package clause as unread", async () => {
     const at = await project({
       "app/empty.go": "// nothing here\n",

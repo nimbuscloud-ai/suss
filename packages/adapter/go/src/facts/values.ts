@@ -18,9 +18,12 @@ import { stringLiteralValue } from "./literals.js";
 import {
   baseOfType,
   builtinArgument,
+  collectionKindOf,
   ELEMENT_MEMBER,
   enclosingFunction,
+  genericFunctionOf,
   importedPackageOf,
+  isFunctionType,
   literalTypeOf,
   nameKey,
   newOfValue,
@@ -99,7 +102,10 @@ function emitCallFacts(
   return key;
 }
 
-/** `makesCall` and `bodyCalls` for the function a call is written in. */
+/**
+ * `makesCall` and `bodyCalls` for the function a call is written in, or
+ * `callAtLoad` for one that sets a package variable, `var db = open()`.
+ */
 function placeInBody(
   ctx: GoFactContext,
   node: GoNode,
@@ -108,6 +114,7 @@ function placeInBody(
 ): void {
   const fn = enclosingFunction(node);
   if (fn === null) {
+    ctx.db.add("callAtLoad", [ctx.file.path, key]);
     return;
   }
   const fnKey = nodeKey(ctx.file.path, fn);
@@ -120,6 +127,13 @@ function builtinConstruction(file: GoFileNames, call: GoNode): string | null {
   const made =
     builtinArgument(file, call, "new") ?? builtinArgument(file, call, "make");
   return made === null ? null : typeKeyOf(file, made);
+}
+
+/** `len(handlers)` and `cap(handlers)`, which never run or keep what is in `handlers`. */
+function readsSize(file: GoFileNames, call: GoNode): boolean {
+  return ["len", "cap"].some(
+    (name) => builtinArgument(file, call, name) !== null,
+  );
 }
 
 /**
@@ -137,12 +151,80 @@ export function emitCall(ctx: GoFactContext, call: GoNode): void {
   }
   const made = builtinConstruction(file, call);
   const calleeKey = made ?? valueKeyOf(file, callee);
-  const written = argumentsOf(call);
-  const key = emitCallFacts(ctx, call, calleeKey, made === null ? written : []);
+  const passed =
+    made !== null || readsSize(file, call) ? [] : argumentsOf(call);
+  const key = emitCallFacts(ctx, call, calleeKey, passed);
   placeInBody(ctx, call, key, calleeKey);
+  emitAppended(ctx, call);
   const pieces = sprintfPieces(file, call);
   if (pieces !== null) {
     addTemplateRows(rowsOf(ctx), key, pieces);
+  }
+}
+
+/** What a call is assigned to, when `x = f()` puts its one value there. */
+function assignedTo(call: GoNode): GoNode | null {
+  const values = call.parent;
+  const statement = values?.parent;
+  return values?.type === "expression_list" &&
+    statement?.type === "assignment_statement" &&
+    values.namedChildren.length === 1
+    ? (statement.childForFieldName("left")?.namedChildren[0] ?? null)
+    : null;
+}
+
+/**
+ * `jobs = append(jobs, job)` gives the list it started from more entries.
+ * After `append(jobs, more...)` those are the entries of `more`.
+ */
+function emitAppended(ctx: GoFactContext, call: GoNode): void {
+  const { db, file } = ctx;
+  const list = builtinArgument(file, call, "append");
+  if (list === null || assignedTo(call)?.text !== list.text) {
+    return;
+  }
+
+  const listKey = valueKeyOf(file, list);
+  for (const added of argumentsOf(call).slice(1)) {
+    db.add("holdsUnderKey", [listKey, appendedKey(ctx, added)]);
+  }
+}
+
+function appendedKey(ctx: GoFactContext, added: GoNode): string {
+  const spread =
+    added.type === "variadic_argument" ? added.namedChildren[0] : undefined;
+  if (spread === undefined) {
+    return valueKeyOf(ctx.file, added);
+  }
+  const key = nodeKey(ctx.file.path, added);
+  emitChosenEntry(ctx, key, valueKeyOf(ctx.file, spread), ELEMENT_MEMBER);
+  return key;
+}
+
+/** A read at `key` that can be any entry `container` is written with, and has the type under `member`. */
+function emitChosenEntry(
+  { db }: GoFactContext,
+  key: string,
+  container: string,
+  member: string,
+): void {
+  db.add("writtenValue", [key]);
+  db.add("readsProperty", [key, container, member]);
+  db.add("choosesWrittenEntry", [key, container]);
+}
+
+/** How the grammar writes a call. A generic one with its type written out, `Map[int](xs)`, parses as a conversion. */
+const CALLS: ReadonlySet<string> = new Set([
+  "call_expression",
+  "type_conversion_expression",
+]);
+
+/** The call a `go` statement makes starts itself as a task. Its arguments are read in place. */
+export function emitGoroutine(ctx: GoFactContext, statement: GoNode): void {
+  const call = statement.namedChildren.find((child) => CALLS.has(child.type));
+  if (call !== undefined) {
+    const key = nodeKey(ctx.file.path, call);
+    ctx.db.add("startsTask", [key, key]);
   }
 }
 
@@ -378,9 +460,9 @@ export function emitBinary(ctx: GoFactContext, binary: GoNode): void {
 }
 
 /**
- * `-x` and `!ok` are written values. `<-ch` is too, and reads what the
- * channel receives. `&x` and `*p` are the value they wrap, so they
- * state nothing.
+ * `-x` and `!ok` are written values. `<-ch` is too, and reads one of the
+ * values sent on the channel. `&x` and `*p` are the value they wrap, so
+ * they state nothing.
  */
 export function emitUnary(ctx: GoFactContext, unary: GoNode): void {
   const operator = operatorOf(unary);
@@ -391,11 +473,7 @@ export function emitUnary(ctx: GoFactContext, unary: GoNode): void {
   ctx.db.add("writtenValue", [key]);
   const operand = unary.childForFieldName("operand");
   if (operator === "<-" && operand !== null) {
-    ctx.db.add("readsProperty", [
-      key,
-      valueKeyOf(ctx.file, operand),
-      RECEIVED_MEMBER,
-    ]);
+    emitChosenEntry(ctx, key, valueKeyOf(ctx.file, operand), RECEIVED_MEMBER);
   }
 }
 
@@ -432,9 +510,12 @@ function emitEntryRead(
   db.add("choosesWrittenEntry", [key, container]);
 }
 
-/** `m[k]` and `xs[i]`. */
+/** `m[k]` and `xs[i]`, but not `Map[int]`, a function with its type written out. */
 export function emitIndex(ctx: GoFactContext, index: GoNode): void {
   const { file } = ctx;
+  if (genericFunctionOf(file, index) !== null) {
+    return;
+  }
   const container = index.childForFieldName("operand");
   const at = index.childForFieldName("index");
   if (container !== null && at !== null) {
@@ -445,12 +526,22 @@ export function emitIndex(ctx: GoFactContext, index: GoNode): void {
   }
 }
 
-/** `x.(*NotFound)` is one of that type. */
+/** `x.(*NotFound)` is one of that type. A function type has no members, so `x.(func())` is whatever `x` is. */
 export function emitAssertion(ctx: GoFactContext, assertion: GoNode): void {
+  const { db, file } = ctx;
   const type = assertion.childForFieldName("type");
-  const typeKey = type === null ? null : typeKeyOf(ctx.file, type);
+  const operand = assertion.childForFieldName("operand");
+  if (type === null || operand === null) {
+    return;
+  }
+
+  const key = nodeKey(file.path, assertion);
+  if (isFunctionType(file, type)) {
+    db.add("binds", [key, valueKeyOf(file, operand)]);
+  }
+  const typeKey = typeKeyOf(file, type);
   if (typeKey !== null) {
-    ctx.db.add("instanceOf", [nodeKey(ctx.file.path, assertion), typeKey]);
+    db.add("instanceOf", [key, typeKey]);
   }
 }
 
@@ -568,31 +659,37 @@ function elementsOf(body: GoNode): GoNode[] {
   return body.namedChildren.filter((child) => child.type !== "comment");
 }
 
+/**
+ * A slice, array or map literal is an object, and any other is a call of
+ * its type. `Handlers{"a": h}` is the second kind even when `Handlers` is
+ * a map type, since the type may be declared in a file or a library this
+ * one can't see.
+ */
 function emitWrittenLiteral(ctx: GoFactContext, literal: WrittenLiteral): void {
-  const base = baseOfType(literal.type);
-  if (COLLECTION_LITERALS.has(base.type)) {
-    emitCollectionLiteral(ctx, literal);
+  const { db, file } = ctx;
+  const typeKey = typeKeyOf(file, literal.type);
+  if (!COLLECTION_LITERALS.has(baseOfType(literal.type).type)) {
+    const callee = typeKey ?? nodeKey(file.path, literal.type);
+    const count = elementsOf(literal.body).length;
+    emitCallFacts(ctx, literal.node, callee, [], count);
+    placeInBody(ctx, literal.node, literal.key, callee);
+    emitElements(ctx, literal, fieldOrWrittenKeyOf);
     return;
   }
-  const callee =
-    typeKeyOf(ctx.file, literal.type) ?? nodeKey(ctx.file.path, literal.type);
-  const elements = elementsOf(literal.body);
-  emitCallFacts(ctx, literal.node, callee, [], elements.length);
-  placeInBody(ctx, literal.node, literal.key, callee);
-  for (const element of elements) {
-    const field = element.childForFieldName("key")?.namedChildren[0];
-    const value = element.childForFieldName("value");
-    if (field?.type === "identifier" && value !== null) {
-      ctx.db.add("holdsProperty", [
-        literal.key,
-        field.text,
-        valueKeyOf(ctx.file, value),
-      ]);
-    }
+
+  db.add("objectValue", [literal.key]);
+  if (typeKey !== null) {
+    db.add("instanceOf", [literal.key, typeKey]);
   }
+  emitElements(ctx, literal, writtenKeyOf);
 }
 
-/** The key an element of a collection literal is written under, or null for one given by position. */
+/** `{Name: "x"}` writes a field, and a name can only be a constant used as a key when the type is a map. */
+function fieldOrWrittenKeyOf(key: GoNode): string | null {
+  return key.type === "identifier" ? key.text : writtenKeyOf(key);
+}
+
+/** The key an element of a literal is written under, or null for one given by position. */
 function elementKeyOf(element: GoNode): GoNode | null {
   if (element.type !== "keyed_element") {
     return null;
@@ -601,21 +698,17 @@ function elementKeyOf(element: GoNode): GoNode | null {
 }
 
 /**
- * A slice, array or map literal is an object with each element under its
- * position, or under the key written for it when the key is a string or a
- * number. An element under a key the program works out is given under
- * some key, and `computedKeyAt` says which expression computes it.
+ * Each element of a literal is under its position, or under the name its
+ * key is written with. An element under a key the program works out is
+ * given under some key, and `computedKeyAt` says which expression
+ * computes it.
  */
-function emitCollectionLiteral(
+function emitElements(
   ctx: GoFactContext,
   literal: WrittenLiteral,
+  nameOf: (key: GoNode) => string | null,
 ): void {
   const { db, file } = ctx;
-  db.add("objectValue", [literal.key]);
-  const typeKey = typeKeyOf(file, literal.type);
-  if (typeKey !== null) {
-    db.add("instanceOf", [literal.key, typeKey]);
-  }
   const entries: WrittenEntry[] = [];
   for (const element of elementsOf(literal.body)) {
     const value =
@@ -629,20 +722,56 @@ function emitCollectionLiteral(
     const valueKey = valueKeyOf(file, value);
     entries.push({ key: valueKey, form: VALUE_ENTRY });
     const written = elementKeyOf(element);
-    if (written === null) {
-      db.add("holdsProperty", [literal.key, position, valueKey]);
+    const name = written === null ? null : nameOf(written);
+    if (written !== null && name === null) {
+      const computed = valueKeyOf(file, written);
+      db.add("holdsUnderKey", [literal.key, valueKey]);
+      db.add("computedKeyAt", [literal.key, position, computed]);
       continue;
     }
-
-    const name = writtenKeyOf(written);
-    if (name !== null) {
-      db.add("holdsProperty", [literal.key, name, valueKey]);
-      continue;
-    }
-    db.add("holdsUnderKey", [literal.key, valueKey]);
-    db.add("computedKeyAt", [literal.key, position, valueKeyOf(file, written)]);
+    db.add("holdsProperty", [literal.key, name ?? position, valueKey]);
   }
   addEntryRows(rowsOf(ctx), literal.key, entries);
+}
+
+/**
+ * What a range clause may run. The name it gives each element reads an
+ * entry, the way an index at a key the program works out does. Go calls
+ * the value ranged over when it is a function, `for range walk`, which
+ * only the rules can tell.
+ */
+export function emitRange(ctx: GoFactContext, clause: GoNode): void {
+  const { db, file } = ctx;
+  const over = clause.childForFieldName("right");
+  if (over === null) {
+    return;
+  }
+  const overKey = valueKeyOf(file, over);
+  const kind = collectionKindOf(file, over);
+  const names = clause.childForFieldName("left")?.namedChildren ?? [];
+  const element = names[kind === "channel" ? 0 : 1];
+  if (element?.type === "identifier") {
+    db.add("choosesWrittenEntry", [nodeKey(file.path, element), overKey]);
+  }
+
+  const fn = enclosingFunction(clause);
+  if (kind === null && over.type !== "int_literal" && fn !== null) {
+    const key = nodeKey(file.path, clause);
+    db.add("loopsOver", [key, overKey]);
+    db.add("makesCall", [nodeKey(file.path, fn), key]);
+  }
+}
+
+/** `jobs <- job` gives the channel one of the values a receive of it reads. */
+export function emitSend(ctx: GoFactContext, send: GoNode): void {
+  const channel = send.childForFieldName("channel");
+  const value = send.childForFieldName("value");
+  if (channel !== null && value !== null) {
+    ctx.db.add("holdsUnderKey", [
+      valueKeyOf(ctx.file, channel),
+      valueKeyOf(ctx.file, value),
+    ]);
+  }
 }
 
 /** The value list a `return` writes, if it writes one. */

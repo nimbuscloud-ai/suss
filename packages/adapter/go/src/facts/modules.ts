@@ -14,9 +14,14 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { builtOnlyForTests } from "../buildConstraint.js";
+import { declarationsLeftOut, withoutNodes } from "../buildConstraints.js";
+import { mockReasonsIn } from "../mocks.js";
 import { importsIn, resolveImport } from "../modules.js";
 import { parseGo } from "../parser.js";
 import { testCodeIn } from "../project.js";
+import { goReleaseOf } from "../standardLibrary.js";
+import { STANDARD_LIBRARY_PACKAGES } from "../standardLibraryTypes.js";
 import {
   declaredAsOneOf,
   declaringSidesOf,
@@ -24,9 +29,12 @@ import {
   emitPackageItems,
   emitTypeMembers,
   emitTypeSpec,
+  functionTypesOf,
   packageItemsOf,
 } from "./items.js";
+import { emitLibraryValueTypes } from "./libraryValues.js";
 import { STRING_LITERAL_TYPES } from "./literals.js";
+import { emitMethodTypes } from "./methodTypes.js";
 import {
   BLANK,
   collectAssignment,
@@ -52,19 +60,28 @@ import {
   emitComposite,
   emitConversion,
   emitElidedComposite,
+  emitGoroutine,
   emitIndex,
   emitLiteral,
+  emitRange,
   emitReturn,
+  emitSend,
   emitUnary,
   emitWrittenValue,
 } from "./values.js";
 
 import type { Database } from "@suss/datalog";
+import type { MockReason } from "../mocks.js";
 import type { GoImport, GoModule, ImportTarget } from "../modules.js";
 import type { GoNode, GoTree } from "../parser.js";
 import type { GoProject, TestCodeReason } from "../project.js";
 import type { ItemScope } from "./items.js";
 import type { GoFactContext, GoFileNames, GoImportBinding } from "./names.js";
+
+/** The name each standard library package declares, such as `rand` for `math/rand/v2`. */
+const STANDARD_PACKAGE_NAMES: ReadonlySet<string> = new Set(
+  STANDARD_LIBRARY_PACKAGES.map(assumedPackageName),
+);
 
 /** A file read and parsed, with what its package clause and imports say. */
 export interface GoParsedFile {
@@ -75,6 +92,8 @@ export interface GoParsedFile {
   readonly packageName: string;
   /** Why the file is test code, or null for production code. */
   readonly testCode: TestCodeReason | null;
+  /** Why the file is a mock or a test helper, or null. */
+  readonly mock: MockReason | null;
   readonly imports: readonly GoImport[];
 }
 
@@ -90,9 +109,12 @@ export interface GoFilesRead {
 
 export type GoParse = (source: string) => Promise<GoTree>;
 
-type FileOutcome =
-  | { readonly root: GoNode; readonly packageName: string }
-  | { readonly reason: string };
+interface FileParsed {
+  readonly root: GoNode;
+  readonly packageName: string;
+}
+
+type FileOutcome = FileParsed | { readonly reason: string };
 
 function packageClauseOf(root: GoNode): string | null {
   const clause = root.namedChildren.find(
@@ -115,6 +137,29 @@ async function readOne(file: string, parse: GoParse): Promise<FileOutcome> {
 }
 
 /**
+ * The files of one package, each parsed again without the declarations
+ * an ordinary build takes from another file. The rest of a file keeps
+ * its lines and columns.
+ */
+async function asBuilt<T extends FileParsed & { readonly path: string }>(
+  files: readonly T[],
+  parse: GoParse,
+): Promise<T[]> {
+  const leftOut = declarationsLeftOut(files);
+  return Promise.all(
+    files.map(async (file) => {
+      const nodes = leftOut.get(file) ?? [];
+      if (nodes.length === 0) {
+        return file;
+      }
+      const source = await fs.promises.readFile(file.path, "utf8");
+      const tree = await parse(withoutNodes(source, nodes));
+      return { ...file, root: tree.rootNode };
+    }),
+  );
+}
+
+/**
  * Parses every file the project found. A file that fails is unread, with
  * the reason, and does not stop the others. `parse` is for a test that
  * needs a parse to fail.
@@ -123,7 +168,7 @@ export async function readGoFiles(
   project: GoProject,
   parse: GoParse = parseGo,
 ): Promise<GoFilesRead> {
-  const read: Omit<GoParsedFile, "testCode">[] = [];
+  const parsed: Omit<GoParsedFile, "testCode" | "mock" | "imports">[] = [];
   const unread: UnreadGoFile[] = [];
   for (const file of project.files) {
     const outcome = await readOne(file.path, parse);
@@ -132,24 +177,44 @@ export async function readGoFiles(
       continue;
     }
 
-    read.push({
+    parsed.push({
       path: file.path,
       packageDir: file.packageDir,
       module: file.module,
       ...outcome,
-      imports: importsIn(outcome.root),
     });
   }
+  const packages = groupBy(
+    parsed,
+    (file) => `${file.packageDir}\n${file.packageName}`,
+  );
+  const built = new Map<string, GoNode>();
+  for (const files of packages.values()) {
+    for (const file of await asBuilt(files, parse)) {
+      built.set(file.path, file.root);
+    }
+  }
+  const read = parsed.map((file) => {
+    const root = built.get(file.path) ?? file.root;
+    return { ...file, root, imports: importsIn(root) };
+  });
   const testCode = testCodeIn(
     project,
     new Map(
       read.map((file) => [file.path, file.imports.map((one) => one.path)]),
     ),
+    new Set(
+      read
+        .filter((file) => builtOnlyForTests(file.root))
+        .map((file) => file.path),
+    ),
   );
+  const mocks = mockReasonsIn(read, project.root, STANDARD_PACKAGE_NAMES);
   return {
     files: read.map((file) => ({
       ...file,
       testCode: testCode.get(file.path) ?? null,
+      mock: mocks.get(file.path) ?? null,
     })),
     unread,
   };
@@ -229,6 +294,7 @@ function scopeOf(
     items,
     names,
     typeNames: declaredAsOneOf(items, ["type", "alias"]),
+    functionTypes: functionTypesOf(items),
     variableNames: declaredAsOneOf(items, ["variable"]),
     production,
     testView: production && testDeclared ? `${key}@tests` : null,
@@ -271,7 +337,8 @@ export function assumedPackageName(importPath: string): string {
  * The key a file's import of `imported` reads exports from, or null when
  * the file may not read it. Go builds a package's own `_test.go` files
  * only into that package's tests, so only a test in the same folder sees
- * them, and production code never sees a package that is all test code.
+ * them, but every test sees a file that has a build tag for tests.
+ * Production code never sees a package that is all test code.
  */
 function viewSeenBy(
   file: GoParsedFile,
@@ -281,8 +348,11 @@ function viewSeenBy(
   if (!imported.production) {
     return inTests ? imported.key : null;
   }
-  const sameFolderTest = inTests && file.packageDir === imported.dir;
-  return sameFolderTest && imported.testView !== null
+  const seesTestCode =
+    inTests &&
+    (file.packageDir === imported.dir ||
+      imported.files.some((one) => one.testCode === "buildTag"));
+  return seesTestCode && imported.testView !== null
     ? imported.testView
     : imported.key;
 }
@@ -345,6 +415,8 @@ function bindingOf(
       spec.name === "." && imported !== null
         ? exportedNames(imported, view)
         : null,
+    types: imported?.typeNames ?? null,
+    functionTypes: imported?.functionTypes ?? null,
   };
 }
 
@@ -368,6 +440,8 @@ function fileNamesOf(
   return {
     path: file.path,
     inTests: file.testCode !== null,
+    mock: file.mock,
+    goRelease: goReleaseOf(file.module),
     package: scope,
     imports,
     dotImports,
@@ -434,6 +508,12 @@ function collectAssignmentWrites(ctx: GoFactContext, statement: GoNode): void {
   ctx.stores.collect(ctx, statement);
 }
 
+/** A range clause writes the names it gives, and may run what it ranges over. */
+function collectRangeFacts(ctx: GoFactContext, clause: GoNode): void {
+  collectRange(ctx, clause);
+  emitRange(ctx, clause);
+}
+
 /** What the walk of a file states at each kind of node. */
 const VISITORS: Record<string, Visitor> = {
   ...visitEach(LITERAL_TYPES, emitLiteral),
@@ -452,14 +532,16 @@ const VISITORS: Record<string, Visitor> = {
   dec_statement: collectStep,
   var_declaration: collectLocalSpecs,
   const_declaration: collectLocalSpecs,
-  range_clause: collectRange,
+  range_clause: collectRangeFacts,
   receive_statement: collectReceive,
+  send_statement: emitSend,
   type_case: emitCaseVariable,
   default_case: emitCaseVariable,
   identifier: emitDotImportRead,
   type_identifier: emitDotImportRead,
   call_expression: emitCall,
   type_conversion_expression: emitConversion,
+  go_statement: emitGoroutine,
   composite_literal: emitComposite,
   literal_value: emitElidedComposite,
   return_statement: emitReturn,
@@ -493,8 +575,8 @@ export interface GoFacts {
 
 /**
  * States the facts about every package the files make up. The writes to
- * a package's names are settled once all of its files are walked, since
- * any of them can write a package-level name.
+ * a package's variables are settled once every package is walked, since
+ * any of them can write one, `hooks.OnSave = save`.
  */
 export function emitGoFacts(
   db: Database,
@@ -509,6 +591,7 @@ export function emitGoFacts(
   );
   const imports = new ImportResolver(project);
   const files = new Map<string, GoFileNames>();
+  const packageWrites = new NameWrites();
   for (const scope of scopes) {
     const writes = new NameWrites();
     const stores = new PropertyWrites();
@@ -519,15 +602,18 @@ export function emitGoFacts(
       files.set(file.path, fileNamesOf(file, scope, bindings));
       emitImportFacts(db, file.path, bindings);
     }
-    emitPackageItems(db, scope, files, writes);
+    emitPackageItems(db, scope, files, packageWrites);
     for (const file of scope.files) {
       const names = files.get(file.path);
       if (names !== undefined) {
-        walkFile({ db, file: names, writes, stores }, file.root);
+        walkFile({ db, file: names, writes, packageWrites, stores }, file.root);
       }
     }
     writes.emit(db);
     stores.emit(db);
   }
+  packageWrites.emit(db);
+  emitLibraryValueTypes(db, files.values());
+  emitMethodTypes(db, scopes, files);
   return { scopes, files };
 }

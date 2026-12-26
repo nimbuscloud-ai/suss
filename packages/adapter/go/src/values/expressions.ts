@@ -3,7 +3,7 @@
  * in a function is read under the name `bindings.ts` gives it. A name
  * declared outside every function, and a package's name read through
  * its import, are never bound, so the engine asks the facts for them.
- * net/http's `Status*` names are numbers from the table.
+ * net/http's `Status*` and `Method*` names are values from the tables.
  *
  * Under a const spec that repeats the one before it, `iota` counts on,
  * so the repeated expression is read again with every node under it
@@ -26,7 +26,7 @@ import {
   localDeclarationFor,
   outsideNameOf,
 } from "./bindings.js";
-import { httpStatusNumber, NET_HTTP } from "./httpStatus.js";
+import { httpMethodString, httpStatusNumber, NET_HTTP } from "./httpStatus.js";
 import {
   derived,
   isDerived,
@@ -211,8 +211,8 @@ function identifierExpression(node: GoNode, context: ReadContext): Lowered {
 
 /**
  * `pkg.Name` through an import is a name the facts answer, and
- * net/http's `Status*` names are their numbers. Any other selector reads
- * a field.
+ * net/http's `Status*` and `Method*` names are their literals. Any
+ * other selector reads a field.
  */
 function selectorExpression(
   node: GoNode,
@@ -228,10 +228,13 @@ function selectorExpression(
   if (path === null) {
     return { kind: "member", object: wrap(operand), name: field.text };
   }
-  const status = path === NET_HTTP ? httpStatusNumber(field.text) : null;
-  return status === null
+  const known =
+    path === NET_HTTP
+      ? (httpStatusNumber(field.text) ?? httpMethodString(field.text))
+      : null;
+  return known === null
     ? { kind: "name", text: `${operand.text}.${field.text}` }
-    : { kind: "literal", value: status };
+    : { kind: "literal", value: known };
 }
 
 /** The arguments a call writes, comments left out. */

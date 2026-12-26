@@ -313,6 +313,19 @@ inlineFn(g)                 g runs as part of the function it is written
                             in TypeScript, a lambda in Python, and a block
                             or a lambda written as a call's argument in
                             Ruby. Only runsCall reads it
+startsTask(r, x)            the call r starts x as a task, which runs
+                            beside the body r is written in. A Go go
+                            statement's call starts itself, so x is r.
+                            No rule reads it yet (Go)
+noBody(f)                   the function f is declared with no body, such
+                            as a method of a Go interface, or a Go
+                            function written in assembly. No rule reads
+                            it yet (Go)
+noValue(d)                  d is where a field or a result of a function
+                            is declared, which gives it a type and no
+                            value. holdsProperty leads to d from the type
+                            that declares the field. No rule reads it
+                            yet (Go)
 initializes(cls, f)         f runs when one of cls is made
 getterOf(cls, n, f)         reading n on one of cls runs the getter f,
                             as a property does. holdsProperty gives
@@ -378,6 +391,16 @@ callsChosenEntry(r)         the call r runs the member its own entry read
 bodyCalls(f, c)             f's body calls the callee c, keyed the way
                             call keys that call's callee
 makesCall(f, r)             the call r is written in f's own body
+loopsOver(r, x)             the loop r goes over the value x, and calls
+                            it when x is a function, as Go's
+                            for range walk does. An adapter leaves out
+                            a loop over a value declared as a collection
+                            next to it. No rule reads it yet (Go)
+callAtLoad(m, r)            the call r is written in no function, and
+                            runs as the file m loads. m is the file's
+                            path. Other languages state none, since
+                            their adapters read a file's own calls from
+                            its syntax. No rule reads it yet (Go)
 bodyCallAt(f, k, r)         the call r is written as the k-th statement
                             of f's body, counting in source order through
                             the branches of a conditional and not into a
@@ -445,6 +468,10 @@ extends(c, b)               class c is written as extending b. Ruby
                             records a module c includes the same way
 prepends(c, m)              the Ruby class c prepends the module m, whose
                             methods Ruby looks up before c's own (Ruby)
+embeds(c, b)                b, a base c extends, is the type of a field c
+                            embeds, so a method c gets from b runs on the
+                            value in that field. No rule reads it yet
+                            (Go)
 extendsNamed(c, n)          class c's base is written n, which is how a
                             pack matches a library base that no node in
                             the run declares. Only a base written as a
@@ -485,6 +512,39 @@ selfReceiver(f, s, form)    the method f runs with the receiver s: the
                             inherits f runs it with s set to the subclass.
                             TypeScript's s for a static method is the
                             class itself (Ruby, Python, TypeScript, Go)
+interfaceType(t)            the type t is an interface, whose members are
+                            the methods a type needs to implement it. No
+                            rule reads this or the seven lines below yet
+                            (Go)
+paramCount(m, k)            the method m, or the method m an interface
+                            lists, takes k parameters, counting one that
+                            is written with no name and a variadic one
+                            (Go)
+resultCount(m, k)           the method m, or the method m an interface
+                            lists, gives back k results (Go)
+methodType(m, p, t)         t is the type the method m takes at the
+                            position p, 0, or gives back there, result 0.
+                            Two methods with one type have the same t.
+                            Not stated for a type the adapter can't tell
+                            apart from every other, such as a type
+                            parameter. For a method only its own package
+                            can call, t is that package at the position
+                            declared in (Go)
+typeInTests(t)              the type t is declared in test code, or in a
+                            mock or a test helper package, so production
+                            code never calls through an interface into
+                            it (Go)
+libraryType(b)              b, a base written in the source, is a
+                            standard library type whose methods the
+                            adapter states, so a type that embeds b gets
+                            only those from it (Go)
+libraryMethod(b, n, k)      the standard library type b has the method
+                            n, which takes k parameters (Go)
+libraryValueType(t)         a value in the run may be of the standard
+                            library type t, keyed by its path and name,
+                            net/http.Client. Stated for each type with a
+                            method of a name some interface lists, with
+                            its libraryMethod rows (Go)
 ```
 
 Modules:

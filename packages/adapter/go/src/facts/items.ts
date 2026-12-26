@@ -13,14 +13,20 @@
 
 import { SELF_AS_INSTANCE_NAME } from "@suss/resolution";
 
+import { standardLibraryMethodsOf } from "../standardLibrary.js";
+import { runsWhereWritten } from "./functionLiterals.js";
 import {
   BLANK,
   baseOfType,
   enclosingFunction,
   enclosingScope,
+  GIVEN_BY_CALLER,
+  importedPackageOf,
   nameKey,
+  nilOfType,
   nodeKey,
   specValueAt,
+  startingNil,
   typedSpecsOf,
   typeKeyOf,
   typeObjectKeyOf,
@@ -200,6 +206,28 @@ export function declaredAsOneOf(
   return found;
 }
 
+/** The types a package declares as a function's, and the ones it declares as one of those. */
+export function functionTypesOf(items: PackageItems): Set<string> {
+  const writtenAs = [...items.declarations].flatMap(([name, declared]) =>
+    declared
+      .filter(({ kind }) => kind === "type" || kind === "alias")
+      .map(({ node }) => ({ name, type: node.childForFieldName("type") })),
+  );
+  const found = new Set<string>();
+  for (let known = -1; known !== found.size; ) {
+    known = found.size;
+    for (const { name, type } of writtenAs) {
+      const isFunction =
+        type?.type === "function_type" ||
+        (type?.type === "type_identifier" && found.has(type.text));
+      if (isFunction) {
+        found.add(name);
+      }
+    }
+  }
+  return found;
+}
+
 /** A package with its items, as the emitter reads it. */
 export interface ItemScope extends GoPackageNames {
   readonly items: PackageItems;
@@ -256,7 +284,12 @@ function emitDeclaration(
 ): void {
   const key = nameKey(module, declaration.name);
   const value = DECLARED_VALUES[declaration.kind](db, file, declaration);
-  writes.declare(key, declaration.name, value, declaration.node);
+  const spec = declaration.spec?.entry ?? null;
+  writes.declare(key, declaration.name, {
+    value,
+    startsNil: spec === null ? null : startingNil(file, spec),
+    at: declaration.node,
+  });
   const exported = EXPORTED_AS_DECLARED.has(declaration.kind) ? value : key;
   db.add("exportsAs", [module, declaration.name, exported ?? key]);
   const typeKey =
@@ -350,12 +383,20 @@ export function emitFunctionFacts(ctx: GoFactContext, fn: GoNode): void {
   const outer = enclosingFunction(fn);
   if (outer !== null) {
     db.add("containsFn", [nodeKey(file.path, outer), fnKey]);
+    if (runsWhereWritten(file, fn)) {
+      db.add("inlineFn", [fnKey]);
+    }
+  }
+
+  // `func Sum(xs []byte) uint32`, written in assembly or linked in.
+  if (fn.childForFieldName("body") === null) {
+    db.add("noBody", [fnKey]);
   }
 
   emitReceiver(ctx, fn, fnKey);
-  const parameters = fn.childForFieldName("parameters")?.namedChildren ?? [];
+  const list = fn.childForFieldName("parameters");
   let position = 0;
-  for (const parameter of parameters) {
+  for (const parameter of parameterDeclarations(list)) {
     const names = parameter.childrenForFieldName("name");
     const variadic = parameter.type === "variadic_parameter_declaration";
     for (const name of names) {
@@ -375,8 +416,41 @@ export function emitFunctionFacts(ctx: GoFactContext, fn: GoNode): void {
   if (file.inTests && position > 0) {
     db.add("functionInTests", [fnKey]);
   }
+  if (fn.type === "method_declaration") {
+    emitParameterCount(ctx, fnKey, list);
+  }
   emitNamedResults(ctx, fn, fnKey);
   emitDeclaredResults(ctx, fn, fnKey, fnKey);
+}
+
+/** The node types a parameter list declares parameters with. A comment between them declares none. */
+const PARAMETER_DECLARATIONS: ReadonlySet<string> = new Set([
+  "parameter_declaration",
+  "variadic_parameter_declaration",
+]);
+
+export function parameterDeclarations(list: GoNode | null): GoNode[] {
+  return (list?.namedChildren ?? []).filter((one) =>
+    PARAMETER_DECLARATIONS.has(one.type),
+  );
+}
+
+/**
+ * How many parameters a method takes, for telling which interfaces a
+ * type's methods satisfy: one per name, and one for a type written
+ * with no name, `Find(int)`, or a variadic one.
+ */
+function emitParameterCount(
+  ctx: GoFactContext,
+  methodKey: string,
+  list: GoNode | null,
+): void {
+  const count = parameterDeclarations(list).reduce(
+    (sum, declaration) =>
+      sum + Math.max(1, declaration.childrenForFieldName("name").length),
+    0,
+  );
+  ctx.db.add("paramCount", [methodKey, String(count)]);
 }
 
 /**
@@ -401,7 +475,7 @@ function emitDeclaredResults(
   const positions =
     result.type === "parameter_list"
       ? resultPositions(file, result, bodyKey)
-      : [{ key: null, type: result }];
+      : [{ key: null, type: result, isVariable: false }];
   const [only] = positions;
   if (positions.length === 1 && only !== undefined) {
     const typeKey = typeKeyOf(file, only.type);
@@ -418,6 +492,10 @@ function emitDeclaredResults(
     if (position.key !== null) {
       db.add("holdsProperty", [resultsKey, String(index), position.key]);
       emitDeclaredType(ctx, position.key, position.type);
+      // A named result is a variable the body writes.
+      if (!position.isVariable) {
+        db.add("noValue", [position.key]);
+      }
     }
   });
 }
@@ -427,7 +505,7 @@ function resultPositions(
   file: GoFileNames,
   list: GoNode,
   bodyKey: string | null,
-): { key: string | null; type: GoNode }[] {
+): { key: string | null; type: GoNode; isVariable: boolean }[] {
   return list.namedChildren.flatMap((declaration) => {
     const type = declaration.childForFieldName("type");
     if (type === null) {
@@ -435,15 +513,20 @@ function resultPositions(
     }
     const names = declaration.childrenForFieldName("name");
     if (names.length === 0) {
-      return [{ key: nodeKey(file.path, declaration), type }];
+      return [
+        { key: nodeKey(file.path, declaration), type, isVariable: false },
+      ];
     }
-    return names.map((name) => ({
-      key:
-        name.text === BLANK || bodyKey === null
-          ? nodeKey(file.path, name)
-          : nameKey(bodyKey, name.text),
-      type,
-    }));
+    return names.map((name) => {
+      const isVariable = name.text !== BLANK && bodyKey !== null;
+      return {
+        key: isVariable
+          ? nameKey(bodyKey, name.text)
+          : nodeKey(file.path, name),
+        type,
+        isVariable,
+      };
+    });
   });
 }
 
@@ -465,7 +548,7 @@ function emitParameter(
   }
   db.add("paramNamed", [fnKey, name.text, key]);
   emitDeclaredType(ctx, key, parameter.childForFieldName("type"));
-  ctx.writes.starts(key, name.text, fn, "given");
+  ctx.writes.starts(key, name.text, fn, GIVEN_BY_CALLER);
 }
 
 /** A method's receiver is one of the receiver's type, whether it is written as a pointer or a value. */
@@ -483,7 +566,7 @@ function emitReceiver(ctx: GoFactContext, fn: GoNode, fnKey: string): void {
   ctx.db.add("selfReceiver", [fnKey, key, SELF_AS_INSTANCE_NAME]);
   ctx.db.add("paramNamed", [fnKey, name.text, key]);
   emitDeclaredType(ctx, key, receiver.childForFieldName("type"));
-  ctx.writes.starts(key, name.text, fn, "given");
+  ctx.writes.starts(key, name.text, fn, GIVEN_BY_CALLER);
 }
 
 function emitNamedResults(ctx: GoFactContext, fn: GoNode, fnKey: string): void {
@@ -498,8 +581,12 @@ function emitNamedResults(ctx: GoFactContext, fn: GoNode, fnKey: string): void {
       }
 
       const key = nameKey(fnKey, name.text);
-      emitDeclaredType(ctx, key, parameter.childForFieldName("type"));
-      ctx.writes.starts(key, name.text, fn, "zero");
+      const type = parameter.childForFieldName("type");
+      emitDeclaredType(ctx, key, type);
+      ctx.writes.starts(key, name.text, fn, {
+        given: false,
+        startsNil: nilOfType(ctx.file, type),
+      });
     }
   }
 }
@@ -544,6 +631,9 @@ export function emitTypeMembers(ctx: GoFactContext, type: GoNode): void {
   const { db, file } = ctx;
   const object = typeObjectKeyOf(file, type);
   db.add("objectValue", [object]);
+  if (type.type === "interface_type") {
+    db.add("interfaceType", [object]);
+  }
   const members =
     type.type === "struct_type"
       ? (type.namedChildren[0]?.namedChildren ?? [])
@@ -564,6 +654,8 @@ const MEMBER_READERS: Record<
     if (name !== null) {
       ctx.db.add("holdsProperty", [object, name.text, methodKey]);
     }
+    ctx.db.add("noBody", [methodKey]);
+    emitParameterCount(ctx, methodKey, method.childForFieldName("parameters"));
     emitDeclaredResults(ctx, method, methodKey, null);
   },
   type_elem: (ctx, object, element) => {
@@ -581,6 +673,7 @@ function emitField(ctx: GoFactContext, object: string, field: GoNode): void {
   for (const name of names) {
     const key = nodeKey(file.path, name);
     db.add("holdsProperty", [object, name.text, key]);
+    db.add("noValue", [key]);
     emitDeclaredType(ctx, key, type);
   }
 
@@ -589,8 +682,13 @@ function emitField(ctx: GoFactContext, object: string, field: GoNode): void {
   if (embedded !== null && type !== null) {
     const key = nodeKey(file.path, type);
     db.add("holdsProperty", [object, embedded, key]);
+    db.add("noValue", [key]);
     emitDeclaredType(ctx, key, type);
     emitBase(ctx, object, type);
+    const typeKey = typeKeyOf(file, type);
+    if (typeKey !== null) {
+      db.add("embeds", [object, typeKey]);
+    }
   }
 }
 
@@ -598,18 +696,62 @@ function emitBase(ctx: GoFactContext, object: string, type: GoNode): void {
   const typeKey = typeKeyOf(ctx.file, type);
   if (typeKey !== null) {
     ctx.db.add("extends", [object, typeKey]);
+    emitLibraryMethods(ctx, typeKey, type);
   }
   ctx.db.add("extendsNamed", [object, writtenBaseOf(type)]);
 }
 
 /**
+ * `libraryType` and `libraryMethod` for a base that is a standard library
+ * type in the release the file's module asks for.
+ */
+function emitLibraryMethods(
+  ctx: GoFactContext,
+  typeKey: string,
+  type: GoNode,
+): void {
+  const base = baseOfType(type);
+  const named =
+    base.type === "generic_type" ? base.childForFieldName("type") : base;
+  if (named?.type !== "qualified_type") {
+    return;
+  }
+  const imported = importedPackageOf(
+    ctx.file,
+    named.childForFieldName("package"),
+  );
+  const name = named.childForFieldName("name")?.text;
+  const methods =
+    imported === null || name === undefined
+      ? null
+      : standardLibraryMethodsOf(
+          imported.binding.path,
+          name,
+          ctx.file.goRelease,
+        );
+  if (methods === null) {
+    return;
+  }
+
+  ctx.db.add("libraryType", [typeKey]);
+  for (const [method, count] of methods) {
+    ctx.db.add("libraryMethod", [typeKey, method, String(count)]);
+  }
+}
+
+/**
  * A type spec is an object whatever kind of type it names, since a named
  * type can have methods. One declared in a function is a local name too.
+ * One in test code or a mock is marked, since production code never
+ * calls through an interface into it.
  */
 export function emitTypeSpec(ctx: GoFactContext, spec: GoNode): void {
   const { db, file } = ctx;
   const specKey = nodeKey(file.path, spec);
   db.add("objectValue", [specKey]);
+  if (file.inTests || file.mock !== null) {
+    db.add("typeInTests", [specKey]);
+  }
   const scope = enclosingFunction(spec) === null ? null : enclosingScope(spec);
   const name = spec.childForFieldName("name");
   if (scope === null || name === null) {
