@@ -52,42 +52,6 @@
         "kind": "finding",
         "from": "client",
         "finding": "restMethodOnUnknownPath",
-        "boundary": "GET /pages/home",
-        "severity": "error",
-        "confidence": "high",
-        "unit": "getPageHome"
-      },
-      "bug": "The suffix addPage gets is \"/home\". suss takes the unread part of /pages{} as text without a slash, so it says that no route takes GET /pages/home."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "restMethodOnUnknownPath",
-        "boundary": "GET /pages/about",
-        "severity": "error",
-        "confidence": "high",
-        "unit": "getPageAbout"
-      },
-      "bug": "The suffix addPage gets is \"/about\". suss takes the unread part of /pages{} as text without a slash, so it says that no route takes GET /pages/about."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "restMethodOnUnknownPath",
-        "boundary": "GET /api/{}/orders",
-        "severity": "error",
-        "confidence": "high",
-        "unit": "getAreaOrders"
-      },
-      "bug": "The deployment sets AREA to \"sales/eu\". suss takes the variable as one segment, so it says that no route takes the call, and /api/sales/eu/orders does."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "restMethodOnUnknownPath",
         "boundary": "GET /taken-apart/sales/orders",
         "severity": "error",
         "confidence": "high",

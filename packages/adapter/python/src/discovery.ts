@@ -29,7 +29,13 @@ import {
   rangedHole,
 } from "@suss/ir-core";
 import { joinedTablePath, methodsReadBy } from "@suss/recognize";
-import { constantOf, literalOf, pathOf, takenOverUnread } from "@suss/values";
+import {
+  constantOf,
+  literalOf,
+  pathOf,
+  takenOverUnread,
+  unreadInRoutePattern,
+} from "@suss/values";
 
 import {
   annotationToShape,
@@ -400,17 +406,24 @@ function calledOn(call: PyNode): PyNode | null {
   return callee?.type === "attribute" ? field(callee, "object") : null;
 }
 
+/** A route's path as its decorator states it, and the holes in it that are values suss couldn't read. */
+interface PathArgument {
+  path: string;
+  unreadParts: readonly string[];
+}
+
 /** The library requires a path here, so a first argument nobody can read is unreadable rather than absent. */
 function readPathArgument(
   classification: Pick<RouteDecorator, "args" | "range">,
   options: DiscoveryOptions,
-): Reading<string> {
+): Reading<PathArgument> {
   const first = classification.args[0];
   if (first !== undefined) {
     const value = evaluatedValue(first.node, options.facts);
     const path = literalOf(value) ?? pathOf(value);
     if (path !== undefined) {
-      return writtenReading(path, classification.range);
+      const unreadParts = unreadInRoutePattern(value);
+      return writtenReading({ path, unreadParts }, classification.range);
     }
   }
 
@@ -614,6 +627,8 @@ interface RoutePathEntry {
   uncertainPath?: UncertainPath;
   /** Set when a part of the path wasn't read, which leaves the binding without one. */
   unreadPath?: UnreadPath;
+  /** The holes in the path that are values suss couldn't read, and not path parameters. */
+  unreadPathParts?: readonly string[];
 }
 
 /** What a route says when the router it is declared on gives it no path, with the reason worded to follow "the router this route is declared on". */
@@ -673,15 +688,21 @@ function knownStart(
  */
 function declaredRoutePaths(
   pattern: PythonDiscoveryPattern,
-  pathArgument: Reading<string>,
+  pathArgument: Reading<PathArgument>,
   route: DeclaredRoute,
 ): RoutePathEntry[] {
   const { table } = pattern.routes;
-  const written = pathArgument.kind === "written" ? pathArgument.value : null;
+  const { path: written, unreadParts } =
+    pathArgument.kind === "written"
+      ? pathArgument.value
+      : { path: null, unreadParts: [] };
+  const unreadIn =
+    unreadParts.length === 0 ? {} : { unreadPathParts: unreadParts };
   if (route.kind === "unread") {
     return [
       {
-        routePath: andThenReading(pathArgument, (_literal, range) =>
+        ...unreadIn,
+        routePath: andThenReading(pathArgument, (_path, range) =>
           unreadableReading(routerUnread(route.reason), range),
         ),
         unreadPath: knownEnd(
@@ -698,15 +719,13 @@ function declaredRoutePaths(
     // a binding can't have an empty path.
     const nothing = doubt === undefined ? "" : "/";
     const routePath = andThenReading(
-      andThenReading(pathArgument, (literal, range) =>
-        writtenReading(
-          joinedTablePath(table, prefix, literal) || nothing,
-          range,
-        ),
+      andThenReading(pathArgument, ({ path }, range) =>
+        writtenReading(joinedTablePath(table, prefix, path) || nothing, range),
       ),
       (path, range) => readPathTemplate(pattern, path, range),
     );
     const at = {
+      ...unreadIn,
       routePath,
       ...(siblings === 1 ? {} : { mount: { siblings, prefix } }),
     };
@@ -1881,6 +1900,9 @@ function buildRouteUnit(options: BuildRouteUnitOptions): RawCodeStructure {
       : {}),
     ...(options.unreadPath !== undefined
       ? { unreadPath: options.unreadPath }
+      : {}),
+    ...(options.unreadPathParts !== undefined
+      ? { unreadPathParts: options.unreadPathParts }
       : {}),
     ...(options.wrappers !== undefined && options.wrappers.length > 0
       ? { wrappers: options.wrappers }

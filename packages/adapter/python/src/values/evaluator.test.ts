@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 import {
+  environmentPartsOf,
   hole,
   literalOf,
   literalsOf,
@@ -394,11 +395,61 @@ describe("branches and choices", () => {
     ).toBe("/v2");
   });
 
-  it("names an environment read with no default after the variable", async () => {
-    expect(await route('import os\nsubject = os.getenv("PREFIX") + "/x"')).toBe(
-      "{PREFIX}/x",
+  it.each([
+    'import os\nsubject = os.getenv("PREFIX") + "/x"',
+    'import os\nsubject = os.environ["PREFIX"] + "/x"',
+    "import os\nsubject = f\"{os.environ['PREFIX']}/x\"",
+    'from os import environ\nsubject = environ["PREFIX"] + "/x"',
+    'from os import environ as env\nsubject = env["PREFIX"] + "/x"',
+  ])(
+    "names an environment read with no default after the variable: %s",
+    async (source) => {
+      expect(await route(source)).toBe("{PREFIX}/x");
+    },
+  );
+
+  it("gives an entry of any other mapping no such name", async () => {
+    expect(await route('subject = settings["PREFIX"] + "/x"')).toBe(
+      "{param}/x",
     );
   });
+
+  it.each([
+    ["import os\n", 'os.environ["AREA"]'],
+    ["import os\n", 'os.environ.get("AREA")'],
+    ["import os\n", 'os.getenv("AREA")'],
+    ["from os import environ\n", 'environ["AREA"]'],
+    ["from os import environ as env\n", 'env["AREA"]'],
+    ["from os import getenv\n", 'getenv("AREA")'],
+    ['import os\nAREA = os.environ["AREA"]\n', "AREA"],
+    ['import os\nAREA = os.environ["AREA"]\n', "str(AREA)"],
+  ])(
+    "knows a part of a path as an environment variable: %s%s",
+    async (before, read) => {
+      const value = await subjectOf(
+        `${before}subject = f"/api/{${read.replaceAll('"', "'")}}/orders"`,
+      );
+      expect(pathOf(value)).toBe("/api/{AREA}/orders");
+      expect(environmentPartsOf(value)).toEqual(["AREA"]);
+    },
+  );
+
+  it("knows one whose name is worked out", async () => {
+    const value = await subjectOf(
+      'import os\nsubject = "/api/" + os.environ[key]',
+    );
+    expect(environmentPartsOf(value)).toHaveLength(1);
+  });
+
+  it.each(['settings["AREA"]', "area", 'int(os.environ["AREA"])'])(
+    "knows nothing of the kind for %s",
+    async (read) => {
+      const value = await subjectOf(
+        `import os\nsubject = "/api/" + ${read} + "/orders"`,
+      );
+      expect(environmentPartsOf(value)).toEqual([]);
+    },
+  );
 
   it("names an environment read that passes no variable as a value", async () => {
     expect(await route('import os\nsubject = os.environ.get() + "/x"')).toBe(

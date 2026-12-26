@@ -161,6 +161,16 @@ export function typescriptLowering(options: LoweringOptions): Lowering<Node> {
     fieldsSpreadMaySet,
     freeNamesOf,
     holeNameOf: placeholderName,
+    mayBeEnvironment: (node) => {
+      const read = peelValue(node);
+      const isRead =
+        Node.isIdentifier(read) ||
+        Node.isPropertyAccessExpression(read) ||
+        Node.isElementAccessExpression(read);
+      return isRead && resolution?.hasEnvironment === true
+        ? () => resolution.comesFromEnvironment(read)
+        : null;
+    },
     declaredValueOf: (node) => declaredValueOf(peelValue(node)),
     truthiness: javascriptTruthiness,
     rows,
@@ -661,22 +671,31 @@ function declarationsOf(
   nameNode: Node,
   value: Node | null,
 ): Declaration<Node>[] {
-  if (Node.isIdentifier(nameNode)) {
-    return [{ name: nameNode.getText(), value }];
-  }
+  return Node.isIdentifier(nameNode)
+    ? [{ name: nameNode.getText(), value }]
+    : namesTakenFrom(nameNode, value);
+}
+
+/** Each name a pattern binds. Only a name the outermost pattern takes is read straight off the value. */
+function namesTakenFrom(
+  pattern: Node,
+  takenFrom: Node | null,
+): Declaration<Node>[] {
   if (
-    Node.isObjectBindingPattern(nameNode) ||
-    Node.isArrayBindingPattern(nameNode)
+    !Node.isObjectBindingPattern(pattern) &&
+    !Node.isArrayBindingPattern(pattern)
   ) {
-    return nameNode
-      .getElements()
-      .flatMap((element) =>
-        Node.isBindingElement(element)
-          ? declarationsOf(element.getNameNode(), null)
-          : [],
-      );
+    return [];
   }
-  return [];
+  return pattern.getElements().flatMap((element) => {
+    if (!Node.isBindingElement(element)) {
+      return [];
+    }
+    const taken = element.getNameNode();
+    return Node.isIdentifier(taken)
+      ? [{ name: taken.getText(), value: null, takenFrom }]
+      : namesTakenFrom(taken, null);
+  });
 }
 
 function isRoot(node: Node): boolean {

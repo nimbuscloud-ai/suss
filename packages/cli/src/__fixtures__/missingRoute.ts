@@ -15,6 +15,7 @@ import { afterAll, beforeAll, expect } from "vitest";
 import { quietly } from "./quietly.js";
 
 import type { Finding } from "@suss/behavioral-ir";
+import type { CheckAllResult } from "@suss/checker";
 
 const repoRoot = path.resolve(__dirname, "../../../..");
 
@@ -78,6 +79,13 @@ interface MissingRouteReport {
   notRead: string[];
 }
 
+/** The parts of `check --json` these tests read. */
+interface CheckReport {
+  findings: Finding[];
+  unread: Array<{ line: string }>;
+  unchecked: CheckAllResult["unchecked"];
+}
+
 /** Runs each command into one summaries folder and returns the missing-route findings. */
 export async function missingRoutes(
   app: string,
@@ -91,6 +99,18 @@ export async function missingRouteReport(
   app: string,
   commands: SummaryCommand[],
 ): Promise<MissingRouteReport> {
+  const { findings, unread } = await checkReport(app, commands);
+  return {
+    findings: findings.filter((f) => f.kind === "restMethodOnUnknownPath"),
+    notRead: unread.map(({ line }) => line),
+  };
+}
+
+/** Runs each command into one summaries folder and returns what `check` says about them. */
+export async function checkReport(
+  app: string,
+  commands: SummaryCommand[],
+): Promise<CheckReport> {
   const summaries = path.join(app, ".summaries");
   fs.mkdirSync(summaries, { recursive: true });
   for (const [at, command] of commands.entries()) {
@@ -110,16 +130,7 @@ export async function missingRouteReport(
     "-o",
     written,
   ]);
-  const report = JSON.parse(fs.readFileSync(written, "utf-8")) as {
-    findings: Finding[];
-    unread: Array<{ line: string }>;
-  };
-  return {
-    findings: report.findings.filter(
-      (f) => f.kind === "restMethodOnUnknownPath",
-    ),
-    notRead: report.unread.map(({ line }) => line),
-  };
+  return JSON.parse(fs.readFileSync(written, "utf-8")) as CheckReport;
 }
 
 /** Three methods a GET route doesn't list. Most frameworks respond to the first two at its path anyway. */

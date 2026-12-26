@@ -87,6 +87,8 @@ export type Expression<N> =
 export interface Declaration<N> {
   readonly name: string;
   readonly value: N | null;
+  /** For a name taken out of another value, `AREA` in `const { AREA } = process.env`, that value. `value` is null then. */
+  readonly takenFrom?: N | null;
 }
 
 export type Statement<N> =
@@ -227,6 +229,13 @@ export interface Lowering<N> {
   freeNamesOf(fn: N): readonly string[];
   /** The name to give a hole that replaces this expression. */
   holeNameOf(node: N): string;
+  /**
+   * Whether this expression is the program's environment, `process.env`
+   * or `ENV`, or something read off it, as a question the engine keeps
+   * with the hole. Null when it can't be either. The question is asked
+   * only for a hole in a request's path, so it may follow names.
+   */
+  mayBeEnvironment?(node: N): (() => boolean) | null;
   /**
    * What the declared type of a name or member read limits it to, for
    * one nothing in the source writes a value for, such as a parameter

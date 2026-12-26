@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 import {
+  environmentPartsOf,
   hole,
   literalOf,
   literalsOf,
@@ -1050,6 +1051,27 @@ describe("branches and choices", () => {
     expect(await route('subject = ENV.fetch("PREFIX") + "/x"')).toBe(
       "{PREFIX}/x",
     );
+  });
+
+  it.each([
+    ["", "ENV['AREA']"],
+    ["", "ENV.fetch('AREA')"],
+    ["", "ENV[key]"],
+    ["area = ENV['AREA']\n", "area"],
+    ["AREA = ENV.fetch('AREA')\n", "AREA"],
+  ])(
+    "knows a part of a path as an environment variable: %s%s",
+    async (before, read) => {
+      const value = await subjectOf(
+        `${before}subject = "/api/#{${read}}/orders"`,
+      );
+      expect(environmentPartsOf(value)).toHaveLength(1);
+    },
+  );
+
+  it("knows nothing of the kind for a value from anywhere else", async () => {
+    const value = await subjectOf('subject = "/api/#{area}/#{SETTINGS[:x]}"');
+    expect(environmentPartsOf(value)).toEqual([]);
   });
 
   it("joins path segments through File.join", async () => {

@@ -30,6 +30,7 @@ import {
   text,
   truthOf,
   type Value,
+  withSlashesEscaped,
 } from "@suss/values";
 
 import { javascriptTruthiness } from "./truthiness.js";
@@ -188,7 +189,8 @@ function recoded(name: string, literal: string): string {
 function textOf(name: string, value: Value): Value {
   const literal = literalOf(value);
   if (literal === null) {
-    return concat([value]);
+    const unread = concat([value]);
+    return name === "encodeURIComponent" ? withSlashesEscaped(unread) : unread;
   }
   try {
     return text(recoded(name, literal));

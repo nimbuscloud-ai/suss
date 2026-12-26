@@ -40,6 +40,8 @@ export interface SinkReading {
   host?: string;
   /** True when part of the URL is a fallback's default taken over a value that did not read. */
   tookDefault?: boolean;
+  /** The holes in the path that are environment variables. */
+  fromEnvironment?: readonly string[];
   /** True when something the caller writes after the method, which suss couldn't read, may replace it. */
   methodMayBeReplaced?: boolean;
 }

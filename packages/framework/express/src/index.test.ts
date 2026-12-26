@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createTypeScriptAdapter } from "@suss/adapter-typescript";
 import {
   type BehavioralSummary,
+  readHttpMetadata,
   readWrapperMetadata,
   servingMethods,
 } from "@suss/behavioral-ir";
@@ -1503,6 +1504,38 @@ describe("expressFramework: the error handlers and middleware a route reaches", 
       level: "low",
       reason: expect.stringMatching(NOT_FOLLOWED),
     });
+  });
+
+  it("keeps a path with a value it can't read in it, and says which other paths the route may have", async () => {
+    const routes = await routesOf(`
+      import express, { type Router } from "express";
+      import { settings } from "@shop/settings";
+      const app = express();
+      const admin = express.Router();
+      function addPage(router: Router, name: string) {
+        router.get(\`/pages\${name}\`, ${PLAIN_ROUTE});
+      }
+      addPage(app, "/help");
+      addPage(app, "/terms");
+      app.get(\`/v\${settings.version}/orders/:id\`, ${PLAIN_ROUTE});
+      admin.get("/reports/" + process.env.REPORT, ${PLAIN_ROUTE});
+      app.get(\`\${process.env.BASE}/orders\`, ${PLAIN_ROUTE});
+      app.use("/admin", admin);
+    `);
+
+    expect(
+      routes.map((one) => [
+        (one.identity.boundaryBinding?.semantics as { path: string | null })
+          .path,
+        one.confidence.level,
+        readHttpMetadata(one)?.unreadPath?.fits,
+      ]),
+    ).toEqual([
+      ["/pages{name}", "high", ["/pages*"]],
+      ["/v{version}/orders/:id", "high", ["/v*/orders/:id"]],
+      ["/admin/reports/{REPORT}", "high", ["/admin/reports/{REPORT*}"]],
+      ["{BASE}/orders", "high", undefined],
+    ]);
   });
 
   it("drops a path of parameters alone when a mount may put a prefix in front of it", async () => {

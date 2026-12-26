@@ -16,6 +16,7 @@
 import {
   type CallExpression,
   type Callee,
+  type Declaration,
   type Element,
   expressionBodyOf,
   type Field,
@@ -33,6 +34,7 @@ import { join, joinAll, sameValue, widen } from "./lattice.js";
 import { type RecordContent, spreadOnto, withField } from "./operations.js";
 import { COUNTS_NOTHING, type Kept, type ReadCounter } from "./reads.js";
 import {
+  askedOfEnvironment,
   askingBoth,
   concat,
   constant,
@@ -40,6 +42,7 @@ import {
   force,
   hole,
   type Item,
+  inPlaceOf,
   keepingMark,
   mayChangeWhenAsked,
   mayHaveUnread,
@@ -47,7 +50,7 @@ import {
   openOnlyTo,
   overUnread,
   overUnreadFrom,
-  sharingQuestion,
+  readOffHole,
   takenOverUnread,
   text,
   unaskedHole,
@@ -362,7 +365,7 @@ export class Evaluator<N extends object> {
   /** A hole bound to a name takes that name, since a reader finds that name in the source. */
   private named(value: Value, name: string): Value {
     if (value.kind === "hole") {
-      return sharingQuestion(value, hole(name));
+      return inPlaceOf(value, hole(name));
     }
 
     return value.kind === "deferred"
@@ -854,7 +857,7 @@ export class Evaluator<N extends object> {
       for (const binding of shape.bindings) {
         const value =
           binding.value === null
-            ? unaskedHole(binding.name, NEVER_ANSWERED)
+            ? this.declaredHole(binding)
             : this.named(
                 this.expression(binding.value, state, depth),
                 binding.name,
@@ -1613,11 +1616,15 @@ export class Evaluator<N extends object> {
    * unasked has to ask about both.
    */
   private readOffUnread(object: Value, read: Value): Value {
-    if (this.firstRun === undefined || object.kind !== "hole") {
+    if (object.kind !== "hole") {
       return read;
     }
     if (read.kind === "hole") {
-      return askingBoth(read, object);
+      const member = readOffHole(object, read);
+      return this.firstRun === undefined ? member : askingBoth(member, object);
+    }
+    if (this.firstRun === undefined) {
+      return read;
     }
     this.firstRun.usedReplaceable ||= mayChangeWhenAsked(object);
     return read;
@@ -1774,7 +1781,26 @@ export class Evaluator<N extends object> {
 
   /** A hole in place of an expression, with the name the lowering gives it. */
   private unwritten(node: N): Value {
-    return hole(this.lowering.holeNameOf(node));
+    return this.holeAt(node, hole(this.lowering.holeNameOf(node)));
+  }
+
+  /** The same, left for a run that asks later, with the question. */
+  private unasked(node: N, hasAnswer: () => boolean): Value {
+    const name = this.lowering.holeNameOf(node);
+    return this.holeAt(node, unaskedHole(name, hasAnswer));
+  }
+
+  /** The hole for a name declared with no value, or taken out of one. */
+  private declaredHole({ name, takenFrom }: Declaration<N>): Value {
+    const made = unaskedHole(name, NEVER_ANSWERED);
+    return takenFrom === undefined || takenFrom === null
+      ? made
+      : this.holeAt(takenFrom, made);
+  }
+
+  private holeAt(node: N, made: Value): Value {
+    const isRead = this.lowering.mayBeEnvironment?.(node) ?? null;
+    return isRead === null ? made : askedOfEnvironment(made, isRead);
   }
 
   /** The hole for a node that has no value now that it was asked about. */
@@ -1784,7 +1810,7 @@ export class Evaluator<N extends object> {
     }
     return this.firstRun === undefined
       ? this.unwritten(node)
-      : unaskedHole(this.lowering.holeNameOf(node), NEVER_ANSWERED);
+      : this.unasked(node, NEVER_ANSWERED);
   }
 
   /**
@@ -1808,10 +1834,7 @@ export class Evaluator<N extends object> {
     }
     this.reads.again(kept.reads);
     run.leftUnasked = true;
-    return unaskedHole(
-      this.lowering.holeNameOf(node),
-      () => this.answerTo(node, site) !== null,
-    );
+    return this.unasked(node, () => this.answerTo(node, site) !== null);
   }
 
   /** What the lowering finds for a node, or null when that is nothing or the node itself. */
@@ -2144,7 +2167,7 @@ export class Evaluator<N extends object> {
     for (const key of path) {
       const content = this.contentOf(current, state);
       if (content.kind !== "record") {
-        return sharingQuestion(content, hole(name));
+        return inPlaceOf(content, hole(name));
       }
       const field = content.fields.get(key);
       if (field === undefined) {

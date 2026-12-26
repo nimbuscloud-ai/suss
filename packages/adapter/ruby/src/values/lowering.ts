@@ -155,6 +155,12 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
       context?.leavesArgumentsAlone?.(peelValue(call)) === true,
     freeNamesOf,
     holeNameOf: placeholderName,
+    mayBeEnvironment: (node) => {
+      const read = peelValue(node);
+      const object =
+        read.type === "element_reference" ? field(read, "object") : null;
+      return isEnvironment(object ?? read) ? () => true : null;
+    },
     truthiness: rubyTruthiness,
     rows,
   };
@@ -219,13 +225,17 @@ const ENVIRONMENT_PATHS: ReadonlySet<string> = new Set(
   readSpellingsOf(ENVIRONMENT.declared).paths,
 );
 
+function isEnvironment(node: RbNode): boolean {
+  return node.type === "constant" && ENVIRONMENT_PATHS.has(node.text);
+}
+
 /** `ENV["X"]` reads the environment variable `X`; `ENV.fetch` is a row. */
 function environmentVariableOf(node: RbNode): string | null {
   if (node.type !== "element_reference") {
     return null;
   }
   const receiver = field(node, "object");
-  if (receiver === null || !ENVIRONMENT_PATHS.has(receiver.text)) {
+  if (receiver === null || !isEnvironment(receiver)) {
     return null;
   }
   const index = named(node).find((child) => child.id !== receiver.id);

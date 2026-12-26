@@ -124,6 +124,7 @@ import { stateElementsWritten } from "./jsxWrites.js";
 import {
   LANGUAGE_RECEIVER_RETURNS,
   LANGUAGE_WRAPPERS,
+  NUMBER_GLOBALS,
 } from "./languageWords.js";
 import { emitLocalUses, localBuiltOnce } from "./localUses.js";
 import { MemberReferences } from "./memberReferences.js";
@@ -1311,6 +1312,36 @@ export class ResolutionStore {
     return path !== null && this.table.environmentObjects.includes(path)
       ? path
       : null;
+  }
+
+  /** Whether a pack in this run declares an environment object at all. */
+  get hasEnvironment(): boolean {
+    return this.table.environmentObjects.length > 0;
+  }
+
+  /**
+   * Whether a value is text read off the environment, or the environment
+   * itself, by way of names, members, destructuring and imports, or may
+   * be where a branch picks it. A parameter counts when a caller hands it
+   * the environment. A variable read as a number is no longer text.
+   */
+  comesFromEnvironment(value: Node): boolean {
+    const isSpelled = (node: Node): boolean =>
+      this.spelledEnvironmentPath(node) !== null;
+    const endsOf = (question: SourceQuestion): SourceFound[] =>
+      this.sourcesOf([value], question, isSpelled).get(value) ?? [];
+
+    // The first question stays in this file and stops at a call, which
+    // settles all but the imported names. Those need the slower one.
+    const here = endsOf("wantedInputRead");
+    const isImported = here.some(({ leaf }) => leaf.end.is === "import");
+    return (isImported ? endsOf("wantedSource") : here).some(
+      ({ node, leaf }) =>
+        node !== null &&
+        !leaf.conversions.some((name) => NUMBER_GLOBALS.has(name)) &&
+        (isSpelled(node) ||
+          (leaf.end.is === "parameter" && this.isEnvironmentValue(node))),
+    );
   }
 
   /**

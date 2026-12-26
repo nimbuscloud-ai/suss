@@ -258,6 +258,8 @@ export interface UrlTarget {
   readonly unreadName?: string;
   /** True for the empty string. It gives no path or host, the same as a URL suss could not read. */
   readonly empty?: boolean;
+  /** The holes in the path that are environment variables, whose values may have slashes in them. */
+  readonly fromEnvironment?: readonly string[];
 }
 
 export type { FieldReading };

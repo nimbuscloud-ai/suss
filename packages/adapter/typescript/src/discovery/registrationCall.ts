@@ -419,11 +419,7 @@ function firstPlaced(
   return placed?.routeInfo ?? null;
 }
 
-interface RouteAt {
-  /** Null when suss couldn't read it. */
-  method: string | null;
-  path: string;
-}
+type RouteAt = OptionsRoute & { path: string };
 
 /** What `unitsFromOptions` needs to know about the call its options are in. */
 interface OptionsCall {
@@ -520,7 +516,7 @@ const ANY_PATH = pathsUnder("");
 
 /** Where a route is served. One whose path wasn't read keeps its method, and may be anywhere under its router's mounts. */
 function placedRoute(
-  { method, path }: OptionsRoute,
+  { method, path, unreadParts }: OptionsRoute,
   placed: OptionsCall["placed"],
 ): RoutePlacement[] {
   return path === null
@@ -533,7 +529,11 @@ function placedRoute(
           },
         },
       ]
-    : placed({ method, path });
+    : placed({
+        method,
+        path,
+        ...(unreadParts === undefined ? {} : { unreadParts }),
+      });
 }
 
 /** The paths a route fits when it's served at one of these places, unless one of them says nothing about where it is. */
@@ -749,7 +749,7 @@ function declinedRegistration(
       ...(route === null
         ? {}
         : {
-            routeInfo: { method: route.method, path: null },
+            routeInfo: { ...route, path: null },
             unreadPath: {
               why: `suss can't tell which of ${receiver.candidates} apps this route is on`,
               ...(route.path === null
@@ -1033,7 +1033,7 @@ export function routePlacements(
   if (unread) {
     const why = `${routeWhere(written)} is on a router mounted under itself, or in more places than suss lists`;
     placed.push({
-      routeInfo: { method: written.method, path: null },
+      routeInfo: { ...written, path: null },
       unreadBinding: `${why}, so this route has no path and doesn't pair with anything`,
       unreadPath: { why, fits: [pathsEndingIn(written.path)] },
     });
@@ -1978,7 +1978,7 @@ function extractRouteInfoFromBinding(
 
   return {
     method: methodRegistered(args, methodName, binding.method, resolution),
-    path: routePatternFromArgument(pathArg, resolution) ?? null,
+    ...routePatternFromArgument(pathArg, resolution),
   };
 }
 

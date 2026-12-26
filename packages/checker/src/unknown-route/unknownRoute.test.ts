@@ -707,6 +707,32 @@ describe("a service with a route suss couldn't read in full", () => {
     ]);
   });
 
+  it("lists a call to the wider path a route may have, and still reports one that fits none", () => {
+    const pages = route("GET", "/pages{name}", { file: "src/pages.ts" });
+    pages.metadata = withHttpMetadata(pages.metadata, {
+      unreadPath: { why: WHY, fits: ["/pages*"] },
+    });
+
+    expect(
+      outcomeOf(
+        [pages],
+        [
+          ["loadHelp", "GET", "/pages/help"],
+          ["loadPage", "GET", "/page"],
+          ["sendHelp", "POST", "/pages/help"],
+        ],
+      ),
+    ).toEqual({
+      reported: [
+        ["sendHelp", "error", "high"],
+        ["loadPage", "error", "high"],
+      ],
+      listed: [
+        [["GET /pages{name}: GET /pages*"], ["loadHelp: GET /pages/help"]],
+      ],
+    });
+  });
+
   it("lists each route once, with the routes that may take the same calls together", () => {
     const { listed } = outcomeOf(
       [
@@ -939,6 +965,101 @@ describe("a call whose method suss could not read", () => {
   });
 });
 
+describe("a call with a value the deployment sets in its path", () => {
+  const WHY = "the deployment sets `AREA`, and the value may contain a slash";
+  const toArea = (path: string, fits: string[], method = "GET") => {
+    const call = client("loadArea", method, path);
+    call.metadata = withHttpMetadata(call.metadata, {
+      unreadPath: { why: WHY, fits },
+    });
+    return call;
+  };
+  const reported = (...summaries: BehavioralSummary[]) =>
+    findingsOf(summaries).map(({ severity, confidence }) => ({
+      severity,
+      ...confidence,
+    }));
+  const low = (...reasons: string[]) => [
+    { severity: "error", level: "low", reasons },
+  ];
+  const then = (what: string) => `${WHY}; ${what} may serve the call then`;
+
+  it("is reported at low confidence when a route takes it once the value contains a slash", () => {
+    expect(
+      reported(
+        route("GET", "/api/sales/eu/orders", { file: "src/handlers.ts" }),
+        statement("nextjs"),
+        toArea("/api/{AREA}/orders", ["/api/{AREA+}/orders"]),
+      ),
+    ).toEqual(low(then("GET /api/sales/eu/orders at src/handlers.ts:1")));
+  });
+
+  it("is reported at high confidence when no route takes it, whatever the value is", () => {
+    const wider = ["/api/{AREA+}/orders"];
+    expect(
+      reported(
+        route("GET", "/api/sales/eu/orders"),
+        route("GET", "/api/sales/eu/lines"),
+        statement("nextjs"),
+        toArea("/api/{AREA}/orders", wider, "POST"),
+        toArea("/api/{AREA}/invoices", ["/api/{AREA+}/invoices"]),
+      ).map(({ level }) => level),
+    ).toEqual(["high", "high"]);
+  });
+
+  it("counts a route suss couldn't read, and something beside the routes, that takes it then", () => {
+    const reports = route("GET", "/reports");
+    reports.identity.boundaryBinding = restBinding({
+      transport: "http",
+      recognition: "nextjs",
+      method: "GET",
+      path: null,
+    });
+    reports.metadata = withHttpMetadata(reports.metadata, {
+      unreadPath: { why: "unread", fits: ["/api/old/v1/{path*}/orders"] },
+    });
+    const call = toArea("/api/{AREA}/orders", ["/api/{AREA+}/orders"]);
+    const besides = (...entries: ServedBesideEntry[]) =>
+      reported(route("GET", "/health"), statement("nextjs", entries), call);
+
+    expect(reported(reports, statement("nextjs"), call)).toEqual(
+      low(then("GET /api/old/v1/{path*}/orders at app/reports/route.ts:1")),
+    );
+    expect(
+      besides({
+        ...beside("rewrite", { pattern: "^/api/old/[^/]+/orders$" }),
+        written: "/api/old/:version/orders",
+      }),
+    ).toEqual(
+      low(then("the rewrite `/api/old/:version/orders` at next.config.js:3")),
+    );
+    expect(besides(beside("mount", { path: "/api/old/v1/orders" }))).toEqual(
+      low(then("the mount at next.config.js:3")),
+    );
+    expect(besides(beside("unread", { path: "/api/old/v1/orders" }))).toEqual(
+      low(then("the route suss couldn't read at next.config.js:3")),
+    );
+  });
+
+  it("gives one reason for a rule that covers it either way", () => {
+    const rule = {
+      ...beside("redirect", { pattern: "^/api/.+/orders$" }),
+      mayNotServe: "it asks for more than the path",
+    };
+    expect(
+      reported(
+        route("GET", "/health"),
+        statement("nextjs", [rule]),
+        toArea("/api/{AREA}/orders", ["/api/{AREA+}/orders"]),
+      ),
+    ).toEqual(
+      low(
+        "the redirect at next.config.js:3 may serve this call: it asks for more than the path",
+      ),
+    );
+  });
+});
+
 describe("a call whose service suss cannot settle", () => {
   it("is listed as unchecked when the code making it serves no routes", () => {
     const result = checked([
@@ -1070,6 +1191,30 @@ describe("a call whose base URL the deployment fills in", () => {
     ).toEqual([]);
     expect(result.unchecked.routes.map((u) => u.reason)).toEqual([
       expect.stringContaining("services/billing"),
+    ]);
+  });
+
+  it("is tried under that base with a wider path when the deployment sets a part of the path too", () => {
+    const call = client("loadArea", "GET", "{API_URL}/{AREA}/totals", {
+      workspace: "storefront",
+      file: "web/area.ts",
+    });
+    call.metadata = withHttpMetadata(call.metadata, {
+      unreadPath: { why: "set there", fits: ["{API_URL}/{AREA+}/totals"] },
+    });
+    const findings = findingsOf([
+      ...backend(),
+      call,
+      runtime({ API_URL: "http://localhost:4000" }),
+    ]);
+
+    expect(findings.map((f) => f.confidence)).toEqual([
+      {
+        level: "low",
+        reasons: [
+          "set there; GET /orders/{id}/totals at server.ts:1 may serve the call then",
+        ],
+      },
     ]);
   });
 
