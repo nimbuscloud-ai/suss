@@ -333,6 +333,79 @@ describe("resolving a value across a Ruby file", () => {
     resolveValues(db, [nameKey]);
     expect(writtenValueOf(db, nameKey)).toBe(String(placeholder?.[0]));
   });
+
+  /** What the last `read` in the source is written as, as text. */
+  async function lastReadIn(source: string, read: string) {
+    const db = await factsFor(source);
+    const start = source.lastIndexOf(read);
+    const key = `f.rb:${start}-${start + read.length}`;
+    resolveValues(db, [key]);
+    const written = writtenValueOf(db, key);
+    const place = written?.slice("f.rb:".length).split("-") ?? null;
+    return place === null
+      ? null
+      : source.slice(Number(place[0]), Number(place[1]));
+  }
+
+  it("has no single value where a guard writes something it can't read", async () => {
+    const source = [
+      "def list(request)",
+      '  path = "/orders"',
+      "  path = request.path if request.path",
+      "  get(path)",
+      "end",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "path")).toBeNull();
+  });
+
+  it("settles a name on the text a guard writes over nil", async () => {
+    const source = [
+      "def list(flag)",
+      "  url = nil",
+      '  url = "/orders" if flag',
+      "  get(url)",
+      "end",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "url")).toBe('"/orders"');
+  });
+
+  it("settles a field on the text a method writes over nil or over nothing", async () => {
+    const withFirst = (...first: string[]): string =>
+      [
+        "class Orders",
+        ...first,
+        "  def open",
+        '    @url = "/orders"',
+        "  end",
+        "",
+        "  def list",
+        "    get(@url)",
+        "  end",
+        "end",
+      ].join("\n");
+
+    const startsAsNil = ["  def initialize", "    @url = nil", "  end", ""];
+    expect(await lastReadIn(withFirst(...startsAsNil), "@url")).toBe(
+      '"/orders"',
+    );
+    expect(await lastReadIn(withFirst("  attr_reader :url", ""), "@url")).toBe(
+      '"/orders"',
+    );
+  });
+
+  it("has no single value where a block writes an outer name with its own parameter", async () => {
+    const source = [
+      "def list",
+      '  path = "/outer"',
+      '  ["/a"].each { |one| path = one }',
+      "  get(path)",
+      "end",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "path")).toBeNull();
+  });
 });
 
 /** A whole run's facts, so a constant read reaches the class it refers to. */

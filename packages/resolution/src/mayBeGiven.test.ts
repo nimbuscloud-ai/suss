@@ -16,12 +16,14 @@ const PROPERTY_SEED = Number(process.env.SUSS_FUZZ_SEED) || 20261226;
 
 const COMPLETE = [...RESOLUTION_RULES, ...RESOLUTION_QUESTIONS];
 
-/** A small program: functions with one parameter each, other names for values, and calls. */
+/** A small program: functions with one parameter each, other names for values, names with several writes, and calls. */
 interface Written {
   /** What each function returns. Its parameter is `<function>#n`. */
   readonly returns: Readonly<Record<string, readonly string[]>>;
   /** What each name is another name for. */
   readonly names: ReadonlyArray<readonly [string, string]>;
+  /** Each write of a name that has several. */
+  readonly writes?: ReadonlyArray<readonly [string, string]>;
   readonly calls: readonly Call[];
 }
 
@@ -33,17 +35,28 @@ interface Call {
 
 const LITERALS = ["200", "404"];
 const UNREADABLE = "request.code";
+const NOTHING_YET = "None";
 const NAMES = ["x", "y", "z"];
+const WRITTEN_AGAIN = ["path", "status"];
 const FUNCTIONS = ["f", "g", "h"];
 const PARAMETERS = FUNCTIONS.map((one) => `${one}#n`);
 const CALLS = ["call0", "call1", "call2", "call3", "call4"];
-const KEYS = [...LITERALS, UNREADABLE, ...NAMES, ...PARAMETERS, ...CALLS];
+const KEYS = [
+  ...LITERALS,
+  UNREADABLE,
+  NOTHING_YET,
+  ...NAMES,
+  ...WRITTEN_AGAIN,
+  ...PARAMETERS,
+  ...CALLS,
+];
 
-function factsOf({ returns, names, calls }: Written): Database {
+function factsOf({ returns, names, writes = [], calls }: Written): Database {
   const db = new Database();
-  for (const literal of LITERALS) {
+  for (const literal of [...LITERALS, NOTHING_YET]) {
     db.add("writtenValue", [literal]);
   }
+  db.add("placeholderValue", [NOTHING_YET]);
 
   for (const [name, results] of Object.entries(returns)) {
     db.add("func", [name]);
@@ -56,6 +69,11 @@ function factsOf({ returns, names, calls }: Written): Database {
 
   for (const [name, value] of names) {
     db.add("binds", [name, value]);
+  }
+
+  for (const [name, value] of writes) {
+    db.add("mayHold", [name, value]);
+    db.add("writesAllStated", [name]);
   }
 
   calls.forEach(({ runs, passes, byKeyword }, at) => {
@@ -129,9 +147,18 @@ function isPassedUnread(db: Database, place: string): boolean {
     );
 }
 
+/** Whether some write of this name gives it something that can't be read. */
+const isWrittenUnread = (db: Database, place: string): boolean =>
+  db.has("writesAllStated", [place]) &&
+  secondOf(db, "mayHold", place).some(
+    (given) =>
+      secondOf(db, "isWrittenAs", given).length === 0 &&
+      !db.has("placeholderValue", [given]),
+  );
+
 function slowAnswersFor(db: Database, key: string): string[] {
-  const isUnsure = [...placesBehind(db, key)].some((place) =>
-    isPassedUnread(db, place),
+  const isUnsure = [...placesBehind(db, key)].some(
+    (place) => isPassedUnread(db, place) || isWrittenUnread(db, place),
   );
   return isUnsure ? [] : eachWrittenAnswerFor(db, "wantedIsWrittenAs", key);
 }
@@ -167,6 +194,9 @@ const arbWritten: fc.Arbitrary<Written> = fc.record({
     ),
   ),
   names: fc.array(fc.tuple(fc.constantFrom(...NAMES), arbValue), {
+    maxLength: 5,
+  }),
+  writes: fc.array(fc.tuple(fc.constantFrom(...WRITTEN_AGAIN), arbValue), {
     maxLength: 5,
   }),
   calls: fc.array(
@@ -246,5 +276,25 @@ describe("what a value may have been given on its way", () => {
     expect(
       readOfParameter([{ runs: "f", passes: "200" }, unreadable, unreadable]),
     ).toEqual([]);
+  });
+
+  it("checks a parameter as a write where a call passes it on as well", () => {
+    // `path` is 200 or what `f` was called with, and nothing calls `f`. `g`
+    // is passed the same parameter, which makes no claim about `g`'s own.
+    const written: Written = {
+      returns: { f: [], g: [] },
+      names: [["x", "g#n"]],
+      writes: [
+        ["path", "200"],
+        ["path", "f#n"],
+      ],
+      calls: [
+        { runs: "g", passes: "path" },
+        { runs: "g", passes: "f#n" },
+      ],
+    };
+    const [together] = askedBothWays(written);
+    expect(together).toEqual(slowAnswersOf(derivedInFull(written)));
+    expect(together?.x).toEqual([]);
   });
 });

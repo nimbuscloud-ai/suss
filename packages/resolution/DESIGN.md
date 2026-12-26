@@ -196,8 +196,6 @@ builtAgain(x, y)            x and y are two writes to one name that
                             build the same thing, y the later one. When
                             both are answers, answersFor sets x aside,
                             and no rule reads it
-passedOrWritten(p)          a read of the parameter p can have what a
-                            caller passed or what a later write gave it
 fallbackBranch(x, b)        x is a fallback expression, a || b or
                             a ?? b, or a or b in Python and Ruby, and b
                             is one of its branches. Python also states
@@ -2585,14 +2583,14 @@ through has a caller passing an argument that settles on nothing.
 second row with `read` when the rules can read `y`, or when `y` is a
 parameter of the caller.
 
-`givenThrough(x, y, known)` collects these rows from every place an
-`isWrittenAs` answer for `x` can come through. It takes the value steps
-from `x`, and the step from a call into its function's returns, which
-are the two ways `isWrittenAs` reaches an answer. It stops at a call the
-walk reaches, as `isWrittenAs` does: that call is the answer, and a
-reader asks about it separately. The rows of all the places are in one
-relation, so a value's way is followed once, and not once more for each
-thing that's known about an argument.
+`givenThrough(x, p, y, known)` collects these rows from every place `p`
+an `isWrittenAs` answer for `x` can come through. It takes the value
+steps from `x`, and the step from a call into its function's returns,
+which are the two ways `isWrittenAs` reaches an answer. It stops at a
+call the walk reaches, as `isWrittenAs` does: that call is the answer,
+and a reader asks about it separately. The rows of all the places are in
+one relation, so a value's way is followed once, and not once more for
+each thing that's known about an argument.
 
 Each written-as question keeps the rows of the value it asks about in
 `wantedGiven`. It asks for them only when the value has an answer, since
@@ -2600,14 +2598,6 @@ there's nothing to refuse otherwise. `writtenAnswersFor` gives no answer
 when something has a `given` row and no `read` row. The check is in the
 reader for the same reason as the check on a call's returns: the demand
 rewrite refuses the negation a rule would need.
-
-A parameter can also be written again in its own function, as in
-`if path is None: path = "/orders"`. A read after that has either what
-the caller passed or `/orders`. When suss doesn't know any caller, the
-only answer the rules can give is `/orders`, and the parameter can still
-be anything. The adapter states `passedOrWritten(p)` for such a
-parameter. `givenAt` then has a `given` row for the parameter itself,
-and a `read` row once a call passes it something the rules can read.
 
 A caller that passes on its own parameter makes no claim, as for types.
 The difference from types is that every parameter on the way is
@@ -2638,6 +2628,37 @@ more than it saved: a helper's `db_session.query(...)`, whose one
 caller builds a session and whose other caller opens one from a
 project context manager, lost its storage read. So only the
 written-value relation, `wantedIsWrittenAs`, gets the check.
+
+## A write that gives something the rules can't read
+
+A name with several writes has the same problem as a parameter with
+several callers:
+
+```python
+path = "/orders"
+if request.path:
+    path = request.path
+client.get(path)
+```
+
+The read has `/orders` or whatever came with the request. Nothing says
+what `request.path` is written as, so `isWrittenAs` gives `/orders` as
+the only answer, and a single-answer reader would take it for every run.
+
+So `mayBeGiven(p, y)` has a row for each write of a name with several,
+beside the ones for arguments, and the rest of the check is the same. A
+placeholder counts as read here, because it's set aside once the name
+has another answer. `writtenValuesOf` still lists every answer.
+
+The same value can be a write of one name and an argument for a
+parameter, and only the argument may be the caller's own parameter. So
+the rows say where a value was given, and the reader looks for a `read`
+row at the same place.
+
+A parameter that its own function writes again, as in
+`if path is None: path = "/orders"`, is one of these writes. It counts
+as read once a call passes it something the rules can read, so without
+a known caller the read has no single value.
 
 ## The anchor behind a receiver
 

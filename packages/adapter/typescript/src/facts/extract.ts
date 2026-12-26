@@ -78,6 +78,7 @@ import {
   forEachDescendantWhere,
   statementsOfKind,
 } from "../walk/rawDescent.js";
+import { writesUndefined } from "../walk/undefinedValue.js";
 import { climbSyntax, peelValue, VALUE_WRAPPER_KINDS } from "../walk/unwrap.js";
 import {
   type BodyPropertyWrites,
@@ -1172,6 +1173,11 @@ export function emitValue(
     if (table.unasked?.leave(expression) !== true) {
       emitReferenceFacts(db, table, expression);
     }
+    return id;
+  }
+
+  if (writesUndefined(expression)) {
+    fact(db, "placeholderValue", id);
     return id;
   }
 
