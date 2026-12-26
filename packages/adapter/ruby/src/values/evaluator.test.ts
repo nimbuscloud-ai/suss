@@ -989,6 +989,68 @@ describe("branches and choices", () => {
     ).toBe("/after");
   });
 
+  describe.each([
+    [
+      "a begin's",
+      (lines: string[]) => [
+        "  begin",
+        ...lines.map((line) => `  ${line}`),
+        "  end",
+      ],
+    ],
+    ["a method's own", (lines: string[]) => lines],
+  ])("%s ensure", (_, around) => {
+    it.each([
+      ["returns", ['return "a"'], ['return "b"'], ["b"]],
+      ["ends on a value", ['"a"'], ['"b"'], ["a"]],
+      ["returns on some paths", ['"a"'], ['return "b" if flag'], ["a", "b"]],
+      ["returns after a raise", ['raise "off"'], ['return "b"'], ["b"]],
+      [
+        "returns a name the body sets",
+        ['code = "c"', "return code"],
+        ["return code"],
+        ["c"],
+      ],
+      ["sets a name the body gave", ["code"], ['code = "b"'], ["a"]],
+    ])(
+      "gives what the method does when it %s",
+      async (_label, steps, cleanup, given) => {
+        const indented = (lines: string[]) =>
+          lines.map((line) => `    ${line}`);
+        const value = await subjectOf(
+          [
+            "def pick(flag)",
+            '  code = "a"',
+            ...around([...indented(steps), "  ensure", ...indented(cleanup)]),
+            "end",
+            "subject = pick(x)",
+          ].join("\n"),
+        );
+        expect(literalsOf(value, 9)).toEqual(given);
+      },
+    );
+  });
+
+  it("reads a name in a method's own ensure as each return left it", async () => {
+    const tree = await parseRuby(
+      [
+        "def pick(flag)",
+        '  code = "a"',
+        "  if flag",
+        '    code = "b"',
+        "    return code",
+        "  end",
+        '  code = "c"',
+        "ensure",
+        "  subject = code",
+        "end",
+      ].join("\n"),
+    );
+    const inEnsure = nodeWithText(tree.rootNode, "subject = code");
+    const read = inEnsure === null ? null : field(inEnsure, "right");
+    expect(read && literalsOf(evaluatedValue(read), 9)).toEqual(["b", "c"]);
+  });
+
   it("follows an elsif chain", async () => {
     expect(
       await literal(

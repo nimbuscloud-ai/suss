@@ -76,6 +76,7 @@ const INNER: Record<
   block: (shape) => (shape.kind === "block" ? [shape.body] : []),
   loop: (shape) => (shape.kind === "loop" ? [shape.body] : []),
   branch: (shape) => (shape.kind === "branch" ? shape.arms : []),
+  try: (shape) => (shape.kind === "try" ? [shape.steps, shape.cleanup] : []),
   declare: () => [],
   assign: () => [],
   expression: () => [],

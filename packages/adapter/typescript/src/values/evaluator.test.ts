@@ -416,6 +416,57 @@ describe("statements", () => {
     ).toBe("/b/c/d");
   });
 
+  it.each([
+    ["returns", `try { return "a"; } finally { return "b"; }`, ["b"]],
+    [
+      "returns on some paths",
+      `try { return "a"; } finally { if (flag) { return "b"; } }`,
+      ["a", "b"],
+    ],
+    [
+      "returns after a throw",
+      `try { throw new Error(); } finally { return "b"; }`,
+      ["b"],
+    ],
+    [
+      "returns a name the body sets",
+      `let code = "a"; try { code = "b"; return code; } finally { return code; }`,
+      ["b"],
+    ],
+    [
+      "sets a name the body returned",
+      `let code = "a"; try { return code; } finally { code = "b"; }`,
+      ["a"],
+    ],
+    [
+      "changes an object the body returned",
+      `const sent = { code: "a" }; try { return sent.code; } finally { sent.code = "b"; }`,
+      ["a"],
+    ],
+    [
+      "returns inside another",
+      `try { try { return "a"; } finally { return "b"; } } finally { return "c"; }`,
+      ["c"],
+    ],
+    [
+      "leaves a switch of its own",
+      `try { return "a"; } finally { switch (flag) { case true: break; default: break; } }`,
+      ["a"],
+    ],
+    [
+      "leaves a labeled block of its own",
+      `try { return "a"; } finally { cleanUp: { break cleanUp; } }`,
+      ["a"],
+    ],
+  ])("gives what a function returns when its finally %s", (_, body, given) => {
+    const value = subjectOf(`
+      declare const input: boolean;
+      function pick(flag: boolean) { ${body} }
+      export const subject = pick(input);
+    `);
+    expect(literalsOf(value, 9)).toEqual(given);
+  });
+
   it("reads destructured names as unknown", () => {
     const value = subjectOf(`
       declare const pair: { a: string; b: string[] };

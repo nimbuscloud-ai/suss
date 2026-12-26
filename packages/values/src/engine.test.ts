@@ -6,6 +6,7 @@ import { parameter } from "./language.js";
 import {
   array,
   assign,
+  attempt,
   block,
   branch,
   call,
@@ -37,6 +38,7 @@ import {
   hole,
   holePiece,
   literalOf,
+  literalsOf,
   overUnread,
   type Piece,
   sequence,
@@ -362,6 +364,140 @@ describe("Evaluator", () => {
       const target = call(null, "helper", [], { calls: helper });
       module([helper, expr(target)]);
       expect(evaluate(target)).toEqual(hole("value"));
+    });
+  });
+
+  describe("a try whose cleanup may leave", () => {
+    /** What a call to a function with these statements gives, as each text it may be. */
+    const given = (...statements: TestNode[]): readonly string[] => {
+      const helper = fn(["flag", "other"], statements);
+      const target = call(null, "helper", [name("input"), name("input")], {
+        calls: helper,
+      });
+      module([helper, expr(target)]);
+      return literalsOf(evaluate(target), 9) ?? [];
+    };
+
+    it("gives what the cleanup returns, whatever the steps did", () => {
+      expect(given(attempt([ret(lit("a"))], [ret(lit("b"))]))).toEqual(["b"]);
+      expect(given(attempt([throws()], [ret(lit("b"))]))).toEqual(["b"]);
+      expect(
+        given(attempt([opaque()], [ret(lit("b"))]), ret(lit("c"))),
+      ).toEqual(["b"]);
+      expect(given(attempt([ret(lit("a"))], [throws()]))).toEqual([]);
+    });
+
+    it("keeps both when the cleanup returns on some paths", () => {
+      const sometimes = () => branch(name("flag"), [ret(lit("b"))], []);
+      expect(given(attempt([ret(lit("a"))], [sometimes()]))).toEqual([
+        "a",
+        "b",
+      ]);
+      expect(given(attempt([], [sometimes()]), ret(lit("c")))).toEqual([
+        "b",
+        "c",
+      ]);
+      expect(
+        given(
+          attempt([branch(name("other"), [ret(lit("a"))], [])], [sometimes()]),
+          ret(lit("c")),
+        ),
+      ).toEqual(["a", "b", "c"]);
+    });
+
+    it("runs a try inside another from the inside out", () => {
+      expect(
+        given(
+          attempt([attempt([ret(lit("a"))], [ret(lit("b"))])], [ret(lit("c"))]),
+        ),
+      ).toEqual(["c"]);
+      expect(
+        given(
+          declare({ code: lit("a") }),
+          attempt(
+            [
+              attempt(
+                [ret(name("code"))],
+                [
+                  assign(name("code"), lit("b")),
+                  branch(name("flag"), [ret(lit("c"))], []),
+                ],
+              ),
+            ],
+            [ret(name("code"))],
+          ),
+        ),
+      ).toEqual(["b"]);
+    });
+
+    it("reads a name in the cleanup as each return and each throw left it", () => {
+      const target = name("code");
+      const helper = fn(
+        ["flag", "other"],
+        [
+          declare({ code: lit("a") }),
+          attempt(
+            [
+              branch(
+                name("flag"),
+                [assign(name("code"), lit("b")), ret(null)],
+                [],
+              ),
+              branch(
+                name("other"),
+                [assign(name("code"), lit("c")), throws()],
+                [],
+              ),
+              assign(name("code"), lit("d")),
+            ],
+            [expr(target), ret(name("code"))],
+          ),
+        ],
+      );
+      module([helper]);
+      expect(literalsOf(evaluate(target), 9)).toEqual(["b", "c", "d"]);
+    });
+
+    it("leaves what a return changed out of the statements after the try", () => {
+      const target = name("code");
+      module([
+        fn(
+          ["flag", "other"],
+          [
+            declare({ code: lit("a") }),
+            attempt(
+              [
+                branch(
+                  name("flag"),
+                  [assign(name("code"), lit("b")), ret(null)],
+                  [],
+                ),
+              ],
+              [branch(name("other"), [ret(null)], [])],
+            ),
+            expr(target),
+          ],
+        ),
+      ]);
+      expect(literalOf(evaluate(target))).toBe("a");
+    });
+
+    it("keeps a record the cleanup returns", () => {
+      const helper = fn(
+        [],
+        [
+          attempt(
+            [ret(record({ method: lit("GET") }))],
+            [ret(record({ method: lit("PUT") }))],
+          ),
+        ],
+      );
+      const target = member(
+        call(null, "helper", [], { calls: helper }),
+        "method",
+      );
+      module([helper, expr(target)]);
+      expect(literalOf(evaluate(target))).toBe("PUT");
     });
   });
 
