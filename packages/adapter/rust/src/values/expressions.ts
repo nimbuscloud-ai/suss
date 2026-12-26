@@ -478,6 +478,8 @@ const EXPRESSIONS: Readonly<Record<string, Lower>> = {
       ? constructed(node, "variant", [])
       : { kind: "name", text: identifierName(node.text) },
   self: () => ({ kind: "name", text: "self" }),
+  // `()` is what a function that gives nothing gives.
+  unit_expression: () => ({ kind: "literal", value: undefined }),
   scoped_identifier: pathExpression,
   field_expression: fieldExpression,
   call_expression: callExpression,
@@ -524,6 +526,12 @@ const DERIVED: Partial<Record<DerivedKind, (node: Derived) => Lowered>> = {
   variant: (node) => literal(variantName(node.node)),
   tempRead: (node) => ({ kind: "name", text: tempName(node.node) }),
   argument: (node) => ({ kind: "name", text: argumentName(node.index) }),
+  applied: ({ reads }) => ({
+    kind: "call",
+    callee: { receiver: null, name: null, origin: () => null },
+    args: elementsOf(reads === null ? [] : [reads]),
+    constructs: false,
+  }),
   construct: (node) => {
     const count = requiredField(node.node, "body").childrenForFieldName(
       "type",

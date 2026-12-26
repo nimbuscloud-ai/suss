@@ -514,9 +514,10 @@ of the whole value.
 
 A pack declared with `@suss/recognize` asks the ops in
 `@suss/recognize/ops` about calls and values, and the ops ask the fact
-source. `bindRustProject(db, { files, facts, words })` readies the
+source. `bindRustProject(db, { files, facts, words, rows })` readies the
 evaluator and the fact source for a run, and `factSourceOf(db)` gives
-the one fact source the run shares.
+the one fact source the run shares. `rustPackRows(packs)` gives the
+`rows`, what the value engine reads the packs' responses as.
 
 ```rust
 use axum::{routing::{self, get}, Router};
@@ -609,6 +610,50 @@ same name wins over a glob and `#[macro_use]`, whichever crate of the
 workspace defines it. The path conditions in `rustBodyPaths` don't ask
 `rustErrorReturnAt` yet, so they read both macros as ordinary calls.
 
+### What a handler sends
+
+```rust
+async fn show(Path(id): Path<u32>, State(db): State<Db>) -> Result<Json<Order>, AppError> {
+    let order = db.find(id).await?.ok_or(AppError::Missing)?;
+    Ok(Json(order))
+}
+```
+
+A web pack's `responses` says what its library makes a response from:
+the trait that turns a value into one, the types and functions with a
+status of their own, the builder, and the types that only add headers.
+The value engine then reads a response as a value with a status in it.
+It follows a status through helpers, names and the arms of a `match`
+the way it follows any other value.
+
+`rustResponseBranches(fn, file, run, sent)` gives a branch for each
+response on each path of `rustBodyPaths`.
+
+| The path ends with | What it sends |
+|---|---|
+| A returned value | The value's status. A tuple sends the status it starts with, or for headers, what the last part has. |
+| Nothing, or `Ok(())` | The library's status for a value that states none, 200 in axum. |
+| `Err(e)` | What `e` sends. axum sends a string in an `Err` with 200. |
+| `?` | What the error sends, after `map_err`, `ok_or` or `ok_or_else`, or after the `From` impl for the error's type. |
+| A `Result` from a call | One branch for `Ok` and one for `Err`. |
+| `panic!` | A `throw`, with no status. |
+
+A value of the project's own type goes through the `into_response` its
+impl writes, with `self` as the value, so `Err(AppError::Missing)` sends
+the status of that arm. A `#[from]` on a variant's field counts as a
+`From` impl.
+
+When suss can't read the value, the declared type can still give the
+status: a `Json<Order>` is a 200 whatever it was built from. The type's
+own `into_response` gives one only when it sends the same status for all
+of its values. Otherwise the branch has a status that isn't known, with
+the expression it comes from. When a status is one of several, there is
+a branch for each, and all of them say that suss can't tell which one a
+request gets.
+
+The body of a branch is the JSON of what `Json(..)` is given, or of the
+`T` in a declared `Json<T>`. It is text for a string.
+
 ### What a pack can't read yet
 
 - `forksOf` and `takingArms` are left out, so a request whose URL
@@ -631,6 +676,10 @@ workspace defines it. The path conditions in `rustBodyPaths` don't ask
   lock, and isn't followed to what its closure returns.
 - A parameter declared as a primitive, `count: u64`, has no type key, so
   a JSON body with one in it reads that entry as unknown.
+- An error that a `?` converts with an impl of `Into`, or with a `From`
+  impl a macro of the project writes, has a status that isn't known.
+- The conditions of a response are the source's own text, so two of them
+  are never compared as the same test.
 - A chain that leaves the router, as in
   `app.oneshot(req).headers().get("etag")`, is still read by its method
   names, so a table whose roles include `get` claims a route there.

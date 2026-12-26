@@ -28,6 +28,7 @@ import { attributedItem, attributesIn } from "./macros/attributes.js";
 import { macroPathOf } from "./macros/forms.js";
 import { boundName, usePathsOf } from "./modules.js";
 import { macroReading } from "./values/macros.js";
+import { responseRows } from "./values/responses.js";
 
 import type { Effect } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -42,9 +43,11 @@ import type {
   PackUnit,
 } from "@suss/recognize/ops";
 import type { PackWords, UnwrapsByName } from "@suss/resolution";
+import type { Row } from "@suss/values";
 import type { RustParsedFile } from "./facts/names.js";
 import type { MacroDeclaration, MacroReading } from "./macros/forms.js";
 import type { RustNode } from "./parser.js";
+import type { RustResponseWords } from "./values/responses.js";
 
 export interface RustPack extends DeclaredPack {
   /** Functions the library exports that hand back the argument at `argument`, as `tokio::sync::Mutex`'s `new` does. */
@@ -55,6 +58,8 @@ export interface RustPack extends DeclaredPack {
   readonly macros?: readonly MacroDeclaration[];
   /** The library's macros that return an error from the function they are called in, as anyhow's `bail!` does. */
   readonly errorReturns?: readonly ErrorReturningMacro[];
+  /** What the library sends as a response, for a web framework. */
+  readonly responses?: RustResponseWords;
 }
 
 /** A macro that returns an `Err` early. */
@@ -81,6 +86,13 @@ export function rustPackWords(packs: readonly RustPack[]): PackWords {
     unwrapsByName: packs.flatMap((pack) => pack.transparentWrappers ?? []),
     returnsReceiver: packs.flatMap((pack) => pack.returnsReceiver ?? []),
   };
+}
+
+/** What the calls of the packs' libraries give the value engine, for `bindRustProject` to hand on. */
+export function rustPackRows(packs: readonly RustPack[]): Row[] {
+  return packs.flatMap((pack) =>
+    pack.responses === undefined ? [] : responseRows(pack.responses),
+  );
 }
 
 /** One route table a pack declares. */

@@ -71,7 +71,7 @@ import type { Database } from "@suss/datalog";
 import type { EffectArg, FactSource, ValueForm } from "@suss/extractor";
 import type { Codec } from "@suss/recognize/ops";
 import type { PackWords } from "@suss/resolution";
-import type { Value } from "@suss/values";
+import type { Row, Value } from "@suss/values";
 import type { RustFacts } from "./facts/modules.js";
 import type { RustParsedFile } from "./facts/names.js";
 import type { JsonValue } from "./macros/json.js";
@@ -87,6 +87,10 @@ export type RustFactSource = FactSource & {
   itemOfType(type: RustNode): RustNode | null;
   /** The one type the value at the key is declared as, as written, `Vec<Order>` included, or null. */
   declaredTypeOf(key: string): RustNode | null;
+  /** The key of a node of the project's files, or null for a node of any other tree. */
+  keyOf(node: RustNode): string | null;
+  /** The JSON serde writes for a value of a written type. */
+  jsonShapeOf(type: RustNode): TypeShape;
 };
 
 /** The parsed files and the facts stated about them. */
@@ -95,6 +99,8 @@ export interface RustBoundProject {
   readonly facts: RustFacts;
   /** What the run's packs say their libraries' calls give back, as `rustPackWords` collects it. */
   readonly words?: PackWords;
+  /** What the value engine reads the packs' libraries' calls as, as `rustPackRows` collects it. */
+  readonly rows?: readonly Row[];
 }
 
 interface BoundProject {
@@ -285,6 +291,13 @@ export function boundRootsOf(db: Database): ReadonlyMap<string, RustNode> {
 }
 
 const NO_ROOTS: ReadonlyMap<string, RustNode> = new Map();
+
+/** The impl blocks of each struct, enum and trait of the bound project, by the item's key. */
+export function boundImplBlocksOf(db: Database): RustFacts["implBlocks"] {
+  return projects.get(db)?.implBlocks ?? NO_BLOCKS;
+}
+
+const NO_BLOCKS: RustFacts["implBlocks"] = new Map();
 
 /** What the values of a JSON body are keyed on. */
 interface JsonNodes {
@@ -515,6 +528,11 @@ export function rustFactSource(db: Database): RustFactSource {
     db,
     itemOfType,
     declaredTypeOf,
+    keyOf: (node) => {
+      const file = fileOf(node);
+      return file === null ? null : nodeKey(file, node);
+    },
+    jsonShapeOf: (type) => typeShape(shapes, type),
     readsMembersAsCalls: true,
     read: () => undefined,
     writtenAs: writtenOrInside,
