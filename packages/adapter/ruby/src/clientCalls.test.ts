@@ -16,6 +16,7 @@ import {
   requestRecognizersOf,
   verbs,
 } from "@suss/recognize";
+import { spanOfKey } from "@suss/resolution";
 
 import {
   hostArguments,
@@ -2384,9 +2385,13 @@ describe("a file with several call sites", () => {
     return { ...run, asked };
   }
 
-  /** The variables among the keys of asked values. */
-  function namesIn(asked: readonly string[]): string[] {
-    return asked.flatMap((key) => key.split("#").slice(1));
+  /** The first line of what is written at each key. */
+  function writtenAt(source: string, keys: readonly string[]): string[] {
+    return keys.map((key) => {
+      const span = spanOfKey(key);
+      const written = span === null ? key : source.slice(span.start, span.end);
+      return written.split("\n")[0] as string;
+    });
   }
 
   it("asks the rules as many times for six sites as for three", async () => {
@@ -2408,32 +2413,33 @@ describe("a file with several call sites", () => {
   });
 
   it("asks about the receiver of a request and of no call to a method no pack reads", async () => {
-    const { result, asked } = await discovered(
-      [
-        "class OrderService",
-        "  def close(order, repository, mailer)",
-        "    lines = order.lines",
-        "    total = lines.total",
-        "    invoice = repository.invoice(total)",
-        "    invoice.save",
-        "    mailer.deliver(invoice)",
-        "  end",
-        "  def cancel(order, stock)",
-        "    stock.release(order)",
-        "    order.cancel",
-        "  end",
-        "  def load",
-        '    connection = HttpClient.build(base: "/orders")',
-        '    connection.get("recent")',
-        "  end",
-        "end",
-      ].join("\n"),
-    );
+    const source = [
+      "class OrderService",
+      "  def close(order, repository, mailer)",
+      "    lines = order.lines",
+      "    total = lines.total",
+      "    invoice = repository.invoice(total)",
+      "    invoice.save",
+      "    mailer.deliver(invoice)",
+      "  end",
+      "  def cancel(order, stock)",
+      "    stock.release(order)",
+      "    order.cancel",
+      "  end",
+      "  def load",
+      '    connection = HttpClient.build(base: "/orders")',
+      '    connection.get("recent")',
+      "  end",
+      "end",
+    ].join("\n");
+    const { result, asked } = await discovered(source);
 
     expect(paths(result)).toEqual(["/orders/recent"]);
-    expect(namesIn(asked)).toEqual(["connection"]);
-    // The other two are what `connection` was written as, and `load`.
-    expect(asked).toHaveLength(3);
+    // `connection` has the key of its value.
+    expect(writtenAt(source, asked)).toEqual([
+      'HttpClient.build(base: "/orders")',
+      "def load",
+    ]);
   });
 });
 

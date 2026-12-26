@@ -1965,9 +1965,10 @@ describe("the member a call is made on, over the facts", () => {
   });
 
   it("says which file the call is in, off its key", () => {
-    expect(opsAt("/app/models.ts:12-40", models()).file?.()).toBe(
-      "/app/models.ts",
-    );
+    const call = "/app/models.ts:12-40";
+    const from = models({}, [["call", call, "db.run"]]);
+
+    expect(opsAt(call, from).file?.()).toBe("/app/models.ts");
   });
 });
 
