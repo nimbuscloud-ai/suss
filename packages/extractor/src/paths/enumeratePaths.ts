@@ -185,17 +185,21 @@ export function entersHandlerOrLoop<Cond>(info: ConditionInfo<Cond>): boolean {
   );
 }
 
+/** How a loop that something in its body ended is described, for the path where nothing did. */
+const NOT_LEFT_BY = {
+  return: "earlyReturn",
+  throw: "earlyThrow",
+  break: "explicit",
+} as const satisfies Record<string, ConditionSource>;
+
 const loopCompletedCond = <Cond>(
   headerText: string,
-  exit: ExitKind,
+  exit: keyof typeof NOT_LEFT_BY,
 ): PathCond<Cond> =>
   fixedCond<Cond>(
-    {
-      sourceText: `loop exited via ${exit ?? "return"}: ${headerText}`,
-      expression: null,
-    },
+    { sourceText: `loop exited via ${exit}: ${headerText}`, expression: null },
     "negative",
-    exit === "throw" ? "earlyThrow" : "earlyReturn",
+    NOT_LEFT_BY[exit],
   );
 
 /** The catch entry condition, stable across languages so transition IDs stay stable. */
@@ -295,13 +299,17 @@ function markStep<Cond, Terminal>(
 
 /**
  * Every direct statement child, across every construct that has one. A
- * callback body counts, so a terminal inside one is found and has this
- * statement as an ancestor.
+ * body of a function in it counts, so a terminal inside one is found and has
+ * this statement as an ancestor.
  */
 function childrenOf<Cond>(
   stmt: StructuredStatement<Cond>,
 ): StatementBlock<Cond> {
-  return [...ownBlocksOf(stmt), ...(stmt.callbacks ?? []).flat()];
+  return [
+    ...ownBlocksOf(stmt),
+    ...(stmt.callbacks ?? []).flat(),
+    ...(stmt.later ?? []).flat(),
+  ];
 }
 
 function ownBlocksOf<Cond>(
@@ -315,7 +323,7 @@ function ownBlocksOf<Cond>(
   if (stmt.kind === "switch") {
     return stmt.groups.flatMap((g) => g.body);
   }
-  if (stmt.kind === "loop") {
+  if (stmt.kind === "loop" || stmt.kind === "block") {
     return stmt.body;
   }
   if (stmt.kind === "try") {
@@ -348,7 +356,7 @@ function hasStrayBreak<Cond>(nodes: StatementBlock<Cond>): boolean {
   });
 }
 
-function exitKindOfList<Cond>(stmts: StatementBlock<Cond>): ExitKind {
+export function exitKindOfList<Cond>(stmts: StatementBlock<Cond>): ExitKind {
   let sawReturn = false;
   for (const stmt of stmts) {
     if (stmt.exitKind === "throw") {
@@ -373,8 +381,8 @@ interface EngineState<Cond, Terminal> {
   caughtThrows: Map<Terminal, (readonly CaughtThrow<Terminal>[])[]>;
   fallthrough: ConditionInfo<Cond>[][];
   pathCount: number;
-  /** The callback bodies and try bodies being walked, innermost last. */
-  open: OpenBody<Cond>[];
+  /** The callback bodies, try bodies, loops and blocks being walked, innermost last. */
+  open: OpenBody<Cond, Terminal>[];
 }
 
 /**
@@ -382,15 +390,37 @@ interface EngineState<Cond, Terminal> {
  * throw inside a callback leaves the callback and not the unit, so its
  * path goes to `exits`, and the enclosing flow picks it up again once the
  * callback is done. A throw in a try body that one of the try's handlers
- * may catch goes to that handler's list in `caught`.
+ * may catch goes to that handler's list in `caught`. A path that jumps out
+ * of a block goes to `left`, and on from the end of the block. A path that
+ * leaves a try with a cleanup waits in `leaving` until the cleanup ran.
  */
-type OpenBody<Cond> =
+type OpenBody<Cond, Terminal> =
   | { readonly kind: "callback"; readonly exits: PathCond<Cond>[][] }
+  | { readonly kind: "loop" }
+  | {
+      readonly kind: "block";
+      readonly site: unknown;
+      readonly left: PathCond<Cond>[][];
+    }
   | {
       readonly kind: "try";
       readonly site: unknown;
       readonly caught: PathCond<Cond>[][][];
+    }
+  | {
+      readonly kind: "cleanup";
+      readonly leaving: WayOut<Cond, Terminal>[];
     };
+
+type ExitStatement<Cond> = Extract<StructuredStatement<Cond>, { kind: "exit" }>;
+
+/** A path from an exit to where the exit goes. */
+interface WayOut<Cond, Terminal> {
+  readonly exit: ExitStatement<Cond>;
+  readonly path: PathCond<Cond>[];
+  /** What the path ends with once it's out, unless a cleanup on the way ends it. */
+  readonly results: readonly Terminal[];
+}
 
 interface Ctx<Cond, Terminal> {
   readonly terminalsByStmt: ReadonlyMap<
@@ -408,6 +438,8 @@ interface Ctx<Cond, Terminal> {
     StructuredStatement<Cond>,
     Map<unknown, PathCond<Cond>>
   >;
+  /** Null when the caller doesn't say. See `StructuredPathConditionsInput`. */
+  readonly isResult: ((terminal: Terminal) => boolean) | null;
   readonly state: EngineState<Cond, Terminal>;
   readonly isAncestorOrSelf: (
     a: StructuredStatement<Cond>,
@@ -471,6 +503,25 @@ function containsCaughtThrow<Cond>(stmt: StructuredStatement<Cond>): boolean {
     return true;
   }
   return childrenOf(stmt).some(containsCaughtThrow);
+}
+
+/** The blocks around these statements that something in them jumps out of. */
+function blocksLeftBy<Cond>(stmts: StatementBlock<Cond>): Set<unknown> {
+  const left = new Set<unknown>();
+  for (const stmt of stmts) {
+    if (stmt.kind === "exit") {
+      if (stmt.exit === "leave" && stmt.site !== undefined) {
+        left.add(stmt.site);
+      }
+      continue;
+    }
+    for (const site of blocksLeftBy(childrenOf(stmt))) {
+      if (stmt.kind !== "block" || site !== stmt.site) {
+        left.add(site);
+      }
+    }
+  }
+  return left;
 }
 
 // ---------------------------------------------------------------------------
@@ -575,22 +626,82 @@ function stepLoop<Cond, Terminal>(
   path: PathCond<Cond>[],
   ctx: Ctx<Cond, Terminal>,
 ): PathCond<Cond>[][] {
+  const header = stmt.condition.sourceText;
   const bodyExit = exitKindOfList(stmt.body);
+  const leavesBlock = blocksLeftBy(stmt.body).size > 0;
 
-  if (containsTerminal(ctx, stmt) || containsCaughtThrow(stmt)) {
-    // A terminal in the body, or a handler a throw there goes into, gets the
-    // path so far, an opaque "some iteration" condition (the loop may never
-    // run), and its own branching. The continuations are dropped here.
-    enumerate(ctx, stmt.body, [
+  if (
+    containsTerminal(ctx, stmt) ||
+    containsCaughtThrow(stmt) ||
+    leavesBlock ||
+    (bodyExit !== null && isInCleanedUpTry(ctx))
+  ) {
+    // Whatever a path gets to from inside the body has the path so far, an
+    // opaque "some iteration" condition (the loop may never run), and its
+    // own branching. The paths to the end of a round are dropped here.
+    inside(ctx, { kind: "loop" }, () =>
+      enumerate(ctx, stmt.body, [...path, loopIterationCond(header)]),
+    );
+  }
+
+  // When nothing leaves it either, the path goes on all the same, since
+  // what the loop does would be on no path otherwise.
+  if (stmt.isEndless === true && (bodyExit !== null || leavesBlock)) {
+    return [];
+  }
+
+  return [
+    [
       ...path,
-      loopIterationCond(stmt.condition.sourceText),
-    ]);
-  }
+      ...(bodyExit === null ? [] : [loopCompletedCond<Cond>(header, bodyExit)]),
+      ...(leavesBlock ? [loopCompletedCond<Cond>(header, "break")] : []),
+    ],
+  ];
+}
 
-  if (bodyExit !== null) {
-    return [[...path, loopCompletedCond(stmt.condition.sourceText, bodyExit)]];
-  }
-  return [path];
+/** The paths that got to the end of the block, and the ones that jumped out of it. */
+function stepBlock<Cond, Terminal>(
+  stmt: Extract<StructuredStatement<Cond>, { kind: "block" }>,
+  path: PathCond<Cond>[],
+  ctx: Ctx<Cond, Terminal>,
+): PathCond<Cond>[][] {
+  const left: PathCond<Cond>[][] = [];
+  const ran = inside(ctx, { kind: "block", site: stmt.site, left }, () =>
+    enumerate(ctx, stmt.body, path),
+  );
+
+  const after = [...ran, ...left];
+  // A loop's rounds aren't a branch that paths can be merged over. When
+  // nothing in the block ends the unit, every path gets here anyway.
+  const isOnePath =
+    after.length > 0 &&
+    exitKindOfList(stmt.body) === null &&
+    isLeftByALoop(stmt.body, stmt.site) &&
+    after.every((each) => onlyTests(each.slice(path.length), ctx.keepsArms));
+  return isOnePath ? [path] : after;
+}
+
+function isLeftByALoop<Cond>(
+  stmts: StatementBlock<Cond>,
+  site: unknown,
+): boolean {
+  return stmts.some((stmt) =>
+    stmt.kind === "loop"
+      ? blocksLeftBy(stmt.body).has(site)
+      : isLeftByALoop(childrenOf(stmt), site),
+  );
+}
+
+/** Whether these steps are all tests, and none of them is one whose arms the caller keeps apart. */
+function onlyTests<Cond>(
+  steps: readonly PathCond<Cond>[],
+  keepsArms: KeepsArms<Cond>,
+): boolean {
+  return steps.every(
+    (step) =>
+      isCondition(step) &&
+      (step.info.expression === null || !keepsArms(step.info.expression)),
+  );
 }
 
 function stepTry<Cond, Terminal>(
@@ -607,8 +718,22 @@ function stepTry<Cond, Terminal>(
     stmt.finallyBody !== null &&
     (exitKindOfList(stmt.finallyBody) !== null ||
       stmt.finallyBody.some((s) => containsTerminal(ctx, s)));
-  // How a return from a finally interleaves with an earlier one would be a
-  // guess. When nothing before it ends, every path runs it last.
+  const { finallyBody } = stmt;
+  if (
+    ctx.isResult !== null &&
+    finallyBody !== null &&
+    (finallyEnds || mayLeave(finallyBody))
+  ) {
+    const leaving: WayOut<Cond, Terminal>[] = [];
+    const ran = inside(ctx, { kind: "cleanup", leaving }, () =>
+      stepClauses(stmt, path, ctx),
+    );
+    return stepCleanup(finallyBody, ran, leaving, ctx);
+  }
+
+  // Without knowing what a return in the finally takes the place of, how it
+  // interleaves with an earlier one would be a guess. When nothing before it
+  // ends, every path runs it last.
   if (
     finallyEnds &&
     (mayLeave(clauses) || clauses.some((s) => containsTerminal(ctx, s)))
@@ -616,46 +741,106 @@ function stepTry<Cond, Terminal>(
     throw new UnmodeledFlow("finally block with exits or terminals");
   }
 
-  const open: Extract<OpenBody<Cond>, { kind: "try" }> = {
-    kind: "try",
-    site: stmt.site,
-    caught: stmt.handlers.map(() => []),
-  };
-  ctx.state.open.push(open);
-  let tried: PathCond<Cond>[][];
-  try {
-    tried = enumerate(ctx, stmt.tryBody, path);
-  } finally {
-    ctx.state.open.pop();
-  }
+  const ran = stepClauses(stmt, path, ctx);
+  return finallyEnds && finallyBody !== null
+    ? ran.flatMap((before) => enumerate(ctx, finallyBody, before))
+    : ran;
+}
+
+/** The paths that got to the end of the try body, the else body or a handler. */
+function stepClauses<Cond, Terminal>(
+  stmt: Extract<StructuredStatement<Cond>, { kind: "try" }>,
+  path: PathCond<Cond>[],
+  ctx: Ctx<Cond, Terminal>,
+): PathCond<Cond>[][] {
+  const caught: PathCond<Cond>[][][] = stmt.handlers.map(() => []);
+  const tried = inside(ctx, { kind: "try", site: stmt.site, caught }, () =>
+    enumerate(ctx, stmt.tryBody, path),
+  );
   // The handlers don't cover the else body, so it runs with the try closed.
   const unraised =
     stmt.elseBody === null ? tried : enumerateFrom(ctx, stmt.elseBody, tried);
   const catchPath = [...path, catchEntryCond<Cond>(stmt.lines)];
   const handled = stmt.handlers.flatMap((handler, at) =>
-    enumerateFrom(ctx, handler, [catchPath, ...(open.caught[at] ?? [])]),
+    enumerateFrom(ctx, handler, [catchPath, ...(caught[at] ?? [])]),
   );
-  const ran = [...unraised, ...withoutRepeats(handled)];
-  if (!finallyEnds || stmt.finallyBody === null) {
-    return ran;
-  }
-  const { finallyBody } = stmt;
-  return ran.flatMap((before) => enumerate(ctx, finallyBody, before));
+  return [...unraised, ...withoutRepeats(handled)];
 }
 
 /**
- * Whether a return or a throw anywhere in these statements, or a break or
- * a continue outside a loop of their own, can leave them early.
+ * Walks a cleanup after every way out of its try. A path that gets to the
+ * end of it goes on to where it was going. One that ends in it never gets
+ * there, so what it was about to return or throw is lost.
  */
-function mayLeave<Cond>(nodes: StatementBlock<Cond>, inLoop = false): boolean {
+function stepCleanup<Cond, Terminal>(
+  cleanup: StatementBlock<Cond>,
+  ran: PathCond<Cond>[][],
+  leaving: readonly WayOut<Cond, Terminal>[],
+  ctx: Ctx<Cond, Terminal>,
+): PathCond<Cond>[][] {
+  if (leavesOnEveryPath(cleanup)) {
+    return enumerateFrom(ctx, cleanup, [
+      ...ran,
+      ...leaving.map(({ path }) => path),
+    ]);
+  }
+
+  const byExit = new Map<ExitStatement<Cond>, WayOut<Cond, Terminal>[]>();
+  for (const way of leaving) {
+    byExit.set(way.exit, [...(byExit.get(way.exit) ?? []), way]);
+  }
+
+  for (const [exit, ways] of byExit) {
+    const starts = ways.map(({ path }) => path);
+    const results = ways[0]?.results ?? [];
+    for (const path of enumerateFrom(ctx, cleanup, starts)) {
+      goOut({ exit, path, results }, ctx);
+    }
+  }
+  return enumerateFrom(ctx, cleanup, ran);
+}
+
+/** Walks something with one more body open around it. */
+function inside<Cond, Terminal, Result>(
+  ctx: Ctx<Cond, Terminal>,
+  body: OpenBody<Cond, Terminal>,
+  walk: () => Result,
+): Result {
+  ctx.state.open.push(body);
+  try {
+    return walk();
+  } finally {
+    ctx.state.open.pop();
+  }
+}
+
+/** Whether a cleanup that the engine walks is still to come on the way out. */
+const isInCleanedUpTry = <Cond, Terminal>({
+  state,
+}: Ctx<Cond, Terminal>): boolean =>
+  state.open.some(({ kind }) => kind === "cleanup");
+
+/**
+ * Whether a return or a throw anywhere in these statements, a jump out of a
+ * block around them, or a break or a continue outside a loop of their own,
+ * can leave them early.
+ */
+function mayLeave<Cond>(nodes: StatementBlock<Cond>): boolean {
+  return blocksLeftBy(nodes).size > 0 || mayEnd(nodes, false);
+}
+
+function mayEnd<Cond>(nodes: StatementBlock<Cond>, inLoop: boolean): boolean {
   return nodes.some((node) => {
+    if (node.kind === "exit" && node.exit === "leave") {
+      return node.site === undefined && !inLoop;
+    }
     if (node.kind === "exit") {
-      return node.exit === "return" || node.exit === "throw" || !inLoop;
+      return ENDS_THE_UNIT.has(node.exit) || !inLoop;
     }
     if (node.exitKind !== null) {
       return true;
     }
-    return mayLeave(ownBlocksOf(node), inLoop || node.kind === "loop");
+    return mayEnd(ownBlocksOf(node), inLoop || node.kind === "loop");
   });
 }
 
@@ -678,41 +863,113 @@ function withoutRepeats<Cond>(paths: PathCond<Cond>[][]): PathCond<Cond>[][] {
   return kept;
 }
 
-/**
- * Return, throw, break, and continue all end their path. Inside a
- * callback, a return or a throw ends the callback rather than the unit,
- * so the path goes to the callback's collector and the enclosing flow
- * resumes from it. A throw a handler may catch goes into that handler
- * with its path, and goes no further out when one surely catches it.
- */
+const ENDS_THE_UNIT: ReadonlySet<ExitStatement<unknown>["exit"]> = new Set([
+  "return",
+  "throw",
+  "quit",
+]);
+
+/** Every exit ends its path here. `goOut` decides where the path turns up again. */
 function stepExit<Cond, Terminal>(
-  stmt: Extract<StructuredStatement<Cond>, { kind: "exit" }>,
+  stmt: ExitStatement<Cond>,
   path: PathCond<Cond>[],
   ctx: Ctx<Cond, Terminal>,
 ): PathCond<Cond>[][] {
-  const leaves = stmt.exit === "return" || stmt.exit === "throw";
-  for (const body of [...ctx.state.open].reverse()) {
-    if (body.kind === "callback") {
-      if (leaves) {
-        body.exits.push(path);
-      }
-      return [];
-    }
-
-    const caught = stmt.caughtIn?.find((one) => one.site === body.site);
-    if (stmt.exit !== "throw" || caught === undefined) {
-      continue;
-    }
-
-    for (const handler of caught.handlers) {
-      body.caught[handler]?.push([...path, caughtThrowStep(stmt, caught, ctx)]);
-    }
-    if (caught.surely) {
-      return [];
-    }
-  }
+  const results = (ctx.terminalsByStmt.get(stmt) ?? []).filter((terminal) =>
+    waitsForCleanup(ctx, stmt, terminal),
+  );
+  goOut({ exit: stmt, path, results }, ctx);
   return [];
 }
+
+/** Whether a cleanup may still end the path before the function gives this back. */
+const waitsForCleanup = <Cond, Terminal>(
+  ctx: Ctx<Cond, Terminal>,
+  stmt: StructuredStatement<Cond>,
+  terminal: Terminal,
+): boolean =>
+  stmt.kind === "exit" &&
+  (stmt.exit === "return" || stmt.exit === "throw") &&
+  ctx.isResult?.(terminal) === true &&
+  isInCleanedUpTry(ctx);
+
+/** Takes a path outward through the bodies around it, up to the one its exit goes to. */
+function goOut<Cond, Terminal>(
+  way: WayOut<Cond, Terminal>,
+  ctx: Ctx<Cond, Terminal>,
+): void {
+  const last = [...ctx.state.open].reverse().find((body) => {
+    const stops = stopsAt[body.kind] as (
+      body: OpenBody<unknown, unknown>,
+      way: WayOut<unknown, unknown>,
+      ctx: AnyCtx,
+    ) => boolean;
+    return stops(body, way, ctx as AnyCtx);
+  });
+  if (last?.kind === "cleanup") {
+    return;
+  }
+
+  for (const result of way.results) {
+    recordTerminal(ctx, result, way.exit, way.path);
+  }
+}
+
+type StopsAt = {
+  readonly [Kind in OpenBody<unknown, unknown>["kind"]]: (
+    body: Extract<OpenBody<unknown, unknown>, { readonly kind: Kind }>,
+    way: WayOut<unknown, unknown>,
+    ctx: AnyCtx,
+  ) => boolean;
+};
+
+/** What each body around an exit does with the path, and whether the path goes no further out. */
+const stopsAt: StopsAt = {
+  // A callback ends without ending the unit, so the flow around it goes on.
+  callback: ({ exits }, { exit, path }) => {
+    if (isJump(exit)) {
+      return false;
+    }
+
+    if (ENDS_THE_UNIT.has(exit.exit)) {
+      exits.push(path);
+    }
+    return true;
+  },
+  block: ({ site, left }, { exit, path }) => {
+    const isLeft = isJump(exit) && exit.site === site;
+    if (isLeft) {
+      left.push(path);
+    }
+    return isLeft;
+  },
+  loop: (_body, { exit }) => !ENDS_THE_UNIT.has(exit.exit) && !isJump(exit),
+  try: ({ site, caught }, { exit, path }, ctx) => {
+    const taken =
+      exit.exit === "throw"
+        ? exit.caughtIn?.find((one) => one.site === site)
+        : undefined;
+    if (taken === undefined) {
+      return false;
+    }
+
+    for (const handler of taken.handlers) {
+      caught[handler]?.push([...path, caughtThrowStep(exit, taken, ctx)]);
+    }
+    return taken.surely;
+  },
+  cleanup: ({ leaving }, way) => {
+    const runs = way.exit.exit !== "quit";
+    if (runs) {
+      leaving.push(way);
+    }
+    return runs;
+  },
+};
+
+/** A jump to the end of a block, which can be outside a callback, as for a `break` in a Ruby block. */
+const isJump = ({ exit, site }: ExitStatement<unknown>): boolean =>
+  exit === "leave" && site !== undefined;
 
 /** Anything else is a pass-through, because it does not branch the path. */
 function stepOpaque<Cond, Terminal>(
@@ -742,6 +999,7 @@ const stepHandlers: StepHandlers = {
   if: stepIf,
   switch: stepSwitch,
   loop: stepLoop,
+  block: stepBlock,
   try: stepTry,
   exit: stepExit,
   opaque: stepOpaque,
@@ -759,13 +1017,9 @@ function stepCallback<Cond, Terminal>(
   path: PathCond<Cond>[],
 ): PathCond<Cond>[][] {
   const exits: PathCond<Cond>[][] = [];
-  ctx.state.open.push({ kind: "callback", exits });
-  let fellThrough: PathCond<Cond>[][];
-  try {
-    fellThrough = enumerate(ctx, body, path);
-  } finally {
-    ctx.state.open.pop();
-  }
+  const fellThrough = inside(ctx, { kind: "callback", exits }, () =>
+    enumerate(ctx, body, path),
+  );
   const out = [...fellThrough, ...exits];
   return out.length === 0 ? [path] : out;
 }
@@ -783,6 +1037,11 @@ function stepStatement<Cond, Terminal>(
     paths = paths.flatMap((each) => stepCallback(ctx, body, each));
     limitOpenPaths(paths);
   }
+  for (const body of stmt.later ?? []) {
+    for (const each of paths) {
+      stepCallback(ctx, body, each);
+    }
+  }
   // A terminal in the same statement counts as written after its marks.
   const marks = (ctx.marksByStmt.get(stmt) ?? []).map((mark) =>
     markStep(ctx, mark),
@@ -791,7 +1050,9 @@ function stepStatement<Cond, Terminal>(
     paths = paths.map((each) => [...each, ...marks]);
   }
 
-  const ownTerminals = ctx.terminalsByStmt.get(stmt) ?? [];
+  const ownTerminals = (ctx.terminalsByStmt.get(stmt) ?? []).filter(
+    (terminal) => !waitsForCleanup(ctx, stmt, terminal),
+  );
   for (const each of withRejoined(paths)) {
     for (const terminal of ownTerminals) {
       recordTerminal(ctx, terminal, stmt, each);
@@ -1186,6 +1447,13 @@ export interface StructuredPathConditionsInput<Cond, Terminal> {
    * gives a terminal after it one path through each arm.
    */
   marksByStmt?: ReadonlyMap<StructuredStatement<Cond>, readonly Terminal[]>;
+  /**
+   * Whether a terminal is what the function gives back or throws, and not
+   * something that's done where it's written, like sending a response. A
+   * `finally` on the way out may return something else in its place. Without
+   * this, a body is given up when a path ends before a cleanup that does so.
+   */
+  isResult?: (terminal: Terminal) => boolean;
 }
 
 /** Whether the arms of the test written as this condition go on as separate paths. */
@@ -1385,6 +1653,7 @@ export function enumerateStructuredPaths<Cond, Terminal>(
     marksByStmt: input.marksByStmt ?? new Map(),
     markSteps: new Map(),
     caughtThrowSteps: new Map(),
+    isResult: input.isResult ?? null,
     state,
     isAncestorOrSelf,
   };
