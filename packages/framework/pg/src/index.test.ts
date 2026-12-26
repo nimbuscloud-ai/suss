@@ -207,6 +207,25 @@ describe("a query on a node-postgres client", () => {
     ).toEqual([]);
   });
 
+  it("says nothing about a table name with an unread suffix, and keeps a source dollar sign", () => {
+    expect(
+      effectsIn(`
+        ${POOL}
+        export async function archived(table: string, id: string) {
+          return pool.query(\`SELECT id FROM archive_\${table} WHERE id = $1\`, [id]);
+        }
+      `),
+    ).toEqual([]);
+
+    const dollarEffects = effectsIn(`
+      ${POOL}
+      export async function stats() {
+        return pool.query('SELECT id FROM "pg$stats"');
+      }
+    `);
+    expect(storageOf(dollarEffects[0]).semantics.container).toBe("pg$stats");
+  });
+
   it("says nothing about a statement that touches no table", () => {
     expect(
       effectsIn(`

@@ -286,6 +286,22 @@ describe("a statement the code builds", () => {
     expect(access(effects[0]).selector).toEqual(["id"]);
   });
 
+  it("says nothing about a table name with an unread interpolation, and keeps a source dollar sign", async () => {
+    expect(
+      await effectsFor(
+        connected(
+          "table = params[:table]",
+          'conn.run("SELECT id FROM archive_#{table} WHERE id = $1")',
+        ),
+      ),
+    ).toEqual([]);
+
+    const dollarEffects = await effectsFor(
+      connected(`conn.run('SELECT id FROM "pg$stats"')`),
+    );
+    expect(reached(dollarEffects[0]).container).toBe("pg$stats");
+  });
+
   it("reads a table a constant in another file settles", async () => {
     const effects = await effectsFor(
       connected('conn.run("SELECT id FROM #{Tables::ACCOUNTS}")'),

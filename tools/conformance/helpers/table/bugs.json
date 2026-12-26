@@ -333,14 +333,14 @@
     {
       "case": "function-as-a-default",
       "language": "python",
-      "verdict": "wrong",
-      "detail": "extra read archive_$1 on archived"
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read archive_users missing"
     },
     {
       "case": "function-as-a-default",
       "language": "ruby",
-      "verdict": "wrong",
-      "detail": "extra read archive_$1 on archived"
+      "verdict": "missing",
+      "detail": "orders read orders missing; users read archive_users missing"
     },
     {
       "case": "one-write-unread",
@@ -383,6 +383,18 @@
       "language": "typescript",
       "verdict": "in doubt",
       "detail": "orders read orders is unread"
+    },
+    {
+      "case": "table-unread-as-a-whole",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "unknown caller orders missing"
+    },
+    {
+      "case": "table-unread-as-a-whole",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "unknown caller orders missing"
     }
   ]
 }

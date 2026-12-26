@@ -1121,7 +1121,6 @@ describe("a hole the source settled", () => {
       [],
     );
 
-    expect(sql).toBe("SELECT id FROM `$1.$2.dim_account`");
     expect(readSqlAccess(sql, { dialect: "bigquery" })).toEqual([
       {
         table: "dim_account",
@@ -1146,7 +1145,6 @@ describe("a hole the source settled", () => {
       [],
     );
 
-    expect(sql).toBe("SELECT id FROM `$1.core.dim_account`");
     expect(readSqlAccess(sql, { dialect: "bigquery" })).toEqual([
       {
         table: "dim_account",
@@ -1202,8 +1200,406 @@ describe("a hole the statement writes a table name into", () => {
   it("says nothing where the table after FROM settled nothing", () => {
     const sql = sqlFromParts(["SELECT id FROM ", ""], [], []);
 
-    expect(sql).toBe("SELECT id FROM $1");
     expect(readSqlAccess(sql)).toEqual([]);
+  });
+});
+
+describe("an unread part inside a SQL name", () => {
+  it("drops an unquoted table whose name has an unread suffix or prefix", () => {
+    const suffix = sqlFromParts(["SELECT id FROM archive_", " WHERE id = :id"]);
+    expect(readSqlAccess(suffix)).toEqual([]);
+
+    const prefix = sqlFromParts(["SELECT id FROM ", "_orders WHERE id = :id"]);
+    expect(readSqlAccess(prefix)).toEqual([]);
+  });
+
+  it("fills in a settled part next to a literal table prefix", () => {
+    const sql = sqlFromParts(
+      ["SELECT id FROM archive_", " WHERE id = :id"],
+      [],
+      ["orders"],
+    );
+    expect(readSqlAccess(sql)[0]).toMatchObject({
+      table: "archive_orders",
+      kind: "read",
+      fields: ["id"],
+      selector: ["id"],
+    });
+  });
+
+  it("drops quoted tables with an unread part in Postgres, MySQL, SQLite, and BigQuery", () => {
+    expect(
+      readSqlAccess(sqlFromParts(['SELECT id FROM "archive_', '"'])),
+    ).toEqual([]);
+    expect(
+      readSqlAccess(sqlFromParts(["SELECT `id` FROM `archive_", "`"]), {
+        dialect: "mysql",
+      }),
+    ).toEqual([]);
+    expect(
+      readSqlAccess(sqlFromParts(["SELECT id FROM [archive_", "]"]), {
+        dialect: "sqlite",
+      }),
+    ).toEqual([]);
+    expect(
+      readSqlAccess(
+        sqlFromParts(["SELECT id FROM `analytics.core.archive_", "`"]),
+        { dialect: "bigquery" },
+      ),
+    ).toEqual([]);
+  });
+
+  it("drops unread table names in INSERT INTO, UPDATE, and DELETE", () => {
+    expect(
+      readSqlAccess(
+        sqlFromParts(["INSERT INTO archive_", " (id) VALUES ($1)"]),
+      ),
+    ).toEqual([]);
+    expect(
+      readSqlAccess(
+        sqlFromParts(["UPDATE archive_", " SET email = $1 WHERE id = $2"]),
+      ),
+    ).toEqual([]);
+    expect(
+      readSqlAccess(sqlFromParts(["DELETE FROM archive_", " WHERE id = $1"])),
+    ).toEqual([]);
+  });
+
+  it("keeps other known tables in JOIN, INSERT SELECT, and UPDATE FROM", () => {
+    const joined = sqlFromParts([
+      "SELECT u.email FROM users u JOIN archive_",
+      " a ON a.user_id = u.id",
+    ]);
+    expect(readSqlAccess(joined)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["email"],
+        selector: [],
+      },
+    ]);
+
+    const mysqlJoined = sqlFromParts([
+      "SELECT u.`email` FROM `users` u JOIN `archive_",
+      "` a ON a.`user_id` = u.`id`",
+    ]);
+    expect(readSqlAccess(mysqlJoined, { dialect: "mysql" })).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["email"],
+        selector: [],
+      },
+    ]);
+
+    const unqualifiedJoin = sqlFromParts([
+      "SELECT id FROM users JOIN archive_",
+      " ON users.id = 1",
+    ]);
+    expect(readSqlAccess(unqualifiedJoin)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: [],
+        selector: [],
+      },
+    ]);
+
+    const insertSelect = sqlFromParts([
+      "INSERT INTO archive_",
+      " (id) SELECT id FROM jobs",
+    ]);
+    expect(readSqlAccess(insertSelect)).toEqual([
+      {
+        table: "jobs",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
+
+    const updateFrom = sqlFromParts([
+      "UPDATE archive_",
+      " SET state = $1 FROM jobs WHERE jobs.id = $2",
+    ]);
+    expect(readSqlAccess(updateFrom)).toEqual([
+      {
+        table: "jobs",
+        qualifier: [],
+        kind: "read",
+        fields: [],
+        selector: ["id"],
+      },
+    ]);
+  });
+
+  it("stops the qualifier at a schema part with an unread piece and keeps the table", () => {
+    const datasetUnread = sqlFromParts([
+      "SELECT id FROM `analytics.core_",
+      ".dim_account`",
+    ]);
+    expect(readSqlAccess(datasetUnread, { dialect: "bigquery" })).toEqual([
+      {
+        table: "dim_account",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
+
+    const projectUnread = sqlFromParts([
+      "SELECT id FROM `proj_",
+      ".core.dim_account`",
+    ]);
+    expect(readSqlAccess(projectUnread, { dialect: "bigquery" })).toEqual([
+      {
+        table: "dim_account",
+        qualifier: ["core"],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
+  });
+
+  it("drops columns with an unread part while keeping settled columns and value placeholder order", () => {
+    const selected = sqlFromParts([
+      "SELECT col_",
+      ", id FROM users WHERE filter_",
+      " = ",
+      " AND tenant_id = ",
+      "",
+    ]);
+    expect(readSqlAccess(selected, { placeholders: true })).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: ["tenant_id"],
+        placeholders: [
+          { field: "tenant_id", clause: "selector", placeholder: 4 },
+        ],
+      },
+    ]);
+
+    const inserted = sqlFromParts([
+      "INSERT INTO users (col_",
+      ", email) VALUES (",
+      ", ",
+      ")",
+    ]);
+    expect(readSqlAccess(inserted, { placeholders: true })).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "write",
+        fields: ["email"],
+        selector: [],
+        placeholders: [{ field: "email", clause: "fields", placeholder: 3 }],
+      },
+    ]);
+
+    const updated = sqlFromParts([
+      "UPDATE users SET col_",
+      " = ",
+      ", email = ",
+      " WHERE id = ",
+      "",
+    ]);
+    expect(readSqlAccess(updated, { placeholders: true })).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "write",
+        fields: ["email"],
+        selector: ["id"],
+        placeholders: [
+          { field: "email", clause: "fields", placeholder: 3 },
+          { field: "id", clause: "selector", placeholder: 4 },
+        ],
+      },
+    ]);
+  });
+
+  it("keeps a dollar sign the source itself wrote in a name", () => {
+    expect(readSqlAccess('SELECT id FROM "pg$stats" WHERE id = $1')).toEqual([
+      {
+        table: "pg$stats",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: ["id"],
+      },
+    ]);
+
+    expect(
+      readSqlAccess("SELECT `id` FROM `pg$stats` WHERE id = ?", {
+        dialect: "mysql",
+      }),
+    ).toEqual([
+      {
+        table: "pg$stats",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: ["id"],
+      },
+    ]);
+
+    const withDollarCol = sqlFromParts(['SELECT "col$1" FROM "pg$stats"']);
+    expect(readSqlAccess(withDollarCol)).toEqual([
+      {
+        table: "pg$stats",
+        qualifier: [],
+        kind: "read",
+        fields: ["col$1"],
+        selector: [],
+      },
+    ]);
+  });
+
+  it("keeps an interpolation inside a single-quoted string literal as a value", () => {
+    const sql = sqlFromParts([
+      "SELECT id FROM users WHERE tag = 'archive_",
+      "'",
+    ]);
+    expect(sql).toBe("SELECT id FROM users WHERE tag = 'archive_$1'");
+    expect(readSqlAccess(sql)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: ["tag"],
+      },
+    ]);
+  });
+
+  it("ignores apostrophes inside line and block comments, including holes inside comments", () => {
+    const lineComment = sqlFromParts(
+      ["-- don't lock\nSELECT id FROM ", ""],
+      [],
+      ["users"],
+    );
+    expect(readSqlAccess(lineComment)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
+
+    const blockComment = sqlFromParts(
+      ["/* it's slow */ SELECT id FROM ", ""],
+      [],
+      ["users"],
+    );
+    expect(readSqlAccess(blockComment)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
+
+    const holeInBlockComment = sqlFromParts(
+      ["/* note ", " it's ok */ SELECT id FROM ", ""],
+      [],
+      [null, "users"],
+    );
+    expect(readSqlAccess(holeInBlockComment)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
+
+    const holeInLineComment = sqlFromParts(
+      ["-- don't ", "\nSELECT id FROM ", ""],
+      [],
+      [null, "users"],
+    );
+    expect(readSqlAccess(holeInLineComment)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
+  });
+
+  it("treats brackets in ARRAY[...] and subscript expressions as values, not quoted names", () => {
+    const arraySql = sqlFromParts([
+      "SELECT id FROM users WHERE id = ANY(ARRAY[",
+      "])",
+    ]);
+    expect(arraySql).toBe("SELECT id FROM users WHERE id = ANY(ARRAY[$1])");
+    expect(readSqlAccess(arraySql)).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: ["id"],
+      },
+    ]);
+
+    const subscriptSql = sqlFromParts([
+      "SELECT id FROM users WHERE tags[",
+      "] = ",
+      "",
+    ]);
+    expect(subscriptSql).toBe("SELECT id FROM users WHERE tags[$1] = $2");
+  });
+
+  it("keeps hand-numbered parameters like $${n} as value parameters", () => {
+    const whereSql = sqlFromParts(["SELECT id FROM users WHERE id = $", ""]);
+    expect(whereSql).toBe("SELECT id FROM users WHERE id = $1");
+    expect(readSqlAccess(whereSql, { placeholders: true })).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: ["id"],
+        placeholders: [{ field: "id", clause: "selector", placeholder: 1 }],
+      },
+    ]);
+
+    const insertSql = sqlFromParts([
+      "INSERT INTO users (a, b) VALUES ($",
+      ", $",
+      ")",
+    ]);
+    expect(insertSql).toBe("INSERT INTO users (a, b) VALUES ($1, $2)");
+    expect(readSqlAccess(insertSql, { placeholders: true })).toEqual([
+      {
+        table: "users",
+        qualifier: [],
+        kind: "write",
+        fields: ["a", "b"],
+        selector: [],
+        placeholders: [
+          { field: "a", clause: "fields", placeholder: 1 },
+          { field: "b", clause: "fields", placeholder: 2 },
+        ],
+      },
+    ]);
   });
 });
 

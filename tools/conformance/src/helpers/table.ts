@@ -192,6 +192,13 @@ export const TABLE_HELPER_CASES: readonly HelperCaseSpec[] = [
     helpers: [],
     invocations: [{ caller: "orders", args: [true] }],
   },
+  {
+    name: "table-unread-as-a-whole",
+    description:
+      "Caller reads from a table whose whole name comes from an unread parameter.",
+    helpers: [],
+    invocations: [{ caller: "orders", args: ["runtime_items"], unknown: true }],
+  },
 ];
 
 function normalizeTableRecorded(
