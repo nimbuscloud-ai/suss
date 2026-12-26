@@ -345,38 +345,38 @@
     {
       "case": "one-write-unread",
       "language": "typescript",
-      "verdict": "wrong",
-      "detail": "orders read orders is high confidence despite unread write"
+      "verdict": "in doubt",
+      "detail": "orders read orders is unread"
     },
     {
       "case": "one-write-unread",
       "language": "python",
-      "verdict": "wrong",
-      "detail": "orders read orders is high confidence despite unread write"
+      "verdict": "missing",
+      "detail": "orders read orders missing; unknown caller orders missing"
     },
     {
       "case": "one-write-unread",
       "language": "ruby",
-      "verdict": "wrong",
-      "detail": "orders read orders is high confidence despite unread write"
+      "verdict": "missing",
+      "detail": "orders read orders missing; unknown caller orders missing"
     },
     {
       "case": "one-write-unread-in-a-loop",
       "language": "typescript",
-      "verdict": "wrong",
-      "detail": "orders read orders is high confidence despite unread write"
+      "verdict": "in doubt",
+      "detail": "orders read orders is unread"
     },
     {
       "case": "one-write-unread-in-a-loop",
       "language": "python",
-      "verdict": "wrong",
-      "detail": "orders read orders is high confidence despite unread write"
+      "verdict": "missing",
+      "detail": "orders read orders missing; unknown caller orders missing"
     },
     {
       "case": "one-write-unread-in-a-loop",
       "language": "ruby",
-      "verdict": "wrong",
-      "detail": "orders read orders is high confidence despite unread write"
+      "verdict": "missing",
+      "detail": "orders read orders missing; unknown caller orders missing"
     },
     {
       "case": "address-starts-empty",

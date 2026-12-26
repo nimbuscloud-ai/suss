@@ -13,14 +13,14 @@
  * since a call is written as itself. A function does come to itself, so
  * the other questions keep that row. A call is written as nothing when
  * one of its function's returns settles on nothing, and so is a value
- * that comes through a parameter some caller passes such a thing.
- * DESIGN.md has the detail.
+ * that comes through a parameter some caller passes such a thing, or
+ * through a name written with one. DESIGN.md has the detail.
  */
 
 import { answersIn, answersUnderSite } from "./answerRows.js";
 import { GIVEN_ANSWER, KNOWN } from "./mayBeGiven.js";
 
-import type { Database } from "@suss/datalog";
+import type { Database, Tuple } from "@suss/datalog";
 
 /** Where the rules list, for a read asked about, the members a nearer declaration overrides. */
 export interface OverrideRelations {
@@ -64,7 +64,7 @@ const WRITTEN_VALUES = "wantedIsWrittenAs";
  * itself set aside. A call has no answer when the function it runs has a
  * return the rules read as nothing. A written value has none when a
  * parameter it comes through is passed something the rules read as
- * nothing.
+ * nothing, or when a name it comes through is written with such a thing.
  */
 export function writtenAnswersFor(
   db: Database,
@@ -175,17 +175,21 @@ function hasUnsettledReturn(db: Database, key: string): boolean {
 
 /**
  * Whether the value may have been given something on the way that the
- * rules read as nothing. The callers whose arguments did settle would
- * otherwise speak for every caller, and `pick(200)` would decide `pick`'s
- * parameter for a caller passing a request field.
+ * rules read as nothing. What did settle would otherwise count for every
+ * run: `pick(200)` would decide `pick`'s parameter for a caller passing a
+ * request field, and `path = "/orders"` would be the value after
+ * `if given: path = request.path`.
  */
 function mayBeGivenUnread(db: Database, key: string): boolean {
   const rows = db.lookup(GIVEN_ANSWER, 0, key);
   const read = new Set(
-    rows.filter((row) => row[2] === KNOWN.read).map((row) => row[1]),
+    rows.filter((row) => row[3] === KNOWN.read).map(givenThere),
   );
-  return rows.some((row) => !read.has(row[1]));
+  return rows.some((row) => !read.has(givenThere(row)));
 }
+
+/** One thing given at one place, since the same value can be an argument here and a write there. */
+const givenThere = ([, place, given]: Tuple): string => `${place} ${given}`;
 
 /** Every answer policy, applied to one key's answers. */
 function settle(

@@ -924,6 +924,82 @@ describe("resolving a value across files", () => {
     const nameKey = `${path.join(dir, "client.py")}#_client`;
     expect(subjectConstructions(facts, [nameKey]).has(nameKey)).toBe(false);
   });
+
+  /** What the last `read` in the source is written as, as text. */
+  async function lastReadIn(source: string, read: string) {
+    const { facts, dir } = await factsFor({ "client.py": source });
+    const file = path.join(dir, "client.py");
+    const start = source.lastIndexOf(read);
+    const key = `${file}:${start}-${start + read.length}`;
+    resolveCalls(facts, [key]);
+    const written = writtenValueOf(facts, key);
+    const place = written?.slice(file.length + 1).split("-") ?? null;
+    return place === null
+      ? null
+      : source.slice(Number(place[0]), Number(place[1]));
+  }
+
+  it("has no single value where a guard writes something it can't read", async () => {
+    const source = [
+      "def list(request):",
+      '    path = "/orders"',
+      "    if request.path:",
+      "        path = request.path",
+      "    get(path)",
+      "",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "path")).toBeNull();
+  });
+
+  it("gives a function nothing calls the later write of a parameter, and not what the caller passed", async () => {
+    const source = [
+      "def fetch_from(url):",
+      '    url = "/carts"',
+      "    def go():",
+      "        send(url)",
+      "",
+      'fetch_from("/orders")',
+      "",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "url")).toBe('"/carts"');
+  });
+
+  it("settles a name on the text a guard writes over None", async () => {
+    const source = [
+      "def list(flag):",
+      "    url = None",
+      "    if flag:",
+      '        url = "/orders"',
+      "    get(url)",
+      "",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "url")).toBe('"/orders"');
+  });
+
+  it("settles a field on the text a method writes over None or over nothing", async () => {
+    const withField = (field: string): string =>
+      [
+        "class Orders:",
+        `    ${field}`,
+        "",
+        "    def open(self):",
+        '        self.url = "/orders"',
+        "",
+        "    def list(self):",
+        "        get(self.url)",
+        "",
+      ].join("\n");
+
+    expect(await lastReadIn(withField("url = None"), "self.url")).toBe(
+      '"/orders"',
+    );
+    expect(await lastReadIn(withField("url: str"), "self.url")).toBe(
+      '"/orders"',
+    );
+  });
 });
 
 describe("reading a value under one construction", () => {

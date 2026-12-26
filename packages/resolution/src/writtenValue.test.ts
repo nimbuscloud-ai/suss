@@ -686,7 +686,6 @@ describe("a parameter its callers fill", () => {
       db.add("writesAllStated", ["pick:join0"]);
       db.add("mayHold", ["pick:join0", "pick#code"]);
       db.add("mayHold", ["pick:join0", "lit404"]);
-      db.add("passedOrWritten", ["pick#code"]);
       db.add("writtenValue", ["lit404"]);
       return db;
     };
@@ -734,5 +733,71 @@ describe("a parameter its callers fill", () => {
     expect([
       ...writtenValuesByKey(db, ["pick#read", "other#read"], ask),
     ]).toEqual([["other#read", "lit7"]]);
+  });
+});
+
+describe("a name with several writes", () => {
+  /** `path`, read where these writes meet. A write starting `lit` gives a literal. */
+  function written(...writes: string[]): Database {
+    const db = new Database();
+    db.add("binds", ["path#read", "join0"]);
+    db.add("writesAllStated", ["join0"]);
+    for (const write of writes) {
+      db.add("mayHold", ["join0", write]);
+      if (write.startsWith("lit")) {
+        db.add("writtenValue", [write]);
+      }
+    }
+    return db;
+  }
+
+  const read = (db: Database, key = "path#read"): string | null => {
+    const ask = (keys: readonly string[]): void => {
+      askResolution(db, keys, "wanted");
+    };
+    ask([key]);
+    return writtenValueOf(db, key, ask);
+  };
+
+  it("has no single value when one write gives something nothing settles", () => {
+    expect(read(written("lit/a", "one#read"))).toBeNull();
+  });
+
+  it("still lists what the other writes give", () => {
+    const db = written("lit/a", "one#read");
+    read(db);
+    expect(writtenValuesOf(db, "path#read", () => {})).toEqual(["lit/a"]);
+  });
+
+  it("is the value that every write comes down to", () => {
+    const db = written("lit/a", "one#read");
+    db.add("binds", ["one#read", "lit/a"]);
+    expect(read(db)).toBe("lit/a");
+  });
+
+  it("is the other write's value beside a placeholder", () => {
+    const db = written("lit/a", "undefined");
+    db.add("placeholderValue", ["undefined"]);
+    expect(read(db)).toBe("lit/a");
+  });
+
+  it("has no single value when a join behind the first has such a write", () => {
+    const db = written("lit/a", "join1");
+    db.add("writesAllStated", ["join1"]);
+    db.add("mayHold", ["join1", "lit/a"]);
+    db.add("mayHold", ["join1", "one#read"]);
+    expect(read(db)).toBeNull();
+  });
+
+  it("has no single value where a function returns it", () => {
+    const db = written("lit/a", "one#read");
+    db.add("writtenValue", ["made"]);
+    db.add("call", ["made", "made#callee"]);
+    db.add("binds", ["made#callee", "pathOf"]);
+    db.add("func", ["pathOf"]);
+    db.add("returnsValue", ["pathOf", "path#read"]);
+    db.add("binds", ["url#read", "made"]);
+    stateCallsOutsideTests(db);
+    expect(read(db, "url#read")).toBe("made");
   });
 });

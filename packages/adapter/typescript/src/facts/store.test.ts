@@ -2043,6 +2043,66 @@ describe("a binding written more than once", () => {
       store.resolveWrittenValue(bindingOf(project, "/mod.ts", "cachedClient")),
     ).toBe(null);
   });
+
+  /** What `url` is written as after `start` and a guard that writes it again. */
+  function guardedUrl(start: string, again = '"/orders"'): string | null {
+    const project = projectOf({
+      "/mod.ts": `
+        declare const flag: boolean;
+        declare const request: { path: string };
+        ${start}
+        if (flag) {
+          url = ${again};
+        }
+        export { url };
+      `,
+    });
+    const written = new ResolutionStore().resolveWrittenValue(
+      bindingOf(project, "/mod.ts", "url"),
+    );
+    return written?.getText() ?? null;
+  }
+
+  it("resolves to nothing where a guard writes something it can't read", () => {
+    expect(guardedUrl('let url = "/orders";', "request.path")).toBe(null);
+  });
+
+  it("resolves to the text a guard writes over undefined or over nothing", () => {
+    expect(guardedUrl("let url: string | undefined = undefined;")).toBe(
+      '"/orders"',
+    );
+    expect(guardedUrl("let url: string | undefined;")).toBe('"/orders"');
+  });
+
+  it("counts null as a value of its own beside a text", () => {
+    expect(guardedUrl("let url: string | null = null;")).toBe(null);
+  });
+
+  it("resolves to the text a method gives a field that starts with undefined or with nothing", () => {
+    const written = (field: string): string | undefined => {
+      const project = projectOf({
+        "/mod.ts": `
+          export class Orders {
+            ${field}
+            open() {
+              this.url = "/orders";
+            }
+            list() {
+              return this.url;
+            }
+          }
+        `,
+      });
+      const read = project
+        .getSourceFileOrThrow("/mod.ts")
+        .getDescendantsOfKind(SyntaxKind.ReturnStatement)[0]
+        ?.getExpressionOrThrow();
+      return new ResolutionStore().resolveWrittenValue(read as Node)?.getText();
+    };
+
+    expect(written("url: string | undefined = undefined;")).toBe('"/orders"');
+    expect(written("url?: string;")).toBe('"/orders"');
+  });
 });
 
 describe("reads of a local written more than once", () => {

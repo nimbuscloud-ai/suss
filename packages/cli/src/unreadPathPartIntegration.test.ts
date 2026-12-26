@@ -110,6 +110,49 @@ export async function loadAreaLines() {
       ["GET /page", "high"],
     ]);
   }, 120_000);
+
+  it("lists a call under a route whose path starts as a text and may be given another, and reports no call to such a path", async () => {
+    const app = copyOf("missing-route-express", "express-given");
+    edit(
+      path.join(app, "src", "server.ts"),
+      "app.listen(3000);",
+      `let statusPath = "/status";
+export function serveStatusAt(given: string) {
+  statusPath = given;
+}
+export function start() {
+  app.get(statusPath, (_req, res) => res.json({ ok: true }));
+  app.listen(3000);
+}`,
+    );
+    fs.appendFileSync(
+      path.join(app, "src", "panel.ts"),
+      `
+let healthUrl = "/helth";
+export function checkHealthAt(given: string) {
+  healthUrl = given;
+}
+
+export async function loadHealth() {
+  return (await fetch("/health")).json();
+}
+
+export async function loadGivenHealth() {
+  return (await fetch(healthUrl)).json();
+}
+`,
+    );
+
+    const report = await checkReport(app, [
+      { argv: typescript("express", "fetch") },
+    ]);
+
+    expect(listed(report)).toContainEqual([
+      "GET /health",
+      "suss couldn't read the path this route is registered with",
+    ]);
+    expect(reported(report)).toEqual([]);
+  }, 120_000);
 });
 
 describe("a FastAPI app with values in its paths that suss can't read", () => {

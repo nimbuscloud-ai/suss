@@ -1,13 +1,13 @@
 /**
- * What a value may have been given on its way: for each parameter it
- * comes through, the arguments its callers pass, and which of them the
- * rules can read.
+ * What a value may have been given on its way: each argument passed for a
+ * parameter it comes through, each write of a name with several, and
+ * which of them the rules can read.
  *
  * `isWrittenAs` lists what the rules can read and says nothing of the
  * rest. With one caller passing `200` and another `request.code`, the
- * 200 would count for both. So a written-as question lists every
- * argument on the way too, and the reader gives no single answer when
- * one of them can't be read. The reader decides, because the demand
+ * 200 would count for both. So a written-as question lists everything
+ * given on the way too, and the reader gives no single answer when one
+ * of those can't be read. The reader decides, because the demand
  * rewrite refuses the negation a rule would need.
  */
 
@@ -17,7 +17,7 @@ import { VALUE_STEP } from "./stepKinds.js";
 
 import type { Rule } from "@suss/datalog";
 
-/** Where a written-as question lists it: the value asked about, what was given on the way, and one of `KNOWN`. */
+/** Where a written-as question lists it: the value asked about, the place on the way, what was given there, and one of `KNOWN`. */
 export const GIVEN_ANSWER = "wantedGiven";
 
 /** Everything given has a `given` row, and what needs no doubt has a `read` row as well. */
@@ -36,8 +36,12 @@ const f = v("f");
 const ret = v("ret");
 const known = v("known");
 
+const ARGUMENT = lit("passesArgument", r, p, y);
+const WRITE = [lit("writesAllStated", p), lit("mayHold", p, y)];
+
 export const MAY_BE_GIVEN_RULES: readonly Rule[] = [
-  rule("mayBeGiven", [p, y], [lit("passesArgument", r, p, y)], "an argument"),
+  rule("mayBeGiven", [p, y], [ARGUMENT], "an argument"),
+  rule("mayBeGiven", [p, y], WRITE, "a write of a name"),
 
   rule("givenAt", [p, y, GIVEN], [lit("mayBeGiven", p, y)]),
   rule(
@@ -47,45 +51,32 @@ export const MAY_BE_GIVEN_RULES: readonly Rule[] = [
   ),
   // A caller passing on its own parameter makes no claim. That parameter
   // is on the way too, so its callers are checked with the rest.
-  rule(
-    "givenAt",
-    [p, y, READ],
-    [lit("mayBeGiven", p, y), lit("refersToParam", y, q)],
-  ),
-  // The later write says nothing about callers, so the parameter itself
-  // is on the list until some call passes it a value.
-  rule("givenAt", [p, p, GIVEN], [lit("passedOrWritten", p)], "written again"),
-  rule(
-    "givenAt",
-    [p, p, READ],
-    [
-      lit("passedOrWritten", p),
-      lit("mayBeGiven", p, y),
-      lit("isWrittenAs", y, z),
-    ],
-  ),
+  rule("givenAt", [p, y, READ], [ARGUMENT, lit("refersToParam", y, q)]),
+  // A placeholder is set aside once the name has another answer, so a
+  // later write is still the single value.
+  rule("givenAt", [p, y, READ], [...WRITE, lit("placeholderValue", y)]),
 
   // The steps are the ones `isWrittenAs` takes. Both stop at a call the
   // walk reaches, since that call is the answer.
   rule(
     "givenThrough",
-    [x, y, known],
-    [lit("givenAt", x, y, known)],
+    [p, p, y, known],
+    [lit("givenAt", p, y, known)],
     "at the value itself",
   ),
   rule(
     "givenThrough",
-    [x, y, known],
+    [x, p, y, known],
     [lit("reaches", x, p, VALUE_STEP), lit("givenAt", p, y, known)],
     "on the way to its answer",
   ),
   rule(
     "givenThrough",
-    [x, y, known],
+    [x, p, y, known],
     [
       lit("invokes", x, f),
       lit("returnsValue", f, ret),
-      lit("givenThrough", ret, y, known),
+      lit("givenThrough", ret, p, y, known),
     ],
     "behind what a call returns",
   ),
@@ -95,11 +86,11 @@ export const MAY_BE_GIVEN_RULES: readonly Rule[] = [
 export function mayBeGivenQuestion(asking: string): Rule {
   return rule(
     "wantedGiven",
-    [x, y, known],
+    [x, p, y, known],
     [
       lit(asking, x),
       lit("isWrittenAs", x, z),
-      lit("givenThrough", x, y, known),
+      lit("givenThrough", x, p, y, known),
     ],
   );
 }
