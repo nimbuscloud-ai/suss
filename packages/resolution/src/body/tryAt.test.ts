@@ -32,6 +32,11 @@ describe("tryAt", () => {
     expect(tryAt([around], { start: 12, end: 18 })).toBe(around);
   });
 
+  it("tells a try from the one around it that it starts together with", () => {
+    const first = tried(10, 14);
+    expect(tryAt([tried(10, 20, first)], { start: 10, end: 14 })).toBe(first);
+  });
+
   it("doesn't find a place without a try", () => {
     expect(tryAt(steps, { start: 13, end: 14 })).toBeNull();
     expect(tryAt(steps, { start: 30, end: 40 })).toBeNull();

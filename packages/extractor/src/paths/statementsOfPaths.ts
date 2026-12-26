@@ -90,13 +90,14 @@ export function statementsOfPaths<Cond>(
   return new Reading(asked, questions).read(unit.steps, startOf(unit));
 }
 
-/** The same for some steps of a body, such as a handler's, as if nothing were around them. */
+/** The same for some steps of a body, such as a handler's, as if they were all there is in it. */
 export function statementsOfSteps<Cond>(
+  unit: Body,
   steps: Steps,
   asked: readonly Span[],
   questions: PathQuestions<Cond>,
 ): PathStatements<Cond> {
-  return new Reading(asked, questions).read(steps, ALONE);
+  return new Reading(asked, questions).read(steps, startOf(unit));
 }
 
 export interface PlacedTerminals<Cond, Terminal> {

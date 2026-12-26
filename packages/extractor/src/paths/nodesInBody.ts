@@ -14,6 +14,7 @@ import {
   UnmodeledFlow,
 } from "./enumeratePaths.js";
 import { type StatementSites, sitesFrom } from "./statementSites.js";
+import { type PathStatements, terminalsByStatement } from "./statementsOfPaths.js";
 
 import type {
   KeepsArms,
@@ -21,8 +22,7 @@ import type {
   StructuredPathConditionsInput,
 } from "./enumeratePaths.js";
 import type { Span } from "./statementPlaces.js";
-import type { PathStatements } from "./statementsOfPaths.js";
-import type { StructuredStatement } from "./structuredStatement.js";
+import type { StatementBlock, StructuredStatement } from "./structuredStatement.js";
 
 /** How an adapter reads one body of its language. */
 export interface BodyWithNodes<Node, Cond> {
@@ -32,6 +32,26 @@ export interface BodyWithNodes<Node, Cond> {
   /** The line of an offset, counting from one. */
   readonly lineOf: (offset: number) => number;
 }
+
+/** Statements for the engine, with the ends that somebody asks about in them. */
+export interface StatementsWithEnds<Node, Cond> {
+  readonly statements: StatementBlock<Cond>;
+  readonly terminalsByStmt: ReadonlyMap<
+    StructuredStatement<Cond>,
+    readonly Node[]
+  >;
+}
+
+/** Throws `UnmodeledFlow` for an end that isn't in any of the statements. */
+export const statementsWithEnds = <Node, Cond>(
+  { statements, homeOf }: PathStatements<Cond>,
+  ends: readonly Node[],
+  spanOf: (node: Node) => Span,
+): StatementsWithEnds<Node, Cond> => ({
+  statements,
+  terminalsByStmt: terminalsByStatement(ends, (end) => homeOf(spanOf(end)))
+    .terminalsByStmt,
+});
 
 /** What the engine gives paths to: one of the caller's own ends, or the statement a call or a mark is in. */
 export type PathEnd<Node, Cond> = Node | StructuredStatement<Cond>;

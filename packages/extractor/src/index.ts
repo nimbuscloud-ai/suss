@@ -206,12 +206,23 @@ export {
 export { IdMap, IdSet } from "./paths/nodeIdentity.js";
 export { EnclosingNodes } from "./paths/nodeReads.js";
 export {
+  type Decides,
+  type DecidedBy,
+  handleOf,
+  isWithin,
+  NO_TEXT,
+  NodesByPlace,
+  placeKey,
+} from "./paths/nodesByPlace.js";
+export {
   type BodyWithNodes,
   type NodesInBody,
   type PathEnd,
   type PathsToNodes,
   pathsToNodes,
   sitesOfNodes,
+  type StatementsWithEnds,
+  statementsWithEnds,
 } from "./paths/nodesInBody.js";
 export { SKIP_CHILDREN, walkDescendants } from "./paths/nodeWalk.js";
 export {

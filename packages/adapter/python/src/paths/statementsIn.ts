@@ -5,12 +5,10 @@
 
 import {
   type BodyWithNodes,
-  type PathStatements,
-  type StatementBlock,
-  type StructuredStatement,
+  type StatementsWithEnds,
   statementsOfPaths,
   statementsOfSteps,
-  terminalsByStatement,
+  statementsWithEnds,
   UnmodeledFlow,
 } from "@suss/extractor";
 import { tryAt } from "@suss/resolution/body";
@@ -22,13 +20,7 @@ import { type AroundBody, questionsAbout } from "./bodyQuestions.js";
 import type { Body, Steps, Try } from "@suss/resolution/body";
 import type { PyNode } from "../parser.js";
 
-export interface StatementsIn {
-  readonly statements: StatementBlock<PyNode>;
-  readonly terminalsByStmt: ReadonlyMap<
-    StructuredStatement<PyNode>,
-    readonly PyNode[]
-  >;
-}
+type StatementsIn = StatementsWithEnds<PyNode, PyNode>;
 
 /** `body` is the block of a function, or a module. */
 export function bodyWithNodes(
@@ -51,7 +43,8 @@ export function statementsOfBody(
   body: PyNode,
   ends: readonly PyNode[],
 ): StatementsIn {
-  return withEnds(bodyWithNodes(body).read(ends.map(spanOf)), ends);
+  const read = bodyWithNodes(body).read(ends.map(spanOf));
+  return statementsWithEnds(read, ends, spanOf);
 }
 
 /** The same for an `except` or a `finally`, as if nothing were around it. */
@@ -60,19 +53,19 @@ export function statementsOfClause(
   ends: readonly PyNode[],
   around: AroundBody = {},
 ): StatementsIn {
+  const unit = bodyAround(clause);
   const read = statementsOfSteps(
-    stepsOfClause(clause),
+    unit,
+    stepsOfClause(clause, unit),
     ends.map(spanOf),
     questionsAbout(clause, around),
   );
-  return withEnds(read, ends);
+  return statementsWithEnds(read, ends, spanOf);
 }
 
-function stepsOfClause(clause: PyNode): Steps {
+function stepsOfClause(clause: PyNode, unit: Body): Steps {
   const tried =
-    clause.parent === null
-      ? null
-      : tryAt(bodyAround(clause).steps, spanOf(clause.parent));
+    clause.parent === null ? null : tryAt(unit.steps, spanOf(clause.parent));
   if (tried === null) {
     throw new UnmodeledFlow("a try without steps");
   }
@@ -99,12 +92,3 @@ function bodyAround(node: PyNode): Body {
   }
   return owner === null ? bodies.file.body : bodies.of(owner).body;
 }
-
-const withEnds = (
-  { statements, homeOf }: PathStatements<PyNode>,
-  ends: readonly PyNode[],
-): StatementsIn => ({
-  statements,
-  terminalsByStmt: terminalsByStatement(ends, (end) => homeOf(spanOf(end)))
-    .terminalsByStmt,
-});

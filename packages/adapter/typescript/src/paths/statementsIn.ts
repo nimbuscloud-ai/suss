@@ -27,7 +27,7 @@ import {
   questionsAbout,
 } from "./bodyQuestions.js";
 
-import type { Steps } from "@suss/resolution/body";
+import type { Body, Steps } from "@suss/resolution/body";
 import type { ConditionNode } from "../conditions.js";
 
 export interface StatementsIn {
@@ -76,19 +76,20 @@ export function statementsOfClause(
   clause: CatchClause | Block,
   terminals: readonly Node[],
 ): StatementsIn {
+  const { body } = bodiesOf(clause.getSourceFile().compilerNode).of(
+    clause.compilerNode,
+  );
   const read = statementsOfSteps(
-    stepsOfClause(clause),
+    body,
+    stepsOfClause(clause, body),
     terminals.map(spanOf),
     questionsAbout(clause, NOTHING_AROUND),
   );
   return withTerminals(clause, read, terminals);
 }
 
-function stepsOfClause(clause: CatchClause | Block): Steps {
+function stepsOfClause(clause: CatchClause | Block, body: Body): Steps {
   const tried = clause.getParentIfKindOrThrow(SyntaxKind.TryStatement);
-  const { body } = bodiesOf(clause.getSourceFile().compilerNode).of(
-    clause.compilerNode,
-  );
   const step = tryAt(body.steps, spanOf(tried));
   if (step === null) {
     throw new UnmodeledFlow("a try without a step");

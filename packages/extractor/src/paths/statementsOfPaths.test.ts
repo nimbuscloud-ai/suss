@@ -34,7 +34,7 @@ import {
   terminalsByStatement,
 } from "./statementsOfPaths.js";
 
-import type { Expression, Step } from "@suss/resolution/body";
+import type { Body, Expression, Step } from "@suss/resolution/body";
 
 describe("statementsOfPaths, branches", () => {
   it("lists a branch with the test the source has", () => {
@@ -1153,11 +1153,19 @@ describe("statementsOfPaths, functions passed to a call", () => {
 });
 
 describe("statementsOfSteps", () => {
-  const kindsOf = (steps: Step[]): string[] =>
-    statementsOfSteps(steps, [], QUESTIONS).statements.map(({ kind }) => kind);
+  const kindsOf = (stepsIn: (self: Body) => Step[]): string[] => {
+    const unit = bodyOf((self) => [back(self)]);
+    const { statements } = statementsOfSteps(
+      unit,
+      stepsIn(unit),
+      [],
+      QUESTIONS,
+    );
+    return statements.map(({ kind }) => kind);
+  };
 
   it("reads the steps of a handler alone", () => {
-    expect(kindsOf([when("a", [raise("Busy")]), run("log")])).toEqual([
+    expect(kindsOf(() => [when("a", [raise("Busy")]), run("log")])).toEqual([
       "if",
       "opaque",
     ]);
@@ -1165,7 +1173,17 @@ describe("statementsOfSteps", () => {
 
   it("ends the path at a jump to something around the steps", () => {
     const around = block((exit) => [leave(exit)]);
-    expect(kindsOf([...around.steps])).toEqual(["exit"]);
+    expect(kindsOf(() => [...around.steps])).toEqual(["exit"]);
+  });
+
+  it("runs to the end of the steps where the body gives back a value that nobody returned", () => {
+    expect(kindsOf((self) => [run("log"), unwritten(back(self))])).toEqual([
+      "opaque",
+    ]);
+    expect(kindsOf((self) => [run("log"), back(self)])).toEqual([
+      "opaque",
+      "exit",
+    ]);
   });
 });
 

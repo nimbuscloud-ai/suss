@@ -6,6 +6,7 @@
 import {
   added,
   at,
+  BodiesByTree,
   readOf,
   runsToTheEnd,
   written,
@@ -23,7 +24,7 @@ import type {
   Parameter,
   Step,
 } from "@suss/resolution/body";
-import type { PyNode, PyTree } from "../parser.js";
+import type { PyNode } from "../parser.js";
 
 export type { FileScopes, Scope } from "./scopes.js";
 
@@ -31,27 +32,11 @@ export type { FileScopes, Scope } from "./scopes.js";
 export const bodiesIn = (path: string, root: PyNode): FileScopes =>
   new FileScopes(path, root, contentsOf);
 
-interface KnownBodies {
-  readonly bodies: FileScopes;
-  readonly path: string;
-}
+const kept = new BodiesByTree(bodiesIn);
 
-const byTree = new WeakMap<PyTree, KnownBodies>();
-
-/**
- * The same for a file of the project, which every reader of the file shares.
- * The path is only in the keys of the bodies, so a caller that doesn't use
- * any key may leave it out.
- */
-export function bodiesOf(root: PyNode, path?: string): FileScopes {
-  const known = byTree.get(root.tree);
-  if (known !== undefined && (path === undefined || path === known.path)) {
-    return known.bodies;
-  }
-  const bodies = bodiesIn(path ?? "", root);
-  byTree.set(root.tree, { bodies, path: path ?? "" });
-  return bodies;
-}
+/** The same for a file of the project, which every reader of the file shares. */
+export const bodiesOf = (root: PyNode, path?: string): FileScopes =>
+  kept.of(root, path);
 
 function contentsOf(node: PyNode, scope: Scope, file: FileScopes): Contents {
   const making = new Making(scope, file, PYTHON);

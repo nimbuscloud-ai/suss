@@ -3,6 +3,7 @@
  * class and a file into, and what reads it.
  */
 
+export { BodiesByTree } from "./bodiesByTree.js";
 export {
   counted,
   inKey,

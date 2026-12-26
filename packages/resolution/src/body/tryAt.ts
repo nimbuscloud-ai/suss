@@ -14,7 +14,8 @@ export function tryAt(
         return;
       }
 
-      if (one.kind === "try" && one.start === place.start) {
+      const isThere = one.start === place.start && one.end === place.end;
+      if (one.kind === "try" && isThere) {
         found = one;
         return;
       }
