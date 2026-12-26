@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { NameValues, type WrittenPoint } from "./stated.js";
+import { NameValues, valuesAtRead, type WrittenPoint } from "./stated.js";
 
 const at = (start: number): string => `/a.ts:${start}-${start + 1}`;
 
@@ -18,12 +18,12 @@ const built = (construction: string): WrittenPoint => ({
   construction,
 });
 
-/** The facts for the read `r`, from what its point is and what each write gives. */
-function factsFor(
+/** A database with what is stated for the read `r`, from what its point is and what each write gives. */
+function stated(
   point: string | null,
   joins: Record<string, string[]>,
   writes: Record<string, WrittenPoint>,
-): string[] {
+): Database {
   const db = new Database();
   const values = new NameValues(
     {
@@ -36,6 +36,11 @@ function factsFor(
     },
   );
   values.stateRead(db, "r", "site");
+  return db;
+}
+
+function factsFor(...given: Parameters<typeof stated>): string[] {
+  const db = stated(...given);
   return db
     .relationNames()
     .flatMap((relation) =>
@@ -43,6 +48,39 @@ function factsFor(
     )
     .sort();
 }
+
+describe("valuesAtRead", () => {
+  const valuesAt = (...given: Parameters<typeof stated>) => {
+    const db = stated(...given);
+    db.add("readsName", ["site", "name"]);
+    return valuesAtRead(db, "site").sort();
+  };
+
+  it("gives the value of the one write that reaches the read", () => {
+    expect(valuesAt(at(1), {}, { [at(1)]: VALUE })).toEqual([
+      `value of ${at(1)}`,
+    ]);
+  });
+
+  it("goes through every join on the way, and has null for a write without a value", () => {
+    expect(
+      valuesAt(
+        "/a.ts:join2",
+        {
+          "/a.ts:join1": [at(2), at(3)],
+          "/a.ts:join2": [at(1), "/a.ts:join1"],
+        },
+        { [at(1)]: VALUE, [at(2)]: VALUE, [at(3)]: UNSTATED },
+      ),
+    ).toEqual([null, `value of ${at(1)}`, `value of ${at(2)}`]);
+    expect(valuesAt(at(1), {}, { [at(1)]: UNSTATED })).toEqual([null]);
+  });
+
+  it("gives nothing for a name whose reads share one key", () => {
+    const db = stated(at(1), {}, { [at(1)]: VALUE });
+    expect(valuesAtRead(db, "site")).toEqual([]);
+  });
+});
 
 describe("NameValues", () => {
   it("binds a read to the value of the one write that reaches it", () => {

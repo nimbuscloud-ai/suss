@@ -38,6 +38,34 @@ export function hasNoSource(key: string): boolean {
   return name === null && place !== null && WITHOUT_SOURCE.test(place);
 }
 
+/**
+ * The keys of the values a name may have at one read, given the read's
+ * own key, with null for one the source doesn't write out. Empty for a
+ * name whose reads all share one key.
+ */
+export function valuesAtRead(db: Database, read: string): (string | null)[] {
+  if (db.lookup("readsName", 0, read).length === 0) {
+    return [];
+  }
+  const found = new Set<string | null>();
+  const seen = new Set<string>();
+  const left = db.lookup("binds", 0, read).map((row) => String(row[1]));
+  for (let key = left.pop(); key !== undefined; key = left.pop()) {
+    if (!hasNoSource(key)) {
+      found.add(key);
+      continue;
+    }
+
+    if (db.has("writesUnstated", [key])) {
+      found.add(null);
+    }
+    const next = db.lookup("mayHold", 0, key).map((row) => String(row[1]));
+    left.push(...next.filter((one) => !seen.has(one)));
+    seen.add(key);
+  }
+  return [...found];
+}
+
 /** What an adapter says about the writes of one body, by the key each write has in the walk. */
 export interface WrittenPoints {
   describe(write: Point): WrittenPoint;

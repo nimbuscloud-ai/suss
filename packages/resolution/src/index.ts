@@ -103,6 +103,7 @@ export {
   hasNoSource,
   keyOfWrite,
   NameValues,
+  valuesAtRead,
   type WrittenPoint,
   type WrittenPoints,
 } from "./name-values/stated.js";
