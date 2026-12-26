@@ -253,7 +253,7 @@ npx @suss/cli contract --from cloudformation template.yaml -o summaries/infra.js
 
 The [pack catalog](/packs/catalog) lists every `-f` name and every `--from` source with what each one reads.
 
-A Python, Ruby or Go project doesn't have a tsconfig. Point suss at the directory with `--dir` instead. [Read Python or Ruby](/guides/python-and-ruby) covers those two, and [Go](/reference/compatibility#go) has the command for a Go project.
+A Python, Ruby, Go or Rust project doesn't have a tsconfig. Point suss at the directory with `--dir` instead. [Read Python or Ruby](/guides/python-and-ruby) covers the first two, and the [Go](/reference/compatibility#go) and [Rust](/reference/compatibility#rust) sections have their commands.
 
 ## File locations
 

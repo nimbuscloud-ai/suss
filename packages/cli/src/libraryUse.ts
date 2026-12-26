@@ -58,6 +58,12 @@ const IMPORT_OF: Record<Language, (library: string) => RegExp> = {
       `^\\s*(?:import\\s+)?(?:[\\w.]+\\s+)?["\`]${inPattern(library)}(?:/[^"\`]*)?["\`]\\s*(?:$|;|//)`,
       "m",
     ),
+  // Rust code writes a crate's name with `_`, and can use one in a path without a `use`.
+  rust: (library) =>
+    new RegExp(
+      `^(?!\\s*//).*?(?<![\\w:])(?:::)?${inPattern(library.replaceAll("-", "_"))}(?:::|\\s*;)`,
+      "m",
+    ),
 };
 
 /** The names of the packs whose library one of `files` uses. */

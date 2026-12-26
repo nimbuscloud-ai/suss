@@ -867,16 +867,19 @@ export interface ProjectModules {
   readonly unread: readonly UnreadFile[];
 }
 
-/** Every target of every package, with each file parsed once. */
+/** Every target of every package, with each file parsed once. A test target whose root file the project leaves out isn't read. */
 export async function readModules(
   project: RustProject,
   options: ReadModulesOptions = {},
 ): Promise<ProjectModules> {
   const reader = new ItemReader(options);
   const crates: CrateModules[] = [];
+  const listed = new Set(project.files.map((file) => file.path));
   for (const pkg of project.packages.values()) {
     for (const target of pkg.targets) {
-      crates.push(await new CrateWalk(target, reader).read());
+      if (!isTestTarget(target) || listed.has(target.root)) {
+        crates.push(await new CrateWalk(target, reader).read());
+      }
     }
   }
 

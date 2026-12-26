@@ -346,6 +346,7 @@ export const PACK_SAMPLES: Readonly<Record<string, PackSample>> = {
       ].join("\n"),
     },
   },
+  axum: { folders: ["rust-orders"] },
 };
 
 /**

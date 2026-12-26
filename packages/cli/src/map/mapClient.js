@@ -1965,8 +1965,15 @@
       "def return if elif else for while in not and or is None True False class import from as with try except finally raise lambda yield await async pass",
     js: "function return if else for while const let var new this null undefined true false class import from export await async try catch finally throw typeof of in",
     go: "func return if else for range switch case default select go defer chan map struct interface type var const package import nil true false break continue fallthrough goto",
+    rust: "fn let mut pub struct enum trait impl for in while loop if else match return use mod crate self Self super as where async await move ref const static type dyn unsafe true false break continue",
   };
-  const COMMENT_MARK = { ruby: "#", python: "#", js: "//", go: "//" };
+  const COMMENT_MARK = {
+    ruby: "#",
+    python: "#",
+    js: "//",
+    go: "//",
+    rust: "//",
+  };
   const KEYWORD_SETS = Object.fromEntries(
     Object.entries(KEYWORDS).map(([lang, words]) => [
       lang,

@@ -42,6 +42,7 @@ const PROJECT_OF: Record<Language, string> = {
   python: path.join(repoRoot, "fixtures", "python-webapp"),
   ruby: path.join(repoRoot, "fixtures", "ruby-graphql"),
   go: path.join(repoRoot, "fixtures", "go-orders", "billing"),
+  rust: path.join(repoRoot, "fixtures", "rust-orders"),
 };
 
 let scratch: string;

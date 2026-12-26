@@ -34,6 +34,7 @@ const PACK_RESOLVERS = {
   python: resolvePythonPack,
   ruby: resolveRubyPack,
   go: null,
+  rust: null,
 } satisfies Record<Language, PackResolver<unknown> | null>;
 
 type PackOf<L extends Language> =

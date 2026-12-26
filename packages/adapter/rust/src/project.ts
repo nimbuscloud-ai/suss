@@ -225,6 +225,22 @@ export function discoverRustProject(projectRoot: string): RustProject {
   };
 }
 
+/** The project with only the files `keeps` allows. The modules of a crate are all still read, since a path in one file can lead into any other. */
+export function withFiles(
+  project: RustProject,
+  keeps: (file: RustSourceFile) => boolean,
+): RustProject {
+  return { ...project, files: project.files.filter(keeps) };
+}
+
+/**
+ * The project without its test, bench and example crates. A file in a
+ * folder such as `testing` stays, since other modules can use it.
+ */
+export function withoutTestFiles(project: RustProject): RustProject {
+  return withFiles(project, (file) => file.testCode !== "testTarget");
+}
+
 export function isTestTarget(target: CrateTarget): boolean {
   return (
     target.kind === "test" ||

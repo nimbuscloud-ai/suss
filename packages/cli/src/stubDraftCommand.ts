@@ -467,6 +467,7 @@ const DRAFTERS: Record<Language, StubDrafter | null> = {
       }. Fill the blanks, then re-run extract.\n`,
   },
   go: null,
+  rust: null,
 };
 
 function drafterFor(

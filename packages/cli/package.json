@@ -2,7 +2,7 @@
   "name": "@suss/cli",
   "version": "0.42.6",
   "type": "module",
-  "description": "Read TypeScript, Python, Ruby and Go, write down what the code does on every path, from the request or message that comes in to the table or queue it touches, and check it against the clients, specs and infrastructure on the other side.",
+  "description": "Read TypeScript, Python, Ruby, Go and Rust, write down what the code does on every path, from the request or message that comes in to the table or queue it touches, and check it against the clients, specs and infrastructure on the other side.",
   "keywords": [
     "suss",
     "static-analysis",
@@ -65,6 +65,7 @@
     "@suss/adapter-go": "0.42.6",
     "@suss/adapter-python": "0.42.6",
     "@suss/adapter-ruby": "0.42.6",
+    "@suss/adapter-rust": "0.42.6",
     "@suss/adapter-typescript": "0.42.6",
     "@suss/behavioral-ir": "0.42.6",
     "@suss/checker": "0.42.6",

@@ -146,6 +146,7 @@ export const PACK_ROWS = {
   gin: { technology: "Gin", group: "servers" },
   chi: { technology: "chi", group: "servers" },
   "gorilla-mux": { technology: "gorilla/mux", group: "servers" },
+  axum: { technology: "axum", group: "servers" },
   "graphql-ruby": { technology: "graphql-ruby", group: "servers" },
   hono: { technology: "Hono", group: "servers" },
   httpx: { technology: "httpx", group: "clients" },
@@ -342,6 +343,15 @@ export const OTHER_ROWS = [
     link: "/reference/compatibility#languages",
   },
   {
+    technology: "Rust",
+    group: "languages",
+    languages: "Rust",
+    status: "reads",
+    reads:
+      "Rust source through tree-sitter, without needing the Rust toolchain. Test, bench and example crates are left out.",
+    link: "/reference/compatibility#languages",
+  },
+  {
     technology: "Java and Kotlin",
     group: "languages",
     languages: "Java, Kotlin",
@@ -364,14 +374,6 @@ export const OTHER_ROWS = [
     languages: "PHP",
     status: "no",
     reads: "There is no adapter for PHP. Laravel isn't read either.",
-    link: "/reference/compatibility#languages",
-  },
-  {
-    technology: "Rust",
-    group: "languages",
-    languages: "Rust",
-    status: "no",
-    reads: "There is no adapter for Rust.",
     link: "/reference/compatibility#languages",
   },
   {

@@ -15,4 +15,5 @@ export const LANGUAGE_ADAPTERS = {
   python: () => import("@suss/adapter-python"),
   ruby: () => import("@suss/adapter-ruby"),
   go: () => import("@suss/adapter-go"),
+  rust: () => import("@suss/adapter-rust"),
 } satisfies Record<Language, () => Promise<unknown>>;

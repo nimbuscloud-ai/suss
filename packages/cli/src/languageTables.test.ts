@@ -35,9 +35,9 @@ interface LeftOut {
 const ON_PURPOSE: readonly LeftOut[] = [
   {
     part: "when the code is Python or Ruby",
-    missing: ["typescript", "go"],
+    missing: ["typescript", "go", "rust"],
     because:
-      "a stub for a TypeScript project is drafted through its tsconfig, and suss doesn't draft one for Go",
+      "a stub for a TypeScript project is drafted through its tsconfig, and suss doesn't draft one for Go or Rust",
   },
 ];
 
@@ -66,7 +66,7 @@ describe("a list of the languages suss reads", () => {
   it.each(ON_PURPOSE)("is reported when $part leaves out more", (one) => {
     const listing: PartialListing = {
       at: "run.ts:1",
-      missing: [...one.missing, "rust"],
+      missing: [...one.missing, "ruby"],
       text: one.part,
     };
     expect(excuses(one, listing)).toBe(false);
@@ -75,7 +75,7 @@ describe("a list of the languages suss reads", () => {
   it("has a registry for every language", () => {
     const registries = ["npm", "pypi", "rubygems", "crates", "go"] as const;
     expect(new Set(registries.map(languageOfEcosystem))).toEqual(
-      new Set([...LANGUAGES, null]),
+      new Set(LANGUAGES),
     );
   });
 });

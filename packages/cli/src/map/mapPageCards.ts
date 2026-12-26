@@ -293,6 +293,7 @@ const HIGHLIGHTED_AS: Record<Language, string> = {
   python: "python",
   ruby: "ruby",
   go: "go",
+  rust: "rust",
 };
 
 function langOf(file: string): string {

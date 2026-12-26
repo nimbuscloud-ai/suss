@@ -40,6 +40,7 @@ import {
   readGoDependencies,
   readPythonDependencies,
   readRubyDependencies,
+  readRustDependencies,
 } from "./dependencyManifests.js";
 import { builtinDeclarations } from "./extract.js";
 import {
@@ -263,6 +264,32 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
     ecosystem: "go",
     dependency: "github.com/jmoiron/sqlx",
     label: "sqlx",
+    sides: [STORAGE_CONSUMER],
+  },
+  {
+    ecosystem: "crates",
+    dependency: "actix-web",
+    label: "Actix Web",
+    sides: [REST_PROVIDER],
+  },
+  {
+    ecosystem: "crates",
+    dependency: "rocket",
+    label: "Rocket",
+    sides: [REST_PROVIDER],
+  },
+  { ecosystem: "crates", dependency: "warp", sides: [REST_PROVIDER] },
+  { ecosystem: "crates", dependency: "sqlx", sides: [STORAGE_CONSUMER] },
+  {
+    ecosystem: "crates",
+    dependency: "diesel",
+    label: "Diesel",
+    sides: [STORAGE_CONSUMER],
+  },
+  {
+    ecosystem: "crates",
+    dependency: "sea-orm",
+    label: "SeaORM",
     sides: [STORAGE_CONSUMER],
   },
 ];
@@ -654,6 +681,7 @@ const LAMBDA_HANDLER_PACKS: Record<Language, string | null> = {
   python: "aws-lambda-python",
   ruby: "aws-lambda-ruby",
   go: null,
+  rust: null,
 };
 
 /**
@@ -703,6 +731,7 @@ const QUEUE_CONSUMER_PACKS: Record<Language, string | null> = {
   python: null,
   ruby: null,
   go: null,
+  rust: null,
 };
 
 /**
@@ -1065,6 +1094,7 @@ const LIBRARIES_DECLARED: Record<
   python: (root) => librariesFrom("pypi", readPythonDependencies(root)),
   ruby: (root) => librariesFrom("rubygems", readRubyDependencies(root)),
   go: (root) => librariesFrom("go", readGoDependencies(root)),
+  rust: (root) => librariesFrom("crates", readRustDependencies(root)),
 };
 
 function librariesFrom(

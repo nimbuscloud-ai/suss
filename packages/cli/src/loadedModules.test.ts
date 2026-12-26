@@ -76,6 +76,12 @@ const PROJECTS: Record<Language, Project> = {
     packs: ["database-sql", "go-http", "go-net-http"],
     compiler: [],
   },
+  rust: {
+    fixture: "rust-orders",
+    files: {},
+    packs: ["axum"],
+    compiler: [],
+  },
 };
 
 /** The two packs come with it because their declarations contain a function, which the build can't write down. */

@@ -95,6 +95,7 @@ const LANGUAGES: Record<Language, LanguageRun | null> = {
     },
   },
   go: null,
+  rust: null,
 };
 
 function languageRunOf(pack: string): LanguageRun | null {

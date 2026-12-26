@@ -2,7 +2,7 @@
 
 suss runs beside your coding agent and shows what each change does to the code around it.
 
-See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python, Ruby and Go on your machine, and the same code gives the same answer every run.
+See which callers a change breaks before it merges, with the file and line on both sides. suss reads TypeScript, Python, Ruby, Go and Rust on your machine, and the same code gives the same answer every run.
 
 ## Check a project
 
@@ -185,7 +185,7 @@ npm install --save-dev @suss/cli
 
 You pick packs by name, as in `suss extract -f ts-rest -f axios`. Without `-f`, `extract` reads the packs from `suss.json`. When there's no such file, it picks the ones `init` would have.
 
-`suss contract --from openapi` reads a declared artifact instead of code. A Python, Ruby or Go project is read with `--dir` instead of a tsconfig; see [Read Python or Ruby](docs/guides/python-and-ruby.md) and [Go](docs/reference/compatibility.md#go).
+`suss contract --from openapi` reads a declared artifact instead of code. A Python, Ruby, Go or Rust project is read with `--dir` instead of a tsconfig; see [Read Python or Ruby](docs/guides/python-and-ruby.md), [Go](docs/reference/compatibility.md#go) and [Rust](docs/reference/compatibility.md#rust).
 
 `suss init` reads your project, works out which packs it needs, and offers to set them up and save them to `suss.json`. This is how it goes on the project from the [Quickstart](https://suss.sh/start/quickstart):
 
@@ -272,7 +272,7 @@ Reference and theory: [Summary format](./docs/reference/summary-format.md), [IR 
 
 The behavioral summary format and the IR types in `@suss/behavioral-ir` are stable. The extraction pipeline and the cross-boundary checker are still in active development, and the set of packs keeps growing.
 
-Seventy-four packs read code today. You pick them by name with `-f`:
+Seventy-five packs read code today. You pick them by name with `-f`:
 
 | What it reads | Packs |
 |---|---|
@@ -280,6 +280,7 @@ Seventy-four packs read code today. You pick them by name with `-f`:
 | HTTP frameworks, Python | `fastapi` `flask-restx` |
 | HTTP frameworks, Ruby | `rails` |
 | HTTP servers, Go | `go-net-http` `gin` `chi` `gorilla-mux` |
+| HTTP servers, Rust | `axum` |
 | GraphQL servers | `apollo` `nestjs-graphql` `graphql-ruby` |
 | Serverless and edge | `aws-lambda` `aws-lambda-python` `aws-lambda-ruby` `cloudflare-workers` |
 | UI | `react` `react-router` `react-query` |

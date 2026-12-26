@@ -11,9 +11,9 @@ Every pack ships inside the CLI, so there is one install and nothing else to add
 npm install --save-dev @suss/cli
 ```
 
-Seventy-four packs read code today, across sixty frameworks, eleven HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
+Seventy-five packs read code today, across sixty-one frameworks, eleven HTTP and GraphQL clients, and the Node runtime. Ten contract readers turn a declared artifact into summaries in the same format. `@suss/contract-intent` reads the intent documents your team writes, separately from all of those.
 
-Most of the packs read TypeScript and JavaScript. The Python and Ruby ones read routes, database calls, outbound HTTP, background jobs and tests, and the [Python and Ruby guide](/guides/python-and-ruby) shows how to run them. The Go ones read routes in net/http, Gin, chi and gorilla/mux, and the standard library's requests and database calls, and [Go](/reference/compatibility#go) says where they stop. A pack's row says which of those languages it reads, and rspec reads Ruby.
+Most of the packs read TypeScript and JavaScript. The Python and Ruby ones read routes, database calls, outbound HTTP, background jobs and tests, and the [Python and Ruby guide](/guides/python-and-ruby) shows how to run them. The Go ones read routes in net/http, Gin, chi and gorilla/mux, and the standard library's requests and database calls, and [Go](/reference/compatibility#go) says where they stop. The Rust one reads routes. A pack's row says which of those languages it reads, and rspec reads Ruby.
 
 The quickest way to find your packs is to let suss look:
 
@@ -45,6 +45,7 @@ The first column of every table below is the name `-f` takes, and `-f` is repeat
 | NestJS with TypeORM repositories | add `-f typeorm` |
 | Go with net/http and database/sql | `-f go-net-http -f go-http`, and `-f database-sql=suss.database-sql.json` |
 | Go with Gin, chi or gorilla/mux | the row above, and add `-f gin`, `-f chi` or `-f gorilla-mux` |
+| Rust with axum | `-f axum` |
 
 ## Frameworks
 
@@ -59,6 +60,7 @@ A framework pack finds the units a framework defines: a route handler, a compone
 | [`aws-lambda`](../../packages/framework/aws-lambda) | AWS Lambda HTTP handlers, paired with the routes a SAM template or serverless.yml declares. | ![](../../.github/badges/coverage-aws-lambda.svg) |
 | [`aws-lambda-python`](../../packages/framework/aws-lambda) | AWS Lambda handlers written in Python, found from the Handler a SAM template or serverless.yml gives each function. | ![](../../.github/badges/coverage-aws-lambda.svg) |
 | [`aws-lambda-ruby`](../../packages/framework/aws-lambda) | AWS Lambda handlers written in Ruby, found from the Handler a SAM template or serverless.yml gives each function, including a class method written `file.Module::Class.method`. | ![](../../.github/badges/coverage-aws-lambda.svg) |
+| [`axum`](../../packages/framework/axum) | Routes registered on an axum `Router` (Rust), through `nest` and `merge`. The status comes from what the handler returns, through the project's own `IntoResponse` and `From` impls, and from what `Path`, `Query`, `Json` and `Form` send when the request doesn't match. | ![](../../.github/badges/coverage-axum.svg) |
 | [`bullmq`](../../packages/framework/bullmq) | BullMQ workers and queues: each worker's processor is a consumer on its queue, and each add to a queue is a message send on it. | ![](../../.github/badges/coverage-bullmq.svg) |
 | [`celery`](../../packages/framework/celery) | Celery tasks (Python). A function under `@app.task` or `@shared_task` is the consumer of its task, and `.delay`, `.apply_async` and `send_task` are sends to it, so a route that enqueues a task reaches what the task does. | ![](../../.github/badges/coverage-celery.svg) |
 | [`chi`](../../packages/framework/chi) | chi routes on `chi.NewRouter()` (Go, v1 and v5), `Route` / `Group` / `With` / `Use` scopes, `Mount` sub-routers, and responses sent through `http.ResponseWriter` or `github.com/go-chi/render`. | ![](../../.github/badges/coverage-chi.svg) |

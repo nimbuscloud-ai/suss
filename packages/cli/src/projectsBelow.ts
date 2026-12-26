@@ -5,8 +5,9 @@
  * against that folder. Imports written against each project's own layout
  * then resolve to nothing, such as a TypeScript alias from `paths`. The
  * run still writes summaries, so without a warning the user would not
- * know anything is missing. Go has no such warning, because a read of a
- * folder resolves each file's imports against the go.mod above that file.
+ * know anything is missing. Go and Rust have no such warning, because a
+ * read of a folder resolves each file's imports against the go.mod or the
+ * Cargo.toml above that file.
  *
  * Each language marks a project with different files, and the advice on
  * how to read one project at a time differs by language too.
@@ -32,6 +33,7 @@ const MARKERS: Record<Language, readonly string[]> = {
   python: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"],
   ruby: ["Gemfile"],
   go: projectFileNames("go"),
+  rust: projectFileNames("rust"),
 };
 
 /**
@@ -44,6 +46,7 @@ const INIT_MARKERS: Record<Language, readonly string[]> = {
   python: MARKERS.python,
   ruby: MARKERS.ruby,
   go: MARKERS.go,
+  rust: MARKERS.rust,
 };
 
 const SKIPPED = new Set([
@@ -153,6 +156,7 @@ const CONSEQUENCE: Record<Language, ((first: string) => string) | null> = {
     "  directory didn't reach anything and what it declared is missing here.\n" +
     `  Read one project at a time instead: suss extract --dir ${path.dirname(first)} ...\n`,
   go: null,
+  rust: null,
 };
 
 /**
