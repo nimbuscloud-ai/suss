@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { lockedVersion, parseLockFile, parseManifest } from "./manifest.js";
 
 describe("parseManifest", () => {
-  it("reads a package, its targets, and every kind of dependency table", () => {
+  it("reads a package, its targets, and every kind of dependency table, without an entry that is a number", () => {
     const manifest = parseManifest(
       [
         "[package]",
@@ -27,6 +27,7 @@ describe("parseManifest", () => {
         'http-types = { package = "http", version = "1.1", features = ["std"] }',
         "ledger = { workspace = true }",
         'basket = { path = "../basket" }',
+        "broken = 1",
         "",
         "[dev-dependencies]",
         'mockito = { git = "https://example.com/mockito.git" }',

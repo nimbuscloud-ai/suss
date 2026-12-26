@@ -1,4 +1,4 @@
-import { asText, quoted } from "@suss/values";
+import { asText, numberWithPoint, quoted } from "@suss/values";
 
 import type { ConstantText, SpecLetters } from "@suss/values";
 
@@ -11,8 +11,14 @@ export const rustConstantText: ConstantText = {
   number: (value) => String(value),
 };
 
+/** `{:?}` keeps the point of `1.0`, and `{}` leaves it out. */
+const rustDebugText: ConstantText = {
+  ...rustConstantText,
+  number: numberWithPoint,
+};
+
 /** What `{:05}` and `{:?}` write. */
 export const rustLetters: SpecLetters = {
   "": (value) => asText(value, rustConstantText),
-  "?": (value) => quoted(value, '"', rustConstantText),
+  "?": (value) => quoted(value, '"', rustDebugText),
 };

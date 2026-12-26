@@ -477,12 +477,17 @@ type Lower = (node: RustNode, context: ReadContext) => Lowered;
 
 const literalOf: Lower = (node) => literal(literalValue(node));
 
+const floatLiteral: Lower = (node) => {
+  const value = literalValue(node);
+  return value === null ? OPAQUE : { kind: "literal", value, isFloat: true };
+};
+
 const EXPRESSIONS: Readonly<Record<string, Lower>> = {
   string_literal: literalOf,
   raw_string_literal: literalOf,
   char_literal: literalOf,
   integer_literal: literalOf,
-  float_literal: literalOf,
+  float_literal: floatLiteral,
   boolean_literal: literalOf,
   negative_literal: negativeLiteral,
   identifier: (node) =>
