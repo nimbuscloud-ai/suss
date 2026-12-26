@@ -280,6 +280,13 @@ export const PACK_SAMPLES: Readonly<Record<string, PackSample>> = {
   },
   faraday: { folders: ["per-site-client-ruby"] },
   "net-http": { folders: ["request-method-keyword-ruby"] },
+  "go-net-http": { folders: ["go-orders"] },
+  "go-http": { folders: ["go-orders"] },
+  "database-sql": {
+    folders: ["go-orders"],
+    beside: ["go-net-http"],
+    options: WITH_POSTGRES,
+  },
 };
 
 /**
@@ -291,4 +298,5 @@ export const ADAPTER_SAMPLES: Readonly<
 > = {
   python: { pack: "celery", sample: { folders: ["python-job"] } },
   ruby: { pack: "sidekiq", sample: { folders: ["ruby-concern-env"] } },
+  go: { pack: "go-net-http", sample: { folders: ["go-orders"] } },
 };

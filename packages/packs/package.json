@@ -113,6 +113,10 @@
       "types": "./dist/connect.d.ts",
       "import": "./dist/connect.js"
     },
+    "./database-sql": {
+      "types": "./dist/database-sql.d.ts",
+      "import": "./dist/database-sql.js"
+    },
     "./drizzle": {
       "types": "./dist/drizzle.d.ts",
       "import": "./dist/drizzle.js"
@@ -152,6 +156,14 @@
     "./gcs": {
       "types": "./dist/gcs.d.ts",
       "import": "./dist/gcs.js"
+    },
+    "./go-http": {
+      "types": "./dist/go-http.d.ts",
+      "import": "./dist/go-http.js"
+    },
+    "./go-net-http": {
+      "types": "./dist/go-net-http.d.ts",
+      "import": "./dist/go-net-http.js"
     },
     "./graphql-ruby": {
       "types": "./dist/graphql-ruby.d.ts",
@@ -320,6 +332,7 @@
   },
   "dependencies": {
     "@mrleebo/prisma-ast": "^0.15.0",
+    "@suss/adapter-go": "0.42.6",
     "@suss/adapter-python": "0.42.6",
     "@suss/adapter-ruby": "0.42.6",
     "@suss/adapter-typescript": "0.42.6",
@@ -339,6 +352,7 @@
     "@suss/client-apollo": "*",
     "@suss/client-axios": "*",
     "@suss/client-faraday": "*",
+    "@suss/client-go-http": "*",
     "@suss/client-hey-api": "*",
     "@suss/client-httpx": "*",
     "@suss/client-net-http": "*",
@@ -362,12 +376,14 @@
     "@suss/framework-celery": "*",
     "@suss/framework-cloudflare-workers": "*",
     "@suss/framework-connect": "*",
+    "@suss/framework-database-sql": "*",
     "@suss/framework-drizzle": "*",
     "@suss/framework-express": "*",
     "@suss/framework-fastapi": "*",
     "@suss/framework-fastify": "*",
     "@suss/framework-flask-restx": "*",
     "@suss/framework-gcs": "*",
+    "@suss/framework-go-net-http": "*",
     "@suss/framework-graphql-ruby": "*",
     "@suss/framework-grpc-js": "*",
     "@suss/framework-grpc-ruby": "*",

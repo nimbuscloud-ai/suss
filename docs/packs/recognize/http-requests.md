@@ -1,6 +1,6 @@
 ---
 title: HTTP requests
-description: Declare outbound HTTP client calls with httpRequests, verbs, baseUrl and response semantics across TypeScript, Python and Ruby.
+description: Declare outbound HTTP client calls with httpRequests, verbs, baseUrl and response semantics across TypeScript, Python, Ruby and Go.
 ---
 
 # HTTP requests

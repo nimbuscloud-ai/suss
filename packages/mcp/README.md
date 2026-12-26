@@ -81,7 +81,7 @@ in, and looks once a second at a tsconfig that another one extends.
 The server keeps each command's adapter between builds. A TypeScript
 build after an edit parses only the files whose text changed and keeps
 the compiler's program, and a Python or Ruby build keeps every
-unchanged file's tree. The disk cache that `suss extract` keeps per
+unchanged file's tree. A Go build reads the whole project again. The disk cache that `suss extract` keeps per
 file then decides which summaries to rebuild. After a build served
 whole from that cache, the server loads the program anyway, so the
 first edit does not pay for it.

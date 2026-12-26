@@ -1,5 +1,7 @@
 const NO_PATTERNS =
   "It has no patterns yet, so it doesn't read anything. Add a seed with its first pattern.";
+const NO_GO_PROGRAMS =
+  "The programs here are written in TypeScript, Python and Ruby. Go needs an entry in `language.ts` first.";
 const READS_TESTS =
   "It reads test cases by their titles, and a program's code isn't moved around in a test file.";
 const READS_BUILDS =
@@ -11,6 +13,9 @@ export const WITHOUT_SEED: Readonly<Record<string, string>> = {
   "grpc-js": NO_PATTERNS,
   "grpc-ruby": NO_PATTERNS,
   grpcio: NO_PATTERNS,
+  "database-sql": NO_GO_PROGRAMS,
+  "go-http": NO_GO_PROGRAMS,
+  "go-net-http": NO_GO_PROGRAMS,
   vitest: READS_TESTS,
   pytest: READS_TESTS,
   rspec: READS_TESTS,

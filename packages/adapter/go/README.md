@@ -9,8 +9,43 @@ the source refers to, and what each expression is: what a call gives
 back, what a literal builds, and what an index, a receive or a type
 assertion reads. A pack declared with `@suss/recognize` runs over those
 facts, so its route tables, requests and reads find the same things in
-Go as in the other languages. Units, responses and client summaries
-come in later releases, and the CLI does not call this package yet.
+Go as in the other languages.
+
+## Install
+
+```bash
+npm install --save-dev @suss/cli
+```
+
+The adapter ships inside the CLI, and `suss extract --lang go` runs it.
+
+## Call it from your own code
+
+`extractGoProject` reads a whole project into summaries:
+
+```ts
+import {
+  discoverGoProject,
+  extractGoProject,
+  withoutTestFiles,
+} from "@suss/adapter-go";
+import goNetHttpFramework from "@suss/packs/go-net-http";
+
+const { summaries, unreadFiles } = await extractGoProject({
+  project: withoutTestFiles(discoverGoProject("/path/to/app")),
+  packs: [goNetHttpFramework()],
+});
+// a summary for each route, for `main` and every `init`, and for every
+// function they reach. `unreadFiles` lists each file that couldn't be
+// read or parsed, with the reason.
+```
+
+A route a test registers is marked as test code. `withoutTestFiles`
+leaves out the files that only `go test` reads, and a run without them
+takes less time and memory.
+
+The rest of the package is the parts it uses. To read files and imports
+yourself:
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -34,75 +69,9 @@ for (const file of project.files) {
 }
 ```
 
-To follow names, read every file and state the facts into a database
-that `@suss/resolution` asks questions of:
-
-```ts
-import { Database } from "@suss/datalog";
-import { askResolution } from "@suss/resolution";
-
-import {
-  discoverGoProject,
-  emitGoFacts,
-  readGoFiles,
-} from "@suss/adapter-go";
-
-const project = discoverGoProject("/path/to/app");
-const read = await readGoFiles(project);
-// read.unread lists each file that could not be read or parsed, with the reason
-const db = new Database();
-emitGoFacts(db, project, read);
-askResolution(db, ["/path/to/app/web/web.go:310-325"]);
-db.lookup("wantedResolves", 0, "/path/to/app/web/web.go:310-325");
-// the `Find` method `s.repo.Find` calls, found through the field's declared type
-```
-
-To read what an expression comes to, bind the evaluator to the same
-database and pass it a node:
-
-```ts
-import { bindGoEvaluator, evaluatedValue, soundValueOf } from "@suss/adapter-go";
-
-const facts = emitGoFacts(db, project, read);
-bindGoEvaluator(db, { files: read.files, facts });
-evaluatedValue(pathArgument, db);
-// a string, a template such as "/api/v1/users/{id}", a status number, or a hole
-soundValueOf(errArgument, db);
-// every value it can have in any run, or a hole when the reader can't see every run
-```
-
-To run a pack, bind the project once, then hand the pack runner the
-files and the pack:
-
-```ts
-import { relative } from "node:path";
-
-import {
-  bindGoProject,
-  goDeclaredEffectsAt,
-  goReadSites,
-  goRequestsAt,
-  goRouteSets,
-} from "@suss/adapter-go";
-
-bindGoProject(db, { files: read.files, facts });
-const files = read.files.map((parsed) => ({
-  parsed,
-  displayPath: relative("/path/to/app", parsed.path),
-}));
-goRouteSets(files, [pack], db);
-// each route table the pack declares, composed over every file
-goRequestsAt(call, file.path, [pack], db);
-// the method, path and host of each request the pack reads at a call
-goReadSites(fn).flatMap((site) => goDeclaredEffectsAt(site, file.path, [pack], db));
-// the storage, SQL and message effects the pack records in a function
-```
-
-`bindGoProject` also binds the evaluator, so a pack's URL, path or SQL
-text reads through the same values as `evaluatedValue`. The fact source
-it builds, `factSourceOf(db)`, is what `@suss/recognize/ops` reads, and
-[DESIGN.md](./DESIGN.md) lists the members Go states in its own words
-and the ones it leaves to the ops.
+[Using the parts yourself](./DESIGN.md#using-the-parts-yourself) shows how
+to follow a name, read what an expression comes to, run a pack, and turn
+its route tables into units.
 
 Code outside the evaluator doesn't read a node's text to find out what
 a value is. When a spelling isn't read, add the case to the lowering in

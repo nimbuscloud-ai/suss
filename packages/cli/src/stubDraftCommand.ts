@@ -18,7 +18,7 @@ import path from "node:path";
 import { findNearestTsconfig } from "@suss/adapter-typescript/project-files";
 
 import { resolveSource } from "./extract.js";
-import { languageOfProject } from "./language.js";
+import { LANGUAGE_LABEL, languageOfProject } from "./language.js";
 import { LANGUAGE_ADAPTERS } from "./languageAdapters.js";
 import { saysLeftAlone } from "./leftAlone.js";
 import { rubyRootClassNames } from "./stubs.js";
@@ -425,61 +425,75 @@ async function rubyDraftResult(
   };
 }
 
-const DRAFT_BY_LANGUAGE: Record<
-  Language,
-  (
+interface StubDrafter {
+  /** Null when the project never calls, imports or extends the package. */
+  draft: (
     options: Pick<StubDraftOptions, "package" | "tsconfig" | "dir">,
-  ) => Promise<StubDraftResult | null>
-> = {
-  typescript: typeScriptDraftResult,
-  python: pythonDraftResult,
-  ruby: rubyDraftResult,
+  ) => Promise<StubDraftResult | null>;
+  noEvidence: (packageName: string) => string;
+  summaryLine: (result: StubDraftResult, targets: string[]) => string;
+}
+
+/** How to draft a stub in each language, or null for one suss can't draft in yet. */
+const DRAFTERS: Record<Language, StubDrafter | null> = {
+  typescript: {
+    draft: typeScriptDraftResult,
+    noEvidence: (packageName) =>
+      `No calls into ${packageName} found. ` +
+      "A stub drafts from observed call sites, so there is nothing to draft.\n",
+    summaryLine: (result, targets) =>
+      `Drafted ${targets[0]}: ${result.exports} ${
+        result.exports === 1 ? "export" : "exports"
+      } from ${result.sites} call sites. Fill the blanks, then re-run extract.\n`,
+  },
+  python: {
+    draft: pythonDraftResult,
+    noEvidence: (packageName) =>
+      `No imports of ${packageName} found. ` +
+      "A stub drafts from observed import sites, so there is nothing to draft.\n",
+    summaryLine: (result, targets) =>
+      `Drafted ${targets.join(", ")}: ${result.exports} imported ${
+        result.exports === 1 ? "module" : "modules"
+      } from ${result.sites} import sites. Fill the blanks, then re-run extract.\n`,
+  },
+  ruby: {
+    draft: rubyDraftResult,
+    noEvidence: (packageName) =>
+      `No require of ${packageName}, and no class extending it, found. ` +
+      "A stub drafts from those, so there is nothing to draft.\n",
+    summaryLine: (result, targets) =>
+      `Drafted ${targets[0]}: ${result.sites} observed ${
+        result.sites === 1 ? "site" : "sites"
+      }. Fill the blanks, then re-run extract.\n`,
+  },
+  go: null,
 };
+
+function drafterFor(
+  options: Pick<StubDraftOptions, "tsconfig" | "dir">,
+): StubDrafter {
+  const language = detectStubLanguage(options);
+  const drafter = DRAFTERS[language];
+  if (drafter === null) {
+    throw new UsageError(
+      `suss can't draft a stub for a ${LANGUAGE_LABEL[language]} project yet.`,
+    );
+  }
+  return drafter;
+}
 
 /** Returns null when the project never calls, imports or extends the package. */
 export async function stubDraftResult(
   options: Pick<StubDraftOptions, "package" | "tsconfig" | "dir">,
 ): Promise<StubDraftResult | null> {
-  const language = detectStubLanguage(options);
-  return DRAFT_BY_LANGUAGE[language](options);
+  return drafterFor(options).draft(options);
 }
 
-const NO_EVIDENCE_MESSAGE: Record<Language, (packageName: string) => string> = {
-  typescript: (packageName) =>
-    `No calls into ${packageName} found. ` +
-    "A stub drafts from observed call sites, so there is nothing to draft.\n",
-  python: (packageName) =>
-    `No imports of ${packageName} found. ` +
-    "A stub drafts from observed import sites, so there is nothing to draft.\n",
-  ruby: (packageName) =>
-    `No require of ${packageName}, and no class extending it, found. ` +
-    "A stub drafts from those, so there is nothing to draft.\n",
-};
-
-const SUMMARY_LINE: Record<
-  Language,
-  (result: StubDraftResult, targets: string[]) => string
-> = {
-  typescript: (result, targets) =>
-    `Drafted ${targets[0]}: ${result.exports} ${
-      result.exports === 1 ? "export" : "exports"
-    } from ${result.sites} call sites. Fill the blanks, then re-run extract.\n`,
-  python: (result, targets) =>
-    `Drafted ${targets.join(", ")}: ${result.exports} imported ${
-      result.exports === 1 ? "module" : "modules"
-    } from ${result.sites} import sites. Fill the blanks, then re-run extract.\n`,
-  ruby: (result, targets) =>
-    `Drafted ${targets[0]}: ${result.sites} observed ${
-      result.sites === 1 ? "site" : "sites"
-    }. Fill the blanks, then re-run extract.\n`,
-};
-
 export async function stubDraft(options: StubDraftOptions): Promise<number> {
-  const result = await stubDraftResult(options);
+  const drafter = drafterFor(options);
+  const result = await drafter.draft(options);
   if (result === null) {
-    process.stderr.write(
-      NO_EVIDENCE_MESSAGE[detectStubLanguage(options)](options.package),
-    );
+    process.stderr.write(drafter.noEvidence(options.package));
     return 1;
   }
 
@@ -523,6 +537,6 @@ export async function stubDraft(options: StubDraftOptions): Promise<number> {
     return 1;
   }
 
-  process.stdout.write(SUMMARY_LINE[result.language](result, targets));
+  process.stdout.write(drafter.summaryLine(result, targets));
   return 0;
 }

@@ -25,7 +25,11 @@ import {
 } from "./init.js";
 import { LANGUAGES } from "./language.js";
 import { hasProjectSource } from "./projectSource.js";
-import { hasManifest, manifestsBelow } from "./projectsBelow.js";
+import {
+  hasManifest,
+  manifestsBelow,
+  readsProjectsBelow,
+} from "./projectsBelow.js";
 import { withSharedLibraries } from "./sharedLibraries.js";
 import { sourceOutsideManifests } from "./sourceOutside.js";
 import { readWorkspace } from "./workspaces.js";
@@ -85,7 +89,11 @@ export async function findInitTargets(root: string): Promise<InitTarget[]> {
   // check reads all of their summaries.
   const packs = await builtinDeclarations();
   const below = withoutContractsOfProjectsBelow(
-    await withSourceOutside(root, inspected, { inWorkspace, packs }),
+    await withSourceOutside(
+      root,
+      withoutLanguagesReadFromAbove(root, inspected),
+      { inWorkspace, packs },
+    ),
   );
   const reports = await withContractsReadOnce(
     root,
@@ -209,10 +217,10 @@ function isWorthReporting(target: InitTarget): boolean {
 }
 
 /**
- * A folder's walk finds the specs in the Python and Ruby projects below
- * it, and each of those is a target of its own, so the folder leaves
- * them to it. Read twice, one spec would look like two providers of
- * every route.
+ * A folder's walk finds the specs in the Python, Ruby and Go projects
+ * below it, and each of those is a target of its own, so the folder
+ * leaves them to it. Read twice, one spec would look like two providers
+ * of every route.
  */
 function withoutContractsOfProjectsBelow(targets: InitTarget[]): InitTarget[] {
   const directories = targets.map((target) => target.directory);
@@ -237,6 +245,49 @@ function withoutContractsOfProjectsBelow(targets: InitTarget[]): InitTarget[] {
                 directory,
               ),
             ),
+        ),
+      },
+    };
+  });
+}
+
+/**
+ * A read of a Go module takes in every folder below it, so a `web`
+ * folder with a package.json and a Go file that embeds the build is a
+ * TypeScript target only. Go in both would read that file twice.
+ */
+function withoutLanguagesReadFromAbove(
+  root: string,
+  targets: InitTarget[],
+): InitTarget[] {
+  return targets.map((target) => {
+    const readAbove = new Set(
+      LANGUAGES.filter(
+        (language) =>
+          readsProjectsBelow(language) &&
+          targets.some(
+            ({ directory }) =>
+              isBelow(target.directory, directory) &&
+              hasManifest(path.join(root, directory), language),
+          ),
+      ),
+    );
+    if (readAbove.size === 0) {
+      return target;
+    }
+
+    const { report } = target;
+    return {
+      ...target,
+      report: {
+        ...report,
+        languages: (report.languages ?? []).filter(
+          (language) => !readAbove.has(language),
+        ),
+        suggestions: report.suggestions.filter(
+          (suggestion) =>
+            suggestion.kind === "contract" ||
+            !readAbove.has(languageOf(suggestion)),
         ),
       },
     };

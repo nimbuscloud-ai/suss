@@ -50,6 +50,9 @@
       "path": "packages/client/faraday/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/client/go-http/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/client/hey-api/tsconfig.typecheck.json"
     },
     {
@@ -155,6 +158,9 @@
       "path": "packages/framework/cloudflare-workers/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/database-sql/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/drizzle/tsconfig.typecheck.json"
     },
     {
@@ -171,6 +177,9 @@
     },
     {
       "path": "packages/framework/gcs/tsconfig.typecheck.json"
+    },
+    {
+      "path": "packages/framework/go-net-http/tsconfig.typecheck.json"
     },
     {
       "path": "packages/framework/connect/tsconfig.typecheck.json"

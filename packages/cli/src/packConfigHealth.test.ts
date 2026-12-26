@@ -31,11 +31,17 @@ const repoRoot = path.resolve(
 );
 const railsApp = path.join(repoRoot, "fixtures", "ruby-rails");
 
-/** A project of each language that has code for a pack's library to read. */
+/**
+ * A project of each language, with source that comes out empty when no
+ * pack runs. The Go one is a package without a `main` or a variable set
+ * by a call, because suss reads what a Go program runs as it starts
+ * whichever packs there are.
+ */
 const PROJECT_OF: Record<Language, string> = {
   typescript: path.join(repoRoot, "fixtures", "express-helpers"),
   python: path.join(repoRoot, "fixtures", "python-webapp"),
   ruby: path.join(repoRoot, "fixtures", "ruby-graphql"),
+  go: path.join(repoRoot, "fixtures", "go-orders", "billing"),
 };
 
 let scratch: string;
@@ -87,10 +93,11 @@ async function packsThatNeedConfig(): Promise<
 }
 
 describe("a pack that needs an option the run did not give", () => {
-  it("is one of graphql-ruby, activerecord, sqlalchemy and sqlmodel", async () => {
+  it("is one of graphql-ruby and the packs that have to know the database", async () => {
     const names = (await packsThatNeedConfig()).map((pack) => pack.name);
     expect(names.sort()).toEqual([
       "activerecord",
+      "database-sql",
       "graphql-ruby",
       "sqlalchemy",
       "sqlmodel",

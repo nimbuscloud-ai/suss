@@ -628,6 +628,69 @@ describe("inspectProject", () => {
     expect((await inspectProject(dir)).languages).toEqual(["python"]);
   });
 
+  function writeGo(files: Record<string, string>): void {
+    for (const [name, text] of Object.entries(files)) {
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    }
+  }
+
+  const GO_MOD = [
+    "module example.com/shop",
+    "",
+    "require (",
+    "\tgithub.com/labstack/echo/v4 v4.12.0",
+    "\tgithub.com/jackc/pgx/v5 v5.7.1",
+    "\tgorm.io/gorm v1.25.0 // indirect",
+    ")",
+    "",
+  ].join("\n");
+
+  it("suggests the pack for database/sql in a project that imports it, with the database its driver is for", async () => {
+    writeGo({
+      "go.mod": GO_MOD,
+      "main.go":
+        'package main\n\nimport "net/http"\n\nvar mux = http.NewServeMux()\n',
+      "store/store.go": 'package store\n\nimport "database/sql"\n',
+    });
+    const report = await inspectProject(dir);
+    const suggested = report.suggestions.find(
+      ({ name }) => name === "database-sql",
+    );
+
+    expect(report.languages).toEqual(["go"]);
+    expect(suggested?.calledIn).toBe(path.join("store", "store.go"));
+    expect(
+      suggested?.configuration === undefined
+        ? null
+        : settledValues(suggested.configuration, dir, "go"),
+    ).toEqual({
+      values: { storageSystem: "postgresql" },
+      from: "github.com/jackc/pgx/v5 in go.mod",
+    });
+  });
+
+  it("asks for no database in a Go project that never imports database/sql", async () => {
+    writeGo({
+      "go.mod": GO_MOD,
+      "main.go":
+        'package main\n\nimport "net/http"\n\nvar mux = http.NewServeMux()\n',
+    });
+    const report = await inspectProject(dir);
+
+    expect(report.suggestions.map(({ name }) => name).sort()).toEqual([
+      "go-http",
+      "go-net-http",
+    ]);
+    expect(formatInitReport(report)).not.toContain("suss.database-sql.json");
+  });
+
+  it("knows a Go library by its path without the major version, and leaves out one only another library needs", async () => {
+    writeGo({ "go.mod": GO_MOD, "main.go": "package main\n" });
+    expect((await inspectProject(dir)).recognizedWithoutPack).toEqual(["Echo"]);
+  });
+
   it("suggests the Lambda pack for Python and Ruby handlers a template points at", async () => {
     fs.writeFileSync(path.join(dir, "template.yaml"), FUNCTION_TEMPLATE);
     fs.writeFileSync(path.join(dir, "requirements.txt"), "boto3\n");

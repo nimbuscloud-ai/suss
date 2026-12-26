@@ -130,6 +130,6 @@ describe("languageOfFile", () => {
   });
 
   it("returns null for a file no adapter reads", () => {
-    expect(languageOfFile("src/orders.go")).toBeNull();
+    expect(languageOfFile("src/Orders.java")).toBeNull();
   });
 });

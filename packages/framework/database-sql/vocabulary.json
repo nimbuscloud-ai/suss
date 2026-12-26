@@ -1,0 +1,13 @@
+{
+  "Open": "database/sql: opens a database with a driver's name and a connection string",
+  "OpenDB": "database/sql: opens a database from a driver's connector",
+  "DB": "database/sql: the database type, a pool of connections",
+  "Conn": "database/sql: a single connection, and the DB method that takes one from the pool",
+  "Tx": "database/sql: a transaction",
+  "Begin": "database/sql: the DB method that starts a transaction",
+  "BeginTx": "database/sql: the DB and Conn method that starts a transaction with a context and options",
+  "Stmt": "database/sql: a prepared statement",
+  "Prepare": "database/sql: the method that prepares a statement to run later",
+  "PrepareContext": "database/sql: the same method with a context in front",
+  "go": "language: the language this pack reads"
+}

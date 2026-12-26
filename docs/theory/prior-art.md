@@ -78,7 +78,7 @@ Naming those clusters and chaining syncs into workflows isn't built. The full ma
 1. **Inference over authoring.** Contracts are extracted from code. The extraction is the product.
 2. **Staged degradation.** Where the extractor can't decompose a condition, it falls back to opaque, keeps the source text and lowers confidence. It never fails and never fabricates.
 3. **Opacity is data.** An opaque predicate or an unresolved subject stays in the summary, labeled for what it is. Later passes decompose what earlier ones couldn't, and the design aims to reduce opacity over time.
-4. **Language-agnostic output.** A summary has the same structure whether it came from TypeScript, Python or Ruby, and downstream tools don't need to know which.
+4. **Language-agnostic output.** A summary has the same structure whether it came from TypeScript, Python, Ruby or Go, and downstream tools don't need to know which.
 5. **Boundaries come apart into three layers.** Every summary is attached to a `BoundaryBinding` with separate transport, semantics and recognition. A new protocol adds a semantics variant, and the other two layers don't change.
 6. **Declarative over imperative.** Framework support is data. Adding a framework should be about a hundred lines of `PatternPack` configuration.
 7. **Layered coupling.** The IR has zero dependencies, the extractor depends only on the IR, and the adapter depends on the extractor and the compiler API. Each layer can be replaced without touching the others.

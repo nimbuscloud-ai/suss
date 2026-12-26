@@ -134,7 +134,7 @@ Large TypeScript projects take longer. A first read of a large public NestJS ser
 
 ## Limits {#where-suss-stops}
 
-- TypeScript is the furthest along. In Python and Ruby, suss reads routes, database calls, outbound HTTP, background jobs and tests, with fewer packs than TypeScript has. See [Read Python or Ruby](/guides/python-and-ruby).
+- TypeScript is the furthest along. In Python and Ruby, suss reads routes, database calls, outbound HTTP, background jobs and tests, with fewer packs than TypeScript has. See [Read Python or Ruby](/guides/python-and-ruby). In Go it reads routes, database calls and outbound HTTP through the standard library. See [Go](/reference/compatibility#go).
 - One run reads one repository. To check across two repositories, you publish one side's summaries and hand them to the other side's run. See [Work across services](/guides/work-across-services).
 - Tracking a boundary over time and alerting on a regression are up to whatever you build on top of the summaries.
 - suss describes what the code does, and it doesn't decide whether that's correct. If a handler returns 200 on every path where it should return 404, suss produces a summary that its caller agrees with.

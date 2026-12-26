@@ -163,6 +163,8 @@ Under each output, a line starting with `+ ` records what that branch also does 
 | `+ <callee> →` | A follow reference: the callee resolves to another summary in the same file. |
 | `+ <path/file>.<callee> →` | A cross-file follow reference, the path shown without its extension. |
 | `+ <callee>, which may run <name> or <name>` | A call that picks its function at run time, such as one out of a table. One of the functions listed runs. After three, the line counts the rest. |
+| `+ <callee>, which may run <name> or <name> (one of N types)` | A method called on a value that may be any of N types, such as a Go interface. The method that runs is the one its type has. |
+| `+ <callee> → (runs in the background)` | A call that starts work beside this unit, as `go refresh()` does. The unit may respond before that work is done. |
 | `+ <Parent>.effect#N →` | A sub-unit reference. A React component with `useEffect(...)` calls splits into the component's own summary and one per effect body, and the parent's effect line points at `effect#0`, `effect#1` and so on. |
 
 A summary longer than about 50 body lines re-emits a compact `↳ <file> (cont.)` marker every 50 lines.

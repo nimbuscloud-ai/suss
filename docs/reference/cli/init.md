@@ -64,7 +64,7 @@ suss init [<directory>] [--plain | --json | --write [--overwrite]]
 
 ## Input
 
-It reads `package.json`, the Python manifests and the Gemfile for dependencies, and the directory for schemas and deploy templates.
+It reads `package.json`, the Python manifests, the Gemfile and `go.mod` for dependencies, and the directory for schemas and deploy templates.
 
 An OpenAPI document is found by its name, `openapi.yaml` or `swagger.json`, or by the version line at its top.
 
@@ -102,6 +102,8 @@ Each document still gets its `contract` command. Whether the code serves a docum
 ### Nested projects
 
 Every folder below the root with its own `package.json`, `pyproject.toml` or `Gemfile` is a separate project, whether or not a workspace file lists it. A server folder and a client folder side by side each get their own commands.
+
+Go is different, because one run reads every module under a folder. Below a folder with a `go.mod` or a `go.work`, another `go.mod` doesn't start a separate project.
 
 A folder below the root is shown when a pack matched there, or when its own manifest couldn't be read and it has its own source. A Gemfile that only drives a mobile build, for example, doesn't get a section.
 
@@ -212,11 +214,11 @@ Every command `init` prints runs as printed once the report above it is followed
 
 ### Database detection
 
-The database packs, activerecord, sqlalchemy, sqlmodel, typeorm and drizzle, need to know which database is behind the connection. `init` takes it from the first of these it finds:
+The database packs, activerecord, sqlalchemy, sqlmodel, typeorm, drizzle and database-sql, need to know which database is behind the connection. `init` takes it from the first of these it finds:
 
 1. What the library's own settings say: the development adapter in `config/database.yml`, or in the `database.yml.sample` an app checks in instead, for activerecord, and the `type` a TypeORM connection is made with.
 2. The scheme of a `DATABASE_URL` in `.env.example`, `.env.sample`, `.env.template`, `.env.dist` or `.env`, in the project or a folder above it in the repository.
-3. A driver the project depends on, such as `sqlite3` or `pg` in `Gemfile.lock`, `psycopg` or `asyncpg` in `pyproject.toml`, or `better-sqlite3` or `mysql2` in `package.json`.
+3. A driver the project depends on, such as `sqlite3` or `pg` in `Gemfile.lock`, `psycopg` or `asyncpg` in `pyproject.toml`, `better-sqlite3` or `mysql2` in `package.json`, or `github.com/lib/pq` in `go.mod`.
 
 When the project declares more than one, such as `sqlite3` for development and `pg` for production, `init` takes the first and prints a line saying which it took over which.
 

@@ -3,6 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 import {
+  discoverGoProject,
+  withFiles,
+  withoutTestFiles,
+} from "@suss/adapter-go/project-files";
+import {
   findNearestTsconfig,
   pathFromRun,
   placeOutsideRun,
@@ -109,6 +114,8 @@ import {
 } from "./unreadNotes.js";
 import { UsageError } from "./usageError.js";
 
+import type { GoProjectPack } from "@suss/adapter-go";
+import type { GoProject } from "@suss/adapter-go/project-files";
 import type { PythonPack, UnreadManifest } from "@suss/adapter-python";
 import type { RubyPack } from "@suss/adapter-ruby";
 import type {
@@ -346,6 +353,9 @@ export const BUILTIN_FRAMEWORKS: Record<string, string> = {
   connect: "@suss/packs/connect",
   grpcio: "@suss/packs/grpcio",
   "grpc-ruby": "@suss/packs/grpc-ruby",
+  "go-net-http": "@suss/packs/go-net-http",
+  "go-http": "@suss/packs/go-http",
+  "database-sql": "@suss/packs/database-sql",
 };
 
 /**
@@ -380,6 +390,9 @@ export const PACK_LANGUAGE: Record<string, PackLanguage> = {
   "net-http": "ruby",
   grpcio: "python",
   "grpc-ruby": "ruby",
+  "go-net-http": "go",
+  "go-http": "go",
+  "database-sql": "go",
 };
 
 /** Which language's adapter reads the code this pack describes. The CLI may not run that adapter yet. */
@@ -914,24 +927,35 @@ function assertPackLanguage(name: string, language: Language): void {
 }
 
 /**
- * Loads a TypeScript pack from its `-f` spec. `projectRoot` is the
- * directory the run reads. When the options did not come from a config
- * file, a pack resolves a relative path option against that directory.
+ * Loads a pack from its `-f` spec. `projectRoot` is the directory the
+ * run reads. When the options did not come from a config file, a pack
+ * resolves a relative path option against that directory.
  */
-export async function resolveFramework(
+type PackResolver<T> = (
   spec: string,
   stubOverlay?: StubOverlay,
   projectRoot?: string,
   testFiles?: readonly string[],
-): Promise<PatternPack> {
-  const loaded = await loadPackFactory(spec, projectRoot);
-  assertPackLanguage(loaded.name, "typescript");
-  return instantiatePack<PatternPack>(
-    withTestFiles(withStubbedOptions(loaded, stubOverlay), testFiles),
-    loaded.specifier,
-    loaded.name,
-  );
+) => Promise<T>;
+
+function packResolver<T extends { version?: string }>(
+  language: Language,
+): PackResolver<T> {
+  return async (spec, stubOverlay, projectRoot, testFiles) => {
+    const loaded = await loadPackFactory(spec, projectRoot);
+    assertPackLanguage(loaded.name, language);
+    return instantiatePack<T>(
+      withTestFiles(withStubbedOptions(loaded, stubOverlay), testFiles),
+      loaded.specifier,
+      loaded.name,
+    );
+  };
 }
+
+export const resolveFramework = packResolver<PatternPack>("typescript");
+export const resolvePythonPack = packResolver<PythonPack>("python");
+export const resolveRubyPack = packResolver<RubyPack>("ruby");
+export const resolveGoPack = packResolver<GoProjectPack>("go");
 
 /**
  * The test files the PRDs list, handed to a pack that takes `files` and
@@ -975,34 +999,6 @@ function withStubbedOptions(
     options: withStubOptions(loaded.name, loaded.options, overlay),
     handedOver: withStubOptions(loaded.name, loaded.handedOver, overlay),
   };
-}
-
-export async function resolvePythonPack(
-  spec: string,
-  stubOverlay?: StubOverlay,
-  projectRoot?: string,
-  testFiles?: readonly string[],
-): Promise<PythonPack> {
-  const loaded = withTestFiles(
-    withStubbedOptions(await loadPackFactory(spec, projectRoot), stubOverlay),
-    testFiles,
-  );
-  assertPackLanguage(loaded.name, "python");
-  return instantiatePack<PythonPack>(loaded, loaded.specifier, loaded.name);
-}
-
-export async function resolveRubyPack(
-  spec: string,
-  stubOverlay?: StubOverlay,
-  projectRoot?: string,
-  testFiles?: readonly string[],
-): Promise<RubyPack> {
-  const loaded = withTestFiles(
-    withStubbedOptions(await loadPackFactory(spec, projectRoot), stubOverlay),
-    testFiles,
-  );
-  assertPackLanguage(loaded.name, "ruby");
-  return instantiatePack<RubyPack>(loaded, loaded.specifier, loaded.name);
 }
 
 /** A scoped name or a path is a package specifier. Anything else is a pack's short name. */
@@ -1226,8 +1222,12 @@ interface LanguageRun {
   folderLeftOut: string | null;
   /** What the walk of the files couldn't read, reported again when the cache serves the run. */
   unread: RunUnread;
-  /** Python manifests read in part. */
-  unreadManifests: UnreadManifest[];
+  /** Manifests read in part. */
+  unreadManifests: ReadReturned["unreadManifests"];
+  /** Source files the adapter couldn't open or parse. */
+  unreadFiles: ReadReturned["unreadFiles"];
+  /** How many test files the run found and left out, in a language whose tests suss doesn't read yet. */
+  testFilesLeftOut: number;
   packSides: ReadonlyMap<string, readonly PackSide[]>;
 }
 
@@ -1426,6 +1426,8 @@ async function runTypeScript(
     }),
     unread: reports.unread ?? NOTHING_UNREAD,
     unreadManifests: [],
+    unreadFiles: [],
+    testFilesLeftOut: 0,
     packSides: packConfig.sides,
   };
 }
@@ -1653,8 +1655,95 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     cacheDiagnostic,
     packConfig,
     unread,
-    unreadManifests: [],
   });
+}
+
+async function runGo(runOptions: LanguageRunOptions): Promise<LanguageRun> {
+  const { options, root } = runOptions;
+  const { extractGoProject } = await LANGUAGE_ADAPTERS.go();
+  const stubOverlay = await stubOverlayOf(loadStubs(root));
+  const { configured, ...packConfig } = await packsToReadWith(
+    options.frameworks,
+    "go",
+    root,
+  );
+  const packs = await Promise.all(
+    configured.map((one) => resolveGoPack(one, stubOverlay, root)),
+  );
+  const asked = goFilesToRead(runOptions);
+  const project = withoutTestFiles(asked);
+  process.stderr.write(formatUnreadGoManifests(project.unread));
+  if (projectModules(root).length > 0) {
+    process.stderr.write(
+      "[suss] suss.json lists modules, and suss doesn't use them for Go yet.\n",
+    );
+  }
+
+  let timingReport: TimingReport | null = null;
+  let extractionReport: ExtractionReport | null = null;
+  const { summaries, unread, unreadFiles } = await extractGoProject({
+    project,
+    packs,
+    ...(options.gaps !== undefined ? { gapHandling: options.gaps } : {}),
+    onTiming: (report) => {
+      timingReport = report;
+    },
+    onExtractionReport: (report) => {
+      extractionReport = report;
+    },
+  });
+  return languageRun({
+    summaries,
+    root,
+    filesRead: project.files.length,
+    recognizersOnly:
+      packs.length > 0 &&
+      packs.every(
+        (one) =>
+          (one.routes ?? []).length === 0 &&
+          (one.requestRecognizers ?? []).length === 0,
+      ),
+    timingReport,
+    extractionReport,
+    cacheDiagnostic: null,
+    packConfig,
+    unread,
+    unreadManifests: project.unread,
+    unreadFiles,
+    testFilesLeftOut: asked.files.length - project.files.length,
+  });
+}
+
+/** The project under the run's folder, with only the files the run asked for, tests included. */
+function goFilesToRead(runOptions: LanguageRunOptions): GoProject {
+  const found = discoverGoProject(runOptions.root);
+  const wanted = new Set(
+    filesToRead(
+      runOptions,
+      () => found.files.map((file) => file.path),
+      runOptions.submodules,
+    ),
+  );
+  const project = withFiles(found, (file) => wanted.has(file.path));
+
+  const listed = new Set(project.files.map((file) => file.path));
+  const missing = [...wanted].filter((file) => !listed.has(file));
+  if (missing.length > 0) {
+    throw new UsageError(
+      `suss can't read ${listOf(missing)} as part of the Go project in ${found.root}. It reads the .go files under that folder, and leaves out the folders the go command leaves out, such as vendor.`,
+    );
+  }
+  return project;
+}
+
+/** Empty when every go.mod and go.work was read. */
+function formatUnreadGoManifests(unread: GoProject["unread"]): string {
+  return unread
+    .map(
+      ({ where, reason }) =>
+        `[suss] Could not read all of ${where}, because ${reason}.\n[suss] suss can't follow an import that depends on it.\n`,
+    )
+    .join("");
 }
 
 /**
@@ -1684,7 +1773,10 @@ function keptParsesFor<P>(
   return held.parses;
 }
 
-/** A Python or Ruby run, which has no tsconfig. */
+/** What only some languages' runs return. A run in another language leaves these out. */
+type OfSomeLanguages = "unreadManifests" | "unreadFiles" | "testFilesLeftOut";
+
+/** A run in a language that has no tsconfig. */
 function languageRun({
   packConfig,
   ...run
@@ -1696,8 +1788,15 @@ function languageRun({
   | "javascriptLeftOut"
   | "folderLeftOut"
   | "packSides"
-> & { packConfig: PacksOfRun }): LanguageRun {
+  | OfSomeLanguages
+> &
+  Partial<Pick<LanguageRun, OfSomeLanguages>> & {
+    packConfig: PacksOfRun;
+  }): LanguageRun {
   return {
+    unreadManifests: [],
+    unreadFiles: [],
+    testFilesLeftOut: 0,
     ...run,
     packsNeedingConfig: packConfig.needs,
     packPathsMissing: packConfig.missingPaths,
@@ -1715,6 +1814,7 @@ const RUN_BY_LANGUAGE: Record<
   typescript: runTypeScript,
   python: runPython,
   ruby: runRuby,
+  go: runGo,
 };
 
 export function languageOfRun(options: ExtractOptions): Language {
@@ -1825,8 +1925,8 @@ async function runExtract(
   process.stderr.write(formatMissingSubmodules(submodules));
 
   // Skip the warning about projects below when a tsconfig says what to
-  // read, since that was the user's choice. Python and Ruby have no such
-  // file and always read the whole directory.
+  // read, since that was the user's choice. The other languages have no
+  // such file and always read the whole directory.
   if (
     language !== "typescript" ||
     resolveSource(options).kind === "directory"
@@ -2113,6 +2213,8 @@ function writeUnreadRecord(
         : { packs: [...run.packSides.keys()], reason: run.folderLeftOut },
     unread: run.unread,
     unreadManifests: run.unreadManifests,
+    unreadFiles: run.unreadFiles,
+    testFilesLeftOut: run.testFilesLeftOut,
     missingSubmodules: read.submodules
       .filter((submodule) => !submodule.checkedOut)
       .map((submodule) => submodule.directory),
@@ -2205,6 +2307,7 @@ const EXAMPLE_DISCOVERY_PACK: Record<Language, string> = {
   typescript: "express",
   python: "fastapi",
   ruby: "graphql-ruby",
+  go: "go-net-http",
 };
 
 export function formatEmptyLanguageRun(

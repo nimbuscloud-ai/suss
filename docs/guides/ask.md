@@ -140,7 +140,7 @@ GetOrderFunction.getOrder reaches aws.dynamodb:
 
 suss builds the chain from the summaries, then re-reads the source to prove the steps under each hop. This is the only question that goes back to the files. `--project` says where they are.
 
-suss proves each hop with the adapter for that hop's language. In a project that mixes TypeScript, Python and Ruby, each hop gets the right adapter.
+suss proves each hop with the adapter for that hop's language. In a project that mixes TypeScript, Python and Ruby, each hop gets the right adapter. A hop in Go code prints without the steps, because suss can't prove those yet.
 
 When a hop comes only from an import, and there's no call written in the code, it prints without resolution steps.
 

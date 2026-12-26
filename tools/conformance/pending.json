@@ -8,7 +8,7 @@
     {
       "app": "orders",
       "language": "go",
-      "reason": "suss has no Go adapter yet. The Go track adds the net/http, net/http client and database/sql copy with its adapter."
+      "reason": "Nobody has written the net/http, net/http client and database/sql copy yet."
     },
     {
       "app": "locals",
@@ -18,7 +18,7 @@
     {
       "app": "locals",
       "language": "go",
-      "reason": "suss has no Go adapter yet. The Go track adds the net/http and net/http client copy with its adapter."
+      "reason": "Nobody has written the net/http and net/http client copy yet."
     },
     {
       "app": "handlers",
@@ -28,7 +28,7 @@
     {
       "app": "handlers",
       "language": "go",
-      "reason": "suss has no Go adapter yet. The Go track adds the net/http copy with its adapter, with an error check where the others have a handler, and a deferred recover for the method-level ones."
+      "reason": "Nobody has written the net/http copy yet. It needs an error check where the others have a handler, and a deferred recover for the method-level ones."
     },
     {
       "app": "lockers",
@@ -38,7 +38,7 @@
     {
       "app": "lockers",
       "language": "go",
-      "reason": "suss has no Go adapter yet. The Go track adds the net/http copy with its adapter, with a helper that returns an error where the others raise, and an error check where they catch."
+      "reason": "Nobody has written the net/http copy yet. It needs a helper that returns an error where the others raise, and an error check where they catch."
     },
     {
       "app": "shared-handlers",
@@ -48,7 +48,7 @@
     {
       "app": "shared-handlers",
       "language": "go",
-      "reason": "suss has no Go adapter yet. The Go track adds the net/http and net/http client copy with its adapter."
+      "reason": "Nobody has written the net/http and net/http client copy yet."
     },
     {
       "app": "pages",
@@ -58,7 +58,7 @@
     {
       "app": "pages",
       "language": "go",
-      "reason": "suss has no Go adapter yet. The Go track adds the net/http and net/http client copy with its adapter, with the cursor read in the third part of a for."
+      "reason": "Nobody has written the net/http and net/http client copy yet, with the cursor read in the third part of a for."
     }
   ]
 }

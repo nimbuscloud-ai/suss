@@ -143,6 +143,7 @@ lists the input that would let suss answer.
 
 A why question reads the file it asks about again, using the adapter
 for that file's language. TypeScript, Python and Ruby each have one.
+Go doesn't have one for these questions yet.
 When the adapter can't read the source, the answer includes a caveat
 that it couldn't read the file.
 
@@ -260,7 +261,7 @@ apart by the exit code or by the entry under `run`.
 - A bare `check` didn't find a pack that matches the project's source.
   This exits 4, under `noPackMatched`. Run `suss init` to see what it
   looked for.
-- The repository has no TypeScript, JavaScript, Python or Ruby source,
+- The repository has no TypeScript, JavaScript, Python, Ruby or Go source,
   such as a dbt project. `check` prints one line saying suss doesn't
   cover it and exits 0, under `notCovered`.
 - A pack read your files and didn't recognise any of them. The pack health

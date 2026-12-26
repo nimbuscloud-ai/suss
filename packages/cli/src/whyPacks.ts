@@ -35,7 +35,15 @@ interface PackOf {
   typescript: PatternPack;
   python: PythonPack;
   ruby: RubyPack;
+  /** suss can't explain how Go code resolves yet, so no question needs a Go pack. */
+  go: never;
 }
+
+type LoadPack<L extends Language> = (
+  spec: string,
+  overlay: StubOverlay,
+  root: string,
+) => Promise<PackOf[L]>;
 
 /** A pack a why session should have loaded and did not. */
 export interface UnloadedPack {
@@ -50,20 +58,8 @@ export interface WhyPacks {
 }
 
 export const NO_WHY_PACKS: WhyPacks = {
-  packs: { typescript: [], python: [], ruby: [] },
+  packs: { typescript: [], python: [], ruby: [], go: [] },
   unloaded: [],
-};
-
-const RESOLVE_PACK: {
-  [L in Language]: (
-    spec: string,
-    overlay: StubOverlay,
-    root: string,
-  ) => Promise<PackOf[L]>;
-} = {
-  typescript: resolveFramework,
-  python: resolvePythonPack,
-  ruby: resolveRubyPack,
 };
 
 /** The packs an extraction of `root` loads when the command line gives none. */
@@ -74,15 +70,12 @@ export async function whyPacksFor(root: string): Promise<WhyPacks> {
   const unloaded: UnloadedPack[] = [];
   const load = async <L extends Language>(
     language: L,
+    loadPack: LoadPack<L>,
   ): Promise<PackOf[L][]> => {
     const loaded: Array<{ spec: string; pack: PackOf[L] }> = [];
     for (const spec of extractEntryFor(reads, language)?.packs ?? []) {
       try {
-        const pack = await RESOLVE_PACK[language](
-          packSpecFrom(root, spec),
-          overlay,
-          root,
-        );
+        const pack = await loadPack(packSpecFrom(root, spec), overlay, root);
         loaded.push({ spec, pack });
       } catch (error) {
         unloaded.push({ language, spec, reason: firstLineOf(error) });
@@ -96,9 +89,10 @@ export async function whyPacksFor(root: string): Promise<WhyPacks> {
   };
   return {
     packs: {
-      typescript: await load("typescript"),
-      python: await load("python"),
-      ruby: await load("ruby"),
+      typescript: await load("typescript", resolveFramework),
+      python: await load("python", resolvePythonPack),
+      ruby: await load("ruby", resolveRubyPack),
+      go: [],
     },
     unloaded,
   };

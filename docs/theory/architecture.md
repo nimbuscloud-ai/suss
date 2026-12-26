@@ -5,7 +5,7 @@ description: The pipeline from a source file to a behavioral summary, which pack
 
 # Architecture
 
-suss extracts **behavioral summaries** from source code: structured descriptions of what each unit of code produces, under what conditions, with what side effects. The summary is the product. Everything downstream, the checkers and the query layers, reads summaries without knowing whether the source was TypeScript, Python or Ruby.
+suss extracts **behavioral summaries** from source code: structured descriptions of what each unit of code produces, under what conditions, with what side effects. The summary is the product. Everything downstream, the checkers and the query layers, reads summaries without knowing whether the source was TypeScript, Python, Ruby or Go.
 
 Take this ts-rest handler:
 
@@ -85,7 +85,7 @@ Extraction is a straight line with one intermediate data structure, `RawCodeStru
 The extractor never sees an AST node. It works on `RawCodeStructure`, which is plain data, and three things follow from that:
 
 1. **The extractor is testable on hand-written input.** `assembleSummary(raw)` is a pure function. Its tests don't need a compiler, and they run in under 50ms.
-2. **Adding a language means writing an adapter.** The new adapter produces `RawCodeStructure` and the extractor doesn't change. Python and Ruby were added that way. An adapter also states facts about its source, and every pack declared with `@suss/recognize` runs on any adapter that states them.
+2. **Adding a language means writing an adapter.** The new adapter produces `RawCodeStructure` and the extractor doesn't change. Python, Ruby and Go were added that way. An adapter also states facts about its source, and every pack declared with `@suss/recognize` runs on any adapter that states them.
 3. **Pack authors touch neither.** A pack describes patterns and declarations as data.
 
 ## Packages
@@ -121,8 +121,9 @@ The extractor never sees an AST node. It works on `RawCodeStructure`, which is p
     │     │                              a value to the function it comes
     │     │                              down to
     │     │
-    │     ├─ @suss/adapter-python, @suss/adapter-ruby   tree-sitter parsers
-    │     │                              emitting the same RawCodeStructure
+    │     ├─ @suss/adapter-python, @suss/adapter-ruby, @suss/adapter-go
+    │     │                              tree-sitter parsers emitting the
+    │     │                              same RawCodeStructure
     │     │
     │     ├─ @suss/recognize             what a pack declares its calls in,
     │     │                              and the ops over an adapter's facts
@@ -177,7 +178,7 @@ An adapter reads source into facts (`binds`, `paramOf`, `callArg`, `reExports`, 
 
 #### Packs and manifests
 
-- **Packs** depend on `@suss/extractor` for the `PatternPack` type, or on `@suss/adapter-python` or `@suss/adapter-ruby` for `PythonPack` and `RubyPack`. A pack is data.
+- **Packs** depend on `@suss/extractor` for the `PatternPack` type, or on `@suss/adapter-python`, `@suss/adapter-ruby` or `@suss/adapter-go` for `PythonPack`, `RubyPack` and `GoPack`. A pack is data.
 - A pack that declares the calls a library offers, the requests a client sends, a route table or a runner's test cases depends on `@suss/recognize`, which compiles the declarations and reads them through each adapter's facts.
 - A pack whose discovery comes from a deploy manifest also depends on a `@suss/manifest-*` package.
 - `@suss/manifest-*`: parse deploy manifests (SAM and CloudFormation templates, and the rest) into plain data. They don't depend on the IR or on any other `@suss` package.

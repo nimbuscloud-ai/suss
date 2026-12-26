@@ -292,6 +292,7 @@ const HIGHLIGHTED_AS: Record<Language, string> = {
   typescript: "js",
   python: "python",
   ruby: "ruby",
+  go: "go",
 };
 
 function langOf(file: string): string {

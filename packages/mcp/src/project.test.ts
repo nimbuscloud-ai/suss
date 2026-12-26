@@ -776,6 +776,8 @@ describe("worthRebuilding", () => {
     expect(worthRebuilding(path.join("src", "app.ts"))).toBe(true);
     expect(worthRebuilding(path.join("api", "openapi.yaml"))).toBe(true);
     expect(worthRebuilding(path.join("app", "handler.py"))).toBe(true);
+    expect(worthRebuilding(path.join("store", "store.go"))).toBe(true);
+    expect(worthRebuilding("go.mod")).toBe(true);
     expect(worthRebuilding(path.join("src", "order.graphql"))).toBe(true);
   });
 

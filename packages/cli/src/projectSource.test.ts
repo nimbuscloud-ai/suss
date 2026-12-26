@@ -98,6 +98,17 @@ describe("extractSourceMb", () => {
 });
 
 describe("firstSourceMatching", () => {
+  it("goes into the Go modules below a folder, and leaves out their tests", () => {
+    write("go.work", "go 1.24\n\nuse ./api\n");
+    write("api/go.mod", "module example.com/api\n");
+    write("api/routes_test.go", "mux := http.NewServeMux()\n");
+    write("api/routes.go", "mux := http.NewServeMux()\n");
+
+    expect(firstSourceMatching(dir, "go", /http\.NewServeMux\(/)).toBe(
+      "api/routes.go",
+    );
+  });
+
   it("reads a Rails app's client code, which has no tsconfig", () => {
     write("Gemfile", "source 'https://rubygems.org'\ngem 'rails'\n");
     write("scripts/release.js", "await fetch('/releases');\n");

@@ -70,6 +70,12 @@ const PROJECTS: Record<Language, Project> = {
     packs: ["activejob", "activerecord", "net-http", "rails"],
     compiler: [],
   },
+  go: {
+    fixture: "go-orders",
+    files: {},
+    packs: ["database-sql", "go-http", "go-net-http"],
+    compiler: [],
+  },
 };
 
 /** The two packs come with it because their declarations contain a function, which the build can't write down. */

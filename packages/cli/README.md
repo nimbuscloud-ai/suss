@@ -1,6 +1,6 @@
 # @suss/cli
 
-Read a codebase and check what it does at every boundary, such as a route or a table, against the clients, specs and infrastructure on the other side. It works on TypeScript, Python and Ruby.
+Read a codebase and check what it does at every boundary, such as a route or a table, against the clients, specs and infrastructure on the other side. It works on TypeScript, Python, Ruby and Go.
 
 This package is the command line for [suss](https://github.com/nimbuscloud-ai/suss). It gives the same output every time for the same code, and it doesn't use a model.
 

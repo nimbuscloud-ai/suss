@@ -156,7 +156,7 @@ export function redisFramework() {
 
 The declaration says where a match starts, here a receiver whose `get` one of those modules declared, which methods count, and what each one reads or writes.
 
-The declaration doesn't refer to any TypeScript syntax. Each adapter states facts about its own language, and `@suss/recognize` works out what the declaration asks from those facts. The SQLAlchemy and pg-ruby packs are declared the same way in Python and Ruby.
+The declaration doesn't refer to any TypeScript syntax. Each adapter states facts about its own language, and `@suss/recognize` works out what the declaration asks from those facts. The SQLAlchemy, pg-ruby and database-sql packs are declared the same way in Python, Ruby and Go.
 
 Other packs declare their calls the same way:
 

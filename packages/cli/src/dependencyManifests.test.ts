@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   normalizePythonName,
+  readGoDependencies,
   readInstallRequires,
   readPythonDependencies,
   readRubyDependencies,
@@ -336,6 +337,96 @@ describe("readRubyDependencies", () => {
 
   it("has nothing to say about a directory with neither", () => {
     expect(readRubyDependencies(dir)).toEqual({ named: [], unread: [] });
+  });
+});
+
+describe("readGoDependencies", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "suss-go-deps-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function write(files: Record<string, string>): void {
+    for (const [relative, contents] of Object.entries(files)) {
+      const file = path.join(dir, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, contents);
+    }
+  }
+
+  const GO_MOD = [
+    "module example.com/shop",
+    "",
+    "go 1.24",
+    "",
+    "require (",
+    "\tgithub.com/go-chi/chi/v5 v5.1.0",
+    "\tgithub.com/lib/pq v1.10.9",
+    "\tgithub.com/jinzhu/inflection v1.0.0 // indirect",
+    ")",
+    "",
+  ].join("\n");
+
+  it("reads the libraries the project imports, and leaves out the indirect ones", () => {
+    write({ "go.mod": GO_MOD, "main.go": "package main\n" });
+    expect(readGoDependencies(dir)).toEqual({
+      named: [
+        { name: "github.com/go-chi/chi/v5", where: "go.mod" },
+        { name: "github.com/lib/pq", where: "go.mod" },
+      ],
+      unread: [],
+    });
+  });
+
+  it("reads every module below it, since one run reads them all", () => {
+    write({
+      "go.work": "go 1.24\n\nuse (\n\t./api\n\t./worker\n)\n",
+      "api/go.mod":
+        "module example.com/api\n\nrequire github.com/gin-gonic/gin v1.10.0\n",
+      "api/main.go": "package main\n",
+      "worker/go.mod":
+        "module example.com/worker\n\nrequire github.com/lib/pq v1.10.9\n",
+      "worker/main.go": "package main\n",
+    });
+    expect(readGoDependencies(dir).named).toEqual([
+      { name: "github.com/gin-gonic/gin", where: path.join("api", "go.mod") },
+      { name: "github.com/lib/pq", where: path.join("worker", "go.mod") },
+    ]);
+  });
+
+  it("leaves out a module that only has test code", () => {
+    write({
+      "go.mod": "module example.com/shop\n",
+      "main.go": "package main\n",
+      "loader/testdata/app/go.mod":
+        "module example.com/sample\n\nrequire github.com/gin-gonic/gin v1.10.0\n",
+      "loader/testdata/app/main.go": "package main\n",
+    });
+    expect(readGoDependencies(dir).named).toEqual([]);
+  });
+
+  it("says why a go.mod is not read in full", () => {
+    write({ "go.mod": "go 1.24\n", "main.go": "package main\n" });
+    expect(readGoDependencies(dir)).toEqual({
+      named: [],
+      unread: [
+        {
+          where: "go.mod",
+          reason:
+            "suss couldn't read all of it, because it has no module line.",
+        },
+      ],
+    });
+  });
+
+  it("has nothing to say about a folder whose modules are all below it", () => {
+    write({ "api/go.mod": GO_MOD, "api/main.go": "package main\n" });
+    expect(readGoDependencies(dir)).toEqual({ named: [], unread: [] });
   });
 });
 
