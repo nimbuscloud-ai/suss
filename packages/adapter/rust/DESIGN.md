@@ -459,7 +459,7 @@ impl around it is for, or the trait around it. A qualified path such as
 | `struct S { a: A }` | S is an object with the property `a`, and `a` is an `A` |
 | `struct P(u8, A)` | P has the properties `0` and `1` |
 | `enum E { V(A), W { b: B } }` | E has each variant, each variant extends E and has its fields by position or name |
-| `trait T: U { fn m(&self) {..} }` | T has `m` and extends `U` |
+| `trait T: U { fn m(&self) {..} }` | T is an `interfaceType`, has `m` and extends `U` |
 | `impl S { fn m(&self) }`, in any file of the crate | S has `m` |
 | `impl T for S` | S extends T, and `extendsNamed` records `T` as written |
 | `impl<X> S<X>` | the same, for S |
@@ -474,7 +474,9 @@ impl around it is for, or the trait around it. A qualified path such as
 A written type loses `&`, `Box`, `Arc` and `Rc`, and `impl T` and
 `dyn T` are the trait. A method in an impl only tests compile is left
 off a type that has a method of the same name in other code. Every
-function and closure in test code is `functionInTests`.
+function and closure in test code is `functionInTests`, and every
+struct, enum and union is `typeInTests`, so the shared rules never
+count an impl for a test type as a trait's implementation.
 
 A local's writes are settled once its file is walked. One `let` with a
 value is the value. Assignments too go through `valueLeftByWrites` in
@@ -522,8 +524,8 @@ of the whole value.
   tree parsed from them, and a read there looks names up from the code
   around the macro.
 - A call's result gets no type.
-- `T::f()` on a type parameter, and a method on a trait object, are left
-  open.
+- `T::f()` on a type parameter is left open. So is a method on a trait
+  object when two types outside the tests have an impl for the trait.
 - A glob `use` inside a function body, such as `use Mode::*;`, brings in
   nothing.
 - A member read off an alias of an outside type, such as `Json::String`
@@ -709,11 +711,11 @@ The body of a branch is the JSON of what `Json(..)` is given, or of the
 ### What a pack can't read yet
 
 - `forksOf` and `takingArms` are left out, so a request whose URL
-  depends on an `if` isn't read once for each arm. A router that depends
-  on one, or on a `cfg`, isn't found where it is mounted. The facts give
-  each router it can be, and the shared route table takes only one.
-- A router a trait's method returns isn't found, since the call doesn't
-  say which type's method runs.
+  depends on an `if` isn't read once for each arm. A mount of a router
+  that depends on one, or on a `cfg`, has the routes of each router it
+  can be, and doesn't say that only one of them is there.
+- A router a trait's method returns isn't found when two types have an
+  impl for the trait, since the call doesn't say which one's method runs.
 - A call has no type, so a client a project function returns out of a
   `OnceLock` isn't read as a client.
 - The key and fallback a helper is called with (`keysSupplied`,

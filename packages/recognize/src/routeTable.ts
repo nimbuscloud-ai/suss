@@ -15,7 +15,8 @@
 import { patternHole } from "@suss/behavioral-ir";
 import { bySourceOrder, joinMountedPath, spanOfKey } from "@suss/resolution";
 
-import { constructions, isAmong } from "./constructions.js";
+import { chainsBehind, keyOfLink } from "./chainsBehind.js";
+import { calledOn, constructions, isAmong } from "./constructions.js";
 import { coverageBetween, coverageByReturn, runsInside } from "./coverage.js";
 import { madeAgain } from "./madeAgain.js";
 import { constructedFrom } from "./ops.js";
@@ -74,6 +75,7 @@ import type {
   WrapperUnread,
   WrapsRole,
 } from "@suss/extractor";
+import type { Chain, ChainLink } from "./chainsBehind.js";
 import type { CallInto, Construction, Constructions } from "./constructions.js";
 import type { Ran, RanAt, RunOrder } from "./runOrder.js";
 
@@ -202,6 +204,8 @@ interface LinkItem {
   readonly first: boolean;
   /** The links its chain says hand the value on and serve nothing. */
   readonly passes: readonly string[];
+  /** The calls the reading went into to come to the link, or null for none. Unset when the scope around the chain says. */
+  readonly into?: CallInto | null;
 }
 
 type Walked = EntrySource | UnreadItem | Made | RebuiltItem | LinkItem;
@@ -459,6 +463,8 @@ interface Walk {
   file: string;
   /** The names the file being read imports from the table's modules, by the name it uses. */
   names: ReadonlyMap<string, string>;
+  /** The same names for each file that imports any, by the file's path, once asked. */
+  imported: ReadonlyMap<string, ReadonlyMap<string, string>> | null;
   /** The entries made on each value, once a `receiver` child asks. */
   receivers: Receivers | null;
   /** The receiver entries a walk has read. */
@@ -473,12 +479,16 @@ interface Walk {
   readonly rootScopes: Map<string, Scope>;
   /** The calls made on each value a chain goes through, once a chain asks. */
   chains: ReadonlyMap<string, readonly CallOps[]> | null;
+  /** Every call to each project function, by the function's site, once a chain is read back from its end. */
+  callers: ReadonlyMap<string, readonly CallOps[]> | null;
+  /** The links a walk read. */
+  readonly linked: Set<string | CallOps>;
   /** The link names of any `builds` role that open a child router, worked out once for the walk. */
   readonly buildsScopeMethods: ReadonlySet<string>;
   /** The calls made on each value in a file, once a `builds` role asks for the links of its route builders. */
   buildsAfter: ReadonlyMap<string, readonly CallOps[]> | null;
   /** The sites of the roots a program serves as the app, once a root a mount reaches asks. */
-  served: ReadonlySet<string> | null;
+  served: ServedRoots | null;
   /** The sites of the roots a walk went into, as the app or through a mount. */
   readonly entered: Set<string>;
   /** The registrations on routers the table can't trace, once asked. */
@@ -573,6 +583,7 @@ export function composeRoutes(
     opened: [],
     file: "",
     names: new Map(),
+    imported: null,
     receivers: null,
     read: new Set(),
     cycled: new Set(),
@@ -588,6 +599,8 @@ export function composeRoutes(
     constructions: null,
     placed: new Set(),
     undecided: new Set(),
+    callers: null,
+    linked: new Set(),
   };
   const appRoots: Root[] = [];
   let isImported = false;
@@ -625,7 +638,7 @@ export function composeRoutes(
     }
     inFile(walk, root.displayPath, () => {
       walkChildren(
-        root.children,
+        entriesServed(root, walk),
         root.call === null ? EMPTY_SCOPE : rootScope(root.call, walk),
         walk,
       );
@@ -633,6 +646,7 @@ export function composeRoutes(
   }
   walkUntraced(walk);
   walkUnreachedRoots(appRoots, mounted, walk);
+  walkUnreachedLinks(walk);
   sayUnreached(walk);
   return routeSetOf(walk);
 }
@@ -666,6 +680,18 @@ function rootPathOf(scope: Scope): RootPath {
   return doubt.below === undefined
     ? { path: null }
     : { path: null, below: doubt.below };
+}
+
+function namesByFile(
+  walk: Walk,
+): ReadonlyMap<string, ReadonlyMap<string, string>> {
+  walk.imported ??= new Map(
+    walk.sources.files.flatMap(({ module }) => {
+      const names = namesImported(module, walk.table);
+      return names === null ? [] : [[module.path(), names] as const];
+    }),
+  );
+  return walk.imported;
 }
 
 /**
@@ -819,6 +845,94 @@ function walkUnreachedRoots(
       );
     });
   }
+}
+
+/**
+ * The links that add routes and that no walk read, such as a `route` on
+ * a router kept in a struct's field, walked with no path claimed. What
+ * is left after that is a method written where no link has it, such as
+ * the `get(list)` in a tuple.
+ */
+function walkUnreachedLinks(walk: Walk): void {
+  if (!readsChains(walk.table)) {
+    return;
+  }
+  const scope: Scope = { ...EMPTY_SCOPE, unread: { reason: "unreached" } };
+  const passes = chainRules(walk.table).flatMap((rule) => rule.passes ?? []);
+  const readUnread = (isFirst: boolean): void => {
+    for (const { module, displayPath } of walk.sources.files) {
+      const names = namesImported(module, walk.table);
+      if (names === null) {
+        continue;
+      }
+      walk.names = names;
+      for (const call of module.calls("file")) {
+        const isUnread =
+          !walk.linked.has(keyOf(call)) && !inTestCode(call, walk);
+        const adds = isFirst
+          ? isMethodStart(call, walk)
+          : addsRoutes(call, walk);
+        if (isUnread && adds) {
+          const after = isFirst ? chainAfter(call, walk) : [];
+          const links = linksOf(
+            [call, ...after],
+            { in: "chain", passes },
+            isFirst,
+          );
+          inFile(walk, displayPath, () => {
+            walkEntries(links, scope, walk);
+          });
+        }
+      }
+    }
+  };
+  readUnread(false);
+  readUnread(true);
+}
+
+/** Whether a call starts the methods of a route, as `get(list)` does. */
+function isMethodStart(call: CallOps, walk: Walk): boolean {
+  const name = chainStartName(call, walk.names, walk.table);
+  return (
+    name !== null &&
+    Object.hasOwn(walk.table.roles, name) &&
+    walk.table.roles[name]?.role === "serves"
+  );
+}
+
+/** The name of a call that can start a chain, or null for any other. A table that takes names as they are written can't tell a link by its name, so there the call is one made bare. */
+function chainStartName(
+  call: CallOps,
+  names: ReadonlyMap<string, string>,
+  table: RouteTableDeclaration,
+): string | null {
+  const name =
+    table.from === undefined && hasReceiver(call)
+      ? null
+      : callNameIn(call, names, table);
+  const isKnown =
+    name !== null &&
+    (Object.hasOwn(table.roots.kinds, name) ||
+      Object.hasOwn(table.roles, name));
+  return isKnown ? name : null;
+}
+
+/** Whether a method called on some value adds routes to it: one that states a path with the methods it serves, or with the handler. */
+function addsRoutes(call: CallOps, walk: Walk): boolean {
+  const name = call.method() ?? "";
+  const role = Object.hasOwn(walk.table.roles, name)
+    ? walk.table.roles[name]
+    : undefined;
+  if (role?.role === "serves") {
+    return Array.isArray(role.path) && call.argumentCount() > 1;
+  }
+  if (role?.role !== "scopes") {
+    return false;
+  }
+  const source: EntrySource = { form: "call", call };
+  const [first] =
+    linksWritten(role.children, source, EMPTY_SCOPE, walk)?.entries ?? [];
+  return first?.form === "link";
 }
 
 /**
@@ -997,39 +1111,59 @@ function routerOf(call: CallOps, walk: Walk): CallOps {
   return readsChains(walk.table) ? chainStart(call) : call;
 }
 
-function servedRoots(walk: Walk): ReadonlySet<string> {
+/** Each root the program serves, by its site, with the chains it serves it at the end of, or null when some of those don't read. */
+type ServedRoots = ReadonlyMap<string, readonly Chain[] | null>;
+
+function servedRoots(walk: Walk): ServedRoots {
   walk.served ??= indexServed(walk);
   return walk.served;
 }
 
+/** A root's entries as the app. For a chain these are the links on the way to where it is served, when that reads. */
+function entriesServed({ call, children }: Root, walk: Walk): Children {
+  if (call === null || !readsChains(walk.table)) {
+    return children;
+  }
+  const chains = servedRoots(walk).get(siteOf(call)) ?? null;
+  return (chains === null ? null : rootLinks(chains, walk)) ?? children;
+}
+
 /**
- * The sites of the roots the program serves as the app, as `servedBy`
- * says: each a method that serves is called on, or that a function that
- * serves is handed.
+ * The roots the program serves as the app, as `servedBy` says: each a
+ * method that serves is called on, or that a function that serves is
+ * handed.
  */
-function indexServed(walk: Walk): ReadonlySet<string> {
+function indexServed(walk: Walk): ServedRoots {
   const rule = walk.table.roots.servedBy;
-  const served = new Set<string>();
+  const served = new Map<string, readonly Chain[] | null>();
   if (rule === undefined) {
     return served;
   }
+  const add = (serving: CallOps, router: CallOps, chain: Chain | null) => {
+    if (onlyTestsSay(serving, router, walk)) {
+      return;
+    }
+    const site = siteOf(router);
+    const others = served.has(site) ? (served.get(site) ?? null) : [];
+    const isRead = others !== null && chain !== null;
+    served.set(site, isRead ? [...others, chain] : null);
+  };
   const methods = new Set(rule.methods ?? []);
   for (const { module } of walk.sources.files) {
     for (const call of callsTo(module, methods)) {
-      for (const before of callsBefore(call)) {
-        const router = routerOf(before, walk);
-        if (!onlyTestsSay(call, router, walk)) {
-          served.add(siteOf(router));
+      const chains = chainsTo(calledOn(call), call, null, walk);
+      chains?.forEach((chain) => add(call, chain.start.call, chain));
+      if (chains === null) {
+        for (const before of callsBefore(call)) {
+          add(call, routerOf(before, walk), null);
         }
       }
     }
     for (const { call: origin, at } of rule.handedTo ?? []) {
       for (const call of callsFrom(module, origin)) {
-        const handed = call.valueAt(at);
-        const router = handed === null ? null : routerBuilt(handed, walk);
-        if (router !== null && !onlyTestsSay(call, router, walk)) {
-          served.add(siteOf(router));
-        }
+        const from = { mount: call, into: null };
+        const handed = routersAt(call.valueAt(at), from, walk);
+        handed.forEach((router) => add(call, router.call, router.chain));
       }
     }
   }
@@ -1710,9 +1844,11 @@ function chainOf(call: CallOps, rule: ChainRule, walk: Walk): Children | null {
   // The links after a value are its own, so a mount that leads back into
   // the value is a cycle.
   if (rule.at === undefined) {
+    const site = siteOf(call);
+    const isSame = (list: string): boolean => list.startsWith(`${site}<`);
     return {
       entries: linksOf(chainAfter(call, walk), rule, false),
-      list: siteOf(call),
+      list: walk.opened.find(isSame) ?? site,
     };
   }
   const written = positionalOf(call)[rule.at];
@@ -1725,6 +1861,95 @@ function chainOf(call: CallOps, rule: ChainRule, walk: Walk): Children | null {
     entries: linksOf([first, ...chainAfter(first, walk)], rule, true),
     list: null,
   };
+}
+
+/** The chains a value read inside these calls is the end of, or null when they don't read or the table doesn't read chains. */
+function chainsTo(
+  value: ValueOps | null | undefined,
+  writtenIn: CallOps,
+  into: CallInto | null,
+  walk: Walk,
+): readonly Chain[] | null {
+  const isAsked = value !== undefined && value !== null;
+  if (!isAsked || !readsChains(walk.table)) {
+    return null;
+  }
+  return chainsBehind(
+    value,
+    { body: bodyRunIn(writtenIn), into },
+    {
+      isStart: (call) => {
+        const names = namesByFile(walk).get(call.file?.() ?? "");
+        return (
+          names !== undefined &&
+          chainStartName(call, names, walk.table) !== null
+        );
+      },
+      callersOf: (fn) => callersInShippedCode(fn, walk),
+    },
+  );
+}
+
+function callersInShippedCode(fn: string, walk: Walk): readonly CallOps[] {
+  walk.callers ??= callersOfProject(walk, () => true);
+  return (walk.callers.get(fn) ?? []).filter((call) => !inTestCode(call, walk));
+}
+
+/** The entries of the router that chains from one call lead to, or null when a root's entries aren't links. */
+function rootLinks(chains: readonly Chain[], walk: Walk): Children | null {
+  const { children } = walk.table.roots;
+  const [first] = chains;
+  if (children.in !== "chain" || first === undefined) {
+    return null;
+  }
+  const links = new Map(
+    chains.flatMap((chain) =>
+      chain.links.map((link) => [keyOfLink(link), link] as const),
+    ),
+  );
+  const entries = linksRead([...links.values()], children, null);
+  return reachedFrom(
+    first.start.call,
+    { entries, list: keyOfLink(first.start) },
+    walk,
+  );
+}
+
+/** The links of the chain in an entry's argument, read back from its end, or null when they don't read that way. */
+function linksWritten(
+  rule: ChildrenIn,
+  source: EntrySource,
+  scope: Scope,
+  walk: Walk,
+): Children | null {
+  if (rule.in !== "chain" || rule.at === undefined || source.form !== "call") {
+    return null;
+  }
+  const written = positionalOf(source.call)[rule.at];
+  const chains = chainsTo(written, source.call, callsAround(scope.frame), walk);
+  return chains === null
+    ? null
+    : {
+        entries: chains.flatMap(({ start, links }) =>
+          linksRead([start, ...links], rule, start),
+        ),
+        list: null,
+      };
+}
+
+/** Links read back from the value they lead to, as entries. */
+function linksRead(
+  links: readonly ChainLink[],
+  { passes = [] }: ChainRule,
+  first: ChainLink | null,
+): LinkItem[] {
+  return links.map((link) => ({
+    form: "link",
+    call: link.call,
+    first: link === first,
+    passes,
+    into: link.into,
+  }));
 }
 
 /** A chain's links as entries, the first named the way a root is when the chain starts with a call made on nothing. */
@@ -1961,21 +2186,17 @@ function indexReceivers(walk: Walk): Receivers {
   const unlisted: ReceiverEntry[] = [];
   const mountedBy = new Map<string, ReceiverEntry[]>();
   const mounts: Receivers["mounts"][number][] = [];
-  const names = new Map<string, ReadonlyMap<string, string>>();
+  const names = namesByFile(walk);
   const handed = new Map<string, CallOps[]>();
   const registered = new Map<string, CallOps[]>();
   const modules = new Map<string, ModuleOps>();
   const lost: Lost[] = [];
   for (const { module } of walk.sources.files) {
     modules.set(module.path(), module);
-    const imported = namesImported(module, walk.table);
-    if (imported !== null) {
-      names.set(module.path(), imported);
-    }
     const decoratedInFile = decoratedEntries(
       module,
       decoratedRoles,
-      imported,
+      names.get(module.path()) ?? null,
       walk,
     );
     const called = callsTo(module, new Set([...calledRoles, ...carrier]));
@@ -1996,9 +2217,9 @@ function indexReceivers(walk: Walk): Receivers {
         unlisted.push(entry);
       }
       if (mounted?.kind === "values") {
-        const values = mounted.calls.filter(
-          (one) => !onlyTestsSay(entry.call, one, walk),
-        );
+        const values = mounted.values
+          .map(({ call }) => call)
+          .filter((one) => !onlyTestsSay(entry.call, one, walk));
         mounts.push({ entry, values });
         for (const one of values) {
           pushTo(mountedBy, siteOf(one), entry);
@@ -4268,13 +4489,30 @@ function readHelperCall(helper: HelperCall, scope: Scope, walk: Walk): Scope {
   return { ...scope, wrappers, wrappersUnread };
 }
 
+/** The scope with the calls that lead to a value as the ones the walk is in, each written where the scope is. */
+function reachedBy(into: CallInto | null, scope: Scope): Scope {
+  return {
+    ...scope,
+    frame:
+      into === null
+        ? null
+        : {
+            callee: into.callee,
+            call: into.call,
+            outer: reachedBy(into.outer, scope),
+          },
+  };
+}
+
 /**
  * A link of a chain, read by the role its method has. A link its chain
  * passes, or one that serves the app, hands the value on. Any other is
  * unread, and is a gap at the path of the router it is made on, since it
  * may serve anything under it, as axum's `fallback` does.
  */
-function readLink(item: LinkItem, scope: Scope, walk: Walk): void {
+function readLink(item: LinkItem, around: Scope, walk: Walk): void {
+  walk.linked.add(keyOf(item.call));
+  const scope = item.into === undefined ? around : reachedBy(item.into, around);
   const name = item.first ? builtName(item.call, walk) : item.call.method();
   const role =
     name !== null && Object.hasOwn(walk.table.roles, name)
@@ -4296,17 +4534,26 @@ function readLink(item: LinkItem, scope: Scope, walk: Walk): void {
   if (name !== null && handsOn(name, item, walk)) {
     return;
   }
+  sayLinkUnread(item.call, name ?? item.call.calleeText(), scope, walk);
+}
+
+function sayLinkUnread(
+  link: CallOps,
+  name: string,
+  scope: Scope,
+  walk: Walk,
+): void {
   walk.gaps.push({
     kind: "unread",
     file: walk.file,
-    name: name ?? item.call.calleeText(),
+    name,
     ...(pathKnown(scope) ? { at: scopePath(scope) } : {}),
     ...(scope.through.length === 0 ? {} : { through: scope.through }),
   });
   const unread: LinkUnread = {
     kind: "unread",
     reason: "chainLinkUnread",
-    link: item.call,
+    link,
   };
   walk.outcomes.push(unread);
 }
@@ -5380,11 +5627,16 @@ function readScopes(
   scope: Scope,
   walk: Walk,
 ): void {
-  const children = childrenOf(entry.source, role.children, entry.args, walk);
+  const { source } = entry;
+  const children =
+    linksWritten(role.children, source, scope, walk) ??
+    childrenOf(source, role.children, entry.args, walk);
   if (children === null) {
+    if (role.children.in === "chain" && source.form === "call") {
+      sayLinkUnread(source.call, entry.name, scope, walk);
+    }
     return;
   }
-  const { source } = entry;
   const within =
     source.form === "call"
       ? withDoubts(
@@ -5952,12 +6204,31 @@ function readMount(
 /** The loop whose variable a mount's table can be: a `for` statement, which the facts state with `elementOf`. */
 const FOR_LOOP = "for";
 
-/** What a mount's table comes to: the calls that built the values it mounts, or a loop the table cannot list. */
+/** A value a mount puts under its path: the call that built it, and the links it came through when it is the end of a chain that reads. */
+interface MountedValue {
+  readonly call: CallOps;
+  readonly chain: Chain | null;
+}
+
+/** What a mount's table comes to: the values it mounts, or a loop the table cannot list. */
 type Mounted =
-  | { readonly kind: "values"; readonly calls: readonly CallOps[] }
+  | { readonly kind: "values"; readonly values: readonly MountedValue[] }
   | { readonly kind: "unlisted" };
 
 const UNLISTED: Mounted = { kind: "unlisted" };
+
+/** The mount a value is read from, and the calls the walk went into to come to it. */
+interface MountedFrom {
+  readonly mount: CallOps;
+  readonly into: CallInto | null;
+}
+
+function unchained(calls: readonly CallOps[]): Mounted {
+  return {
+    kind: "values",
+    values: calls.map((call) => ({ call, chain: null })),
+  };
+}
 
 /**
  * The values a mount's table comes to: the call that built it, or for
@@ -5966,28 +6237,30 @@ const UNLISTED: Mounted = { kind: "unlisted" };
  * rules settle. A loop over anything else, or over an item that comes to
  * no call, is one the table cannot list.
  */
-function mountedOf(value: ValueOps | undefined, walk: Walk): Mounted {
-  const built = value === undefined ? null : routerBuilt(value, walk);
-  if (built !== null) {
-    return { kind: "values", calls: [built] };
+function mountedOf(
+  value: ValueOps | undefined,
+  from: MountedFrom | null,
+  walk: Walk,
+): Mounted {
+  const values = routersAt(value ?? null, from, walk);
+  if (values.length > 0) {
+    return { kind: "values", values };
   }
   if (!walk.table.loops.includes(FOR_LOOP)) {
-    return { kind: "values", calls: [] };
+    return unchained([]);
   }
   const over = value?.element?.() ?? null;
   if (over === null) {
     // A loop that takes each element apart says no more about which value
     // a part is than a loop over a list the table cannot read.
-    return (value?.elementPart?.() ?? null) === null
-      ? { kind: "values", calls: [] }
-      : UNLISTED;
+    return (value?.elementPart?.() ?? null) === null ? unchained([]) : UNLISTED;
   }
   const items = itemsLooped(over);
   if (items === null) {
     return UNLISTED;
   }
   const calls = items.flatMap((item) => routerBuilt(item, walk) ?? []);
-  return calls.length === items.length ? { kind: "values", calls } : UNLISTED;
+  return calls.length === items.length ? unchained(calls) : UNLISTED;
 }
 
 /**
@@ -6012,6 +6285,24 @@ function routerBuilt(value: ValueOps, walk: Walk): CallOps | null {
   return only !== undefined && starts.length === 1 ? only : null;
 }
 
+/** The routers one value may be: the start of each chain it may end, or the call that built it when its chains don't read. */
+function routersAt(
+  value: ValueOps | null,
+  from: MountedFrom | null,
+  walk: Walk,
+): readonly MountedValue[] {
+  if (value === null) {
+    return [];
+  }
+  const chains =
+    from === null ? null : chainsTo(value, from.mount, from.into, walk);
+  if (chains !== null) {
+    return chains.map((chain) => ({ call: chain.start.call, chain }));
+  }
+  const call = routerBuilt(value, walk);
+  return call === null ? [] : [{ call, chain: null }];
+}
+
 /**
  * The items of what a loop goes over: a list written out in place, or a
  * call the rules settle on one. A call that returns no item says no more
@@ -6032,7 +6323,8 @@ function valueMounted(entry: ReceiverEntry, walk: Walk): Mounted | null {
     return null;
   }
   const args = callArgs(entry.call, walk.keywords, {});
-  return mountedOf(firstPicked(args, role.table), walk);
+  const from = { mount: entry.call, into: null };
+  return mountedOf(firstPicked(args, role.table), from, walk);
 }
 
 /**
@@ -6049,24 +6341,28 @@ function readValueMount(
   scope: Scope,
   walk: Walk,
 ): void {
-  const mounted = mountedOf(firstPicked(entry.args, role.table), walk);
+  const { source } = entry;
+  const from =
+    source.form === "call"
+      ? { mount: source.call, into: callsAround(scope.frame) }
+      : null;
+  const mounted = mountedOf(firstPicked(entry.args, role.table), from, walk);
   const atValue = firstPicked(entry.args, role.at);
   const read = prefixRead(atValue, role.noValue ?? "unreadable", scope);
   const at: MountAt = {
     read,
     base: prefix === "inFront" ? prefixBase(atValue, read, scope, walk) : null,
   };
-  const { source } = entry;
-  const all = mounted.kind === "unlisted" ? [] : mounted.calls;
-  const calls =
+  const all = mounted.kind === "unlisted" ? [] : mounted.values;
+  const values =
     source.form === "call"
-      ? all.filter((value) => !onlyTestsSay(source.call, value, walk))
+      ? all.filter(({ call }) => !onlyTestsSay(source.call, call, walk))
       : all;
-  if (all.length > 0 && calls.length === 0) {
+  if (all.length > 0 && values.length === 0) {
     return;
   }
   const inPlace = prefix === "replaces" ? pathInPlace(read) : undefined;
-  const walked = calls.map((value) =>
+  const walked = values.map((value) =>
     walkMountedValue(
       value,
       inPlace,
@@ -6074,7 +6370,7 @@ function readValueMount(
         at,
         { table: role.table, prefix },
         entry,
-        value,
+        value.call,
         scope,
         walk,
       ),
@@ -6220,7 +6516,7 @@ function underMount(
  * when no role reads it and it is no root.
  */
 function walkMountedValue(
-  value: CallOps,
+  { call: value, chain }: MountedValue,
   inPlace: string | null | undefined,
   scope: Scope,
   walk: Walk,
@@ -6245,18 +6541,26 @@ function walkMountedValue(
   }
   return (
     Object.hasOwn(walk.table.roots.kinds, name) &&
-    walkMountedRoot(value, scope, walk)
+    walkMountedRoot(value, chain, scope, walk)
   );
 }
 
 /** A mounted root's entries, under the mount's path and then the root's own. False when the root has none where the rule says. */
-function walkMountedRoot(root: CallOps, scope: Scope, walk: Walk): boolean {
-  const children = childrenOf(
-    { form: "call", call: root },
-    walk.table.roots.children,
-    null,
-    walk,
-  );
+function walkMountedRoot(
+  root: CallOps,
+  chain: Chain | null,
+  scope: Scope,
+  walk: Walk,
+): boolean {
+  const children =
+    chain === null
+      ? childrenOf(
+          { form: "call", call: root },
+          walk.table.roots.children,
+          null,
+          walk,
+        )
+      : rootLinks([chain], walk);
   if (children === null) {
     return false;
   }

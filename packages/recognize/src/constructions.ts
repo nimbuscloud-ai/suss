@@ -42,7 +42,7 @@ export interface ConstructionSources {
 }
 
 /** Where a value is written: the function around it, and the calls already gone into, innermost first. */
-interface Within {
+export interface Within {
   readonly body: ValueOps | null;
   readonly into: CallInto | null;
 }
@@ -245,17 +245,17 @@ export function constructions({
 }
 
 /** The value a method's call is made on. */
-function calledOn(call: CallOps): ValueOps | null {
+export function calledOn(call: CallOps): ValueOps | null {
   return call.receiverValue?.() ?? null;
 }
 
-interface Taken {
+export interface Taken {
   readonly fn: ValueOps;
   readonly at: number | "receiver";
 }
 
 /** The function around a value whose parameter or receiver the value is, or null when it is neither. */
-function takenBy(value: ValueOps, body: ValueOps | null): Taken | null {
+export function takenBy(value: ValueOps, body: ValueOps | null): Taken | null {
   for (let fn = body; fn !== null; fn = fn.enclosingBody?.() ?? null) {
     const at = value.parameterAt?.(fn) ?? null;
     if (at !== null) {
@@ -270,7 +270,7 @@ function takenBy(value: ValueOps, body: ValueOps | null): Taken | null {
 }
 
 /** The calls gone into, from the one that reaches a function outwards. A function around the one gone into was reached some other way. */
-function callsInto(
+export function callsInto(
   fn: ValueOps | null,
   into: CallInto | null,
 ): CallInto | null {
@@ -282,7 +282,7 @@ function callsInto(
   return null;
 }
 
-function sitesOf(into: CallInto | null): string[] {
+export function sitesOf(into: CallInto | null): string[] {
   const sites: string[] = [];
   for (let at = into; at !== null; at = at.outer) {
     sites.push(at.call.site?.() ?? "");

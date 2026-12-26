@@ -746,15 +746,27 @@ function emitFields(
 
 export function emitStruct(ctx: RustFactContext, item: RustNode): void {
   const key = nodeKey(ctx.file.path, item);
-  ctx.db.add("objectValue", [key]);
+  emitType(ctx, key, item);
   emitFields(ctx, key, item.childForFieldName("body"));
+}
+
+/**
+ * A struct, enum or union is an object. One only tests compile is
+ * `typeInTests`, so a call in other code never goes through a trait into
+ * an impl for it.
+ */
+function emitType(ctx: RustFactContext, key: string, item: RustNode): void {
+  ctx.db.add("objectValue", [key]);
+  if (ctx.places.inTests(item)) {
+    ctx.db.add("typeInTests", [key]);
+  }
 }
 
 /** Each variant is a member of the enum, and an object that is one of it, with its own fields under its name. */
 export function emitEnum(ctx: RustFactContext, item: RustNode): void {
   const { db, file } = ctx;
   const key = nodeKey(file.path, item);
-  db.add("objectValue", [key]);
+  emitType(ctx, key, item);
   for (const variant of item.childForFieldName("body")?.namedChildren ?? []) {
     const name = variant.childForFieldName("name");
     if (variant.type !== "enum_variant" || name === null) {
@@ -771,11 +783,16 @@ export function emitEnum(ctx: RustFactContext, item: RustNode): void {
   }
 }
 
-/** A trait has its methods, a default method's body or a signature alone, and extends the traits it requires. */
+/**
+ * A trait is an interface type, which the types with an impl block for
+ * it implement. It has its methods, a default method's body or a
+ * signature alone, and extends the traits it requires.
+ */
 export function emitTrait(ctx: RustFactContext, item: RustNode): void {
   const { db, file } = ctx;
   const key = nodeKey(file.path, item);
   db.add("objectValue", [key]);
+  db.add("interfaceType", [key]);
   for (const member of item.childForFieldName("body")?.namedChildren ?? []) {
     const name = member.childForFieldName("name");
     if (name !== null && MEMBER_TYPES.has(member.type)) {

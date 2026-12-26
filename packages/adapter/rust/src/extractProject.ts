@@ -26,6 +26,7 @@ import {
   stampServedBeside,
   tallyUnit,
 } from "@suss/extractor";
+import { stateImplementations } from "@suss/resolution";
 
 import { bindRustProject } from "./factSource.js";
 import { emitRustFacts, readRustFiles } from "./facts/modules.js";
@@ -127,6 +128,7 @@ async function projectRun(
     const facts = emitRustFacts(db, project, read, {
       macros: packs.flatMap((pack) => pack.macros ?? []),
     });
+    stateImplementations(db);
     bindRustProject(db, {
       files: read.files,
       facts,
