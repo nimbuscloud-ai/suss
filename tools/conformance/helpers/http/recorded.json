@@ -1230,5 +1230,148 @@
         "fields": ["email", "userId"]
       }
     ]
+  },
+  "function-as-a-default": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/v2/users"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/v2/users"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "users",
+        "method": "GET",
+        "path": "/v2/users"
+      }
+    ]
+  },
+  "one-write-unread": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/runtime",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/runtime",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/runtime",
+        "unknown": true
+      }
+    ]
+  },
+  "one-write-unread-in-a-loop": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/runtime",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/runtime",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      },
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/runtime",
+        "unknown": true
+      }
+    ]
+  },
+  "address-starts-empty": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      }
+    ],
+    "python": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "orders",
+        "method": "GET",
+        "path": "/orders"
+      }
+    ]
   }
 }
