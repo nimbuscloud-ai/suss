@@ -233,6 +233,9 @@ describe("formatting", () => {
       "hole",
     );
     expect((await subjectOf('subject = template % "a"')).kind).toBe("hole");
+    expect((await subjectOf('subject = "/{:{}}".format("a", 5)')).kind).toBe(
+      "hole",
+    );
   });
 
   it("sees an extend and a splat before the join", async () => {
@@ -281,6 +284,42 @@ describe("formatting", () => {
     expect(await literal('subject = "/".join(["a", 1])')).toBeNull();
     expect(await literal('subject = "/%d" % 1.5')).toBe("/1");
     expect(await literal('subject = "/%d" % None')).toBeNull();
+  });
+
+  it.each([
+    ['"/%02d" % page', "/05"],
+    ['"/%s%%" % kind', "/a%"],
+    ['"/%(id)s/%(page)02d" % {"id": kind, "page": page}', "/a/05"],
+    ['"/%r" % kind', "/'a'"],
+    ['"/{:02d}/{:03}".format(page, page)', "/05/005"],
+    ['"/{1}/{0}/{0}".format(page, kind)', "/a/5/5"],
+    ['"/{page:02d}/{id!s}".format(id=kind, page=page)', "/05/a"],
+    ['"/{!r}/{{{}}}".format(kind, page)', "/'a'/{5}"],
+    ['f"/{page:02d}/{page:d}/{{{page:03}}}"', "/05/5/{005}"],
+    ['f"/{kind!r}/{kind!s}/{kind:s}"', "/'a'/a/a"],
+    ['f"/orders?{page=}&{kind = !s}"', "/orders?page=5&kind = a"],
+  ])("writes %s as Python does", async (format, written) => {
+    expect(await literal(`page = 5\nkind = "a"\nsubject = ${format}`)).toBe(
+      written,
+    );
+  });
+
+  it.each([
+    ['"/%.1f/%s" % (ratio, kind)', "/{value}/a"],
+    ['"/%5d" % page', "/{value}"],
+    ['"/%(id)s" % known', "/{id}"],
+    ['"/{:.1f}".format(ratio)', "/{value}"],
+    ['"/{ratio:.1f}".format(ratio=ratio)', "/{ratio}"],
+    ['"/{user.id}".format(user=page)', "/{user.id}"],
+    ['"/{id}".format(**known)', "/{id}"],
+    ['f"/{ratio:.1f}/{kind}"', "/{ratio}/a"],
+    ['f"/{kind:>5}/{kind!r:>5}"', "/{kind}/{kind}"],
+    ['f"/{page:{width}}"', "/{page}"],
+    ['f"/{order_id:05d}"', "/{order_id}"],
+  ])("leaves a hole in %s for what it can't write", async (format, written) => {
+    expect(
+      await route(`page = 5\nkind = "a"\nratio = 1.25\nsubject = ${format}`),
+    ).toBe(written);
   });
 });
 
@@ -654,6 +693,43 @@ describe("records and sequences", () => {
     expect(
       await literal('k = "prefix"\ncfg = {k: "/api"}\nsubject = cfg["prefix"]'),
     ).toBe("/api");
+  });
+
+  it("keeps the number 1 and the string 1 apart as keys", async () => {
+    const at = (table: string, key: string) =>
+      literal(`table = ${table}\nsubject = table[${key}]`);
+    expect(await at('{1: "/number"}', "1")).toBe("/number");
+    expect(await at('{1: "/number"}', '"1"')).toBeNull();
+    expect(await at('{"1": "/text"}', '"1"')).toBe("/text");
+    expect(await at('{"1": "/text"}', "1")).toBeNull();
+    expect(await at('{True: "/on", "true": "/text", 2: "/two"}', "2")).toBe(
+      "/two",
+    );
+  });
+
+  it("leaves a hole for a key the dict doesn't have, where Python raises", async () => {
+    const at = (table: string, key: string) =>
+      route(`table = ${table}\nsubject = f"/items/{table[${key}]}"`);
+    expect(await at('{1: "a"}', '"1"')).toBe("/items/{param}");
+    expect(await at('{"one": "a"}', '"two"')).toBe("/items/{param}");
+  });
+
+  it("doesn't know what either key has when a dict has both", async () => {
+    const table = 'table = {1: "/number", "1": "/text"}\n';
+    expect((await subjectOf(`${table}subject = table[1]`)).kind).toBe("hole");
+    expect((await subjectOf(`${table}subject = table["1"]`)).kind).toBe("hole");
+    const written = 'table = {1: "/number"}\ntable["1"] = "/text"\n';
+    expect((await subjectOf(`${written}subject = table[1]`)).kind).toBe("hole");
+  });
+
+  it("keeps two kinds of key apart in a dict from another file", async () => {
+    const { subject } = await projectValues({
+      "tables.py": 'ROUTES = {1: "/number"}\n',
+      "a.py": "from tables import ROUTES\nsubject = ROUTES[1]\n",
+      "b.py": 'from tables import ROUTES\nsubject = ROUTES["1"]\n',
+    });
+    expect(literalOf(subject("a.py"))).toBe("/number");
+    expect(literalOf(subject("b.py"))).toBeNull();
   });
 
   it("declares unpacked names with nothing readable behind them", async () => {

@@ -9,21 +9,24 @@
  */
 
 import {
+  asText,
   concat,
-  constantOf,
+  filled,
   force,
   hole,
   literalOf,
+  percentPieces,
   piecesOf,
   STRINGS_ONLY,
   string,
   text,
   textPiece,
+  withZeros,
 } from "@suss/values";
 
 import { goConstantText } from "./constantText.js";
 
-import type { Piece, Value } from "@suss/values";
+import type { Piece, SpecLetters, Value } from "@suss/values";
 
 /** Go's `path.Clean`: one slash between segments, `.` dropped, `..` taken back, no slash at the end. */
 export function cleanPath(path: string): string {
@@ -228,72 +231,29 @@ export function results(...values: readonly Value[]): Value {
   };
 }
 
-/** One verb of a format string: its flags, width and precision, and its letter. */
-const FORMAT_VERB = /%([-+# 0]*)(\d*)((?:\.\d*)?)([a-zA-Z%])/y;
-
-/** What a verb with no flags writes for an argument, when Go writes the argument's value as it is. */
-const VERB_TEXT: Record<string, (value: Value) => Value | null> = {
-  s: (value) => (value.kind === "string" ? value : null),
-  v: (value) =>
-    value.kind === "string" || value.kind === "constant"
-      ? concat([value], goConstantText)
-      : null,
-  d: (value) => {
-    const constant = constantOf(value);
-    return typeof constant === "number" && Number.isInteger(constant)
-      ? text(String(constant))
-      : null;
-  },
+/** The verbs that write an argument's value as it is. */
+const VERBS: SpecLetters = {
+  s: (value) => asText(value, STRINGS_ONLY),
+  v: (value) => asText(value, goConstantText),
+  d: (value) =>
+    force(value).kind === "constant" ? asText(value, withZeros(0)) : null,
 };
-
-/** A hole for an argument a verb writes in a way the reader can't follow, named after the argument when it has a name. */
-function verbHole(value: Value): Value {
-  return hole(value.kind === "hole" ? value.name : "value");
-}
 
 /**
  * `fmt.Sprintf`: the format's text with each verb written from its
- * argument. `%s`, `%v` and `%d` with no flags write a value the reader
- * knows as Go would, and any other verb is a hole. `%%` is a percent
- * sign. A verb that takes its argument by index or its width from an
- * argument, or verbs and arguments that don't pair up, leave the whole
- * string unread, the same cases the facts leave out of a template.
+ * argument. `%s`, `%v`, `%d` and `%05d` write a value the reader knows as
+ * Go would, and any other verb is a hole. A verb that takes its argument
+ * by index or its width from an argument, or verbs and arguments that
+ * don't pair up, leave the whole string unread, the same cases the facts
+ * leave out of a template.
  */
 export function sprintf(format: Value, args: readonly Value[]): Value {
-  const written = literalOf(format);
-  if (written === null) {
-    return hole("value");
-  }
-  const parts: Value[] = [];
-  let used = 0;
-  let at = 0;
-  while (at < written.length) {
-    const percent = written.indexOf("%", at);
-    if (percent === -1) {
-      parts.push(text(written.slice(at)));
-      break;
-    }
-    parts.push(text(written.slice(at, percent)));
-    FORMAT_VERB.lastIndex = percent;
-    const verb = FORMAT_VERB.exec(written);
-    if (verb === null) {
-      return hole("value");
-    }
-    at = FORMAT_VERB.lastIndex;
-    const [, flags, width, precision, letter = ""] = verb;
-    if (letter === "%") {
-      parts.push(text("%"));
-      continue;
-    }
-    const argument = args[used];
-    if (argument === undefined) {
-      return hole("value");
-    }
-    used += 1;
-    const value = force(argument);
-    const plain = flags === "" && width === "" && precision === "";
-    const exact = plain ? (VERB_TEXT[letter]?.(value) ?? null) : null;
-    parts.push(exact ?? verbHole(value));
-  }
-  return used === args.length ? concat(parts, STRINGS_ONLY) : hole("value");
+  const literal = literalOf(format);
+  const pieces = literal === null ? null : percentPieces(literal);
+  const verbs = pieces?.filter((piece) => "spec" in piece).length;
+  return filled(
+    verbs === args.length ? pieces : null,
+    { positional: args },
+    VERBS,
+  );
 }

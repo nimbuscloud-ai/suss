@@ -10,7 +10,7 @@
  */
 
 import { readSpellingsOf } from "@suss/recognize";
-import { readingMethods } from "@suss/values";
+import { readingMethods, writtenIn } from "@suss/values";
 
 import {
   allChildren,
@@ -33,6 +33,7 @@ import { ENVIRONMENT } from "../stdlib/environment.js";
 import { pythonConstantText } from "./constantText.js";
 import { declaredValueOf } from "./declaredType.js";
 import { failsAt } from "./failing.js";
+import { pythonLetters } from "./formatText.js";
 import { pythonTruthiness } from "./truthiness.js";
 
 import type {
@@ -48,6 +49,8 @@ import type {
   Row,
   Site,
   Statement,
+  TemplatePart,
+  Value,
 } from "@suss/values";
 import type { PyNode } from "../parser.js";
 
@@ -225,6 +228,8 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     failsAt,
     catches: (raise, classes) => context?.catches?.(raise, classes) ?? "maybe",
     freeNamesOf,
+    keyKindOf: (_key, { kind }) => (kind === "constant" ? kind : "string"),
+    raisesOnMissingKey: true,
     holeNameOf: (node) =>
       environmentVariableOf(peelValue(node), originOf) ?? placeholderName(node),
     mayBeEnvironment: (node) => {
@@ -392,20 +397,42 @@ function stringExpression(node: PyNode): Expression<PyNode> {
   if (plain !== null) {
     return { kind: "literal", value: plain };
   }
-  const parts: ({ text: string } | { expression: PyNode })[] = [];
-  for (const child of children(node)) {
+  const parts = children(node).flatMap((child): TemplatePart<PyNode>[] => {
     if (child.type === "string_content") {
-      parts.push({ text: stringContentValue(child) });
-      continue;
+      return [{ text: stringContentValue(child) }];
     }
-    if (child.type === "interpolation") {
-      const expression = field(child, "expression") ?? children(child)[0];
-      if (expression !== undefined) {
-        parts.push({ expression });
-      }
-    }
-  }
+    return child.type === "interpolation" ? interpolationParts(child) : [];
+  });
   return { kind: "template", parts };
+}
+
+/** `{page}`, `{page:02d}` and `{name!r}`, and `{page=}`, which writes `page=` and then the value as `!r` does. */
+function interpolationParts(node: PyNode): TemplatePart<PyNode>[] {
+  const expression = field(node, "expression") ?? children(node)[0];
+  if (expression === undefined) {
+    return [];
+  }
+  const conversion = textOfPart(node, "type_conversion");
+  const format = textOfPart(node, "format_specifier");
+  const spec = conversion.slice(1) + format.slice(1);
+  if (allChildren(node).some((child) => child.type === "=")) {
+    const shown = node.text.length - "}".length - (conversion + format).length;
+    return [
+      { text: node.text.slice("{".length, shown) },
+      { expression, written: writtenBy(spec === "" ? "r" : spec) },
+    ];
+  }
+  return spec === ""
+    ? [{ expression }]
+    : [{ expression, written: writtenBy(spec) }];
+}
+
+function writtenBy(spec: string): (value: Value) => Value | null {
+  return (value) => writtenIn(spec, value, pythonLetters);
+}
+
+function textOfPart(node: PyNode, type: string): string {
+  return children(node).find((child) => child.type === type)?.text ?? "";
 }
 
 /** `a == b` lowers to the operator; a chain like `a < b < c` is left opaque. */
@@ -523,7 +550,7 @@ function fieldOf(node: PyNode): Field<PyNode>[] {
     const name = stringLiteralValue(key);
     return name === null
       ? [{ kind: "computed", name: key, value }]
-      : [{ kind: "field", name, value }];
+      : [{ kind: "field", name, value, keyKind: "string" }];
   });
 }
 

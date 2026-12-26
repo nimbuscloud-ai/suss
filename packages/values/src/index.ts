@@ -2,6 +2,7 @@ export {
   type ConstantText,
   numberWithPoint,
   STRINGS_ONLY,
+  withZeros,
 } from "./constantText.js";
 export {
   type EvaluateOptions,
@@ -22,6 +23,21 @@ export {
   textsWithFallback,
   UNREAD_FIELD,
 } from "./fieldReading.js";
+export {
+  asText,
+  type FormatArguments,
+  type FormatPiece,
+  filled,
+  formatArguments,
+  formatPieces,
+  type Placeholder,
+  percentFormatted,
+  percentLetters,
+  percentPieces,
+  quoted,
+  type SpecLetters,
+  writtenIn,
+} from "./formatString.js";
 export {
   type CallExpression,
   type Callee,
@@ -51,6 +67,7 @@ export {
   type Statement,
   statementsOf,
   type Takes,
+  type TemplatePart,
   type Try,
 } from "./language.js";
 export {
@@ -72,7 +89,6 @@ export {
   extended,
   fallback,
   fallbackRow,
-  formatArguments,
   type GetterPositions,
   isPresent,
   joined,
@@ -81,7 +97,6 @@ export {
   negatedBy,
   negationRow,
   operand,
-  percentFormatted,
   plus,
   type RecordContent,
   readableFallback,
@@ -130,6 +145,7 @@ export {
   holePiece,
   type Item,
   isUndefined,
+  type KeyKind,
   literalOf,
   literalsOf,
   mayBeReplaced,

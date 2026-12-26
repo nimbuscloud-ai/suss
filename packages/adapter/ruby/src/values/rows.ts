@@ -25,9 +25,11 @@ import {
   negationRow,
   operand,
   percentFormatted,
+  percentLetters,
   plus,
   type Row,
   readableFallback,
+  record,
   removingKeyRows,
   STRINGS_ONLY,
   spreadInPlaceRows,
@@ -43,6 +45,9 @@ import { RECEIVER_RETURNS } from "../facts/languageWords.js";
 import { ENVIRONMENT } from "../stdlib/environment.js";
 import { rubyConstantText } from "./constantText.js";
 import { rubyTruthiness } from "./truthiness.js";
+
+/** What `format("/%02d", v)` and `"/%s" % v` write. */
+const rubyLetters = percentLetters(rubyConstantText);
 
 function orRow(operator: string): Row {
   return {
@@ -96,7 +101,7 @@ const operatorRows: Row[] = [
       percentFormatted(
         operand(a),
         formatArguments(contentOf(operand(b))),
-        rubyConstantText,
+        rubyLetters,
       ),
   },
   {
@@ -292,11 +297,17 @@ const calleeRows: Row[] = [
     (name): Row => ({
       kind: "callee",
       origin: { module: "Kernel", name },
-      apply: ({ args }) => ({
+      apply: ({ args: [template, ...positional], named, contentOf }) => ({
         result: percentFormatted(
-          operand(args[0]),
-          args.slice(1),
-          rubyConstantText,
+          operand(template),
+          {
+            positional,
+            named:
+              named === undefined || named.size === 0
+                ? contentOf(operand(positional[0]))
+                : record(named),
+          },
+          rubyLetters,
         ),
       }),
     }),

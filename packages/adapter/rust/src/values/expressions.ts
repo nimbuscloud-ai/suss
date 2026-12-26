@@ -12,6 +12,8 @@
  * takes its value, and is unknown anywhere else.
  */
 
+import { writtenIn } from "@suss/values";
+
 import { onlyValueOf, stepsOf } from "../blockSteps.js";
 import { peeledValue } from "../facts/keys.js";
 import { literalValue } from "../facts/literals.js";
@@ -23,6 +25,7 @@ import {
   valuesIn,
 } from "../facts/values.js";
 import { identifierName } from "../modules.js";
+import { rustLetters } from "./constantText.js";
 import { isStatusType, statusNumber } from "./httpStatus.js";
 import { listElements, textParts } from "./macros.js";
 import {
@@ -385,9 +388,18 @@ function macroExpression(node: RustNode): Lowered {
   if (parts !== null) {
     return {
       kind: "template",
-      parts: parts.map((part) =>
-        "text" in part ? part : { expression: part.value },
-      ),
+      parts: parts.map((part) => {
+        if ("text" in part) {
+          return part;
+        }
+        const { value: expression, spec } = part;
+        return spec === ""
+          ? { expression }
+          : {
+              expression,
+              written: (value) => writtenIn(spec, value, rustLetters),
+            };
+      }),
     };
   }
   const elements = listElements(node);
@@ -465,12 +477,17 @@ type Lower = (node: RustNode, context: ReadContext) => Lowered;
 
 const literalOf: Lower = (node) => literal(literalValue(node));
 
+const floatLiteral: Lower = (node) => {
+  const value = literalValue(node);
+  return value === null ? OPAQUE : { kind: "literal", value, isFloat: true };
+};
+
 const EXPRESSIONS: Readonly<Record<string, Lower>> = {
   string_literal: literalOf,
   raw_string_literal: literalOf,
   char_literal: literalOf,
   integer_literal: literalOf,
-  float_literal: literalOf,
+  float_literal: floatLiteral,
   boolean_literal: literalOf,
   negative_literal: negativeLiteral,
   identifier: (node) =>

@@ -29,9 +29,18 @@ export type Constant = number | boolean | null | undefined;
 
 export type Presence = "one" | "optional";
 
+/** What a record's key is, in a language where `1` and `"1"`, or `:id` and `"id"`, are two keys. */
+export type KeyKind = "constant" | "string" | "symbol";
+
 export interface Item {
   readonly value: Value;
   readonly presence: Presence;
+  /**
+   * For an entry of a record, when the lowering says what its key is. A
+   * record has one entry for each text, so `"several"` marks one that
+   * two keys share, and its value is a hole.
+   */
+  readonly keyKind?: KeyKind | "several" | undefined;
 }
 
 export type Value =
@@ -437,12 +446,42 @@ export function overwritable(
 ): Map<string, Item> {
   const marked = new Map<string, Item>();
   for (const [name, item] of fields) {
-    marked.set(name, {
-      value: overUnread(item.value),
-      presence: item.presence,
-    });
+    marked.set(name, { ...item, value: overUnread(item.value) });
   }
   return marked;
+}
+
+/** The entry for a key, which isn't the one with its text when that is known to be another kind of key. */
+export function entryOf(
+  fields: ReadonlyMap<string, Item>,
+  name: string,
+  keyKind: KeyKind | undefined,
+): Item | undefined {
+  const item = fields.get(name);
+  return item !== undefined && isOtherKey(item.keyKind, keyKind)
+    ? undefined
+    : item;
+}
+
+/** Sets an entry, or leaves a hole when another kind of key with the same text has one. */
+export function setEntry(
+  fields: Map<string, Item>,
+  name: string,
+  item: Item,
+): void {
+  const before = fields.get(name)?.keyKind;
+  const isShared = before === "several" || isOtherKey(before, item.keyKind);
+  fields.set(
+    name,
+    isShared
+      ? { value: hole("value"), presence: "one", keyKind: "several" }
+      : item,
+  );
+}
+
+function isOtherKey(a: Item["keyKind"], b: Item["keyKind"]): boolean {
+  const areKnown = a !== undefined && b !== undefined;
+  return areKnown && a !== "several" && b !== "several" && a !== b;
 }
 
 function uniqueSorted(options: readonly string[]): readonly string[] {

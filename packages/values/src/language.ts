@@ -13,7 +13,7 @@
 import type { ConstantText } from "./constantText.js";
 import type { ReadCounter } from "./reads.js";
 import type { Truthiness } from "./truthiness.js";
-import type { Value } from "./value.js";
+import type { KeyKind, Value } from "./value.js";
 
 export type Literal = string | number | boolean | null | undefined;
 
@@ -24,7 +24,13 @@ export type Element<N> =
   | { readonly kind: "named"; readonly name: string; readonly node: N };
 
 export type Field<N> =
-  | { readonly kind: "field"; readonly name: string; readonly value: N }
+  | {
+      readonly kind: "field";
+      readonly name: string;
+      readonly value: N;
+      /** What the key is, for a language that has `Lowering.keyKindOf`. */
+      readonly keyKind?: KeyKind | undefined;
+    }
   | { readonly kind: "computed"; readonly name: N; readonly value: N }
   | { readonly kind: "spread"; readonly node: N };
 
@@ -56,6 +62,18 @@ export interface CallExpression<N> {
   readonly leavesOut?: true;
 }
 
+/** A piece of a template: text, or an expression whose value goes in its place. */
+export type TemplatePart<N> =
+  | { readonly text: string }
+  | {
+      readonly expression: N;
+      /**
+       * For `f"{page:02d}"` and the like, which write a value in another
+       * way than `constantText` does. Null for a value suss can't write so.
+       */
+      readonly written?: (value: Value) => Value | null;
+    };
+
 export type Expression<N> =
   | {
       readonly kind: "literal";
@@ -65,10 +83,7 @@ export type Expression<N> =
     }
   | {
       readonly kind: "template";
-      readonly parts: readonly (
-        | { readonly text: string }
-        | { readonly expression: N }
-      )[];
+      readonly parts: readonly TemplatePart<N>[];
     }
   | { readonly kind: "name"; readonly text: string }
   | { readonly kind: "member"; readonly object: N; readonly name: string }
@@ -304,6 +319,18 @@ export interface Lowering<N> {
    * the type allows any field. Left out, every spread may set any field.
    */
   fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
+  /**
+   * What `key` with this value is as the key of a record, so that `1` and
+   * `"1"` are two keys. Undefined when the source doesn't say. A language
+   * that takes one for the other, as JavaScript does, leaves this out.
+   */
+  keyKindOf?(key: N, value: Value): KeyKind | undefined;
+  /**
+   * Set where reading a key that a record doesn't have raises an error, as
+   * it does in Python, so the read has no value. Left out, it gives the
+   * language's missing value.
+   */
+  readonly raisesOnMissingKey?: boolean;
   /** The names a function reads from its enclosing scopes. */
   freeNamesOf(fn: N): readonly string[];
   /** The name to give a hole that replaces this expression. */
@@ -370,7 +397,7 @@ export interface CallInput {
   readonly receiver: Value | null;
   /** Arguments as written; an array or record argument is a `ref`. */
   readonly args: readonly Value[];
-  /** Keyword arguments by name, for a method row in a language that has them. */
+  /** Keyword arguments by name, in a language that has them. */
   readonly named?: ReadonlyMap<string, Value>;
   /**
    * False when the call may pass more than `args` and `named` show: a

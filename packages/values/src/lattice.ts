@@ -211,7 +211,7 @@ function joinRecords(
     if (left === undefined || right === undefined) {
       const only = left ?? right;
       if (only !== undefined) {
-        fields.set(name, { value: only.value, presence: "optional" });
+        fields.set(name, { ...only, presence: "optional" });
       }
       continue;
     }
@@ -221,6 +221,7 @@ function joinRecords(
         left.presence === "optional" || right.presence === "optional"
           ? "optional"
           : "one",
+      keyKind: left.keyKind === right.keyKind ? left.keyKind : undefined,
     });
   }
   return { kind: "record", fields, open: a.open || b.open };
@@ -456,6 +457,9 @@ export function sameValue(left: Value, right: Value): boolean {
 
 function sameItem(a: Item, b: Item | undefined): boolean {
   return (
-    b !== undefined && a.presence === b.presence && sameValue(a.value, b.value)
+    b !== undefined &&
+    a.presence === b.presence &&
+    a.keyKind === b.keyKind &&
+    sameValue(a.value, b.value)
   );
 }

@@ -7,6 +7,7 @@ import {
   hole,
   holePiece,
   type Item,
+  type KeyKind,
   mayBeReplaced,
   mayChangeWhenAsked,
   namesOpenTo,
@@ -317,4 +318,29 @@ describe("sameValue", () => {
     expect(sameValue(constant(1), constant(2))).toBe(false);
     expect(sameValue(constant(1), float(1))).toBe(false);
   });
+
+  it("tells two records apart by what kind of key a text is", () => {
+    const either = join(under("constant"), under("string"));
+    expect(sameValue(under("constant"), under("constant"))).toBe(true);
+    expect(sameValue(under("constant"), under("string"))).toBe(false);
+    expect(kindsIn(either)).toEqual([undefined]);
+  });
+
+  it("keeps what kind of key an entry has through a join", () => {
+    expect(kindsIn(join(under("string"), under("string", "b")))).toEqual([
+      "string",
+    ]);
+    expect(kindsIn(join(under("string"), record([])))).toEqual(["string"]);
+  });
 });
+
+function under(keyKind: KeyKind, literal = "a"): Value {
+  const item: Item = { value: text(literal), presence: "one", keyKind };
+  return { kind: "record", fields: new Map([["1", item]]), open: false };
+}
+
+function kindsIn(value: Value): Item["keyKind"][] {
+  return value.kind === "record"
+    ? [...value.fields.values()].map((item) => item.keyKind)
+    : [];
+}

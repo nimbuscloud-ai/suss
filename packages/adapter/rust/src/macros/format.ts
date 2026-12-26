@@ -29,7 +29,11 @@ export type FormatHole =
 
 export type FormatPiece =
   | { readonly text: string }
-  | { readonly hole: FormatHole };
+  | {
+      readonly hole: FormatHole;
+      /** What comes after the `:`, which says how the value is written. */
+      readonly spec: string;
+    };
 
 const NAME = /^(?:r#)?[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -79,7 +83,7 @@ export function formatPieces(format: string): FormatPiece[] | null {
     if (hole === null) {
       return null;
     }
-    pieces.push({ text }, { hole });
+    pieces.push({ text }, { hole, spec });
     text = "";
     at = close + 1;
   }
@@ -92,7 +96,7 @@ export type NameHole = Extract<FormatHole, { kind: "name" }>;
 /** A piece of the text a format string writes: its own text, or the value one `{..}` writes. */
 export type FormatPart =
   | { readonly text: string }
-  | { readonly value: RustNode };
+  | { readonly value: RustNode; readonly spec: string };
 
 /** The arguments after the format string, by position and by the name `name = ..` gives them. */
 export interface FormatArguments {
@@ -151,7 +155,7 @@ export function formatParts(
     if (value === null) {
       return null;
     }
-    parts.push({ value });
+    parts.push({ value, spec: piece.spec });
   }
   return parts;
 }

@@ -35,6 +35,7 @@ import {
   type Statement,
   statementsOf,
   type Takes,
+  type TemplatePart,
   type Try,
 } from "./language.js";
 import { join, joinAll, sameValue, widen } from "./lattice.js";
@@ -46,11 +47,13 @@ import {
   concat,
   constant,
   deferred,
+  entryOf,
   float,
   force,
   hole,
   type Item,
   inPlaceOf,
+  type KeyKind,
   keepingMark,
   mayChangeWhenAsked,
   mayHaveUnread,
@@ -59,6 +62,7 @@ import {
   overUnread,
   overUnreadFrom,
   readOffHole,
+  setEntry,
   takenOverUnread,
   text,
   unaskedHole,
@@ -240,6 +244,12 @@ function emptyMemo(): Memo {
 interface OpenMemo {
   readonly fn: unknown;
   readonly memo: Memo;
+}
+
+/** Where a member or an index reads or writes: the key's text, and what kind of key it is when the lowering says. */
+interface Key {
+  readonly name: string;
+  readonly keyKind?: KeyKind | undefined;
 }
 
 /** A call's arguments: the positional ones in order and the keyword ones by name. */
@@ -1630,18 +1640,12 @@ export class Evaluator<N extends object> {
       return value;
     }
     if (shape.kind === "member") {
-      this.writeField(shape.object, shape.name, written, state, depth);
+      this.writeField(shape.object, shape, written, state, depth);
       return assigned;
     }
     if (shape.kind === "element") {
-      const index = this.expression(shape.index, state, depth);
-      this.writeField(
-        shape.object,
-        literalOfValue(index),
-        written,
-        state,
-        depth,
-      );
+      const key = this.keyOf(shape.index, state, depth);
+      this.writeField(shape.object, key, written, state, depth);
       return assigned;
     }
     this.escape(written, state);
@@ -1656,10 +1660,19 @@ export class Evaluator<N extends object> {
     }
   }
 
-  /** A write to `object.name`. A null name is an index that did not evaluate to one value. */
+  /** The key an index or a computed field is, or null when it did not evaluate to one value. */
+  private keyOf(node: N, state: State, depth: number): Key | null {
+    const value = force(this.expression(node, state, depth));
+    const name = literalOfValue(value);
+    return name === null
+      ? null
+      : { name, keyKind: this.lowering.keyKindOf?.(node, value) };
+  }
+
+  /** A write to a field of `object`, or to one nobody knows when `key` is null. */
   private writeField(
     object: N,
-    name: string | null,
+    key: Key | null,
     written: Value,
     state: State,
     depth: number,
@@ -1674,14 +1687,18 @@ export class Evaluator<N extends object> {
     if (content.kind === "record") {
       state.heap.set(
         target.id,
-        name === null
+        key === null
           ? spreadOnto(content, hole("value"))
-          : withField(content, name, { value: written, presence: "one" }),
+          : withField(content, key.name, {
+              value: written,
+              presence: "one",
+              keyKind: key.keyKind,
+            }),
       );
       return;
     }
     if (content.kind === "sequence") {
-      const at = name === null ? Number.NaN : Number(name);
+      const at = key === null ? Number.NaN : Number(key.name);
       const items = [...content.items];
       const existing = items[at];
       if (Number.isInteger(at) && at >= 0 && at <= items.length) {
@@ -1714,11 +1731,7 @@ export class Evaluator<N extends object> {
     }
     if (shape.kind === "template") {
       return concat(
-        shape.parts.map((part) =>
-          "text" in part
-            ? text(part.text)
-            : this.expression(part.expression, state, depth),
-        ),
+        shape.parts.map((part) => this.templatePart(part, state, depth)),
         this.lowering.constantText,
       );
     }
@@ -1743,17 +1756,13 @@ export class Evaluator<N extends object> {
       return this.unwritten(node);
     }
     if (shape.kind === "member") {
-      return this.member(node, shape.object, shape.name, state, depth);
+      return this.member(node, shape.object, shape, state, depth);
     }
     if (shape.kind === "element") {
-      const index = force(this.expression(shape.index, state, depth));
-      const name =
-        index.kind === "constant" && index.options.length === 1
-          ? String(index.options[0])
-          : literalOfValue(index);
-      return name === null
+      const key = this.keyOf(shape.index, state, depth);
+      return key === null
         ? this.unwritten(node)
-        : this.member(node, shape.object, name, state, depth);
+        : this.member(node, shape.object, key, state, depth);
     }
     if (shape.kind === "array") {
       return this.allocate(this.arrayOf(shape.items, state, depth), state);
@@ -1892,23 +1901,37 @@ export class Evaluator<N extends object> {
         continue;
       }
       const value = this.expression(field.value, state, depth);
-      const name =
-        field.kind === "field"
-          ? field.name
-          : literalOfValue(force(this.expression(field.name, state, depth)));
-      if (name === null) {
+      const key =
+        field.kind === "field" ? field : this.keyOf(field.name, state, depth);
+      if (key === null) {
         take(spreadOnto(sofar(), hole("value")));
         continue;
       }
-      known.set(name, { value, presence: "one" });
+      const { name, keyKind } = key;
+      setEntry(known, name, { value, presence: "one", keyKind });
     }
     return sofar();
+  }
+
+  private templatePart(
+    part: TemplatePart<N>,
+    state: State,
+    depth: number,
+  ): Value {
+    if ("text" in part) {
+      return text(part.text);
+    }
+    const { expression, written } = part;
+    const value = this.expression(expression, state, depth);
+    return written === undefined
+      ? value
+      : (written(value) ?? hole(this.lowering.holeNameOf(expression)));
   }
 
   private member(
     node: N,
     objectNode: N,
-    name: string,
+    key: Key,
     state: State,
     depth: number,
   ): Value {
@@ -1920,14 +1943,14 @@ export class Evaluator<N extends object> {
       return this.deferred(() => {
         const content = this.contentOf(object, state);
         return (
-          this.memberOf(content, name, node) ??
+          this.memberOf(content, key, node) ??
           this.readOffUnread(content, this.outerValue(node))
         );
       });
     }
     const content = this.contentOf(object, state);
     return (
-      this.memberOf(content, name, node) ??
+      this.memberOf(content, key, node) ??
       this.readOffUnread(content, this.declaredValue(node))
     );
   }
@@ -1953,11 +1976,12 @@ export class Evaluator<N extends object> {
     return read;
   }
 
-  /** What a record, a sequence or an unbounded list has under a name, or null when it is none of those. */
-  private memberOf(content: Value, name: string, node: N): Value | null {
+  /** What a record, a sequence or an unbounded list has under a key, or null when it is none of those. */
+  private memberOf(content: Value, key: Key, node: N): Value | null {
     if (content.kind === "record") {
-      return this.fieldOf(content, name, node);
+      return this.fieldOf(content, key, node);
     }
+    const { name } = key;
     if (content.kind === "sequence") {
       if (name === "length") {
         return constant(content.items.length);
@@ -1973,17 +1997,18 @@ export class Evaluator<N extends object> {
 
   private fieldOf(
     content: Extract<Value, { kind: "record" }>,
-    name: string,
+    { name, keyKind }: Key,
     node: N,
   ): Value {
-    const item = content.fields.get(name);
+    const item = entryOf(content.fields, name, keyKind);
     // A record that is a default taken over an unread value may have
     // other fields than these, or none of them.
     const unread = takenOverUnread(content);
     if (item !== undefined) {
       return unread ? overUnread(item.value) : item.value;
     }
-    return unread || mayHaveUnread(content, name)
+    const raises = this.lowering.raisesOnMissingKey === true;
+    return raises || unread || mayHaveUnread(content, name)
       ? this.unwritten(node)
       : constant(undefined);
   }
@@ -2454,6 +2479,8 @@ export class Evaluator<N extends object> {
     const output = row.apply({
       receiver: content,
       args,
+      named,
+      complete: placed,
       contentOf: (value) => this.contentOf(value, state),
     });
     if (output.result === "receiver") {
@@ -2728,6 +2755,7 @@ export class Evaluator<N extends object> {
         fields.set(name, {
           value: this.materialize(item.value, state, seen),
           presence: item.presence,
+          keyKind: item.keyKind,
         });
       }
       return keepingMark(value, { kind: "record", fields, open: value.open });
@@ -2802,6 +2830,7 @@ function forcedThrough(value: Value): Value {
       fields.set(name, {
         value: forcedThrough(item.value),
         presence: item.presence,
+        keyKind: item.keyKind,
       });
     }
     return keepingMark(forced, { kind: "record", fields, open: forced.open });

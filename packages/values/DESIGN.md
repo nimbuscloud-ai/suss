@@ -25,6 +25,8 @@ interface Lowering<N> {
   escapingNames?(stmt: N): readonly string[];
   leavesArgumentsAlone?(call: N): boolean;
   fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
+  keyKindOf?(key: N, value: Value): KeyKind | undefined;
+  readonly raisesOnMissingKey?: boolean;
   mayBeEnvironment?(node: N): (() => boolean) | null;
   readonly truthiness: Truthiness;
   readonly constantText: ConstantText;
@@ -48,6 +50,26 @@ too, because a language can write the same value in two ways:
 JavaScript's `join` leaves `null` out. A null entry says the language
 refuses the value there, and the string gets a hole. `STRINGS_ONLY` has
 null everywhere, for `+` in Python and Ruby.
+
+A format spec writes a value in another way, as `f"{page:02d}"` does in
+Python and `{:?}` in Rust. Such a part of a template has a `written`
+function. It takes the value and returns the string, or null when suss
+can't write it, which leaves a hole with the expression's name. Each
+language has a table of what a letter in a spec writes, and `writtenIn`
+adds the zeros of `02d`. `percentPieces` reads the `%` placeholders of
+Python, Ruby and Go, and `filled` puts the arguments in.
+
+`keyKindOf` says what a record's key is, since `1` and `"1"` are two keys
+in Python, and `:id` and `"id"` are two in Ruby. A record has one entry
+for each text, and the entry keeps the kind of its key. A read with
+another kind of key doesn't find it. When a record has both keys, a read
+of either gives a hole. JavaScript takes `1` for `"1"`, so TypeScript's
+lowering leaves this out. The rows that write one key, such as
+`storingKeyRows`, still go by its text.
+
+Reading a key that isn't in the record gives `undefined` in JavaScript
+and `nil` in Ruby. Python raises a `KeyError`, so its lowering sets
+`raisesOnMissingKey` and the read gives a hole.
 
 `siteOf` returns the root and the path of statements from the root's
 body down to the one that contains the node. When the node's parent is

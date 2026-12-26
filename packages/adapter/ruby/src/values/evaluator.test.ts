@@ -867,6 +867,31 @@ describe("formatting", () => {
     expect(await literal('subject = sprintf("/%s/%s", "a", "b")')).toBe("/a/b");
   });
 
+  it.each([
+    ['format("/%02d", page)', "/05"],
+    ['format("/%s%%", kind)', "/a%"],
+    ['format("/%<id>s/%<page>02d", id: kind, page: page)', "/a/05"],
+    ['format("/%<id>s", { id: kind })', "/a"],
+    ['"/%{id}/%{page}" % { id: kind, page: page }', "/a/5"],
+  ])("writes %s as Ruby does", async (format, written) => {
+    expect(await literal(`page = 5\nkind = "a"\nsubject = ${format}`)).toBe(
+      written,
+    );
+  });
+
+  it.each([
+    ['"/%.1f/%s" % [1.25, kind]', "/{value}/a"],
+    ['format("/%5d", page)', "/{value}"],
+    ['"/%p" % [kind]', "/{value}"],
+    ['format("/%<id>s", **known)', "/{id}"],
+    ['format("/%<ratio>.1f", ratio: 1.25)', "/{ratio}"],
+    ['format("/%<id>05d", id: order_id)', "/{id}"],
+  ])("leaves a hole in %s for what it can't write", async (format, written) => {
+    expect(await route(`page = 5\nkind = "a"\nsubject = ${format}`)).toBe(
+      written,
+    );
+  });
+
   it("joins an array of strings", async () => {
     expect(await literal('subject = ["", "api", "v1"].join("/")')).toBe(
       "/api/v1",
@@ -1388,6 +1413,33 @@ describe("records and sequences", () => {
     expect(
       await literal('cfg = { prefix: "/api", "v" => "1" }\nsubject = cfg["v"]'),
     ).toBe("1");
+  });
+
+  it.each([
+    ["{ id: '/symbol' }", ":id", "/symbol"],
+    ["{ :id => '/symbol' }", '"id"', null],
+    ["{ 'id' => '/text' }", '"id"', "/text"],
+    ["{ 'id' => '/text' }", ":id", null],
+    ["{ 'id': '/symbol' }", ":id", "/symbol"],
+    ["{ 'id': '/symbol' }", '"id"', null],
+    ["{ :'id' => '/symbol' }", ":id", "/symbol"],
+    ["{ 1 => '/number' }", "1", "/number"],
+    ["{ 1 => '/number' }", '"1"', null],
+  ])("reads %s under %s as Ruby does", async (hash, key, value) => {
+    expect(await literal(`cfg = ${hash}\nsubject = cfg[${key}]`)).toBe(value);
+  });
+
+  it("takes a key it reads from a name for either kind", async () => {
+    const at = (key: string) =>
+      literal(`cfg = { id: "/a" }\nkey = ${key}\nsubject = cfg[key]`);
+    expect(await at(":id")).toBe("/a");
+    expect(await at('"id"')).toBe("/a");
+  });
+
+  it("doesn't know what either key has when a hash has both", async () => {
+    const hash = 'cfg = { id: "/symbol", "id" => "/text" }\n';
+    expect((await subjectOf(`${hash}subject = cfg[:id]`)).kind).toBe("hole");
+    expect((await subjectOf(`${hash}subject = cfg["id"]`)).kind).toBe("hole");
   });
 
   it("reads a hash field written with no value as the name it spells", async () => {

@@ -13,7 +13,6 @@ import {
   extended,
   fallback,
   fallbackRow,
-  formatArguments,
   isPresent,
   joined,
   joinedPath,
@@ -21,7 +20,6 @@ import {
   negatedBy,
   negationRow,
   operand,
-  percentFormatted,
   plus,
   type RecordContent,
   readableFallback,
@@ -46,12 +44,14 @@ import {
   float,
   hole,
   holePiece,
+  type KeyKind,
   literalOf,
   mayBeReplaced,
   mayHaveUnread,
   namesOpenTo,
   openOnlyTo,
   overUnread,
+  type Presence,
   record,
   sequence,
   settledConstantOf,
@@ -528,37 +528,6 @@ describe("row helpers", () => {
     );
   });
 
-  it("fills percent placeholders in order and leaves the rest as holes", () => {
-    const filled = (format: Value, args: Value[]): Value =>
-      percentFormatted(format, args, testConstantText);
-    expect(literalOf(filled(text("/%s/%d"), [text("a"), constant(2)]))).toBe(
-      "/a/2",
-    );
-    expect(filled(text("/%s/x"), [])).toEqual(
-      string([textPiece(["/"]), holePiece("value"), textPiece(["/x"])]),
-    );
-    expect(filled(hole("t"), [text("a")])).toEqual(hole("value"));
-  });
-
-  it("writes a constant after %s as the language does, and a whole number after %d", () => {
-    const filled = (format: string, arg: Value): Value =>
-      percentFormatted(text(format), [arg], testConstantText);
-    expect(literalOf(filled("/%s", constant(null)))).toBe("/none");
-    expect(literalOf(filled("/%s", float(1)))).toBe("/1.0");
-    expect(literalOf(filled("/%d", float(1.5)))).toBe("/1");
-    expect(filled("/%d", constant(null))).toEqual(
-      string([textPiece(["/"]), holePiece("value")]),
-    );
-  });
-
-  it("takes format arguments off a tuple or as the one operand", () => {
-    expect(formatArguments(sequence([text("a"), text("b")]))).toEqual([
-      text("a"),
-      text("b"),
-    ]);
-    expect(formatArguments(text("a"))).toEqual([text("a")]);
-  });
-
   it("strips a literal on the side asked for", () => {
     expect(literalOf(stripped(text("  /x ")))).toBe("/x");
     expect(literalOf(stripped(text("  /x "), "start"))).toBe("/x ");
@@ -611,6 +580,22 @@ describe("rows that change a record in place", () => {
     expect(methodOf(after)).toEqual(text("POST"));
     expect(takenOverUnread(methodOf(after) ?? hole("value"))).toBe(false);
     expect(after.open).toBe(false);
+  });
+
+  it("leaves a hole where a spread has the same text under another kind of key", () => {
+    const under = (
+      keyKind: KeyKind,
+      presence: Presence = "one",
+    ): RecordContent => ({
+      kind: "record",
+      fields: new Map([["1", { value: text(keyKind), presence, keyKind }]]),
+      open: false,
+    });
+    const at = (spread: RecordContent) =>
+      spreadOnto(under("constant"), spread).fields.get("1")?.value;
+    expect(at(under("constant"))).toEqual(text("constant"));
+    expect(at(under("string"))?.kind).toBe("hole");
+    expect(at(under("string", "optional"))?.kind).toBe("hole");
   });
 
   it("keeps every field before an unread spread, as one it may replace", () => {

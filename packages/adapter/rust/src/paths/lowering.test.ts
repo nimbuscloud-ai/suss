@@ -84,6 +84,7 @@ describe("statements a cfg picks between", () => {
   it("goes on past one a build may leave out, and puts one only a test build runs under its cfg", async () => {
     const at = await lower(`fn store() -> Store {
     #[cfg(feature = "s3")]
+    // The bucket keeps every pet.
     return bucket();
     #[cfg(test)]
     prepare();

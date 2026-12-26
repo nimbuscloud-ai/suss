@@ -76,7 +76,7 @@ function joinedParts(args: readonly RustNode[]): FormatPart[] {
     const text = LITERAL_TYPES.has(argument.type)
       ? (stringLiteralValue(argument) ?? argument.text)
       : null;
-    return text === null ? { value: argument } : { text };
+    return text === null ? { value: argument, spec: "" } : { text };
   });
 }
 
