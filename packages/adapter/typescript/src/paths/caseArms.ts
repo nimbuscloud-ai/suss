@@ -1,5 +1,5 @@
 /**
- * What one arm of a `switch` tests. The lowering and the ancestor walk
+ * What one arm of a `switch` tests. The paths and the ancestor walk
  * write an arm's condition text from this, and the predicate reader
  * writes what the arm compares, so the two always agree.
  *

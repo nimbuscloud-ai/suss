@@ -28,7 +28,11 @@ import {
 
 import { recordFileDependency } from "../depTracking.js";
 import { isNotYetPlaceholder, writesToVariable } from "../facts/assignments.js";
-import { lowerFunctionBody } from "../paths/lowering.js";
+import {
+  type StatementsIn,
+  statementsOfClause,
+  statementsOfFunction,
+} from "../paths/statementsIn.js";
 import { receiverIsPromiseTyped, thenLikeCall } from "../promiseThen.js";
 import { readOnce } from "../readOnce.js";
 import { decidesPresence } from "../walk/defaulted.js";
@@ -274,9 +278,9 @@ const MAYBE_AGAIN: CatchClause = {
 };
 
 /** A `finally` that leaves the function drops whatever was thrown, on the paths where it does. */
-function finallyClause(block: Block, func: Node): CatchClause {
+function finallyClause(block: Block): CatchClause {
   try {
-    const { statements } = lowerFunctionBody(block, exitsFrom(block), func);
+    const { statements } = statementsOfClause(block, []);
     return leavesOnEveryPath(statements) ? {} : MAYBE_AGAIN;
   } catch (error) {
     if (error instanceof UnmodeledFlow) {
@@ -377,7 +381,7 @@ function raisedAgainInBlock(
   ]);
   try {
     return raisesAgainOf<ConditionNode, Node>({
-      ...lowerFunctionBody(block, [...again, ...otherEnds], func),
+      ...statementsOfHandler(block, [...again, ...otherEnds]),
       again,
       otherEnds,
       unsure: (end) => unsure.has(end) || caughtInside(end, block),
@@ -390,6 +394,17 @@ function raisedAgainInBlock(
     }
     throw error;
   }
+}
+
+/** `block` belongs to a `catch`, or to a function that `.catch` or `.then` gets. */
+function statementsOfHandler(
+  block: Block,
+  terminals: readonly Node[],
+): StatementsIn {
+  const handler = block.getParentOrThrow();
+  return Node.isCatchClause(handler)
+    ? statementsOfClause(handler, terminals)
+    : statementsOfFunction(handler, terminals);
 }
 
 /** Whether an expression's value is what a clause caught: surely, sometimes among other values, or never. */
@@ -580,7 +595,7 @@ const EITHER_SIDE = new Set([
   SyntaxKind.QuestionQuestionToken,
 ]);
 
-/** Whether the throw surely runs once the clause has kept what it caught. Code the lowering can't model may skip it. */
+/** Whether the throw surely runs once the clause has kept what it caught. Code that the paths can't follow may skip it. */
 function raisesOnceKeptIn(
   raise: Node,
   throws: readonly Node[],
@@ -594,7 +609,7 @@ function raisesOnceKeptIn(
   const over = tried.getEnd();
   try {
     return raisesOnceKept<ConditionNode, Node>({
-      ...lowerFunctionBody(body, [raise, ...otherEnds], func),
+      ...statementsOfFunction(func, [raise, ...otherEnds]),
       raise,
       otherEnds,
       afterHandler: (condition) => condition.getStart() >= over,
