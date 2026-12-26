@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseGo } from "../parser.js";
-import { jumpTargetOf } from "./syntax.js";
+import { jumpTargetOf, ownNodesOfType } from "./syntax.js";
 
 import type { GoNode } from "../parser.js";
 
@@ -16,6 +16,38 @@ function leftLoop(jump: GoNode | undefined): string | null | undefined {
     : (target.namedChildren.find((child) => child.type === "range_clause")
         ?.text ?? target.type);
 }
+
+describe("the nodes of a function's own body", () => {
+  it("leaves what is written in a function literal to the literal, also in one after another and one in another", async () => {
+    const tree = await parseGo(`package p
+
+func f() {
+	one()
+	go func() {
+		two()
+		func() { three() }()
+		four()
+	}()
+	five(func() { six() }, seven())
+	eight()
+}
+`);
+    const [f] = tree.rootNode.descendantsOfType("function_declaration");
+    const [outer] = tree.rootNode.descendantsOfType("func_literal");
+    const calls = (root: GoNode | undefined) =>
+      root === undefined
+        ? []
+        : ownNodesOfType(root, new Set(["call_expression"])).map(
+            (call) => /^\w+/.exec(call.text)?.[0],
+          );
+
+    expect(calls(f)).toEqual(["one", "func", "five", "seven", "eight"]);
+    expect(calls(outer)).toEqual(["two", "func", "four"]);
+    expect(ownNodesOfType(f as GoNode, new Set(["func_literal"])).length).toBe(
+      2,
+    );
+  });
+});
 
 describe("the statement a jump leaves", () => {
   it("is the innermost loop for a continue in a switch, and the loop its label is written on", async () => {

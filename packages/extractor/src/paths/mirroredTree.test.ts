@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { type Fake, fakeTree } from "./__fixtures__/fakeTree.js";
-import { copyAndFree, MirroredTree } from "./mirroredTree.js";
+import {
+  copyAndFree,
+  type MirroredNode,
+  MirroredTree,
+} from "./mirroredTree.js";
 
 // `f(x)` on the second line of a two-line source.
 const SOURCE = "\nf(x)";
@@ -73,6 +77,43 @@ describe("a copied parse", () => {
     expect(tree.rootNode.descendantForIndex(3).text).toBe("x");
     expect(tree.rootNode.descendantForIndex(2, 4).type).toBe("arguments");
     expect(tree.rootNode.descendantForIndex(9).type).toBe("program");
+  });
+
+  it("finds the same descendants of every node as a walk of its subtree", () => {
+    const nested = (depth: number, type: string): Fake => ({
+      type,
+      start: 0,
+      end: 0,
+      children:
+        depth === 0
+          ? []
+          : [
+              nested(depth - 1, "call"),
+              nested(0, "identifier"),
+              nested(depth - 1, depth % 2 === 0 ? "arguments" : "call"),
+            ],
+    });
+    const { rootNode } = new MirroredTree("", fakeTree(nested(4, "call")));
+    const below = (node: MirroredNode): MirroredNode[] =>
+      node.children.flatMap((child) => [child, ...below(child)]);
+    const asked = [
+      ["call"],
+      ["program"],
+      ["identifier", "call", "call"],
+      ["arguments", "program", "identifier"],
+    ];
+    for (const node of [rootNode, ...below(rootNode)]) {
+      const walked = below(node);
+      expect(node.lastId).toBe(walked.at(-1)?.id ?? node.id);
+      for (const types of asked) {
+        const expected = walked.filter(({ type }) => types.includes(type));
+        expect(node.descendantsOfType(types)).toEqual(expected);
+        expect(node.descendantsOfType(new Set(types))).toEqual(expected);
+      }
+      expect(node.descendantsOfType("call")).toEqual(
+        walked.filter(({ type }) => type === "call"),
+      );
+    }
   });
 
   it("reports an error from an ERROR node or a missing one", () => {
