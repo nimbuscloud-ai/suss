@@ -111,9 +111,15 @@ The unit then lists the function's parameters under `inputs`. [Summary format](/
 
 Keys are namespaced by boundary semantics: HTTP-scoped entries go under `metadata.http.*`, GraphQL under `metadata.graphql.*`. Semantics-neutral keys such as `metadata.derivedFromWrapper` stay at the top level. A tool that doesn't need any of it can ignore the field.
 
+#### `metadata.wrappers`
+
 `metadata.wrappers.applied` lists the middleware, filters and error handlers around a route, outermost first. Each entry has the `file` and `name` of the wrapper's own summary.
 
 An entry's `conditions` are the predicates that its registration tests on each request, as `before_action :check, if: :signed_in?` does. The wrapper runs when all of them are true, and its outcomes on the route start with them. `mayNotRun` gives the reason when suss can't tell whether the wrapper is on the route at all.
+
+A wrapper that comes from a package has no summary. When suss's pack knows it, `library` has the requests it turns away, under `refuses`. `library.mayAlso` says what else it may send: `because` is the reason, and `statuses` lists the statuses when they're known.
+
+A wrapper suss couldn't read has `unread`, with what the code calls it, the framework's word for its kind, and when it runs: `before`, `around`, `onThrow`, or `inside` for one that the handler passes its request to. The route then has an [`unfollowedCall`](#unfollowedcall) gap for it.
 
 A client often passes its response to a function that tests the status, and suss copies that function's paths into the client's. `metadata.wrappers.tested` on such a transition says which of its `conditions` the function tests. This is `loadOrder`, which passes its response to `handle`:
 
@@ -135,11 +141,11 @@ A client often passes its response to a function that tests the status, and suss
 
 Each entry repeats the conditions, because a wrapper or a filter can add one in front of the path later and the places would be off by one. `tested` leaves out a condition that the client tests itself as well. When a transition doesn't have the field, the client makes every test itself, or an earlier version of suss wrote the summary.
 
+#### `metadata.servedBeside`
+
 `metadata.servedBeside` lists what else serves requests in a route's service, such as static files, a proxy or another app. Each entry has the `file` and `line`, and a `path` when suss could read which requests it takes. `routerUnread` is set on an entry where the app or a router goes into code that suss couldn't follow, so any number of routes may be added there. `check` doesn't report a route as missing when such an entry may serve it.
 
-A wrapper that comes from a package has no summary. When suss's pack knows it, `library` has the requests it turns away, under `refuses`. `library.mayAlso` says what else it may send: `because` is the reason, and `statuses` lists the statuses when they're known.
-
-A wrapper suss couldn't read has `unread`, with what the code calls it, the framework's word for its kind, and when it runs: `before`, `around`, `onThrow`, or `inside` for one that the handler passes its request to. The route then has an [`unfollowedCall`](#unfollowedcall) gap for it.
+#### `metadata.unsettledKeys`
 
 `metadata.unsettledKeys` lists the keys of a summary's bodies that suss couldn't settle, such as a pydantic model's keys under an alias generator the project wrote:
 
