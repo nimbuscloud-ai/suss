@@ -53,7 +53,7 @@ import {
   receiverKeyOf,
 } from "../facts/values.js";
 import { pickedSource } from "../loaders.js";
-import { calleeMethodName } from "../paths/effects.js";
+import { calleeMethodName, receiverOf } from "../paths/effects.js";
 
 import type { UnfollowedReason } from "@suss/behavioral-ir";
 import type { Database } from "@suss/datalog";
@@ -559,7 +559,7 @@ function spellingFor(call: RbNode, site: CallSite): CalleeSpelling {
   if (SENDING_METHODS.has(methodName)) {
     return { kind: "stopped", reason: "unsettledValue" };
   }
-  const receiver = field(call, "receiver");
+  const receiver = receiverOf(call);
   if (receiver === null || receiver.type === "self") {
     return { kind: "implicitSelf", name: methodName };
   }
