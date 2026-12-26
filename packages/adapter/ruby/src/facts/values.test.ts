@@ -41,6 +41,15 @@ function rows(db: Database, relation: string): string[][] {
     .map((row) => row.map((value) => String(value).replace("f.rb", "")));
 }
 
+/** The tuples of one relation about one key. */
+function rowsOf(
+  db: Database,
+  relation: string,
+  key: string | undefined,
+): string[][] {
+  return rows(db, relation).filter((row) => row[0] === key);
+}
+
 /** The stores a rule puts on an object, leaving out the unplaced ones. */
 function placedStores(db: Database): string[][] {
   return rows(db, "storesProperty").filter((row) => row[3] !== "unplaced");
@@ -127,6 +136,24 @@ describe("ruby value facts", () => {
       keyOf(source, "->(key) { key }"),
     );
   });
+
+  it.each([
+    { block: "{ |row| later = -> { row } }", around: ["", ""] },
+    { block: "do |row|\n  later = -> { row }\nend", around: ["", ""] },
+    { block: "{ |row| -> { -> { row } } }", around: ["", ""] },
+    { block: "{ |row| -> { row } }", around: ["def load(rows)\n", "\nend"] },
+    { block: "{ |row| -> { row } }", around: ["run = ->(rows) { ", " }"] },
+  ])(
+    "reads the parameter of the block a lambda is written in, for $block in '$around'",
+    async ({ block, around }) => {
+      const source = `${around[0]}rows.each ${block}${around[1]}\n`;
+      const db = await factsFor(source);
+      expect(rows(db, "returnsValue")).toContainEqual([
+        keyOf(source, "-> { row }"),
+        `${keyOf(source, block)}#row`,
+      ]);
+    },
+  );
 
   it("runs the receiver for a call written as call or as bare parens", async () => {
     const source = 'GET.call("A")\nGET.("B")\n';
@@ -1289,22 +1316,24 @@ describe("ruby value facts", () => {
     expect(db.size("writesAllStated")).toBe(0);
   });
 
-  it("says nothing about reading all of them for a parameter a branch writes again", async () => {
-    const db = await factsFor(
-      [
-        "def act(thing)",
-        "  thing = Entity.all if flag",
-        "  thing",
-        "end",
-        "",
-      ].join("\n"),
-    );
+  it("says a read of a parameter a branch writes again has either value", async () => {
+    const source = [
+      "def act(thing)",
+      "  thing = Entity.all if flag",
+      "  thing",
+      "end",
+      "",
+    ].join("\n");
+    const db = await factsFor(source);
     const [funcKey] = rows(db, "func")[0] ?? [];
-    expect(rows(db, "mayHold").map((row) => row[0])).toEqual([
+    const [[, join] = []] = rowsOf(db, "binds", lastKeyOf(source, "thing"));
+    expect(rowsOf(db, "mayHold", join).map((row) => row[1])).toEqual([
+      keyOf(source, "Entity.all"),
       `${funcKey}#thing`,
     ]);
-    expect(db.size("writesUnstated")).toBe(0);
-    expect(db.size("writesAllStated")).toBe(0);
+    expect(rowsOf(db, "writesAllStated", join)).toHaveLength(1);
+    // Callers pass the parameter's own key a value, so no write goes on it.
+    expect(rowsOf(db, "mayHold", `${funcKey}#thing`)).toEqual([]);
   });
 
   it("leaves a narrowing write out of the values a name may hold", async () => {
@@ -1317,7 +1346,8 @@ describe("ruby value facts", () => {
       "",
     ].join("\n");
     const db = await factsFor(source);
-    expect(rows(db, "mayHold").map((row) => row[1])).toEqual([
+    const act = keyOf(source, source.trimEnd());
+    expect(rowsOf(db, "mayHold", `${act}#q`).map((row) => row[1])).toEqual([
       keyOf(source, "Entity.all"),
       keyOf(source, "Other.all"),
     ]);
@@ -1689,7 +1719,7 @@ describe("ruby value facts", () => {
   it("settles nothing for a name only a += writes again", async () => {
     const db = await factsFor("count = 0\ncount += 1\n");
     expect(db.size("endsHolding")).toBe(0);
-    expect(db.size("binds")).toBe(0);
+    expect(rowsOf(db, "binds", "#count")).toEqual([]);
   });
 
   it("binds nothing for a name a multiple assignment writes", async () => {
@@ -2269,6 +2299,116 @@ describe("the calls a body writes as statements, and the pairs a call passes", (
     );
     expect(read.has("callPairArg")).toBe(false);
   });
+});
+
+describe("a name that a match or a nested parameter writes", () => {
+  it.each([
+    { write: "row => { id: }" },
+    { write: "row in [id, *]" },
+    { write: "/(?<id>\\d+)/ =~ row" },
+    { write: "case row\n  in { id: Integer => id } then 1\n  end" },
+  ])("is a local with an unknown value, for $write", async ({ write }) => {
+    const source = `def load(row)\n  ${write}\n  id\nend\n`;
+    const db = await factsFor(source);
+    const load = rows(db, "func")[0]?.[0];
+    expect(rows(db, "returnsValue")).toEqual([[load, `${load}#id`]]);
+    expect(rows(db, "writesUnstated")).toEqual([[`${load}#id`]]);
+  });
+
+  it("belongs to the block that takes its element apart", async () => {
+    const source = "name = 1\nrows.each { |(name, kind), at| kind }\n";
+    const db = await factsFor(source);
+    const block = keyOf(source, "{ |(name, kind), at| kind }");
+    expect(rows(db, "binds")).toContainEqual(["#name", keyOf(source, "1")]);
+    expect(rows(db, "writesUnstated")).toEqual([
+      [`${block}#name`],
+      [`${block}#kind`],
+      [`${block}#at`],
+    ]);
+  });
+});
+
+describe("a name an arrow lambda writes", () => {
+  /** The writes to `found` in the scope around the lambda, and in the lambda itself. */
+  async function writesToFound(lines: readonly string[]) {
+    const source = `${lines.join("\n")}\n`;
+    const db = await factsFor(source);
+    const writes = ["binds", "endsHolding", "mayHold"]
+      .flatMap((relation) => rows(db, relation))
+      .filter(([key]) => key?.endsWith("#found"));
+    const valuesWhere = (inLambda: boolean): string[] =>
+      writes
+        .filter(
+          ([key]) =>
+            /^:\d+/.test(key ?? "") &&
+            textAt(source, key?.split("#")[0] ?? "").startsWith("->") ===
+              inLambda,
+        )
+        .map(([, value]) => value ?? "");
+    const atTop = writes
+      .filter(([key]) => key === "#found")
+      .map(([, value]) => value ?? "");
+    const text = (value: string): string =>
+      value.includes("#") ? value.replace(/^.*#/, "") : textAt(source, value);
+    return {
+      outside: [...atTop, ...valuesWhere(false)].map(text),
+      inside: valuesWhere(true).map(text),
+    };
+  }
+
+  it.each([
+    { source: ["found = 1", "run = ->(row) { found = row }"] },
+    { source: ["found = 1", "run = ->(row) { ->() { found = row } }"] },
+    {
+      source: ["def load", "  found = 1", "  ->(row) { found = row }", "end"],
+    },
+    {
+      source: ["found = 1", "run = ->(row) { row.each { found = row } }"],
+    },
+  ])(
+    "belongs to the scope around it when it was there before, in $source",
+    async ({ source }) => {
+      expect(await writesToFound(source)).toEqual({
+        outside: ["1", "row"],
+        inside: [],
+      });
+    },
+  );
+
+  it("belongs to the scope around it when a block in the lambda has a parameter of that name", async () => {
+    const source =
+      "found = 1\n->(row) { found = row; row.each { |found| found = nil } }\n";
+    const written = rows(await factsFor(source), "mayHold")
+      .filter(([key]) => key === "#found")
+      .map(([, value]) => value?.replace(/^.*#/, ""));
+    expect(written).toEqual([keyOf(source, "1"), "row"]);
+  });
+
+  it.each([
+    { source: ["->(row) { found = row }"], outside: [] },
+    { source: ["->(row) { found = row }", "found = 1"], outside: ["1"] },
+    {
+      source: ["rows.each { found = 1 }", "->(row) { found = row }"],
+      outside: ["1"],
+    },
+    {
+      source: [
+        "found = 1",
+        "class Loader",
+        "  RUN = ->(row) { found = row }",
+        "end",
+      ],
+      outside: ["1"],
+    },
+  ])(
+    "belongs to the lambda when it starts there, in $source",
+    async ({ source, outside }) => {
+      expect(await writesToFound(source)).toEqual({
+        outside,
+        inside: ["row"],
+      });
+    },
+  );
 });
 
 describe("an endless method", () => {

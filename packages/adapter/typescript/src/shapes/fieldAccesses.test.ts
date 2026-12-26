@@ -1,12 +1,14 @@
 import { Node, type Project } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
+import { optionalShape } from "@suss/behavioral-ir";
 import { createTestProject } from "@suss/test-project";
 
 import { fetchRequests } from "../__fixtures__/fetchRequests.js";
 import { createTypeScriptAdapter } from "../adapter.js";
 import { findResponseVariable } from "./fieldAccesses.js";
 
+import type { TypeShape } from "@suss/behavioral-ir";
 import type { PatternPack } from "@suss/extractor";
 
 // ---------------------------------------------------------------------------
@@ -643,6 +645,45 @@ describe("expectedInput on client transitions", () => {
       "awaited /invoices/{id}: payerName",
       "destructured /receipts/{id}: payerName,total",
       "parenthesized /refunds/{id}: payerName",
+    ]);
+  });
+
+  const read: TypeShape = { type: "unknown" };
+  const fields = (properties: Record<string, TypeShape>): TypeShape => ({
+    type: "record",
+    properties,
+  });
+
+  it.each([
+    [
+      "each read where its variable is at that line",
+      "const kind = body.kind; body = body.data; return [kind, body.items];",
+      fields({ kind: read, data: fields({ items: read }) }),
+    ],
+    [
+      "no `items` when an `if` may have unwrapped the body",
+      "if (isWrapped) { body = body.data; } return body.items;",
+      fields({ data: read }),
+    ],
+    [
+      "no `items` when the body stands in for missing data",
+      "body = body.data || body; return body.items;",
+      fields({ data: optionalShape(read) }),
+    ],
+  ])("puts %s", async (_title, rest, json) => {
+    const project = createProject();
+    project.createSourceFile(
+      "consumer.ts",
+      `export async function load(isWrapped: boolean) {
+        const res = await fetch("/orders");
+        let body = await res.json();
+        ${rest}
+      }`,
+    );
+    const adapter = createTypeScriptAdapter({ project, frameworks: [webPack] });
+    const [summary] = await adapter.extractAll();
+    expect(summary?.transitions.map((t) => t.expectedInput)).toEqual([
+      fields({ json }),
     ]);
   });
 

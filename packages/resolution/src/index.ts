@@ -76,6 +76,28 @@ export {
   type SlashBefore,
 } from "./mount.js";
 export {
+  type Case,
+  type Flow,
+  type InlineFlow,
+  type Language,
+  type Part,
+  type Parts,
+  statementsOf,
+} from "./name-values/flow.js";
+export {
+  mentionsOf,
+  type NamedFunction,
+  partsThatSay,
+} from "./name-values/mentions.js";
+export { type NamePoints, pointsOf } from "./name-values/points.js";
+export {
+  keyOfWrite,
+  NameValues,
+  type WrittenPoint,
+  type WrittenPoints,
+} from "./name-values/stated.js";
+export { declarationKeysOf } from "./nameDeclaration.js";
+export {
   type ChainReads,
   type NameReads,
   type OrderedWrite,
@@ -91,6 +113,7 @@ export {
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";
+export { ORDER_RULES, type Sureness } from "./order.js";
 export {
   type AssociationConstructor,
   addPackWords,
@@ -167,6 +190,7 @@ export { ELEMENTS_RUN_QUESTION, readElementsRun } from "./runsElement.js";
 export { explainResolvedKey, proofRules } from "./session.js";
 export {
   answersFor,
+  earlierBuildsOf,
   givenBackFunction,
   resolvedFunctions,
   settledFunction,
@@ -223,6 +247,7 @@ export type {
   StepContext,
   StepPhrase,
 } from "./explain.js";
+export type { Statement } from "./name-values/statements.js";
 export type {
   ExplainResolvedKeyOptions,
   ExplainStats,
@@ -792,6 +817,20 @@ const STATED_RULES = [
       lit("objectOf", v("a"), v("cls")),
     ],
     "declared import finder",
+  ),
+
+  // A conditional is one of the class an arm of it is one of. An arm that
+  // comes to no class, like the missing `else` of Ruby's `find(id) if id`,
+  // makes no claim, the way a branch of a fallback doesn't.
+  rule(
+    "hop",
+    [v("x"), v("cls"), INSTANCE_STEP],
+    [
+      lit("conditionalBranch", v("x"), v("b")),
+      lit("reaches", v("b"), v("cls"), INSTANCE_STEP),
+      lit("objectValue", v("cls")),
+    ],
+    "instance in one arm",
   ),
 
   // A block opened over a library's own constructor. The pack says
@@ -2631,6 +2670,30 @@ function argumentAnswers(asking: string): Rule[] {
 }
 
 /**
+ * A parameter that may be written again counts as an unread argument until
+ * some call passes it a value, since the write says nothing about callers.
+ */
+function passedOrWrittenAnswers(asking: string): Rule[] {
+  const through = [
+    lit(asking, v("x")),
+    lit("writtenThroughParameter", v("x"), v("p")),
+    lit("passedOrWritten", v("p")),
+  ];
+  return [
+    rule("wantedArgumentPassed", [v("x"), v("p")], through),
+    rule(
+      "wantedArgumentSettled",
+      [v("x"), v("p")],
+      [
+        ...through,
+        lit("passesArgument", v("r"), v("p"), v("a")),
+        lit("isWrittenAs", v("a"), v("z")),
+      ],
+    ),
+  ];
+}
+
+/**
  * What a value is written as, and what reading it needs besides: the
  * fallbacks the walk passed, the members a property read finds or sees
  * overridden, and the returns and arguments a value's answers come
@@ -2645,6 +2708,7 @@ function writtenAnswers(asking: string): Rule[] {
     ),
     ...callReturnAnswers(asking),
     ...argumentAnswers(asking),
+    ...passedOrWrittenAnswers(asking),
     rule(
       "wantedFallbackBehind",
       [v("x"), v("f")],

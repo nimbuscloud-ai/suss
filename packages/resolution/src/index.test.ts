@@ -1011,6 +1011,41 @@ describe("a class the caller makes one of", () => {
     ).toEqual(["touch"]);
   });
 
+  it("steps a conditional to the class one of its arms is one of", () => {
+    // User.find(1) if id, and the same handed back by a function that is called
+    const finder: Array<[string, ...string[]]> = [
+      ["objectValue", "User"],
+      ["extendsNamed", "User", "ActiveRecord::Base"],
+      ["givesBackOne", "ActiveRecord::Base", "find"],
+      ["binds", "UserRef", "User"],
+      ["readsProperty", "findRead", "UserRef", "find"],
+      ["call", "found", "findRead"],
+      ["writtenValue", "found if id"],
+      ["conditionalBranch", "found if id", "found"],
+      ["binds", "user", "found if id"],
+      ["func", "pending"],
+      ["returnsValue", "pending", "found if id"],
+      ["binds", "pendingRef", "pending"],
+      ["call", "pending()", "pendingRef"],
+    ];
+    expect(kindsReached(finder, "user", "User")).toEqual(["instance"]);
+    expect(kindsReached(finder, "pending()", "User")).toEqual(["result"]);
+  });
+
+  it("steps a conditional to no function and no object an arm is", () => {
+    // const run = ok ? start : { go }
+    const chosen: Array<[string, ...string[]]> = [
+      ["func", "start"],
+      ["objectValue", "written"],
+      ["writtenValue", "ok ? start : written"],
+      ["conditionalBranch", "ok ? start : written", "start"],
+      ["conditionalBranch", "ok ? start : written", "written"],
+      ["binds", "run", "ok ? start : written"],
+    ];
+    expect(kindsReached(chosen, "run", "start")).toEqual([]);
+    expect(kindsReached(chosen, "run", "written")).toEqual([]);
+  });
+
   it("steps a class-declared finder to the receiver's class, including chained and inherited scopes", () => {
     // module Filterable declares scope :ready; class Asset includes Filterable and declares scope :active;
     // Asset.ready.active.find(id) settles to Asset, while Other.ready does not.

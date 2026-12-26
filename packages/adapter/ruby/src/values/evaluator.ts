@@ -31,7 +31,7 @@ import {
   writtenOrFallbackOf,
   writtenValuesOf,
 } from "../facts/resolve.js";
-import { nodeId, readKey } from "../facts/values.js";
+import { nodeId, parameterWrittenAgain, readKey } from "../facts/values.js";
 import { argumentsLeftAloneIn } from "./argumentsLeftAlone.js";
 import { forkTests } from "./forks.js";
 import { declaredParameters, rubyLowering } from "./lowering.js";
@@ -627,6 +627,10 @@ function contextOver(db: Database, nodes: ProjectNodes): EvaluationContext {
   return {
     writtenTo: (node, site) => answerFor(node, site, writtenOrFallbackOf),
     evaluatedAs: (node, site) => answerFor(node, site, evaluatedAsOf),
+    parameterWrittenAgain: (read) => {
+      const file = read.type === "identifier" ? fileOf(read) : null;
+      return file === null ? null : parameterWrittenAgain(file, read);
+    },
     callable: (call) => {
       const file = fileOf(call);
       const method = field(call, "method");

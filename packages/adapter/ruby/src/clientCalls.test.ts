@@ -530,8 +530,8 @@ describe("the ways a caller tests a status", () => {
       [GET, "status = other.code", "other.reload"],
     ],
     [
-      "a response the method sends again",
-      [GET, "status = r.code", "r = other.send_it"],
+      "another response of the same name",
+      [GET, "r = other.send_it", "status = r.code"],
     ],
     ["a status the method sets", [GET, "status = r.code", "r.code = 200"]],
   ])("leaves a copy of %s under the local's name", async (_, lines) => {
@@ -552,6 +552,18 @@ describe("the ways a caller tests a status", () => {
     expect(units[0]?.branches[0]?.conditions[0]?.structured).toMatchObject({
       left: { type: "unresolved", sourceText: "status" },
     });
+  });
+
+  it("reads a copy made before the method sends another request", async () => {
+    expect(
+      await statuses(
+        GET,
+        "status = r.code",
+        "r = other.send_it",
+        "return nil if status.to_i == 404",
+        "1",
+      ),
+    ).toEqual(MISSING_ONLY);
   });
 
   it("lists both ways through a test an arm ends with", async () => {
@@ -851,6 +863,40 @@ describe("a method that calls a request method", () => {
       'inline: [{"type":"record","properties":{"body":{"type":"record","properties":{"payer_name":{"type":"unknown"}}}}}]',
       'nested: [{"type":"record","properties":{"body":{"type":"record","properties":{"lines":{"type":"record","properties":{"first":{"type":"record","properties":{"name":{"type":"unknown"}},"nullSafe":true}}}}}}}]',
       'parsed_by_the_client: [{"type":"record","properties":{"body":{"type":"record","properties":{"payer_name":{"type":"unknown"}}}}}]',
+    ]);
+  });
+
+  it.each([
+    [
+      "what its variable is at that line",
+      ['kind = body["kind"]', 'body = body["data"]'],
+      '{"kind":{"type":"unknown"},"data":{"type":"record","properties":{"items":{"type":"unknown"}}}}',
+    ],
+    [
+      "nothing certain when an `if` may have unwrapped the body",
+      ['kind = body["kind"]', 'body = body["data"] if is_wrapped'],
+      '{"kind":{"type":"unknown"}}',
+    ],
+  ])("reads a body field off %s", async (_title, lines, properties) => {
+    const [unit] = await unitsIn(
+      [
+        "class OrderClient",
+        "  def load(is_wrapped)",
+        '    body = JSON.parse(HttpClient.get("/orders").body)',
+        ...lines.map((line) => `    ${line}`),
+        '    [kind, body["items"]]',
+        "  end",
+        "end",
+      ].join("\n"),
+      requestCalls({ response: { statusCode: ["status"], body: ["body"] } }),
+    );
+    expect(unit?.branches.map((branch) => branch.expectedInput)).toEqual([
+      {
+        type: "record",
+        properties: {
+          body: { type: "record", properties: JSON.parse(properties) },
+        },
+      },
     ]);
   });
 

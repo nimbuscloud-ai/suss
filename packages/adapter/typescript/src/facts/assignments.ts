@@ -40,7 +40,6 @@ import type {
   BindingElement,
   ElementAccessExpression,
   Expression,
-  Identifier,
   MethodDeclaration,
   ParameterDeclaration,
   PropertyAccessExpression,
@@ -68,7 +67,7 @@ export type LocalDeclaration =
 type Written = LocalDeclaration | FieldDeclaration;
 
 /** One write to a binding: the value it takes, and where it happens. */
-interface Write {
+export interface Write {
   /** The name or the field read that is written. */
   target: Node;
   /**
@@ -139,7 +138,7 @@ export function writesToBinding(
  * starts as an element, and a `catch` variable as what was thrown. A
  * later write can't be called the only value such a name takes.
  */
-function startsUnstated(declaration: VariableDeclaration): boolean {
+export function startsUnstated(declaration: VariableDeclaration): boolean {
   const parent = declaration.getParent();
   if (Node.isCatchClause(parent)) {
     return true;
@@ -147,6 +146,15 @@ function startsUnstated(declaration: VariableDeclaration): boolean {
 
   const loop = parent.getParent();
   return Node.isForOfStatement(loop) || Node.isForInStatement(loop);
+}
+
+/** Whether a local has a value before any later write, as every one does except a `let` with no initializer. */
+export function startsWithAValue(local: LocalDeclaration): boolean {
+  return (
+    !Node.isVariableDeclaration(local) ||
+    local.getInitializer() !== undefined ||
+    startsUnstated(local)
+  );
 }
 
 /**
@@ -461,6 +469,16 @@ export function isWrittenAgain(declaration: LocalDeclaration): boolean {
   return assignmentsTo(declaration).length > 0;
 }
 
+/**
+ * Whether two reads of a local can have different values, so that what
+ * one of them came to says nothing about the other. After
+ * `let row; row = load();` they can't, since there is one write.
+ */
+export function readsMayDiffer(declaration: LocalDeclaration): boolean {
+  const later = assignmentsTo(declaration).length;
+  return later > 1 || (later === 1 && startsWithAValue(declaration));
+}
+
 /** Whether a name refers to a local that something writes again. */
 export function refersToReassigned(name: Node): boolean {
   const declarations = name.getSymbol()?.getDeclarations() ?? [];
@@ -474,6 +492,18 @@ export function valuesAssignedTo(
   declaration: LocalDeclaration,
 ): (Expression | null)[] {
   return assignmentsTo(declaration).map((write) => write.value);
+}
+
+/** Every local of a file that something writes after its declaration, with those writes. */
+export function localsWrittenAgainIn(
+  sourceFile: SourceFile,
+): readonly { local: LocalDeclaration; writes: readonly Write[] }[] {
+  if (sourceFile.isDeclarationFile()) {
+    return [];
+  }
+  return [...writesInFile(sourceFile).toNames].flatMap(([local, writes]) =>
+    declaresALocal(local) ? [{ local, writes }] : [],
+  );
 }
 
 /** Where each write after a local's declaration writes it. */
@@ -522,9 +552,7 @@ const MOST_REPLACED_FIRST: readonly ReplacedValues[] = [
 export function valuesReplacedIn(
   parameter: ParameterDeclaration,
 ): ReplacedValues {
-  const replaced = assignmentsTo(parameter).map(({ target, node }) =>
-    Node.isIdentifier(target) ? valuesReplacedAt(target, node) : "none",
-  );
+  const replaced = assignmentsTo(parameter).map(valuesReplacedAt);
   return (
     MOST_REPLACED_FIRST.find((values) => replaced.includes(values)) ?? "none"
   );
@@ -535,17 +563,21 @@ export function keepsWhatCallersPass(parameter: ParameterDeclaration): boolean {
   return valuesReplacedIn(parameter) !== "any";
 }
 
-function valuesReplacedAt(name: Identifier, write: Node): ReplacedValues {
-  if (!Node.isBinaryExpression(write)) {
+/** Which of a parameter's values one write to it replaces. A write to the field of the same name replaces none. */
+export function valuesReplacedAt({ target, node }: Write): ReplacedValues {
+  if (!Node.isIdentifier(target)) {
+    return "none";
+  }
+  if (!Node.isBinaryExpression(node)) {
     return "any";
   }
-  const operator = write.getOperatorToken().getKind();
+  const operator = node.getOperatorToken().getKind();
   if (operator !== SyntaxKind.EqualsToken) {
     return REPLACED_BY.get(operator) ?? "any";
   }
-  const value = peelValue(write.getRight());
+  const value = peelValue(node.getRight());
   return Node.isBinaryExpression(value) &&
-    peelValue(value.getLeft()).getText() === name.getText()
+    peelValue(value.getLeft()).getText() === target.getText()
     ? (REPLACED_BY.get(value.getOperatorToken().getKind()) ?? "any")
     : "any";
 }

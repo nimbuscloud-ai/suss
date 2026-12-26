@@ -837,6 +837,86 @@ describe("a parameter annotated as a few strings", () => {
   });
 });
 
+describe("a parameter its own function writes again", () => {
+  /** What `send` is given, in a function its one caller passes "/orders". */
+  async function sent(
+    body: readonly string[],
+    caller = 'fetch_from("/orders")',
+  ): Promise<readonly string[] | null> {
+    const { db, parsed } = await projectValues({
+      "app.py": [
+        "def fetch_from(url=None):",
+        ...body.map((line) => `    ${line}`),
+        "",
+        caller,
+        "",
+      ].join("\n"),
+    });
+    const [send] = (parsed[0]?.root as PyNode)
+      .descendantsOfType("call")
+      .filter((call) => field(call, "function")?.text === "send");
+    const [url] = children(field(send as PyNode, "arguments"));
+    return literalsOf(evaluatedValue(url as PyNode, db), 16);
+  }
+
+  const DEFAULTED = ["if url is None:", '    url = "/carts"'];
+  const IN_A_FUNCTION = ["def go():", "    send(url)"];
+
+  it.each([
+    ["before it writes it", ["send(url)", 'url = "/carts"'], ["/orders"]],
+    ["after it writes it", ['url = "/carts"', "send(url)"], ["/carts"]],
+    ["after a default for None", [...DEFAULTED, "send(url)"], ["/orders"]],
+    [
+      "after a default for a falsy one",
+      ["if not url:", '    url = "/carts"', "send(url)"],
+      ["/orders"],
+    ],
+    ["after adding to it", ['url += "/1"', "send(url)"], ["/orders/1"]],
+    [
+      "in a function after a default",
+      [...DEFAULTED, ...IN_A_FUNCTION],
+      ["/orders"],
+    ],
+    [
+      "in a function after a write",
+      ['url = "/carts"', ...IN_A_FUNCTION],
+      ["/carts"],
+    ],
+  ])(
+    "is what the caller passed or the write gave: %s",
+    async (_when, body, paths) => {
+      expect(await sent(body)).toEqual(paths);
+    },
+  );
+
+  it.each([
+    [
+      "under a test suss can't settle",
+      ["if flag:", '    url = "/carts"', "send(url)"],
+    ],
+    ["as the target of a loop", ["for url in rows:", "    send(url)"]],
+    [
+      "after the function that reads it",
+      [...IN_A_FUNCTION, "url = rows", "go()"],
+    ],
+  ])(
+    "isn't taken for what the caller passed when it's written %s",
+    async (_where, body) => {
+      expect(await sent(body)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["", [...DEFAULTED, "send(url)"]],
+    [" in a function", [...DEFAULTED, ...IN_A_FUNCTION]],
+  ])(
+    "isn't taken for the default%s when nobody calls it",
+    async (_where, body) => {
+      expect(await sent(body, "")).toBeNull();
+    },
+  );
+});
+
 describe("a parameter its callers fill", () => {
   /** The `subject = ...` line inside `pick`, evaluated against the project's facts. */
   async function pickedIn(source: string): Promise<Value> {

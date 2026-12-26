@@ -40,6 +40,7 @@ import {
   DISPATCH_QUESTION,
   ELEMENTS_RUN_QUESTION,
   type ExplainStats,
+  earlierBuildsOf,
   evaluatedValueOf,
   fallbackAroundOneUnder,
   type HandedInAt,
@@ -72,6 +73,7 @@ import {
   writtenStepOf,
   writtenValueOf,
   writtenValuesByKey,
+  writtenValuesOf,
   writtenValueUnder,
 } from "@suss/resolution";
 
@@ -87,6 +89,7 @@ import { isFunctionRoot } from "../discovery/shared.js";
 import { askedOnce } from "../readOnce.js";
 import { Reads } from "../reads.js";
 import { inTestFile } from "../testCode.js";
+import { declaresALocal, readsMayDiffer } from "./assignments.js";
 import { WHOLE_EXPORT_NAME } from "./commonJs.js";
 import { declarationsBehind, emitContainerWrites } from "./containerWrites.js";
 import { exportTableOf } from "./exportTable.js";
@@ -109,7 +112,9 @@ import {
   nodeId,
   packagesDeclaring,
   type RuntimeSpellings,
+  rawNodeId,
   spelledStreamPath,
+  stateRewrittenReadsIn,
   streamObjectsIn,
 } from "./extract.js";
 import {
@@ -135,6 +140,7 @@ import {
   type ModuleLoad,
 } from "./moduleLoads.js";
 import { exportRowsInOrder, OpenQuestion } from "./openQuestion.js";
+import { unsetReadsOf } from "./rewrittenNames.js";
 
 import type { Atom, Proof, Tuple } from "@suss/datalog";
 import type {
@@ -487,6 +493,8 @@ export class ResolutionStore {
     reached: ReadonlyMap<string, ReadonlySet<string>>;
   } | null = null;
   private readonly declarations = new Map<Node, Node>();
+  /** See `mayBeUnset`. */
+  private readonly unsetReads = new Map<Node, ReadonlySet<string>>();
   private readonly graph = new ModuleGraph();
   /** See `notePossibleCallers`. */
   private readonly possibleCallers = new Set<SourceFile>();
@@ -914,6 +922,35 @@ export class ResolutionStore {
     return this.writtenAnswers(values, "written");
   }
 
+  /** Every expression a value can be written as, where `resolveWrittenValue` gives null for more than one. */
+  resolveEachWritten(value: Node): Node[] {
+    const target = factKeyOf(value);
+    const key = nodeId(target);
+    return this.remembered(`eachWritten|${key}`, () =>
+      this.askAbout(target, "wantedWritten", () => {
+        this.derive();
+        const ask = this.askingFurther("wantedWritten");
+        return writtenValuesOf(this.db, key, ask)
+          .filter(this.mayBeWrittenAs(target))
+          .flatMap((one) => this.table.byId.get(one) ?? []);
+      }),
+    );
+  }
+
+  /** The expressions `resolveWrittenValue` leaves out because a later write of the name builds the same thing. */
+  builtEarlier(value: Node): Node[] {
+    const target = factKeyOf(value);
+    const key = nodeId(target);
+    return this.remembered(`builtEarlier|${key}`, () =>
+      this.askAbout(target, "wantedWritten", () => {
+        this.derive();
+        return earlierBuildsOf(this.db, key).flatMap(
+          (one) => this.table.byId.get(one) ?? [],
+        );
+      }),
+    );
+  }
+
   /**
    * The class a name refers to, asked the same narrow way. A class is
    * not an expression, so `resolveWrittenValue` never gives one back.
@@ -943,7 +980,7 @@ export class ResolutionStore {
     const keyOf = new Map<Node, string>();
     for (const value of values) {
       const target = factKeyOf(value);
-      const key = nodeId(this.sharedDeclarationFor(target));
+      const key = nodeId(this.sharedAcrossReads(target));
       const cached = this.writtenValues.get(key);
       const known = cached?.[wanted];
       if (
@@ -1339,7 +1376,7 @@ export class ResolutionStore {
     // file's walk is under way, so the caller searches aren't recorded.
     // The next run compares `reachedByFile` instead.
     const helpers = this.followEnvironment(siteFiles).byParameter;
-    for (const helperFile of this.filesOf(helpers)) {
+    for (const helperFile of this.filesOf(helpers.keys())) {
       this.readPossibleCallersOf(helperFile);
     }
     const { byParameter, receivers, reached } =
@@ -1379,7 +1416,27 @@ export class ResolutionStore {
   }
 
   private followEnvironment(seeds: readonly SourceFile[]): EnvironmentAsked {
-    return this.followPassingCalls(() => this.askEnvironment(seeds));
+    const stated = new Set<SourceFile>();
+    const stateReadsIn = (files: Iterable<SourceFile>): boolean => {
+      let hasRewritten = false;
+      for (const file of files) {
+        if (stated.has(file)) {
+          continue;
+        }
+        stated.add(file);
+        hasRewritten =
+          stateRewrittenReadsIn(this.db, this.table, file) || hasRewritten;
+      }
+      return hasRewritten;
+    };
+    stateReadsIn(seeds);
+    return this.followPassingCalls(() => {
+      const asked = this.askEnvironment(seeds);
+      // A parameter is given the environment in a file that may not spell it.
+      return stateReadsIn(this.filesOf(asked.receivers))
+        ? this.askEnvironment(seeds)
+        : asked;
+    });
   }
 
   /**
@@ -1416,9 +1473,9 @@ export class ResolutionStore {
   }
 
   /** The files the parameters an answer is keyed by are declared in. */
-  private filesOf(byParameter: ReadonlyMap<string, Node[]>): Set<SourceFile> {
+  private filesOf(parameters: Iterable<string>): Set<SourceFile> {
     const files = new Set<SourceFile>();
-    for (const parameterId of byParameter.keys()) {
+    for (const parameterId of parameters) {
       const parameter = this.table.byId.get(parameterId);
       if (parameter !== undefined) {
         files.add(parameter.getSourceFile());
@@ -2133,7 +2190,7 @@ export class ResolutionStore {
     return (
       called ??
       (Node.isIdentifier(value)
-        ? this.givenApps.get(nodeId(this.sharedDeclarationFor(value)))
+        ? this.givenApps.get(nodeId(this.declarationFor(value)))
         : undefined) ??
       []
     );
@@ -2226,7 +2283,7 @@ export class ResolutionStore {
     importName: string,
   ): Node | null {
     const target = factKeyOf(value);
-    const shared = nodeId(this.sharedDeclarationFor(target));
+    const shared = nodeId(this.sharedAcrossReads(target));
     const key = `subject|${shared}|${importModule}|${importName}`;
     const cached = this.subjectConstructions.get(key);
     if (this.stillTrue(cached, (one) => one.construction !== null)) {
@@ -2282,7 +2339,7 @@ export class ResolutionStore {
     importModule: string,
     importName: string,
   ): number {
-    const shared = nodeId(this.sharedDeclarationFor(factKeyOf(value)));
+    const shared = nodeId(this.sharedAcrossReads(factKeyOf(value)));
     return (
       this.subjectConstructions.get(
         `subject|${shared}|${importModule}|${importName}`,
@@ -2535,14 +2592,11 @@ export class ResolutionStore {
     modules: string[],
     reach: NameReach,
   ): string[] {
-    let refersTo = this.declarations.get(value);
-    if (refersTo === undefined) {
-      refersTo = declarationOf(value);
-      this.declarations.set(value, refersTo);
-    }
-
-    const declaration = `${nodeId(refersTo)}|${modules.join(",")}|${reach}`;
-    const cached = this.importedNames.get(declaration);
+    const shared = Node.isIdentifier(value)
+      ? this.sharedAcrossReads(value)
+      : this.declarationFor(value);
+    const key = `${nodeId(shared)}|${modules.join(",")}|${reach}`;
+    const cached = this.importedNames.get(key);
     if (cached !== undefined) {
       // A memo hit walks nothing, but whoever is collecting file
       // dependencies still read those files through it.
@@ -2561,7 +2615,7 @@ export class ResolutionStore {
       reach === "imported" ? imported : [...imported, ...called],
       modules,
     );
-    this.importedNames.set(declaration, {
+    this.importedNames.set(key, {
       names: found,
       walked: this.lastQueryWalked,
     });
@@ -2597,7 +2651,7 @@ export class ResolutionStore {
     const pending: Array<{ value: Node; target: Node; key: string }> = [];
     for (const value of values) {
       const target = factKeyOf(value);
-      const key = `origins|${nodeId(this.sharedDeclarationFor(target))}|${modules.join(",")}`;
+      const key = `origins|${nodeId(this.sharedAcrossReads(target))}|${modules.join(",")}`;
       const cached = this.importOrigins.get(key);
       if (this.stillTrue(cached, (one) => one.origins.length > 0)) {
         results.set(value, cached.origins);
@@ -2636,18 +2690,61 @@ export class ResolutionStore {
    * The node a memo shares across references: a plain name's
    * declaration, so a hundred call sites of one import pay one walk.
    * Anything else keys as itself, since `a.foo` and `b.foo` share a
-   * declared `foo` without sharing a value.
+   * declared `foo` without sharing a value. So does a local that has
+   * another value from one read to the next.
    */
-  private sharedDeclarationFor(target: Node): Node {
+  private sharedAcrossReads(target: Node): Node {
     if (!Node.isIdentifier(target)) {
       return target;
     }
-    let refersTo = this.declarations.get(target);
+    const declaration = this.declarationFor(target);
+    return declaresALocal(declaration) && readsMayDiffer(declaration)
+      ? target
+      : declaration;
+  }
+
+  private declarationFor(name: Node): Node {
+    let refersTo = this.declarations.get(name);
     if (refersTo === undefined) {
-      refersTo = declarationOf(target);
-      this.declarations.set(target, refersTo);
+      refersTo = declarationOf(name);
+      this.declarations.set(name, refersTo);
     }
     return refersTo;
+  }
+
+  /**
+   * The expression a local has at one read of it, for a local written
+   * more than once, or null when several writes can reach the read.
+   */
+  valueAtRead(read: Node): Node | null {
+    const [only, ...others] = this.db.lookup("binds", 0, nodeId(read));
+    const value =
+      only === undefined || others.length > 0
+        ? undefined
+        : this.table.byId.get(String(only[1]));
+    return Node.isExpression(value) ? value : null;
+  }
+
+  /** Whether a name may read a variable that is declared without a value and still has none. */
+  mayBeUnset(name: Node): boolean {
+    const declaration = Node.isIdentifier(name)
+      ? this.declarationFor(name)
+      : undefined;
+    if (
+      !Node.isVariableDeclaration(declaration) ||
+      declaration.getVariableStatement()?.isAmbient() === true
+    ) {
+      return false;
+    }
+    let reads = this.unsetReads.get(declaration);
+    if (reads === undefined) {
+      reads = unsetReadsOf(declaration, {
+        exitCalls: this.table.exitCalls,
+        keyOf: rawNodeId,
+      });
+      this.unsetReads.set(declaration, reads);
+    }
+    return reads.has(nodeId(name));
   }
 
   private lookupImportOrigins(

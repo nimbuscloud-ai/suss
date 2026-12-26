@@ -50,11 +50,13 @@ import { CONSTRUCTOR } from "./facts/languageWords.js";
 import { parametersOf, paramNameOf } from "./facts/locals.js";
 import {
   anchorCallsOf,
+  builtEarlier,
   RUBY_PROGRAM,
   resolvedFunctions,
   resolveStreamObjects,
   resolveValues,
   writtenValueOf,
+  writtenValuesOf,
   writtenValueUnder,
 } from "./facts/resolve.js";
 import { writtenArgument } from "./facts/values.js";
@@ -140,6 +142,8 @@ export function rubyFactSource(
     db,
     read: () => undefined,
     writtenAs: (key) => writtenValueOf(db, key),
+    writtenAsEach: (key) => writtenValuesOf(db, key),
+    builtEarlier: (key) => builtEarlier(db, key),
     writtenUnder: (key, site) => writtenValueUnder(db, key, site),
     anchorCalls: (key) => anchorCallsOf(db, key),
     importedFrom: (key, module) =>
