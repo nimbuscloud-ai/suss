@@ -66,8 +66,20 @@ export {
   readHeldUses,
 } from "./heldBy.js";
 export { boundByImport } from "./importBinding.js";
+export {
+  interfaceReadOutcomes,
+  stateImplementations,
+} from "./interfaceDispatch.js";
+export {
+  answeredInterfaceOutcomes,
+  type Implementations,
+  type InterfaceCallOutcome,
+  MOST_FOLLOWED,
+  type OneOfTypes,
+} from "./interfaceImplementations.js";
 export { type LoopedRead, loopedReadOf } from "./loopedRead.js";
 export { memberOf } from "./members.js";
+export { METHOD_SET_QUESTION } from "./methodSets.js";
 export {
   joinMountedPath,
   type MountDoubt,
@@ -132,6 +144,15 @@ export {
   underQuestionSpend,
 } from "./program.js";
 export { closeGroup, closeIfFull, openGroup } from "./questionGroup.js";
+export { REACH_QUESTION } from "./reach.js";
+export {
+  type BodyReach,
+  type CallReach,
+  functionsBehind,
+  type HandedFunctions,
+  reachedBodies,
+  readCallReach,
+} from "./reachedBodies.js";
 export {
   keptVariants,
   plainKeyOf,
@@ -182,6 +203,7 @@ export {
   sourceLeavesOf,
   sourceMembersOf,
 } from "./sources.js";
+export { INSTANCE_STEP, RESULT_STEP, VALUE_STEP } from "./stepKinds.js";
 export {
   type AskUnder,
   allocationSitesOf,
@@ -262,19 +284,26 @@ export type {
 
 import { constant, lit, rule, variable as v } from "@suss/datalog";
 
+import { CALLER_RULES } from "./callerDecides.js";
 import { CLASS_BODY_QUESTIONS, CLASS_BODY_RULES } from "./classBody.js";
 import { HELD_BY_QUESTIONS, heldByRules } from "./heldBy.js";
+import {
+  INTERFACE_DISPATCH_QUESTIONS,
+  interfaceDispatchRules,
+} from "./interfaceDispatch.js";
+import { INTERFACE_WRAPPER_QUESTIONS } from "./interfaceWrappers.js";
+import { METHOD_SET_QUESTIONS } from "./methodSets.js";
 import { PASSED_ON_RULES, USES_QUESTIONS } from "./passedOn.js";
 import { passedThroughQuestions } from "./passedThrough.js";
+import { REACH_QUESTIONS, REACH_RULES } from "./reach.js";
 import { SELF_QUESTIONS, SELF_RULES } from "./receiverSelf.js";
 import { RUNS_CALL_QUESTIONS, RUNS_CALL_RULES } from "./runsCall.js";
 import { RUNS_ELEMENT_QUESTIONS, RUNS_ELEMENT_RULES } from "./runsElement.js";
+import { INSTANCE_STEP, RESULT_STEP, VALUE_STEP } from "./stepKinds.js";
 import { SPREAD_ENTRY, VALUE_ENTRY } from "./valuePositions.js";
+import { WRITTEN_FUNCTION_QUESTIONS } from "./writtenFunctions.js";
 
 import type { Rule, Term } from "@suss/datalog";
-
-/** A step to the value x is written as. */
-export const VALUE_STEP = constant("value");
 
 /**
  * The name a whole-module import records itself under, whatever the
@@ -314,9 +343,6 @@ export const BASE_CLASS_RULE = "base class";
  */
 export const NAME_HOP_RULE = "name hop";
 
-/** A step from an instance to the class it is one of. */
-export const INSTANCE_STEP = constant("instance");
-
 /**
  * The last column of `storesProperty`: whether the write went through the
  * receiver, keyed on the method that wrote it, or through a name, keyed on
@@ -349,9 +375,6 @@ const ENTRY_SPREAD = constant(SPREAD_ENTRY);
 
 /** The method a promise hands its settled value on through. */
 const THEN_METHOD = constant("then");
-
-/** A step to what running the call x is handed back. */
-export const RESULT_STEP = constant("result");
 
 /** The context a value read outside every allocation site is read under. */
 export const NO_CONTEXT_NAME = "none";
@@ -2518,7 +2541,13 @@ const STATED_RULES = [
 
   ...SELF_RULES,
 
+  ...interfaceDispatchRules(VALUE_STEP),
+
   ...RUNS_CALL_RULES,
+
+  ...REACH_RULES,
+
+  ...CALLER_RULES,
 
   ...CLASS_BODY_RULES,
 
@@ -3379,7 +3408,16 @@ export const RESOLUTION_QUESTIONS = [
 
   ...SELF_QUESTIONS,
 
+  ...METHOD_SET_QUESTIONS,
+
+  ...INTERFACE_DISPATCH_QUESTIONS,
+
+  ...INTERFACE_WRAPPER_QUESTIONS,
+
   ...RUNS_CALL_QUESTIONS,
+
+  ...REACH_QUESTIONS,
+  ...WRITTEN_FUNCTION_QUESTIONS,
 
   ...CLASS_BODY_QUESTIONS,
   ...RUNS_ELEMENT_QUESTIONS,

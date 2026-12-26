@@ -24,6 +24,9 @@ export const CALLS_RUN_QUESTION = "wantedCallsRun";
 
 export const RUNS_CALL_RULES: readonly Rule[] = [
   rule("runsCall", [v("f"), v("r")], [lit("makesCall", v("f"), v("r"))]),
+  // A file runs its own calls as it loads, and is in no `makesCall`, since
+  // a reader of that asks which function a call is written in.
+  rule("runsCall", [v("m"), v("r")], [lit("callAtLoad", v("m"), v("r"))]),
   rule(
     "runsCall",
     [v("f"), v("r")],

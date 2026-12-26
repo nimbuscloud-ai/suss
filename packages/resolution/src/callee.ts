@@ -12,10 +12,12 @@
  * meets the same stops. The words for an outcome stay with a language.
  */
 
+import { answeredInterfaceOutcomes } from "./interfaceImplementations.js";
 import { askResolution, resolutionProgram } from "./program.js";
 import { answersFor } from "./singleAnswer.js";
 
 import type { Database, OnDemandRules } from "@suss/datalog";
+import type { InterfaceCallOutcome } from "./interfaceImplementations.js";
 
 /** What a value a call is made through turns out to be. */
 export type CalleeOutcome =
@@ -30,6 +32,13 @@ export type CalleeOutcome =
       /** Set when the value is what a call returns and each source is a function that call may run. */
       readonly callees?: readonly string[];
     }
+  /** A call through an interface not followed into one implementation, and why for each interface it reads off. */
+  | {
+      readonly kind: "throughInterface";
+      readonly outcomes: readonly InterfaceCallOutcome[];
+    }
+  /** A call through an interface whose one implementation gets the method from a library type it embeds. */
+  | { readonly kind: "fromLibrary"; readonly implementation: string }
   /** A parameter, whose key is here so a caller can say whose parameter it is. */
   | { readonly kind: "callerSupplied"; readonly key: string }
   /** Something a dependency built, or a name from a module this run never read. */
@@ -162,6 +171,32 @@ function settledOutcomes(db: Database, key: string): CalleeOutcome[] {
   return [...found.values()];
 }
 
+/**
+ * Why a read off an interface was not followed into one implementation.
+ * It comes before what the rules settled, since a Rust trait's own method
+ * is a function the call may never run. Undefined when the read was
+ * followed, or is not off an interface, and then the rules' answer is
+ * the outcome.
+ */
+function unfollowedInterfaceCall(
+  db: Database,
+  key: string,
+): CalleeOutcome | undefined {
+  const outcomes = answeredInterfaceOutcomes(db, key);
+  if (
+    outcomes.length === 0 ||
+    outcomes.some((one) => one.kind === "followed")
+  ) {
+    return undefined;
+  }
+
+  const [only, ...rest] = outcomes;
+  if (only?.kind === "fromLibrary" && rest.length === 0) {
+    return { kind: "fromLibrary", implementation: only.implementation };
+  }
+  return { kind: "throughInterface", outcomes };
+}
+
 /** How two outcomes are told apart when the sources of one value are compared. */
 function outcomeKey(outcome: CalleeOutcome): string {
   if (outcome.kind === "function" || outcome.kind === "object") {
@@ -224,6 +259,10 @@ class Reading {
   private decide(key: string): Found {
     if (decidedByCallers(this.db, key)) {
       return this.fromWrites(key);
+    }
+    const unfollowed = unfollowedInterfaceCall(this.db, key);
+    if (unfollowed !== undefined) {
+      return { outcome: unfollowed, looped: false };
     }
     const answers = settledOutcomes(this.db, key);
     if (answers.length > 1) {

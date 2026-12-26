@@ -55,16 +55,19 @@ holdsUnderKey(o, x)         o is given x under a key the source computes,
                             comprehension, or Ruby's apps << x. A spread
                             of x into o, a JSX element given x as a prop
                             or a child, and Ruby's foo(&x) are stated
-                            this way too, and so is a TypeScript map's
-                            set(k, x). passedOn reads it, and a table
-                            read finds x as one of the entries
+                            this way too, and so are a TypeScript map's
+                            set(k, x), a value Go sends on a channel,
+                            o <- x, and Go's o = append(o, x). passedOn
+                            reads it, and a table read finds x as one of
+                            the entries
 readsEntry(site, o, n)      site reads the entry of o under the key n,
                             which the source writes out, as
                             params[:id]. The source walk reads it, and
                             so does a call that takes its function from
                             a table, which takes only an entry o is
                             written with under n, the way
-                            choosesWrittenEntry does (Python, Ruby)
+                            choosesWrittenEntry does (Python, Ruby,
+                            Rust, Go)
 assigns(site, v)            site is the left side of a plain =, an
                             entry or a property, and v the value written
                             on the right, as in process.exitCode = v.
@@ -84,8 +87,11 @@ choosesWrittenEntry(site, o)  the same read at a subscript, a dict's
                             or an instance the language runs its
                             __getitem__ or [] method instead, which
                             never hands back a method o contains.
+                            Go states it for an index, for the name a
+                            range clause gives each element of o, and
+                            for a receive from the channel o.
                             An adapter states this in place of
-                            choosesEntry (Python, Ruby)
+                            choosesEntry (Python, Ruby, Rust, Go)
 choosesNamedEntry(site, o, n)  the same read, where the source says the
                             key is n or another name the site has a row
                             for: a key typed as a union of literals
@@ -310,22 +316,25 @@ containsFn(f, g)            g is declared inside f
 inlineFn(g)                 g runs as part of the function it is written
                             in, as the adapter's summary of that function
                             reads it: an arrow or a function expression
-                            in TypeScript, a lambda in Python, and a block
-                            or a lambda written as a call's argument in
-                            Ruby. Only runsCall reads it
+                            in TypeScript, a lambda in Python, a block or a
+                            lambda written as a call's argument in Ruby,
+                            and a Go literal that is called where it is
+                            written or passed to a call there. runsCall,
+                            runsElement and the reach rules read it
 startsTask(r, x)            the call r starts x as a task, which runs
-                            beside the body r is written in. A Go go
-                            statement's call starts itself, so x is r.
-                            No rule reads it yet (Go)
+                            beside the body r is written in. x is an
+                            argument of r, as in Rust's tokio::spawn(x),
+                            or a call, whose own arguments are still read
+                            in place. A Go go statement's call starts
+                            itself
 noBody(f)                   the function f is declared with no body, such
-                            as a method of a Go interface, or a Go
-                            function written in assembly. No rule reads
-                            it yet (Go)
+                            as a Rust trait's method signature, a method
+                            of a Go interface, or a Go function written
+                            in assembly
 noValue(d)                  d is where a field or a result of a function
                             is declared, which gives it a type and no
                             value. holdsProperty leads to d from the type
-                            that declares the field. No rule reads it
-                            yet (Go)
+                            that declares the field (Go)
 initializes(cls, f)         f runs when one of cls is made
 getterOf(cls, n, f)         reading n on one of cls runs the getter f,
                             as a property does. holdsProperty gives
@@ -390,17 +399,18 @@ callsChosenEntry(r)         the call r runs the member its own entry read
                             chooses, as Ruby's send(k) does (Ruby)
 bodyCalls(f, c)             f's body calls the callee c, keyed the way
                             call keys that call's callee
-makesCall(f, r)             the call r is written in f's own body
+makesCall(f, r)             the call r is written in f's own body. A loop
+                            loopsOver lists is one of these calls
 loopsOver(r, x)             the loop r goes over the value x, and calls
                             it when x is a function, as Go's
                             for range walk does. An adapter leaves out
                             a loop over a value declared as a collection
-                            next to it. No rule reads it yet (Go)
+                            next to it (Go)
 callAtLoad(m, r)            the call r is written in no function, and
                             runs as the file m loads. m is the file's
                             path. Other languages state none, since
                             their adapters read a file's own calls from
-                            its syntax. No rule reads it yet (Go)
+                            its syntax (Go)
 bodyCallAt(f, k, r)         the call r is written as the k-th statement
                             of f's body, counting in source order through
                             the branches of a conditional and not into a
@@ -470,8 +480,7 @@ prepends(c, m)              the Ruby class c prepends the module m, whose
                             methods Ruby looks up before c's own (Ruby)
 embeds(c, b)                b, a base c extends, is the type of a field c
                             embeds, so a method c gets from b runs on the
-                            value in that field. No rule reads it yet
-                            (Go)
+                            value in that field (Go)
 extendsNamed(c, n)          class c's base is written n, which is how a
                             pack matches a library base that no node in
                             the run declares. Only a base written as a
@@ -512,10 +521,9 @@ selfReceiver(f, s, form)    the method f runs with the receiver s: the
                             inherits f runs it with s set to the subclass.
                             TypeScript's s for a static method is the
                             class itself (Ruby, Python, TypeScript, Go)
-interfaceType(t)            the type t is an interface, whose members are
-                            the methods a type needs to implement it. No
-                            rule reads this or the seven lines below yet
-                            (Go)
+interfaceType(t)            the type t is an interface or a trait, whose
+                            members are the methods a type needs to
+                            implement it (Go, Rust)
 paramCount(m, k)            the method m, or the method m an interface
                             lists, takes k parameters, counting one that
                             is written with no name and a variadic one
@@ -533,7 +541,7 @@ methodType(m, p, t)         t is the type the method m takes at the
 typeInTests(t)              the type t is declared in test code, or in a
                             mock or a test helper package, so production
                             code never calls through an interface into
-                            it (Go)
+                            it (Go, Rust)
 libraryType(b)              b, a base written in the source, is a
                             standard library type whose methods the
                             adapter states, so a type that embeds b gets
@@ -545,6 +553,49 @@ libraryValueType(t)         a value in the run may be of the standard
                             net/http.Client. Stated for each type with a
                             method of a name some interface lists, with
                             its libraryMethod rows (Go)
+libraryImplements(i, t)     the library type t covers the interface i,
+                            so a value typed i may be a t.
+                            stateImplementations states it
+soleImplementation(o, n, t) a call of the method n on an o runs t's. t is
+                            the one type outside test code that
+                            implements the interface o, or an interface
+                            that o embeds and gets n from. An adapter
+                            does not state it: stateImplementations works
+                            it out from the facts above, once a run
+promotesFrom(t, n, i)       the type t gets the method n from the
+                            interface i it embeds, so a read of n off a t
+                            is a read off an i.
+                            stateImplementations states it (Go)
+hiddenMember(t, n, m)       m is under the name n on a type whose members
+                            t has, and t gets n from another one that is
+                            fewer steps away. stateImplementations states
+                            it for a type that embeds several (Go)
+implementedBy(i, t, how)    t implements the interface i, how says in
+                            which way: production, possible when t may
+                            through a base whose methods are not known,
+                            or tests. stateImplementations states it
+interfaceEmbedsUnread(i)    the interface i embeds one that comes to no
+                            type in the run and is no libraryType, so
+                            not all of its methods are known.
+                            stateImplementations states it
+implementationsUnsure(i)    a value typed i may be of a type outside the
+                            run, since no type in it surely implements i.
+                            stateImplementations states it
+implementationsStated(i)    stateImplementations worked out which types
+                            implement the interface i, so a read off i
+                            has an outcome
+followedImplementation(i, n, t)
+                            t is one of several types that implement the
+                            interface i, and a call of the method n on
+                            an i may be followed into t's.
+                            stateImplementations states it
+followsEveryImplementation(i, n)
+                            those types are all an i can be, and each
+                            has a function in the run for the method n.
+                            stateImplementations states it
+givenFunction(o, n, x, g)   x, which leads to the function g, is written
+                            to the field n of o, or of a parameter that
+                            o is passed to. reachedBodies states it
 ```
 
 Modules:
@@ -2000,6 +2051,145 @@ as `ledger` is in `ledger.post!`, the Ruby and Python walks look
 `ledger` up on that subclass and ask `returnedOutcome` about the one
 method they find.
 
+## A call through an interface
+
+```go
+type Repo interface {
+	Find(id int) (*Item, error)
+}
+
+type pgRepo struct{ db *sql.DB }
+
+func (r *pgRepo) Find(id int) (*Item, error) { ... }
+
+type Server struct{ repo Repo }
+
+func (s *Server) show(id int) { s.repo.Find(id) }
+```
+
+`s.repo` is declared as a `Repo`, so the read `s.repo.Find` finds the
+interface's method, which has no body. When exactly one type in the
+run implements `Repo` outside test code, the read also steps to that
+type's member, and the call runs `pgRepo.Find`. With more than one, the
+read comes to none of them, and the outcome says how many types
+implement the interface. Working out what a run reaches is the one
+question that follows several, under "When a value may be one of several
+types". A Rust call through `&dyn Store`, or a `Box` or `Arc` of one,
+reads the same way.
+
+Which types implement an interface is a count, which a rule cannot
+make. `stateImplementations` works it out once a run, after every fact
+is stated and before the first question, and states
+`soleImplementation(i, n, t)` for each method of an interface with one.
+The rules take a read off such an interface on to `t`'s member, through
+`contains`, so the type's own method hides one it would promote, as a
+read off the type itself does. A Rust trait method with a default body
+is a member of the trait too. When the implementation writes its own
+method of that name, `readsOverridden` sets the trait's aside, and when
+it does not, the call runs the default.
+
+A type implements an interface in one of two ways:
+
+- It extends the interface, as a Rust `impl Store for PgStore` block
+  states.
+- Its methods cover the interface's by name, by how many parameters and
+  results each has, and by the types of those. Only an interface whose
+  methods state `paramCount` is matched this way, so a Rust type with a
+  method of the right name but no impl block does not count. A type's
+  methods include the ones it promotes from the types it embeds, and a
+  pointer receiver and a value receiver count for the same type.
+
+A type that embeds others gets each method from the type fewest steps
+away that has a member of that name:
+
+```go
+type Mid struct{ Deep }          // Deep has a Run
+type Both struct{ Mid; Near }    // Near has a Run too
+type Server struct{ Repo }       // Repo is the interface above
+```
+
+`b.Run()` on a `Both` runs `Near.Run`. The `overrides` rules can't tell,
+because neither `Deep` nor `Near` embeds the other, so
+`stateImplementations` states `hiddenMember(Both, Run, Deep.Run)` and
+`readsOverridden` reads it. `s.Find(1)` on a `Server` is short for
+`s.Repo.Find(1)`, and `promotesFrom(Server, Find, Repo)` has the read
+treated as one off `Repo`. A Rust type gets a trait's default body
+without embedding anything, so neither is stated for it.
+
+Some types and interfaces are counted apart:
+
+| Case | What happens |
+| --- | --- |
+| A type in test code or a mock (`typeInTests`) implements it | It is never followed for production code and never makes a call ambiguous. When only such types implement the interface, the outcome says so. |
+| A type covers some of the interface's methods and embeds a type the run did not read | The base may supply the rest, so the type counts as one that may implement it, and the call is not followed. A type that declares one of the methods with another signature doesn't count, since its own method hides the base's. |
+| The base is a standard library type the adapter knows, such as `sync.Mutex` | The adapter states it as `libraryType` and its methods as `libraryMethod`, so the type gets those and no others from it. |
+| The interface embeds one the run did not read and the adapter does not know | Its methods are not all known, so no call through it is followed. A Rust trait's implementations are each written as an impl block, so for `trait Store: Send + Sync` they are known anyway. |
+| The one implementation gets the method from a library type it embeds | The outcome is `fromLibrary`: the call runs library code, so there is no body in the run to follow into. |
+| A type embeds the interface and declares none of its methods, as `type Server struct{ Repo }` does | It doesn't count. A call on it runs the method of the value it embeds, which is of some other type. |
+| The interface comes from a library | It has no node in the run and no `interfaceType`, so it is never matched by method set. |
+
+A followed call can still be wrong. The one type in the run may not be
+what the value is, and `unsure` on the outcome says there is a reason to
+think so:
+
+- The type has a field typed with the interface, embedded or named, as
+  `type traced struct{ inner API }` does. Something else goes in that
+  field, such as the library client that `traced` wraps.
+- A method of the type takes or gives back something the adapter stated
+  no `methodType` for, such as a type parameter, so nobody compared it
+  with the interface's.
+
+When several types implement the interface, one of them without either
+reason is enough, and `implementationsUnsure(i)` is stated when there is
+none. An ordinary question still follows a call that is in doubt. The
+question about what a run reaches records it as one that may run.
+
+The value may also be of a library type. An `*http.Client` has a `Do`
+method, so it can be put in a field whose interface asks for `Do`, and
+then the call runs the library's code. The adapter states
+`libraryValueType` for each library type that could be such a value, and
+`stateImplementations` matches those against each interface the same
+way, as `libraryImplements(i, t)`. The call is still followed, and its
+`followed` outcome lists those types under `libraryTypes`, so whoever
+reports what the call reaches can give it a low confidence and say why.
+This match is only by name and parameter count, so for `Do(req)` the list
+also has `sync.Once`, whose `Do` takes a function. A type from a third-party
+library is not known, so it is never listed.
+
+`interfaceReadOutcomes` gives the outcome of each read off an interface.
+`calleeOutcomes` reports a call left unfollowed as `throughInterface`,
+with the outcome for each interface it reads off, and one whose
+implementation gets the method from a library type as `fromLibrary`.
+It looks at these before what the rules settled, since a Rust trait's
+own method is a function the call may never run.
+
+This rule and the one for a method that runs on a subclass do not
+meet. The subclass rule puts the caller's class in place of a method's
+own receiver while a walk follows one call, since one body serves
+every caller. A value's declared type is the same on every walk, so
+the interface rule works from a fact about the run, stated once. A
+read off a class base, such as a Python abstract base with one
+subclass, is followed by neither rule, since only a type marked
+`interfaceType` counts.
+
+```
+wantedMethodSet(t)          asks for the types whose members t has
+wantedMethodSetType(t, a)   t has a's members: itself, and each type it
+                            embeds or extends, along hasAncestor
+wantedMethodSetBase(t, x, b)  x, a base written on t or on a type t has
+                            the members of, comes to the type b in the
+                            run. A base that comes to none hides members
+                            the run never read
+wantedFieldInterfaces(t)    asks for the interfaces that the fields t
+                            declares are typed with
+wantedFieldInterface(t, i)  a field of t is typed with the interface i
+wantedInterfaceRead(x, i)   asked with wanted: the read x reads its name
+                            off the interface i
+wantedInterfaceMember(x, t, m)  asked with wanted: the read x finds the
+                            member m on t, the one implementation of the
+                            interface it reads off
+```
+
 ## Where a value came from
 
 A summary records where the value in a slot came from: a column an
@@ -2354,6 +2544,7 @@ same list from the facts:
 
 ```
 runsCall(f, r) <- makesCall(f, r)
+runsCall(m, r) <- callAtLoad(m, r)
 runsCall(f, r) <- containsFn(f, g), inlineFn(g), runsCall(g, r)
 ```
 
@@ -2417,6 +2608,391 @@ runsElement(f, e) <- containsFn(f, g), inlineFn(g), runsElement(g, e)
 
 A caller asks `wantedElementsRun(f)`, and `readElementsRun` returns the
 elements in source order, an element before the elements inside it.
+
+## The functions a run reaches
+
+A handler that calls a service that calls a repository writes to the
+database, and its own body doesn't say so. A summary walk starts at the
+bodies a run knows about, such as routes and `main`, and needs every
+function the calls in them lead to. `reachedBody` is that set. A body is
+usually a function. It can also be a file that runs calls as it loads,
+or a Rust static whose value makes one:
+
+```
+reachedBody(f)        <- wantedReach(f)
+reachedBody(g)        <- callRuns(r, x, g)
+reachedBody(g)        <- callHands(r, k, x, g)
+reachedBody(g)        <- callGives(r, o, n, x, g)
+
+reachedCall(f, r)     <- reachedBody(f), runsCall(f, r)
+callRuns(r, x, g)     <- reachedCall(f, r), call(r, x), invokes(r, g), func(g)
+callRuns(r, x, g)     <- reachedCall(f, r), callsEntryAt(r, s), entryAt(s, x), comesTo(x, g), func(g)
+callRuns(r, x, g)     <- reachedCall(f, r), loopsOver(r, x), comesTo(x, g), func(g)
+callRuns(r, x, g)     <- callPicks(r, x, i, n, t), contains(t, n, g), func(g)
+callHands(r, k, x, g) <- reachedCall(f, r), callArg(r, k, x), comesTo(x, g), func(g)
+callHands(r, k, x, g) <- reachedCall(f, r), callArg(r, k, l), listsEntry(l, x), comesTo(x, g), func(g)
+
+callPicks(r, x, i, n, t) <- reachedCall(f, r), call(r, x), readsFrom(x, i, n),
+                            followedImplementation(i, n, t)
+```
+
+A rule above that ends in `comesTo(x, g)` has a second form that ends in
+`givesBack(x, g)`, for a call that returns the function.
+
+`callRuns` has every function a call may run: the one its callee comes
+to, the one a call it is made on returns, each entry of a table it picks
+from, and the method of each type a value may be (`callPicks`, covered
+below). A loop runs what it goes over when that is a function, and the
+reader leaves the loop out when it isn't. A function passed to a call is
+reached too, at the position the call writes it in, because the callee
+may call it. So is each function in a list the call passes. `x` is the
+expression the function was read from.
+
+The rules reach too much in two cases. A rule can't subtract, so
+`reachedBodies` takes these out and walks from the starting bodies again
+over what is left:
+
+- When `Sub` extends `Base` and both declare `run`, `sub.run()` comes to
+  both methods. The reader every other question uses, `withoutOverridden`,
+  settles each `x`. It settles one expression at a time because a table
+  can have `base.run` in one entry and `sub.run` in another, and then both
+  methods run.
+- In `func withTx(fn func()) { fn() }`, `fn()` comes to whatever any
+  caller in the project passes. Following it would have each caller run
+  what all the others pass. The call that passes a function already has it
+  in `hands`, so `fn()` lists none of them, and `callsParameter` says
+  which parameter it is. `wantedCallersPass(r, g)` has the functions to
+  leave out. A helper that loops over a list of functions, or over the
+  parameter itself, is read the same way. One that passes `fn` on leaves
+  the same functions out of its `hands`, and `wantedCallersPassOn(r, k,
+  p, g)` has those. It can pass `fn` on as it is, `lib.Do(fn)`, inside a
+  wrapper, `lib.Do(wrap(fn))`, or in a library's struct,
+  `&lib.Server{Handler: fn}`. "What depends on the caller" below has the
+  calls that do list them.
+
+The walk also skips a function with no body, `noBody(f)`.
+
+A caller asks `wantedReach` with every body it starts at. The relations
+above pass demand on, so they are cleared with the question, and
+`wantedReachedCall`, `wantedCallRuns`, `wantedCallHands` and
+`wantedCallGives` keep the rows.
+
+Three questions are left to the caller. Whether a call runs exactly one
+function is a count, which a rule can't make. Why a call was not
+followed comes from `calleeOutcomes`. A table read by the start or the
+end of a written key, `` steps[`run_${name}`] ``, compares strings, so
+`dispatchOutcomes` matches those entries and the caller asks again from
+the functions they come to.
+
+### Functions kept in a field
+
+```go
+var root = &cobra.Command{Use: "tool", Run: check}   // the library calls check
+
+func main() {
+	app.Action = serve
+	app.Run(os.Args)          // the library calls serve
+	run.Do(run.Job{Work: mine}) // the project's own Do calls job.Work()
+}
+```
+
+A command line library, a server or a worker pool takes its functions in
+a struct, so no call in the project runs them and no argument passes
+them. `callGives(r, o, n, x, g)` finds the function `g` in the field `n`
+of the value `o`, for a call `r` that writes `o`, is made on `o` or
+passes `o`:
+
+```
+callGives(r, r, n, x, g) <- reachedCall(f, r), holdsProperty(r, n, x), comesTo(x, g), func(g)
+callGives(r, o, n, x, g) <- reachedCall(f, r), call(r, m), readsProperty(m, o, k), givenFunction(o, n, x, g)
+callGives(r, o, n, x, g) <- reachedCall(f, r), callArg(r, k, o), givenFunction(o, n, x, g)
+```
+
+The last two each have a second form for a value under another name,
+which goes through `reaches(o, s, kind)` to the name `s` the field was
+written on.
+
+`givenFunction` is a fact. `reachedBodies` works it out before it asks
+the question, from every write to a field in the run, and adds the values
+that a helper such as `setup(app)` writes to through its parameter.
+Asking about each value a reached call has costs more, because it follows
+every one of them into the parameters it fills, and almost none of those
+is ever given a function.
+
+The function goes in `hands` with the field as its position. The reader
+keeps it only when both of these are true:
+
+- The type of `o` is a library's, which `wantedGivenType` says by having
+  no row for `o`. A function in a field of the project's own type is run
+  by whichever call reads the field, so handing it on as well would have
+  the code that builds the struct do what that call does.
+- The call runs none of the project's functions. A project function that
+  is given the value makes calls of its own, and those are asked about.
+
+A function written to a field, `app.Action = serve`, is handed on by
+every call on that value or with it. The rules don't order a write and a
+call, so that includes a call above the write.
+
+A call that reads the field itself runs what was written there, on the
+same value or by a helper that value is passed to:
+
+```
+callRunsWritten(r, x, g) <- reachedCall(f, r), call(r, m), readsProperty(m, o, n), givenFunction(o, n, x, g)
+callRuns(r, x, g)        <- callRunsWritten(r, x, g)
+```
+
+The write may come after the call, or on a branch that isn't taken, so
+the function is one the call may run.
+
+### A call of a function nothing leads to
+
+`callsKept` on a call says that something can run there which `runs`
+doesn't have, so a summary has to say so. It is set in four cases:
+
+- `runs` is empty, and the function is in a field, an entry of a list or
+  a map, or a variable that is given something.
+- Some function writes to a field of that name through a value it was
+  given, as a setter does, and the write wasn't followed to this call.
+  This goes by the field's name alone, so another type's field can set
+  it.
+- The value called can be something the rules didn't follow, as the next
+  section says.
+- Callers pass more functions than the call can list. `passedByCallers`
+  then has the number, as "What depends on the caller" says.
+
+A call of a library's function leaves it false. So does a call of an
+interface's method, where `oneOf` says what is missing.
+
+### What else a value may be
+
+```go
+step := load
+if verbose {
+	step = lib.Trace
+}
+step()
+```
+
+The rules find `load` behind `step`, and nothing in the project for
+`lib.Trace`. A reader that looks at the answers alone takes `step()` for
+a certain call of `load`. So the question also lists every value `y`
+behind the expression `x` a function was read from, and the values `z`
+that each one steps to:
+
+```
+asksWhatElse(x)       <- callRuns(r, x, g)
+behindValue(x, x)     <- asksWhatElse(x)
+behindValue(x, z)     <- behindValue(x, y), nameHop(y, z)
+wantedNextValue(y, z) <- behindValue(x, y), nameHop(y, z)
+```
+
+The last two rules are repeated for an import, a call's result and a
+member read off an object. `otherValueOf` then checks every `y`. It is
+settled when it is one of these:
+
+- a function with a body
+- nil or another placeholder, a list or a map, or an object the run makes
+- a value that steps to one of its own, where every write to it is one of
+  the steps
+
+Anything else leaves the call possible and sets `callsKept`. That
+includes a value no fact says anything about, so a construct that an
+adapter doesn't state yet gives a mark and never a certain answer.
+
+Some values need more than that:
+
+- `s.hook`, where the rules only find the declaration of the field
+  (`noValue`), was not read. The struct it is read from is checked as
+  well, since another one can have another function there.
+- `auth(list)` steps to `list` in the other questions, because the
+  closure it returns calls `list`. This question leaves that step out. A
+  call of `auth(list)` runs the closure whatever `list` is.
+- `either(load, lib.Help)` gives back one of its arguments, so the
+  arguments at that call are checked.
+- A call that picks an entry of a table has every entry it can pick
+  checked, along with the table.
+
+`callHands` and `callGives` ask the same, and set `mayVary` on the entry
+of `hands`.
+
+A parameter ends the walk. What a caller passes there counts at the
+caller's own call. A function found beside it is only one the call may
+run:
+
+```go
+func run(step func()) {
+	if step == nil {
+		step = load
+	}
+	step()       // callsParameter and callsKept
+	lib.Do(step) // an entry of hands with no functions, and mayVary
+}
+```
+
+`load` isn't listed at either call. The parameter was written again, so
+`callsKept` is set on the first one. `passesDefault(r, k)` finds the
+second, and `givesDefault(r, n)` finds `&lib.Server{Handler: step}`.
+
+### What depends on the caller
+
+```go
+type Opts struct{ before func() }
+
+func run(o Opts) { o.before() }
+func one()       { run(Opts{before: check}) }
+func two()       { run(Opts{}) }
+```
+
+`o.before()` comes to `check`, and from `two` it doesn't run at all. So
+`mayVary` is true on the call, and `check` is a function it may run.
+`mayVary` on an entry of `hands` says the same about what a call passes.
+
+A step from a parameter to a caller's argument is the only one that
+depends on the caller. `callerDecides(x)` is true when some way from `x`
+takes such a step. `reachesWithin(x, y)` takes every other step
+`reaches` does, so what it finds is there for every caller:
+
+```
+callerDecides(p) <- passesArgument(r, p, a)
+callerDecides(x) <- stepsTo(x, y, kind), callerDecides(y)
+callerDecides(x) <- readsProperty(x, o, n), callerDecides(o)
+
+wantedCallerDecides(x) <- callRuns(r, x, g), callerDecides(x)
+wantedKnownHere(x, h)  <- callRuns(r, x, g), callerDecides(x), reachesWithin(x, h), func(h)
+```
+
+A function depends on the caller when `callerDecides` is true of each
+expression it was read from and `wantedKnownHere` has no row for it. The
+question asks for every function `x` comes to within the function. Asking
+about one `x` and one `g` at a time has the engine work through every pair
+of values between them, and took ten times as long on one project.
+
+A field can also be written again, so `mayVary` is true when `callsKept`
+is, or when the function came from `callRunsWritten`.
+
+A call of a parameter leaves what callers pass out, so that one caller
+doesn't do what another passed. That is right as long as the run gets to
+the call through a caller. It may not:
+
+```go
+func auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { next(w, r) }
+}
+```
+
+A route starts at the function `auth(list)` returns, and the call that
+passes `list` is in the startup code. The call `next(w, r)` then lists
+what callers pass, up to `MOST_FOLLOWED` functions, and each is one it may
+run. With fifty routes behind `auth`, a list says nothing about which one
+it is. The call then lists none, `passedByCallers` is 50, and `callsKept`
+is true. An entry of `hands` has `mayVary` true and no functions.
+
+A call lists them when a function around it, up to the one that has the
+parameter, can run without a caller of that one. Such a function is one
+the run starts at, or one that a call reaches from outside and that wasn't
+made there. `auth(list)()` makes the function and runs it in one place,
+and so does `h := auth(list)` followed by `h()`, so the call that passes
+`list` is on the way and `next(w, r)` lists nothing.
+
+### When a value may be one of several types
+
+```go
+type Store interface{ Save(id int) error }
+
+func (s *Server) handle() { s.store.Save(1) }   // Pg and Mem both implement Store
+```
+
+Nothing in `handle` says which `Save` runs, so the call may run either
+one, and both are reached. An ordinary question about `s.store.Save`
+still finds neither, because its reader takes an answer to be what the
+call does run.
+
+A call is followed this way into at most 10 functions, `MOST_FOLLOWED`.
+Above that nothing is followed, since a route that calls one of a
+hundred drivers would otherwise do what all of them do. The limit is on
+functions and not on types, because many types can share the method of
+one they all embed. A rule can't count, so `stateImplementations` counts
+once a run, for each method of each interface, and states
+`followedImplementation(i, n, t)` when the call can be followed. The
+rules never walk into the functions of a call above the limit.
+
+`oneOf` on a call has the number of types in the run and how many of
+them were followed. It is null when a value can be only one type. When
+one type in the run implements the interface and the value may be of a
+type outside it, `types` is 1 and `followed` is `some`:
+
+| `followed` | What it means | What a caller records |
+| --- | --- | --- |
+| `all` | The functions in `runs` are the only ones the call can run. | One function: the call runs it. Several: each is a possible call, one of N types that implement the interface. |
+| `some` | A type may implement the interface through a base the run didn't read, or gets the method from a library, or a library type fits, or `implementationsUnsure` is stated. | Each function in `runs` as a possible call. |
+| `none` | The types have more than 10 functions, or the interface embeds one whose methods aren't known. | A gap with the number of types, and each function in `runs` as a possible call. |
+
+`runs` can have functions when `followed` is `none`. The value of
+`s := pick()` may be a `Pg` that one return of `pick` makes, and any
+`Store` that another return takes from a field. The call then runs
+`Pg.Save` or one of the methods not followed, so `Pg.Save` is only
+possible. The same goes for a function declared to return a `Store` that
+only ever returns a `Pg`: the declared type counts, and the call is
+recorded as one of several.
+
+### Inline functions and tasks
+
+What a function literal does belongs to the function it is written in
+only when it runs while that function does:
+
+```go
+withTx(func() { save() })       // in place: withTx calls its parameter
+go func() { save() }()          // a task, which runs beside the function
+safe.Go(func() { save() })      // a task: safe.Go starts its parameter
+OnSave(func() { save() })       // later: OnSave stores it in a variable, and Fire calls that
+r.Get("/", auth(func() { ... })) // later: auth returns a function that calls it
+```
+
+The adapter states `inlineFn` for a literal that may run in place. Where
+it does run comes from following the argument: into the parameter it
+fills, and to the calls of that parameter, through other functions it is
+passed on to. `wantedCallOfParam` and `wantedPassesParam` have those
+calls.
+
+| Where it runs | What the walk found | What it becomes |
+| --- | --- | --- |
+| in place | it is called where it is written, or some call of the parameter runs it during the call | part of the function around it |
+| in a task | the go statement calls it, or every call of the parameter found is started or is inside a task | a unit, and the call that starts it is marked |
+| later | a call of the parameter is inside a function that runs later, or another call in the run comes to the literal | a unit that those calls point to |
+| later | it is in a field of a library's value | a unit that the call handing it on points to |
+| not known | a library takes it as an argument, or the callee stores it and nothing calls it from there | part of the function around it |
+
+A literal can be the first kind and the third, when the callee calls it
+and stores it too. Then it is a unit, and what it does is also counted
+with the function around it.
+
+`BodyReach.inline` lists the functions that run as part of a body, and
+its `calls` include theirs. `hasUnit` is false for a body that only runs
+as part of another. Every body a run reaches either has a unit or is in
+the `inline` of one that does. A body the run starts at always has one,
+such as a route handler written as a literal.
+
+A call that starts a task has `startsTask`. A call that passes a function
+which something starts has `asTask` at that position in `hands`, for a
+named function as well as a literal. The functions a task calls are
+still reached from the body that starts it.
+
+### Cost, and asking about one body
+
+The rules read the same number of rows however much code nothing
+reaches, because no body joins two relations of the closure. Adding
+`reachedBody(f)` and `reachedCall(f, r)` in front of `callRuns(r, x, g)`
+gives the same bodies, and has the engine work backwards from every
+function in the project to find out which calls run it.
+
+An adapter that caches each body on its own has to know what that body
+depended on, and one question for the whole closure doesn't say. The three
+rules that grow the closure are the only ones it has to leave out. It
+then asks about one body, reads what that body's calls run, and asks
+about those next. A test does this with a ledger recording, and gets the
+same bodies with each one's files kept apart. No adapter does it yet.
+One thing is lost that way: where a literal runs, when that depends on
+the function it was passed to, since that function is another body.
 
 ## The calls a class body makes
 
