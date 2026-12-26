@@ -1,0 +1,9 @@
+{
+  "bugs": [
+    {
+      "row": { "kind": "route", "method": "GET", "path": "/passport/home" },
+      "adds": { "mayAlso": [400, 403] },
+      "bug": "With failureRedirect, Passport redirects every request it turns away. suss still says that a strategy may send a 400 or a 403, so it doesn't warn about a client that handles one."
+    }
+  ]
+}

@@ -271,7 +271,9 @@ function payloadOf(request: RouteRequest): {
     };
   }
 
-  return { headers: {} };
+  return request.text === undefined
+    ? { headers: {} }
+    : { headers: {}, body: request.text };
 }
 
 async function statusOfRequest(
@@ -321,14 +323,27 @@ async function sendAll(
       continue;
     }
 
-    const earlier = byRoute.get(request.route)?.statuses ?? [];
+    const earlier = byRoute.get(request.route);
     byRoute.set(request.route, {
       ...routeOf(request),
-      statuses: sortedSet([...earlier, status]),
+      statuses: [],
+      ...earlier,
+      ...withStatus(request, status, earlier),
     });
     console.log(`${request.route}  ${request.url}  ${status}`);
   }
   return { routes: [...byRoute.values()], unserved: [...byUnserved.values()] };
+}
+
+/** The column a request's status is recorded in, with that status added. */
+function withStatus(
+  request: RouteRequest,
+  status: number,
+  earlier: RouteResponses | undefined,
+): Partial<RouteResponses> {
+  return request.mayAlso === true
+    ? { mayAlso: sortedSet([...(earlier?.mayAlso ?? []), status]) }
+    : { statuses: sortedSet([...(earlier?.statuses ?? []), status]) };
 }
 
 const INTROSPECTION_QUERY = `

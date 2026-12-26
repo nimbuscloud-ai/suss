@@ -65,8 +65,12 @@ export interface RouteRequest extends OnVersions {
   readonly body?: unknown;
   /** Sent as the fields of a form. */
   readonly form?: Readonly<Record<string, string>>;
+  /** Sent as it's written, such as a body that no parser accepts. */
+  readonly text?: string;
   /** When true, the route is expected not to be served (404), and is recorded under `unserved`. */
   readonly unserved?: true;
+  /** When true, the app's code doesn't settle whether the route sends this status, and it's recorded under `mayAlso`. */
+  readonly mayAlso?: true;
 }
 
 export interface GraphqlRequest extends OnVersions {
@@ -101,10 +105,18 @@ export function isQueueRequest(request: AppRequest): request is QueueRequest {
   return "producer" in request;
 }
 
+/** Whether an app is compared by the statuses a library may send, which most apps leave out. */
+export function recordsMayAlso(app: FrameworkApp): boolean {
+  return app.requests.some(
+    (request) => "mayAlso" in request && request.mayAlso === true,
+  );
+}
+
 export interface RouteResponses {
   readonly method: string;
   readonly path: string;
   readonly statuses: number[];
+  readonly mayAlso?: number[];
 }
 
 export interface ResolverResponses {

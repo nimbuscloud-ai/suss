@@ -1,0 +1,168 @@
+{
+  "requests": [
+    { "route": "GET /passport/loans", "url": "/passport/loans" },
+    {
+      "route": "GET /passport/loans",
+      "url": "/passport/loans",
+      "headers": { "authorization": "Bearer opens" }
+    },
+    {
+      "route": "GET /passport/loans",
+      "url": "/passport/loans?access_token=opens",
+      "headers": { "authorization": "Bearer opens" },
+      "mayAlso": true
+    },
+    {
+      "route": "GET /passport/loans",
+      "url": "/passport/loans?visitor=new",
+      "mayAlso": true
+    },
+    {
+      "route": "GET /passport/loans",
+      "url": "/passport/loans?visitor=banned",
+      "mayAlso": true
+    },
+    { "route": "GET /passport/home", "url": "/passport/home" },
+    {
+      "route": "GET /passport/home",
+      "url": "/passport/home",
+      "headers": { "authorization": "Bearer opens" }
+    },
+    { "route": "GET /passport/fines", "url": "/passport/fines" },
+    {
+      "route": "GET /passport/fines",
+      "url": "/passport/fines",
+      "headers": { "authorization": "Bearer opens" }
+    },
+    {
+      "route": "GET /passport/fines",
+      "url": "/passport/fines?access_token=opens",
+      "headers": { "authorization": "Bearer opens" },
+      "mayAlso": true
+    },
+    {
+      "route": "GET /passport/fines",
+      "url": "/passport/fines?visitor=new",
+      "mayAlso": true
+    },
+    {
+      "route": "GET /passport/fines",
+      "url": "/passport/fines?visitor=banned",
+      "mayAlso": true
+    },
+    { "route": "GET /limited/search", "url": "/limited/search" },
+    { "route": "GET /limited/search", "url": "/limited/search" },
+    { "route": "GET /basic/keys", "url": "/basic/keys" },
+    {
+      "route": "GET /basic/keys",
+      "url": "/basic/keys",
+      "headers": { "authorization": "Basic YWRhOnNoZWxm" }
+    },
+    { "route": "GET /token/card", "url": "/token/card" },
+    {
+      "route": "GET /token/card",
+      "url": "/token/card",
+      "headers": {
+        "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZGEifQ.mAZplLWAVA5qUarHUjOykrbW1UjPeisVlfzdU4QfUkg"
+      }
+    },
+    {
+      "route": "GET /members/shelf",
+      "url": "/members/shelf",
+      "mayAlso": true
+    },
+    {
+      "route": "GET /members/shelf",
+      "url": "/members/shelf",
+      "headers": {
+        "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZGEifQ.mAZplLWAVA5qUarHUjOykrbW1UjPeisVlfzdU4QfUkg"
+      }
+    },
+    {
+      "route": "POST /json/books",
+      "url": "/json/books",
+      "body": { "title": "Emma" }
+    },
+    {
+      "route": "POST /json/books",
+      "url": "/json/books",
+      "headers": { "content-type": "application/json" },
+      "text": "{",
+      "mayAlso": true
+    },
+    {
+      "route": "POST /json/books",
+      "url": "/json/books",
+      "body": { "title": "The Life and Opinions of Tristram Shandy" },
+      "mayAlso": true
+    },
+    {
+      "route": "POST /json/books",
+      "url": "/json/books",
+      "headers": { "content-encoding": "snappy" },
+      "body": { "title": "Emma" },
+      "mayAlso": true
+    },
+    {
+      "route": "POST /parsed/books",
+      "url": "/parsed/books",
+      "body": { "title": "Emma" }
+    },
+    {
+      "route": "POST /parsed/books",
+      "url": "/parsed/books",
+      "headers": { "content-type": "application/json" },
+      "text": "{",
+      "mayAlso": true
+    },
+    {
+      "route": "POST /parsed/books",
+      "url": "/parsed/books",
+      "body": { "title": "The Life and Opinions of Tristram Shandy" },
+      "mayAlso": true
+    },
+    {
+      "route": "POST /parsed/books",
+      "url": "/parsed/books",
+      "headers": { "content-encoding": "snappy" },
+      "body": { "title": "Emma" },
+      "mayAlso": true
+    },
+    {
+      "route": "POST /uploads/cover",
+      "url": "/uploads/cover",
+      "headers": { "content-type": "multipart/form-data; boundary=cut" },
+      "text": "--cut\r\nContent-Disposition: form-data; name=\"cover\"; filename=\"a.txt\"\r\n\r\nred\r\n--cut--\r\n"
+    },
+    {
+      "route": "POST /uploads/cover",
+      "url": "/uploads/cover",
+      "headers": { "content-type": "multipart/form-data; boundary=cut" },
+      "text": "--cut\r\nContent-Disposition: form-data; name=\"spine\"; filename=\"a.txt\"\r\n\r\nred\r\n--cut--\r\n",
+      "mayAlso": true
+    },
+    {
+      "route": "POST /csrf/holds",
+      "url": "/csrf/holds",
+      "headers": {
+        "cookie": "_csrf=shelf",
+        "csrf-token": "saltsalt-5FkTeiVfTDfoXushdy7TuxXLfNE"
+      }
+    },
+    { "route": "POST /csrf/holds", "url": "/csrf/holds", "mayAlso": true },
+    { "route": "GET /slow/report", "url": "/slow/report" },
+    {
+      "route": "GET /slow/report",
+      "url": "/slow/report?wait=400",
+      "mayAlso": true
+    },
+    { "route": "GET /cors/hours", "url": "/cors/hours" },
+    {
+      "route": "GET /cors/hours",
+      "url": "/cors/hours",
+      "headers": { "origin": "https://closed.example" },
+      "mayAlso": true
+    },
+    { "route": "GET /open/hours", "url": "/open/hours" }
+  ]
+}

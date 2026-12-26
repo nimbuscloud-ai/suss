@@ -1,0 +1,84 @@
+{
+  "requests": [
+    { "route": "GET /basic", "url": "/basic" },
+    {
+      "route": "GET /basic",
+      "url": "/basic",
+      "headers": { "authorization": "Basic YWRhOnNoZWxm" }
+    },
+    { "route": "GET /bearer", "url": "/bearer" },
+    {
+      "route": "GET /bearer",
+      "url": "/bearer",
+      "headers": { "authorization": "Token opens" }
+    },
+    {
+      "route": "GET /bearer",
+      "url": "/bearer",
+      "headers": { "authorization": "Bearer opens" }
+    },
+    { "route": "GET /jwt", "url": "/jwt" },
+    {
+      "route": "GET /jwt",
+      "url": "/jwt",
+      "headers": {
+        "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZGEifQ.mAZplLWAVA5qUarHUjOykrbW1UjPeisVlfzdU4QfUkg"
+      }
+    },
+    { "route": "GET /jwk", "url": "/jwk" },
+    {
+      "route": "GET /jwk",
+      "url": "/jwk",
+      "headers": {
+        "authorization": "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImRlc2sifQ.eyJzdWIiOiJhZGEifQ.ETZtRXj9ILcqjK5b8LcbMtOd3gbeM6zAUgjCumN3rMWaizlJ_z3CvKsQR04A7SBwHa1xXXJUzHwYhJrorIgm4xFsYXVkM8Eq4H60-YA_CSxxbZKUc7qLSRMKwVAdLAhtTG7J2Cp9EemzkWppZJMW-VnWNjjCSL1Ic0gU2ewItIaygOE33YH26BLnQuke-r2Hn3SSFpuGC07JCsK8J4zDAIozNyhPsW1T8j4ugdOWD8sGH5--vzysaS0UjdvS0ujsD-ZISfDhx-hbIojm7b-RNCuJbWVTCk4LorcqdTf3JX2EPLzS7hcAFnHLG18V-H-Vnb54MMXSrnZoZVaM57VpOw"
+      }
+    },
+    { "route": "POST /limited", "url": "/limited", "text": "Emma" },
+    {
+      "route": "POST /limited",
+      "url": "/limited",
+      "text": "The Life and Opinions of Tristram Shandy, Gentleman"
+    },
+    { "route": "GET /restricted", "url": "/restricted" },
+    {
+      "route": "GET /restricted",
+      "url": "/restricted",
+      "headers": { "x-address": "10.0.0.9" }
+    },
+    { "route": "POST /holds", "url": "/holds", "body": { "title": "Emma" } },
+    {
+      "route": "POST /holds",
+      "url": "/holds",
+      "headers": { "origin": "https://elsewhere.example" },
+      "form": { "title": "Emma" },
+      "mayAlso": true
+    },
+    { "route": "GET /report", "url": "/report" },
+    { "route": "GET /report", "url": "/report?wait=400", "mayAlso": true },
+    {
+      "route": "POST /books/zod",
+      "url": "/books/zod",
+      "body": { "title": "Emma" }
+    },
+    { "route": "POST /books/zod", "url": "/books/zod", "body": {} },
+    {
+      "route": "POST /books/standard",
+      "url": "/books/standard",
+      "body": { "title": "Emma" }
+    },
+    { "route": "POST /books/standard", "url": "/books/standard", "body": {} },
+    { "route": "GET /slashed/shelves", "url": "/slashed/shelves/" },
+    {
+      "route": "GET /slashed/shelves",
+      "url": "/slashed/shelves",
+      "mayAlso": true
+    },
+    { "route": "GET /trimmed/shelves", "url": "/trimmed/shelves" },
+    {
+      "route": "GET /trimmed/shelves",
+      "url": "/trimmed/shelves/",
+      "mayAlso": true
+    },
+    { "route": "GET /open", "url": "/open" }
+  ]
+}

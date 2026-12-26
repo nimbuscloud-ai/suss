@@ -1,0 +1,64 @@
+{
+  "packages": { "express": "5.3.0" },
+  "routes": [
+    { "method": "GET", "path": "/basic/keys", "statuses": [200, 401] },
+    {
+      "method": "GET",
+      "path": "/cors/hours",
+      "statuses": [200],
+      "mayAlso": [500]
+    },
+    {
+      "method": "POST",
+      "path": "/csrf/holds",
+      "statuses": [201],
+      "mayAlso": [403]
+    },
+    {
+      "method": "POST",
+      "path": "/json/books",
+      "statuses": [201],
+      "mayAlso": [400, 413, 415]
+    },
+    { "method": "GET", "path": "/limited/search", "statuses": [200, 429] },
+    {
+      "method": "GET",
+      "path": "/members/shelf",
+      "statuses": [200],
+      "mayAlso": [401]
+    },
+    { "method": "GET", "path": "/open/hours", "statuses": [200] },
+    {
+      "method": "POST",
+      "path": "/parsed/books",
+      "statuses": [201],
+      "mayAlso": [400, 413, 415]
+    },
+    {
+      "method": "GET",
+      "path": "/passport/fines",
+      "statuses": [200, 401],
+      "mayAlso": [302, 400, 403]
+    },
+    { "method": "GET", "path": "/passport/home", "statuses": [200, 302] },
+    {
+      "method": "GET",
+      "path": "/passport/loans",
+      "statuses": [200, 401],
+      "mayAlso": [302, 400, 403]
+    },
+    {
+      "method": "GET",
+      "path": "/slow/report",
+      "statuses": [200],
+      "mayAlso": [503]
+    },
+    { "method": "GET", "path": "/token/card", "statuses": [200, 401] },
+    {
+      "method": "POST",
+      "path": "/uploads/cover",
+      "statuses": [201],
+      "mayAlso": [500]
+    }
+  ]
+}

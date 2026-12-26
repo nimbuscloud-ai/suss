@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   inMismatchClient,
+  servedRows,
   unitName,
   valueWords,
   workerRows,
@@ -54,6 +55,54 @@ describe("inMismatchClient", () => {
     ["server.py", false],
   ])("says %s is in the mismatch client: %s", (file, inside) => {
     expect(inMismatchClient(file)).toBe(inside);
+  });
+});
+
+describe("servedRows", () => {
+  const route: BehavioralSummary = {
+    kind: "handler",
+    identity: {
+      name: "addWidget",
+      exportPath: null,
+      boundaryBinding: {
+        transport: "http",
+        recognition: "express",
+        semantics: { name: "rest", method: "POST", path: "/widgets" },
+      },
+    },
+    location: {
+      file: "server.ts",
+      range: { start: 1, end: 3 },
+      exportName: null,
+    },
+    inputs: [],
+    transitions: [],
+    gaps: [],
+    confidence: { source: "inferred_static", level: "high" },
+    metadata: {
+      wrappers: {
+        applied: [
+          {
+            file: "server.ts",
+            name: "express.json()",
+            library: {
+              module: "express",
+              refuses: [],
+              mayAlso: { because: "a body may be too long", statuses: [413] },
+            },
+          },
+        ],
+      },
+    },
+  };
+
+  it("lists what a library may send only when it's asked for", () => {
+    const row = { kind: "route", method: "POST", path: "/widgets" };
+
+    expect(servedRows([route])).toEqual([{ ...row, statuses: [] }]);
+    expect(servedRows([route], { withMayAlso: true })).toEqual([
+      { ...row, statuses: [], mayAlso: [413] },
+    ]);
   });
 });
 
