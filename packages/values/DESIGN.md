@@ -190,6 +190,15 @@ Each adapter has a sound lowering beside its plain one, with its own
 rows: the logic operators, and nothing whose result kind depends on a
 hole, such as `+`.
 
+## Running a try
+
+A return or a throw ends the steps of a try, and the cleanup runs from
+every place they were left, with the values the names have there. A
+return, a throw or a jump in the cleanup replaces what the steps
+returned. When the cleanup only does so on some paths, both values stay.
+A throw that nothing in the same function catches gives the function no
+value.
+
 ## Taking one arm of a branch
 
 Where two arms of an `if`, a `switch` or a `?:` meet, the engine joins
