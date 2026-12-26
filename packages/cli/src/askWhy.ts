@@ -46,7 +46,7 @@ import type { Answer, AnswerItem, AskOptions, ParsedQuestion } from "./ask.js";
 import type { Language } from "./language.js";
 import type { LoadedSummaries } from "./loadedSummaries.js";
 import type { SpelledFunctions } from "./reachTarget.js";
-import type { WhyPacks } from "./whyPacks.js";
+import type { ForEachExplained, WhyPacks } from "./whyPacks.js";
 
 export type WhyShape = "whyReaches" | "whyResolves";
 
@@ -72,12 +72,12 @@ type OpenSession = (options: {
   whyPacks: WhyPacks;
 }) => WhySessionLike;
 
-/** Loads a language's adapter and its grammar, and gives back what opens a session with them. Null for a language suss can't explain yet. */
-const LOAD_SESSION: Record<Language, (() => Promise<OpenSession>) | null> = {
+/** Loads a language's adapter and its grammar, and gives back what opens a session with them. */
+const LOAD_SESSION: ForEachExplained<() => Promise<OpenSession>> = {
   typescript: async () => {
     const { TypeScriptWhySession } = await LANGUAGE_ADAPTERS.typescript();
     return ({ dir, whyPacks }) =>
-      new TypeScriptWhySession({ dir, packs: whyPacks.packs.typescript });
+      new TypeScriptWhySession({ dir, packs: whyPacks.packs.typescript ?? [] });
   },
   python: async () => {
     const { PythonWhySession, preloadPythonGrammar } =
@@ -87,7 +87,7 @@ const LOAD_SESSION: Record<Language, (() => Promise<OpenSession>) | null> = {
       new PythonWhySession({
         dir,
         additionalRoots: checkedOutSubmodules(path.resolve(dir)),
-        packs: whyPacks.packs.python,
+        packs: whyPacks.packs.python ?? [],
       });
   },
   ruby: async () => {
@@ -95,7 +95,7 @@ const LOAD_SESSION: Record<Language, (() => Promise<OpenSession>) | null> = {
       await LANGUAGE_ADAPTERS.ruby();
     await preloadRubyGrammar();
     return ({ dir, whyPacks }) =>
-      new RubyWhySession({ dir, packs: whyPacks.packs.ruby });
+      new RubyWhySession({ dir, packs: whyPacks.packs.ruby ?? [] });
   },
   go: null,
 };

@@ -15,17 +15,23 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { projectFileNames } from "./language.js";
+
 import type { Language } from "./language.js";
 
 /** A project deeper than this is usually vendored code, not one of the user's services. */
 const MAX_DEPTH = 3;
 
-/** The files that mark the root of a project, per language. */
-const MARKERS: Record<Language, string[]> = {
+/**
+ * The files that mark the root of a project, per language. Python and
+ * Ruby have fewer here than language detection looks for, which also
+ * goes by a lock file or a list of a project's test requirements.
+ */
+const MARKERS: Record<Language, readonly string[]> = {
   typescript: ["tsconfig.json", "jsconfig.json"],
   python: ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"],
   ruby: ["Gemfile"],
-  go: ["go.mod", "go.work"],
+  go: projectFileNames("go"),
 };
 
 /**
