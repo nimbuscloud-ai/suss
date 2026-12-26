@@ -306,6 +306,13 @@ about `db.query(User).first()`. An op that asks how the source writes
 something, such as `chainedOn()`, `form()` or `calleeText()`, asks the
 adapter's `localOf` first, so `q` is still a name to it.
 
+The two ways to ask for a name disagree about such a local. After
+`user = find(id)`, `nameAt(0, "reference")` on `get(user)` gives `{user}`,
+because that's what the call passes. The part of `f"/users/{user}"` has no
+name, because `name("reference")` follows a name to what it was given, and
+no caller can fill in what `find` returns. A parameter has its name in
+both.
+
 | op | read from |
 |---|---|
 | `method()`, `calleeText()` | `call(r, c)`, then `readsProperty(c, o, n)` for the method, with the adapter's `memberName` turning a class's own spelling back into the plain name, or the source text of `c` |

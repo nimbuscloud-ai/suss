@@ -1053,9 +1053,12 @@ class FactValue implements ValueOps {
   }
 
   name(unsettled: UnsettledName): string | null {
+    // Only a caller can fill in a name, and none passes what a local was given.
+    const written = this.written();
+    const isGivenHere = isLocal(written, this.facts);
     return this.facts.nameOf(
-      this.written(),
-      this.named === "nothing" ? "nothing" : unsettled,
+      written,
+      isGivenHere || this.named === "nothing" ? "nothing" : unsettled,
     );
   }
 

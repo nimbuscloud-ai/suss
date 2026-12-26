@@ -2195,6 +2195,29 @@ describe("a local that has the key of its value, over the facts", () => {
     expect(factValueOps("t.a.gt", from).literal?.()).toBe("written");
   });
 
+  it("has its name as an argument, and none as a part of a text", () => {
+    // get(q, `${q}/${t}`)
+    const facts = builder(
+      {
+        localOf: (key) => (key === "update" ? "q" : null),
+        nameOf: (key, unsettled) =>
+          unsettled === "nothing" ? null : `{${key === "update" ? "q" : key}}`,
+      },
+      [
+        ["call", "get", "http.get"],
+        ["callArg", "get", "0", "update"],
+        ["callArg", "get", "1", "text"],
+        ["holeAt", "text", "0", "update"],
+        ["holeAt", "text", "1", "t"],
+      ],
+    );
+    const get = opsAt("get", facts);
+    const parts = get.valueAt(1)?.interpolated?.();
+
+    expect(get.nameAt(0, "reference")).toBe("{q}");
+    expect(parts?.map((part) => part.name("reference"))).toEqual([null, "{t}"]);
+  });
+
   it("isn't a list or an object written in place", () => {
     // options = { users: 1 }
     // fields = ["users"]

@@ -34,6 +34,11 @@ def load(user):
     client.get(user)
     client.post({"strict": True, "tags": ["a"]}, False)
     unknown_call()
+
+
+def pick(user):
+    found = client.find(user)
+    client.pick(found, f"/{user}/{found}")
 `;
 
 const CACHE_CALLS = storageCalls({
@@ -201,6 +206,19 @@ describe("a pack declared with @suss/recognize, run over Python", () => {
     expect(query?.valueAt(0)?.interpolated?.()[0]?.name("nothing")).toBe(
       "orders",
     );
+  });
+
+  it("has the name of a local that a call passes, and not of one a text contains", async () => {
+    const seen: CallOps[] = [];
+    await summariesWith([packOf(seen)]);
+    const pick = seen.find((ops) => ops.calleeText() === "client.pick");
+    const parts = pick?.valueAt(1)?.interpolated?.();
+
+    expect(pick?.nameAt(0, "reference")).toBe("{found}");
+    expect(parts?.map((part) => part.name("reference"))).toEqual([
+      "{user}",
+      null,
+    ]);
   });
 });
 
