@@ -1357,6 +1357,23 @@ describe("which parameter the first written argument fills", () => {
     );
   }
 
+  it.each([
+    [
+      "through a module's name",
+      ["run = lambda ledger: ledger.post()", "run(Ledger())"],
+    ],
+    [
+      "through a local",
+      [
+        "def close():",
+        "    run = lambda ledger: ledger.post()",
+        "    run(Ledger())",
+      ],
+    ],
+  ])("is a lambda's first when it's called %s", async (_, lines) => {
+    expect(await postedTo(lines)).toEqual(["Ledger"]);
+  });
+
   it("is a staticmethod's first", async () => {
     expect(
       await postedTo([

@@ -375,6 +375,22 @@ describe("an argument reaching a parameter", () => {
     ).toEqual(["handler"]);
   });
 
+  it("follows an argument of a call whose callee has the function's own key", () => {
+    // const take = (h) => { ... }; take(handler)
+    expect(
+      resolutionsOf(
+        [
+          ["func", "handler"],
+          ["func", "take"],
+          ["paramOf", "take", "0", "take#h"],
+          ["call", "site", "take"],
+          ["callArg", "site", "0", "handler"],
+        ],
+        "take#h",
+      ),
+    ).toEqual(["handler"]);
+  });
+
   it("follows a keyword argument by the name the caller wrote", () => {
     expect(
       resolutionsOf(

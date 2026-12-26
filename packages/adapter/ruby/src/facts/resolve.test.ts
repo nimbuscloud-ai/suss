@@ -797,6 +797,26 @@ describe("a class method and an instance method of one name", () => {
     ]);
   });
 
+  it.each(["run.call(Request.new)", "run.(Request.new)"])(
+    "finds the instance method in a lambda in a local, called as %s",
+    async (call) => {
+      const source = [
+        ...REQUEST,
+        "end",
+        "",
+        "def fetch",
+        "  run = ->(request) { request.http_client }",
+        `  ${call}`,
+        "end",
+        "",
+      ].join("\n");
+      const db = await runFactsFor(source);
+      expect(resolvedRead(db, calleeIn(source, "request.http_client"))).toEqual(
+        [keyOfText(source, INSTANCE_METHOD)],
+      );
+    },
+  );
+
   it("finds the instance method for a read off an instance", async () => {
     const source = [...REQUEST, "end", "", "Request.new.http_client", ""].join(
       "\n",

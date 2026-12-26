@@ -1540,7 +1540,8 @@ app one such question read 16 million rows, and joined this way it
 reads under half a million.
 
 `callsNamed` is the half of `callsFunction` that finds a callee through
-a name it binds to. The other half finds it through a property read off
+a name it binds to, or by the function's own key, which a read of a
+local has when the local never has another value. The other half finds it through a property read off
 a receiver. Both halves produce `callsFunction` rows, so nothing
 context-free changes, and `entersUnder` reads the name-bound half by
 itself. A call written as a name runs with whatever receiver the body
