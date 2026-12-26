@@ -170,6 +170,95 @@ describe("the routes of an axum router", () => {
     ]);
   });
 
+  it.each([
+    [
+      "a block with one value for each build",
+      "",
+      '{ #[cfg(feature = "x")] { one() } #[cfg(not(feature = "x"))] two() }',
+      ["GET /api/one list", "GET /api/two create"],
+    ],
+    [
+      "the parts of a tuple such a block gives",
+      'fn both() -> Router { let (a, b) = { #[cfg(feature = "x")] { (one(), two()) } #[cfg(not(feature = "x"))] { (Router::new(), Router::new()) } }; Router::new().nest("/a", a).nest("/b", b) }',
+      "both()",
+      ["GET /api/a/one list", "GET /api/b/two create"],
+    ],
+    [
+      "an if",
+      "",
+      "if flag { one() } else { two() }",
+      ["GET /api/one list", "GET /api/two create"],
+    ],
+    [
+      "a function that returns early, with links after the call",
+      'fn early() -> Router { let router = Router::new(); if flag { return router.nest("/early", one()); } router }',
+      "early().layer(cors()).merge(two())",
+      ["GET /api/early/one list", "GET /api/two create"],
+    ],
+    [
+      "two functions of one name, with a route after the call",
+      '#[cfg(feature = "x")]\nfn either() -> Router { one() }\n#[cfg(not(feature = "x"))]\nfn either() -> Router { two() }',
+      'either().route("/three", get(create))',
+      ["GET /api/one list", "GET /api/three create", "GET /api/two create"],
+    ],
+    [
+      "a name that a branch nests in another router",
+      'fn under(app: Router) -> Router { Router::new().nest("/in", app) }\nfn moved() -> Router { let mut app = one(); if flag { app = under(app); } app.merge(two()) }',
+      "moved()",
+      ["GET /api/in/one list", "GET /api/one list", "GET /api/two create"],
+    ],
+    [
+      "a module that a glob brings in",
+      "mod inner { pub mod orders { pub fn all() -> axum::Router { crate::one().merge(crate::two()) } } }\nmod outer { pub use super::inner::*; }",
+      "outer::orders::all()",
+      ["GET /api/one list", "GET /api/two create"],
+    ],
+  ])(
+    "start with the path a router is nested at, for a router from %s",
+    async (_from, functions, router, expected) => {
+      const found = await summariesOf([
+        "async fn list() {}",
+        "async fn create() {}",
+        'fn one() -> Router { Router::new().route("/one", get(list)) }',
+        'fn two() -> Router { Router::new().route("/two", get(create)) }',
+        functions,
+        "async fn run() {",
+        `    axum::serve(listener, Router::new().nest("/api", ${router})).await;`,
+        "}",
+      ]);
+
+      expect(routes(found).sort()).toEqual(expected);
+    },
+  );
+
+  it("say the path may be missing a prefix when nothing serves their router, and the program nests one suss can't follow", async () => {
+    const inDoubt = async (nested: string): Promise<string[]> => {
+      const found = await summariesOf([
+        "async fn list() {}",
+        "async fn create() {}",
+        'fn beside() -> Router { Router::new().route("/beside", get(list)) }',
+        "async fn run() {",
+        `    let app = Router::new().route("/", get(create)).nest("/api", ${nested});`,
+        "    axum::serve(listener, app).await;",
+        "}",
+      ]);
+      expect(routes(found).sort()).toEqual([
+        "GET / create",
+        "GET /beside list",
+      ]);
+      return routes(
+        found.filter(
+          ({ confidence }) =>
+            confidence.reason?.includes("may be missing a prefix") === true,
+        ),
+      );
+    };
+
+    expect(await inDoubt("plugin.router()")).toEqual(["GET /beside list"]);
+    expect(await inDoubt("Router::new()")).toEqual([]);
+    expect(await inDoubt('tower_http::services::docs("docs")')).toEqual([]);
+  });
+
   it("have a parameter for a path as axum 0.6 and 0.7 write it", async () => {
     const found = await summariesOf([
       ...HANDLERS,

@@ -433,6 +433,32 @@ describe("a route table whose entries are made on a value", () => {
     ).toEqual(["GET /v1/before before", "GET /v1/after after"]);
   });
 
+  it("doesn't mount either router when the name mounted was written with both, since one may be replaced", () => {
+    const root = app();
+    const replaced = router();
+    const mounted = router(path("/items"));
+    const either = value({ source: "items", writtenAs: [replaced, mounted] });
+    expect(
+      said(
+        compose([
+          {
+            path: MAIN,
+            calls: [
+              root,
+              replaced,
+              mounted,
+              include(root, either, path("/v1")),
+            ],
+            decorated: [
+              under(fn("before"), get(replaced, "/before")),
+              under(fn("after"), get(mounted, "/after")),
+            ],
+          },
+        ]),
+      ),
+    ).toEqual(["unreached before", "unreached after"]);
+  });
+
   it("reads a call made on the value whose handler is an argument, and no decorator of a role whose handler is not decorated", () => {
     const root = app();
     expect(

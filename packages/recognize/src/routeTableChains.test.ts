@@ -62,6 +62,8 @@ interface CallSpec {
   readonly shared?: readonly CallOps[];
   readonly args?: readonly ValueOps[];
   readonly file?: string;
+  /** The calls the function returns, where its branches return more than one. */
+  readonly returned?: readonly CallOps[];
   /** The module and the name the call's own function is imported from, for `isFrom`. */
   readonly from?: { readonly module: string; readonly name: string };
   /** For ops that cannot say where the call is. */
@@ -88,6 +90,8 @@ function call(spec: CallSpec): CallOps {
     calleeText: () => (bare ? spec.name : `value.${spec.name}`),
     receiver: () => spec.on ?? null,
     receiverCalls: () => spec.shared ?? [],
+    returnedCalls: () => spec.returned ?? [],
+    calleeImportedFrom: () => spec.from?.module ?? null,
     chainedOn: () => chainedOnto.get(made) ?? null,
     ...(spec.siteless === true ? {} : { site: () => key }),
     file: () => file,
@@ -459,6 +463,113 @@ describe("an axum router written as a chain of calls", () => {
     shared.push(second, third);
 
     expect(said(axum())).toEqual(["GET /a a", "GET /b b", "GET /c c"]);
+  });
+
+  describe("that a branch chooses", () => {
+    /** A router with one route, `GET <at>`, in the file of the users. */
+    const one = (at: string, handler: string): CallOps =>
+      link(
+        call({ name: "Router", file: USERS }),
+        "route",
+        [path(at), methods(USERS, ["get", handler])],
+        USERS,
+      );
+    const nestedAt = (prefix: string, value: ValueOps): CallOps =>
+      link(call({ name: "Router" }), "nest", [path(prefix), value]);
+
+    it("serves the routes of each one under the path both are nested at", () => {
+      const either = [one("/a", "a"), one("/b", "b")];
+      nestedAt("/api", value({ source: "either", writtenAs: either }));
+
+      expect(said(axum())).toEqual(["GET /api/a a", "GET /api/b b"]);
+    });
+
+    it("serves a route written after the call that gives either one once", () => {
+      const returned = [one("/a", "a"), one("/b", "b")];
+      const either = call({ name: "either", returned });
+      const after = link(either, "route", [
+        path("/c"),
+        methods(MAIN, ["get", "c"]),
+      ]);
+      nestedAt("/api", built(after, "either().route(..)"));
+
+      expect(said(axum())).toEqual([
+        "GET /api/a a",
+        "GET /api/c c",
+        "GET /api/b b",
+      ]);
+    });
+
+    it("serves a link on a name that a branch nests in another router at the outer one alone", () => {
+      const inner = one("/a", "a");
+      const outer = nestedAt("/in", built(inner, "app"));
+      const merged = call({
+        name: "merge",
+        shared: [inner, outer],
+        args: [built(one("/b", "b"), "other()")],
+      });
+      call({
+        name: "serve",
+        args: [name("listener"), built(merged, "app")],
+        from: { module: "axum", name: "serve" },
+      });
+
+      expect(said(axum()).sort()).toEqual([
+        "GET /a a",
+        "GET /b b",
+        "GET /in/a a",
+      ]);
+    });
+
+    it("keeps to the outer router in a mount of a name that is either one", () => {
+      const inner = one("/a", "a");
+      const written: CallOps[] = [inner];
+      const app = value({ source: "app", writtenAs: written });
+      written.push(nestedAt("/in", app));
+      call({
+        name: "serve",
+        args: [name("listener"), app],
+        from: { module: "axum", name: "serve" },
+      });
+
+      expect(said(axum())).toEqual(["GET /in/a a", "GET /a a"]);
+    });
+  });
+
+  it("says a router that nothing mounts may be missing a prefix, when a mount in the program is of one suss can't follow", () => {
+    const doubted = (mounted: ValueOps): string[] => {
+      writtenIn.clear();
+      link(call({ name: "Router", file: USERS }), "route", [
+        path("/beside"),
+        methods(USERS, ["get", "beside"]),
+      ]);
+      const app = link(
+        link(call({ name: "Router" }), "route", [
+          path("/"),
+          methods(MAIN, ["get", "home"]),
+        ]),
+        "nest",
+        [path("/api"), mounted],
+      );
+      call({
+        name: "serve",
+        args: [name("listener"), built(app, "app")],
+        from: { module: "axum", name: "serve" },
+      });
+      return axum().outcomes.flatMap((outcome) =>
+        outcome.kind === "route" && outcome.doubt !== undefined
+          ? [`${outcome.path} ${outcome.doubt.reason}`]
+          : [],
+      );
+    };
+    const from = { module: "tower_http", name: "docs" };
+
+    expect(doubted(name("plugin"))).toEqual(["/beside unreached"]);
+    expect(doubted(built(call({ name: "plugin" })))).toEqual([
+      "/beside unreached",
+    ]);
+    expect(doubted(built(call({ name: "Router" })))).toEqual([]);
+    expect(doubted(built(call({ name: "docs", from })))).toEqual([]);
   });
 
   it("serves nothing for a route whose argument comes to no call", () => {

@@ -475,6 +475,8 @@ interface Walk {
   readonly rootScopes: Map<string, Scope>;
   /** The calls made on each value a chain goes through, once a chain asks. */
   chains: ReadonlyMap<string, readonly CallOps[]> | null;
+  /** The first calls of the chain each call ends, kept once they are worked out. */
+  readonly starts: Map<string | CallOps, readonly CallOps[]>;
   /** The link names of any `builds` role that open a child router, worked out once for the walk. */
   readonly buildsScopeMethods: ReadonlySet<string>;
   /** The calls made on each value in a file, once a `builds` role asks for the links of its route builders. */
@@ -582,6 +584,7 @@ export function composeRoutes(
     kept: new Map(),
     rootScopes: new Map(),
     chains: null,
+    starts: new Map(),
     buildsScopeMethods: buildsScopeMethodsOf(table),
     buildsAfter: null,
     served: null,
@@ -613,6 +616,7 @@ export function composeRoutes(
     return routeSetOf(walk);
   }
   const mounted = rootsMounted(walk);
+  const inDoubt = rootsMaybeMounted(appRoots, mounted, walk);
   const ordered = appRoots
     .filter((root) => isApp(root, mounted, walk))
     .map((root, position) => ({ root, position }))
@@ -626,10 +630,13 @@ export function composeRoutes(
     if (root.call !== null) {
       walk.entered.add(siteOf(root.call));
     }
+    const scope = root.call === null ? EMPTY_SCOPE : rootScope(root.call, walk);
     inFile(walk, root.displayPath, () => {
       walkChildren(
         root.children,
-        root.call === null ? EMPTY_SCOPE : rootScope(root.call, walk),
+        root.call !== null && inDoubt.has(siteOf(root.call))
+          ? { ...scope, doubt: scope.doubt ?? MAYBE_MOUNTED }
+          : scope,
         walk,
       );
     });
@@ -650,11 +657,46 @@ function routeSetOf(walk: Walk): RouteSet {
       ),
     ),
     gaps: walk.gaps,
-    outcomes: walk.outcomes,
+    outcomes: readsChains(walk.table)
+      ? withoutRepeats(walk.outcomes)
+      : walk.outcomes,
     roots: new Map(
       [...walk.rootScopes].map(([site, scope]) => [site, rootPathOf(scope)]),
     ),
   };
+}
+
+/**
+ * The outcomes with each one once. Two routers a branch chooses between
+ * share the links written after it, so the walk of each one reads those.
+ */
+function withoutRepeats(outcomes: readonly RouteOutcome[]): RouteOutcome[] {
+  const seen = new Set<string>();
+  return outcomes.filter((outcome) => {
+    const call = callBehind(outcome);
+    if (call === null) {
+      return true;
+    }
+
+    const what =
+      outcome.kind === "route"
+        ? [outcome.method, outcome.path]
+        : [outcome.reason, "method" in outcome ? outcome.method : ""];
+    const key = [...what, siteOf(call)].join("\n");
+    const isNew = !seen.has(key);
+    seen.add(key);
+    return isNew;
+  });
+}
+
+/** The call an outcome is about: the link no role reads, or the call that makes the entry. */
+function callBehind(outcome: RouteOutcome): CallOps | null {
+  if ("link" in outcome) {
+    return outcome.link;
+  }
+  return "entry" in outcome && outcome.entry.form === "call"
+    ? outcome.entry.call
+    : null;
 }
 
 function rootPathOf(scope: Scope): RootPath {
@@ -988,6 +1030,47 @@ function rootsMounted(walk: Walk): ReadonlyMap<string, CallOps | null> {
   return found;
 }
 
+/** Why the path of a root is in doubt when a mount suss couldn't follow may mount it: the mount's path may go in front of it. */
+const MAYBE_MOUNTED: ScopeDoubt = { reason: "unreached", after: "" };
+
+/**
+ * The roots nothing mounts or serves, by site, in a program with a mount
+ * whose router the table can't place. That mount may put its path in
+ * front of one of them. A table that doesn't state what serves a root
+ * has none.
+ */
+function rootsMaybeMounted(
+  roots: readonly Root[],
+  mounted: ReadonlyMap<string, CallOps | null>,
+  walk: Walk,
+): ReadonlySet<string> {
+  if (walk.table.roots.servedBy === undefined) {
+    return new Set();
+  }
+
+  const isAnyUnplaced = receiversOf(walk).mounts.some(
+    ({ entry, values }) =>
+      !inTestCode(entry.call, walk) &&
+      (values.length === 0 ||
+        values.some((value) => isUnplacedRouter(value, walk))),
+  );
+  const served = servedRoots(walk);
+  return new Set(
+    roots
+      .flatMap(({ call }) => (call === null ? [] : [siteOf(call)]))
+      .filter(
+        (site) => isAnyUnplaced && !served.has(site) && !mounted.has(site),
+      ),
+  );
+}
+
+/** Whether a mounted value may be one of the project's own routers: a call that builds none the table knows, and that no library is known to answer. */
+function isUnplacedRouter(value: CallOps, walk: Walk): boolean {
+  return (
+    !tableValue(value, walk) && (value.calleeImportedFrom?.() ?? null) === null
+  );
+}
+
 /** Whether a role mounts a value the source built, the only mount that can reach a root. */
 function mountsValues(table: RouteTableDeclaration): boolean {
   return Object.values(table.roles).some(
@@ -998,6 +1081,13 @@ function mountsValues(table: RouteTableDeclaration): boolean {
 /** The call that built the router a call is made on: the call itself, or for a table that reads chains, its chain's first call. */
 function routerOf(call: CallOps, walk: Walk): CallOps {
   return readsChains(walk.table) ? chainStart(call) : call;
+}
+
+/** Each call that may have built the router that `call` is made on. */
+function routersBefore(call: CallOps, walk: Walk): readonly CallOps[] {
+  return readsChains(walk.table)
+    ? linksBefore(call).flatMap((before) => chainStarts(before, walk))
+    : callsBefore(call);
 }
 
 function servedRoots(walk: Walk): ReadonlySet<string> {
@@ -1016,23 +1106,22 @@ function indexServed(walk: Walk): ReadonlySet<string> {
   if (rule === undefined) {
     return served;
   }
+  const addServed = (call: CallOps, routers: readonly CallOps[]): void => {
+    for (const router of routers) {
+      if (!onlyTestsSay(call, router, walk)) {
+        served.add(siteOf(router));
+      }
+    }
+  };
   const methods = new Set(rule.methods ?? []);
   for (const { module } of walk.sources.files) {
     for (const call of callsTo(module, methods)) {
-      for (const before of callsBefore(call)) {
-        const router = routerOf(before, walk);
-        if (!onlyTestsSay(call, router, walk)) {
-          served.add(siteOf(router));
-        }
-      }
+      addServed(call, routersBefore(call, walk));
     }
     for (const { call: origin, at } of rule.handedTo ?? []) {
       for (const call of callsFrom(module, origin)) {
         const handed = call.valueAt(at);
-        const router = handed === null ? null : routerBuilt(handed, walk);
-        if (router !== null && !onlyTestsSay(call, router, walk)) {
-          served.add(siteOf(router));
-        }
+        addServed(call, handed === null ? [] : eachRouterBuilt(handed, walk));
       }
     }
   }
@@ -1801,6 +1890,12 @@ function callsBefore(call: CallOps): readonly CallOps[] {
   );
 }
 
+/** The calls a link of a chain comes after. For a chain that starts at a call to a function with several returns, that's each call it returns. */
+function linksBefore(call: CallOps): readonly CallOps[] {
+  const returned = call.receiver()?.returnedCalls?.() ?? [];
+  return returned.length > 0 ? returned : callsBefore(call);
+}
+
 /**
  * The first call of the chain a call ends: the call it is made on, and
  * that one's in turn, back to a call made on nothing. A call made on a
@@ -1813,12 +1908,70 @@ function chainStart(
 ): CallOps {
   const here = new Set([...passed, keyOf(call)]);
   const starts = distinctCalls(
-    callsBefore(call)
+    linksBefore(call)
       .filter((before) => !here.has(keyOf(before)))
       .map((before) => chainStart(before, here)),
   );
   const [only] = starts;
   return only !== undefined && starts.length === 1 ? only : call;
+}
+
+/** Each first call the chain a call ends may have, several where a call on the way is made on one of several values. */
+function chainStarts(call: CallOps, walk: Walk): readonly CallOps[] {
+  return startsFrom(call, walk, new Set()).calls;
+}
+
+/** The starts, and whether they are all of them. A chain that leads back into itself, as one built in a loop does, stops where the search already is. */
+function startsFrom(
+  call: CallOps,
+  walk: Walk,
+  inside: Set<string | CallOps>,
+): { readonly calls: readonly CallOps[]; readonly isWhole: boolean } {
+  const key = keyOf(call);
+  const known = walk.starts.get(key);
+  if (known !== undefined) {
+    return { calls: known, isWhole: true };
+  }
+
+  const before = linksBefore(call);
+  if (before.length === 0) {
+    return { calls: [call], isWhole: true };
+  }
+
+  inside.add(key);
+  const each = before
+    .filter((one) => !inside.has(keyOf(one)))
+    .map((one) => startsFrom(one, walk, inside));
+  inside.delete(key);
+  const calls = distinctCalls(each.flatMap((one) => one.calls));
+  const isWhole =
+    inside.size === 0 ||
+    (each.length === before.length && each.every((one) => one.isWhole));
+  if (isWhole) {
+    walk.starts.set(key, calls);
+  }
+  return { calls, isWhole };
+}
+
+/**
+ * Whether a link is on a router around the one being walked. After
+ * `app = nest_under(app)`, a call on `app` may be on either router, and a
+ * walk that came into the inner one through the outer one knows it is the
+ * outer one's.
+ */
+function isOnRouterAround(link: CallOps, scope: Scope, walk: Walk): boolean {
+  const here = scope.mounts.at(-1)?.value;
+  if (here === undefined) {
+    return false;
+  }
+
+  const starts = chainStarts(link, walk);
+  return (
+    starts.length > 1 &&
+    starts.some(
+      (start) => keyOf(start) !== keyOf(here) && isAround(start, scope),
+    )
+  );
 }
 
 function distinctCalls(calls: readonly CallOps[]): CallOps[] {
@@ -1854,7 +2007,7 @@ function indexChains(walk: Walk): ReadonlyMap<string, readonly CallOps[]> {
       return;
     }
     indexed.add(site);
-    for (const before of callsBefore(call)) {
+    for (const before of linksBefore(call)) {
       const key = before.site?.();
       if (key !== undefined) {
         pushTo(after, key, call);
@@ -4209,7 +4362,9 @@ function readItem(
   }
 
   if (item.form === "link") {
-    readLink(item, scope, walk);
+    if (!isOnRouterAround(item.call, scope, walk)) {
+      readLink(item, scope, walk);
+    }
     return scope;
   }
 
@@ -6179,33 +6334,45 @@ function mountedOf(value: ValueOps | undefined, walk: Walk): Mounted {
  * come to one chain, as a router a branch adds a mount to does.
  */
 function routerBuilt(value: ValueOps, walk: Walk): CallOps | null {
-  const built = value.asCall?.({ follow: "writtenAs" }) ?? null;
-  if (!readsChains(walk.table)) {
-    return built;
-  }
-  const each = value.asCalls?.() ?? [];
-  const one = built === null ? [] : [built];
-  const starts = distinctCalls(
-    (each.length > 0 ? each : one).map((call) => chainStart(call)),
-  );
-  const [only] = starts;
-  return only !== undefined && starts.length === 1 ? only : null;
+  const built = eachRouterBuilt(value, walk);
+  const [only] = built;
+  return only !== undefined && built.length === 1 ? only : null;
 }
 
 /**
- * Each router a value may be. There are several when every write of a name
- * makes the same call, as `router = APIRouter()` does again in a branch. An
- * entry made on such a name is on the last one, so a mount of the name has
- * it once, beside what was added to the others before.
+ * Each call that may have built the router, several where a branch or a
+ * build chooses between them. A table that doesn't read chains only gets
+ * a router the value always is, since `asCalls` also gives the values that
+ * another write replaces before the mount.
+ */
+function eachRouterBuilt(value: ValueOps, walk: Walk): readonly CallOps[] {
+  const built = value.asCall?.({ follow: "writtenAs" }) ?? null;
+  const one = built === null ? [] : [built];
+  if (!readsChains(walk.table)) {
+    return one;
+  }
+  const each = value.asCalls?.() ?? [];
+  return distinctCalls(
+    (each.length > 0 ? each : one).flatMap((call) => chainStarts(call, walk)),
+  );
+}
+
+/**
+ * Each router a value may be. A branch or a build can choose between two
+ * calls, and then a mount of the value may mount either. There are also
+ * several when every write of a name makes the same call, as
+ * `router = APIRouter()` does again in a branch. An entry made on such a
+ * name is on the last one, so a mount of the name has it once, beside
+ * what was added to the others before.
  */
 function routersBuilt(value: ValueOps, walk: Walk): readonly CallOps[] {
-  const built = routerBuilt(value, walk);
-  return built === null
-    ? []
-    : distinctCalls([
+  const built = eachRouterBuilt(value, walk);
+  return built.length === 1
+    ? distinctCalls([
         ...(value.earlierCalls?.() ?? []).map((one) => routerOf(one, walk)),
-        built,
-      ]);
+        ...built,
+      ])
+    : built;
 }
 
 /**
@@ -6262,7 +6429,11 @@ function readValueMount(
     return;
   }
   const inPlace = prefix === "replaces" ? pathInPlace(read) : undefined;
-  const walked = calls.map((value) =>
+  // `app = nest_under(app)` gives `app` the outer router as well, which can't nest itself.
+  const outside = readsChains(walk.table)
+    ? calls.filter((value) => !isAround(value, scope))
+    : calls;
+  const walked = (outside.length > 0 ? outside : calls).map((value) =>
     walkMountedValue(
       value,
       inPlace,
@@ -6289,6 +6460,12 @@ function readValueMount(
     ...(scope.through.length === 0 ? {} : { through: scope.through }),
     ...unreadMount(role, entry, scope, walk),
   });
+}
+
+/** Whether the walk is already inside a router. */
+function isAround(router: CallOps, scope: Scope): boolean {
+  const key = keyOf(router);
+  return scope.through.some((one) => keyOf(one) === key);
 }
 
 /** The path a mount puts in place of its router's own: null when that did not read, undefined when it states none. */

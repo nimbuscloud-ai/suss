@@ -147,8 +147,9 @@ function unitOf(
   building: Building,
 ): RustRouteUnit | null {
   if (outcome.kind === "route") {
-    const { method, path, handler } = outcome;
-    return handlerUnit(handler, { method, path }, building);
+    const { method, path, handler, doubt } = outcome;
+    const at = { method, path, isInDoubt: doubt !== undefined };
+    return handlerUnit(handler, at, building);
   }
 
   if ("link" in outcome) {
@@ -181,14 +182,27 @@ function unitOf(
 
 /** Where a route is served, or why that isn't known. */
 type ServedAt =
-  | { readonly method: string; readonly path: string }
+  | {
+      readonly method: string;
+      readonly path: string;
+      /** Whether a router that suss couldn't follow may put more in front of the path. */
+      readonly isInDoubt: boolean;
+    }
   | { readonly method: string | null; readonly why: string };
 
-/** The binding of a route, and the reason it has no path. */
+const MAYBE_NESTED = {
+  why: "suss found no code that serves or nests the router this route is registered on, and it couldn't follow every router the project nests, so the path may be missing a prefix",
+  missingPrefix: true,
+};
+
+/** The binding of a route, and the reason it has no path or may have the wrong one. */
 function boundAt(
   at: ServedAt,
   { pack }: Building,
-): Pick<RawCodeStructure, "boundaryBinding" | "unreadBinding"> {
+): Pick<
+  RawCodeStructure,
+  "boundaryBinding" | "unreadBinding" | "uncertainPath"
+> {
   return {
     boundaryBinding: restBinding({
       transport: pack.protocol,
@@ -197,6 +211,7 @@ function boundAt(
       recognition: pack.name,
     }),
     ...("path" in at ? {} : { unreadBinding: `${at.why}, ${NO_PATH}` }),
+    ...("path" in at && at.isInDoubt ? { uncertainPath: MAYBE_NESTED } : {}),
   };
 }
 
