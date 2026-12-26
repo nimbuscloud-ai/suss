@@ -2,7 +2,8 @@
  * Which files in a project are source that somebody wrote for the
  * application. In every language, tooling, tests, build output,
  * dependencies, `*.config.*` files, type declarations and bundles are left
- * out. A folder that declares a project of its own is left to that project.
+ * out. A folder that declares a project of its own is left to that project,
+ * unless the caller reads both as one, as a read of Go modules does.
  */
 
 import fs from "node:fs";
@@ -80,6 +81,7 @@ export const PROJECT_WALK_DEPTH = 10;
  * Every file on disk in the project at `root`, apart from the folders of
  * tests, tooling and build output. A folder below it with one of
  * `projectFiles` in it, such as a package.json, is a project of its own.
+ * An empty list is for a read that takes those projects in too.
  */
 export function filesOfOneProject(
   root: string,

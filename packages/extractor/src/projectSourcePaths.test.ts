@@ -26,6 +26,7 @@ describe("isProjectSourcePath", () => {
       "src/orders.test.ts",
       "spec/orders_spec.rb",
       "tests/test_orders.py",
+      "orders/routes_test.go",
       "vite.config.ts",
       "src/orders.d.ts",
       "public/vendor.min.js",
@@ -78,6 +79,17 @@ describe("filesOfOneProject", () => {
         "tests/app.js",
       ]),
     ).toEqual(["package.json", "src/app.js"]);
+  });
+
+  it("goes into the projects below when the caller reads them as one", () => {
+    filesFor(["go.work", "api/go.mod", "api/routes.go"]);
+
+    const read = [...filesOfOneProject(dir, [])];
+    expect(read.map((file) => path.relative(dir, file)).sort()).toEqual([
+      "api/go.mod",
+      "api/routes.go",
+      "go.work",
+    ]);
   });
 
   it("finds nothing in a folder that can't be listed", () => {
