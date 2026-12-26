@@ -64,7 +64,7 @@ export function raisesAgainOf<Cond, Terminal>(
   if (body.again.length === 0 && kept === undefined) {
     return undefined;
   }
-  const { byTerminal, fallthrough } = enumerateOrDegrade(body, [
+  const { byTerminal, fallthrough } = pathsToEnds(body, [
     ...body.again,
     ...body.otherEnds,
   ]);
@@ -89,6 +89,14 @@ export function raisesAgainOf<Cond, Terminal>(
   return everyPath ? true : raised;
 }
 
+/** The paths to each place the code ends at. A `finally` that returns replaces the end a path had before it. */
+function pathsToEnds<Cond, Terminal>(
+  body: StructuredPathConditionsInput<Cond, Terminal>,
+  ends: readonly Terminal[],
+): ReturnType<typeof enumerateOrDegrade<Cond, Terminal>> {
+  return enumerateOrDegrade({ ...body, isResult: () => true }, ends);
+}
+
 /** A raise after a handler that may raise the error the handler kept, and the code it is written in. */
 export interface RaiseAfter<Cond, Terminal>
   extends StructuredPathConditionsInput<Cond, Terminal> {
@@ -105,10 +113,7 @@ export interface RaiseAfter<Cond, Terminal>
 export function raisesOnceKept<Cond, Terminal>(
   after: RaiseAfter<Cond, Terminal>,
 ): boolean {
-  const { byTerminal } = enumerateOrDegrade(after, [
-    after.raise,
-    ...after.otherEnds,
-  ]);
+  const { byTerminal } = pathsToEnds(after, [after.raise, ...after.otherEnds]);
   const paths = byTerminal.get(after.raise) ?? [];
   return (
     paths.length > 0 &&
