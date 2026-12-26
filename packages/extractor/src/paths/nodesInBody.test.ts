@@ -21,7 +21,7 @@ import {
 import { statementsOfPaths } from "./statementsOfPaths.js";
 
 import type { Body } from "@suss/resolution/body";
-import type { PathEnd } from "./nodesInBody.js";
+import type { PathTarget } from "./nodesInBody.js";
 import type { Span } from "./statementPlaces.js";
 
 /** The nodes are the parts of a small body, and each offset is a line. */
@@ -33,7 +33,7 @@ const readerOf = (body: Body): BodyWithNodes<Span, string> => ({
 
 const listed = (
   { byTerminal }: PathsToNodes<Span, string>,
-  one: PathEnd<Span, string> | null | undefined,
+  one: PathTarget<Span, string> | null | undefined,
 ): string[] | null =>
   one === null || one === undefined
     ? null
@@ -71,7 +71,7 @@ describe("pathsToNodes", () => {
   it("gives paths only to the first of several ends that one statement leaves with", () => {
     const quit = call("quit");
     const body = bodyOf((self) => [back(self, quit)]);
-    const [returned] = body.steps as [Span];
+    const returned = body.steps[0] as Span;
     const found = pathsToNodes(readerOf(body), { ends: [returned, quit] });
     expect(listed(found, quit)).toEqual(["always"]);
     expect(listed(found, returned)).toBeNull();
@@ -81,7 +81,7 @@ describe("pathsToNodes", () => {
   it("gives paths to both when the first leaves only sometimes", () => {
     const check = call("check");
     const body = bodyOf((self) => [back(self, check)]);
-    const [returned] = body.steps as [Span];
+    const returned = body.steps[0] as Span;
     const found = pathsToNodes(readerOf(body), { ends: [returned, check] });
     expect(listed(found, check)).toEqual(["not check"]);
     expect(listed(found, returned)).toEqual(["check"]);

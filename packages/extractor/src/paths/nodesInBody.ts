@@ -14,7 +14,10 @@ import {
   UnmodeledFlow,
 } from "./enumeratePaths.js";
 import { type StatementSites, sitesFrom } from "./statementSites.js";
-import { type PathStatements, terminalsByStatement } from "./statementsOfPaths.js";
+import {
+  type PathStatements,
+  terminalsByStatement,
+} from "./statementsOfPaths.js";
 
 import type {
   KeepsArms,
@@ -22,7 +25,10 @@ import type {
   StructuredPathConditionsInput,
 } from "./enumeratePaths.js";
 import type { Span } from "./statementPlaces.js";
-import type { StatementBlock, StructuredStatement } from "./structuredStatement.js";
+import type {
+  StatementBlock,
+  StructuredStatement,
+} from "./structuredStatement.js";
 
 /** How an adapter reads one body of its language. */
 export interface BodyWithNodes<Node, Cond> {
@@ -54,7 +60,7 @@ export const statementsWithEnds = <Node, Cond>(
 });
 
 /** What the engine gives paths to: one of the caller's own ends, or the statement a call or a mark is in. */
-export type PathEnd<Node, Cond> = Node | StructuredStatement<Cond>;
+export type PathTarget<Node, Cond> = Node | StructuredStatement<Cond>;
 
 export interface NodesInBody<Node, Cond> {
   /** Where the body ends, as far as the caller asks. */
@@ -67,11 +73,11 @@ export interface NodesInBody<Node, Cond> {
 }
 
 export interface PathsToNodes<Node, Cond>
-  extends PathsOrReason<Cond, PathEnd<Node, Cond>> {
+  extends PathsOrReason<Cond, PathTarget<Node, Cond>> {
   /** For each of the calls what its paths are under, or null for one in no statement. */
-  readonly callEnds: readonly (PathEnd<Node, Cond> | null)[];
+  readonly callEnds: readonly (PathTarget<Node, Cond> | null)[];
   /** For each of the marks what a path has in its `marks` when it passed it. */
-  readonly markEnds: readonly (PathEnd<Node, Cond> | null)[];
+  readonly markEnds: readonly (PathTarget<Node, Cond> | null)[];
 }
 
 /** The paths to these ends and calls, in one walk of the body. */
@@ -85,8 +91,8 @@ export function pathsToNodes<Node, Cond>(
       read.homeOf(body.spanOf(node))?.statement ?? null;
     const callEnds = calls.map(homeOf);
     const markEnds = marks.map(homeOf);
-    const results = new Set<PathEnd<Node, Cond>>(ends);
-    const paths = enumerateOrDegrade<Cond, PathEnd<Node, Cond>>(
+    const results = new Set<PathTarget<Node, Cond>>(ends);
+    const paths = enumerateOrDegrade<Cond, PathTarget<Node, Cond>>(
       {
         statements: read.statements,
         terminalsByStmt: endsByStatement(ends, callEnds, homeOf, body.spanOf),
@@ -105,7 +111,10 @@ export function pathsToNodes<Node, Cond>(
     }
     // There are no statements, so a call is under itself here.
     return {
-      ...degradedPaths<Cond, PathEnd<Node, Cond>>(reason, [...ends, ...calls]),
+      ...degradedPaths<Cond, PathTarget<Node, Cond>>(reason, [
+        ...ends,
+        ...calls,
+      ]),
       callEnds: calls,
       markEnds: marks,
     };
@@ -154,7 +163,7 @@ export function sitesOfNodes<Node, Cond>(
 
 type EndsByStatement<Node, Cond> = StructuredPathConditionsInput<
   Cond,
-  PathEnd<Node, Cond>
+  PathTarget<Node, Cond>
 >["terminalsByStmt"];
 
 function endsByStatement<Node, Cond>(
@@ -172,7 +181,7 @@ function endsByStatement<Node, Cond>(
     endsIn.set(home, [...(endsIn.get(home) ?? []), end]);
   }
 
-  const found = new Map<StructuredStatement<Cond>, PathEnd<Node, Cond>[]>(
+  const found = new Map<StructuredStatement<Cond>, PathTarget<Node, Cond>[]>(
     byItself(callEnds),
   );
   for (const [home, all] of endsIn) {

@@ -11,6 +11,7 @@
 import {
   carryRethrows,
   effectsFiringOn,
+  pathsThatRespond,
   pathsToNodes,
   skippedBy,
   withSettledCondition,
@@ -36,7 +37,7 @@ import type {
   CaughtThrow,
   ConditionInfo,
   KeepsArms,
-  PathEnd,
+  PathTarget,
   PlacedEffect,
   RawBranch,
   RawCondition,
@@ -71,7 +72,7 @@ export type BodyTerminal =
   | ({ type: "continuation" } & Continuation);
 
 /** What the engine finds the paths to. */
-type End = PathEnd<PyNode, PyNode>;
+type End = PathTarget<PyNode, PyNode>;
 
 /** A body ends at the call that hands the request on, before the rest of its statement runs. */
 const endOf = (found: BodyTerminal): PyNode =>
@@ -351,13 +352,17 @@ export function enumerateBodyBranches(
     ? options.fallthrough
     : (options.fallthroughUnproven?.() ?? options.fallthrough);
   if (offTheEnd !== undefined) {
+    const paths =
+      offTheEnd.terminal.kind === "response"
+        ? pathsThatRespond(enumerated)
+        : enumerated;
     push(
       offTheEnd,
       null,
-      enumerated.fallthrough,
-      enumerated.fallthroughCaughtThrows,
+      paths.fallthrough,
+      paths.fallthroughCaughtThrows ?? [],
       undefined,
-      { on: sendsStatusOf(null), passed: enumerated.fallthroughMarks },
+      { on: sendsStatusOf(null), passed: paths.fallthroughMarks },
     );
   }
   calls.forEach(({ ending }, index) => {

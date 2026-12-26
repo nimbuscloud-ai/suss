@@ -1668,6 +1668,32 @@ export interface StructuredPathConditionsResult<Cond, Terminal> {
  */
 export type PathEnd = "endOfBody" | "loop" | "loopWithExits";
 
+type OffTheEnd<Cond, Terminal> = Pick<
+  StructuredPathConditionsResult<Cond, Terminal>,
+  "fallthrough" | "fallthroughEnds" | "fallthroughMarks"
+> & { fallthroughCaughtThrows?: (readonly CaughtThrow<Terminal>[])[] };
+
+/**
+ * The paths on which a handler gives the response of its end. A request
+ * gets none while the handler stays in a loop. So when a return or a throw
+ * can end the loop, only the path to that one is kept.
+ */
+export function pathsThatRespond<Cond, Terminal>(
+  paths: OffTheEnd<Cond, Terminal>,
+): OffTheEnd<Cond, Terminal> {
+  const responds = (_: unknown, at: number) =>
+    paths.fallthroughEnds[at] !== "loopWithExits";
+  const caught = paths.fallthroughCaughtThrows;
+  return {
+    fallthrough: paths.fallthrough.filter(responds),
+    fallthroughEnds: paths.fallthroughEnds.filter(responds),
+    fallthroughMarks: paths.fallthroughMarks.filter(responds),
+    ...(caught === undefined
+      ? {}
+      : { fallthroughCaughtThrows: caught.filter(responds) }),
+  };
+}
+
 /** A throw that one of a try's handlers caught, and so went into that handler with its path. */
 export interface CaughtThrow<Terminal> {
   /** The caller's terminals at the throw. */

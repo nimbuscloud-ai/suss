@@ -185,6 +185,7 @@ export {
   leavesOnEveryPath,
   MAX_PATHS,
   PathBudgetExceeded,
+  pathsThatRespond,
   placeTerminals,
   UnmodeledFlow,
   unmodeledFlowCondition,
@@ -206,8 +207,8 @@ export {
 export { IdMap, IdSet } from "./paths/nodeIdentity.js";
 export { EnclosingNodes } from "./paths/nodeReads.js";
 export {
-  type Decides,
   type DecidedBy,
+  type Decides,
   handleOf,
   isWithin,
   NO_TEXT,
@@ -217,11 +218,11 @@ export {
 export {
   type BodyWithNodes,
   type NodesInBody,
-  type PathEnd,
   type PathsToNodes,
+  type PathTarget,
   pathsToNodes,
-  sitesOfNodes,
   type StatementsWithEnds,
+  sitesOfNodes,
   statementsWithEnds,
 } from "./paths/nodesInBody.js";
 export { SKIP_CHILDREN, walkDescendants } from "./paths/nodeWalk.js";
