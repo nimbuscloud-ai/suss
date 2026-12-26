@@ -111,8 +111,8 @@
     {
       "case": "one-write-unread",
       "language": "typescript",
-      "verdict": "wrong",
-      "detail": "orders read orders-bucket is high confidence despite unread write"
+      "verdict": "in doubt",
+      "detail": "orders read orders-bucket is unread"
     }
   ]
 }

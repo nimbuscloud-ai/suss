@@ -327,8 +327,8 @@
     {
       "case": "one-write-unread",
       "language": "typescript",
-      "verdict": "wrong",
-      "detail": "orders orders is high confidence despite unread write"
+      "verdict": "in doubt",
+      "detail": "orders orders is unread"
     },
     {
       "case": "one-write-unread",
@@ -345,8 +345,8 @@
     {
       "case": "one-write-unread-in-a-loop",
       "language": "typescript",
-      "verdict": "wrong",
-      "detail": "orders orders is high confidence despite unread write"
+      "verdict": "in doubt",
+      "detail": "orders orders is unread"
     },
     {
       "case": "one-write-unread-in-a-loop",
