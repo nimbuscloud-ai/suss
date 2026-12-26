@@ -524,6 +524,22 @@ facts alone can fill a demand, the notes miss the rows behind it,
 because no question led there, so `resolutionProgram` refuses such
 rules.
 
+The notes also miss a value that a rule read from one fact and then
+looked for in another that isn't there. In
+`answer(x, m) <- asked(x), reads(x, o), imports(o, m)`, `o` is in no
+derived row until something imports it. A cache that keeps the answer
+has to know about `o`, since a later run may add that import. For such a
+caller, `notingLookups(program, asking)` adds this rule:
+
+```
+lookedUp:imports:bf(o) <- asked(x), reads(x, o)
+```
+
+Its rows are noted like a demand's, so the walk from the question gets
+to `o`. It adds a rule for each fact a body looks up by a value that
+only other facts gave it. A value from the question, a demand or an
+answer is in a noted row already.
+
 An answer stays after a clear, and a note on it would keep all the rows
 it leads to in memory. So call `forget` when you clear, and start the
 next questions with a new `LeadNotes`.
