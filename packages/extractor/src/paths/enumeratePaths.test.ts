@@ -1400,6 +1400,23 @@ describe("enumerateStructuredPaths, callbacks a statement runs", () => {
     ]);
   });
 
+  it("doesn't split the statement's own terminal on a function it gives back", () => {
+    const [outer, first, second, last] = [ret(), ret(), ret(), ret()];
+    const later = [
+      mkIf(cond("a"), [first], null),
+      mkIf(cond("b"), [second], null),
+      last,
+    ];
+    const result = enumerateStructuredPaths({
+      statements: [{ ...outer, later: [later] }],
+      terminalsByStmt: new Map([[last, ["inner"]]]),
+    });
+    expect(pathSigs(result.byTerminal.get("inner"))).toEqual([
+      "negative:earlyReturn:a ∧ negative:earlyReturn:b",
+    ]);
+    expect(result.fallthrough).toEqual([]);
+  });
+
   it("lets the enclosing flow continue past a return written in a callback", () => {
     const statements: S[] = [
       withCallbacks(opq(), [mkIf(cond("res.ok"), [ret()], null), opq()]),
@@ -1616,5 +1633,318 @@ describe("enumerateStructuredPaths, marks a path passes", () => {
     expect(degraded.degraded).not.toBeNull();
     expect(degraded.marks.get("T0")).toEqual([[]]);
     expect(degraded.fallthroughMarks).toEqual([[]]);
+  });
+});
+
+describe("enumerateStructuredPaths, blocks that a path jumps out of", () => {
+  const block = (site: string, ...body: S[]): S => ({
+    kind: "block",
+    site,
+    body,
+    exitKind: exitOfList(body),
+  });
+  const leave = (site?: string): S => ({
+    kind: "exit",
+    exit: "leave",
+    ...(site === undefined ? {} : { site }),
+    exitKind: null,
+  });
+
+  /** The paths to each of these statements, in the order given. */
+  const pathsTo = (
+    statements: S[],
+    ...terminals: S[]
+  ): (readonly string[])[] => {
+    const { byTerminal } = enumerateStructuredPaths({
+      statements,
+      terminalsByStmt: new Map(
+        terminals.map((stmt, at) => [stmt, [`T${at}`]] as const),
+      ),
+    });
+    return terminals.map((_, at) => pathSigs(byTerminal.get(`T${at}`)));
+  };
+
+  it("goes on after the block, and skips the rest of it", () => {
+    const [skipped, after] = [opq(), ret()];
+    const body = block("A", mkIf(cond("a"), [leave("A")], null), skipped);
+    expect(pathsTo([body, after], skipped, after)).toEqual([
+      ["negative:explicit:a"],
+      ["<unconditional>"],
+    ]);
+  });
+
+  it("gets past a block that returns only by jumping out of it", () => {
+    const [inside, after] = [ret(), ret()];
+    const body = block("A", mkIf(cond("a"), [leave("A")], null), inside);
+    expect(pathsTo([body, after], inside, after)).toEqual([
+      ["negative:explicit:a"],
+      ["positive:explicit:a"],
+    ]);
+  });
+
+  it("jumps out of the block it refers to, past the ones inside it", () => {
+    const [rest, after] = [opq(), ret()];
+    const inner = block(
+      "B",
+      mkIf(cond("a"), [leave("A")], [mkIf(cond("b"), [leave("B")], [ret()])]),
+    );
+    expect(pathsTo([block("A", inner, rest), after], rest, after)).toEqual([
+      ["negative:explicit:a ∧ positive:explicit:b"],
+      ["negative:explicit:a ∧ positive:explicit:b", "positive:explicit:a"],
+    ]);
+  });
+
+  it("skips what runs once a loop is through when the loop breaks out", () => {
+    const search = mkLoop("x of xs", [mkIf(cond("found"), [leave("A")], null)]);
+    const [missing, after] = [thr(), ret()];
+    expect(
+      pathsTo([block("A", search, missing), after], missing, after),
+    ).toEqual([
+      ["negative:explicit:loop exited via break: x of xs"],
+      [
+        "positive:explicit:some iteration of: x of xs ∧ positive:explicit:found",
+      ],
+    ]);
+  });
+
+  it("goes on as one path when a loop breaks out and nothing ends the unit", () => {
+    const search = mkLoop("x of xs", [mkIf(cond("found"), [leave("A")], null)]);
+    const [missing, after] = [opq(), ret()];
+    expect(
+      pathsTo([block("A", search, missing), after], missing, after),
+    ).toEqual([
+      ["negative:explicit:loop exited via break: x of xs"],
+      ["<unconditional>"],
+    ]);
+  });
+
+  it("keeps the mark that only one way past the loop has", () => {
+    const search = mkLoop("x of xs", [mkIf(cond("found"), [leave("A")], null)]);
+    const [status, after] = [opq(), ret()];
+    const { marks } = enumerateStructuredPaths({
+      statements: [block("A", search, status), after],
+      terminalsByStmt: new Map([[after, ["T0"]]]),
+      marksByStmt: new Map([[status, ["404"]]]),
+    });
+    expect(marks.get("T0")).toEqual([["404"], []]);
+  });
+
+  it("ends the path at a jump that only ends a round", () => {
+    const [send, after] = [opq(), ret()];
+    const rounds = mkLoop("x of xs", [mkIf(cond("a"), [leave()], null), send]);
+    expect(pathsTo([rounds, after], send, after)).toEqual([
+      ["positive:explicit:some iteration of: x of xs ∧ negative:explicit:a"],
+      ["<unconditional>"],
+    ]);
+  });
+
+  it("takes a jump out of a callback to the end of the block around the call", () => {
+    const [rest, after] = [opq(), ret()];
+    const call: S = {
+      ...opq(),
+      callbacks: [[mkIf(cond("a"), [leave("A")], [ret()])]],
+    };
+    expect(pathsTo([block("A", call, rest), after], rest, after)).toEqual([
+      ["negative:explicit:a"],
+      ["<unconditional>"],
+    ]);
+  });
+
+  it("jumps out of a case in the middle of it", () => {
+    const [rest, after] = [opq(), ret()];
+    const cases = mkSwitch([
+      group("k === 1", true, [mkIf(cond("a"), [leave("A")], null), rest]),
+      group(null, false, [opq()]),
+    ]);
+    expect(pathsTo([block("A", cases), after], rest, after)).toEqual([
+      ["positive:explicit:k === 1 ∧ negative:explicit:a"],
+      ["<unconditional>"],
+    ]);
+  });
+
+  it("walks a cleanup that ends the unit after a block that stays in the try", () => {
+    const cleanup = ret();
+    const guarded = (site: string): S =>
+      block(
+        "A",
+        mkTry(
+          [block("B", mkIf(cond("a"), [leave(site)], null), opq())],
+          [],
+          [cleanup],
+        ),
+      );
+    expect(pathsTo([guarded("B")], cleanup)).toEqual([
+      ["negative:explicit:a", "positive:explicit:a"],
+    ]);
+    expect(() => pathsTo([guarded("A")], cleanup)).toThrow(UnmodeledFlow);
+  });
+
+  it("goes on after a block in a loop that something else in the loop ends", () => {
+    const [send, after] = [opq(), ret()];
+    const rounds = mkLoop("x of xs", [
+      block("A", mkIf(cond("a"), [leave("A")], [ret()])),
+      send,
+    ]);
+    expect(pathsTo([rounds, after], send, after)).toEqual([
+      ["positive:explicit:some iteration of: x of xs ∧ positive:explicit:a"],
+      ["negative:earlyReturn:loop exited via return: x of xs"],
+    ]);
+  });
+
+  /** A `while True`. */
+  const endless = (...body: S[]): S => ({
+    kind: "loop",
+    condition: cond("forever"),
+    body,
+    exitKind: exitOfList(body),
+    isEndless: true,
+  });
+
+  it("gets past an endless loop only by jumping out of it", () => {
+    const [early, after] = [ret(), ret()];
+    const rounds = endless(
+      mkIf(cond("a"), [early], null),
+      mkIf(cond("b"), [leave("A")], null),
+    );
+    expect(pathsTo([rounds, after], after)).toEqual([[]]);
+    expect(pathsTo([block("A", rounds), after], after)).toEqual([
+      [
+        "positive:explicit:some iteration of: forever ∧ negative:earlyReturn:a ∧ positive:explicit:b",
+      ],
+    ]);
+  });
+
+  it("goes on after an endless loop that nothing leaves", () => {
+    const [work, after] = [opq(), ret()];
+    expect(pathsTo([endless(work), after], work, after)).toEqual([
+      ["positive:explicit:some iteration of: forever"],
+      ["<unconditional>"],
+    ]);
+  });
+});
+
+describe("enumerateStructuredPaths, a cleanup on the way out", () => {
+  /** The paths to each terminal by its name. All of them are what the function gives back. */
+  const resultsOf = (
+    statements: S[],
+    terminals: Record<string, S>,
+  ): Record<string, readonly string[]> => {
+    const { byTerminal } = enumerateStructuredPaths({
+      statements,
+      terminalsByStmt: new Map(
+        Object.entries(terminals).map(
+          ([name, stmt]) => [stmt, [name]] as const,
+        ),
+      ),
+      isResult: () => true,
+    });
+    return Object.fromEntries(
+      [...byTerminal].map(([name, paths]) => [name, pathSigs(paths)]),
+    );
+  };
+  const quit = (): S => ({ kind: "exit", exit: "quit", exitKind: "return" });
+
+  it("loses what an earlier return gives back when the cleanup returns too", () => {
+    const [early, last] = [ret(), ret()];
+    const tried = mkTry(
+      [mkIf(cond("a"), [early], null), opq()],
+      [[thr()]],
+      [last],
+    );
+    expect(resultsOf([tried], { early, last })).toEqual({
+      last: ["<unconditional>", "positive:catchBlock:catch"],
+    });
+  });
+
+  it("keeps it on the paths that get to the end of the cleanup", () => {
+    const [early, last, after] = [ret(), ret(), ret()];
+    const tried = mkTry(
+      [mkIf(cond("a"), [early], null)],
+      [],
+      [mkIf(cond("b"), [last], null)],
+    );
+    expect(resultsOf([tried, after], { early, last, after })).toEqual({
+      early: ["positive:explicit:a ∧ negative:earlyReturn:b"],
+      last: [
+        "negative:earlyReturn:a ∧ positive:explicit:b",
+        "positive:explicit:a ∧ positive:explicit:b",
+      ],
+      after: ["negative:earlyReturn:a ∧ negative:earlyReturn:b"],
+    });
+  });
+
+  it("keeps a response that was sent before the cleanup returned", () => {
+    const [early, last] = [ret(), ret()];
+    const { byTerminal } = enumerateStructuredPaths({
+      statements: [mkTry([early], [], [last])],
+      terminalsByStmt: new Map([
+        [early, ["early"]],
+        [last, ["last"]],
+      ]),
+      isResult: () => false,
+    });
+    expect([...byTerminal.keys()]).toEqual(["early", "last"]);
+  });
+
+  it("goes through an inner cleanup on the way to an outer handler", () => {
+    const thrown: S = {
+      kind: "exit",
+      exit: "throw",
+      exitKind: "throw",
+      caughtIn: [{ site: "outer", handlers: [0], surely: true }],
+    };
+    const handled = ret();
+    const around = (cleanup: S): S => ({
+      ...mkTry([mkTry([thrown], [], [cleanup])], [[handled]], null),
+      site: "outer",
+    });
+    const [log, last] = [opq(), ret()];
+    expect(resultsOf([around(log)], { log, handled })).toEqual({
+      log: ["<unconditional>"],
+      handled: ["<unconditional>", "positive:catchBlock:catch"],
+    });
+    expect(resultsOf([around(last)], { last, handled })).toEqual({
+      last: ["<unconditional>"],
+      handled: ["positive:catchBlock:catch"],
+    });
+  });
+
+  it("goes through the cleanup when a round ends inside the try", () => {
+    const log = opq();
+    const rounds = mkLoop("x of xs", [
+      mkTry([mkIf(cond("done"), [brk()], null)], [], [log]),
+    ]);
+    expect(resultsOf([rounds], { log })).toEqual({
+      log: [
+        "positive:explicit:some iteration of: x of xs ∧ negative:explicit:done",
+        "positive:explicit:some iteration of: x of xs ∧ positive:explicit:done",
+      ],
+    });
+  });
+
+  it("leaves a loop inside the try without going through the cleanup", () => {
+    const log = opq();
+    const rounds = mkLoop("x of xs", [mkIf(cond("done"), [brk()], null)]);
+    expect(resultsOf([mkTry([rounds], [], [log])], { log })).toEqual({
+      log: ["<unconditional>"],
+    });
+  });
+
+  it("runs no handler and no cleanup after the process ended", () => {
+    const [stop, handled, log] = [quit(), opq(), opq()];
+    const tried = mkTry([mkIf(cond("a"), [stop], null)], [[handled]], [log]);
+    expect(resultsOf([tried], { stop, handled, log })).toEqual({
+      stop: ["positive:explicit:a"],
+      handled: ["positive:catchBlock:catch"],
+      log: ["negative:earlyReturn:a", "positive:catchBlock:catch"],
+    });
+  });
+
+  it("goes on after a callback that ends the process, since it may run later", () => {
+    const after = ret();
+    const closing: S = { ...opq(), callbacks: [[quit()]] };
+    expect(resultsOf([closing, after], { after })).toEqual({
+      after: ["<unconditional>"],
+    });
   });
 });
