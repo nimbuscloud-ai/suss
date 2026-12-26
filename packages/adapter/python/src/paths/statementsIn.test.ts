@@ -460,6 +460,52 @@ describe("a with", () => {
   });
 });
 
+describe("a loop that never ends by itself", () => {
+  it("is left through a break, also one in a try", async () => {
+    expect(
+      await returnsOf(
+        "while True:",
+        "    if a:",
+        "        break",
+        "return 200",
+      ),
+    ).toEqual({ "return 200": [""] });
+    expect(
+      await returnsOf(
+        "while True:",
+        "    try:",
+        "        read()",
+        "        break",
+        "    finally:",
+        "        done()",
+        "return 200",
+      ),
+    ).toEqual({ "return 200": [""] });
+  });
+
+  it("has no path past it when nothing breaks out of it", async () => {
+    expect(
+      await returnsOf(
+        "while True:",
+        "    if a:",
+        "        return 404",
+        "return 200",
+      ),
+    ).toEqual({
+      "return 404": ["some iteration of: True and a"],
+      "return 200": [],
+    });
+  });
+});
+
+describe("an assert", () => {
+  it("leaves the paths after it as they are", async () => {
+    expect(await returnsOf('assert a, "no a"', "return 200")).toEqual({
+      "return 200": [""],
+    });
+  });
+});
+
 describe("a loop's else", () => {
   it("runs whenever the loop has no break of its own", async () => {
     expect(
