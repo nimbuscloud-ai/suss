@@ -28,6 +28,15 @@ A router can be built in one chain, kept in a variable that is assigned again, o
 
 `nest` joins paths the way axum does: `/` in a router nested under `/orders` is `/orders`, and not `/orders/`.
 
+A utoipa-axum `OpenApiRouter` is read too. Its `.routes(routes!(list, create))` lists handlers, and suss takes the method and the path of each from its attribute:
+
+```rust
+#[utoipa::path(get, path = "/orders", responses((status = 200, body = Vec<Order>)))]
+async fn list() -> Json<Vec<Order>> { .. }
+```
+
+Two handlers with different paths in one `routes!` both serve both paths, which is what utoipa-axum registers. The statuses still come from what the handler returns. suss doesn't compare them with the ones the attribute lists.
+
 ## Responses
 
 axum turns the value a handler returns into a response. suss reads the status from the value, on each path through the handler:
@@ -55,7 +64,8 @@ An extractor in an `Option` or a `Result` hands the failure to the handler, and 
 ## What it can't read
 
 - A layer. A `from_fn` layer that sends 401 is left out, and so is a tower layer.
-- A link this pack doesn't know, such as `.routes(routes!(..))` from utoipa-axum or `on(MethodFilter::PUT, h)`. suss lists it as a route without a path and says which call it is.
+- A link this pack doesn't know, such as `on(MethodFilter::PUT, h)`. suss lists it as a route without a path and says which call it is.
+- A handler in `routes!(..)` that has no `utoipa::path` attribute suss can read, as when a macro of the project writes it. suss lists the handler without a path.
 - Routes added to a router that is kept in a struct's field, as in `self.router = self.router.route("/a", get(h))`, or to a parameter of a function that nothing in the project calls. suss doesn't list these routes at all yet, and it doesn't say that it left them out.
 - Which routes were added to which router when a function that returns one is called twice. suss reads both routers as one, so each gets the routes that were added to the other.
 - What a `fallback` sends. The routes say that something else may serve a path none of them has.

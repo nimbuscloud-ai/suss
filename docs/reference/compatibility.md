@@ -85,7 +85,7 @@ One run reads every crate under the folder. Each route has the statuses its hand
 | What a handler calls | A summary covers the route and its handler. suss doesn't list the functions a handler calls, or its database queries and outgoing requests. |
 | Test code | suss leaves out the `tests`, `benches` and `examples` crates. The run counts their files, and `check` lists the count under `Not read`. |
 | Build scripts and generated code | suss doesn't run Cargo, so it never sees what a `build.rs` writes. A route a macro writes is only found when suss knows the macro. |
-| A route suss can't place | A route on a router that suss loses track of is listed without a path, and so is one registered with `routes!` from utoipa-axum. The [axum pack](../../packages/framework/axum/README.md#what-it-cant-read) lists the routes it doesn't find at all. |
+| A route suss can't place | A route on a router that suss loses track of is listed without a path. The [axum pack](../../packages/framework/axum/README.md#what-it-cant-read) lists the routes it doesn't find at all. |
 | A second run | suss reads the whole project again. The extraction cache doesn't cover Rust yet. |
 | `suss ask "why does ..."` | "Why does a name resolve to a target" isn't supported. |
 | `suss infer stub` | It can't draft a stub for a Rust project yet. |

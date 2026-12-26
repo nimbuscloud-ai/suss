@@ -394,4 +394,25 @@ describe("attributes", () => {
       expect.objectContaining({ path: "depot", form: "opaque" }),
     ]);
   });
+
+  it("states the arguments that parse of an attribute that writes a type among them", async () => {
+    const at = await expressionFacts(
+      [
+        "#[courier::route(",
+        "    get,",
+        "    sends((status = 200, body = Vec<Parcel>)),",
+        '    path = "/parcels",',
+        ")]",
+        "fn parcels() {}",
+        "",
+      ].join("\n"),
+    );
+    expect(
+      at.rows("callArg").map(([, position, value]) => [position, value]),
+    ).toEqual([["0", "get"]]);
+    expect(
+      at.rows("callKeywordArg").map(([, name, value]) => [name, value]),
+    ).toEqual([["path", '"/parcels"']]);
+    expect(at.rows("decoratedWith")).toHaveLength(1);
+  });
 });

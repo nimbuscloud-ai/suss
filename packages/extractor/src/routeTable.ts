@@ -10,7 +10,13 @@
  * as `createBrowserRouter([{ path, element }])` writes them.
  */
 
-import type { CallOps, Imported, ModuleOps, ValueOps } from "./ops.js";
+import type {
+  CallOps,
+  Imported,
+  ModuleOps,
+  ReceiverOrigin,
+  ValueOps,
+} from "./ops.js";
 
 /** What a route table's entries are called and what each one does, as one library writes them. */
 export interface RouteTableDeclaration {
@@ -266,7 +272,8 @@ export type RouteRole =
   | FragmentRole
   | ReplayRole
   | IncludeRole
-  | MountRole;
+  | MountRole
+  | HandlersRole;
 
 /**
  * One link of a route builder chain, such as gorilla/mux's `HandleFunc`,
@@ -541,6 +548,28 @@ export interface MountRole {
   readonly prefix?: "inFront" | "replaces";
   /** What a path written as no value means at the mount. Unset reads it as `unreadable`. */
   readonly noValue?: NoValue;
+}
+
+/**
+ * An entry that is handed a list of handlers, each with its methods and
+ * its path in a decorator of its own. utoipa-axum writes
+ * `.routes(routes!(list, create))` over functions that have
+ * `#[utoipa::path(get, path = "/orders")]`. Each path in the list serves
+ * every handler in it, and an empty path is `/`. A handler whose methods
+ * or path don't read is unread.
+ */
+export interface HandlersRole {
+  readonly role: "handlers";
+  /** The argument with the list, and the call whose own arguments are the handlers. More calls can be chained on that one. */
+  readonly list: { readonly at: number; readonly madeBy: ReceiverOrigin };
+  readonly decorator: ReceiverOrigin;
+  /** The method each word means as an argument of the decorator, GET for `get`. */
+  readonly methods: Readonly<Record<string, string>>;
+  /** The call that several of those words are written in, as `method(get, head)` is. */
+  readonly several?: string;
+  readonly path: readonly EntryPick[];
+  /** What the decorator writes in front of its path. */
+  readonly prefix?: EntryPick;
 }
 
 /** Which table a root or a mount refers to. */

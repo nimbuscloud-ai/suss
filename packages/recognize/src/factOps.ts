@@ -1389,6 +1389,11 @@ class FactValue implements ValueOps {
           .map((row) => factValueOps(String(row[1]), this.facts));
   }
 
+  decorators(): readonly Decorator[] {
+    const found = functionBehind(this.key, this.facts);
+    return found === null ? [] : decoratorsOn(found, this.facts);
+  }
+
   marked(word: string): boolean {
     const found = functionBehind(this.key, this.facts);
     return found !== null && marks(found, word, this.facts);
@@ -2579,22 +2584,10 @@ class FactModule implements ModuleOps {
 
   decorated(): readonly DecoratedDefinition[] {
     return (this.written.decorated?.() ?? []).flatMap(({ key, name }) => {
-      const decorators = inSourceOrder(
-        this.facts.db
-          .lookup("decoratedWith", 0, key)
-          .map((row) => String(row[1])),
-      );
+      const decorators = decoratorsOn(key, this.facts);
       return decorators.length === 0
         ? []
-        : [
-            {
-              definition: factValueOps(key, this.facts),
-              name,
-              decorators: decorators.map((decorator) =>
-                decoratorAt(decorator, this.facts),
-              ),
-            },
-          ];
+        : [{ definition: factValueOps(key, this.facts), name, decorators }];
     });
   }
 
@@ -2625,6 +2618,13 @@ class FactModule implements ModuleOps {
       this.written.state?.();
     }
   }
+}
+
+/** The decorators written on the function or class at the key, in source order. */
+function decoratorsOn(key: string, source: FactSource): Decorator[] {
+  return inSourceOrder(
+    source.db.lookup("decoratedWith", 0, key).map((row) => String(row[1])),
+  ).map((decorator) => decoratorAt(decorator, source));
 }
 
 /** A decorator's expression as call ops when it is a call, and as value ops otherwise. */

@@ -5,7 +5,9 @@
 import { describe, expect, it } from "vitest";
 
 import { discoverDeclared } from "./discovery.js";
+import { imported } from "./ops.js";
 import {
+  composeAppRoutes,
   composeRoutes,
   type RouteOutcome,
   type RouteTableDeclaration,
@@ -421,6 +423,41 @@ describe("a route table's other spellings", () => {
     expect(
       outcomesOf(file({ elements: [tree], calls: [router] }), fixed),
     ).toEqual(["GET /a Home"]);
+  });
+
+  it("says an entry is unread when its role takes a list of handlers and the object has none", () => {
+    const from = imported({ from: ["docs"] });
+    const listing: RouteTableDeclaration = {
+      ...ROUTER,
+      objects: "Listed",
+      roles: {
+        Listed: {
+          role: "handlers",
+          list: { at: 0, madeBy: from },
+          decorator: from,
+          methods: { get: "GET" },
+          path: [{ keyword: "path" }],
+        },
+      },
+    };
+    const router = call(
+      "createBrowserRouter",
+      list("routes", item(object("{home}", { path: path("/") }))),
+    );
+    const { outcomes, gaps } = composeAppRoutes(listing, [
+      { module: file({ calls: [router] }), displayPath: "routes.tsx" },
+    ]);
+
+    expect(outcomes).toEqual([]);
+    expect(gaps).toEqual([
+      {
+        kind: "unread",
+        file: "routes.tsx",
+        name: "Listed",
+        at: "",
+        through: [router],
+      },
+    ]);
   });
 });
 

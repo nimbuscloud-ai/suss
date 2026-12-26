@@ -399,6 +399,16 @@ export class PathResolver {
         item,
       }));
     }
+    return this.usesNamed(reader, module, name, visible);
+  }
+
+  /** The `use` names `module` declares under `name` that `reader` can see. */
+  usesNamed(
+    reader: Reader,
+    module: RustModule,
+    name: string,
+    visible: Visible = SEES_ALL,
+  ): Extract<Found, { kind: "use" }>[] {
     return module.uses
       .filter(
         (use) =>
@@ -412,6 +422,11 @@ export class PathResolver {
         module,
         use,
       }));
+  }
+
+  /** The outside crates a glob in `module` may bring `name` in from. */
+  outsideGlobs(reader: Reader, module: RustModule, name: string): Found[] {
+    return this.throughGlobs(reader, module, name, SEES_ALL).outside;
   }
 
   /**
@@ -1434,6 +1449,29 @@ function emitFound(
   }
   ctx.db.add("binds", [key, found.key]);
   return { kind: found.kind, declaration: found.key };
+}
+
+/**
+ * States which `use` a macro's name comes from, and says whether one
+ * does. An item, a local or a module can have the same name as a macro,
+ * so only a `use` is read.
+ */
+export function emitMacroName(
+  ctx: RustFactContext,
+  written: RustNode,
+): boolean {
+  const name = written.text;
+  const inBlock = (blockNamed(ctx, written, name) ?? []).filter(
+    ({ kind }) => kind === "use",
+  );
+  const inModule = ctx.places
+    .readersAt(written)
+    .flatMap((reader) => ctx.paths.usesNamed(reader, reader.module, name));
+  const found = inBlock.length > 0 ? inBlock : inModule;
+  for (const { key } of found) {
+    ctx.db.add("binds", [nodeKey(ctx.file.path, written), key]);
+  }
+  return found.length > 0;
 }
 
 const KEYWORD_SEGMENTS: ReadonlySet<string> = new Set([

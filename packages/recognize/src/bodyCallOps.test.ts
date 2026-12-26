@@ -242,6 +242,18 @@ describe("the definitions a file writes under decorators", () => {
     ]);
   });
 
+  it("gives the decorators of the function a value settles to, and none for another value", () => {
+    const facts = source();
+    const forms = (key: string) =>
+      factValueOps(key, facts)
+        .decorators?.()
+        .map(({ form }) => form);
+
+    expect(forms("app.py:30-60")).toEqual(["call", "value"]);
+    expect(forms("app.py:70-90")).toEqual([]);
+    expect(forms("slashX")).toEqual([]);
+  });
+
   it("lists none for an adapter that lists none", () => {
     expect(
       factModuleOps("app.py", source(), { calls: () => [] }).decorated(),
