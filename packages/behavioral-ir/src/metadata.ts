@@ -250,6 +250,17 @@ export function readMountMetadata(
   return readNamespace(MountMetadataSchema, summary.metadata?.mount);
 }
 
+const UnreadWrapperSchema = z.object({
+  /** What the code calls it, `requireKey`. */
+  callee: z.string(),
+  /** What the framework calls one, "guard". */
+  kind: z.string(),
+  /** When it runs. `inside` is for one that the unit's own code hands the request to. */
+  runs: z.enum(["before", "around", "onThrow", "inside"]),
+  /** Why it may send more than its summary has, for one suss read in part. */
+  because: z.string().optional(),
+});
+
 const WrapperReferenceSchema = z.object({
   /** The file the wrapper is declared in, where its own summary is. */
   file: z.string(),
@@ -323,6 +334,8 @@ const WrapperReferenceSchema = z.object({
    * summary for one, so without this its outcomes are unread.
    */
   library: LibraryOutcomesSchema.optional(),
+  /** Set when suss couldn't read all that the wrapper does. The unit then has a gap for it. */
+  unread: UnreadWrapperSchema.optional(),
 });
 
 /**
@@ -398,6 +411,9 @@ export type RejectionReach = NonNullable<WrapperMetadata["rejections"]>;
 
 /** One wrapper as the unit it runs around refers to it. */
 export type WrapperReference = z.infer<typeof WrapperReferenceSchema>;
+
+/** What suss knows of a wrapper it couldn't read all of. */
+export type UnreadWrapper = z.infer<typeof UnreadWrapperSchema>;
 
 /**
  * A handler's wire behavior includes more than its own body.

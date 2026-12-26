@@ -137,6 +137,10 @@ Each entry repeats the conditions, because a wrapper or a filter can add one in 
 
 `metadata.servedBeside` lists what else serves requests in a route's service, such as static files, a proxy or another app. Each entry has the `file` and `line`, and a `path` when suss could read which requests it takes. `routerUnread` is set on an entry where the app or a router goes into code that suss couldn't follow, so any number of routes may be added there. `check` doesn't report a route as missing when such an entry may serve it.
 
+A wrapper that comes from a package has no summary. When suss's pack knows it, `library` has the requests it turns away, under `refuses`. `library.mayAlso` says what else it may send: `because` is the reason, and `statuses` lists the statuses when they're known.
+
+A wrapper suss couldn't read has `unread`, with what the code calls it, the framework's word for its kind, and when it runs: `before`, `around`, `onThrow`, or `inside` for one that the handler passes its request to. The route then has an [`unfollowedCall`](#unfollowedcall) gap for it.
+
 `metadata.unsettledKeys` lists the keys of a summary's bodies that suss couldn't settle, such as a pydantic model's keys under an alias generator the project wrote:
 
 ```typescript
@@ -848,27 +852,20 @@ A call into a dependency is unfollowable too, and suss doesn't record a gap for 
 
 So a gap for a call in the code always means one whose callee the project itself declares. `suss inspect` prints these under `Could not follow:`.
 
-A Next.js route also has one when `proxy.ts` or `middleware.ts` may run in front of it and suss couldn't read the function the file exports:
+A route also has one for whatever runs around its handler that suss couldn't read, such as a guard from a package the pack doesn't list:
 
 ```json
 {
   "type": "unfollowedCall",
   "consequence": "unknown",
-  "description": "The middleware file proxy.ts runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
-  "callee": "proxy.ts"
+  "description": "The middleware requireKey runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
+  "callee": "requireKey"
 }
 ```
 
-A NestJS route has one for each interceptor, exception filter, middleware and pipe of the project that runs on it, since suss doesn't read those yet. A package's guard or pipe has one too when the pack doesn't list it:
-
-```json
-{
-  "type": "unfollowedCall",
-  "consequence": "unknown",
-  "description": "The pipe TrimPipe runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary",
-  "callee": "TrimPipe"
-}
-```
+- Express and Hono: middleware and error handlers, and what a handler passes its request to.
+- NestJS: the same, and the project's own interceptors, exception filters and pipes, which suss doesn't read yet.
+- Next.js: `proxy.ts` or `middleware.ts`.
 
 A Ruby file's `module-init` also lists a call that lands in the project from inside a block the file hands to another method as it loads, such as a Rake `task` or a `transaction`, because that method decides whether the block runs.
 

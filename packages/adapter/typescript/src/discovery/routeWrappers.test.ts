@@ -18,6 +18,7 @@ const AROUND = `
   export class AnyRescue {}
   export class Maintenance {}
   export function audit(req: unknown, res: unknown, next: () => void) { next(); }
+  export function trace(req: unknown, res: unknown, next: () => void) { next(); }
   export function onError(err: unknown, req: unknown, res: unknown, next: () => void) {}
   export const gates = [TokenGate, new RoleGate("admin")];
   export const Admin = () => both(Gates(new RoleGate("admin")));
@@ -44,7 +45,7 @@ const IMPORTS = `
 
 const BOOT = (body: string, imports = "") => `
   import { AppFactory } from "@acme/web";
-  import { audit, AnyRescue, Maintenance, onError, RoleGate, Timer, TokenGate, Trim } from "./around";
+  import { audit, AnyRescue, Maintenance, onError, RoleGate, Timer, TokenGate, trace, Trim } from "./around";
   import helmet from "helmet";
   ${imports}
   export async function boot() {
@@ -152,18 +153,14 @@ describe("what runs around a decorated route, listed by a decorator", () => {
     });
   });
 
-  it("leaves a gap for each one it doesn't read, once", () => {
+  it("marks each one it doesn't read, and lists it once", () => {
     const route = routeWith(
       "@Get() @Gates(RoleGate, RoleGate) @Recorders(Timer) @Rescues(AnyRescue) go() {}",
     );
-    expect(route?.routeUnfollowed).toEqual([
-      { callee: "RoleGate", reason: "unreadBeforeRoute", wrapperKind: "gate" },
-      {
-        callee: "Timer",
-        reason: "unreadAroundRoute",
-        wrapperKind: "recorder",
-      },
-      { callee: "AnyRescue", reason: "unreadOnError", wrapperKind: "rescue" },
+    expect(route?.routeWrappers?.map(({ unread }) => unread)).toEqual([
+      { callee: "RoleGate", kind: "gate", runs: "before" },
+      { callee: "Timer", kind: "recorder", runs: "around" },
+      { callee: "AnyRescue", kind: "rescue", runs: "onThrow" },
     ]);
   });
 });
@@ -224,15 +221,18 @@ describe("what runs on a route's parameters", () => {
     expect(around(members)).toEqual(expected);
   });
 
-  it("leaves a gap for a version the pack doesn't cover", () => {
+  it("counts as unread at a version the pack doesn't cover", () => {
     const route = routeWith(
       '@Get() go(@Param("id", WholeNumber) id: number) {}',
       { version: "^5.0.0" },
     );
     expect(route?.routeWrappers).toEqual([
-      { file: "@acme/web", name: "check WholeNumber" },
+      {
+        file: "@acme/web",
+        name: "check WholeNumber",
+        unread: { callee: "WholeNumber", kind: "check", runs: "before" },
+      },
     ]);
-    expect(route?.routeUnfollowed).toHaveLength(1);
   });
 });
 
@@ -457,9 +457,9 @@ describe("the middleware in front of a route", () => {
       on("Dogs.dogs"),
     ],
     [
-      "several, in order, without a package's",
+      "several, in order, with a package's the pack doesn't list",
       "table.apply(audit, helmet(), Maintenance).forRoutes(Dogs);",
-      ["Dogs.dogs: middleware audit, Maintenance"],
+      ["Dogs.dogs: middleware audit, middleware helmet, Maintenance"],
     ],
     [
       "a chain kept in a constant",
@@ -507,12 +507,12 @@ describe("the middleware in front of a route", () => {
     ["a function", "app.use(audit);", ["middleware audit"]],
     [
       "each call of a chain, on the server too",
-      "app.server().use(audit).use(new Maintenance());",
-      ["middleware audit", "Maintenance"],
+      "app.server().use(audit).use(trace);",
+      ["middleware audit", "middleware trace"],
     ],
     [
       "one for the whole path of the route",
-      'app.setGlobalPrefix("api"); app.use("/api/cats", audit); app.use("/cats", new Maintenance());',
+      'app.setGlobalPrefix("api"); app.use("/api/cats", audit); app.use("/cats", trace);',
       ["middleware audit"],
     ],
     [
@@ -521,8 +521,13 @@ describe("the middleware in front of a route", () => {
       ["middleware audit"],
     ],
     [
-      "nothing for an error handler or a package's",
+      "a package's, and nothing for an error handler",
       "app.use(onError, helmet());",
+      ["middleware helmet"],
+    ],
+    [
+      "nothing for a value that can't be a function",
+      'app.use("/docs", 1); app.use(new Maintenance());',
       [],
     ],
   ])("lists %s that the application takes itself", (_, body, expected) => {
@@ -537,9 +542,9 @@ describe("the middleware in front of a route", () => {
       wrappersByRoute(CATS, {
         files: {
           ...app.files,
-          "/app/main.ts": BOOT("app.use(new Maintenance());"),
+          "/app/main.ts": BOOT("app.use(trace);"),
         },
       })["Dogs.dogs"],
-    ).toEqual(["Maintenance", "middleware audit"]);
+    ).toEqual(["middleware trace", "middleware audit"]);
   });
 });

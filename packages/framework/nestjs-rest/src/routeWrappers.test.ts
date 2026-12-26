@@ -613,6 +613,7 @@ describe("the middleware a NestJS application takes itself", () => {
         import helmet from "helmet";
         import { json } from "express";
         import rateLimit from "express-rate-limit";
+        import guard from "a-guard";
         import { requireLogin, requireRole, onError, limiter } from "./login";
         import { audit } from "./around";
         ${MAIN.replace("BODY", body)}`,
@@ -773,6 +774,41 @@ describe("the middleware a NestJS application takes itself", () => {
     expect(
       await around("@Get() go() {}", { ...app, installed: false }),
     ).toEqual([LOGIN, "middleware Maintenance"]);
+  });
+
+  /** What the route sends and what it says it's missing, with this in front of it. */
+  const behind = async (body: string) => {
+    const [route] = await summariesOf(
+      '@Controller("cats") export class CatsController { @Get() go() { return []; } }',
+      started(body, {
+        "app.module.ts": `
+          import { Module } from "@nestjs/common";
+          import { CatsController } from "./cats.controller";
+          @Module({ controllers: [CatsController] })
+          export class AppModule {}`,
+      }),
+    );
+    return {
+      statuses: route?.transitions.map(({ output }) =>
+        output.type === "response" && output.statusCode?.type === "literal"
+          ? output.statusCode.value
+          : null,
+      ),
+      gaps: route === undefined ? [] : gapsOn(route),
+    };
+  };
+
+  it("has what a package's middleware sends, and nothing for one that lets every request through", async () => {
+    expect(
+      await behind("app.use(helmet(), limiter); app.use(json());"),
+    ).toEqual({ statuses: [429, 200], gaps: [] });
+  });
+
+  it("says that a package's middleware may respond when no list has it", async () => {
+    expect(await behind("app.use(guard());")).toEqual({
+      statuses: [200],
+      gaps: ["middleware guard"],
+    });
   });
 });
 

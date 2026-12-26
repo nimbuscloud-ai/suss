@@ -199,12 +199,12 @@ libraryWrappers?: Array<{
   method?: string;
   versions: { library: string; versions: string };
   refuses: LibraryRefusal[];
-  mayAlso?: string;
+  mayAlso?: { because: string; statuses?: number[] };
   turnedOffBy?: string[];
 }>
 ```
 
-`libraryWrappers` is a field of the pack, next to `discovery`. It lists the guards, pipes and middleware that come with a library and turn requests away, with the statuses they send. Their code isn't in the project, so suss can't read them. Hono's `basicAuth` sends a 401:
+`libraryWrappers` is a field of the pack, next to `discovery`. It lists the guards, pipes and middleware that come with a library, with the statuses they send. Their code isn't in the project, so suss can't read them. Hono's `basicAuth` sends a 401:
 
 ```ts
 app.use("/admin/*", basicAuth({ username, password }));
@@ -232,14 +232,37 @@ Each route under `/admin/` gets a 401 outcome, with `when` as its condition. If 
 
 | Field | What it does | Default |
 |---|---|---|
-| `module`, `name` | The module and the export, as the project imports them. | required |
-| `method` | The method that gives the wrapper, for one built in steps: `build` in `new ParseFilePipeBuilder().addValidator(...).build()`. | unset |
+| `module`, `name` | The module and the export, as the project imports them. `default` is what the module itself is, as in `cors()`. `*` is any export of the module. | required |
+| `method` | The method that gives the wrapper, for one built in steps: `build` in `new ParseFilePipeBuilder().addValidator(...).build()`. `*` is any method. | unset |
 | `versions` | The versions this was checked with. | required |
 | `refuses` | Each way it turns a request away, in the order it checks them. An empty list is for one that never responds. | required |
-| `mayAlso` | Why it may send something else, such as "a passport strategy can send another status". The route keeps a gap with that reason. | unset, when the list is all it sends |
+| `mayAlso` | What else it may send, and why. See below. | unset, when the list is all it sends |
 | `turnedOffBy` | The library's decorators that can turn it off for a route, `SkipThrottle` for NestJS's `ThrottlerGuard`. What it sends is low confidence on a route that has one. | unset |
 
 An export whose statuses changed has an entry for each range of versions. When suss doesn't know which version the project runs, every entry applies. What they disagree on is low confidence, and the reason says which versions send which status.
+
+##### One that isn't on the list
+
+A route gets a gap for each guard or middleware that suss can't read and the pack doesn't list. Any redirect or failure is then in doubt on that route. A client that handles a 401 there gets a `deadConsumerBranch` at low confidence at most. So list the middleware that never responds too, such as `cors`, with an empty `refuses`.
+
+##### What it may also send
+
+Some middleware sends a status that nothing in the project's code points at. `express.json()` sends a 400 for a body it can't parse:
+
+```ts
+{
+  module: "express",
+  name: "json",
+  versions: { library: "express", versions: ">=4.16.0 <6.0.0" },
+  refuses: [],
+  mayAlso: {
+    because: "a body it can't parse gets a 400, and one that's too large a 413",
+    statuses: [400, 413],
+  },
+}
+```
+
+The route doesn't get these as outcomes, so `check` doesn't ask a client to handle them. A client that does handle one is right to. When the library's source doesn't say which statuses they are, leave out `statuses`. The route then has a gap with the reason.
 
 ##### What a refusal says
 
@@ -249,8 +272,8 @@ An export whose statuses changed has an entry for each range of versions. When s
 | `status` | The status it sends. | required |
 | `statusFrom` | The argument that sets another status, `{ at: 0, property: ["statusCode"] }`. | unset |
 | `replacedBy` | Arguments that replace the whole response, such as a `handler` function. | unset |
-| `onlyWith` | An argument it needs before it turns anything away. `is` gives the value that counts. | unset |
-| `offWith` | An argument that turns it off, as `auto_error=False` does in FastAPI. | unset |
+| `onlyWith` | An argument it needs before it turns anything away. `is` gives the value that counts, and `isFunction` counts a function alone. | unset |
+| `offWith` | An argument that turns it off, as `auto_error=False` does in FastAPI, or a list of them. | unset |
 | `raises` | The class it throws, then the classes that one extends. By status, `{ 400: [...], 422: [...] }`, where the status picks the class. | unset, for one that writes the response itself |
 | `statusFields` | The fields of the exception that have the status, for an error handler that sends `err.status`. | unset |
 

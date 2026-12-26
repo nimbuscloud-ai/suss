@@ -152,6 +152,7 @@ export {
 } from "./libraryEnvReads.js";
 export {
   doubtedOutcomes,
+  type LibraryMaySend,
   type LibraryRefusal,
   type LibraryRefusals,
   type LibraryWrapper,
@@ -159,7 +160,9 @@ export {
   libraryOutcomes,
   type PassedArgument,
   type PassedValue,
+  referenceWithoutFunction,
   refusalRaised,
+  type WrapperFound,
 } from "./libraryWrappers.js";
 export { stampModuleImports } from "./moduleImports.js";
 export { type ModuleInitOptions, moduleInitStructure } from "./moduleInit.js";

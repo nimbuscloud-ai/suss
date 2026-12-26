@@ -12,6 +12,7 @@ import { contractStatusGaps } from "./contractStatusGaps.js";
 import {
   doubtedOutcomes,
   libraryOutcomes,
+  referenceWithoutFunction,
   refusalRaised,
 } from "./libraryWrappers.js";
 
@@ -19,6 +20,7 @@ import type {
   BehavioralSummary,
   LibraryOutcomes,
   Transition,
+  UnreadWrapper,
   WrapperReference,
 } from "@suss/behavioral-ir";
 import type { ArgumentPlace } from "./framework.js";
@@ -146,10 +148,30 @@ describe("libraryOutcomes", () => {
   });
 
   it("keeps why the pack's list isn't all of it", () => {
-    const mayAlso = "a passport strategy can send another status";
+    const mayAlso = { because: "a passport strategy can send another status" };
     expect(outcomes([{ ...BASIC_AUTH, mayAlso }])).toMatchObject({
       refuses: [{ status: 401 }],
       mayAlso,
+    });
+  });
+
+  it("keeps the statuses beside the reason, when the pack lists them", () => {
+    const mayAlso = {
+      because: "a strategy may redirect the browser",
+      statuses: [302],
+    };
+    expect(outcomes([{ ...BASIC_AUTH, mayAlso }])?.mayAlso).toEqual(mayAlso);
+  });
+
+  it("leaves the statuses out once an argument it can't read may change one", () => {
+    const [entry] = refusing({ replacedBy: [OPTION] });
+    const mayAlso = { because: "a strategy may redirect", statuses: [302] };
+    const read = outcomes([{ ...entry, mayAlso } as LibraryRefusals], {
+      option: UNREAD,
+    });
+    expect(read?.mayAlso).toEqual({
+      because:
+        "a strategy may redirect, and suss couldn't read `options`, which may change this response",
     });
   });
 
@@ -219,7 +241,7 @@ describe("libraryOutcomes", () => {
         outcomes(refusing({ statusFrom: OPTION }), { option: UNREAD }),
       ).toEqual({
         refuses: [{ when: "it's turned away", status: 401, doubt: reason }],
-        mayAlso: reason,
+        mayAlso: { because: reason },
       });
     });
   });
@@ -257,7 +279,7 @@ describe("libraryOutcomes", () => {
         outcomes(refusing({ replacedBy: [OPTION] }), { option: UNREAD }),
       ).toEqual({
         refuses: [{ when: "it's turned away", status: 401, doubt: reason }],
-        mayAlso: reason,
+        mayAlso: { because: reason },
       });
     });
   });
@@ -359,7 +381,9 @@ describe("libraryOutcomes", () => {
             "suss couldn't read `options`, which may change this response or turn it off",
         },
       ],
-      mayAlso: "suss couldn't read `options`, which may change this response",
+      mayAlso: {
+        because: "suss couldn't read `options`, which may change this response",
+      },
     });
   });
 
@@ -423,7 +447,7 @@ describe("doubtedOutcomes", () => {
         { when: "a field is wrong", status: 400 },
         { when: "a field is missing", status: 422, doubt: "it may be off" },
       ],
-      mayAlso: "a plugin can send another status",
+      mayAlso: { because: "a plugin can send another status" },
     };
     expect(doubtedOutcomes(sent, "the class may have no rules")).toEqual({
       refuses: [
@@ -438,7 +462,7 @@ describe("doubtedOutcomes", () => {
           doubt: "it may be off, and the class may have no rules",
         },
       ],
-      mayAlso: "a plugin can send another status",
+      mayAlso: { because: "a plugin can send another status" },
     });
   });
 });
@@ -721,7 +745,8 @@ describe("a route behind a library's wrapper", () => {
   });
 
   it("keeps a gap that says why the wrapper may send something else", () => {
-    const mayAlso = "a passport strategy can send another status";
+    const because = "a passport strategy can send another status";
+    const mayAlso = { because };
     const guard = applied(BASIC_AUTH, outcomes([{ ...BASIC_AUTH, mayAlso }]));
     const composedRoute = composed(route([guard, guard]));
 
@@ -731,14 +756,102 @@ describe("a route behind a library's wrapper", () => {
         callee: "basicAuth",
         conditions: [],
         consequence: "unknown",
-        description: `The library's basicAuth runs before this route's handler, and ${mayAlso}. Any other response it sends is missing from this summary`,
+        description: `The library's basicAuth runs before this route's handler, and ${because}. Any other response it sends is missing from this summary`,
       },
     ]);
   });
 
-  it("leaves the route as it is for an export the pack doesn't cover on this version", () => {
-    const unread = applied(BASIC_AUTH, null);
+  it("keeps no gap where the pack lists every status the wrapper may send", () => {
+    const mayAlso = { because: "a strategy may redirect", statuses: [302] };
+    const guard = applied(BASIC_AUTH, outcomes([{ ...BASIC_AUTH, mayAlso }]));
+    const composedRoute = composed(route([guard]));
 
-    expect(sent(composed(route([unread])))).toEqual(["200"]);
+    expect(composedRoute.gaps).toEqual([]);
+    expect(sent(composedRoute)).toEqual([`401 ${REFUSED}`, "200"]);
+  });
+
+  const requireKey = (
+    more: Partial<WrapperReference> = {},
+    runs: UnreadWrapper["runs"] = "before",
+  ): WrapperReference => ({
+    file: "src/app.ts",
+    name: "guard requireKey",
+    unread: { callee: "requireKey", kind: "guard", runs },
+    ...more,
+  });
+
+  it.each([
+    [
+      "before",
+      "The guard requireKey runs before this route's handler and may respond first.",
+    ],
+    ["around", "The guard requireKey runs around this route's handler"],
+    ["onThrow", "The guard requireKey runs when this route throws"],
+    [
+      "inside",
+      "This route's handler hands the request to the guard requireKey",
+    ],
+  ] as const)("has one gap for one nobody read that runs %s", (runs, text) => {
+    const unread = requireKey({}, runs);
+    const composedRoute = composed(route([unread, unread]));
+
+    expect(sent(composedRoute)).toEqual(["200"]);
+    expect(composedRoute.gaps.map(({ description }) => description)).toEqual([
+      expect.stringContaining(text),
+    ]);
+  });
+
+  it("says one nobody read may run when nothing says it does", () => {
+    const maybe = requireKey({ mayNotRun: "the order wasn't read" });
+
+    expect(composed(route([maybe])).gaps[0]?.description).toContain(
+      "The guard requireKey may run before this route's handler",
+    );
+  });
+
+  it("has no gap for one nobody read on another path", () => {
+    const elsewhere = requireKey({ scope: "/users/*" });
+
+    expect(composed(route([elsewhere])).gaps).toEqual([]);
+  });
+});
+
+describe("referenceWithoutFunction", () => {
+  const FOUND = {
+    reference: { file: "express-rate-limit", name: "middleware rateLimit" },
+    callee: "rateLimit",
+    kind: "middleware",
+    runs: "before",
+  } as const;
+
+  it("has what the library sends, for one the pack lists", () => {
+    const sends = { refuses: [{ when: "too many", status: 429 }] };
+    expect(referenceWithoutFunction({ ...FOUND, outcomes: sends })).toEqual({
+      ...FOUND.reference,
+      library: sends,
+    });
+  });
+
+  it("keeps one that only may respond", () => {
+    const sends = {
+      refuses: [],
+      mayAlso: { because: "a body may be too large", statuses: [413] },
+    };
+    expect(
+      referenceWithoutFunction({ ...FOUND, outcomes: sends })?.library,
+    ).toEqual(sends);
+  });
+
+  it("is nothing for one that never responds", () => {
+    expect(
+      referenceWithoutFunction({ ...FOUND, outcomes: { refuses: [] } }),
+    ).toBeNull();
+  });
+
+  it("is unread for one no pack lists", () => {
+    expect(referenceWithoutFunction({ ...FOUND, outcomes: null })).toEqual({
+      ...FOUND.reference,
+      unread: { callee: "rateLimit", kind: "middleware", runs: "before" },
+    });
   });
 });

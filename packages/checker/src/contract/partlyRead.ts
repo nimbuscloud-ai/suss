@@ -176,16 +176,43 @@ export const NO_WRAPPER_SUMMARIES: WrapperIndex = new Map();
 /** A wrapper that stops a request redirects it or refuses it, and never reports a success. */
 export const LOWEST_SENT_IN_FRONT = 300;
 
-/** The statuses a handler may send on a path no transition describes, and why. */
+/** Statuses a handler may send on a path no transition describes, and why. */
 export interface UnreadStatuses {
   /** The lowest of them. Every status from it up is in doubt. */
-  from: number;
+  readonly from: number;
   /** Why, as a reason a finding about one of those statuses gives. */
-  reason: string;
+  readonly reason: string;
+}
+
+/** Why a handler may send this status on a path no transition describes, or null when nothing puts it in doubt. */
+export function whyItMaySend(
+  doubts: readonly UnreadStatuses[],
+  status: number,
+): string | null {
+  return doubts.find(({ from }) => status >= from)?.reason ?? null;
 }
 
 /**
- * The statuses in doubt for a handler, or null when every path was read.
+ * The statuses that a library's middleware on the route may send, where
+ * its pack lists them: 400 and 413 for `express.json()`. No outcome of
+ * the route has one, since nothing in the code says whether it's sent. A
+ * client that handles one is still right to, and so is a document that
+ * declares it.
+ */
+export function librariesMaySend(
+  handler: BehavioralSummary,
+  wrappers: WrapperIndex,
+): ReadonlySet<number> {
+  const applied = readWrapperMetadata(handler)?.applied ?? [];
+  return new Set(
+    applied
+      .filter((reference) => runsOnARoutePath(handler, reference, wrappers))
+      .flatMap(({ library }) => library?.mayAlso?.statuses ?? []),
+  );
+}
+
+/**
+ * The statuses in doubt for a handler, empty when every path was read.
  * Any status, when no pack terminal matched part of what it produces or
  * one of its statuses could not be read. A redirect or a failure, when a
  * wrapper in front of it was not read, since a filter that stops a
@@ -193,90 +220,124 @@ export interface UnreadStatuses {
  * no error handler on the route surely catches, since the framework
  * turns that into a status. A call the walk could not follow in the
  * handler itself is left out, since a dependency it calls does not send
- * the response.
+ * the response, unless the handler hands the whole request to it.
  */
 export function statusesSentUnread(
   handler: BehavioralSummary,
   wrappers: WrapperIndex,
-): UnreadStatuses | null {
+): readonly UnreadStatuses[] {
   if (handler.gaps.some((gap) => gap.type === "unreadOutcome")) {
-    return {
-      from: 0,
-      reason:
-        "part of the handler could not be read, and it may send this status there",
-    };
+    return [
+      {
+        from: 0,
+        reason:
+          "part of the handler could not be read, and it may send this status there",
+      },
+    ];
   }
   if (handler.transitions.some(hasOpaqueStatus)) {
-    return {
-      from: 0,
-      reason:
-        "one of the handler's statuses could not be read, and it may be this one",
-    };
+    return [
+      {
+        from: 0,
+        reason:
+          "one of the handler's statuses could not be read, and it may be this one",
+      },
+    ];
   }
 
-  const hook = handler.gaps.find((gap) => gap.mayRespond === true);
-  if (hook !== undefined) {
-    const where = hook.at === undefined ? "" : ` at ${hook.at}`;
-    return {
-      from: LOWEST_SENT_IN_FRONT,
-      reason: `suss couldn't read what ${hook.callee ?? "a hook"}${where} does, and it runs in a hook on the route and may send this status`,
-    };
-  }
-
-  const unreadWrapper = (readWrapperMetadata(handler)?.applied ?? []).find(
-    (reference) =>
-      runsOnARoutePath(handler, reference, wrappers) &&
-      wrapperUnread(wrapperOutcomesFor(wrappers, reference)),
-  );
-  if (unreadWrapper !== undefined) {
-    return {
-      from: LOWEST_SENT_IN_FRONT,
-      reason: `suss did not read all of ${unreadWrapper.name} (${unreadWrapper.file}), which runs on the route and may send this status`,
-    };
+  const doubts: UnreadStatuses[] = handler.gaps
+    .filter((gap) => gap.mayRespond === true)
+    .map((hook) => {
+      const where = hook.at === undefined ? "" : ` at ${hook.at}`;
+      return {
+        from: LOWEST_SENT_IN_FRONT,
+        reason: `suss couldn't read what ${hook.callee ?? "a hook"}${where} does, and it runs in a hook on the route and may send this status`,
+      };
+    });
+  for (const reference of readWrapperMetadata(handler)?.applied ?? []) {
+    if (runsOnARoutePath(handler, reference, wrappers)) {
+      doubts.push(...sentUnreadBy(reference, wrappers));
+    }
   }
   if (handler.transitions.some(reachesTheFramework)) {
-    return {
+    doubts.push({
       from: 400,
       reason:
         "the handler throws something the route's error handlers don't surely catch, and the framework turns that into a status suss does not know",
-    };
+    });
   }
-  return null;
+  return doubts;
+}
+
+/** What one wrapper on the route may send that suss couldn't read. */
+function sentUnreadBy(
+  reference: WrapperReference,
+  wrappers: WrapperIndex,
+): UnreadStatuses[] {
+  const { unread, name, file } = reference;
+  if (unread?.runs === "inside") {
+    return [
+      {
+        from: 0,
+        reason: `the handler hands the request to ${name} (${file}), which suss did not read and which may send this status`,
+      },
+    ];
+  }
+  return unread !== undefined ||
+    wrapperUnread(wrapperOutcomesFor(wrappers, reference))
+    ? [
+        {
+          from: LOWEST_SENT_IN_FRONT,
+          reason: `suss did not read all of ${name} (${file}), which runs on the route and may send this status`,
+        },
+      ]
+    : [];
 }
 
 /**
  * What runs in front of a handler and sends responses suss couldn't
- * read, or null when there is none: a file the framework runs that suss
- * couldn't follow to a function, or a wrapper some of whose own responses
- * went unread. A wrapper from a library is left out, since most of them
- * never send a response.
+ * read, or null when there is none: a wrapper suss found and couldn't
+ * follow to a function, or one some of whose own responses went unread.
+ * A wrapper a pack lists is left out, since the pack says what it sends.
  */
 export function sendsUnreadInFront(
   handler: BehavioralSummary,
   wrappers: WrapperIndex,
 ): string | null {
   const unread = (readWrapperMetadata(handler)?.applied ?? []).find(
-    (reference) => {
-      const wrapper = wrapperFor(wrappers, reference);
-      return (
-        reference.unresolved === true ||
-        (wrapper !== undefined &&
-          runsOnARoutePath(handler, reference, wrappers) &&
-          (wrapper.gaps.some((gap) => gap.type === "unreadOutcome") ||
-            wrapper.transitions.some(hasOpaqueStatus)))
-      );
-    },
+    (reference) =>
+      reference.unread !== undefined ||
+      mayReplaceTheHandler(handler, reference, wrappers),
   );
   return unread === undefined ? null : `${unread.name} (${unread.file})`;
 }
 
+/** Whether a wrapper may send any response at all, a success among them, that suss couldn't read. */
+function mayReplaceTheHandler(
+  handler: BehavioralSummary,
+  reference: WrapperReference,
+  wrappers: WrapperIndex,
+): boolean {
+  if (reference.unresolved === true || reference.unread?.runs === "inside") {
+    return true;
+  }
+  const wrapper = wrapperFor(wrappers, reference);
+  return (
+    wrapper !== undefined &&
+    runsOnARoutePath(handler, reference, wrappers) &&
+    (wrapper.gaps.some((gap) => gap.type === "unreadOutcome") ||
+      wrapper.transitions.some(hasOpaqueStatus))
+  );
+}
+
 /**
- * Whether suss has the body of every response a handler sends, so that a
+ * Whether suss has the body of every success a handler sends, so that a
  * field none of them includes is one the handler never sends. It doesn't
  * when part of the handler went unread, when a throw leaves the body to
- * the framework, or when something in front sends a response suss
- * couldn't read. A shape suss couldn't settle is for the reader of the
- * shape to notice.
+ * the framework, or when something in front may send any response. A
+ * guard suss couldn't follow doesn't count, since it refuses a request
+ * and never sends the success. A shape suss couldn't settle is for the
+ * reader of the shape to notice.
  */
 export function everyBodyRead(
   handler: BehavioralSummary,
@@ -287,7 +348,9 @@ export function everyBodyRead(
     !handler.transitions.some(
       (t) => reachesTheFramework(t) || successWithoutBody(t),
     ) &&
-    sendsUnreadInFront(handler, wrappers) === null
+    !(readWrapperMetadata(handler)?.applied ?? []).some((reference) =>
+      mayReplaceTheHandler(handler, reference, wrappers),
+    )
   );
 }
 

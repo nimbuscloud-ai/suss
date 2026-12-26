@@ -300,10 +300,7 @@ export interface DiscoveredUnit {
    * call is the closure's continuation.
    */
   factoryContinuation?: number;
-  /**
-   * The functions listed before this handler that a project factory
-   * returned and the store could not follow, one stop per call.
-   */
+  /** The hooks this route sets that suss couldn't follow, or couldn't follow every call in. */
   routeUnfollowed?: UnfollowedCall[];
 }
 
@@ -562,6 +559,13 @@ export function parameterBinding(value: Node): ParameterDeclaration | null {
   }
   const outermost = outsideDestructuring(declaration);
   return Node.isParameterDeclaration(outermost) ? outermost : null;
+}
+
+const LONGEST_QUOTE = 80;
+
+/** The source of an expression, short enough to quote in a reason. */
+export function oneLineOf(node: Node): string {
+  return node.getText().replace(/\s+/g, " ").slice(0, LONGEST_QUOTE);
 }
 
 /** Where each name in a value is declared, so two values written alike in different scopes can be told apart. */

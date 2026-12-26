@@ -13,6 +13,7 @@ import { discoverDecoratedRoutes } from "./decoratedRoute.js";
 import { discoverFileConventions } from "./fileConvention.js";
 import { discoverGraphqlHookCalls } from "./graphqlHookCall.js";
 import { discoverGraphqlImperativeCalls } from "./graphqlImperativeCall.js";
+import { listingOf } from "./libraryWrapperReading.js";
 import { discoverNamedExports } from "./namedExport.js";
 import {
   discoverModuleSurface,
@@ -83,6 +84,7 @@ function runPattern(
       routeWrapperPattern,
       packMethods,
       pattern.routeOptions,
+      listingOf(libraryWrappers),
     );
   }
   if (pattern.match.type === "registrationTemplate") {

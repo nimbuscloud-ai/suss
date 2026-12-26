@@ -109,7 +109,9 @@ const RECORDED = `${wrapperRegistrationsKey(FORMS)}|${CONTROLLER}`;
 
 function registeredBy(files: Record<string, string>): string[] {
   const { index, controller } = indexFor(files);
-  return registeredAround(index, FORMS, controller).map((one) => one.callee);
+  return registeredAround(index, FORMS, controller).map(
+    ({ reference }) => reference.name,
+  );
 }
 
 describe("what the files of a run register around routes", () => {

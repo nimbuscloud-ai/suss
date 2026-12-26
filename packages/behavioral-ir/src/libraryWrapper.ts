@@ -29,11 +29,29 @@ const LibraryRefusalReadSchema = z.object({
   doubt: z.string().optional(),
 });
 
+const LibraryMayAlsoSchema = z.object({
+  /** Why it may, as part of a sentence. */
+  because: z.string(),
+  /** The statuses it may send. Absent when it may be any status a wrapper sends. */
+  statuses: z.array(z.number().int()).optional(),
+});
+
 export const LibraryOutcomesSchema = z.object({
   refuses: z.array(LibraryRefusalReadSchema),
-  /** Why it may send something else too. Absent when `refuses` is all of it. */
-  mayAlso: z.string().optional(),
+  /**
+   * What it may send that `refuses` leaves out. Absent when that is all of
+   * it. Summaries written before 0.43.0 have the reason alone.
+   */
+  mayAlso: z
+    .union([
+      LibraryMayAlsoSchema,
+      z.string().transform((because): LibraryMayAlso => ({ because })),
+    ])
+    .optional(),
 });
+
+/** What a library's wrapper may send beside the requests it surely turns away. */
+export type LibraryMayAlso = z.infer<typeof LibraryMayAlsoSchema>;
 
 /** One way a library's wrapper turns a request away, with its arguments read. */
 export type LibraryRefusalRead = z.infer<typeof LibraryRefusalReadSchema>;
@@ -41,7 +59,11 @@ export type LibraryRefusalRead = z.infer<typeof LibraryRefusalReadSchema>;
 /** What a library's wrapper sends in one place the code applies it. */
 export type LibraryOutcomes = z.infer<typeof LibraryOutcomesSchema>;
 
-/** The summary a library's outcomes come to, or undefined for a reference without any. */
+/**
+ * The summary a library's outcomes come to, or undefined for a reference
+ * without any. Where the pack lists every status the wrapper may send,
+ * nothing about it is unread, so the summary has no gap.
+ */
 export function librarySummaryOf({
   file,
   name,
@@ -58,14 +80,14 @@ export function librarySummaryOf({
     inputs: [],
     transitions: refuses.map((refusal) => refused(refusal, name)),
     gaps:
-      mayAlso === undefined
+      mayAlso === undefined || mayAlso.statuses !== undefined
         ? []
         : [
             {
               type: "unreadOutcome",
               conditions: [],
               consequence: "unknown",
-              description: mayAlso,
+              description: mayAlso.because,
             },
           ],
     confidence: { source: "declared", level: "high" },

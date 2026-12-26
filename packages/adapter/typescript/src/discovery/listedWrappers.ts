@@ -6,8 +6,8 @@
  * framework makes itself, `RolesGuard`, a function, or a call that gives
  * back one of those, such as passport's `AuthGuard("jwt")`. One the pack
  * lists comes out with what it sends, and a guard of the project's with
- * its `canActivate`. suss doesn't read any other yet. Its reference only
- * says where to look, under a name no function's summary has.
+ * its `canActivate`. suss doesn't read any other yet. Its reference says
+ * so, under a name no function's summary has.
  */
 
 import { Node } from "ts-morph";
@@ -16,14 +16,16 @@ import { caughtByAnyOf, libraryOutcomes } from "@suss/extractor";
 
 import { factKeyOf } from "../facts/extract.js";
 import { classesListed } from "../resolve/exceptionClasses.js";
-import { isInExternalCode } from "../resolve/unfollowedCall.js";
 import { passedFor } from "./boundExpression.js";
 import { importedDecoratorLocals } from "./decoratedMembers.js";
-import { type KnownWrapper, knownWrapperOf } from "./libraryWrapperReading.js";
-import { arrayElementsOf, writtenNodeOf } from "./resolveValue.js";
-import { toFunctionRoot } from "./shared.js";
-import { declaredIn } from "./wrappedExport.js";
-import { methodCalledOn } from "./wrapperMethod.js";
+import { arrayElementsOf } from "./resolveValue.js";
+import { methodCalledOn, type WrapperMethod } from "./wrapperMethod.js";
+import {
+  libraryReference,
+  lookedUpIn,
+  placeOf,
+  unreadReference,
+} from "./wrapperReference.js";
 
 import type { LibraryOutcomes, WrapperReference } from "@suss/behavioral-ir";
 import type {
@@ -37,19 +39,14 @@ import type {
 } from "@suss/extractor";
 import type { ResolutionStore } from "../facts/store.js";
 import type { BoundExpression } from "./boundExpression.js";
-import type { LibraryListing } from "./libraryWrapperReading.js";
+import type { KnownWrapper, LibraryListing } from "./libraryWrapperReading.js";
 import type { DiscoveredUnit } from "./shared.js";
 
 /** One thing the framework runs around a route. Everything but `unit` is plain data, which a cache can store. */
 export interface ListedWrapper {
   /** What a reader calls one, "guard". */
   what: string;
-  runs: RouteWrapperForm["runs"];
-  /** What a gap calls this one. */
-  callee: string;
   reference: WrapperReference;
-  /** Set when suss doesn't know all that it sends, with why for one it read in part. The route gets a gap. */
-  unread?: { because?: string };
   /** The function the reference points at, for one suss reads. */
   unit?: DiscoveredUnit;
   /** The decorators that can turn it off for a route, for a library's. */
@@ -128,11 +125,9 @@ export function wrapperListed(
   { forms, modules, library, resolution }: WrapperReading,
 ): ListedWrapper | null {
   const passed = passedFor(entry, resolution) ?? entry;
-  const node = lookedUp(factKeyOf(passed.node), forms.application.lookup);
-  const made = writtenNodeOf(node, resolution) ?? node;
-  const isMade = Node.isNewExpression(made) || Node.isCallExpression(made);
-  const known = knownWrapperOf(
-    { node: isMade ? made : node, calls: passed.calls },
+  const node = asksFor(factKeyOf(passed.node), forms.application.lookup);
+  const { made, known } = lookedUpIn(
+    { node, calls: passed.calls },
     library,
     resolution,
   );
@@ -146,7 +141,7 @@ export function wrapperListed(
       ? written.getExpression()
       : written;
   const cls = resolution.resolveWrittenClass(named) ?? undefined;
-  const { callee, ...place } = placeOf(named, cls, form.what, resolution);
+  const place = placeOf(named, cls, form.what, resolution);
   const called =
     form.method === undefined
       ? null
@@ -155,13 +150,15 @@ export function wrapperListed(
           { what: form.what, method: form.method },
           resolution,
         );
+  const reference =
+    called === null
+      ? unreadReference(place, form)
+      : { ...called.reference, ...unreadPart(called, place.callee, form) };
   return {
     what: form.what,
-    runs: form.runs,
-    callee,
-    ...(called ?? { unread: {} }),
+    ...(called === null ? {} : { unit: called.unit }),
     reference: {
-      ...(called?.reference ?? place),
+      ...reference,
       ...(form.runs === "onThrow"
         ? { onThrow: true, ...caughtBy(cls, form, modules, resolution) }
         : {}),
@@ -169,29 +166,34 @@ export function wrapperListed(
   };
 }
 
-/** A wrapper the pack lists, or null for one that never responds. It has no `library` for a version the pack doesn't cover. */
+/** Why a method suss reads may send more than its summary has, or nothing when it can't. */
+function unreadPart(
+  { unread }: WrapperMethod,
+  callee: string,
+  { what, runs }: ListedForm,
+): Pick<WrapperReference, "unread"> {
+  return unread === undefined
+    ? {}
+    : { unread: { callee, kind: what, runs, because: unread.because } };
+}
+
+/** A wrapper the pack lists, or null for one that never responds. */
 function fromLibrary(
   known: KnownWrapper,
-  { what, runs, onParameters }: ListedForm,
+  form: ListedForm,
 ): ListedWrapper | null {
-  const { module, name, outcomes } = known;
-  if (outcomes?.refuses.length === 0 && outcomes.mayAlso === undefined) {
+  const reference = libraryReference(known, form);
+  if (reference === null) {
     return null;
   }
 
-  const check = onParameters?.checksClass;
-  const names = known.entries.flatMap(({ turnedOffBy }) => turnedOffBy ?? []);
+  const { module, name, entries } = known;
+  const check = form.onParameters?.checksClass;
+  const names = entries.flatMap(({ turnedOffBy }) => turnedOffBy ?? []);
   return {
-    what,
-    runs,
-    callee: name,
+    what: form.what,
     ...(names.length === 0 ? {} : { turnedOffBy: { module, names } }),
-    reference: {
-      file: module,
-      name: `${what} ${name}`,
-      ...(outcomes === null ? {} : { library: outcomes }),
-    },
-    ...(outcomes === null ? { unread: {} } : {}),
+    reference,
     ...(check?.name === name ? { classCheck: classCheckBy(known, check) } : {}),
   };
 }
@@ -237,7 +239,7 @@ function isPassed(argument: PassedValue): boolean {
 }
 
 /** `RolesGuard` in `app.get(RolesGuard)`, which asks the application for the one it built. */
-function lookedUp(node: Node, lookup: string): Node {
+function asksFor(node: Node, lookup: string): Node {
   if (!Node.isCallExpression(node)) {
     return node;
   }
@@ -248,44 +250,6 @@ function lookedUp(node: Node, lookup: string): Node {
     callee.getName() === lookup
     ? factKeyOf(asked)
     : node;
-}
-
-/** Where to look for it and what to call it there: its class, or the function or package the code gives. */
-function placeOf(
-  named: Node,
-  cls: Node | undefined,
-  what: string,
-  resolution: ResolutionStore,
-): { callee: string; file: string; name: string; line?: number } {
-  const className = Node.isClassDeclaration(cls) ? cls.getName() : undefined;
-  if (cls !== undefined && className !== undefined) {
-    return {
-      callee: className,
-      file: cls.getSourceFile().getFilePath(),
-      name: className,
-    };
-  }
-
-  if (toFunctionRoot(named) !== null || Node.isObjectLiteralExpression(named)) {
-    const line = named.getStartLineNumber();
-    return {
-      callee: `written on line ${line}`,
-      file: named.getSourceFile().getFilePath(),
-      name: `${what} on line ${line}`,
-      line,
-    };
-  }
-
-  const callee = named.getText();
-  const declared = resolution.resolveCallable(named)?.getSourceFile();
-  return {
-    callee,
-    file:
-      declared === undefined || isInExternalCode(declared)
-        ? declaredIn(named, resolution)
-        : declared.getFilePath(),
-    name: `${what} ${callee}`,
-  };
 }
 
 /** The errors an exception filter's class says it takes. A filter whose class says none takes any. */

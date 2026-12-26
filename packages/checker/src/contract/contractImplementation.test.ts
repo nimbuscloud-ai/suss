@@ -799,6 +799,29 @@ describe("checkContractImplementation, on a handler suss read in part", () => {
     ]);
   });
 
+  it("takes a declared status that a library on the route may send as one it sends", () => {
+    const parsesBodies = {
+      file: "express",
+      name: "middleware express.json",
+      library: {
+        refuses: [],
+        mayAlso: {
+          because: "a body it can't parse gets a 400",
+          statuses: [400, 413],
+        },
+      },
+    };
+    const findings = checkContractImplementation([
+      document("GET", "/users", [
+        { statusCode: 200 },
+        { statusCode: 400 },
+        { statusCode: 401 },
+      ]),
+      { ...routedThrough, metadata: { wrappers: { applied: [parsesBodies] } } },
+    ]);
+    expect(said(findings)).toEqual([[NEVER_SENT_401, "high"]]);
+  });
+
   it("still claims a declared failure is never sent past a dependency call it could not follow", () => {
     const callsTheDatabase = {
       ...handler("GET", "/users/{id}", [

@@ -63,6 +63,9 @@ import type {
   Gap,
   RejectionReach,
   Transition,
+  UnfollowedCall,
+  UnfollowedReason,
+  UnreadWrapper,
   WrapperIndex,
   WrapperReference,
 } from "@suss/behavioral-ir";
@@ -106,10 +109,25 @@ function composeOne(
   chain: WrapperIndex,
   options: ComposeOptions,
 ): BehavioralSummary {
+  const applied = readWrapperMetadata(summary)?.applied ?? [];
+  const covering = coveringWrappers(applied, summary.identity.boundaryBinding);
+  const composed = composedWith(covering, summary, chain, options);
+  const unread = options.gapHandling === "silent" ? [] : unreadGaps(covering);
+  return unread.length === 0
+    ? composed
+    : { ...composed, gaps: [...composed.gaps, ...unread] };
+}
+
+/** The unit with what the wrappers that cover it send beside its own outcomes. */
+function composedWith(
+  covering: WrapperReference[],
+  summary: BehavioralSummary,
+  chain: WrapperIndex,
+  options: ComposeOptions,
+): BehavioralSummary {
   const keepGaps = options.gapHandling !== "silent";
   const recorded = readWrapperMetadata(summary);
   const applied = recorded?.applied ?? [];
-  const covering = coveringWrappers(applied, summary.identity.boundaryBinding);
   // A registration whose pattern this unit's path never matches is not
   // one of its wrappers, so it goes from the list a reader is shown as
   // well as from the composition.
@@ -160,7 +178,7 @@ function composeOne(
       ? narrowed
       : { ...narrowed, transitions };
   }
-  const compared = withUnreadRaises(
+  const gaps = withUnreadRaises(
     withContractStatusGaps(summary, own, [
       ...everyHandlerOutcome(wrappers),
       ...handled,
@@ -168,28 +186,58 @@ function composeOne(
     own,
     settling.catchers,
   );
-  const unlisted = unlistedLibraryGaps(covering);
-  const gaps = unlisted.length === 0 ? compared : [...compared, ...unlisted];
   if (transitions === summary.transitions && gaps === summary.gaps) {
     return narrowed;
   }
   return { ...narrowed, transitions, gaps };
 }
 
-/** A gap for each library wrapper that may send something its pack doesn't list. */
-function unlistedLibraryGaps(applied: readonly WrapperReference[]): Gap[] {
-  const gaps = applied.flatMap(({ name, library }) =>
-    library?.mayAlso === undefined
-      ? []
-      : [
-          unfollowedCallGap({
-            callee: name,
-            reason: "unlistedInPack",
-            because: library.mayAlso,
-          }),
-        ],
-  );
+/**
+ * A gap for each wrapper that may send something the route's outcomes
+ * don't have: one suss couldn't read, and a library's whose pack doesn't
+ * list every status. Two of one kind and name leave one.
+ */
+function unreadGaps(applied: readonly WrapperReference[]): Gap[] {
+  const gaps = applied
+    .flatMap((reference) => unreadStop(reference) ?? [])
+    .map(unfollowedCallGap);
   return [...new Map(gaps.map((gap) => [gapKey(gap), gap])).values()];
+}
+
+const UNREAD_REASON: Record<UnreadWrapper["runs"], UnfollowedReason> = {
+  before: "unreadBeforeRoute",
+  around: "unreadAroundRoute",
+  onThrow: "unreadOnError",
+  inside: "unreadInsideRoute",
+};
+
+function unreadStop({
+  name,
+  unread,
+  library,
+  mayNotRun,
+}: WrapperReference): UnfollowedCall | null {
+  const maybe = mayNotRun === undefined ? {} : { mayNotRun: true };
+  if (unread !== undefined) {
+    const { callee, kind, runs, because } = unread;
+    return {
+      callee,
+      reason: UNREAD_REASON[runs],
+      wrapperKind: kind,
+      ...(because === undefined ? {} : { because }),
+      ...maybe,
+    };
+  }
+
+  const mayAlso = library?.mayAlso;
+  return mayAlso === undefined || mayAlso.statuses !== undefined
+    ? null
+    : {
+        callee: name,
+        reason: "unlistedInPack",
+        because: mayAlso.because,
+        ...maybe,
+      };
 }
 
 /**
@@ -938,7 +986,12 @@ function otherPathsDoubt(
 function producerOf(
   { confidence }: Transition,
   // The outcome has the conditions already, so this copy leaves them out.
-  { library, conditions: _conditions, ...reference }: WrapperReference,
+  {
+    library,
+    unread: _unread,
+    conditions: _conditions,
+    ...reference
+  }: WrapperReference,
 ): WrapperReference {
   return library !== undefined && confidence?.level === "low"
     ? { ...reference, mayNotRun: confidence.reason }

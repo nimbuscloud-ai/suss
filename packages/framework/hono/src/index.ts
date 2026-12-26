@@ -20,6 +20,8 @@ import {
   wrapperDiscovery,
 } from "@suss/extractor";
 
+import { HONO_MIDDLEWARE } from "./libraryMiddleware.js";
+
 import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
 
@@ -95,12 +97,15 @@ export function honoFramework(_options: HonoPackOptions = {}): PatternPack {
     protocol: "http",
     languages: ["typescript", "javascript"],
 
-    // `createRoute` returns its config unchanged, so the call is the route
-    // object. The pack has to declare this because the function's body is
-    // in the library, where suss cannot read it.
+    // Both return their argument unchanged, so the call is the route object
+    // or the middleware. The pack has to declare this because their bodies
+    // are in the library, where suss cannot read them.
     transparentWrappers: [
       { module: "@hono/zod-openapi", name: "createRoute", argument: 0 },
+      { module: "hono/factory", name: "createMiddleware", argument: 0 },
     ],
+
+    libraryWrappers: HONO_MIDDLEWARE,
 
     // A route on a sub-app mounted with `app.route(prefix, sub)` gets the
     // prefix in front of its path, at any depth of nesting. The README

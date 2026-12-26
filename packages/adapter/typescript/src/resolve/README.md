@@ -145,7 +145,6 @@ about them.
 | `noDeclaration` | Nothing declares the callee. A call on an untyped value ends up here. | no |
 | `callerSupplied` | The callee is a parameter of the function being scanned, so the call runs whatever that function's caller passed in: a middleware's `next`, a callback handed to a higher-order helper. | no |
 | `multipleReceivers` | A registration whose receiver comes down to more than one of the pack's own routables. A helper called with two different apps leaves this behind. Discovery records this one, since the call it stopped at is the registration itself. The closure does not. | yes |
-| `unresolvedWrapper` | Middleware registered as a call, `app.use(pickMiddleware())`, where the store could not settle on the returned function: the factory has no body, or returns two different functions. The wrapper index records it on every route the registration would have wrapped. A call into a dependency, `app.use(cors())`, is `outsideRun` and leaves nothing. | yes |
 
 The three that leave no gap fail the same test: nothing about any of
 them says the callee is code the project wrote. A codebase makes tens of

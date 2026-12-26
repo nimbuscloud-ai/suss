@@ -283,6 +283,7 @@ export {
   type TestMetadata,
   TestMetadataSchema,
   type TestMock,
+  type UnreadWrapper,
   type UnsettledKey,
   type UnsettledKeys,
   type WrapperMetadata,
@@ -452,7 +453,11 @@ export type {
   RaisedClass,
   UnreadSubclasses,
 } from "./caughtBy.js";
-export type { LibraryOutcomes, LibraryRefusalRead } from "./libraryWrapper.js";
+export type {
+  LibraryMayAlso,
+  LibraryOutcomes,
+  LibraryRefusalRead,
+} from "./libraryWrapper.js";
 
 // ---------------------------------------------------------------------------
 // Derived types
