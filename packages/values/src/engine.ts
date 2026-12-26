@@ -2390,11 +2390,19 @@ export class Evaluator<N extends object> {
     return written;
   }
 
-  /** The arguments a call the engine can't follow may change. */
+  /**
+   * The arguments a call the engine can't follow may change. The lowering
+   * may have to ask the rules what the call is, so it's only asked when
+   * `escape` would do something with one of them.
+   */
   private changeable(node: N, argValues: Arguments): readonly Value[] {
-    return this.lowering.leavesArgumentsAlone?.(node) === true
+    const given = allArguments(argValues).filter(
+      ({ kind }) => this.sound || kind === "ref" || kind === "deferred",
+    );
+    return given.length === 0 ||
+      this.lowering.leavesArgumentsAlone?.(node) === true
       ? []
-      : allArguments(argValues);
+      : given;
   }
 
   private argumentsOf(

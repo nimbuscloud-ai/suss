@@ -737,17 +737,27 @@ function namesImported(
   ) {
     return null;
   }
-  const names = new Map(module.importedNames(table.from));
-  for (const alias of module.importedWhole?.(table.from) ?? []) {
-    for (const name of namesUnderModule(table)) {
-      names.set(`${alias}.${name}`, name);
-    }
-  }
+  const names = namesFrom(module, table.from, namesUnderModule(table));
   const read = new Set([
     ...Object.keys(table.roles),
     ...Object.keys(table.roots.kinds),
   ]);
   return [...names.values()].some((name) => read.has(name)) ? names : null;
+}
+
+/** What a file writes for each name it imports from the modules, and for each of `members` under a module it imports whole. */
+function namesFrom(
+  module: ModuleOps,
+  from: readonly string[],
+  members: readonly string[],
+): Map<string, string> {
+  const names = new Map(module.importedNames(from));
+  for (const alias of module.importedWhole?.(from) ?? []) {
+    for (const name of members) {
+      names.set(`${alias}.${name}`, name);
+    }
+  }
+  return names;
 }
 
 /**
@@ -1140,7 +1150,16 @@ function callsFrom(module: ModuleOps, origin: Imported): CallOps[] {
   if (!words.some((word) => module.mentions(word))) {
     return [];
   }
-  return module.calls("file").filter((call) => call.isFrom(origin));
+  const calls = module.calls("file");
+  if (origin.named === undefined) {
+    return calls.filter((call) => call.isFrom(origin));
+  }
+
+  // One question lists the file's imported names. Without them, `isFrom` asks one about every call.
+  const names = namesFrom(module, origin.importedFrom, origin.named);
+  return calls.filter(
+    (call) => names.has(call.calleeText()) && call.isFrom(origin),
+  );
 }
 
 /** The key a call's site gives, or "" for ops that cannot say. */
