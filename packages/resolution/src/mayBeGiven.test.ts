@@ -16,7 +16,7 @@ const PROPERTY_SEED = Number(process.env.SUSS_FUZZ_SEED) || 20261226;
 
 const COMPLETE = [...RESOLUTION_RULES, ...RESOLUTION_QUESTIONS];
 
-/** A small program: functions with one parameter each, other names for values, names with several writes, and calls. */
+/** A small program: functions with one parameter each, other names for values, names with several writes, objects with a `url`, and calls. */
 interface Written {
   /** What each function returns. Its parameter is `<function>#n`. */
   readonly returns: Readonly<Record<string, readonly string[]>>;
@@ -24,6 +24,10 @@ interface Written {
   readonly names: ReadonlyArray<readonly [string, string]>;
   /** Each write of a name that has several. */
   readonly writes?: ReadonlyArray<readonly [string, string]>;
+  /** The `url` an object is made with. */
+  readonly fields?: ReadonlyArray<readonly [string, string]>;
+  /** Each write to the `url` of whatever this value is. */
+  readonly stores?: ReadonlyArray<readonly [string, string]>;
   readonly calls: readonly Call[];
 }
 
@@ -41,6 +45,8 @@ const WRITTEN_AGAIN = ["path", "status"];
 const FUNCTIONS = ["f", "g", "h"];
 const PARAMETERS = FUNCTIONS.map((one) => `${one}#n`);
 const CALLS = ["call0", "call1", "call2", "call3", "call4"];
+const OBJECTS = ["options", "defaults"];
+const HAVE_A_URL = [...NAMES, ...WRITTEN_AGAIN, ...PARAMETERS, "x.url"];
 const KEYS = [
   ...LITERALS,
   UNREADABLE,
@@ -49,14 +55,33 @@ const KEYS = [
   ...WRITTEN_AGAIN,
   ...PARAMETERS,
   ...CALLS,
+  ...OBJECTS,
+  ...HAVE_A_URL.map((one) => `${one}.url`),
 ];
 
-function factsOf({ returns, names, writes = [], calls }: Written): Database {
+function factsOf(written: Written): Database {
+  const { returns, names, writes = [], calls } = written;
   const db = new Database();
   for (const literal of [...LITERALS, NOTHING_YET]) {
     db.add("writtenValue", [literal]);
   }
   db.add("placeholderValue", [NOTHING_YET]);
+
+  for (const object of OBJECTS) {
+    db.add("objectValue", [object]);
+  }
+
+  for (const one of HAVE_A_URL) {
+    db.add("readsProperty", [`${one}.url`, one, "url"]);
+  }
+
+  for (const [object, value] of written.fields ?? []) {
+    db.add("holdsProperty", [object, "url", value]);
+  }
+
+  for (const [through, value] of written.stores ?? []) {
+    db.add("storesProperty", [through, "url", value, "name"]);
+  }
 
   for (const [name, results] of Object.entries(returns)) {
     db.add("func", [name]);
@@ -135,30 +160,74 @@ function placesBehind(db: Database, key: string): Set<string> {
   return seen;
 }
 
-/** Whether some call passes this place something that can't be read. */
-function isPassedUnread(db: Database, place: string): boolean {
-  return db
-    .lookup("passesArgument", 1, place)
-    .map((row) => String(row[2]))
-    .some(
-      (passed) =>
-        secondOf(db, "isWrittenAs", passed).length === 0 &&
-        secondOf(db, "refersToParam", passed).length === 0,
-    );
+interface Given {
+  readonly value: string;
+  /** Whether a call passes it, and doesn't write it. */
+  readonly isPassed: boolean;
 }
 
-/** Whether some write of this name gives it something that can't be read. */
-const isWrittenUnread = (db: Database, place: string): boolean =>
-  db.has("writesAllStated", [place]) &&
-  secondOf(db, "mayHold", place).some(
-    (given) =>
-      secondOf(db, "isWrittenAs", given).length === 0 &&
-      !db.has("placeholderValue", [given]),
+/** What this one place is given: by each call, by each write of a name, and by each write of a property that has several to choose from. */
+function givenAt(db: Database, place: string): Given[] {
+  const passed = db
+    .lookup("passesArgument", 1, place)
+    .map((row) => String(row[2]));
+  const writes = db.has("writesAllStated", [place])
+    ? secondOf(db, "mayHold", place)
+    : [];
+  const objects = db.lookup("readsFrom", 0, place);
+  const members = objects.flatMap(([, object, name]) => {
+    const own = db
+      .lookup("contains", 0, String(object))
+      .filter((row) => row[1] === name)
+      .map((row) => String(row[2]));
+    return own.length > 1 || objects.length > 1 ? own : [];
+  });
+  return [
+    ...passed.map((value) => ({ value, isPassed: true })),
+    ...[...writes, ...members].map((value) => ({ value, isPassed: false })),
+  ];
+}
+
+/** Everything given to the object a property is read from, and to the objects behind that one. */
+function givenToObject(
+  db: Database,
+  place: string,
+  seen = new Set<string>(),
+): Given[] {
+  const objects = secondOf(db, "readsProperty", place).filter(
+    (object) => !seen.has(object),
   );
+  return objects.flatMap((object) => {
+    seen.add(object);
+    return [...placesBehind(db, object)].flatMap((behind) => [
+      ...givenAt(db, behind),
+      ...givenToObject(db, behind, seen),
+    ]);
+  });
+}
+
+const isPlaceholder = (db: Database, { value }: Given): boolean =>
+  db.has("placeholderValue", [value]);
+
+/** A caller passing on its own parameter, which makes no claim. */
+const isPassedOn = (db: Database, { value, isPassed }: Given): boolean =>
+  isPassed && secondOf(db, "refersToParam", value).length > 0;
+
+const isRead = (db: Database, given: Given): boolean =>
+  secondOf(db, "isWrittenAs", given.value).length > 0 ||
+  isPassedOn(db, given) ||
+  isPlaceholder(db, given);
+
+const isKnownObject = (db: Database, given: Given): boolean =>
+  secondOf(db, "objectOf", given.value).length > 0 ||
+  isPassedOn(db, given) ||
+  isPlaceholder(db, given);
 
 function slowAnswersFor(db: Database, key: string): string[] {
   const isUnsure = [...placesBehind(db, key)].some(
-    (place) => isPassedUnread(db, place) || isWrittenUnread(db, place),
+    (place) =>
+      givenAt(db, place).some((given) => !isRead(db, given)) ||
+      givenToObject(db, place).some((given) => !isKnownObject(db, given)),
   );
   return isUnsure ? [] : eachWrittenAnswerFor(db, "wantedIsWrittenAs", key);
 }
@@ -199,6 +268,12 @@ const arbWritten: fc.Arbitrary<Written> = fc.record({
   writes: fc.array(fc.tuple(fc.constantFrom(...WRITTEN_AGAIN), arbValue), {
     maxLength: 5,
   }),
+  fields: fc.array(fc.tuple(fc.constantFrom(...OBJECTS), arbValue), {
+    maxLength: 3,
+  }),
+  stores: fc.array(fc.tuple(fc.constantFrom(...HAVE_A_URL), arbValue), {
+    maxLength: 3,
+  }),
   calls: fc.array(
     fc.record({
       runs: fc.constantFrom(...FUNCTIONS),
@@ -211,7 +286,7 @@ const arbWritten: fc.Arbitrary<Written> = fc.record({
 
 describe("what a value may have been given on its way", () => {
   it("leaves the answers that looking at every place by itself leaves", () => {
-    let refused = 0;
+    const refused: string[] = [];
     fc.assert(
       fc.property(arbWritten, (written) => {
         const full = derivedInFull(written);
@@ -219,15 +294,19 @@ describe("what a value may have been given on its way", () => {
         for (const asked of askedBothWays(written)) {
           expect(asked).toEqual(slow);
         }
-        refused += KEYS.filter(
-          (key) =>
-            slow[key]?.length === 0 &&
-            eachWrittenAnswerFor(full, "wantedIsWrittenAs", key).length > 0,
-        ).length;
+        refused.push(
+          ...KEYS.filter(
+            (key) =>
+              slow[key]?.length === 0 &&
+              eachWrittenAnswerFor(full, "wantedIsWrittenAs", key).length > 0,
+          ),
+        );
       }),
       { numRuns: 300, seed: PROPERTY_SEED },
     );
-    expect(refused).toBeGreaterThan(100);
+    const properties = refused.filter((key) => key.endsWith(".url"));
+    expect(properties.length).toBeGreaterThan(20);
+    expect(refused.length - properties.length).toBeGreaterThan(100);
   });
 
   /** What `x` is read as, where `x` is the parameter of `f`. */

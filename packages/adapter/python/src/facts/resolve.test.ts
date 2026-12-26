@@ -1000,6 +1000,43 @@ describe("resolving a value across files", () => {
       '"/orders"',
     );
   });
+
+  it("has no single value for a field that a method gives something unread", async () => {
+    const source = [
+      "class Orders:",
+      '    url = "/orders"',
+      "",
+      "    def configure(self, settings):",
+      "        self.url = settings.orders_url",
+      "",
+      "    def list(self):",
+      "        get(self.url)",
+      "",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "self.url")).toBeNull();
+  });
+
+  it("has no single value for a field of an object that another write replaces", async () => {
+    const guarded = (first: string, second: string): string =>
+      [
+        "class Orders:",
+        '    url = "/orders"',
+        "",
+        "def list(flag):",
+        `    service = ${first}`,
+        "    if flag:",
+        `        service = ${second}`,
+        "    get(service.url)",
+        "",
+      ].join("\n");
+    const read = "service.url";
+
+    expect(await lastReadIn(guarded("Orders()", "given()"), read)).toBeNull();
+    expect(await lastReadIn(guarded("None", "Orders()"), read)).toBe(
+      '"/orders"',
+    );
+  });
 });
 
 describe("reading a value under one construction", () => {

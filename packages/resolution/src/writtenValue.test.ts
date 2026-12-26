@@ -801,3 +801,95 @@ describe("a name with several writes", () => {
     expect(read(db, "url#read")).toBe("made");
   });
 });
+
+describe("a property with several writes", () => {
+  const read = (db: Database, key = "url#read"): string | null => {
+    const ask = (keys: readonly string[]): void => {
+      askResolution(db, keys, "wanted");
+    };
+    ask([key]);
+    return writtenValueOf(db, key, ask);
+  };
+
+  /** A class whose constructor writes "/a" to `url`, whose `configure` writes this, and whose method reads it. */
+  function field(written: string): Database {
+    const db = new Database();
+    db.add("objectValue", ["Orders"]);
+    db.add("initializes", ["Orders", "Orders.new"]);
+    db.add("holdsProperty", ["Orders", "configure", "Orders.configure"]);
+    db.add("storesProperty", ["Orders.new", "url", "lit/a", "receiver"]);
+    db.add("storesProperty", ["Orders.configure", "url", written, "receiver"]);
+    db.add("writtenValue", ["lit/a"]);
+    db.add("instanceOf", ["self", "Orders"]);
+    db.add("readsProperty", ["url#read", "self", "url"]);
+    return db;
+  }
+
+  it("has no single value when a method writes something nothing settles", () => {
+    expect(read(field("env#read"))).toBeNull();
+  });
+
+  it("still lists what the other bodies write", () => {
+    const db = field("env#read");
+    read(db);
+    expect(writtenValuesOf(db, "url#read", () => {})).toEqual(["lit/a"]);
+  });
+
+  it("is the other write's value beside a placeholder", () => {
+    const db = field("none");
+    db.add("placeholderValue", ["none"]);
+    expect(read(db)).toBe("lit/a");
+  });
+
+  it("has no single value where a local takes it", () => {
+    const db = field("env#read");
+    db.add("binds", ["local#read", "url#read"]);
+    expect(read(db, "local#read")).toBeNull();
+  });
+
+  it("is what the subclass writes when only its base writes something nothing settles", () => {
+    const db = new Database();
+    db.add("objectValue", ["Base"]);
+    db.add("objectValue", ["Orders"]);
+    db.add("holdsProperty", ["Base", "url", "env#read"]);
+    db.add("holdsProperty", ["Orders", "url", "lit/a"]);
+    db.add("extends", ["Orders", "Orders#base"]);
+    db.add("binds", ["Orders#base", "Base"]);
+    db.add("writtenValue", ["lit/a"]);
+    db.add("instanceOf", ["self", "Orders"]);
+    db.add("readsProperty", ["url#read", "self", "url"]);
+    db.add("binds", ["local#read", "url#read"]);
+    expect(read(db)).toBe("lit/a");
+    expect(read(db, "local#read")).toBe("lit/a");
+  });
+
+  /** `opts.url`, where `opts` is an object with "/a" in it or what this write gives. */
+  function ofObject(written: string): Database {
+    const db = new Database();
+    db.add("objectValue", ["options"]);
+    db.add("holdsProperty", ["options", "url", "lit/a"]);
+    db.add("writtenValue", ["lit/a"]);
+    db.add("binds", ["opts#read", "join0"]);
+    db.add("writesAllStated", ["join0"]);
+    db.add("mayHold", ["join0", "options"]);
+    db.add("mayHold", ["join0", written]);
+    db.add("readsProperty", ["url#read", "opts#read", "url"]);
+    return db;
+  }
+
+  it("has no single value when the object may be one nothing settles", () => {
+    expect(read(ofObject("given#call"))).toBeNull();
+  });
+
+  it("has no single value when the object may be a text", () => {
+    const db = ofObject("lit/b");
+    db.add("writtenValue", ["lit/b"]);
+    expect(read(db)).toBeNull();
+  });
+
+  it("is the only object's value when the other write gives a placeholder", () => {
+    const db = ofObject("nothing");
+    db.add("placeholderValue", ["nothing"]);
+    expect(read(db)).toBe("lit/a");
+  });
+});

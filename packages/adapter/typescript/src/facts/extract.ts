@@ -1328,6 +1328,10 @@ export function emitValue(
     emitValuesInFields(db, table, expression);
   }
 
+  if (expression.getKind() === SyntaxKind.NullKeyword) {
+    fact(db, "nullValue", id);
+  }
+
   // Everything left is written out here and refers to nothing further:
   // a template literal, a tag call's result, a ternary. A name for one
   // of these ends its chain here, and the caller decides whether what

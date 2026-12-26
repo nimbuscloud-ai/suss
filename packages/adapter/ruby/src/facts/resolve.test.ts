@@ -406,6 +406,26 @@ describe("resolving a value across a Ruby file", () => {
 
     expect(await lastReadIn(source, "path")).toBeNull();
   });
+
+  it("has no single value for a field that a method gives its own argument", async () => {
+    const source = [
+      "class Orders",
+      "  def initialize",
+      '    @url = "/orders"',
+      "  end",
+      "",
+      "  def configure(url)",
+      "    @url = url",
+      "  end",
+      "",
+      "  def list",
+      "    get(@url)",
+      "  end",
+      "end",
+    ].join("\n");
+
+    expect(await lastReadIn(source, "@url")).toBeNull();
+  });
 });
 
 /** A whole run's facts, so a constant read reaches the class it refers to. */
