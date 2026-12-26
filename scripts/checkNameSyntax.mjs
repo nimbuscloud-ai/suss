@@ -72,6 +72,10 @@ const EXEMPT = new Map([
     "packages/adapter/go/src/values/__fixtures__/evaluatedProject.ts",
     "prints an evaluated value as text for the evaluator's tests to compare, and no boundary name is built from it",
   ],
+  [
+    "packages/adapter/rust/src/values/__fixtures__/evaluatedProject.ts",
+    "prints an evaluated value as text for the evaluator's tests to compare, and no boundary name is built from it",
+  ],
 ]);
 
 function walk(dir, found) {
