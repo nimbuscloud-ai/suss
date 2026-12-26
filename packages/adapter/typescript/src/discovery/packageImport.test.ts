@@ -8,6 +8,81 @@ import { ResolutionStore } from "../facts/store.js";
 import { discoverUnits } from "./index.js";
 import { attributedCalls } from "./packageImport.js";
 
+/** The exports of the package `notes` that each function of the file calls. */
+function callsIntoNotes(source: string): string[] {
+  const project = createTestProject();
+  project.createSourceFile(
+    "/node_modules/notes/package.json",
+    JSON.stringify({ name: "notes", types: "index.d.ts" }),
+  );
+  project.createSourceFile(
+    "/node_modules/notes/index.d.ts",
+    "export declare class Notes { walk(): number }\nexport declare class Drafts { walk(): number }",
+  );
+  const file = project.createSourceFile(
+    "/consumer.ts",
+    `import { Drafts, Notes } from "notes";\n${source}`,
+  );
+  const units = discoverUnits(
+    file,
+    [{ kind: "caller", match: { type: "packageImport", packages: ["notes"] } }],
+    new ResolutionStore(),
+  );
+  return units.map(
+    ({ name, packageExportInfo }) =>
+      `${name}: ${packageExportInfo?.exportPath.join(".")}`,
+  );
+}
+
+describe("a call on a field that contains one of a package's classes", () => {
+  const inClass = (written: string, method: string, read: string) => `
+    class Group {
+      private readonly notes;
+      constructor(on: boolean) { this.notes = ${written}; }
+      ${method}
+      run() { return ${read}.walk(); }
+    }`;
+
+  it.each([
+    ["is made once", "new Notes()", "", "this.notes"],
+    [
+      "is null unless a flag is on",
+      "on ? new Notes() : null",
+      "",
+      "this.notes!",
+    ],
+    [
+      "is undefined when a flag is on",
+      "on ? undefined : new Notes()",
+      "",
+      "this.notes!",
+    ],
+    [
+      "a method returns",
+      "new Notes()",
+      "kept() { return this.notes; }",
+      "this.kept()",
+    ],
+    [
+      "a method returns once it has checked for null",
+      "on ? new Notes() : null",
+      "kept() { if (this.notes === null) { throw new Error(); } return this.notes; }",
+      "this.kept()",
+    ],
+  ])("is found when the field %s", (_how, written, method, read) => {
+    expect(callsIntoNotes(inClass(written, method, read))).toContain(
+      "run: Notes.walk",
+    );
+  });
+
+  it.each([
+    ["two of its classes", "on ? new Notes() : new Drafts()"],
+    ["a value suss can't read", "on ? new Notes() : globalThis.notes"],
+  ])("isn't counted for a field that may be %s", (_how, written) => {
+    expect(callsIntoNotes(inClass(written, "", "this.notes"))).toEqual([]);
+  });
+});
+
 describe("discoverPackageImports", () => {
   it("names a caller written in a quoted method or a quoted property by the key, without its quotes", () => {
     const project = createTestProject();

@@ -352,7 +352,14 @@ export type {
 // `storesProperty` about that method, and one written through a name is
 // `storesProperty` about the name.
 
-import { constant, lit, notStated, rule, variable as v } from "@suss/datalog";
+import {
+  constant,
+  differs,
+  lit,
+  notStated,
+  rule,
+  variable as v,
+} from "@suss/datalog";
 
 import {
   ARRIVES_QUESTIONS,
@@ -3233,6 +3240,33 @@ export const RESOLUTION_QUESTIONS = [
     "callOriginChainStepped",
     [v("x"), v("z")],
     [lit("callOriginChain", v("x"), v("y")), lit("nameHop", v("y"), v("z"))],
+  ),
+  // `on ? new Notes() : null`. Only the arm with a value has a member to
+  // call, so a call on the whole is a call on that arm.
+  ...["nullValue", "placeholderValue"].map((none) =>
+    rule(
+      "callOriginChainStepped",
+      [v("x"), v("b")],
+      [
+        lit("callOriginChain", v("x"), v("y")),
+        lit("conditionalBranch", v("y"), v("b")),
+        lit("conditionalBranch", v("y"), v("e")),
+        lit(none, v("e")),
+        differs(v("b"), v("e")),
+      ],
+      "the arm with a value",
+    ),
+  ),
+  // What the project's own function gives back, `this.kept()`.
+  rule(
+    "callOriginChainStepped",
+    [v("x"), v("ret")],
+    [
+      lit("callOriginChain", v("x"), v("y")),
+      lit("invokes", v("y"), v("f")),
+      lit("returnsValue", v("f"), v("ret")),
+    ],
+    "a function's return",
   ),
   rule(
     "wantedCallOriginPair",
