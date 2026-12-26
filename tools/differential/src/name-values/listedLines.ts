@@ -65,7 +65,7 @@ export async function pythonLinesListed(source: string): Promise<LinesSeen> {
     return new Map();
   }
   const parameters = [...rewritten.names.values()].flatMap(
-    ({ key, isParameter }) => (isParameter ? [key] : []),
+    ({ key, parameter }) => (parameter === null ? [] : [key]),
   );
   return linesListed(source, {
     points: rewritten.points,
