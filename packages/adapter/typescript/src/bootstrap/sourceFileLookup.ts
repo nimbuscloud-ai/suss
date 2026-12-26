@@ -31,7 +31,7 @@ import {
   isTypeOnlySyntax,
 } from "../walk/rawDescent.js";
 
-import type { Project, SourceFile } from "ts-morph";
+import type { Project, SourceFile, ts } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 
 export interface SummaryLocation {
@@ -116,6 +116,25 @@ export function checkerReads(project: Project, filePath: string): boolean {
   const options = project.getCompilerOptions();
   return options.allowJs ?? options.checkJs ?? false;
 }
+
+/**
+ * The file that the checker reads in place of this one, or null when it reads
+ * this one. An install can have two copies of one version of a package. The
+ * compiler then reads the types of the copy it finds first for both, and
+ * throws on a name in the other.
+ */
+export function copyReadInstead(sourceFile: SourceFile): string | null {
+  const { compilerObject } = sourceFile.getProject().getProgram();
+  const inProgram: MaybeSecondCopy | undefined = compilerObject.getSourceFile(
+    sourceFile.getFilePath(),
+  );
+  return inProgram?.redirectInfo?.redirectTarget.fileName ?? null;
+}
+
+/** What the compiler puts in the program for the second copy. Its types leave this out. */
+type MaybeSecondCopy = ts.SourceFile & {
+  readonly redirectInfo?: { readonly redirectTarget: ts.SourceFile };
+};
 
 /** Whether ts-morph reads this key as a path and looks it up in its map. */
 function isPathKey(moduleKey: string): boolean {

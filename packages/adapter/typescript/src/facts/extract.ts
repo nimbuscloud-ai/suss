@@ -181,6 +181,10 @@ export interface NodeTable {
   seenImports: Set<Node>;
   /** Where each member read waits until something looks for its `binds`, or null when they are all stated at once. */
   unasked: MemberReferences | null;
+  /** The reads whose declarations `emitReferenceFacts` still has to state. */
+  waitingReferences: Expression[];
+  /** Whether a call of `emitReferenceFacts` is stating the ones that wait. */
+  statesReferences: boolean;
   /** What the locals a file writes more than once have at each read, or null for a file without any. */
   rewritten: WeakMap<ts.SourceFile, NameValues | null>;
   /**
@@ -239,6 +243,8 @@ export function createNodeTable(
     seenClasses: new Set(),
     seenImports: new Set(),
     unasked: null,
+    waitingReferences: [],
+    statesReferences: false,
     rewritten: new WeakMap(),
     environmentObjects,
     ...runtime,
@@ -1952,11 +1958,41 @@ export function referencedSymbol(nameNode: Node): TsSymbol | undefined {
 }
 
 /**
+ * States what `reference` refers to, with the facts of its declaration
+ * and of everything that declaration refers to in turn. A read found on
+ * the way waits for the outermost call, because following each one where
+ * it is found ran out of stack on 300 functions that call one another in
+ * a row. When a declaration throws, the next call goes on with the rest.
+ */
+export function emitReferenceFacts(
+  db: Database,
+  table: NodeTable,
+  reference: Expression,
+): void {
+  const waiting = table.waitingReferences;
+  waiting.push(reference);
+  if (table.statesReferences) {
+    return;
+  }
+  table.statesReferences = true;
+  let taken = 0;
+  try {
+    for (const next of waiting) {
+      taken += 1;
+      emitDeclarationsOf(db, table, next);
+    }
+  } finally {
+    waiting.splice(0, taken);
+    table.statesReferences = false;
+  }
+}
+
+/**
  * binds(reference, declaration) for an identifier or property access.
  * The declaration may be an import specifier (rules follow it through
  * the imports relation), a variable declaration, or a function.
  */
-export function emitReferenceFacts(
+function emitDeclarationsOf(
   db: Database,
   table: NodeTable,
   reference: Expression,

@@ -466,4 +466,27 @@ export const TYPESCRIPT_PATTERNS: readonly Pattern[] = [
       return tsProject({ "src/main.ts": `${lines.join("\n")}\n` });
     },
   },
+  {
+    id: "functions-in-a-row/typescript",
+    family: "functions-in-a-row",
+    language: "typescript",
+    description:
+      "One file with N functions where each one hands its response to the one before it.",
+    packs: ["express"],
+    baseN: 500,
+    expects: () => ({ routes: 1 }),
+    generate: (n) => {
+      const lines = [
+        'import express, { type Response } from "express";',
+        "const app = express();",
+        "function step0(res: Response) { res.status(201).json({}); }",
+        ...range(n).map(
+          (i) => `function step${i + 1}(res: Response) { step${i}(res); }`,
+        ),
+        `app.get("/orders", (req, res) => { step${n}(res); });`,
+        "export default app;",
+      ];
+      return tsProject({ "src/main.ts": `${lines.join("\n")}\n` });
+    },
+  },
 ];
