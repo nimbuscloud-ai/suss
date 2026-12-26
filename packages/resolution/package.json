@@ -33,9 +33,9 @@
       "require": "./dist/index.cjs"
     },
     "./body": {
-      "types": "./dist/body.d.ts",
-      "import": "./dist/body.js",
-      "require": "./dist/body.cjs"
+      "types": "./dist/body/index.d.ts",
+      "import": "./dist/body/index.js",
+      "require": "./dist/body/index.cjs"
     }
   },
   "files": [
