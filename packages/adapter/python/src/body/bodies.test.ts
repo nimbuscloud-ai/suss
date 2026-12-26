@@ -452,8 +452,9 @@ def first[T](rows: list[T], *, last: bool = False) -> T:
 `,
   },
 
-  "types on a field and on a second write, and a name that a comprehension writes": {
-    source: `
+  "types on a field and on a second write, and a name that a comprehension writes":
+    {
+      source: `
 type Count = int | list[int].Item
 def last(row, rows: dict[str, int | None].Item):
     row.total: int = 0
@@ -462,7 +463,7 @@ def last(row, rows: dict[str, int | None].Item):
     ids = [found := one.id for one in rows]
     return found
 `,
-    listing: `
+      listing: `
   write Count = (int | list[int].Item)
   write last = function
     function (row by positionOrName 0, rows: dict[tuple [str, (int | None)]].Item by positionOrName 1)
@@ -479,7 +480,7 @@ def last(row, rows: dict[str, int | None].Item):
         write ids = t1
         return found
 `,
-  },
+    },
 
   "a match whose last case fits anything": {
     source: `
