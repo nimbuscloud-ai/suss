@@ -3171,7 +3171,7 @@ function emitClassFacts(emitter: Emitter, cls: RbNode): string {
       // Both sides run in the class body, `config.force_ssl = ENV[...]`
       // as much as a constant's, so a bare call in them is looked up on
       // the class.
-      emitExpressionFacts(within, statement);
+      emitStatementFacts(within, statement);
       emitMethodsUnder(statement);
       continue;
     }
