@@ -165,6 +165,33 @@ describe("what gets out of the handlers around a call", () => {
   });
 
   it.each([
+    ["maybe", "catch (e) { if (given) continue; throw e; }"],
+    ["maybe", "catch (e) { if (given) break; throw e; }"],
+    ["maybe", "catch (e) { switch (given) { case true: continue; } throw e; }"],
+    [
+      "maybe",
+      "catch (e) { for (const y of items) { if (y) continue outer; } throw e; }",
+    ],
+    ["no", "catch (e) { if (e instanceof HttpException) continue; throw e; }"],
+    ["yes", "catch (e) { if (e instanceof Plain) continue; throw e; }"],
+    ["yes", "catch (e) { switch (given) { case true: break; } throw e; }"],
+    ["yes", "catch (e) { for (const y of items) { if (y) break; } throw e; }"],
+    [
+      "yes",
+      "catch (e) { own: for (const y of items) { for (const z of items) { if (z) continue own; } } throw e; }",
+    ],
+    ["no", "finally { switch (given) { default: continue; } }"],
+    ["maybe", "finally { for (const y of items) { continue outer; } }"],
+    [
+      "yes",
+      "finally { own: for (const y of items) { for (const z of items) { if (z) break own; } } }",
+    ],
+  ])("lets %s out of a try in a loop with %s", (expected, clause) => {
+    const body = `outer: for (const x of items) { try { await read(); } ${clause} }`;
+    expect(leaves(body)).toBe(expected);
+  });
+
+  it.each([
     ["yes", "try { return read(); } catch { return 1; }"],
     ["yes", "try { read(); } catch { return 1; }"],
     ["no", "try { await read(); } catch { return 1; }"],
