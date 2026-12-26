@@ -79,8 +79,8 @@
     },
     {
       "row": { "kind": "route", "path": "/try-catch" },
-      "removes": { "statuses": [500] },
-      "bug": "FastAPI sends 500 when _load_item raises inside try and 200 otherwise. suss drops the 500 status from try/except, and also loses the status when except writes another code."
+      "instead": { "statuses": ["unread"] },
+      "bug": "FastAPI sends 500 when _load_item raises inside try and 200 otherwise. suss cannot list both values of a status that the try sets and reports unread."
     },
     {
       "row": { "kind": "route", "path": "/subclass-field" },

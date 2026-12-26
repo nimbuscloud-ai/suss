@@ -92,8 +92,8 @@
     },
     {
       "row": { "kind": "route", "path": "/api/try-catch" },
-      "removes": { "statuses": [500] },
-      "bug": "Next.js sends 500 when loadItem throws inside try and 200 otherwise. suss drops the 500 status from try/catch, and also loses the status when catch writes another code."
+      "instead": { "statuses": ["unread"] },
+      "bug": "Next.js sends 500 when loadItem throws inside try and 200 otherwise. suss cannot list both values of a status that the try sets and reports unread."
     },
     {
       "row": { "kind": "route", "path": "/api/subclass-field" },
@@ -255,6 +255,19 @@
         "statuses": ["unread"]
       },
       "bug": "Next.js sends 200 or 201 from GET /api/overwrite-both-arms. Because suss reports unread for the route, check emits a lowConfidence finding."
+    },
+    {
+      "extra": {
+        "kind": "finding",
+        "from": "client",
+        "finding": "lowConfidence",
+        "boundary": "GET /api/try-catch",
+        "severity": "info",
+        "confidence": "low",
+        "unit": "getTryCatch",
+        "statuses": ["unread"]
+      },
+      "bug": "Next.js sends 200 or 500 from GET /api/try-catch. Because suss reports unread for the route, check emits a lowConfidence finding."
     },
     {
       "extra": {
