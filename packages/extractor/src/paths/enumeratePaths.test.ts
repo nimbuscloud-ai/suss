@@ -526,6 +526,25 @@ describe("enumerateStructuredPaths, try/catch/finally", () => {
     ).toThrow(UnmodeledFlow);
   });
 
+  it("follows a finally that jumps out of a block, when nothing before it ends", () => {
+    const site = "loop";
+    const jump: S = { kind: "exit", exit: "leave", exitKind: null, site };
+    const rounds: S = {
+      ...mkLoop("true", [mkTry([opq()], [[opq()]], [jump])]),
+      isEndless: true,
+    } as S;
+    const statements: S[] = [
+      { kind: "block", site, body: [rounds], exitKind: null },
+    ];
+
+    const { fallthrough } = enumerateStructuredPaths({
+      statements,
+      terminalsByStmt: new Map(),
+    });
+
+    expect(pathSigs(fallthrough)).toEqual(["<unconditional>"]);
+  });
+
   it("walks every handler, whether or not the one before it leaves", () => {
     const first = ret();
     const second = thr();
@@ -845,11 +864,13 @@ describe("leavesOnEveryPath", () => {
     expect(leavesOnEveryPath([mkIf(cond("a"), [ret()], [thr()])])).toBe(true);
     expect(leavesOnEveryPath([mkIf(cond("a"), [ret()], null)])).toBe(false);
     expect(leavesOnEveryPath([mkTry([ret()], [[opq()]], null)])).toBe(false);
+    expect(leavesOnEveryPath([mkTry([ret()], [], [ret()])])).toBe(true);
     expect(leavesOnEveryPath([])).toBe(false);
   });
 
-  it("is false for a body the engine does not model", () => {
-    expect(leavesOnEveryPath([mkTry([ret()], [], [ret()])])).toBe(false);
+  it("is false for a body with too many paths", () => {
+    const switches = Array.from({ length: 6 }, threeWaySwitch);
+    expect(leavesOnEveryPath([...switches, ret()])).toBe(false);
   });
 
   it("passes on an error that is not a reason to degrade, as enumerateOrDegrade does", () => {

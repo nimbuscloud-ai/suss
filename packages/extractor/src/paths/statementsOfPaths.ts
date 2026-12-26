@@ -73,6 +73,8 @@ export interface PathStatements<Cond> {
   homeOf(node: Span): Home<Cond> | null;
   /** The statement that throws an error in place of another one, or null when no path of this body gets it. */
   homeOfError(error: ErrorInstead): Home<Cond> | null;
+  /** The offset where a statement starts in the source, or null for one that isn't made from it. */
+  startOf(statement: StructuredStatement<Cond>): number | null;
 }
 
 /**
@@ -264,6 +266,7 @@ class Reading<Cond> {
       statements,
       homeOf: (node) => this.places.homeOf(node),
       homeOfError: (error) => this.instead.get(error) ?? null,
+      startOf: (statement) => this.places.startOf(statement),
     };
   }
 
@@ -280,7 +283,10 @@ class Reading<Cond> {
     steps.forEach((step, index) => {
       const isLast = index >= last;
       const here = isLast ? around : withMoreAfter(around);
-      for (const statement of this.inList(step, here, isLast)) {
+      for (const statement of [
+        ...this.finishedBefore(step),
+        ...this.inList(step, here, isLast),
+      ]) {
         // The engine merges paths before a statement, and once is enough.
         if (!this.fillers.has(statement) || !isPlain(made.at(-1))) {
           made.push(statement);
@@ -306,6 +312,21 @@ class Reading<Cond> {
   /** A statement of their own for parts that no step comes after. */
   private finished(): StructuredStatement<Cond>[] {
     return this.apart(this.started());
+  }
+
+  /**
+   * The same when the next step belongs to another statement, because
+   * they're written outside of it. Nobody uses the value of `paid or save()`,
+   * so that statement ends with its parts.
+   */
+  private finishedBefore({
+    start,
+    end,
+    isWritten,
+  }: Step): StructuredStatement<Cond>[] {
+    const { places } = this.unfinished;
+    const isApart = places.some((one) => one.end <= start || one.start >= end);
+    return isWritten && isApart ? this.finished() : [];
   }
 
   private apart(ran: Ran<Cond>): StructuredStatement<Cond>[] {
@@ -393,7 +414,12 @@ class Reading<Cond> {
     unset: (step, around) => this.value(step, around, null),
     run: (step, around) => this.value(step, around, step.value),
     giveOut: (step, around) => this.value(step, around, null),
-    unknown: (step) => this.folded(step),
+    unknown: (step) => {
+      if (this.hasWayOut(step)) {
+        throw new UnmodeledFlow("a path ends in syntax without steps");
+      }
+      return this.folded(step);
+    },
     if: (step, around) => this.branch(step, around),
     switch: (step, around) => this.arms(step, around),
     loop: (step, around) => this.loop(step, around),
@@ -858,10 +884,12 @@ class Reading<Cond> {
       otherwise.length === 0 ? null : this.list(otherwise, inClauses);
     const finallyBody =
       cleanup.length === 0 ? null : this.list(cleanup, withMoreAfter(around));
-    const written = [
-      ...(isEntered ? handlers : []),
-      ...(otherwise.length === 0 ? [] : [spanOf(otherwise)]),
-    ];
+    const isNeeded = isCaught || elseBody !== null || finallyBody?.length !== 0;
+    if (!isNeeded) {
+      return tryBody;
+    }
+    const linesOfHandler = (one: Handler) =>
+      one.takes.kind === "decidedBy" ? NO_LINES : this.linesOf(one);
     const statement: StructuredStatement<Cond> = {
       kind: "try",
       ...(isCaught ? { site: outer.site } : {}),
@@ -870,8 +898,9 @@ class Reading<Cond> {
       handlers: handled,
       elseBody,
       clauseLines: [
-        ...instead.map(() => IN_ANOTHER_FUNCTION),
-        ...written.map((clause) => this.linesOf(clause)),
+        ...instead.map(() => NO_LINES),
+        ...(isEntered ? handlers.map(linesOfHandler) : []),
+        ...(otherwise.length === 0 ? [] : [this.linesOf(spanOf(otherwise))]),
       ],
       finallyBody,
       exitKind: exitKindOfList([
@@ -1261,8 +1290,8 @@ const EXIT_KINDS = {
   leave: null,
 } as const satisfies Record<string, ExitKind>;
 
-/** Lines count from one, so no line of this file is in it. */
-const IN_ANOTHER_FUNCTION: LineRange = { start: 0, end: 0 };
+/** For a handler in another function, or the one of a `with`, which isn't written anywhere. Lines count from one. */
+const NO_LINES: LineRange = { start: 0, end: 0 };
 
 const JUMPS: ReadonlySet<Step["kind"]> = new Set(["return", "throw", "leave"]);
 

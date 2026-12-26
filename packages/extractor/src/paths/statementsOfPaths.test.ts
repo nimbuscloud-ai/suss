@@ -24,6 +24,7 @@ import {
   statementsFor,
   unwritten,
   when,
+  within,
   word,
 } from "./__fixtures__/smallBodies.js";
 import { UnmodeledFlow } from "./enumeratePaths.js";
@@ -976,30 +977,44 @@ describe("statementsOfPaths, functions passed to a call", () => {
         when(name, [run("save")], [run("skip")]),
         unwritten(back(own)),
       ]);
-    // The steps in front of `row(button(() => { ... }), label ?? "none")`.
-    const parts = () => [
-      keep(call("later", testing("a"))),
-      unwritten(when("label", [keep(word("none"))])),
-    ];
+    // `row(button(() => { ... }), label ?? "none")` in the statement given.
+    const withParts = (whole: Step): Step[] =>
+      within(whole, [
+        keep(call("later", testing("a"))),
+        unwritten(when("label", [keep(word("none"))])),
+      ]);
 
     it("splits the return around it", () => {
-      const body = bodyOf((self) => [...parts(), back(self, call("row"))]);
+      const body = bodyOf((self) => withParts(back(self, call("row"))));
       expect(resultsOf(body)).toEqual({ row: ["always", "a", "not a"] });
     });
 
     it("splits the return around it from an arm too", () => {
       const button = call("later", testing("a"));
+      const body = bodyOf((self) =>
+        within(back(self, call("row")), [
+          when("inline", [keep(button)], [keep(word("none"))]),
+        ]),
+      );
+      expect(resultsOf(body)).toEqual({ row: ["always", "a", "not a"] });
+    });
+
+    // `label or button(...)`, and then another statement.
+    it("leaves a statement that is made of parts only to itself", () => {
+      const button = call("later", testing("a"));
       const body = bodyOf((self) => [
-        when("inline", [keep(button)], [keep(word("none"))]),
+        unwritten(when("label", [], [keep(button)])),
         back(self, call("row")),
       ]);
-      expect(resultsOf(body)).toEqual({ row: ["always", "a", "not a"] });
+      const { statements } = statementsOfPaths(body, [], QUESTIONS);
+      expect(statements.map(({ callbacks = [] }) => callbacks.length)).toEqual([
+        1, 0,
+      ]);
     });
 
     it("leaves nothing on the next statement", () => {
       const body = bodyOf((self) => [
-        ...parts(),
-        run("row"),
+        ...withParts(run("row")),
         run("done"),
         end(self),
       ]);
@@ -1011,17 +1026,15 @@ describe("statementsOfPaths, functions passed to a call", () => {
 
     it("runs after one that is written before it in the statement", () => {
       const first = testing("b");
-      const body = bodyOf((self) => [
-        ...parts(),
-        back(self, call("later", first)),
-      ]);
+      const body = bodyOf((self) =>
+        withParts(back(self, call("later", first))),
+      );
       expect(resultsOf(body)["later"]?.at(-1)).toBe("not b, not a");
     });
 
     it("runs before a call that ends every path", () => {
       const body = bodyOf((self) => [
-        ...parts(),
-        run("quit"),
+        ...withParts(run("quit")),
         back(self, call("row")),
       ]);
       const { statements } = statementsOfPaths(body, [], QUESTIONS);

@@ -79,6 +79,12 @@ export class StatementPlaces<Cond> {
       ? homeIn(inside)
       : null;
   }
+
+  /** Where the first part of a statement starts, or null for a statement that isn't made from the source. */
+  startOf(statement: StructuredStatement<Cond>): number | null {
+    this.sorted ??= sortedByStart(this.placed.filter(isMade));
+    return this.sorted.starts.get(statement) ?? null;
+  }
 }
 
 interface Made<Cond> extends PlacedStatement<Cond> {
@@ -89,6 +95,7 @@ interface Sorted<Cond> {
   readonly places: readonly Made<Cond>[];
   /** For each place, the index of the one right around it, or -1. */
   readonly around: readonly number[];
+  readonly starts: ReadonlyMap<StructuredStatement<Cond>, number>;
 }
 
 function sortedByStart<Cond>(placed: readonly Made<Cond>[]): Sorted<Cond> {
@@ -97,14 +104,18 @@ function sortedByStart<Cond>(placed: readonly Made<Cond>[]): Sorted<Cond> {
     (one, other) => one.start - other.start || other.end - one.end,
   );
   const around: number[] = [];
-  places.forEach(({ end }, index) => {
+  const starts = new Map<StructuredStatement<Cond>, number>();
+  places.forEach(({ start, end, statement }, index) => {
     let outer = index - 1;
     while (outer !== -1 && (places[outer]?.end ?? 0) < end) {
       outer = around[outer] ?? -1;
     }
     around.push(outer);
+    if (!starts.has(statement)) {
+      starts.set(statement, start);
+    }
   });
-  return { places, around };
+  return { places, around, starts };
 }
 
 /** The index of the last place of the sorted ones that fits, or -1. */

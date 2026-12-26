@@ -75,6 +75,16 @@ const written = (...parts: readonly Span[]) => ({
   isWritten: true,
 });
 
+/** The steps for parts of a statement, and then the step of the statement around them. */
+export const within = (whole: Step, parts: Step[]): Step[] => [
+  ...parts,
+  {
+    ...whole,
+    start: Math.min(whole.start, ...parts.map(({ start }) => start)),
+    end: Math.max(whole.end, ...parts.map(({ end }) => end)),
+  },
+];
+
 /** Makes a step into one that nobody wrote. */
 export const unwritten = <Kind extends Step>(step: Kind): Kind => ({
   ...step,
@@ -227,6 +237,12 @@ export function back(from: Body, value: Expression = word("nil")): Return {
 export const end = (from: Body): Return => ({
   ...unwritten(back(from)),
   start: from.startsAt,
+});
+
+export const unread = (...steps: Step[]): Step => ({
+  kind: "unknown",
+  ...written(...steps),
+  steps,
 });
 
 export function raise(name: string): Throw {
@@ -466,7 +482,7 @@ function partsOf<Part extends Call | Return | Throw>(
   return found;
 }
 
-const signature = (path: readonly ConditionInfo<string>[]): string =>
+export const signature = (path: readonly ConditionInfo<string>[]): string =>
   path.length === 0
     ? "always"
     : path

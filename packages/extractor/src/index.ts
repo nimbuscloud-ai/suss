@@ -205,6 +205,14 @@ export {
 } from "./paths/mirroredTree.js";
 export { IdMap, IdSet } from "./paths/nodeIdentity.js";
 export { EnclosingNodes } from "./paths/nodeReads.js";
+export {
+  type BodyWithNodes,
+  type NodesInBody,
+  type PathEnd,
+  type PathsToNodes,
+  pathsToNodes,
+  sitesOfNodes,
+} from "./paths/nodesInBody.js";
 export { SKIP_CHILDREN, walkDescendants } from "./paths/nodeWalk.js";
 export {
   type JumpSyntax,
