@@ -105,6 +105,7 @@ export const KINDS = {
     "elif_clause",
     "else_clause",
     "except_clause",
+    "except_group_clause",
     "finally_clause",
     "import_prefix",
     "module",
@@ -158,8 +159,6 @@ export const UNREAD_KINDS = {
   constrained_type:
     "The limit in `def first[T: int]` says something about a type only.",
   splat_type: "`*Ts` is any number of types, and a body has no such value.",
-  except_group_clause:
-    "Several `except*` can run for one error, and a `try` in a body runs one handler.",
   print_statement: 'Python 2, as in `print "a"`.',
   exec_statement: 'Python 2, as in `exec "a = 1"`.',
   chevron: 'Python 2, as in `print >>log, "a"`.',

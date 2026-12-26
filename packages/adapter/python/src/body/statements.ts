@@ -1,15 +1,9 @@
 /** The steps each Python statement makes. */
 
-import {
-  added,
-  at,
-  Exit,
-  isTrue,
-  readOf,
-  written,
-} from "@suss/resolution/body";
+import { added, at, Exit, isTrue, written } from "@suss/resolution/body";
 
 import { children, field, fields } from "../ast.js";
+import { exceptClausesOf } from "../handlers.js";
 import { expressionOf, giveOut, isExpression, itemOf } from "./expressions.js";
 import {
   callFunction,
@@ -31,6 +25,7 @@ import type {
   Step,
   Takes,
   Test,
+  Try,
 } from "@suss/resolution/body";
 import type { PyNode } from "../parser.js";
 
@@ -80,15 +75,12 @@ const STATEMENTS: Readonly<Record<Kind, ReadsStatement>> = {
   import_statement: imports,
   import_from_statement: imports,
 
-  function_definition: (node, making) => define(node, [], making),
-  class_definition: (node, making) => define(node, [], making),
+  function_definition: (node, making) => define(node, node, making),
+  class_definition: (node, making) => define(node, node, making),
   decorated_definition: (node, making) => {
     const definition = field(node, "definition");
     if (definition !== null) {
-      const decorators = partsOf(node).filter(
-        ({ type }) => type === "decorator",
-      );
-      define(definition, decorators, making);
+      define(definition, node, making);
     }
   },
 
@@ -97,16 +89,10 @@ const STATEMENTS: Readonly<Record<Kind, ReadsStatement>> = {
     branch(node, alternatives, making);
   },
   match_statement: match,
+  // The `AssertionError` it raises isn't one of the steps.
   assert_statement: (node, making) => {
-    const [condition, message] = partsOf(node);
-    if (condition !== undefined) {
-      making.push({
-        kind: "if",
-        ...written(node),
-        test: making.test(condition),
-        steps: [],
-        otherwise: making.steps(() => fail(node, message, making)),
-      });
+    for (const part of partsOf(node)) {
+      runOnly(part, making);
     }
   },
 
@@ -339,15 +325,14 @@ function load(node: PyNode, from: string, making: Making): void {
 }
 
 /** `@router.get("/orders")` is called with the function, and what it gives back gets the name. */
-function define(
-  node: PyNode,
-  decorators: readonly PyNode[],
-  making: Making,
-): void {
+function define(node: PyNode, statement: PyNode, making: Making): void {
   const name = field(node, "name");
   if (name === null) {
     return;
   }
+  const decorators = partsOf(statement).filter(
+    ({ type }) => type === "decorator",
+  );
   const make = node.type === "class_definition" ? classValue : functionValue;
   const values = making.eachInOrder([
     ...decorators.map((one) => () => {
@@ -367,7 +352,7 @@ function define(
       ),
     defined,
   );
-  assign(name, value, written(node), making);
+  assign(name, value, written(statement), making);
 }
 
 // ---------------------------------------------------------------------------
@@ -486,7 +471,7 @@ function forEach(node: PyNode, making: Making): void {
   );
   const loop: Step = {
     kind: "loop",
-    ...written(node),
+    ...written(withoutElse(node)),
     over,
     test: null,
     testsLast: false,
@@ -524,7 +509,7 @@ function repeat(node: PyNode, making: Making): void {
         ];
   const loop: Step = {
     kind: "loop",
-    ...written(node),
+    ...written(withoutElse(node)),
     over: null,
     test: steps.length === 0 ? test : null,
     testsLast: false,
@@ -538,6 +523,12 @@ function repeat(node: PyNode, making: Making): void {
 
 const isAlwaysTrue = ({ type, text }: PyNode): boolean =>
   type === "true" || (type === "integer" && /[1-9]/.test(text));
+
+/** The part of a loop that repeats, which is where its step is written. */
+export const withoutElse = (loop: PyNode) => ({
+  startIndex: loop.startIndex,
+  endIndex: field(loop, "body")?.endIndex ?? loop.endIndex,
+});
 
 /** The `else` of a loop runs once the loop ends by itself, and not after a `break`. */
 const otherwiseOf = (loop: PyNode, making: Making): Step[] => {
@@ -571,50 +562,48 @@ const caught = (node: PyNode): Expression => ({
   stops: false,
 });
 
-/** `assert paid, "not paid"` throws an `AssertionError`. */
-function fail(node: PyNode, message: PyNode | undefined, making: Making): void {
-  const args =
-    message === undefined ? [] : [passed(message, making.expression(message))];
-  const error = readOf(
-    making.file.variableOf("AssertionError", making.scope),
-    at(node),
-  );
-  making.push({
-    kind: "throw",
-    ...added(node),
-    value: callFunction(node, error, args),
-    cause: null,
-  });
-}
-
 function attempt(node: PyNode, making: Making): void {
   const clauses = partsOf(node);
-  const handled = clauses.filter(({ type }) => type === "except_clause");
+  const handled = exceptClausesOf(node);
   const taken = handled.map((clause) =>
     making.apart(() => classesOf(clause, making)),
   );
-  // A class that needs steps of its own has no place in a handler. Several
-  // `except*` can run for one error, and a `try` runs one handler.
-  if (
-    clauses.some(({ type }) => type === "except_group_clause") ||
-    taken.some(({ steps }) => steps.length > 0)
-  ) {
+  // A class that needs steps of its own has no place in a handler.
+  if (taken.some(({ steps }) => steps.length > 0)) {
     mayRun(node, making);
     return;
   }
   const last = (type: string): PyNode | undefined =>
     partsOf(clauses.find((clause) => clause.type === type)).at(-1);
-  making.push({
+  const handlers = handled.map(
+    (clause, index) => () =>
+      handlerOf(clause, taken[index]?.value ?? { kind: "every" }, making),
+  );
+  const [first, ...later] = handled.some(isForGroups)
+    ? handlers.map((one) => [one])
+    : [handlers];
+  let tried: Try = {
     kind: "try",
     ...written(node),
     steps: making.block(field(node, "body")),
-    handlers: handled.map((clause, index) =>
-      handlerOf(clause, taken[index]?.value ?? { kind: "every" }, making),
-    ),
+    handlers: (first ?? []).map((handler) => handler()),
     otherwise: making.block(last("else_clause")),
-    cleanup: making.block(last("finally_clause")),
-  });
+    cleanup: [],
+  };
+  for (const made of later) {
+    tried = {
+      ...tried,
+      steps: [{ ...tried, isWritten: false }],
+      handlers: made.map((handler) => handler()),
+      otherwise: [],
+    };
+  }
+  making.push({ ...tried, cleanup: making.block(last("finally_clause")) });
 }
+
+/** One error can run several `except*`, so each is a `try` around the one before it. */
+const isForGroups = ({ type }: PyNode): boolean =>
+  type === "except_group_clause";
 
 /** `KeyError` and `error` in `except KeyError as error`. */
 function caughtAs(clause: PyNode): {
@@ -700,7 +689,7 @@ function withItems(
   const entered = making.readable(method("enter"));
   making.push({
     kind: "try",
-    ...added(item),
+    ...added({ startIndex: item.startIndex, endIndex: node.endIndex }),
     steps: making.steps(() => {
       if (target !== null) {
         assign(target, entered(), written(item), making);
@@ -715,7 +704,14 @@ function withItems(
       },
     ],
     otherwise: [],
-    cleanup: [{ kind: "run", ...added(item), value: method("exit") }],
+    // It runs where the `with` ends, and not where the object is made.
+    cleanup: [
+      {
+        kind: "run",
+        ...added({ startIndex: node.endIndex, endIndex: node.endIndex }),
+        value: method("exit"),
+      },
+    ],
   });
 }
 

@@ -237,6 +237,36 @@ with open(path) as file, lock:
 `,
   },
 
+  "several except* that one error can run, each around the one before it": {
+    source: `
+try:
+    run()
+except* KeyError:
+    x = 1
+except* ValueError as group:
+    x = 2
+else:
+    x = 3
+finally:
+    done()
+`,
+    listing: `
+  try
+  ~ try
+      run run()
+    handler for KeyError
+      write x = 1
+    otherwise
+      write x = 3
+  handler for ValueError
+    write group = caught
+    write x = 2
+  ~ unset group
+  cleanup
+    run done()
+`,
+  },
+
   "a class, whose names its own functions don't see": {
     source: `
 class Order(Base, metaclass=Meta):
@@ -306,7 +336,7 @@ import os.path, json as j
 from x import *
 try:
     run()
-except* ValueError as group:
+except find() or ValueError:
     x = 1
 exec "x = 1"
 `,
@@ -318,8 +348,9 @@ exec "x = 1"
 ~ run import x
   unknown
     run run()
-    run ValueError
-    write group = caught
+  ~ write t2 = find()
+  ~ if not t2 is true
+    ~ write t2 = ValueError
     write x = 1
   unknown
 `,
@@ -362,9 +393,7 @@ assert paid, "not paid"
   write g = t3
 ~ write t4 = size()
   write h = ((first < t4 and t4 < last))
-  if paid is true
-  otherwise
-  ~ throw AssertionError("not paid")
+  run paid
 `,
   },
 

@@ -160,7 +160,7 @@ export function exitingBranches(
 ): RawBranch[] | null {
   const body = field(definition, "body");
   const sites = body === null ? [] : exitSites(definition, module);
-  if (sites.length === 0 && responses.length === 0) {
+  if (body === null || (sites.length === 0 && responses.length === 0)) {
     return null;
   }
   const raised: RaisedResponse[] = [

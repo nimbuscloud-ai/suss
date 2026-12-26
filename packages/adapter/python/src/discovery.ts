@@ -1081,7 +1081,8 @@ function branchesPerTerminal(options: PerTerminalOptions): RawBranch[] | null {
   const terminals = bodyTerminals(body, raised);
   const sets = statusSetsIn(options.definitionNode, options.ctx);
   // A body that sets a status and runs off the end sends that status.
-  if (terminals.length === 0 && sets.writes.length === 0) {
+  const saysNothing = terminals.length === 0 && sets.writes.length === 0;
+  if (body === null || saysNothing) {
     return null;
   }
 

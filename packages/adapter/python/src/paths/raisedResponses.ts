@@ -58,7 +58,7 @@ import type { ModuleBinding } from "../scope.js";
 export interface RaisedResponse {
   /** What the path engine gives conditions to: a statement, or a call that raises inside an expression. */
   statement: PyNode;
-  /** True when it is not a `raise`, so the lowering has to be told that it ends the unit. */
+  /** True when it is not a `raise`, so the reader of paths has to be told that it ends the unit. */
   thrownByCall: boolean;
   terminal: RawTerminal;
   /** The class it raises, where the run can place it. */
@@ -188,6 +188,13 @@ export function callStatementOf(call: PyNode): PyNode {
     parent.namedChildren.length === 1
     ? parent
     : call;
+}
+
+/** The call in what `callStatementOf` gave. */
+export function endingCallIn(statement: PyNode): PyNode {
+  return statement.type === "expression_statement"
+    ? (statement.namedChild(0) ?? statement)
+    : statement;
 }
 
 /** The expression a node ends the request with, per kind of node. */

@@ -23,13 +23,35 @@ import type {
   Parameter,
   Step,
 } from "@suss/resolution/body";
-import type { PyNode } from "../parser.js";
+import type { PyNode, PyTree } from "../parser.js";
 
 export type { FileScopes, Scope } from "./scopes.js";
 
 /** The bodies of a file. The steps of each are made when somebody reads them. */
 export const bodiesIn = (path: string, root: PyNode): FileScopes =>
   new FileScopes(path, root, contentsOf);
+
+interface KnownBodies {
+  readonly bodies: FileScopes;
+  readonly path: string;
+}
+
+const byTree = new WeakMap<PyTree, KnownBodies>();
+
+/**
+ * The same for a file of the project, which every reader of the file shares.
+ * The path is only in the keys of the bodies, so a caller that doesn't use
+ * any key may leave it out.
+ */
+export function bodiesOf(root: PyNode, path?: string): FileScopes {
+  const known = byTree.get(root.tree);
+  if (known !== undefined && (path === undefined || path === known.path)) {
+    return known.bodies;
+  }
+  const bodies = bodiesIn(path ?? "", root);
+  byTree.set(root.tree, { bodies, path: path ?? "" });
+  return bodies;
+}
 
 function contentsOf(node: PyNode, scope: Scope, file: FileScopes): Contents {
   const making = new Making(scope, file, PYTHON);

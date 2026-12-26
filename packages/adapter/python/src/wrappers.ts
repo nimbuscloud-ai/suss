@@ -77,7 +77,6 @@ import type {
   Decorator,
   EntryPick,
   ModuleOps,
-  RawBranch,
   RawCodeStructure,
   SkippedFiles,
   ValueOps,
@@ -97,7 +96,11 @@ import type {
   PyWrapperRegistrar,
 } from "./pack.js";
 import type { PyNode } from "./parser.js";
-import type { BodyTerminal, TerminalBranch } from "./paths/bodyBranches.js";
+import type {
+  BodyTerminal,
+  Continuation,
+  TerminalBranch,
+} from "./paths/bodyBranches.js";
 import type { ReachedFunction } from "./reach/resolveCallee.js";
 import type { DeclaredRouteIndex } from "./routeTables.js";
 import type { ModuleBinding } from "./scope.js";
@@ -647,7 +650,7 @@ export class PythonWrapperIndex {
     if (
       closure === null ||
       handsOn.length === 0 ||
-      !handsOn.every((statement) => returnsCallTo(statement, continuation))
+      !handsOn.every((one) => returnsCallTo(one.statement, continuation))
     ) {
       return { file: decorator.file.displayPath, name };
     }
@@ -1507,11 +1510,7 @@ function wrapperUnit(
     target,
     declared.pattern,
     {
-      continuations: continuationStatements(
-        target.node,
-        declared.form,
-        options.facts,
-      ),
+      continuations: continuationsIn(target.node, declared.form, options.facts),
       continuationName: null,
       form: declared.form,
       nameKind: "binding",
@@ -1549,7 +1548,7 @@ function closureUnit(
 
 /** How a wrapper's body is read: where it hands on, and what its name is. */
 interface WrapperReading {
-  continuations: PyNode[];
+  continuations: Continuation[];
   /** The name the continuation is called by, recorded where the wrapper hands on. */
   continuationName: string | null;
   /** The pack's form, which says when a `return` hands on. A closure has none, and its returns respond. */
@@ -1572,8 +1571,7 @@ function unitAround(
     facts: options.facts,
     constants: pattern.statusCodeConstants ?? {},
   });
-  const continuations = reading.continuations;
-  const terminals = bodyTerminals(body, raised, continuations);
+  const terminals = bodyTerminals(body, raised, reading.continuations);
   const effects = invocationSites(node, options.facts);
   const extra = recognizedBodyEffects(
     node,
@@ -1634,15 +1632,19 @@ function unitAround(
     return respond(terminal.statement);
   };
 
-  const branches: RawBranch[] = enumerateBodyBranches({
-    body,
-    terminals,
-    raised,
-    effects,
-    branchOf,
-    fallthrough: delegate(node),
-    facts: options.facts,
-  }).map((branch) => withBodyEffects(branch, extra));
+  const enumerated =
+    body === null
+      ? []
+      : enumerateBodyBranches({
+          body,
+          terminals,
+          raised,
+          effects,
+          branchOf,
+          fallthrough: delegate(node),
+          facts: options.facts,
+        });
+  const branches = enumerated.map((branch) => withBodyEffects(branch, extra));
 
   return {
     identity: {
@@ -1746,15 +1748,14 @@ function returnsNothing(statement: PyNode): boolean {
 }
 
 /**
- * The statements that call the continuation parameter, `await
- * call_next(request)` in Starlette middleware. Each one leaves the wrapper
- * for what it wraps, so whatever follows it in the body is not read.
+ * The calls of the continuation parameter, `await call_next(request)` in
+ * Starlette middleware. What follows one in the body is not read.
  */
-function continuationStatements(
+function continuationsIn(
   node: PyNode,
   form: PyWrapperForm,
   facts: Database | undefined,
-): PyNode[] {
+): Continuation[] {
   if (
     form.type !== "decoratedWrapper" ||
     form.continuationParam === undefined
@@ -1781,16 +1782,18 @@ function mayReplaceResponse(
   form: PyWrapperForm,
   facts: Database | undefined,
 ): boolean {
-  const calls = continuationStatements(node, form, facts);
-  const first = calls[0];
+  const calling = continuationsIn(node, form, facts).map(
+    ({ statement }) => statement,
+  );
+  const first = calling[0];
   if (first === undefined) {
     return false;
   }
-  const handedBack = new Set(calls.flatMap(resultName));
+  const handedBack = new Set(calling.flatMap(resultName));
   return returnStatements(field(node, "body")).some(
     (statement) =>
       spanOf(statement).start > spanOf(first).start &&
-      !calls.some((call) => call.id === statement.id) &&
+      !calling.some((one) => one.id === statement.id) &&
       !returnsName(statement, handedBack),
   );
 }
@@ -1808,17 +1811,17 @@ function returnsName(statement: PyNode, names: ReadonlySet<string>): boolean {
   return value?.type === "identifier" && names.has(value.text);
 }
 
-/** The statements in a function's body that call the name `callee`. */
+/** The calls in a function's body of the name `callee`. */
 function callsThrough(
   node: PyNode,
   callee: string,
   facts: Database | undefined,
-): PyNode[] {
+): Continuation[] {
   const body = field(node, "body");
   if (body === null) {
     return [];
   }
-  const found: PyNode[] = [];
+  const found: Continuation[] = [];
   for (const call of bodyCalls(body, facts)) {
     const called = field(call, "function");
     const statement =
@@ -1826,7 +1829,7 @@ function callsThrough(
         ? enclosingStatement(call, body)
         : null;
     if (statement !== null) {
-      found.push(statement);
+      found.push({ statement, call });
     }
   }
   return found;

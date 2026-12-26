@@ -1614,8 +1614,8 @@ describe("discoverUnits: a raise the pack says the library responds with", () =>
         "return one",
       ],
       [
-        ["404", ["loop ended without break: ones"]],
-        ["200", ["!loop ended without break: ones"]],
+        ["404", ["!loop exited via break: ones"]],
+        ["200", ["some iteration of: ones", "one"]],
       ],
     ],
     ["a body that only raises", ["raise HTTPException(404)"], [["404", []]]],
