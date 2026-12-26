@@ -5,6 +5,7 @@ import { readHttpMetadata, statusMembersOf } from "@suss/behavioral-ir";
 import { sortedSet } from "../rows.js";
 import {
   HELPER_LANGUAGES,
+  hasSummaryReason,
   isSummaryUnread,
   normalizeUnitName,
 } from "./shared.js";
@@ -352,17 +353,13 @@ function extractHttpAccesses(
       continue;
     }
     const fields = bodyFieldsOf(summary);
-    const hasReason =
-      (summary.confidence.reason !== undefined &&
-        summary.confidence.reason.trim() !== "") ||
-      summary.gaps.length > 0;
     calls.push({
       unit: normalizeUnitName(summary.identity.name),
       verb: semantics.method === null ? null : semantics.method.toUpperCase(),
       target: semantics.path === "" ? null : semantics.path,
       ...(isSummaryUnread(summary) && fields.length === 0 ? {} : { fields }),
       confidence: summary.confidence.level,
-      hasReason,
+      hasReason: hasSummaryReason(summary),
     });
   }
   return calls;

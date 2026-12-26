@@ -1,0 +1,10 @@
+{
+  "bugs": [
+    {
+      "case": "default-export-is-no-component",
+      "language": "typescript",
+      "verdict": "wrong",
+      "detail": "extra components [loadConfig, loadOrders]"
+    }
+  ]
+}

@@ -211,5 +211,18 @@
         "unknown": true
       }
     ]
+  },
+  "one-write-unread": {
+    "typescript": [
+      {
+        "caller": "orders",
+        "topic": "orders"
+      },
+      {
+        "caller": "orders",
+        "topic": "runtime-topic",
+        "unknown": true
+      }
+    ]
   }
 }

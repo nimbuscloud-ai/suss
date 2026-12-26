@@ -493,5 +493,92 @@
         "unknown": true
       }
     ]
+  },
+  "function-as-a-default": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "bucket",
+        "variable": "APP_BUCKET"
+      }
+    ]
+  },
+  "one-write-unread": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "region",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "region",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      },
+      {
+        "caller": "region",
+        "variable": "RUNTIME_KEY",
+        "unknown": true
+      }
+    ]
+  },
+  "address-starts-empty": {
+    "typescript": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      }
+    ],
+    "python": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      }
+    ],
+    "ruby": [
+      {
+        "caller": "region",
+        "variable": "REGION"
+      }
+    ]
   }
 }

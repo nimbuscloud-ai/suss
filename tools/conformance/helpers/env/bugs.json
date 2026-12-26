@@ -221,6 +221,60 @@
       "language": "ruby",
       "verdict": "silent",
       "detail": "ask \"what calls setting\" leaves out other projects without a caveat"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "typescript",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "python",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "function-as-a-default",
+      "language": "ruby",
+      "verdict": "missing",
+      "detail": "region REGION missing; bucket APP_BUCKET missing"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
+    },
+    {
+      "case": "one-write-unread",
+      "language": "ruby",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "typescript",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "python",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
+    },
+    {
+      "case": "address-starts-empty",
+      "language": "ruby",
+      "verdict": "in doubt",
+      "detail": "region REGION is unread"
     }
   ]
 }
