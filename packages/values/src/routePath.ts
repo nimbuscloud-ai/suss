@@ -111,16 +111,14 @@ function originEndOf(flattened: string, end: PathEnd): number {
 
 // A query string can start partway through a piece of text. Nothing
 // after it belongs to the path, including a later hole.
-function appendPathText(
-  path: string,
+function pathTextIn(
   text: string,
   end: PathEnd,
-): { path: string; stop: boolean } {
+): { text: string; stop: boolean } {
   const idx = endOfPath(text, end);
-  if (idx === -1) {
-    return { path: path + text, stop: false };
-  }
-  return { path: path + text.slice(0, idx), stop: true };
+  return idx === -1
+    ? { text, stop: false }
+    : { text: text.slice(0, idx), stop: true };
 }
 
 /** A protocol-relative string needs a scheme added before it will parse. */
@@ -172,22 +170,32 @@ function flattenedPiece(piece: Piece): string {
  * is one of a few texts is written as that set, so a version prefix
  * assigned in a branch comes back as each of its branches.
  */
-function openPiece(piece: Piece): string {
+function openPiece(piece: Piece): PathPart {
   if (piece.kind === "hole") {
-    return rangedHole(piece.name, piece.range);
+    return {
+      written: rangedHole(piece.name, piece.range),
+      unread: piece.name,
+    };
   }
-  return setPiece(piece.options) ?? patternHole("value");
+
+  const set = setPiece(piece.options);
+  return set === null
+    ? { written: patternHole("value"), unread: "value" }
+    : { written: set };
+}
+
+/** A stretch of a path as it's written. `unread` is set on a hole, to what is between its braces. */
+interface PathPart {
+  readonly written: string;
+  readonly unread?: string;
 }
 
 // A string with holes in it: `/pet/{id}` for `` `/pet/${id}` ``. A hole
 // before the authority's closing "/" is part of the authority whatever
 // it is, and a hole after the path ends is not part of anything.
-function pathFromPieces(
-  pieces: readonly Piece[],
-  end: PathEnd,
-): string | undefined {
+function pathPartsOf(pieces: readonly Piece[], end: PathEnd): PathPart[] {
   const originEnd = originEndOf(pieces.map(flattenedPiece).join(""), end);
-  let path = "";
+  const parts: PathPart[] = [];
   let stop = false;
   // Where the piece currently being read starts in the flattened text.
   let at = 0;
@@ -199,20 +207,28 @@ function pathFromPieces(
     const flattened = flattenedPiece(piece);
     if (flattened === SUBSTITUTION) {
       if (at >= originEnd) {
-        path += openPiece(piece);
+        parts.push(openPiece(piece));
       }
     } else {
-      const appended = appendPathText(
-        path,
+      const read = pathTextIn(
         flattened.slice(Math.max(0, originEnd - at)),
         end,
       );
-      path = appended.path;
-      stop = appended.stop;
+      parts.push({ written: read.text });
+      stop = read.stop;
     }
     at += flattened.length;
   }
+  return parts;
+}
 
+function pathFromPieces(
+  pieces: readonly Piece[],
+  end: PathEnd,
+): string | undefined {
+  const path = pathPartsOf(pieces, end)
+    .map(({ written }) => written)
+    .join("");
   return path === "" ? undefined : path;
 }
 
@@ -381,6 +397,17 @@ function withoutUserInfo(authority: string): string {
  */
 export function routePatternOf(value: Value): string | undefined {
   return pathEndingAt(value, ROUTE_PATTERN_END);
+}
+
+/**
+ * The parts of a route's path that suss couldn't read, `PREFIX` for
+ * `/admin/${PREFIX}`. A path parameter is text the code writes, `:id` or
+ * `{id}`, so it isn't one of them.
+ */
+export function unreadInRoutePattern(value: Value): string[] {
+  const parts =
+    value.kind === "string" ? pathPartsOf(value.pieces, ROUTE_PATTERN_END) : [];
+  return [...new Set(parts.flatMap(({ unread }) => unread ?? []))];
 }
 
 function pathEndingAt(value: Value, end: PathEnd): string | undefined {

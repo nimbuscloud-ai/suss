@@ -92,6 +92,7 @@ export {
   requestUrlOf,
   routePatternOf,
   statedRequestPath,
+  unreadInRoutePattern,
 } from "./routePath.js";
 export {
   everyOption,

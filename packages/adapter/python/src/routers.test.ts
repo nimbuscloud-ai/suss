@@ -2073,6 +2073,30 @@ describe("prefix composition through the object a mount is called on", () => {
     expect(units[0]?.unreadPath?.fits).toEqual(["/{path*}/health"]);
   });
 
+  it("says which parts of a route's path are values nobody can read, and leaves its parameters out", async () => {
+    const units = await unitsOf(
+      [
+        "import os",
+        "from settings import settings",
+        "from flask_restx import Api, Namespace",
+        "",
+        "api = Api()",
+        'ns = Namespace("orders", path="/orders")',
+        "api.add_namespace(ns)",
+        "",
+        "",
+        "@ns.route(f\"/v{settings.version}/<int:id>/{os.environ['AREA']}\")",
+        "class Listed:",
+        "    def get(self, id):",
+        "        return {}",
+        "",
+      ].join("\n"),
+      [blueprintLike],
+    );
+    expect(pathOf(units, "Listed.get")).toBe("/orders/v{version}/{id}/{param}");
+    expect(units[0]?.unreadPathParts).toEqual(["version", "param"]);
+  });
+
   it("gives every end the path may have when the table reaches the route more than one way", async () => {
     const units = await unitsOf(
       [

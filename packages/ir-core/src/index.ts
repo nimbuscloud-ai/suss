@@ -244,6 +244,7 @@ export {
   UNREAD_METHOD_LABEL,
   withOptionalFormat,
 } from "./semantics/rest.js";
+export { pathsForAnyValueOf } from "./semantics/unreadPathPart.js";
 export {
   applySuppressionsToFindings,
   countsForThreshold,

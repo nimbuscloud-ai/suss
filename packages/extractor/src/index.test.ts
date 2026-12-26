@@ -1830,6 +1830,60 @@ describe("assessConfidence", () => {
     expect(readHttpMetadata(summary)?.unreadPath).toEqual(unreadPath);
   });
 
+  describe("a route whose path has a value suss couldn't read in it", () => {
+    const at = (path: string, more: Partial<RawCodeStructure>) =>
+      assembleSummary({
+        ...twoPathRaw,
+        boundaryBinding: {
+          transport: "http",
+          semantics: { name: "rest", method: "GET", path },
+          recognition: "express",
+        },
+        ...more,
+      });
+
+    it("keeps its path and its confidence, and says which paths it may have", () => {
+      const summary = at("/pages{name}/:id", { unreadPathParts: ["name"] });
+
+      expect(summary.identity.boundaryBinding?.semantics).toMatchObject({
+        path: "/pages{name}/:id",
+      });
+      expect(summary.confidence.level).toBe("high");
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why: "suss couldn't read `name` in this route's path, and the value may have a slash in it",
+        fits: ["/pages*/:id"],
+      });
+    });
+
+    it("says nothing when the only one is the base in front of the path", () => {
+      const summary = at("{BASE}/orders", { unreadPathParts: ["BASE"] });
+      expect(readHttpMetadata(summary)?.unreadPath).toBeUndefined();
+    });
+
+    it.each([
+      [["value"], "a part of this route's path"],
+      [["param"], "a part of this route's path"],
+      [["A", "B"], "`A` and `B` in this route's path"],
+    ])("words %j as %s", (unreadPathParts, said) => {
+      const summary = at("/{value}/{param}/{A}/{B}", { unreadPathParts });
+      expect(readHttpMetadata(summary)?.unreadPath?.why).toContain(
+        `suss couldn't read ${said}`,
+      );
+    });
+
+    it("counts a prefix that is missing as well", () => {
+      const why = "the mount at app.ts:4 has a prefix suss couldn't read";
+      const summary = at("/orders/{X}", {
+        unreadPathParts: ["X"],
+        uncertainPath: { why, missingPrefix: true },
+      });
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why,
+        fits: ["/{path*}/orders/{X*}"],
+      });
+    });
+  });
+
   it("doesn't record an unread return twice when the path is in doubt too", () => {
     const raw: RawCodeStructure = {
       ...twoPathRaw,
