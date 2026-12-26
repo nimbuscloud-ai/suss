@@ -1,0 +1,8 @@
+{
+  "lang": "go",
+  "packs": ["gorilla-mux", "go-net-http", "go-http"],
+  "install": "go",
+  "start": ["./.app-bin"],
+  "packages": ["github.com/gorilla/mux"],
+  "versions": ["1"]
+}

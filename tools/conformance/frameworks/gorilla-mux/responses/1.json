@@ -1,0 +1,31 @@
+{
+  "packages": { "github.com/gorilla/mux": "v1.8.1" },
+  "routes": [
+    { "method": "*", "path": "/any", "statuses": [200] },
+    { "method": "GET", "path": "/api", "statuses": [200, 401] },
+    {
+      "method": "GET",
+      "path": "/api/admin/orders/{}",
+      "statuses": [200, 401, 403, 404]
+    },
+    { "method": "GET", "path": "/api/users", "statuses": [200, 401] },
+    { "method": "POST", "path": "/both", "statuses": [201] },
+    { "method": "GET", "path": "/chained", "statuses": [201] },
+    { "method": "GET", "path": "/factory", "statuses": [418] },
+    { "method": "GET", "path": "/flushes", "statuses": [200] },
+    { "method": "GET", "path": "/header-twice", "statuses": [201] },
+    { "method": "GET", "path": "/health", "statuses": [204] },
+    { "method": "POST", "path": "/hooks/paid", "statuses": [204] },
+    { "method": "POST", "path": "/hooks/refunded", "statuses": [202, 401] },
+    { "method": "PUT", "path": "/methods-first", "statuses": [202] },
+    { "method": "GET", "path": "/nothing", "statuses": [200] },
+    { "method": "GET", "path": "/orders", "statuses": [200] },
+    { "method": "POST", "path": "/orders", "statuses": [201, 400] },
+    { "method": "GET", "path": "/orders/{}", "statuses": [200, 404] },
+    { "method": "HEAD", "path": "/orders/{}", "statuses": [200, 404] },
+    { "method": "GET", "path": "/redirect", "statuses": [303] },
+    { "method": "GET", "path": "/search", "statuses": [200] },
+    { "method": "DELETE", "path": "/split", "statuses": [204] },
+    { "method": "GET", "path": "/v1/items", "statuses": [200] }
+  ]
+}

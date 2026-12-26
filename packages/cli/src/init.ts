@@ -236,18 +236,6 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
   // A Go library is listed without the major version at the end of its path.
   {
     ecosystem: "go",
-    dependency: "github.com/gin-gonic/gin",
-    label: "Gin",
-    sides: [REST_PROVIDER],
-  },
-  {
-    ecosystem: "go",
-    dependency: "github.com/go-chi/chi",
-    label: "chi",
-    sides: [REST_PROVIDER],
-  },
-  {
-    ecosystem: "go",
     dependency: "github.com/labstack/echo",
     label: "Echo",
     sides: [REST_PROVIDER],
@@ -256,12 +244,6 @@ const RECOGNIZED_WITHOUT_A_PACK: Array<{
     ecosystem: "go",
     dependency: "github.com/gofiber/fiber",
     label: "Fiber",
-    sides: [REST_PROVIDER],
-  },
-  {
-    ecosystem: "go",
-    dependency: "github.com/gorilla/mux",
-    label: "gorilla/mux",
     sides: [REST_PROVIDER],
   },
   {

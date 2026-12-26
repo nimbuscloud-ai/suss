@@ -37,6 +37,8 @@ export const coveragePackages = [
   ["packages/framework/react-query", "react-query"],
   ["packages/framework/express", "express"],
   ["packages/framework/gcs", "gcs"],
+  ["packages/framework/chi", "chi"],
+  ["packages/framework/gin", "gin"],
   ["packages/framework/go-net-http", "go-net-http"],
   ["packages/framework/bigquery", "bigquery"],
   ["packages/framework/pg", "pg"],
@@ -93,6 +95,7 @@ export const coveragePackages = [
   ["packages/framework/connect", "connect"],
   ["packages/framework/grpcio", "grpcio"],
   ["packages/framework/grpc-ruby", "grpc-ruby"],
+  ["packages/framework/gorilla-mux", "gorilla-mux"],
   // Clients
   ["packages/client/web", "web"],
   ["packages/client/axios", "axios"],

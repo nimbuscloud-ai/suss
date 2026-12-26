@@ -1,0 +1,75 @@
+{
+  "requests": [
+    { "route": "GET /orders", "url": "/orders" },
+    { "route": "GET /orders/{}", "url": "/orders/1" },
+    { "route": "GET /orders/{}", "url": "/orders/2" },
+    { "route": "POST /orders", "url": "/orders" },
+    { "route": "POST /orders", "url": "/orders", "body": { "title": "rug" } },
+    { "route": "POST /rendered", "url": "/rendered" },
+    {
+      "route": "POST /rendered",
+      "url": "/rendered",
+      "body": { "title": "rug" }
+    },
+    { "route": "DELETE /orders/{}", "url": "/orders/1" },
+    { "route": "* /any", "method": "GET", "url": "/any" },
+    { "route": "* /any", "method": "DELETE", "url": "/any" },
+    { "route": "PUT /method", "url": "/method" },
+    { "route": "PATCH /method", "url": "/method" },
+    { "route": "GET /literal", "url": "/literal" },
+    { "route": "GET /factory", "url": "/factory" },
+    { "route": "* /health", "method": "GET", "url": "/health" },
+    { "route": "GET /header-twice", "url": "/header-twice" },
+    { "route": "GET /status-too-late", "url": "/status-too-late" },
+    { "route": "GET /plain-text", "url": "/plain-text" },
+    { "route": "GET /no-content", "url": "/no-content" },
+    { "route": "GET /redirect", "url": "/redirect" },
+    { "route": "GET /flushes", "url": "/flushes" },
+    { "route": "GET /nothing", "url": "/nothing" },
+    { "route": "GET /articles", "url": "/articles/" },
+    { "route": "DELETE /articles/{}", "url": "/articles/new" },
+    {
+      "route": "DELETE /articles/{}",
+      "url": "/articles/new",
+      "headers": { "x-key": "1" }
+    },
+    { "route": "GET /articles/{}/comments", "url": "/articles/new/comments/" },
+    { "route": "POST /articles/{}/comments", "url": "/articles/new/comments/" },
+    {
+      "route": "POST /articles/{}/comments",
+      "url": "/articles/new/comments/",
+      "headers": { "x-key": "1" }
+    },
+    {
+      "route": "POST /articles/{}/comments",
+      "url": "/articles/new/comments/",
+      "headers": { "x-key": "1", "x-role": "editor" }
+    },
+    { "route": "GET /account", "url": "/account" },
+    { "route": "GET /account", "url": "/account", "headers": { "x-key": "1" } },
+    { "route": "PUT /account/settings", "url": "/account/settings" },
+    {
+      "route": "PUT /account/settings",
+      "url": "/account/settings",
+      "headers": { "x-key": "1" }
+    },
+    { "route": "GET /after-group", "url": "/after-group" },
+    { "route": "GET /admin", "url": "/admin/" },
+    {
+      "route": "GET /admin",
+      "url": "/admin/",
+      "headers": { "x-role": "admin" }
+    },
+    { "route": "GET /admin/orders/{}", "url": "/admin/orders/1" },
+    {
+      "route": "GET /admin/orders/{}",
+      "url": "/admin/orders/1",
+      "headers": { "x-role": "admin" }
+    },
+    {
+      "route": "GET /admin/orders/{}",
+      "url": "/admin/orders/2",
+      "headers": { "x-role": "admin" }
+    }
+  ]
+}

@@ -126,7 +126,7 @@ npx @suss/cli check
 <dl class="qa">
   <div>
     <dt><a href="/reference/coverage">Does it work with our stack?</a></dt>
-    <dd>TypeScript, JavaScript, Python, Ruby and Go, from Express and Next.js to FastAPI, Rails and Go's net/http. Not yet Django, tRPC, Gin, gRPC or Java.</dd>
+    <dd>TypeScript, JavaScript, Python, Ruby and Go, from Express and Next.js to FastAPI, Rails and Gin. Not yet Django, tRPC, gRPC or Java.</dd>
   </div>
   <div>
     <dt><a href="/reference/faq#does-it-work-with-a-monolith-a-monorepo-microservices-or-multi-repo">Monolith, monorepo, microservices or multi&#8209;repo?</a></dt>

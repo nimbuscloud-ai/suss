@@ -1,0 +1,101 @@
+{
+  "requests": [
+    { "route": "GET /orders", "url": "/orders" },
+    { "route": "GET /orders/{}", "url": "/orders/1" },
+    { "route": "GET /orders/{}", "url": "/orders/2" },
+    { "route": "POST /orders", "url": "/orders", "body": {} },
+    { "route": "POST /orders", "url": "/orders", "body": { "title": "rug" } },
+    { "route": "PUT /orders/{}", "url": "/orders/1", "body": {} },
+    {
+      "route": "PUT /orders/{}",
+      "url": "/orders/1",
+      "body": { "title": "rug" }
+    },
+    { "route": "PATCH /orders/{}", "url": "/orders/1", "body": {} },
+    {
+      "route": "PATCH /orders/{}",
+      "url": "/orders/1",
+      "body": { "title": "rug" }
+    },
+    { "route": "DELETE /orders/{}", "url": "/orders/1" },
+    { "route": "DELETE /orders/{}", "url": "/orders/2" },
+    { "route": "* /any", "method": "GET", "url": "/any" },
+    { "route": "* /any", "method": "DELETE", "url": "/any" },
+    { "route": "GET /either", "url": "/either" },
+    { "route": "POST /either", "url": "/either" },
+    { "route": "GET /literal", "url": "/literal" },
+    { "route": "GET /factory", "url": "/factory" },
+    { "route": "GET /standard", "url": "/standard" },
+    { "route": "GET /handler", "url": "/handler" },
+    { "route": "GET /no-return", "url": "/no-return" },
+    { "route": "GET /no-return", "url": "/no-return?bad=1" },
+    { "route": "GET /abort-no-return", "url": "/abort-no-return" },
+    { "route": "GET /abort-with-error", "url": "/abort-with-error" },
+    { "route": "GET /status-then-json", "url": "/status-then-json" },
+    { "route": "GET /status-then-encode", "url": "/status-then-encode" },
+    { "route": "GET /writer", "url": "/writer" },
+    { "route": "GET /only-status", "url": "/only-status" },
+    { "route": "GET /nothing", "url": "/nothing" },
+    { "route": "GET /redirect", "url": "/redirect" },
+    { "route": "GET /deferred", "url": "/deferred" },
+    { "route": "GET /manifest", "url": "/manifest" },
+    { "route": "GET /before-use", "url": "/before-use" },
+    { "route": "GET /after-use", "url": "/after-use" },
+    {
+      "route": "GET /after-use",
+      "url": "/after-use",
+      "headers": { "x-key": "1" }
+    },
+    { "route": "GET /open/orders", "url": "/open/orders" },
+    { "route": "GET /admin/users", "url": "/admin/users" },
+    {
+      "route": "GET /admin/users",
+      "url": "/admin/users",
+      "headers": { "x-key": "1" }
+    },
+    {
+      "route": "GET /admin/users",
+      "url": "/admin/users",
+      "headers": { "x-key": "1", "x-role": "admin" }
+    },
+    { "route": "GET /admin/reports", "url": "/admin/reports" },
+    {
+      "route": "GET /admin/reports",
+      "url": "/admin/reports",
+      "headers": { "x-key": "1" }
+    },
+    {
+      "route": "GET /admin/reports",
+      "url": "/admin/reports",
+      "headers": { "x-key": "1", "x-role": "admin" }
+    },
+    { "route": "GET /admin/reports/{}", "url": "/admin/reports/1" },
+    {
+      "route": "GET /admin/reports/{}",
+      "url": "/admin/reports/1",
+      "headers": { "x-key": "1" }
+    },
+    {
+      "route": "GET /admin/reports/{}",
+      "url": "/admin/reports/1",
+      "headers": { "x-key": "1", "x-role": "admin" }
+    },
+    {
+      "route": "GET /admin/reports/{}",
+      "url": "/admin/reports/2",
+      "headers": { "x-key": "1", "x-role": "admin" }
+    },
+    { "route": "POST /hooks/paid", "url": "/hooks/paid" },
+    {
+      "route": "POST /hooks/paid",
+      "url": "/hooks/paid",
+      "headers": { "x-key": "1" }
+    },
+    { "route": "POST /hooks/refunded", "url": "/hooks/refunded" },
+    {
+      "route": "POST /hooks/refunded",
+      "url": "/hooks/refunded",
+      "headers": { "x-key": "1" }
+    }
+  ]
+}

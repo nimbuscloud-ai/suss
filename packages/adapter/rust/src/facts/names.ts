@@ -1318,7 +1318,7 @@ export function typeNameNode(type: RustNode | null): RustNode | null {
     : type;
 }
 
-/** Pointers a method is called through as if on the value they point to. */
+/** Pointers a method is called through as if on the value they point to, by name, since a type can write the whole path, `std::sync::Arc<T>`. */
 const TRANSPARENT_TYPES: ReadonlySet<string> = new Set(["Box", "Arc", "Rc"]);
 
 /** The node types of a type written as a name or a path. */
@@ -1339,7 +1339,7 @@ const INSTANCE_TYPE_PEELS: Readonly<
     const [first] =
       type.childForFieldName("type_arguments")?.namedChildren ?? [];
     return name !== null &&
-      TRANSPARENT_TYPES.has(name.text) &&
+      TRANSPARENT_TYPES.has(name.text.split("::").at(-1) ?? "") &&
       first !== undefined
       ? first
       : name;

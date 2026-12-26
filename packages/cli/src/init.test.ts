@@ -686,6 +686,22 @@ describe("inspectProject", () => {
     expect(formatInitReport(report)).not.toContain("suss.database-sql.json");
   });
 
+  it.each([
+    ["gin", "github.com/gin-gonic/gin"],
+    ["chi", "github.com/go-chi/chi/v5"],
+    ["chi", "github.com/go-chi/chi"],
+    ["gorilla-mux", "github.com/gorilla/mux"],
+  ])("suggests %s for a Go project that requires %s", async (pack, module) => {
+    writeGo({
+      "go.mod": `module example.com/shop\n\nrequire ${module} v1.0.0\n`,
+      "main.go": "package main\n",
+    });
+    const report = await inspectProject(dir);
+
+    expect(report.suggestions.map(({ name }) => name)).toContain(pack);
+    expect(report.recognizedWithoutPack).toEqual([]);
+  });
+
   it("knows a Go library by its path without the major version, and leaves out one only another library needs", async () => {
     writeGo({ "go.mod": GO_MOD, "main.go": "package main\n" });
     expect((await inspectProject(dir)).recognizedWithoutPack).toEqual(["Echo"]);

@@ -265,11 +265,11 @@ A listed host matches with or without a port.
 
 ## Pack names
 
-`-f` takes these 71 names out of the box. Every one of them ships inside the CLI. The [pack catalog](/packs/catalog) describes what each one reads.
+`-f` takes these 74 names out of the box. Every one of them ships inside the CLI. The [pack catalog](/packs/catalog) describes what each one reads.
 
 | Group | What its packs do | Names |
 |---|---|---|
-| Frameworks | Discover the units a run is about: a route, a resolver, a component, a deployed function. | `activejob`, `apollo`, `aws-lambda`, `aws-lambda-python`, `aws-lambda-ruby`, `bullmq`, `celery`, `cloudflare-workers`, `connect`, `express`, `fastapi`, `fastify`, `flask-restx`, `go-net-http`, `graphql-ruby`, `grpc-js`, `grpc-ruby`, `grpcio`, `hono`, `nestjs-graphql`, `nestjs-microservices`, `nestjs-rest`, `nextjs`, `package-exports`, `rails`, `react`, `react-query`, `react-router`, `sidekiq`, `ts-rest` |
+| Frameworks | Discover the units a run is about: a route, a resolver, a component, a deployed function. | `activejob`, `apollo`, `aws-lambda`, `aws-lambda-python`, `aws-lambda-ruby`, `bullmq`, `celery`, `chi`, `cloudflare-workers`, `connect`, `express`, `fastapi`, `fastify`, `flask-restx`, `gin`, `go-net-http`, `gorilla-mux`, `graphql-ruby`, `grpc-js`, `grpc-ruby`, `grpcio`, `hono`, `nestjs-graphql`, `nestjs-microservices`, `nestjs-rest`, `nextjs`, `package-exports`, `rails`, `react`, `react-query`, `react-router`, `sidekiq`, `ts-rest` |
 | Tests | Read the tests a PRD scenario lists under `coveredBy`, one pack per runner, and read only the listed files when the run is given `--intent`. `factory-bot` and `fabrication`, next to the Ruby ones, say what class a test's factory builds. | `vitest`, `pytest`, `rspec`, `minitest`, `factory-bot`, `fabrication` |
 | Clients | Discover the calls your code makes out. | `aiohttp`, `apollo-client`, `axios`, `faraday`, `fetch`, `go-http`, `hey-api`, `httpx`, `net-http`, `openapi-fetch`, `requests` |
 | What your code reaches | Read the calls inside a unit another pack found. They don't discover units. Run one alongside a framework or client pack, or it comes back empty. | `activerecord`, `aws-dynamodb`, `aws-eventbridge`, `aws-s3`, `aws-secrets-manager`, `aws-sns`, `aws-sqs`, `aws-ssm`, `bigquery`, `bigquery-python`, `bigquery-ruby`, `database-sql`, `drizzle`, `gcs`, `mongoose`, `node`, `pg`, `pg-ruby`, `prisma`, `redis`, `sqlalchemy`, `sqlmodel`, `typeorm`, `zustand` |
@@ -278,13 +278,13 @@ A listed host matches with or without a port.
 
 ### Packs for Python, Ruby and Go
 
-Thirty of them read something other than TypeScript, and a run reads one language at a time. Naming one in a TypeScript run stops the run and prints the command to run it separately. See [Read Python or Ruby](/guides/python-and-ruby) and [Go](/reference/compatibility#go).
+Thirty-three of them read something other than TypeScript, and a run reads one language at a time. Naming one in a TypeScript run stops the run and prints the command to run it separately. See [Read Python or Ruby](/guides/python-and-ruby) and [Go](/reference/compatibility#go).
 
 | Language | Packs |
 |---|---|
 | Python | `fastapi`, `flask-restx`, `aws-lambda-python`, `celery`, `sqlalchemy`, `sqlmodel`, `bigquery-python`, `pytest`, `requests`, `httpx`, `aiohttp`, `grpcio` |
 | Ruby | `rails`, `graphql-ruby`, `aws-lambda-ruby`, `activerecord`, `activejob`, `sidekiq`, `bigquery-ruby`, `pg-ruby`, `rspec`, `minitest`, `factory-bot`, `fabrication`, `faraday`, `net-http`, `grpc-ruby` |
-| Go | `go-net-http`, `go-http`, `database-sql` |
+| Go | `go-net-http`, `gin`, `chi`, `gorilla-mux`, `go-http`, `database-sql` |
 
 ### Packs that include another
 

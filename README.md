@@ -272,14 +272,14 @@ Reference and theory: [Summary format](./docs/reference/summary-format.md), [IR 
 
 The behavioral summary format and the IR types in `@suss/behavioral-ir` are stable. The extraction pipeline and the cross-boundary checker are still in active development, and the set of packs keeps growing.
 
-Seventy-one packs read code today. You pick them by name with `-f`:
+Seventy-four packs read code today. You pick them by name with `-f`:
 
 | What it reads | Packs |
 |---|---|
 | HTTP frameworks, TypeScript | `express` `fastify` `hono` `nextjs` `nestjs-rest` `ts-rest` |
 | HTTP frameworks, Python | `fastapi` `flask-restx` |
 | HTTP frameworks, Ruby | `rails` |
-| HTTP servers, Go | `go-net-http` |
+| HTTP servers, Go | `go-net-http` `gin` `chi` `gorilla-mux` |
 | GraphQL servers | `apollo` `nestjs-graphql` `graphql-ruby` |
 | Serverless and edge | `aws-lambda` `aws-lambda-python` `aws-lambda-ruby` `cloudflare-workers` |
 | UI | `react` `react-router` `react-query` |

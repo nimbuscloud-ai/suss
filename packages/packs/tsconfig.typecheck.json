@@ -78,6 +78,9 @@
       "path": "../framework/celery/tsconfig.typecheck.json"
     },
     {
+      "path": "../framework/chi/tsconfig.typecheck.json"
+    },
+    {
       "path": "../framework/aws-sqs/tsconfig.typecheck.json"
     },
     {
@@ -108,7 +111,13 @@
       "path": "../framework/gcs/tsconfig.typecheck.json"
     },
     {
+      "path": "../framework/gin/tsconfig.typecheck.json"
+    },
+    {
       "path": "../framework/go-net-http/tsconfig.typecheck.json"
+    },
+    {
+      "path": "../framework/gorilla-mux/tsconfig.typecheck.json"
     },
     {
       "path": "../framework/graphql-ruby/tsconfig.typecheck.json"

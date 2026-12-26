@@ -1,0 +1,8 @@
+{
+  "lang": "go",
+  "packs": ["chi", "go-http"],
+  "install": "go",
+  "start": ["./.app-bin"],
+  "packages": ["github.com/go-chi/chi/v5"],
+  "versions": ["5"]
+}
