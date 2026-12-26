@@ -653,6 +653,11 @@ describe("expectedInput on client transitions", () => {
     type: "record",
     properties,
   });
+  const itemsIfThere: TypeShape = {
+    type: "record",
+    properties: { items: optionalShape(read) },
+    nullSafe: true,
+  };
 
   it.each([
     [
@@ -661,14 +666,17 @@ describe("expectedInput on client transitions", () => {
       fields({ kind: read, data: fields({ items: read }) }),
     ],
     [
-      "no `items` when an `if` may have unwrapped the body",
+      "`items` in both when an `if` may have unwrapped the body",
       "if (isWrapped) { body = body.data; } return body.items;",
-      fields({ data: read }),
+      fields({ data: itemsIfThere, items: optionalShape(read) }),
     ],
     [
-      "no `items` when the body stands in for missing data",
+      "`items` in both when the body stands in for missing data",
       "body = body.data || body; return body.items;",
-      fields({ data: optionalShape(read) }),
+      fields({
+        data: optionalShape(itemsIfThere),
+        items: optionalShape(read),
+      }),
     ],
   ])("puts %s", async (_title, rest, json) => {
     const project = createProject();
@@ -863,6 +871,37 @@ describe("expectedInput on client transitions", () => {
       }
     },
   );
+
+  it("gives both objects the fields read off a name that is one of them", async () => {
+    const reads = await bodyReadPerBranch(`
+      declare function use(...values: unknown[]): void;
+      export async function chart() {
+        const res = await fetch("/chart");
+        const body = await res.json();
+        const shown = body.data ?? body.previous;
+        use(shown?.title ?? "none", shown?.items);
+      }
+    `);
+
+    const optional = (shape: object) => ({
+      type: "union",
+      variants: [shape, { type: "undefined" }],
+    });
+    const fields = record(
+      { title: optional(unknown), items: optional(unknown) },
+      { nullSafe: true },
+    );
+    const paths = [
+      ["data", "title"],
+      ["previous", "title"],
+    ];
+    expect(reads).toEqual([
+      record(
+        { data: optional(fields), previous: optional(fields) },
+        { readsWithDefault: [{ paths }] },
+      ),
+    ]);
+  });
 
   it.each([
     [
