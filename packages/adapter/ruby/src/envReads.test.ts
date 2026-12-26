@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { Database } from "@suss/datalog";
 
-import { emitPresenceMethodFacts } from "./defaulted.js";
 import { emitBlankToNilFacts } from "./envReads.js";
 import { parseRuby } from "./parser.js";
+import { emitPresenceMethodFacts } from "./presence.js";
 import { RunFacts } from "./project.js";
 import { stdlibReads } from "./stdlib/dispatch.js";
 import { ENVIRONMENT } from "./stdlib/environment.js";
@@ -603,6 +603,33 @@ describe("a read the program uses only behind a presence test", () => {
       { name: "D", defaulted: true },
       { name: "E", defaulted: true },
       { name: "E", defaulted: true },
+    ]);
+  });
+
+  it("knows the value is there after a test of its class, a case, or an else that leaves", async () => {
+    expect(
+      await handlerReads([
+        'use(ENV["A"]) if ENV["A"].is_a?(String)',
+        'case ENV["B"]',
+        "when nil",
+        "  enable",
+        "when String",
+        '  use(ENV["B"])',
+        "end",
+        'if ENV["C"]',
+        "  enable",
+        "else",
+        "  return",
+        "end",
+        'use(ENV["C"])',
+      ]),
+    ).toEqual([
+      { name: "A", defaulted: true },
+      { name: "A", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "B", defaulted: true },
+      { name: "C", defaulted: true },
+      { name: "C", defaulted: true },
     ]);
   });
 

@@ -10,7 +10,6 @@ import {
   handlersIn,
   underHandlers,
 } from "./caughtBy.js";
-import { emitPresenceMethodFacts } from "./defaulted.js";
 import { RUBY_EXCEPTIONS, RunExceptions } from "./exceptionClasses.js";
 import {
   collectFileConstants,
@@ -19,6 +18,7 @@ import {
 import { emitValueFacts } from "./facts/values.js";
 import { readGemfileLock } from "./gemfileLock.js";
 import { parseRuby } from "./parser.js";
+import { emitPresenceMethodFacts } from "./presence.js";
 import { factsForFile } from "./project.js";
 import { raisesIn } from "./raises.js";
 import { returnTerminal } from "./responseStatus.js";

@@ -26,11 +26,7 @@ import {
   readCallArgs,
   stringLiteralValue,
 } from "./ast.js";
-import {
-  fallbackOperandOf,
-  isDefaultedAt,
-  presenceMethodsIn,
-} from "./defaulted.js";
+import { fallbackOperandOf, isDefaultedAt } from "./defaulted.js";
 import {
   CONSTRUCTOR,
   INITIALIZE_METHOD,
@@ -50,6 +46,7 @@ import {
   nodeId,
   readKey,
 } from "./facts/values.js";
+import { presenceMethodsIn } from "./presence.js";
 import { ENVIRONMENT } from "./stdlib/environment.js";
 import { environmentReadAt } from "./stdlib/environmentRead.js";
 import { STREAM_PATHS } from "./stdlib/streams.js";
