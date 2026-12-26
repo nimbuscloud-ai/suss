@@ -35,14 +35,14 @@ export interface CallInto {
 }
 
 export interface ConstructionSources {
-  /** Every call to a function, by its site, or null when some call to it may be out of sight. */
-  readonly callersOf: (fn: string) => readonly CallOps[] | null;
+  /** Every call to a function, or null when some call to it may be out of sight. */
+  readonly callersOf: (fn: ValueOps) => readonly CallOps[] | null;
   /** The site of the loop a call is written in, inside its own function. */
   readonly loopAround: (site: string) => string | null;
 }
 
 /** Where a value is written: the function around it, and the calls already gone into, innermost first. */
-interface Within {
+export interface Within {
   readonly body: ValueOps | null;
   readonly into: CallInto | null;
 }
@@ -148,8 +148,7 @@ export function constructions({
     depth: number,
   ): readonly Construction[] | null => {
     const entered = callsInto(fn, into);
-    const calls =
-      entered === null ? callersOf(fn.site?.() ?? "") : [entered.call];
+    const calls = entered === null ? callersOf(fn) : [entered.call];
     const found = (calls ?? []).map((call) => {
       const outside = { body: bodyRunIn(call), into: entered?.outer ?? null };
       const passed =
@@ -179,7 +178,7 @@ export function constructions({
     }
 
     const ways: CallInto[] = [];
-    for (const call of callersOf(site) ?? []) {
+    for (const call of callersOf(fn) ?? []) {
       const around = waysInto(bodyRunIn(call), from, [...passed, site]);
       if (around === null || ways.length + around.length > WAYS) {
         return null;
@@ -229,7 +228,7 @@ export function constructions({
       }
 
       const setters = flattened(
-        (callersOf(homeSite) ?? []).map((call) => {
+        (callersOf(home) ?? []).map((call) => {
           const outside = { body: bodyRunIn(call), into: null };
           return isInLoop(call.site?.() ?? "")
             ? null
@@ -245,17 +244,17 @@ export function constructions({
 }
 
 /** The value a method's call is made on. */
-function calledOn(call: CallOps): ValueOps | null {
+export function calledOn(call: CallOps): ValueOps | null {
   return call.receiverValue?.() ?? null;
 }
 
-interface Taken {
+export interface Taken {
   readonly fn: ValueOps;
   readonly at: number | "receiver";
 }
 
 /** The function around a value whose parameter or receiver the value is, or null when it is neither. */
-function takenBy(value: ValueOps, body: ValueOps | null): Taken | null {
+export function takenBy(value: ValueOps, body: ValueOps | null): Taken | null {
   for (let fn = body; fn !== null; fn = fn.enclosingBody?.() ?? null) {
     const at = value.parameterAt?.(fn) ?? null;
     if (at !== null) {
@@ -270,7 +269,7 @@ function takenBy(value: ValueOps, body: ValueOps | null): Taken | null {
 }
 
 /** The calls gone into, from the one that reaches a function outwards. A function around the one gone into was reached some other way. */
-function callsInto(
+export function callsInto(
   fn: ValueOps | null,
   into: CallInto | null,
 ): CallInto | null {
@@ -282,7 +281,7 @@ function callsInto(
   return null;
 }
 
-function sitesOf(into: CallInto | null): string[] {
+export function sitesOf(into: CallInto | null): string[] {
   const sites: string[] = [];
   for (let at = into; at !== null; at = at.outer) {
     sites.push(at.call.site?.() ?? "");
