@@ -17,12 +17,11 @@ import {
   visitTest,
 } from "../body/visit.js";
 import { statementsOfBody } from "./fromBody.js";
-import { pointsOf } from "./points.js";
+import { pointsOf, writesBehind } from "./points.js";
 import { partsOf } from "./statements.js";
 
 import type {
   Body,
-  Call,
   ClassValue,
   Expression,
   FunctionValue,
@@ -46,6 +45,7 @@ export type PlacesOfTest = readonly Span[];
 
 export class TestsOfFile {
   private readonly known = new Map<string, boolean>();
+  private bodies: Bodies | null = null;
 
   /** Nobody asks for the file's body before the first question. */
   constructor(
@@ -64,7 +64,8 @@ export class TestsOfFile {
     if (known !== undefined) {
       return known;
     }
-    const isSame = readsSameValues(this.file(), one, other, this.calls);
+    this.bodies ??= new Bodies(this.file());
+    const isSame = readsSameValues(this.bodies, one, other, this.calls);
     this.known.set(key, isSame);
     return isSame;
   }
@@ -86,16 +87,17 @@ const startOf = (test: PlacesOfTest): number =>
   Math.min(...test.map(({ start }) => start));
 
 function readsSameValues(
-  file: Body,
+  bodies: Bodies,
   one: PlacesOfTest,
   other: PlacesOfTest,
   calls: Partial<KnownCalls>,
 ): boolean {
   const [first, second] =
     startOf(one) <= startOf(other) ? [one, other] : [other, one];
-  const body = bodyAround(file, [...first, ...second]);
-  const read = readBy(body, first);
-  const readAgain = readBy(body, second);
+  const body = bodies.around([...first, ...second]);
+  const inner = [bodies.around(first), bodies.around(second)] as const;
+  const read = readBy(inner[0], first);
+  const readAgain = readBy(inner[1], second);
   if (
     read === null ||
     readAgain === null ||
@@ -103,11 +105,15 @@ function readsSameValues(
   ) {
     return false;
   }
-  const changes = changesTo(read, body, calls);
+  const { parts, byOthers } = changesTo(read, body, startOf(first), calls);
+  // Anything can run before a function further in does.
+  if (byOthers && inner.some((one) => one !== body)) {
+    return false;
+  }
   return (
-    changes.length === 0 ||
-    (!runInOtherRounds(body, changes, [first, second]) &&
-      nothingRunsBetween(body, [first, second], changes, calls))
+    parts.length === 0 ||
+    (!runInOtherRounds(body, parts, [first, second]) &&
+      nothingRunsBetween(body, [first, second], parts, calls))
   );
 }
 
@@ -141,18 +147,57 @@ function eachPart(steps: Steps, see: (part: Part) => void): void {
   steps.forEach(visitor.step);
 }
 
+/** The parts that `eachPart` shows, as a list. */
+function partsIn({ steps }: Body): readonly Part[] {
+  const parts: Part[] = [];
+  eachPart(steps, (part) => {
+    parts.push(part);
+  });
+  return parts;
+}
+
 const hasBody = (part: Part): part is FunctionValue | ClassValue =>
   part.kind === "function" || part.kind === "class";
 
-/** The innermost body with all of these places in it. */
-function bodyAround(body: Body, places: PlacesOfTest): Body {
-  let inner: Body | null = null;
-  eachPart(body.steps, (part) => {
-    if (hasBody(part) && isAround(part, places)) {
-      inner = part.body;
+/** The file's body, and the ones of the functions and classes in it. */
+class Bodies {
+  /** Each one comes after the ones around it. */
+  private readonly inner: readonly (FunctionValue | ClassValue)[];
+
+  constructor(private readonly file: Body) {
+    this.inner = functionsAndClassesIn(file);
+  }
+
+  /**
+   * The innermost body with all of these places in it. Only the places
+   * count, since a function isn't always written inside the one that
+   * makes it. The value of a class property is a step of the constructor,
+   * wherever that is.
+   */
+  around(places: PlacesOfTest): Body {
+    let innermost: FunctionValue | ClassValue | null = null;
+    for (const one of this.inner) {
+      if (
+        isAround(one, places) &&
+        (innermost === null || isWithin(one, innermost))
+      ) {
+        innermost = one;
+      }
+    }
+    return innermost === null ? this.file : innermost.body;
+  }
+}
+
+function functionsAndClassesIn({
+  steps,
+}: Body): readonly (FunctionValue | ClassValue)[] {
+  const found: (FunctionValue | ClassValue)[] = [];
+  eachPart(steps, (part) => {
+    if (hasBody(part)) {
+      found.push(part, ...functionsAndClassesIn(part.body));
     }
   });
-  return inner === null ? body : bodyAround(inner, places);
+  return found;
 }
 
 interface ReadByTest {
@@ -167,7 +212,7 @@ interface ReadByTest {
 /** Null when nothing in the body is written where the test is. */
 function readBy(body: Body, test: PlacesOfTest): ReadByTest | null {
   const parts: Part[] = [];
-  eachPart(bodyAround(body, test).steps, (part) => {
+  eachPart(body.steps, (part) => {
     if (isPartOf(part, test)) {
       parts.push(part);
     }
@@ -216,18 +261,26 @@ const areSameVariables = (
 // What can change it
 // ---------------------------------------------------------------------------
 
-type Change = Step | Expression;
+/** What may change the things a test reads. */
+interface Changes {
+  /** The parts of the body around both tests that do it, or that let other code run. */
+  readonly parts: readonly Part[];
+  /** Whether code outside of that body, or in a function in it, may do it too. */
+  readonly byOthers: boolean;
+}
 
-/** The parts of a body that may change what a test reads. */
+/** `from` is where the first of the two tests starts. */
 function changesTo(
   { variables, fields, readsMore }: ReadByTest,
   body: Body,
+  from: number,
   { emptyIsFalse = false }: Partial<KnownCalls>,
-): Change[] {
+): Changes {
   const readsObjects = readsMore || fields.size > 0;
-  const othersCanWrite =
-    readsObjects ||
-    variables.some((variable) => isWrittenByOthers(variable, body));
+  const values = variables.map((one) => valuesOf(one, emptyIsFalse));
+  const byOthers =
+    readsObjects || values.some((one) => isWrittenByOthers(one, body));
+  const settling = new Set(values.flatMap((one) => onlyWrite(one, from)));
   const isRead = (one: Part): boolean =>
     one.kind === "read" && variables.includes(one.variable);
 
@@ -238,37 +291,43 @@ function changesTo(
     if (target.kind === "member") {
       return readsMore || fields.has(target.name);
     }
-    if (target.kind === "behind") {
-      return othersCanWrite;
-    }
-    return readsObjects || (emptyIsFalse && isRead(objectOf(target)));
+    return target.kind === "behind" ? byOthers : readsObjects;
   };
-  // Python's `if rows:` comes out another way after `rows.append(row)` or `fill(rows)`.
-  const mayFill = (call: Call): boolean =>
-    emptyIsFalse &&
-    ((call.callee.kind === "member" && isRead(call.callee.object)) ||
-      call.args.some(({ value }) => isRead(value)));
-
-  const changes: Change[] = [];
-  eachPart(body.steps, (part) => {
-    const isChange =
-      (part.kind === "write" && isWritten(part.to)) ||
+  const parts = partsIn(body).filter(
+    (part) =>
+      (part.kind === "write" && isWritten(part.to) && !settling.has(part)) ||
       (part.kind === "unset" && isWritten(part.what)) ||
       (part.kind === "giveOut" &&
         part.into !== null &&
         variables.includes(part.into)) ||
-      (part.kind === "call" && mayFill(part)) ||
-      (othersCanWrite && LETS_OTHERS_RUN.has(part.kind));
-    if (isChange) {
-      changes.push(part as Change);
-    }
-  });
-  return changes;
+      (emptyIsFalse && mayFill(part, isRead)) ||
+      (byOthers && LETS_OTHERS_RUN.has(part.kind)),
+  );
+  return { parts, byOthers };
 }
 
-const objectOf = (
-  target: Extract<Target, { kind: "element" | "nextPlace" }>,
-): Expression => (target.kind === "element" ? target.object : target.of);
+/**
+ * Whether a part may put something into a list, or take it out. Python's
+ * `if rows:` comes out another way after `rows.append(row)`, `fill(rows)`
+ * or `rows[0:] = []`.
+ */
+function mayFill(part: Part, isList: (one: Part) => boolean): boolean {
+  if (part.kind === "call") {
+    const { callee, args } = part;
+    return (
+      (callee.kind === "member" && isList(callee.object)) ||
+      args.some(({ value }) => isList(value))
+    );
+  }
+  return (
+    (part.kind === "write" && isPlaceIn(part.to, isList)) ||
+    (part.kind === "unset" && isPlaceIn(part.what, isList))
+  );
+}
+
+const isPlaceIn = (target: Target, isList: (one: Part) => boolean): boolean =>
+  (target.kind === "element" && isList(target.object)) ||
+  (target.kind === "nextPlace" && isList(target.of));
 
 const LETS_OTHERS_RUN: ReadonlySet<Part["kind"]> = new Set<Part["kind"]>([
   "call",
@@ -277,30 +336,91 @@ const LETS_OTHERS_RUN: ReadonlySet<Part["kind"]> = new Set<Part["kind"]>([
   "wait",
 ]);
 
-/** Whether other code may write the variable while this body runs. */
-function isWrittenByOthers(variable: Variable, body: Body): boolean {
+/** How a variable gets its values. */
+interface ValuesOf {
+  /** Null for a variable that no body of this file declares. */
+  readonly declaredBy: Body | null;
+  /** How often it gets one. A parameter starts with one, and `let conn;` counts too, since it has none yet. */
+  readonly times: number;
+  readonly writes: readonly Part[];
+  /** Whether a function in that body writes it, or something else that has a reference to it may. */
+  readonly isShared: boolean;
+  /** Whether a loop writes it again in each round. It's a new variable instead when the loop declares it. */
+  readonly isWrittenInRounds: boolean;
+}
+
+const NEVER_WRITTEN: ValuesOf = {
+  declaredBy: null,
+  times: 0,
+  writes: [],
+  isShared: false,
+  isWrittenInRounds: false,
+};
+
+function valuesOf(variable: Variable, emptyIsFalse: boolean): ValuesOf {
   const { declaredBy } = variable;
   if (typeof declaredBy === "string") {
-    return false;
+    return NEVER_WRITTEN;
   }
-  let writes = declaredBy.parameters.some((one) => one.variable === variable)
-    ? 1
-    : 0;
-  let isShared = false;
-  const isIt = (target: Target): boolean =>
+  const parts = partsIn(declaredBy);
+  const isIt = (target: Part): boolean =>
     target.kind === "read" && target.variable === variable;
-  eachPart(declaredBy.steps, (part) => {
-    const isGivenValue = part.kind === "write" && isIt(part.to);
-    const startsWithNone =
-      part.kind === "declare" && part.isWritten && part.variable === variable;
-    writes += isGivenValue || startsWithNone ? 1 : 0;
-    isShared ||=
-      (hasBody(part) && part.writes.includes(variable)) ||
-      (part.kind === "reference" && isIt(part.to));
-  });
-  // The first value is there by the time a function that reads the variable runs.
-  return isShared || (declaredBy !== body && writes > 1);
+  const isFilledIn = ({ reads, body }: FunctionValue | ClassValue): boolean =>
+    reads.includes(variable) &&
+    partsIn(body).some(
+      (one) => mayFill(one, isIt) || (hasBody(one) && isFilledIn(one)),
+    );
+  const isIn = (some: readonly Part[], loop: Part): boolean =>
+    some.some((one) => isWithin(one, loop));
+
+  const isParameter = declaredBy.parameters.some(
+    (one) => one.variable === variable,
+  );
+  const writes = parts.filter((one) => one.kind === "write" && isIt(one.to));
+  const declares = parts.filter(
+    (one) => one.kind === "declare" && one.variable === variable,
+  );
+  const withoutValue = parts.filter(
+    (one) =>
+      one.kind === "declare" && one.variable === variable && one.isWritten,
+  );
+  return {
+    declaredBy,
+    times: (isParameter ? 1 : 0) + writes.length + withoutValue.length,
+    writes,
+    isShared: parts.some(
+      (one) =>
+        (hasBody(one) &&
+          (one.writes.includes(variable) ||
+            (emptyIsFalse && isFilledIn(one)))) ||
+        (one.kind === "reference" && isIt(one.to)),
+    ),
+    isWrittenInRounds: parts.some(
+      (one) => one.kind === "loop" && isIn(writes, one) && !isIn(declares, one),
+    ),
+  };
 }
+
+/** Whether other code may write the variable while this body runs. */
+const isWrittenByOthers = (
+  { declaredBy, times, isShared }: ValuesOf,
+  body: Body,
+): boolean =>
+  // The first value is there by the time a function that reads the variable runs.
+  declaredBy !== null && (isShared || (declaredBy !== body && times > 1));
+
+/**
+ * The write that gives a variable the only value it ever has, when that
+ * comes before `from`. All reads from there on get it, and so do the ones
+ * in a function that runs later.
+ */
+const onlyWrite = (
+  { times, writes, isShared, isWrittenInRounds }: ValuesOf,
+  from: number,
+): readonly Part[] =>
+  times === 1 && !isShared && !isWrittenInRounds
+    ? writes.filter(({ end }) => end <= from)
+    : [];
 
 // ---------------------------------------------------------------------------
 // What runs between the two
@@ -315,48 +435,63 @@ type TwoTests = readonly [PlacesOfTest, PlacesOfTest];
  */
 function runInOtherRounds(
   body: Body,
-  changes: readonly Change[],
+  changes: readonly Part[],
   tests: TwoTests,
 ): boolean {
-  let isFound = false;
-  eachPart(body.steps, (part) => {
+  return partsIn(body).some((part) => {
     const inside = tests.filter((test) => isAround(part, test)).length;
-    if (
-      (part.kind === "loop" && inside === 1) ||
-      (part.kind === "unknown" && inside === 2)
-    ) {
-      isFound ||= changes.some((change) => isWithin(change, part));
-    }
+    return (
+      ((part.kind === "loop" && inside === 1) ||
+        (part.kind === "unknown" && inside === 2)) &&
+      changes.some((change) => isWithin(change, part))
+    );
   });
-  return isFound;
 }
 
-/** One name stands for everything the tests read, and each change writes it. */
-const READ_BY_BOTH = "read";
+/** One name for everything the tests read. Each change writes it, and the first test does too, so that a read shows which came last. */
+const VALUE = "value";
+
+/** Only the first test writes this one, so a read of it shows whether that has run. */
+const TESTED = "tested";
 
 /** Whether no path from the first test to the second goes past a change. */
 function nothingRunsBetween(
   body: Body,
   [first, second]: TwoTests,
-  changes: readonly Change[],
+  changes: readonly Part[],
   calls: Partial<KnownCalls>,
 ): boolean {
-  const isChange = new Set<Step | Expression>(changes);
-  const afterFirst: string[] = [];
-  const beforeSecond: string[] = [];
+  const isChange = new Set(changes);
+  const firsts = new Set<string>();
+  const seconds = new Set<string>();
   let made = 0;
-  const line = (kind: "read" | "write"): Line & { key: string } => ({
-    kind,
-    name: READ_BY_BOTH,
-    key: `${kind} ${made++}`,
-  });
-  const readInto = (keys: string[]): Line => {
-    const read = line("read");
-    keys.push(read.key);
-    return read;
+  const keyIn = (keys: Set<string>): string => {
+    const key = `${made++}`;
+    keys.add(key);
+    return key;
   };
 
-  const before: Statement = { kind: "line", line: line("write") };
+  const changed = (): Line[] => {
+    const key = `${made++}`;
+    return [
+      { kind: "read", name: TESTED, key },
+      { kind: "write", name: VALUE, key },
+    ];
+  };
+  const tested = (): Line[] => {
+    const key = keyIn(firsts);
+    return [
+      { kind: "write", name: TESTED, key },
+      { kind: "write", name: VALUE, key },
+    ];
+  };
+  // A cleanup is there once for each way into it, and so is a test in it.
+  let start: Part | null = null;
+  const startsSecond = (one: Part): boolean => {
+    start ??= isPartOf(one, second) ? one : null;
+    return one === start;
+  };
+
   const statements = statementsOfBody(
     body,
     {
@@ -364,10 +499,12 @@ function nothingRunsBetween(
       keyOf: () => null,
       around: {
         before: (one) =>
-          isPartOf(one, second) ? [readInto(beforeSecond)] : [],
+          startsSecond(one)
+            ? [{ kind: "read", name: VALUE, key: keyIn(seconds) }]
+            : [],
         after: (one) => [
-          ...(isChange.has(one) ? [line("write")] : []),
-          ...(isPartOf(one, first) ? [readInto(afterFirst)] : []),
+          ...(isChange.has(one) ? changed() : []),
+          ...(isPartOf(one, first) ? tested() : []),
         ],
       },
     },
@@ -375,16 +512,16 @@ function nothingRunsBetween(
   );
   const round = oneRoundOf(
     statements,
-    (some) => reads(some, afterFirst) && reads(some, beforeSecond),
+    (some) => hasLine(some, firsts) && hasLine(some, seconds),
   );
-  const { reads: points } = pointsOf([before, ...round], "join ");
-  // What no path gets to has no point, and a cleanup that's read twice keeps one of the two.
-  const last = afterFirst.filter((key) => points.has(key)).at(-1);
-  const next = beforeSecond.find((key) => points.has(key));
+  const points = pointsOf(round, "join ");
+  const isFirst = (write: string): boolean => firsts.has(write);
+  const comesAfterFirst = (change: string): boolean =>
+    writesBehind(points, change)?.some(isFirst) ?? false;
+  const before = [...seconds].map((key) => writesBehind(points, key) ?? []);
   return (
-    last !== undefined &&
-    next !== undefined &&
-    points.get(last) === points.get(next)
+    before.some((writes) => writes.some(isFirst)) &&
+    before.flat().every((write) => isFirst(write) || !comesAfterFirst(write))
   );
 }
 
@@ -407,14 +544,12 @@ function oneRoundOf(
   return statements;
 }
 
-const reads = (
+const hasLine = (
   statements: readonly Statement[],
-  keys: readonly string[],
+  keys: ReadonlySet<string>,
 ): boolean =>
   statements.some(
     (one) =>
-      (one.kind === "line" &&
-        one.line.kind === "read" &&
-        keys.includes(one.line.key)) ||
-      partsOf(one).some((part) => reads(part, keys)),
+      (one.kind === "line" && "key" in one.line && keys.has(one.line.key)) ||
+      partsOf(one).some((part) => hasLine(part, keys)),
   );

@@ -54,6 +54,12 @@ describe("two tests with the same text", () => {
     "{ let one = open(); if (one) return; } { let one = open(); if (one) close(); }",
     "if (conn) return; later(() => { if (conn) close(); }); conn = open();",
     "let late; later(async () => { if (late) return; await other; if (late) close(); }); late = open();",
+    "let one = open(); if (one) return; const late = () => { if (one) close(); }; one = open(); late();",
+    "let one; for (const row of rows) { one = row; if (one) log(); later(() => { if (one) close(); }); }",
+    "if (state.conn) return; later(() => { if (state.conn) close(); });",
+    "const test = () => { if (state.conn) return; }; const end = () => { if (state.conn) close(); };",
+    "class Store { late = () => { if (this.conn) close(); }; constructor() { if (this.conn) return; this.conn = open(); } }",
+    "class Store { constructor() { this.conn = open(); } late = () => { if (this.conn) return; log(); if (this.conn) close(); }; }",
   ])("may read other values in %s", (body) => {
     expect(bothReadSame(body)).toBe(false);
   });
@@ -69,6 +75,13 @@ describe("two tests with the same text", () => {
     "if (conn) return; later(() => { if (conn) close(); });",
     "const one = open(); later(async () => { if (one) return; await other; if (one) close(); });",
     "switch (conn) { case 1: return; } switch (conn) { case 1: close(); }",
+    "const one = open(); if (one) return; await later(async () => { await other; if (one) close(); });",
+    "const { one } = open(); if (one) return; later(() => { if (one) close(); });",
+    "for (const one of rows) { if (one) log(); later(() => { if (one) close(); }); }",
+    "if (other) { conn = open(); } else { if (conn) return; } if (conn) close();",
+    "if (other) { await other; } else { if (state.conn) return; } if (state.conn) close();",
+    "class Store { constructor() { this.conn = open(); } late = async (one) => { if (one) return; await other; if (one) close(); }; }",
+    "class Store { constructor() { this.conn = open(); } late = () => { if (this.conn) return; if (this.conn) close(); }; }",
   ])("read the same values in %s", (body) => {
     expect(bothReadSame(body)).toBe(true);
   });

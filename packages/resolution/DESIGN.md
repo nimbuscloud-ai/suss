@@ -1140,6 +1140,17 @@ with a write wherever that may change, and the two are the same when no
 such write comes in between. It only looks at one round of a loop around
 both, because a path has the conditions of the last round.
 
+```ts
+const isLogin = !config;
+if (isLogin) { open(); }
+await transaction(async () => { if (isLogin) { close(); } });
+```
+
+The walk can't say when the callback runs, so the order doesn't help
+here. The two are the same test because `isLogin` has one write and that
+comes before both. A variable with a second write, or a field, makes
+them two tests.
+
 ## What runs before what
 
 ```ts

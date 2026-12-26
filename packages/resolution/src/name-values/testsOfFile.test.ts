@@ -19,7 +19,7 @@ import {
 import { TestsOfFile } from "./testsOfFile.js";
 
 import type { Expression, Step, Test, Variable } from "../body/body.js";
-import type { MadeBody } from "../body/madeBody.js";
+import type { Contents, MadeBody } from "../body/madeBody.js";
 import type { KnownCalls } from "./fromBody.js";
 
 /** What the programs below are made of. */
@@ -179,6 +179,17 @@ describe("two tests in a file", () => {
     expect(areSame(program)).toBe(true);
   });
 
+  it("read the same when the only ways past a write never got to the first", () => {
+    const program: Program = (names) => {
+      const { tests, steps } = around(x)(names);
+      const [first, second] = steps as [Step, Step];
+      const either = when(isTrue(), writeX(names)) as Step & { kind: "if" };
+      return { tests, steps: [{ ...either, otherwise: [first] }, second] };
+    };
+
+    expect(areSame(program)).toBe(true);
+  });
+
   it("read something else when it's another variable", () => {
     expect(
       areSame((names) => {
@@ -200,6 +211,12 @@ describe("two tests in a file", () => {
     const z = nobodysOwn("z", "unknown", 0);
 
     expect(areSame(around(() => read(z)))).toBe(false);
+  });
+
+  it("read the same when the name comes from outside the file", () => {
+    const z = nobodysOwn("z", "outside", 0);
+
+    expect(areSame(around(() => read(z), log))).toBe(true);
   });
 
   it("read the same though each one has a temporary of its own", () => {
@@ -335,17 +352,89 @@ describe("two tests in a function further in", () => {
     ).toBe(false);
   });
 
-  it("may read something else when only the second one is in there", () => {
-    expect(
-      areSame((names) => {
-        const { tests, steps } = around(x)(names);
-        const [first, second] = steps as [Step, Step];
-        return {
-          tests,
-          steps: [first, functionWith(names, [second]), writeX(names)],
-        };
-      }),
-    ).toBe(false);
+  const nothing = (): Step[] => [];
+
+  /** Only the second one is in a function. A step gets its place when it's made, so the ones before are made first. */
+  const secondInFunction =
+    (
+      of: (names: Names) => Expression,
+      start: (names: Names) => Step[],
+      end: (names: Names) => Step[] = nothing,
+    ): Program =>
+    (names) => {
+      const started = start(names);
+      const { tests, steps } = around(of)(names);
+      const [first, second] = steps as [Step, Step];
+      const made = functionWith(names, [second]);
+      return { tests, steps: [...started, first, made, ...end(names)] };
+    };
+
+  const writes = (names: Names): Step[] => [writeX(names)];
+
+  it("read the same when only the second one is, and the one write came before both", () => {
+    expect(areSame(secondInFunction(x, writes))).toBe(true);
+  });
+
+  it("may read something else when only the second one is, and a write comes later", () => {
+    expect(areSame(secondInFunction(x, nothing, writes))).toBe(false);
+  });
+
+  it("may read something else when only the second one is, and it's a field", () => {
+    expect(areSame(secondInFunction(field, nothing))).toBe(false);
+  });
+
+  it("read the same when only the second one is, and it's a parameter nobody writes", () => {
+    const ofParameter: Program = (names) => {
+      const parameters: Contents["parameters"][number][] = [];
+      const steps: Step[] = [];
+      const made = functionIn(names.body, { parameters }, () => steps);
+      const body = made.body as MadeBody;
+      const variable = body.declare("conn");
+      parameters.push({
+        variable,
+        takes: "position",
+        position: 0,
+        type: null,
+        decorators: [],
+      });
+      const program = secondInFunction(
+        x,
+        nothing,
+      )({
+        ...names,
+        body,
+        x: variable,
+      });
+      steps.push(...program.steps);
+      return {
+        tests: program.tests,
+        steps: [run({ ...made, ...place("", ...steps) })],
+      };
+    };
+
+    expect(areSame(ofParameter)).toBe(true);
+  });
+
+  it("may read something else when a loop writes the variable again before the function runs", () => {
+    const program = secondInFunction(x, writes);
+    const inLoop: Program = (names) => {
+      const { tests, steps } = program(names);
+      return { tests, steps: [loop(...steps)] };
+    };
+
+    expect(areSame(inLoop)).toBe(false);
+  });
+
+  it("read the same in a function that another one makes, wherever that is written", () => {
+    const madeElsewhere: Program = (names) => {
+      const { tests, steps } = around(x, log)(names);
+      const maker = functionIn(names.body, { reads: [names.x] }, (body) => [
+        functionWith({ ...names, body }, steps),
+      ]);
+      return { tests, steps: [run(maker)] };
+    };
+
+    expect(areSame(madeElsewhere)).toBe(true);
   });
 });
 
@@ -364,10 +453,43 @@ describe("two tests in a language where an empty list is false", () => {
       "a new element at the end",
       (names) => writeTo({ kind: "nextPlace", ...place(), of: read(names.x) }),
     ],
+    [
+      "an element is taken out",
+      (names) => ({ kind: "unset", ...step(), what: names.element() }),
+    ],
   ];
 
   it.each(changes)("may read something else after %s", (_what, change) => {
     expect(areSame(around(x, change))).toBe(true);
     expect(areSame(around(x, change), { emptyIsFalse: true })).toBe(false);
+  });
+
+  /** A function with a step in it, and then a call that may run it. */
+  const inFunction =
+    (make: (names: Names) => Step, depth = 1) =>
+    (names: Names): Step => {
+      const inner = depth === 1 ? make : inFunction(make);
+      return run(
+        functionIn(names.body, { reads: [names.x] }, (body) => [
+          inner({ ...names, body }),
+        ]),
+      );
+    };
+
+  it.each(changes)(
+    "may read something else when a function does it: %s",
+    (_what, change) => {
+      for (const depth of [1, 2]) {
+        const program = around(x, inFunction(change, depth), log);
+        expect(areSame(program)).toBe(true);
+        expect(areSame(program, { emptyIsFalse: true })).toBe(false);
+      }
+    },
+  );
+
+  it("read the same when a function only reads the list", () => {
+    const reads = inFunction((names) => run(names.element()));
+
+    expect(areSame(around(x, reads, log), { emptyIsFalse: true })).toBe(true);
   });
 });
