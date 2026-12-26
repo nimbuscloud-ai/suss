@@ -81,10 +81,8 @@ describe("the links behind a router", () => {
   });
 
   it("are the ones of every value a name is set to, each once", () => {
-    const first = call("a", { on: madeBy(call("new")) });
-    const writes = [first];
-    const router = madeByEach(...writes);
-    Object.assign(router, { asCalls: () => writes });
+    const writes = [call("a", { on: madeBy(call("new")) })];
+    const router = madeByEach(writes);
     writes.push(call("b", { on: router }));
 
     expect(read(router)).toEqual(["new a b"]);

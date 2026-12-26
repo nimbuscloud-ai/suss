@@ -31,8 +31,8 @@ export function madeBy(made: CallOps): ValueOps {
   return { asCall: () => made } as unknown as ValueOps;
 }
 
-/** A name set to each of several calls. */
-export function madeByEach(...made: readonly CallOps[]): ValueOps {
+/** A name set to each of several calls. A call made on the name itself can be added to the list afterwards. */
+export function madeByEach(made: readonly CallOps[]): ValueOps {
   return { asCall: () => null, asCalls: () => made } as unknown as ValueOps;
 }
 
