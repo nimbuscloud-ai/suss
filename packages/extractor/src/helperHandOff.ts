@@ -455,7 +455,7 @@ function together(one: RawBranch, other: RawBranch): RawBranch {
     ...rest,
     ...(expectedInput === null ? {} : { expectedInput }),
     conditions: one.conditions.filter((condition) =>
-      other.conditions.some((one) => agree(one, condition)),
+      other.conditions.some((stated) => agree(stated, condition)),
     ),
     isDefault: one.isDefault || other.isDefault,
   };

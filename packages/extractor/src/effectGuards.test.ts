@@ -11,6 +11,7 @@ import {
   runsBefore,
   unstatedGuards,
 } from "./effectGuards.js";
+import { testedAt } from "./sameTest.js";
 
 import type { RawCondition } from "./index.js";
 
@@ -20,6 +21,29 @@ function condition(
 ): RawCondition {
   return { sourceText, structured: null, polarity, source: "explicit" };
 }
+
+/** A file that writes the names again on line 10. */
+const FILE = {
+  readSame: ([one]: readonly Lines[], [other]: readonly Lines[]) =>
+    isBeforeTheWrite(one) === isBeforeTheWrite(other),
+};
+
+type Lines = { readonly start: number; readonly end: number };
+
+const isBeforeTheWrite = (lines: Lines | undefined): boolean =>
+  lines !== undefined && lines.start < 10;
+
+/** The same test on a line of that file. */
+const onLine = (
+  start: number,
+  sourceText: string,
+  polarity: RawCondition["polarity"],
+  file = FILE,
+): RawCondition =>
+  testedAt(condition(sourceText, polarity), {
+    places: [{ start, end: start }],
+    file,
+  });
 
 function endingAt(
   line: number,
@@ -227,9 +251,44 @@ describe("guardsHoldOn", () => {
       ),
     ).toBe(false);
   });
+
+  it("lets an effect under a test of a new value onto the branch where the old one failed", () => {
+    const left = [onLine(3, "conn", "negative")];
+
+    expect(guardsHoldOn([onLine(12, "conn", "positive")], left)).toBe(true);
+    expect(guardsHoldOn([onLine(5, "conn", "positive")], left)).toBe(false);
+  });
+
+  it("tells a test in another file from one with its text and its line", () => {
+    const elsewhere = onLine(3, "conn", "positive", { ...FILE });
+
+    expect(guardsHoldOn([elsewhere], [onLine(3, "conn", "negative")])).toBe(
+      true,
+    );
+  });
+
+  it("goes by the text when only one of the two says where it was read", () => {
+    expect(
+      guardsHoldOn(
+        [onLine(12, "conn", "positive")],
+        [condition("conn", "negative")],
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("unstatedGuards", () => {
+  it("lists a guard when the branch only tests the value the name had before", () => {
+    const guard = onLine(12, "conn", "positive");
+
+    expect(unstatedGuards([guard], [onLine(3, "conn", "negative")])).toEqual([
+      guard,
+    ]);
+    expect(unstatedGuards([guard], [onLine(11, "conn", "negative")])).toEqual(
+      [],
+    );
+  });
+
   it("lists the guards the branch writes neither way, in the call's order", () => {
     expect(
       unstatedGuards(
