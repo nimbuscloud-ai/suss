@@ -72,6 +72,14 @@ describe("secretsIn", () => {
     expect(read(name("TOKEN_TYPE"), names)).toEqual(readable("bearer"));
   });
 
+  it.each(["", "  "])("leaves out %j, which every text has in it", (blank) => {
+    const token = declare({ API_TOKEN: lit(blank) });
+    expect(read(name("API_TOKEN"), token)).toEqual(readable(blank));
+    expect(read(template("v1:", name("API_TOKEN")), token)).toEqual(
+      readable(`v1:${blank}`),
+    );
+  });
+
   it("knows a field and a key by their names", () => {
     const settings = declare({
       settings: record({ password: lit(SECRET), region: lit("us") }),

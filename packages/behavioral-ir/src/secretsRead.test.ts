@@ -35,6 +35,10 @@ describe("a text read under a name", () => {
     }
   });
 
+  it("isn't on it when it's empty or blank", () => {
+    expect(secretsUnder("API_TOKEN", ["", "  ", MADE_UP])).toEqual([MADE_UP]);
+  });
+
   it("isn't on it under a name that's too long to be one", () => {
     expect(LONGEST).toHaveLength(200);
     expect(namesSecret(`${"nested.".repeat(27)}password`)).toBe(true);

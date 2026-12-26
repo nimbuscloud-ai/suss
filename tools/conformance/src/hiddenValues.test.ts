@@ -30,6 +30,9 @@ type MarkerLang = "typescript" | "python" | "ruby" | "go";
 /** The words after `EXAMPLE_MARKER_`, which say where in the program the value is. The key of a route has them in small letters. */
 const MARKER = /EXAMPLE_?MARKER_?[A-Z_]+/gi;
 
+/** The secrets that a literal lists until `hideSecrets` takes the list off. The MCP server escapes the quotes. */
+const LIST_OF_SECRETS = /\\*"secrets\\*":\s*\[/;
+
 interface Program {
   packs: readonly string[];
   /** The file with the markers in it, which the partial run edits. */
@@ -204,14 +207,18 @@ function removeFinishedFiles(cacheDir: string): number {
   return kept.length;
 }
 
-/** Each marker that shows up, with the surfaces it shows up in. */
+/** Each marker that shows up, and a literal's list of secrets, with the surfaces it shows up in. */
 function markersIn(
   surfaces: Record<string, readonly string[]>,
 ): Record<string, string[]> {
   const found: Record<string, string[]> = {};
   for (const surface of Object.keys(surfaces).sort()) {
+    const texts = surfaces[surface] ?? [];
     const markers = new Set(
-      (surfaces[surface] ?? []).flatMap((text) => text.match(MARKER) ?? []),
+      texts.flatMap((text) => [
+        ...(text.match(MARKER) ?? []),
+        ...(LIST_OF_SECRETS.test(text) ? ["a list of secrets"] : []),
+      ]),
     );
     for (const marker of new Set([...markers].map((m) => m.toUpperCase()))) {
       found[marker] = [...(found[marker] ?? []), surface];
