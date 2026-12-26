@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Atom,
   clearRelations,
+  columnsJoinedTo,
   Database,
   deriveOnDemand,
   evaluate,
@@ -41,6 +42,7 @@ import {
   ASKING_RELATIONS,
   askResolution,
   askResolutionUnder,
+  NAME_COLUMNS,
   observeDemand,
   queryFacts,
   resolutionProgram,
@@ -275,29 +277,35 @@ for (const { body } of COMPLETE) {
 }
 
 /** Facts for any rule there is, over fewer values than `arbFacts` since most relations get none. */
-const arbAnyFact = (values: readonly string[]) =>
+const arbAnyFact = (
+  valuesOf: (relation: string, column: number) => readonly string[],
+) =>
   fc
     .constantFrom(...SOURCE_COLUMNS)
     .chain(([relation, columns]) =>
       fc
         .tuple(
-          ...columns.map((constants) =>
-            fc.constantFrom<Atom>(...values, ...constants),
+          ...columns.map((constants, column) =>
+            fc.constantFrom<Atom>(...valuesOf(relation, column), ...constants),
           ),
         )
         .map((row) => [relation, row] as [string, Tuple]),
     );
 
-const arbAnyFacts = fc.array(arbAnyFact(["a", "b", "c", "0"]), {
-  minLength: 100,
-  maxLength: 300,
-});
+const arbAnyFacts = fc.array(
+  arbAnyFact(() => ["a", "b", "c", "0"]),
+  { minLength: 100, maxLength: 300 },
+);
 
-/** Few enough facts that one more often changes an answer. Every value is a key, as each one that joins two facts is. */
-const arbFewFacts = fc.array(arbAnyFact(["a", "b", "c", "d"]), {
-  minLength: 10,
-  maxLength: 60,
-});
+const isNameColumn = columnsJoinedTo(COMPLETE, NAME_COLUMNS);
+
+/** Few enough facts that one more often changes an answer. Every value is a key, except where a fact has a name. */
+const arbFewFacts = fc.array(
+  arbAnyFact((relation, column) =>
+    isNameColumn(relation, column) ? NAMES : VALUES.slice(0, 4),
+  ),
+  { minLength: 10, maxLength: 60 },
+);
 
 /** A question of any kind. Only one kind asks about a pair. */
 const arbQuestions = fc.array(
@@ -709,6 +717,56 @@ describe("deriving the resolution rules on demand", () => {
       { numRuns: 1000, seed: PROPERTY_SEED },
     );
     expect(changed).toBeGreaterThan(10);
+  });
+
+  it("counts a column as names only where no fact has a key", () => {
+    // A key that counted as a name would no longer be written down.
+    const withNames = [...SOURCE_COLUMNS].flatMap(([relation, columns]) => {
+      const kinds = columns.map((_, column) =>
+        isNameColumn(relation, column) ? "name" : "key",
+      );
+      return kinds.includes("name") ? [`${relation}(${kinds.join(", ")})`] : [];
+    });
+    expect(withNames.sort()).toMatchInlineSnapshot(`
+      [
+        "associationConstructor(key, name)",
+        "callArg(key, name, key)",
+        "callKeywordArg(key, name, key)",
+        "choosesNamedEntry(key, key, name)",
+        "classCallback(key, key, name, key, key)",
+        "classGivesBackOne(key, name)",
+        "declaresAssociation(key, name, key)",
+        "declaresDefault(key, name, key)",
+        "declaresName(key, name)",
+        "dispatchedName(name)",
+        "entersAsSelf(key, name)",
+        "exportsAs(key, name, key)",
+        "exportsOver(key, name, key)",
+        "extendsNamed(key, name)",
+        "fieldCall(key, name, key, key)",
+        "followedImplementation(key, name, key)",
+        "givenFunction(key, name, key, key)",
+        "givesBackOne(name, name)",
+        "givesBackOneOfArgument(name, name, name)",
+        "givesBackOneOfImport(key, name, name)",
+        "hiddenMember(key, name, key)",
+        "holdsProperty(key, name, key)",
+        "imports(key, key, name)",
+        "makesWhenCalled(key, name, key, name)",
+        "paramNamed(key, name, key)",
+        "paramOf(key, name, key)",
+        "promotesFrom(key, name, key)",
+        "reExports(key, name, key, name)",
+        "readsEntry(key, key, name)",
+        "readsProperty(key, key, name)",
+        "returnsReceiver(name)",
+        "soleImplementation(key, name, key)",
+        "storesProperty(key, name, key, key)",
+        "suppliesParameter(key, name)",
+        "unwrapsByName(key, name, name)",
+        "unwrapsWhenCalled(key, name, name)",
+      ]
+    `);
   });
 
   it("tells a later run to ask again when any new row changes the answer", () => {

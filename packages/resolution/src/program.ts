@@ -26,7 +26,7 @@ import {
 } from "./index.js";
 import { closeIfFull, openGroup, type Question } from "./questionGroup.js";
 
-import type { Database, OnDemandRules, Rule } from "@suss/datalog";
+import type { Database, FactColumn, OnDemandRules, Rule } from "@suss/datalog";
 import type { DependencyLedger } from "./dependencyLedger.js";
 
 /**
@@ -68,6 +68,19 @@ export const ASKING_RELATIONS: readonly string[] = [
   "wantedMethodSet",
   "wantedFieldInterfaces",
   "wantedPassed",
+];
+
+/**
+ * Where a fact has the name of a member or the position of an argument.
+ * The rules join every other name and position to one of these. A ledger
+ * only keeps keys, so a question doesn't write down a name it looked for.
+ */
+export const NAME_COLUMNS: readonly FactColumn[] = [
+  ["readsProperty", 2],
+  ["holdsProperty", 1],
+  ["exportsAs", 1],
+  ["callArg", 1],
+  ["callKeywordArg", 1],
 ];
 
 /**

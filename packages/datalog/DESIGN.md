@@ -544,9 +544,11 @@ lookedUp(o) <- asked(x), reads(x, o)
 Its rows are noted like a demand's, so the walk from the question gets
 to `o`. It adds a rule for each value a body looks up that only other
 facts gave it. A value from the question, a demand or an answer is in a
-noted row already. Many bodies start with the same literals, and they
-share one rule. A body whose value a demand rule already asks about
-needs none.
+noted row already. A body needs no rule of its own when another rule
+that starts at the same row, and asks for less, writes the same value
+down. A caller can leave out columns whose values it doesn't keep track
+of, such as names, and a column the rules join to one of those is left
+out too.
 
 An answer stays after a clear, and a note on it would keep all the rows
 it leads to in memory. So call `forget` when you clear, and start the

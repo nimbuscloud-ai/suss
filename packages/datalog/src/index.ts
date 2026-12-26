@@ -65,10 +65,16 @@ export {
   type LeadPlan,
   planLeads,
 } from "./leads.js";
-export { notingLookups } from "./lookups.js";
+export {
+  columnsJoinedTo,
+  type FactColumn,
+  type LookupOptions,
+  notingLookups,
+} from "./lookups.js";
 export {
   type Demand,
   deriveOnDemand,
+  isLookup,
   LOOKED_UP,
   type OnDemandRules,
 } from "./onDemand.js";

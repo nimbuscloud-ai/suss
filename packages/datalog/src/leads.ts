@@ -10,7 +10,7 @@
  * on the demand's columns finds them. DESIGN.md has an example.
  */
 
-import { LOOKED_UP } from "./onDemand.js";
+import { isLookup } from "./onDemand.js";
 import { bucketIn, combinedBucketIn } from "./relation.js";
 
 import type { FactKey } from "./factIndex.js";
@@ -82,25 +82,27 @@ export function derivedUnasked(
   return unasked;
 }
 
+/** The relations whose rows are what a demand asked for. */
+function filledInBy({ demandDriven, demands }: OnDemandRules): Set<string> {
+  const demandRelations = new Set(demands.map(({ demand }) => demand));
+  return new Set(
+    demandDriven.filter((one) => !demandRelations.has(one) && !isLookup(one)),
+  );
+}
+
 /**
- * A rule notes its rows under a literal that is a question, a demand or
- * an answer. The question itself comes first, wherever the body has it,
- * because a row before it may be there for another question. Next is a
- * literal that is only there because somebody asked, since no question
- * may lead to a row that facts alone can fill. A rule that only fills in
- * what a demand asked for notes nothing.
+ * Finds the literal of a body that a rule notes its rows under, which is
+ * a question, a demand or an answer. The question itself comes first,
+ * wherever the body has it, because a row before it may be there for
+ * another question. Next is a literal that is only there because somebody
+ * asked, since no question may lead to a row that facts alone can fill.
  */
-export function planLeads(
+export function startFinder(
   program: OnDemandRules,
   asking: ReadonlySet<string>,
-): LeadPlan {
+): (body: readonly Literal[]) => number | undefined {
   const heads = new Set(program.rules.map((one) => one.head.relation));
-  const demands = new Set(program.demands.map((one) => one.demand));
-  const filledIn = new Set(
-    program.demandDriven.filter(
-      (one) => !demands.has(one) && one !== LOOKED_UP,
-    ),
-  );
+  const filledIn = filledInBy(program);
   const unasked = derivedUnasked(program.rules, asking);
   // A negated literal matches because its row isn't there to start from.
   const hasNotes = ({ negated, relation }: Literal): boolean =>
@@ -110,14 +112,22 @@ export function planLeads(
     !negated && asking.has(relation);
   const isAsked = (literal: Literal): boolean =>
     hasNotes(literal) && !unasked.has(literal.relation);
+  return (body) =>
+    [isQuestion, isAsked, hasNotes]
+      .map((mayStart) => body.findIndex(mayStart))
+      .find((found) => found !== -1);
+}
+
+/** A rule that only fills in what a demand asked for notes nothing. */
+export function planLeads(
+  program: OnDemandRules,
+  asking: ReadonlySet<string>,
+): LeadPlan {
+  const startOf = startFinder(program, asking);
+  const filledIn = filledInBy(program);
   const starts = new Map<Rule, number>();
   for (const one of program.rules) {
-    if (filledIn.has(one.head.relation)) {
-      continue;
-    }
-    const at = [isQuestion, isAsked, hasNotes]
-      .map((mayStart) => one.body.findIndex(mayStart))
-      .find((found) => found !== -1);
+    const at = filledIn.has(one.head.relation) ? undefined : startOf(one.body);
     if (at !== undefined) {
       starts.set(one, at);
     }

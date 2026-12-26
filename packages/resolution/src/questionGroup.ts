@@ -24,7 +24,7 @@ import {
   type Tuple,
 } from "@suss/datalog";
 
-import { ASKING_RELATIONS, queryFacts } from "./program.js";
+import { ASKING_RELATIONS, NAME_COLUMNS, queryFacts } from "./program.js";
 
 import type { DependencyLedger } from "./dependencyLedger.js";
 
@@ -85,7 +85,10 @@ export class QuestionGroup {
     this.running =
       ledger === undefined
         ? program
-        : notingLookups(program, new Set(ASKING_RELATIONS));
+        : notingLookups(program, {
+            asking: new Set(ASKING_RELATIONS),
+            leftOut: NAME_COLUMNS,
+          });
     const { leads, cleared } = planOf(this.running);
     this.cleared = cleared;
     this.notes = new LeadNotes(leads);

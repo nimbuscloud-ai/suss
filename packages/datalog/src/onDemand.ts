@@ -107,6 +107,10 @@ export interface OnDemandRules {
 /** The values that rules looked for in the facts. See `notingLookups`. */
 export const LOOKED_UP = "lookedUp";
 
+/** Whether the rules `notingLookups` adds fill this relation. */
+export const isLookup = (relation: string): boolean =>
+  relation === LOOKED_UP || relation.startsWith(`${LOOKED_UP}:`);
+
 /** A rewritten program with these rules added, whose rows go with a question's. */
 export function withRules(
   program: OnDemandRules,
