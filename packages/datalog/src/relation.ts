@@ -12,9 +12,23 @@
 import type { FactIndex } from "./factIndex.js";
 import type { Atom, Tuple } from "./index.js";
 
+const relationNameIds = new Map<string, number>();
+
+/** A dense process-wide integer id for a relation name, so compiled plans and deltas index arrays instead of hashing strings. */
+export function relationNameId(name: string): number {
+  let id = relationNameIds.get(name);
+  if (id === undefined) {
+    id = relationNameIds.size;
+    relationNameIds.set(name, id);
+  }
+  return id;
+}
+
 export interface Relation {
   /** Dense id assigned by the Database when the relation is created. */
   readonly id: number;
+  /** Process-wide integer id of `name`, shared across every Database and compiled JoinPlan. */
+  readonly nameId: number;
   /** The relation's name in the Database. */
   readonly name: string;
   /** Which tuples are here, and what identifies each of them. */

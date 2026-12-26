@@ -19,6 +19,7 @@ import {
   isComparison,
   onlyFilters,
 } from "./comparison.js";
+import { relationNameId } from "./relation.js";
 
 import type { Atom, Literal, Rule, Tuple } from "./index.js";
 
@@ -60,6 +61,7 @@ export type CompiledFilter =
       readonly kind: "negated";
       readonly index: number;
       readonly relation: string;
+      readonly relationId: number;
       readonly slots: readonly number[];
       readonly scratch: Atom[];
     };
@@ -88,8 +90,8 @@ export interface StepPlan {
 export interface ConstantColumns {
   columns: readonly number[];
   values: readonly Atom[];
-  /** Which of a round's sorted new facts the first constant reads. */
-  bucketKey: string;
+  /** Dense integer slot on a round's `Delta.buckets` for the first constant's column. */
+  bucketId: number;
 }
 
 /** A positive literal sharing a variable with another body literal, precomputed for `smallerStart`. */
@@ -104,6 +106,10 @@ export interface JoinPlan {
   rule: Rule;
   /** A number of its own, so a database can keep each plan's relations in an array. */
   id: number;
+  /** Process-wide integer id for each body literal's relation, in body order. */
+  bodyRelationIds: readonly number[];
+  /** Process-wide integer id for each positive literal's relation, indexed like `positives`. */
+  positiveRelationIds: readonly number[];
   /** The body positions of the literals that read rows, in written order. */
   positives: readonly number[];
   /** Constant columns for each positive literal, indexed by position in `positives`. */
@@ -136,6 +142,18 @@ export interface JoinPlan {
 const plans = new WeakMap<Rule, JoinPlan>();
 
 let plansCompiled = 0;
+
+const constantBucketIds = new Map<string, number>();
+
+function constantBucketId(relation: string, column: number): number {
+  const key = `${relation}\u0000${column}`;
+  let id = constantBucketIds.get(key);
+  if (id === undefined) {
+    id = constantBucketIds.size;
+    constantBucketIds.set(key, id);
+  }
+  return id;
+}
 
 /** The plan for a rule, compiled the first time a join runs it. */
 export function joinPlanOf(rule: Rule): JoinPlan {
@@ -185,9 +203,15 @@ function compile(rule: Rule): JoinPlan {
   const unbound = rule.head.terms.find(
     (term) => term.type === "variable" && !boundByBody.has(term.name),
   );
+  const bodyRelationIds = rule.body.map((literal) =>
+    relationNameId(literal.relation),
+  );
   const positives = rule.body
     .map((literal, index) => (onlyFilters(literal) ? -1 : index))
     .filter((index) => index !== -1);
+  const positiveRelationIds = positives.map(
+    (pos) => bodyRelationIds[pos] as number,
+  );
   const positiveConstants = positives.map((pos): ConstantColumns | null => {
     const literal = rule.body[pos] as Literal;
     const cols: number[] = [];
@@ -204,12 +228,14 @@ function compile(rule: Rule): JoinPlan {
       : {
           columns: cols,
           values: vals,
-          bucketKey: `${literal.relation}\u0000${cols[0]}`,
+          bucketId: constantBucketId(literal.relation, cols[0] as number),
         };
   });
   const plan: JoinPlan = {
     rule,
     id: plansCompiled++,
+    bodyRelationIds,
+    positiveRelationIds,
     positives,
     positiveConstants,
     sharedStarts: [],
@@ -364,6 +390,7 @@ function compileFilter(
     kind: "negated",
     index,
     relation: literal.relation,
+    relationId: relationNameId(literal.relation),
     slots,
     scratch: new Array(slots.length),
   };

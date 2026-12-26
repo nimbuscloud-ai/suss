@@ -13,8 +13,47 @@
  */
 
 import { type JoinPlan, joinPlanOf } from "./joinPlan.js";
+import { relationNameId } from "./relation.js";
 
-import type { Rule, Tuple } from "./index.js";
+import type { Atom, Rule, Tuple } from "./index.js";
+
+/** One round's newly added or derived facts, indexed by `relationNameId` without hashing relation names. */
+export interface Delta {
+  readonly rows: (readonly Tuple[] | undefined)[];
+  readonly ids: number[];
+  readonly buckets: (Map<Atom, Tuple[]> | undefined)[];
+}
+
+export const createDelta = (): Delta => ({
+  rows: [],
+  ids: [],
+  buckets: [],
+});
+
+export function addToDelta(
+  delta: Delta,
+  relationId: number,
+  tuple: Tuple,
+): void {
+  const existing = delta.rows[relationId] as Tuple[] | undefined;
+  if (existing === undefined) {
+    delta.rows[relationId] = [tuple];
+    delta.ids.push(relationId);
+  } else {
+    existing.push(tuple);
+  }
+}
+
+export function setDeltaRows(
+  delta: Delta,
+  relationId: number,
+  tuples: readonly Tuple[],
+): void {
+  if (delta.rows[relationId] === undefined) {
+    delta.ids.push(relationId);
+  }
+  delta.rows[relationId] = tuples;
+}
 
 /** One stratum of a rule set, with what its rounds look up worked out once. */
 export interface Stratum {
@@ -25,11 +64,15 @@ export interface Stratum {
   derivedPositives: Uint32Array;
   /** The relations this stratum's rules derive. */
   derived: ReadonlySet<string>;
+  /** 1 at `relationNameId(rel)` for every relation in `derived`, for O(1) delta checks. */
+  derivedById: Uint8Array;
   /**
    * Per relation, the positions in `rules` of the rules that read it in
    * a positive literal, ascending and each listed once.
    */
   readers: ReadonlyMap<string, readonly number[]>;
+  /** `readers` indexed directly by `relationNameId(rel)`. */
+  readersById: readonly (readonly number[] | undefined)[];
   /**
    * One flag per rule, which `rulesReading` sets and clears again before
    * it returns. A round's rules come to a few dozen out of hundreds, and
@@ -43,13 +86,22 @@ export function planStratum(rules: readonly Rule[]): Stratum {
   const derived = new Set<string>();
   const readers = new Map<string, number[]>();
   const plans: JoinPlan[] = new Array(rules.length);
+  let maxId = 0;
   for (let at = 0; at < rules.length; at++) {
     const r = rules[at];
     plans[at] = joinPlanOf(r);
     derived.add(r.head.relation);
+    const headId = relationNameId(r.head.relation);
+    if (headId > maxId) {
+      maxId = headId;
+    }
     for (const literal of r.body) {
       if (literal.negated) {
         continue;
+      }
+      const litId = relationNameId(literal.relation);
+      if (litId > maxId) {
+        maxId = litId;
       }
       const positions = readers.get(literal.relation);
       if (positions === undefined) {
@@ -60,6 +112,14 @@ export function planStratum(rules: readonly Rule[]): Stratum {
         positions.push(at);
       }
     }
+  }
+  const derivedById = new Uint8Array(maxId + 1);
+  for (const name of derived) {
+    derivedById[relationNameId(name)] = 1;
+  }
+  const readersById: (readonly number[] | undefined)[] = new Array(maxId + 1);
+  for (const [name, positions] of readers) {
+    readersById[relationNameId(name)] = positions;
   }
   const derivedPositives = new Uint32Array(rules.length);
   for (let at = 0; at < rules.length; at++) {
@@ -78,12 +138,27 @@ export function planStratum(rules: readonly Rule[]): Stratum {
     plans,
     derivedPositives,
     derived,
+    derivedById,
     readers,
+    readersById,
     marked: new Uint8Array(rules.length),
   };
 }
 
 const NONE: readonly number[] = [];
+
+function mergePositionLists(
+  lists: readonly (readonly number[])[],
+  marked: Uint8Array,
+): readonly number[] {
+  if (lists.length === 0) {
+    return NONE;
+  }
+  if (lists.length === 1) {
+    return lists[0] as readonly number[];
+  }
+  return unionInOrder(lists, marked);
+}
 
 /**
  * The positions of the rules that read a relation with facts in `seed`,
@@ -108,13 +183,35 @@ export function rulesReading(
       lists.push(positions);
     }
   }
-  if (lists.length === 0) {
-    return NONE;
+  return mergePositionLists(lists, stratum.marked);
+}
+
+/** `rulesReading` over an integer-indexed `Delta`. */
+export function rulesReadingDelta(
+  stratum: Stratum,
+  delta: Delta,
+  derivedOnly: boolean,
+): readonly number[] {
+  const lists: (readonly number[])[] = [];
+  const ids = delta.ids;
+  const rows = delta.rows;
+  const derivedById = stratum.derivedById;
+  const readersById = stratum.readersById;
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i] as number;
+    const tuples = rows[id];
+    if (tuples === undefined || tuples.length === 0) {
+      continue;
+    }
+    if (derivedOnly && derivedById[id] !== 1) {
+      continue;
+    }
+    const positions = readersById[id];
+    if (positions !== undefined) {
+      lists.push(positions);
+    }
   }
-  if (lists.length === 1) {
-    return lists[0];
-  }
-  return unionInOrder(lists, stratum.marked);
+  return mergePositionLists(lists, stratum.marked);
 }
 
 /** The positions in any of `lists`, ascending and each once. */

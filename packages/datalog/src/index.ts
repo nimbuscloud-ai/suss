@@ -48,12 +48,21 @@ import {
   findCombinedSlots,
   isLone,
   type Relation,
+  relationNameId,
   removeTuples,
   sizeOf,
   storedTuplesOf,
   tuplesIn,
 } from "./relation.js";
-import { planStratum, rulesReading, type Stratum } from "./stratum.js";
+import {
+  addToDelta,
+  createDelta,
+  type Delta,
+  planStratum,
+  rulesReadingDelta,
+  type Stratum,
+  setDeltaRows,
+} from "./stratum.js";
 
 import type { LeadNotes } from "./leads.js";
 
@@ -213,6 +222,9 @@ export class Database {
   /** @internal Every relation created on this database, indexed by its dense `id`. */
   readonly relations: Relation[] = [];
 
+  /** @internal Every relation created on this database, indexed by its process-wide `nameId`. */
+  readonly byNameId: (Relation | undefined)[] = [];
+
   /** @internal Every rule set state tracking this database, for incremental dirty marks. */
   readonly ruleStates: RuleSetState[] = [];
 
@@ -246,8 +258,10 @@ export class Database {
     if (existing !== undefined) {
       return existing;
     }
+    const nameId = relationNameId(name);
     const created: Relation = {
       id: this.relations.length,
+      nameId,
       name,
       index: new FactIndex(),
       tuples: [],
@@ -255,6 +269,7 @@ export class Database {
       combined: new Map(),
     };
     this.relations.push(created);
+    this.byNameId[nameId] = created;
     this.store.set(name, created);
     return created;
   }
@@ -637,7 +652,8 @@ function relationsOf(
 ): readonly (Relation | undefined)[] {
   let relations = db.joinRelations[plan.id];
   if (relations === undefined) {
-    relations = plan.rule.body.map((l) => db.relationOf(l.relation));
+    const byNameId = db.byNameId;
+    relations = plan.bodyRelationIds.map((id) => byNameId[id]);
     db.joinRelations[plan.id] = relations;
   }
   return relations;
@@ -699,7 +715,7 @@ export class BudgetExhausted extends Error {
 /** Sink passed to the hoisted untagged join loop, reused across rule firings in a stratum. */
 interface EmitContext {
   db: Database;
-  delta: Map<string, Tuple[]>;
+  delta: Delta;
   derived: Map<string, Map<FactKey, Tuple>> | null;
   addedHere: [string, Tuple][] | null;
   planId: number;
@@ -722,7 +738,7 @@ function headRelationOf(emit: EmitContext): Relation {
 function emitFact(emit: EmitContext, headRel: Relation, key: FactKey): void {
   if (emit.db.addKey(headRel, key) === "added") {
     const { tuple } = key;
-    addTo(emit.delta, headRel.name, tuple);
+    addToDelta(emit.delta, headRel.nameId, tuple);
     if (emit.derived !== null) {
       let ledger = emit.derived.get(headRel.name);
       if (ledger === undefined) {
@@ -862,7 +878,7 @@ function filterPasses(
   for (let k = 0; k < slots.length; k++) {
     scratch[k] = values[slots[k] as number] as Atom;
   }
-  return !db.has(filter.relation, scratch);
+  return db.byNameId[filter.relationId]?.index.find(scratch) === undefined;
 }
 
 /**
@@ -881,7 +897,7 @@ const EMPTY_TUPLES: readonly Tuple[] = [];
 
 function evaluateRule(
   emit: EmitContext,
-  deltas: Map<string, readonly Tuple[]>,
+  deltas: Delta,
   plan: JoinPlan,
   deltaIndex: number,
   seedRows: readonly Tuple[],
@@ -1146,7 +1162,9 @@ function nextLiteral(
     return pick;
   }
   if (at.scanWhole !== -1) {
-    const every = db.facts(plan.rule.body[at.scanWhole].relation);
+    const every =
+      relations[at.scanWhole]?.tuples ??
+      db.facts(plan.rule.body[at.scanWhole].relation);
     nextFound = every;
     return every.length === 0 ? -1 : at.scanWhole;
   }
@@ -1232,22 +1250,13 @@ function narrowedFurther(
 }
 
 /**
- * A round's new facts per relation and column, sorted by the value in
- * that column the first time a literal with a constant there reads them.
- */
-const deltaBuckets = new WeakMap<
-  Map<string, readonly Tuple[]>,
-  Map<string, Map<Atom, Tuple[]>>
->();
-
-/**
  * Whether a literal has nothing to read among a round's new facts. Once
  * one rule has sorted them by a constant's column, a rule whose constant
  * none of them have is skipped without being run. The rule that sorts
  * them is charged the reads.
  */
 function hasNoNewRows(
-  deltas: Map<string, readonly Tuple[]>,
+  deltas: Delta,
   rows: readonly Tuple[],
   constants: ConstantColumns | null,
 ): boolean {
@@ -1265,7 +1274,7 @@ function hasNoNewRows(
     }
     return false;
   }
-  const buckets = deltaBuckets.get(deltas)?.get(constants.bucketKey);
+  const buckets = deltas.buckets[constants.bucketId];
   return buckets !== undefined && !buckets.has(constants.values[0]);
 }
 
@@ -1277,7 +1286,7 @@ function hasNoNewRows(
  * cost one read per fact per rule.
  */
 function deltaRows(
-  deltas: Map<string, readonly Tuple[]>,
+  deltas: Delta,
   rows: readonly Tuple[],
   constants: ConstantColumns | null,
   budget: RowBudget,
@@ -1285,14 +1294,8 @@ function deltaRows(
   if (constants === null || rows.length <= 1) {
     return rows;
   }
-  let byColumn = deltaBuckets.get(deltas);
-  if (byColumn === undefined) {
-    byColumn = new Map();
-    deltaBuckets.set(deltas, byColumn);
-  }
   const column = constants.columns[0];
-  const key = constants.bucketKey;
-  let buckets = byColumn.get(key);
+  let buckets = deltas.buckets[constants.bucketId];
   if (buckets === undefined) {
     buckets = new Map();
     for (const tuple of rows) {
@@ -1302,7 +1305,7 @@ function deltaRows(
       }
     }
     budget.examined += rows.length;
-    byColumn.set(key, buckets);
+    deltas.buckets[constants.bucketId] = buckets;
   }
   const bucket = buckets.get(constants.values[0]) ?? [];
   if (constants.columns.length === 1) {
@@ -1332,7 +1335,7 @@ const EMPTY_TAGS: readonly never[] = [];
  */
 function evaluateRuleTagged<Tag>(
   db: Database,
-  deltas: Map<string, readonly Tuple[]>,
+  deltas: Delta,
   plan: JoinPlan,
   deltaIndex: number,
   seedRows: readonly Tuple[],
@@ -1568,14 +1571,14 @@ function canResume(shape: RuleSetShape, state: RuleSetState): boolean {
 }
 
 /** The facts added to each relation since this state's marks were taken. */
-function factsSince(state: RuleSetState): Map<string, readonly Tuple[]> {
-  const added = new Map<string, readonly Tuple[]>();
+function factsSince(state: RuleSetState): Delta {
+  const added = createDelta();
   const dirty = state.dirty;
   for (let i = 0; i < dirty.length; i++) {
     const rel = dirty[i];
     const mark = state.marks[rel.id] ?? 0;
     if (rel.tuples.length > mark) {
-      added.set(rel.name, rel.tuples.slice(mark));
+      setDeltaRows(added, rel.nameId, rel.tuples.slice(mark));
     }
   }
   return added;
@@ -1767,7 +1770,7 @@ function shapeOf(rules: Rule[]): RuleSetShape {
   return shape;
 }
 
-const EMPTY_SEED: Map<string, readonly Tuple[]> = new Map();
+const EMPTY_SEED: Delta = createDelta();
 
 /**
  * Whether a rule can produce anything at all right now. A join reads every
@@ -1787,15 +1790,20 @@ function couldProduce(db: Database, plan: JoinPlan): boolean {
     }
     return true;
   }
-  const body = plan.rule.body;
-  for (let k = 0; k < positives.length; k++) {
-    const literal = body[positives[k] as number] as Literal;
-    const rel = db.relationOf(literal.relation);
+  const byNameId = db.byNameId;
+  const posIds = plan.positiveRelationIds;
+  for (let k = 0; k < posIds.length; k++) {
+    const rel = byNameId[posIds[k] as number];
     if (rel === undefined || rel.tuples.length === 0) {
       return false;
     }
   }
-  db.joinRelations[plan.id] = body.map((l) => db.relationOf(l.relation));
+  const bodyIds = plan.bodyRelationIds;
+  const resolved: (Relation | undefined)[] = new Array(bodyIds.length);
+  for (let k = 0; k < bodyIds.length; k++) {
+    resolved[k] = byNameId[bodyIds[k] as number];
+  }
+  db.joinRelations[plan.id] = resolved;
   return true;
 }
 
@@ -1875,7 +1883,7 @@ function runRules<Tag>(
   const resuming = canResume(shape, state);
 
   const runStratum = (stratum: Stratum): void => {
-    let delta = new Map<string, Tuple[]>();
+    let delta = createDelta();
     const selfBuf: FactKey[] = [];
     const emit: EmitContext = {
       db,
@@ -1895,11 +1903,17 @@ function runRules<Tag>(
       mergeStored === undefined
         ? undefined
         : (relation: string, tuple: Tuple, tag: unknown): void => {
-            const outcome = db.add(relation, tuple, tag, mergeStored);
+            const headRel = db.ensureRelation(relation);
+            const outcome = db.addKey(
+              headRel,
+              headRel.index.key(tuple),
+              tag,
+              mergeStored,
+            );
             if (outcome === "unchanged") {
               return;
             }
-            addTo(delta, relation, tuple);
+            addToDelta(delta, headRel.nameId, tuple);
             if (outcome === "added") {
               noteDerived?.(relation, tuple);
             }
@@ -1907,7 +1921,7 @@ function runRules<Tag>(
 
     const deriveInto = (
       plan: JoinPlan,
-      seed: Map<string, readonly Tuple[]>,
+      seed: Delta,
       deltaIndex: number,
       seedRows: readonly Tuple[],
     ): void => {
@@ -1933,7 +1947,7 @@ function runRules<Tag>(
     // the time, the new tuples and the rows read are all in scope.
     const runOneRule = (
       plan: JoinPlan,
-      seed: Map<string, readonly Tuple[]>,
+      seed: Delta,
       deltaIndex: number,
       seedRows: readonly Tuple[],
     ): void => {
@@ -1956,33 +1970,30 @@ function runRules<Tag>(
       );
     };
 
-    // A rule `rulesReading` leaves out has no positive literal with new
+    // A rule `rulesReadingDelta` leaves out has no positive literal with new
     // facts, so the loop below would never run it.
-    const applyDelta = (
-      seed: Map<string, readonly Tuple[]>,
-      derivedOnly: boolean,
-    ): void => {
+    const applyDelta = (seed: Delta, derivedOnly: boolean): void => {
       const plans = stratum.plans;
       const derivedPositives = stratum.derivedPositives;
-      const matching = rulesReading(stratum, seed, derivedOnly);
+      const matching = rulesReadingDelta(stratum, seed, derivedOnly);
+      const seedRows = seed.rows;
       for (let m = 0; m < matching.length; m++) {
         const at = matching[m] as number;
         const plan = plans[at] as JoinPlan;
         if (!couldProduce(db, plan)) {
           continue;
         }
-        const body = plan.rule.body;
-        const positives = plan.positives;
+        const posIds = plan.positiveRelationIds;
         const constants = plan.positiveConstants;
         const derivedMask = derivedPositives[at] as number;
-        for (let i = 0; i < positives.length; i++) {
+        for (let i = 0; i < posIds.length; i++) {
           // Within one evaluation the base facts do not change, so only
           // this stratum's own relations can have a new delta. A resumed
           // run's seed delta is the exception: those are new base facts.
           if (derivedOnly && (derivedMask & (1 << i)) === 0) {
             continue;
           }
-          const rows = seed.get(body[positives[i] as number].relation);
+          const rows = seedRows[posIds[i] as number];
           if (
             rows === undefined ||
             hasNoNewRows(seed, rows, constants[i] ?? null)
@@ -2012,9 +2023,9 @@ function runRules<Tag>(
     }
 
     // Semi-naïve rounds.
-    while (delta.size > 0) {
-      const lastDelta: Map<string, readonly Tuple[]> = delta;
-      delta = new Map();
+    while (delta.ids.length > 0) {
+      const lastDelta = delta;
+      delta = createDelta();
       emit.delta = delta;
       applyDelta(lastDelta, true);
       chargeRound(ruleSetName);
