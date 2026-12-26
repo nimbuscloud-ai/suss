@@ -26,6 +26,7 @@ import {
   lit,
   notLit,
   type OnDemandRules,
+  profileEvaluation,
   rule,
   type Tuple,
   variable,
@@ -54,7 +55,12 @@ import {
   queryFacts,
   resolutionProgram,
 } from "./program.js";
-import { closeGroup, keepNotes, openGroup } from "./questionGroup.js";
+import {
+  closeGroup,
+  closeIfFull,
+  keepNotes,
+  openGroup,
+} from "./questionGroup.js";
 
 // Pinned so a run repeats and a counterexample can be reproduced from
 // the seed alone. The nightly fuzz job sets SUSS_FUZZ_SEED from its run
@@ -370,6 +376,27 @@ function rowsDerivedIn(db: Database): string[] {
     ),
   );
   return [...rows].sort();
+}
+
+/**
+ * Every answer a caller can read when it asks these questions in turn and
+ * the group closes once it has `limit` rows. An answer that another rule
+ * reads goes with the group, so each question's are read before that.
+ */
+function answersSeen(facts: Facts, questions: Facts, limit: number): string[] {
+  const db = fill(facts);
+  const seen = new Set<string>();
+  for (const [asking, row] of questions) {
+    const key = row.join(" ");
+    openGroup(db, resolutionProgram()).ask(asking, [{ key, row }]);
+    for (const [relation, rows] of Object.entries(answersFrom(db))) {
+      for (const one of rows) {
+        seen.add(`${relation}(${one})`);
+      }
+    }
+    closeIfFull(db, limit);
+  }
+  return [...seen].sort();
 }
 
 /**
@@ -736,6 +763,37 @@ describe("deriving the resolution rules on demand", () => {
       }),
       { numRuns: 150, seed: PROPERTY_SEED },
     );
+  });
+
+  it("gives the same answers whether a group closes after every question, after some, or never", () => {
+    let answered = 0;
+    const closings = new Set<number>();
+    fc.assert(
+      fc.property(
+        arbAnyFacts,
+        arbQuestions,
+        fc.integer({ min: 2, max: 200 }),
+        (facts, questions, some) => {
+          const [never, sometimes, everyTime] = [
+            Number.POSITIVE_INFINITY,
+            some,
+            1,
+          ].map((limit) => {
+            const run = profileEvaluation(() =>
+              answersSeen(facts, [...questions, ...questions], limit),
+            );
+            closings.add(run.profile.groups.closings);
+            return run.result;
+          });
+          expect(sometimes).toEqual(never);
+          expect(everyTime).toEqual(never);
+          answered += never?.length ?? 0;
+        },
+      ),
+      { numRuns: 100, seed: PROPERTY_SEED },
+    );
+    expect(answered).toBeGreaterThan(100);
+    expect(closings.size).toBeGreaterThan(3);
   });
 
   it("gives the same answers without the rules that need an empty relation, also when its first row comes between two questions", () => {

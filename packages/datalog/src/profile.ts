@@ -51,6 +51,21 @@ export interface QuestionTally {
 export type QuestionOutcome = keyof Omit<QuestionTally, "asked">;
 
 /**
+ * How a caller got on that keeps the rows of a question for the ones that
+ * follow, until it has too many and drops them all. A question that needs
+ * most of the dropped rows derives them again. So a run whose `rowsDropped`
+ * is many times its `largestQuestion` does the same work over and over.
+ */
+export interface GroupTally {
+  questions: number;
+  /** How many times the rows were dropped because there were too many. */
+  closings: number;
+  rowsDropped: number;
+  /** The most rows that one question added. */
+  largestQuestion: number;
+}
+
+/**
  * How big a relation grew. `derived` separates the relations rules
  * concluded from the base facts an adapter emitted, because "derive fewer
  * tuples" is advice about the first kind and meaningless about the second.
@@ -111,6 +126,8 @@ export interface EvaluationProfile {
   abandoned: AbandonedQuestion[];
   /** How many questions a one-at-a-time caller asked, and how they went. */
   questions: QuestionTally;
+  /** The questions that shared their rows, and how often those went. */
+  groups: GroupTally;
   /** Final tuple count per relation, largest first. */
   relations: RelationSize[];
   /** Per-rule cost across every rule set, most expensive first. */
@@ -138,6 +155,7 @@ interface Collector {
   abandoned: AbandonedQuestion[];
   largestEvaluation: number;
   questions: QuestionTally;
+  groups: GroupTally;
 }
 
 // Every open scope, outermost first. A charge goes to all of them, so a
@@ -220,6 +238,22 @@ export function chargeQuestion(outcome?: QuestionOutcome): void {
     if (outcome !== undefined) {
       collector.questions[outcome] += 1;
     }
+  }
+}
+
+/** Count one question that shares its rows, and the rows it added. */
+export function chargeGroupQuestion(rows: number): void {
+  for (const { groups } of open) {
+    groups.questions += 1;
+    groups.largestQuestion = Math.max(groups.largestQuestion, rows);
+  }
+}
+
+/** Note that a caller dropped the rows its questions shared, because there were this many. */
+export function chargeGroupClosed(rows: number): void {
+  for (const { groups } of open) {
+    groups.closings += 1;
+    groups.rowsDropped += rows;
   }
 }
 
@@ -346,6 +380,7 @@ function openScope(): Collector {
     abandoned: [],
     largestEvaluation: 0,
     questions: { asked: 0, abandoned: 0, skipped: 0 },
+    groups: { questions: 0, closings: 0, rowsDropped: 0, largestQuestion: 0 },
   };
   open.push(mine);
   return mine;
@@ -387,6 +422,7 @@ function summarise(mine: Collector): EvaluationProfile {
     largestEvaluation: mine.largestEvaluation,
     abandoned: [...mine.abandoned],
     questions: { ...mine.questions },
+    groups: { ...mine.groups },
     relations: [...mine.relations]
       .map(([relation, tuples]) => ({
         relation,
@@ -433,6 +469,13 @@ export function formatProfile(profile: EvaluationProfile): string {
   if (asked > 0) {
     lines.push(
       `  ${asked} questions under a site: ${abandoned} given up part way, ${skipped} never put once the run's rows were spent`,
+    );
+  }
+
+  const { questions, closings, rowsDropped, largestQuestion } = profile.groups;
+  if (questions > 0) {
+    lines.push(
+      `  ${questions} questions shared their rows, the largest added ${largestQuestion}, and ${closings} closings dropped ${rowsDropped}`,
     );
   }
 
