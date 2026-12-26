@@ -135,7 +135,10 @@ export const MAY_BE_GIVEN_RULES: readonly Rule[] = [
   // A placeholder is set aside once there's another answer, so a later
   // write is still the single value.
   rule("isKnownAs", [y, READ], [lit("placeholderValue", y)]),
+  // Where a type declares the field, which writes nothing to it.
+  rule("isKnownAs", [y, READ], [lit("noValue", y)]),
   rule("isKnownAs", [y, KNOWN_OBJECT], [lit("objectOf", y, obj)]),
+  rule("isKnownAs", [y, KNOWN_OBJECT], [lit("noValue", y)]),
   // A read of a property off one of these fails, so it gives no value.
   rule("isKnownAs", [y, KNOWN_OBJECT], [lit("placeholderValue", y)]),
   rule("isKnownAs", [y, KNOWN_OBJECT], [lit("nullValue", y)]),

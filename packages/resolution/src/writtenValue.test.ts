@@ -841,6 +841,13 @@ describe("a property with several writes", () => {
     expect(read(db)).toBe("lit/a");
   });
 
+  it("is the one write's value when the type declares the field without one", () => {
+    const db = field("Orders.url");
+    db.add("holdsProperty", ["Orders", "url", "Orders.url"]);
+    db.add("noValue", ["Orders.url"]);
+    expect(read(db)).toBe("lit/a");
+  });
+
   it("has no single value where a local takes it", () => {
     const db = field("env#read");
     db.add("binds", ["local#read", "url#read"]);

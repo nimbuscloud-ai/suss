@@ -40,6 +40,8 @@ interface Call {
 const LITERALS = ["200", "404"];
 const UNREADABLE = "request.code";
 const NOTHING_YET = "None";
+/** Where a type says it has a `url`, which gives it no value. */
+const DECLARED = "Options.url";
 const NAMES = ["x", "y", "z"];
 const WRITTEN_AGAIN = ["path", "status"];
 const FUNCTIONS = ["f", "g", "h"];
@@ -66,6 +68,7 @@ function factsOf(written: Written): Database {
     db.add("writtenValue", [literal]);
   }
   db.add("placeholderValue", [NOTHING_YET]);
+  db.add("noValue", [DECLARED]);
 
   for (const object of OBJECTS) {
     db.add("objectValue", [object]);
@@ -206,8 +209,9 @@ function givenToObject(
   });
 }
 
-const isPlaceholder = (db: Database, { value }: Given): boolean =>
-  db.has("placeholderValue", [value]);
+/** A placeholder, or where a type declares a property. */
+const isNoValue = (db: Database, { value }: Given): boolean =>
+  db.has("placeholderValue", [value]) || db.has("noValue", [value]);
 
 /** A caller passing on its own parameter, which makes no claim. */
 const isPassedOn = (db: Database, { value, isPassed }: Given): boolean =>
@@ -216,12 +220,12 @@ const isPassedOn = (db: Database, { value, isPassed }: Given): boolean =>
 const isRead = (db: Database, given: Given): boolean =>
   secondOf(db, "isWrittenAs", given.value).length > 0 ||
   isPassedOn(db, given) ||
-  isPlaceholder(db, given);
+  isNoValue(db, given);
 
 const isKnownObject = (db: Database, given: Given): boolean =>
   secondOf(db, "objectOf", given.value).length > 0 ||
   isPassedOn(db, given) ||
-  isPlaceholder(db, given);
+  isNoValue(db, given);
 
 function slowAnswersFor(db: Database, key: string): string[] {
   const isUnsure = [...placesBehind(db, key)].some(
@@ -268,9 +272,13 @@ const arbWritten: fc.Arbitrary<Written> = fc.record({
   writes: fc.array(fc.tuple(fc.constantFrom(...WRITTEN_AGAIN), arbValue), {
     maxLength: 5,
   }),
-  fields: fc.array(fc.tuple(fc.constantFrom(...OBJECTS), arbValue), {
-    maxLength: 3,
-  }),
+  fields: fc.array(
+    fc.tuple(
+      fc.constantFrom(...OBJECTS),
+      fc.oneof(arbValue, fc.constant(DECLARED)),
+    ),
+    { maxLength: 3 },
+  ),
   stores: fc.array(fc.tuple(fc.constantFrom(...HAVE_A_URL), arbValue), {
     maxLength: 3,
   }),

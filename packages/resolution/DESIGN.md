@@ -2693,6 +2693,16 @@ of one either has the answer of that write or none, so it is left out of
 one write. A read that may get several objects is listed as well,
 because the property can be readable on one of them and not on another.
 
+```go
+type Server struct { router chi.Router }
+
+func (s *Server) init() { s.router = chi.NewRouter() }
+```
+
+`Server` contains its own declaration of `router` beside the router that
+`init` makes. A declaration writes nothing, which Go says with
+`noValue`, so it counts as read and `s.router` still has one value.
+
 The object can be one nobody can read, too. When `opts` is
 `{"url": "/orders"}` or whatever `given()` returned, `opts.url` has a
 value the rules know from the first object and nothing from the second.
