@@ -31,8 +31,10 @@ import { createPerFileCache } from "../perFileCache.js";
 import { routePatternFromArgument } from "../resolve/routePath.js";
 import { memberNameOf } from "../walk/propertyName.js";
 import { changesResponse } from "./appHooks.js";
+import { type HandedOn, handedOnBy } from "./handedOn.js";
 import { hookCallsOf } from "./hookCalls.js";
 import { loadsOfModules } from "./importScan.js";
+import { type LibraryListing, listingOf } from "./libraryWrapperReading.js";
 import {
   type ChangePlace,
   changesInItsFile,
@@ -53,6 +55,12 @@ import {
   listedValuesOf,
   mountReadersOf,
 } from "./mountLoop.js";
+import {
+  isMiddlewareFirst,
+  type RegisteredFunction,
+  registeredBy,
+  unfollowedKindOf,
+} from "./registeredFunctions.js";
 import { importedReferenceSpellings } from "./resolveImport.js";
 import {
   functionValueOf,
@@ -70,8 +78,9 @@ import {
 } from "./routeOptions.js";
 import { callsBehind, type RouterCalls } from "./routerCalls.js";
 import { findEnclosingFunction, namesAParameter } from "./shared.js";
-import { factoryNameOf, factoryStopOf } from "./wrapperFactory.js";
-import { wrapperNameOf } from "./wrapperName.js";
+import { factoryNameOf } from "./wrapperFactory.js";
+import { type WrapperName, wrapperNameOf } from "./wrapperName.js";
+import { referenceFor, type WrapperRole } from "./wrapperReference.js";
 
 import type { UnfollowedCall, WrapperReference } from "@suss/behavioral-ir";
 import type {
@@ -84,6 +93,7 @@ import type {
   UnreadPath,
 } from "@suss/extractor";
 import type { SlashBefore } from "@suss/resolution";
+import type { FunctionRoot } from "../conditions.js";
 import type { LocalDeclaration } from "../facts/assignments.js";
 import type { ResolutionStore } from "../facts/store.js";
 import type { GlobalPrefix } from "./globalPrefix.js";
@@ -186,6 +196,7 @@ export function discoverRegistrationCalls(
   routeWrapperPattern?: DiscoveryPattern,
   packMethods: ReadonlySet<string> = new Set(),
   routeOptions?: RouteOptions,
+  library: LibraryListing = listingOf(),
 ): DiscoveredUnit[] {
   const results: DiscoveredUnit[] = [];
 
@@ -323,14 +334,22 @@ export function discoverRegistrationCalls(
       const chain =
         routeWrapperPattern === undefined
           ? null
-          : routeChainOf(
-              node,
-              args.slice(0, -1),
-              routeWrapperPattern,
-              methodName,
-              firstPlaced(placements) ?? routeWritten,
-              resolution,
-              anonymousLabels,
+          : handlerChain(
+              handler,
+              {
+                args,
+                binding: bindingExtraction,
+                pathRead: routeWritten !== null,
+              },
+              {
+                call: node,
+                pattern: routeWrapperPattern,
+                methodName,
+                routeInfo: firstPlaced(placements) ?? routeWritten,
+                resolution,
+                anonymousLabels,
+              },
+              library,
             );
       const served = placements.length === 0 ? [{}] : placements;
       results.push(
@@ -600,16 +619,15 @@ function hookChainOf(
         continuationParam: hook.continuationParam,
       },
     };
-    const chain = routeChainOf(
+    const chain = routeChainOf(values, {
       call,
-      values,
       pattern,
-      hook.option,
+      methodName: hook.option,
       routeInfo,
-      at.resolution,
-      at.anonymousLabels,
-      (element) => hookStopOf(element, hook),
-    );
+      resolution: at.resolution,
+      anonymousLabels: at.anonymousLabels,
+      unfollowed: (written) => ({ stop: hookStopOf(written, hook) }),
+    });
     return {
       ...chain,
       units: chain.units.map((unit) => ({
@@ -753,71 +771,208 @@ function declinedRegistration(
 interface RouteChain {
   /** Each listed function, as a unit of its own to summarize. */
   units: DiscoveredUnit[];
-  /** The handler's references to those units, in the order they run. */
+  /** The handler's references to those units, and to what suss has no function for, in the order they run. */
   references: WrapperReference[];
-  /** The listed functions a project factory returned and the store could not follow. */
+  /** The hooks suss couldn't follow, or couldn't follow every call in. */
   unfollowed: UnfollowedCall[];
+}
+
+/** What `routeChainOf` needs to know about the call the functions are listed in. */
+interface ChainReading {
+  call: CallExpression;
+  pattern: DiscoveryPattern;
+  methodName: string;
+  routeInfo: OptionsRoute | null;
+  resolution: ResolutionStore | undefined;
+  /** The unnamed wrappers each label and route has had so far in the file. */
+  anonymousLabels: Map<string, number>;
+  /** What a listed value suss can't follow to a function leaves on the route. */
+  unfollowed: (written: Node) => LeftOnRoute;
+  /** What a listed function hands the request to, which runs for the route too. */
+  handedOn?: (func: FunctionRoot, name: string) => readonly HandedOn[];
+}
+
+/** A reference that says what the value sends or that it's unread, a stop, or neither for one that never responds. */
+interface LeftOnRoute {
+  reference?: WrapperReference | null;
+  stop?: UnfollowedCall | null;
 }
 
 /**
  * The functions `router.post("/", validate, handler)` lists before its
  * handler, read with the pack's middleware declaration so each has the
  * pack's continuation as a terminal and composition can splice the
- * handler in where it calls it. An array of them, which Express also
- * accepts, is read in order. One a factory in a dependency returned
- * leaves nothing, the way `app.use(cors())` leaves nothing.
+ * handler in where it calls it. A list of them, which Express also
+ * accepts, is read in order, written in the call or kept in a constant.
  *
  * An unnamed function written in the call goes by the factory it is
  * passed to or the route's verb, followed by the route, so two on
  * different routes in one file stay two units.
  */
 function routeChainOf(
-  call: CallExpression,
   listed: readonly Node[],
-  pattern: DiscoveryPattern,
-  methodName: string,
-  routeInfo: OptionsRoute | null,
-  resolution: ResolutionStore | undefined,
-  /** The unnamed wrappers each label and route has had so far in the file. */
-  anonymousLabels: Map<string, number>,
-  /** What to record for a listed value the store can't follow, or null to leave it out. */
-  stopOf: (element: Node) => UnfollowedCall | null = factoryStopOf,
+  reading: ChainReading,
 ): RouteChain {
+  const { pattern, resolution, unfollowed } = reading;
   const chain: RouteChain = { units: [], references: [], unfollowed: [] };
-  for (const arg of listed) {
-    const elements = Node.isArrayLiteralExpression(arg)
-      ? arg.getElements()
-      : [arg];
-    for (const element of elements) {
-      const target = functionValueOf(element, resolution);
-      if (target === null) {
-        const stop = stopOf(element);
-        if (stop !== null) {
-          chain.unfollowed.push(stop);
-        }
-        continue;
+  const functions = listed.flatMap((argument) =>
+    everyFunctionIn(argument, resolution),
+  );
+  for (const { written, target, mayNotRun } of functions) {
+    const doubt = mayNotRun === undefined ? {} : { mayNotRun };
+    if (target === null) {
+      const { reference, stop } = unfollowed(written);
+      if (reference != null) {
+        chain.references.push({ ...reference, ...doubt });
       }
-      const { name, named, line } = wrapperNameOf(target, call, () => {
-        const label = `${factoryNameOf(element) ?? methodName}@${routeWhere(routeInfo)}`;
-        const seen = anonymousLabels.get(label) ?? 0;
-        anonymousLabels.set(label, seen + 1);
-        return { name: numberedLabel(label, seen), named: false };
-      });
-      chain.units.push({
-        func: target,
-        kind: pattern.kind,
-        name,
-        pattern,
-        ...(named ? {} : { nameKind: "label" as const }),
-      });
-      chain.references.push({
+
+      if (stop != null) {
+        chain.unfollowed.push(stop);
+      }
+      continue;
+    }
+
+    const { name, named, line } = listedName(target, written, reading);
+    chain.units.push({
+      func: target,
+      kind: pattern.kind,
+      name,
+      pattern,
+      ...(named ? {} : { nameKind: "label" as const }),
+    });
+    const handedOn = reading.handedOn?.(target, named ? name : "this function");
+    chain.references.push(
+      {
         file: target.getSourceFile().getFilePath(),
         name,
         ...(line === undefined ? {} : { line }),
-      });
-    }
+        ...doubt,
+      },
+      ...(handedOn ?? []).map(({ reference }) => ({ ...reference, ...doubt })),
+    );
   }
   return chain;
+}
+
+/** Each function an argument lists, with the reason it may not run where a list may change or the code picks one. */
+function everyFunctionIn(
+  argument: Node,
+  resolution: ResolutionStore | undefined,
+): RegisteredFunction[] {
+  const { functions, changedAt } = registeredBy(argument, resolution);
+  if (changedAt === null) {
+    return [...functions];
+  }
+  // What the file adds to the list isn't among the functions, so the list itself is unread too.
+  const added = changesInItsFile(changedAt)
+    ? [{ written: argument, target: null }]
+    : [];
+  return [...functions, ...added].map((one) => ({
+    mayNotRun: "this function comes from a list that other code may change",
+    ...one,
+  }));
+}
+
+function listedName(
+  target: FunctionRoot,
+  written: Node,
+  { call, methodName, routeInfo, anonymousLabels }: ChainReading,
+): WrapperName {
+  return wrapperNameOf(target, call, () => {
+    const label = `${factoryNameOf(written) ?? methodName}@${routeWhere(routeInfo)}`;
+    const seen = anonymousLabels.get(label) ?? 0;
+    anonymousLabels.set(label, seen + 1);
+    return { name: numberedLabel(label, seen), named: false };
+  });
+}
+
+/** The arguments of a call that ends with a route's handler. */
+interface RouteArguments {
+  args: readonly Node[];
+  /** Where the route's method and path are among them. */
+  binding: BindingExtraction | undefined;
+  pathRead: boolean;
+}
+
+/** What runs for a route besides its handler: the functions listed before it, and whatever those and the handler hand the request to. */
+function handlerChain(
+  handler: FunctionRoot,
+  written: RouteArguments,
+  at: Omit<ChainReading, "unfollowed" | "handedOn">,
+  library: LibraryListing,
+): RouteChain {
+  const { resolution } = at;
+  const { wraps } = at.pattern;
+  const registersWith =
+    wraps !== undefined && "method" in wraps ? wraps.method : "";
+  const handedOnAs =
+    (role: WrapperRole) =>
+    (func: FunctionRoot, name: string): HandedOn[] =>
+      handedOnBy(
+        { func, continuationParam: wraps?.continuationParam, name, role },
+        library,
+        resolution,
+      );
+  const chain = routeChainOf(listedBefore(written, registersWith, resolution), {
+    ...at,
+    unfollowed: (one) =>
+      unfollowedMiddleware(one, registersWith, library, resolution),
+    handedOn: handedOnAs(MIDDLEWARE),
+  });
+  const inside = handedOnAs(INSIDE)(handler, "the handler");
+  return {
+    ...chain,
+    references: [
+      ...chain.references,
+      ...inside.map(({ reference }) => reference),
+    ],
+  };
+}
+
+/**
+ * The arguments before the handler, without the ones the route itself is
+ * read from. When its path didn't read, middleware in that place counts.
+ */
+function listedBefore(
+  { args, binding, pathRead }: RouteArguments,
+  registersWith: string,
+  resolution: ResolutionStore | undefined,
+): Node[] {
+  const isRouteAt = (position: number, argument: Node): boolean =>
+    [binding?.method, binding?.path].some(
+      (part) =>
+        part !== undefined &&
+        "position" in part &&
+        part.position === position &&
+        (pathRead ||
+          part.type !== "fromArgument" ||
+          !isMiddlewareFirst(
+            registeredBy(argument, resolution).functions,
+            registersWith,
+            resolution,
+          )),
+    );
+  return args
+    .slice(0, -1)
+    .filter((argument, position) => !isRouteAt(position, argument));
+}
+
+const MIDDLEWARE: WrapperRole = { what: "middleware", runs: "before" };
+
+/** What a handler hands its own request to. */
+const INSIDE: WrapperRole = { what: "function", runs: "inside" };
+
+/** What a value before the handler leaves when it's no function suss can read. A router's routes are read elsewhere. */
+function unfollowedMiddleware(
+  written: Node,
+  registersWith: string,
+  library: LibraryListing,
+  resolution: ResolutionStore | undefined,
+): LeftOnRoute {
+  const kind = unfollowedKindOf(written, registersWith);
+  return resolution === undefined || kind === "router" || kind === "neither"
+    ? {}
+    : { reference: referenceFor(written, MIDDLEWARE, library, resolution) };
 }
 
 /** The route an unnamed wrapper is named after, or `?` when the call does not give one. */

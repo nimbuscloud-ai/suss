@@ -24,8 +24,10 @@ import {
 import { handlersServing } from "./operationMatch.js";
 import {
   allMarkedLow,
+  librariesMaySend,
   statusesSentUnread,
   unreadConditionReason,
+  whyItMaySend,
 } from "./partlyRead.js";
 
 import type {
@@ -219,18 +221,22 @@ function checkHandlerAgainstDocument(
   }
 
   const sentUnread = nothingWasRead(handler)
-    ? {
-        from: 0,
-        reason:
-          "suss didn't read anything of the handler, so it may send this status",
-      }
+    ? [
+        {
+          from: 0,
+          reason:
+            "suss didn't read anything of the handler, so it may send this status",
+        },
+      ]
     : statusesSentUnread(handler, wrappers);
   // A status the handler's own code declares is in a generated document
   // because of that declaration, which says nothing about a path.
   const declaredInCode = new Set(readHttpMetadata(handler)?.declaredStatuses);
+  const sentByLibraries = librariesMaySend(handler, wrappers);
   for (const declared of contract.responses) {
     if (
       produced.has(declared.statusCode) ||
+      sentByLibraries.has(declared.statusCode) ||
       declared.statusCode >= 500 ||
       declaredInCode.has(declared.statusCode)
     ) {
@@ -244,12 +250,11 @@ function checkHandlerAgainstDocument(
       description: `The ${source} document declares response ${declared.statusCode}, and the handler has no path that produces it`,
       severity: "warning",
     };
-    const mayBeSent =
-      sentUnread !== null && declared.statusCode >= sentUnread.from
-        ? sentUnread.reason
-        : null;
     findings.push(
-      ...allMarkedLow([finding], mayBeSent).map((one) => judged(one)),
+      ...allMarkedLow(
+        [finding],
+        whyItMaySend(sentUnread, declared.statusCode),
+      ).map((one) => judged(one)),
     );
   }
 

@@ -22,6 +22,8 @@ export interface RouteRow {
   /** The fields the handler reads off each part of the request, by the part's name in the summary. */
   requestRead?: Record<string, string[]>;
   responds?: Record<string, string[]>;
+  /** What a library in front of the route may send, where the code doesn't say. */
+  mayAlso?: Status[];
 }
 
 /** What one field of a route's response can be. Only an app that lists these rows is compared by them. */

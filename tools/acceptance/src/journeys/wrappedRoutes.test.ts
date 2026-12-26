@@ -6,6 +6,13 @@ import { fixture, readSummaries, runSuss, workspace } from "../harness.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 
+/** The service registers the result of a function that has no body, so suss can't read what it does. */
+const UNREAD_FACTORY = {
+  file: "fixtures/wrapped-routes/app.ts",
+  name: "middleware pickMiddleware",
+  unread: { callee: "pickMiddleware", kind: "middleware", runs: "before" },
+};
+
 /**
  * A route's wire behaviour is not only its own body. This service
  * returns 401 from middleware, 400 from a validation hook and 500 from
@@ -55,6 +62,7 @@ describe("read a service whose statuses come from around the handler", () => {
           line: 8,
           scope: "/v1/*",
         },
+        UNREAD_FACTORY,
         {
           file: "fixtures/wrapped-routes/app.ts",
           name: "onError",
@@ -126,6 +134,7 @@ describe("read a service whose statuses come from around the handler", () => {
     expect(statusesOf(health)).toEqual([400, 200]);
     expect(health.metadata?.wrappers).toEqual({
       applied: [
+        UNREAD_FACTORY,
         {
           file: "fixtures/wrapped-routes/app.ts",
           name: "onError",
@@ -151,7 +160,6 @@ describe("read a service whose statuses come from around the handler", () => {
     ]) {
       const route = routeFor(summaries, path);
       expect(unfollowedCalleesOf(route)).toContain("pickMiddleware");
-      expect(wrapperNamesOf(route)).not.toContain("pickMiddleware");
     }
   });
 
@@ -169,13 +177,6 @@ describe("read a service whose statuses come from around the handler", () => {
     ]);
   });
 });
-
-function wrapperNamesOf(summary: BehavioralSummary): string[] {
-  const wrappers = summary.metadata?.wrappers as
-    | { applied: { name: string }[] }
-    | undefined;
-  return (wrappers?.applied ?? []).map((one) => one.name);
-}
 
 function unfollowedCalleesOf(summary: BehavioralSummary): string[] {
   return summary.gaps.flatMap((gap) =>

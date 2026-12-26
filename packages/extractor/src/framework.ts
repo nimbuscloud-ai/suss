@@ -1656,8 +1656,8 @@ export interface DiscoveryPattern {
    *
    * When set, the registered function becomes a unit of its own and is
    * summarized like any other, and every unit registered on the same
-   * routable records a reference to it. A registration whose function
-   * the resolution store cannot follow contributes nothing.
+   * routable records a reference to it. One suss can't follow leaves a
+   * gap on each of them, unless `libraryWrappers` has it.
    */
   wraps?: WrapperRegistration;
   /**
@@ -2982,9 +2982,10 @@ export interface PatternPack {
    */
   transparentWrappers?: TransparentWrapper[];
   /**
-   * Guards, pipes and middleware from a library that turn requests away,
-   * such as Hono's `basicAuth`, with the statuses they send. See
-   * `LibraryWrapper`.
+   * Guards, pipes and middleware from a library, with the statuses they
+   * send: 401 for Hono's `basicAuth`, and none for `cors`, which lets
+   * every request through. A route gets a gap for one that isn't here.
+   * See `LibraryWrapper`.
    */
   libraryWrappers?: readonly LibraryWrapper[];
   /**

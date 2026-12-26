@@ -1,0 +1,28 @@
+{
+  "packages": { "hono": "5.0.6" },
+  "routes": [
+    { "method": "GET", "path": "/basic", "statuses": [200, 401] },
+    { "method": "GET", "path": "/bearer", "statuses": [200, 400, 401] },
+    { "method": "POST", "path": "/books/standard", "statuses": [201, 400] },
+    { "method": "POST", "path": "/books/zod", "statuses": [201, 400] },
+    { "method": "POST", "path": "/holds", "statuses": [201], "mayAlso": [403] },
+    { "method": "GET", "path": "/jwk", "statuses": [200, 401] },
+    { "method": "GET", "path": "/jwt", "statuses": [200, 401] },
+    { "method": "POST", "path": "/limited", "statuses": [201, 413] },
+    { "method": "GET", "path": "/open", "statuses": [200] },
+    { "method": "GET", "path": "/report", "statuses": [200], "mayAlso": [504] },
+    { "method": "GET", "path": "/restricted", "statuses": [200, 403] },
+    {
+      "method": "GET",
+      "path": "/slashed/shelves",
+      "statuses": [200],
+      "mayAlso": [301]
+    },
+    {
+      "method": "GET",
+      "path": "/trimmed/shelves",
+      "statuses": [200],
+      "mayAlso": [301]
+    }
+  ]
+}

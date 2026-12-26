@@ -19,7 +19,6 @@ describe("unfollowed calls", () => {
       callerSupplied: false,
       multipleReceivers: true,
       unboundParameter: true,
-      unresolvedWrapper: true,
       definedAtLoadTime: true,
       behindUnreadAncestor: true,
       selfCallInMixin: true,
@@ -31,6 +30,7 @@ describe("unfollowed calls", () => {
       unreadBeforeRoute: true,
       unreadAroundRoute: true,
       unreadOnError: true,
+      unreadInsideRoute: true,
       unlistedInPack: true,
       tooManyTypes: true,
       unreadType: true,
@@ -53,8 +53,6 @@ describe("unfollowed calls", () => {
       multipleReceivers: "reads as 3 different values",
       unboundParameter:
         "the callers in this run don't pass it a function by name",
-      unresolvedWrapper:
-        "registers middleware suss couldn't follow to one function",
       definedAtLoadTime:
         "lands on a method the project defines with define_method",
       behindUnreadAncestor: "could land in an ancestor this run didn't read",
@@ -67,6 +65,7 @@ describe("unfollowed calls", () => {
       unreadBeforeRoute: "may respond first",
       unreadAroundRoute: "change what the handler sends",
       unreadOnError: "runs when this route throws",
+      unreadInsideRoute: "handler hands the request to",
       unlistedInPack: "may respond in ways its pack doesn't list",
       tooManyTypes: "any of 3 types, and suss follows up to 2",
       unreadType: "a type suss didn't read",
@@ -85,8 +84,24 @@ describe("unfollowed calls", () => {
         callee: "svc.run",
         consequence: "unknown",
       });
-      expect(gap.description).toContain("svc.run ");
+      expect(gap.description).toMatch(/svc\.run[ ,]/);
       expect(gap.description).toContain(fragment);
+    }
+  });
+
+  it("says something may run around a route when nothing says it does", () => {
+    const reasons = [
+      "unreadBeforeRoute",
+      "unreadAroundRoute",
+      "unreadOnError",
+      "unlistedInPack",
+    ] as const;
+    for (const reason of reasons) {
+      const stop = { callee: "requireKey", reason };
+      expect(unfollowedCallGap(stop).description).toContain("requireKey runs ");
+      expect(
+        unfollowedCallGap({ ...stop, mayNotRun: true }).description,
+      ).toContain("requireKey may run ");
     }
   });
 

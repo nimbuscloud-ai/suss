@@ -24,6 +24,8 @@ app.route("/admin", adminApp);
 | `app.route("/admin", adminApp)` | the routes in `adminApp` with `/admin` in front, including across imports and nested mounts. `adminApp.get("users")` and `adminApp.get("/users")` both give `/admin/users`, as in Hono |
 | `app.use(logRequest, requireCaller)` or `app.use("/admin/*", requireCaller)` | a middleware summary for each function, linked to the routes registered after it, also on an app that's mounted after it. `/admin/*` covers `/admin` and everything below it, and `/admin` covers that path alone |
 | `app.get("/orders", requireCaller, handler)` | `requireCaller` as middleware on that route |
+| `app.use(basicAuth({ ... }))`, `zValidator("json", schema)` | the 401 or the 400 on each route behind it. The pack lists what Hono's own middleware and its validators send. `cors()`, `logger()` and others that let every request through leave nothing on a route |
+| `createMiddleware(requireCaller)` | the same as `requireCaller` alone |
 | `app.onError(onFailure)` | an error-handler summary that runs when a route throws |
 | `new OpenAPIHono({ defaultHook })` | `defaultHook` as the validation hook when a request fails the route schema |
 | `c.json(body, 201)`, `c.text(...)`, `c.body(...)` | a 201 response, the status from an earlier `c.status(...)`, or 200 when neither is set |
@@ -56,7 +58,7 @@ The pack follows Hono 4. suss reads a project on Hono 3 by the same rules, and o
 ## What it can't read
 
 - When `app.route(prefix, sub)` can't follow `sub` to a `Hono` app or `prefix` isn't a plain string, suss lists those routes without the prefix.
-- When `app.use(fn)` or `app.onError(fn)` can't follow `fn` to a function in your project, suss leaves that wrapper off the routes.
+- When suss can't follow `fn` in `app.use(fn)` or `app.onError(fn)`, and the pack's list doesn't have it, each route gets a gap that says so. A client's branch on a redirect or a failure there is dead at low confidence only. `some(...)` from `hono/combine` is one of these.
 - Hono takes request field names as string arguments (`c.req.header("x-tenant-id")`). suss records which section the handler reads (`headers`, `query`, `params`, or `body`), not the individual field name.
 
 ## More

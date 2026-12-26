@@ -36,7 +36,7 @@ import {
 } from "./registeredWrappers.js";
 import { couldNameAValue, writtenNodeOf } from "./resolveValue.js";
 
-import type { LibraryOutcomes, UnfollowedReason } from "@suss/behavioral-ir";
+import type { LibraryOutcomes, WrapperReference } from "@suss/behavioral-ir";
 import type { RouteWrapperForm } from "@suss/extractor";
 import type { Decorator, ParameterDeclaration } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
@@ -67,16 +67,7 @@ export interface ServedPath {
   whole: string | null;
 }
 
-export type RouteWrapping = Pick<
-  DiscoveredUnit,
-  "routeWrappers" | "routeUnfollowed"
->;
-
-const GAP_REASON: Record<RouteWrapperForm["runs"], UnfollowedReason> = {
-  before: "unreadBeforeRoute",
-  around: "unreadAroundRoute",
-  onThrow: "unreadOnError",
-};
+export type RouteWrapping = Pick<DiscoveredUnit, "routeWrappers">;
 
 /** What runs around the routes of one file. */
 export interface RouteWrappersIn {
@@ -147,41 +138,23 @@ function wrappersListedIn(
   };
 }
 
-/** The references and the gaps for what runs around one route, each once. */
+/** The references for what runs around one route, each once. */
 function wrapping(found: readonly ListedWrapper[]): RouteWrapping {
-  // One library pipe may be listed twice with another status each time.
-  const distinct = firstOfEach(found, ({ reference }) =>
-    JSON.stringify(reference),
-  );
-  // Two guards may share the method of the class they extend.
-  const unread = firstOfEach(
-    found.filter((one) => one.unread !== undefined),
-    ({ reference, callee }) => `${reference.file}|${callee}`,
-  );
-  return {
-    ...(distinct.length === 0
-      ? {}
-      : { routeWrappers: distinct.map(({ reference }) => reference) }),
-    ...(unread.length === 0
-      ? {}
-      : {
-          routeUnfollowed: unread.map((one) => ({
-            callee: one.callee,
-            reason: GAP_REASON[one.runs],
-            wrapperKind: one.what,
-            ...one.unread,
-          })),
-        }),
-  };
+  const distinct = new Map<string, WrapperReference>();
+  for (const { reference } of found) {
+    const key = sameWrapper(reference);
+    distinct.set(key, distinct.get(key) ?? reference);
+  }
+  return distinct.size === 0 ? {} : { routeWrappers: [...distinct.values()] };
 }
 
-function firstOfEach<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
-  const byKey = new Map<string, T>();
-  for (const item of items) {
-    const key = keyOf(item);
-    byKey.set(key, byKey.get(key) ?? item);
-  }
-  return [...byKey.values()];
+/**
+ * What two references to one wrapper have in common. A library's pipe
+ * listed twice may send another status each time. Two guards may share
+ * the method of the class they extend, which runs the same for both.
+ */
+function sameWrapper({ unread, ...reference }: WrapperReference): string {
+  return JSON.stringify([reference, unread?.because]);
 }
 
 /** The wrappers decorators list, read once per class. */

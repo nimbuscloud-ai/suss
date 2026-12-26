@@ -7,6 +7,8 @@ import {
 } from "@suss/extractor";
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
+import { EXPRESS_MIDDLEWARE } from "./libraryMiddleware.js";
+
 import type {
   ParameterAddress,
   PatternPack,
@@ -16,6 +18,8 @@ import type {
   TerminalPattern,
 } from "@suss/extractor";
 import type { PackDeclaration } from "@suss/ir-core";
+
+export { EXPRESS_MIDDLEWARE };
 
 // Express accepts every verb in the `methods` package. This list has the
 // ones projects use, and `router.search` turns up in batch-read APIs.
@@ -247,6 +251,7 @@ export function expressFramework(
     transparentWrappers: [
       { module: "express-async-handler", name: "default", argument: 0 },
     ],
+    libraryWrappers: EXPRESS_MIDDLEWARE,
 
     // An app or a router can be mounted with `app.use(prefix, router)`. A
     // route on a mounted router is summarized with the mount's prefix in

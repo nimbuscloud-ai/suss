@@ -22,7 +22,6 @@ import type { Gap } from "./index.js";
  * `callerSupplied`: a parameter, so the call runs whatever the caller passed in.
  * `multipleReceivers`: a registration whose receiver resolves to more than one value.
  * `unboundParameter`: a parameter that no caller in the run passes a function to by name.
- * `unresolvedWrapper`: a registration whose function the run could not resolve.
  * `definedAtLoadTime`: a method the project defines while the file loads.
  * `behindUnreadAncestor`: an ancestor the run did not read comes before the project's own definition.
  * `selfCallInMixin`: a call on `self` in a mixin that does not define the method, so the class that mixes it in decides what runs.
@@ -46,7 +45,6 @@ export type UnfollowedReason =
   | "callerSupplied"
   | "multipleReceivers"
   | "unboundParameter"
-  | "unresolvedWrapper"
   | "definedAtLoadTime"
   | "behindUnreadAncestor"
   | "selfCallInMixin"
@@ -61,6 +59,8 @@ export type UnfollowedReason =
   | "unreadAroundRoute"
   /** The same, for something that runs only after an error. */
   | "unreadOnError"
+  /** The same, for something the route's own handler hands the request to. */
+  | "unreadInsideRoute"
   | "unlistedInPack"
   | "tooManyTypes"
   | "unreadType"
@@ -82,6 +82,8 @@ export interface UnfollowedCall {
   readonly usedAsValue?: boolean;
   /** What the framework calls something it runs around a route, such as "guard". */
   readonly wrapperKind?: string;
+  /** True for something that may not run for this route. */
+  readonly mayNotRun?: boolean;
   /** Why something may happen that the pack doesn't list, or that a wrapper's summary doesn't have, as part of a sentence. */
   readonly because?: string;
 }
@@ -103,7 +105,6 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   callerSupplied: false,
   multipleReceivers: true,
   unboundParameter: true,
-  unresolvedWrapper: true,
   definedAtLoadTime: true,
   behindUnreadAncestor: true,
   selfCallInMixin: true,
@@ -115,6 +116,7 @@ const RECORDED: Record<UnfollowedReason, boolean> = {
   unreadBeforeRoute: true,
   unreadAroundRoute: true,
   unreadOnError: true,
+  unreadInsideRoute: true,
   unlistedInPack: true,
   tooManyTypes: true,
   unreadType: true,
@@ -173,8 +175,6 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} is made on a receiver this run reads as ${candidates ?? "several"} different values. The registration doesn't pair with anything, since suss can't tell which one it's on`,
   unboundParameter: ({ callee }) =>
     `The call to ${callee} runs through a parameter, and the callers in this run don't pass it a function by name. What runs there is missing from this summary`,
-  unresolvedWrapper: ({ callee }) =>
-    `The call to ${callee} registers middleware suss couldn't follow to one function. What it does around this route is missing from this summary`,
   definedAtLoadTime: ({ callee }) =>
     `The call to ${callee} lands on a method the project defines with define_method, which this reader doesn't follow. What runs there is missing from this summary`,
   behindUnreadAncestor: ({ callee }) =>
@@ -191,16 +191,6 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} is a hook this route sets, and suss couldn't follow it to one function. Any response it sends is missing from this summary`,
   callInHook: ({ callee, at }) =>
     `The call to ${callee}${at === undefined ? "" : ` at ${at}`} is in a hook that runs for this route, and suss couldn't follow it. Any response it sends or error it throws is missing from this summary`,
-  unreadBeforeRoute: ({ callee, wrapperKind, because }) =>
-    because === undefined
-      ? `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`
-      : `The ${wrapperKind ?? "wrapper"} ${callee} runs before this route's handler, and ${because}. Any other response it sends is missing from this summary`,
-  unreadAroundRoute: ({ callee, wrapperKind }) =>
-    `The ${wrapperKind ?? "wrapper"} ${callee} runs around this route's handler, and may respond first or change what the handler sends. suss didn't read it, so what it does is missing from this summary`,
-  unreadOnError: ({ callee, wrapperKind }) =>
-    `The ${wrapperKind ?? "error handler"} ${callee} runs when this route throws, and may change what the route sends. suss didn't read it, so what it sends is missing from this summary`,
-  unlistedInPack: ({ callee, because }) =>
-    `The library's ${callee} runs before this route's handler, and ${because ?? "it may respond in ways its pack doesn't list"}. Any other response it sends is missing from this summary`,
   tooManyTypes: ({ callee, candidates, limit }) =>
     `The call to ${callee} may run a method of any of ${candidates ?? "many"} types, and suss follows up to ${limit ?? "a few"}. What runs there is missing from this summary`,
   unreadType: ({ callee }) =>
@@ -209,7 +199,23 @@ const STOP_SENTENCE: Record<
     `The call to ${callee} may run any of the ${candidates ?? "many"} functions callers pass in, and suss follows up to ${limit ?? "a few"}. What runs there is missing from this summary`,
   unsettledArgument: ({ callee }) =>
     `The call to ${callee} passes on a function suss couldn't work out. What that function does may be missing from this summary`,
+  unreadBeforeRoute: (stop) =>
+    stop.because === undefined
+      ? `The ${stop.wrapperKind ?? "wrapper"} ${stop.callee} ${runsOrMay(stop)} before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`
+      : `The ${stop.wrapperKind ?? "wrapper"} ${stop.callee} ${runsOrMay(stop)} before this route's handler, and ${stop.because}. Any other response it sends is missing from this summary`,
+  unreadAroundRoute: (stop) =>
+    `The ${stop.wrapperKind ?? "wrapper"} ${stop.callee} ${runsOrMay(stop)} around this route's handler, and may respond first or change what the handler sends. suss didn't read it, so what it does is missing from this summary`,
+  unreadOnError: (stop) =>
+    `The ${stop.wrapperKind ?? "error handler"} ${stop.callee} ${runsOrMay(stop)} when this route throws, and may change what the route sends. suss didn't read it, so what it sends is missing from this summary`,
+  unreadInsideRoute: ({ callee, wrapperKind }) =>
+    `This route's handler hands the request to the ${wrapperKind ?? "wrapper"} ${callee}, which may respond. suss didn't read it, so any response it sends is missing from this summary`,
+  unlistedInPack: (stop) =>
+    `The library's ${stop.callee} ${runsOrMay(stop)} before this route's handler, and ${stop.because ?? "it may respond in ways its pack doesn't list"}. Any other response it sends is missing from this summary`,
 };
+
+function runsOrMay({ mayNotRun }: UnfollowedCall): string {
+  return mayNotRun === true ? "may run" : "runs";
+}
 
 /** The stops at a hook that can respond before the unit's own body does. */
 const MAY_RESPOND: ReadonlySet<UnfollowedReason> = new Set([

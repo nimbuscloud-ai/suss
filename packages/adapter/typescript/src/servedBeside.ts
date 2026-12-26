@@ -37,7 +37,7 @@ import {
   routePathFromFile,
   routingDirectoryOf,
 } from "./discovery/filenameRoute.js";
-import { fromPackage } from "./discovery/registeredWrappers.js";
+import { fromPackage } from "./discovery/registeredFunctions.js";
 import {
   type ExpandedRegistrations,
   expandedAtCallSites,

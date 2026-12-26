@@ -19,6 +19,7 @@ import {
 } from "./listChanges.js";
 import { listedValuesOf } from "./mountLoop.js";
 import { functionValueOf, writtenNodeOf } from "./resolveValue.js";
+import { oneLineOf } from "./shared.js";
 
 import type { ServingCall } from "@suss/extractor";
 import type { CallExpression } from "ts-morph";
@@ -283,12 +284,11 @@ export function middlewareInPlace(
     return {};
   }
 
-  const written = value.getText().replace(/\s+/g, " ").slice(0, 80);
   const why = guessedFrom.listed
     ? "whose types suss didn't find"
     : "which isn't installed or in a package.json";
   return {
-    doubt: `suss took \`${written}\` to be middleware and not the path of the mount, since it comes from the package ${guessedFrom.name}, ${why}`,
+    doubt: `suss took \`${oneLineOf(value)}\` to be middleware and not the path of the mount, since it comes from the package ${guessedFrom.name}, ${why}`,
   };
 }
 

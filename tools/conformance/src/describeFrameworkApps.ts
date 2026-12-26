@@ -21,6 +21,7 @@ import {
   frameworkRowsFor,
   outOfStepHeading,
   readFrameworkApps,
+  recordsMayAlso,
   routesOutOfStep,
 } from "./frameworkApps.js";
 import { INSTALLERS } from "./installers.js";
@@ -58,7 +59,7 @@ function protocolRows(
   summaries: readonly BehavioralSummary[],
 ): ConformanceRow[] {
   return [
-    ...servedRows(summaries),
+    ...servedRows(summaries, { withMayAlso: recordsMayAlso(app) }),
     ...calledRows(app, clientCalls(summaries)),
     ...resolverRows(summaries),
     ...graphqlOperationRows(summaries),

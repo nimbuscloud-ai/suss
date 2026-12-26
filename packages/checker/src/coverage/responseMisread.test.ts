@@ -943,6 +943,36 @@ describe("a wrapper in front of the route", () => {
     ).toEqual([expect.objectContaining(readsNothingSent)]);
   });
 
+  const guardNobodyRead: WrapperReference = {
+    ...applied,
+    unread: { callee: "proxy", kind: "guard", runs: "before" },
+  };
+
+  it("gives no error for a field a guard nobody could read may send with a refusal", () => {
+    expect(
+      checkResponseMisread(route(guardNobodyRead), readsMessage),
+    ).toEqual([expect.objectContaining(readsNothingSent)]);
+  });
+
+  it("still gives the error about a success, which a guard doesn't send", () => {
+    const succeeds: BehavioralSummary = {
+      ...route(guardNobodyRead),
+      transitions: [
+        transition("t-200", {
+          output: response(200, record({ name: text })),
+          isDefault: true,
+        }),
+      ],
+    };
+    const readsTitle = consumer("page", [
+      reading("ct-200", { conditions: [statusEq(200)], fields: ["title"] }),
+    ]);
+
+    expect(
+      checkResponseMisread(succeeds, readsTitle).map((f) => f.kind),
+    ).toEqual(["misreadProviderResponse"]);
+  });
+
   it("gives the error when suss read all of the wrapper, or it comes from a library", () => {
     for (const wrappers of [wrapper([]), wrapperIndex([])]) {
       expect(

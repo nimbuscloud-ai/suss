@@ -49,6 +49,25 @@ const LISTING: LibraryListing = {
     },
     listed("csrf", ">=4.0.0 <5.0.0", [{ when: "no token", status: 419 }]),
     listed("csrf", ">=5.0.0 <6.0.0", [{ when: "no token", status: 403 }]),
+    {
+      ...listed("default", "*", [
+        {
+          when: "no key",
+          status: 401,
+          offWith: [
+            { argument: { at: 0 }, isFunction: true },
+            { argument: { at: 1 }, isFunction: true },
+          ],
+        },
+      ]),
+      module: "acme-key",
+    },
+    { ...listed("*", "*", []), module: "acme-headers" },
+    {
+      ...listed("default", "*", [{ when: "too large", status: 413 }]),
+      module: "acme-uploads",
+      method: "*",
+    },
   ],
   constants: { modules: [MODULE], values: { "Status.Busy": 409 } },
 };
@@ -57,7 +76,13 @@ const PREAMBLE = `
   import * as web from "@acme/web";
   import { basicAuth, basicAuth as auth, csrf, limit, Limiter, Status } from "@acme/web";
   import { Limiter as OtherLimiter } from "some-limits";
+  import key from "acme-key";
+  import * as keys from "acme-key";
+  import headers, { hsts } from "acme-headers";
+  import uploads from "acme-uploads";
   import { given } from "./given";
+  const required = require("acme-key");
+  const upload = uploads({ dest: "files" });
   const strict = { status: 403 };
   const perUser = new Limiter().per("user");
   const looped = looped.per("user");
@@ -142,8 +167,27 @@ describe("a library's wrapper where the code applies it", () => {
       ["429"],
     ],
     ["the builder's own argument", "perUser.build(503)", ["503"]],
+    ["a module's default export", 'key("a")', ["401"]],
+    ["the same as a namespace", 'keys("a")', ["401"]],
+    ["the same with require", 'required("a")', ["401"]],
+    ["one that a callback turns off", "key(() => {})", []],
+    ["one that a callback after the options does", "key({}, local)", []],
+    ["any export of a module", "hsts()", []],
+    ["a member of any export", "headers.policies.strict()", []],
+    ["any method of what a call gives", 'upload.single("photo")', ["413"]],
+    ["one in a call written there", 'uploads().fields(["a"])', ["413"]],
   ])("reads %s", (_, written, expected) => {
     expect(sentBy(written)).toEqual(expected);
+  });
+
+  it.each([
+    ["the export's own name", "auth()", "basicAuth"],
+    ["the name the code gives a module", 'required("a")', "required"],
+    ["the same for any export", "headers()", "headers"],
+    ["a method with what it's called on", "web.basicAuth()", "web.basicAuth"],
+    ["the same through a variable", 'upload.single("a")', "upload.single"],
+  ])("calls it by %s", (_, written, expected) => {
+    expect(applied(written)?.calledAs).toBe(expected);
   });
 
   it.each([

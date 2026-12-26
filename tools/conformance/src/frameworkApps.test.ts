@@ -12,6 +12,7 @@ import {
   frameworkRowsFor,
   pathFits,
   readFrameworkApp,
+  recordsMayAlso,
   routesOutOfStep,
 } from "./frameworkApps.js";
 import { rootFieldsOfDocument } from "./project.js";
@@ -84,6 +85,40 @@ describe("frameworkProblems", () => {
 
     expect(frameworkProblems(app(), "route", rows)).toEqual([
       "differs  route GET /widgets/{}: statuses is [ 200, 404, 500 ], expected [ 200, 404 ]",
+    ]);
+  });
+
+  it("compares what a library may also send in an app that records it", () => {
+    const recorded: FrameworkApp = {
+      ...app(),
+      requests: [
+        ...app().requests,
+        { route: "GET /widgets/{}", url: "/widgets/8", mayAlso: true },
+      ],
+      responses: {
+        packages: { widgets: "1.0.0" },
+        routes: [
+          {
+            method: "GET",
+            path: "/widgets/{}",
+            statuses: [200, 404],
+            mayAlso: [413],
+          },
+        ],
+      },
+    };
+
+    expect(recordsMayAlso(app())).toBe(false);
+    expect(recordsMayAlso(recorded)).toBe(true);
+    expect(
+      frameworkProblems(recorded, "route", [{ ...WIDGET, mayAlso: [413] }]),
+    ).toEqual([]);
+    expect(
+      frameworkProblems(recorded, "route", [
+        { ...WIDGET, mayAlso: [400, 413] },
+      ]),
+    ).toEqual([
+      "differs  route GET /widgets/{}: mayAlso is [ 400, 413 ], expected [ 413 ]",
     ]);
   });
 

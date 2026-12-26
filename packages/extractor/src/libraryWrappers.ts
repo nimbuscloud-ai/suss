@@ -8,14 +8,16 @@
  * suss has no source for one, so its pack lists what it sends and which
  * arguments change that. An adapter finds the library's export in the
  * code, reads the arguments, and puts what `libraryOutcomes` gives on the
- * wrapper reference. Composition treats it from there as it treats a
- * wrapper the project wrote.
+ * wrapper reference. Composition treats it as a wrapper the project wrote.
+ * One that no pack lists is unread, and the route says so.
  */
 
 import type {
   LibraryOutcomes,
   LibraryRefusalRead,
   RaisedClass,
+  UnreadWrapper,
+  WrapperReference,
 } from "@suss/behavioral-ir";
 import type {
   ArgumentPlace,
@@ -36,22 +38,37 @@ export interface LibraryRefusals {
   readonly versions: LibraryVersions;
   /** Each way it turns a request away, in the order it checks them. Empty for one that never responds. */
   readonly refuses: readonly LibraryRefusal[];
+  /** What it may send that `refuses` leaves out. Leave this out when that is all it sends. */
+  readonly mayAlso?: LibraryMaySend;
+}
+
+/**
+ * What a library's wrapper may send where nothing in the project's code
+ * says whether it does. A route doesn't get these as outcomes, so no
+ * client is asked to handle them, and a client that does isn't wrong.
+ */
+export interface LibraryMaySend {
+  /** Why it may, as part of a sentence: "a passport strategy can send another status". */
+  readonly because: string;
   /**
-   * Why it may send something this list doesn't have, as part of a
-   * sentence: "a passport strategy can send another status". The route
-   * then keeps a gap. Leave it out when the list is all it sends.
+   * The statuses it may send, when the library's source says which. The
+   * route has a gap only where this is left out, since any redirect and
+   * any failure is then in doubt.
    */
-  readonly mayAlso?: string;
+  readonly statuses?: readonly number[] | undefined;
 }
 
 /** The same for an export the code imports, by its module and the name it has there. */
 export interface LibraryWrapper extends LibraryRefusals {
   readonly module: string;
+  /** `default` for what the module itself is, as `cors` is, and `*` for every export, as for `helmet` and `helmet.hsts`. */
   readonly name: string;
   /**
    * The method that gives the wrapper, for one built in steps: `build` in
-   * `new ParseFilePipeBuilder().addMaxSizeValidator(...).build()`. `name`
-   * is then the builder's class.
+   * `new ParseFilePipeBuilder().addMaxSizeValidator(...).build()`, or
+   * `single` in `multer(options).single("photo")`. `name` is then what the
+   * steps start from. `*` is for any method, as in
+   * `body("email").isEmail()`.
    */
   readonly method?: string;
   /**
@@ -79,8 +96,8 @@ export interface LibraryRefusal {
   readonly replacedBy?: readonly ArgumentPlace[];
   /** It turns the request away only when this is passed. */
   readonly onlyWith?: PassedArgument;
-  /** It lets the request through when this is passed, as `auto_error=False` does. */
-  readonly offWith?: PassedArgument;
+  /** It lets the request through when this is passed, or any one of these, as `auto_error=False` does. */
+  readonly offWith?: PassedArgument | readonly PassedArgument[];
   /**
    * The class it throws, then the classes that one extends, nearest
    * first, so an error handler for any of them gets it. Each is spelled
@@ -101,6 +118,8 @@ export interface LibraryRefusal {
 export interface PassedArgument {
   readonly argument: ArgumentPlace;
   readonly is?: string | number | boolean;
+  /** Only a function counts, at a place that takes a callback or an object of options. */
+  readonly isFunction?: true;
 }
 
 /**
@@ -118,7 +137,11 @@ export type PassedValue =
       readonly is: "constant";
       readonly value: string | number | boolean | null;
     }
-  | { readonly is: "passed"; readonly text: string }
+  | {
+      readonly is: "passed";
+      readonly text: string;
+      readonly isFunction?: true;
+    }
   | { readonly is: "unread"; readonly text: string };
 
 /** What only an adapter can say about a place the code applies a library's wrapper. */
@@ -158,6 +181,40 @@ export function libraryOutcomes(
   };
 }
 
+/** Something a framework runs around a route, which the run has no function for. */
+export interface WrapperFound {
+  /** Where to look for it, and what a summary calls it. */
+  readonly reference: WrapperReference;
+  /** What the code calls it, `requireKey`. */
+  readonly callee: string;
+  /** What the framework calls one, "guard". */
+  readonly kind: string;
+  readonly runs: UnreadWrapper["runs"];
+  /** What it sends, for one a pack lists. Null for any other, and for a version of the library that no entry covers. */
+  readonly outcomes: LibraryOutcomes | null;
+}
+
+/**
+ * How a route refers to a guard or a middleware the run has no function
+ * for. One that a pack lists has what the library sends. Any other is
+ * unread, which leaves a gap on the route and puts what the wrapper may
+ * send in doubt. Null for one that a pack says never responds.
+ */
+export function referenceWithoutFunction({
+  reference,
+  callee,
+  kind,
+  runs,
+  outcomes,
+}: WrapperFound): WrapperReference | null {
+  if (outcomes === null) {
+    return { ...reference, unread: { callee, kind, runs } };
+  }
+  return outcomes.refuses.length === 0 && outcomes.mayAlso === undefined
+    ? null
+    : { ...reference, library: outcomes };
+}
+
 /** The entry for the project's version, or every entry that may be the one. */
 function entriesApplying(
   entries: readonly LibraryRefusals[],
@@ -185,7 +242,9 @@ function outcomesOf(
     refuses: read.map(({ refusal }) => refusal),
     ...mayAlsoFor([
       ...(mayAlso === undefined ? [] : [mayAlso]),
-      ...read.flatMap(({ mayChange }) => mayChange ?? []),
+      ...read.flatMap(({ mayChange }) =>
+        mayChange === null ? [] : [{ because: mayChange }],
+      ),
     ]),
   };
 }
@@ -203,15 +262,16 @@ function refusalRead(
 ): RefusalRead | null {
   const only =
     refusal.onlyWith === undefined ? "yes" : given(refusal.onlyWith, reading);
-  const off =
-    refusal.offWith === undefined ? "no" : given(refusal.offWith, reading);
-  if (only === "no" || off === "yes") {
+  const off = [refusal.offWith ?? []]
+    .flat()
+    .map((passed) => given(passed, reading));
+  if (only === "no" || off.includes("yes")) {
     return null;
   }
 
   const sent = responseSent(refusal, reading);
   const raised = raisedBy(refusal, sent);
-  const doubt = doubtFrom(sent.unread, unreadTexts([only, off]));
+  const doubt = doubtFrom(sent.unread, unreadTexts([only, ...off]));
   return {
     refusal: {
       when: refusal.when,
@@ -245,12 +305,16 @@ function doubtFrom(
 type Given = "yes" | "no" | { unread: string };
 
 function given(
-  { argument, is }: PassedArgument,
+  { argument, is, isFunction }: PassedArgument,
   reading: LibraryWrapperReading,
 ): Given {
   const found = reading.argument(argument);
   if (found.is === "absent") {
     return "no";
+  }
+
+  if (isFunction === true && found.is !== "unread") {
+    return found.is === "passed" && found.isFunction === true ? "yes" : "no";
   }
 
   if (found.is === "constant") {
@@ -413,8 +477,21 @@ function withReason(
   };
 }
 
-function mayAlsoFor(reasons: readonly string[]): { mayAlso?: string } {
-  return reasons.length === 0 ? {} : { mayAlso: joined([...new Set(reasons)]) };
+/** All of these as one. Its statuses are known only where each one's are. */
+function mayAlsoFor(
+  each: readonly LibraryMaySend[],
+): Pick<LibraryOutcomes, "mayAlso"> {
+  if (each.length === 0) {
+    return {};
+  }
+
+  const because = joined([...new Set(each.map((one) => one.because))]);
+  const statuses = each.flatMap((one) => one.statuses ?? []);
+  return {
+    mayAlso: each.some((one) => one.statuses === undefined)
+      ? { because }
+      : { because, statuses: [...new Set(statuses)].sort((a, b) => a - b) },
+  };
 }
 
 function joined(reasons: readonly string[]): string {

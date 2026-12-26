@@ -1,9 +1,10 @@
 import { statusAccessorsFor } from "../contract/declaredContract.js";
 import {
   allMarkedLow,
+  librariesMaySend,
   NO_WRAPPER_SUMMARIES,
   statusesSentUnread,
-  type UnreadStatuses,
+  whyItMaySend,
 } from "../contract/partlyRead.js";
 import {
   extractResponseStatus,
@@ -64,9 +65,11 @@ export function checkConsumerSatisfaction(
     }
   }
 
+  const sentByLibraries = librariesMaySend(provider, wrappers);
   const producesStatus = (status: number): boolean =>
     providerHasCatchAll ||
     providerStatuses.has(status) ||
+    sentByLibraries.has(status) ||
     providerRanges.some((r) => status >= r.min && status <= r.max);
 
   const statusAccessors = statusAccessorsFor(consumer);
@@ -89,7 +92,8 @@ export function checkConsumerSatisfaction(
       findings.push(
         ...allMarkedLow(
           [dead],
-          whyItMaySend(status, unread, providerHasOpaqueStatus, sentUnread),
+          whyAnyStatus(unread, providerHasOpaqueStatus) ??
+            whyItMaySend(sentUnread, status),
         ),
       );
     }
@@ -98,21 +102,16 @@ export function checkConsumerSatisfaction(
   return findings;
 }
 
-/** Why the provider may send a status no transition shows, or null when suss read every status it sends. */
-function whyItMaySend(
-  status: number,
+/** Why the provider may send any status at all, or null when suss read the ones its own code sends. */
+function whyAnyStatus(
   nothingRead: boolean,
   opaqueStatus: boolean,
-  sentUnread: UnreadStatuses | null,
 ): string | null {
   if (nothingRead) {
     return "suss didn't read anything of what the provider sends, so it may send this status";
   }
   if (opaqueStatus) {
     return "one of the provider's statuses could not be read, and it may be this one";
-  }
-  if (sentUnread !== null && status >= sentUnread.from) {
-    return sentUnread.reason;
   }
   return null;
 }

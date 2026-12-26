@@ -25,6 +25,7 @@ import type {
   LibraryOutcomes,
   Predicate,
   Transition,
+  UnreadWrapper,
 } from "@suss/behavioral-ir";
 
 describe("checkConsumerSatisfaction", () => {
@@ -320,8 +321,8 @@ describe("checkConsumerSatisfaction", () => {
       });
 
       it("calls it dead at low confidence when the library may send something else", () => {
-        const mayAlso = "a passport strategy can send another status";
-        const [dead] = finding({ refuses, mayAlso }, 403);
+        const because = "a passport strategy can send another status";
+        const [dead] = finding({ refuses, mayAlso: { because } }, 403);
 
         expect(dead?.confidence).toMatchObject({
           level: "low",
@@ -331,6 +332,27 @@ describe("checkConsumerSatisfaction", () => {
         });
       });
 
+      it("takes a status the library may send as one a client is right to handle", () => {
+        const mayAlso = {
+          because: "a body it can't parse gets a 400",
+          statuses: [400, 413],
+        };
+
+        expect(finding({ refuses: [], mayAlso }, 400)).toEqual([]);
+        expect(finding({ refuses: [], mayAlso }, 413)).toEqual([]);
+      });
+
+      it("keeps the usual confidence for a status the library doesn't send", () => {
+        const mayAlso = {
+          because: "a body it can't parse gets a 400",
+          statuses: [400, 413],
+        };
+        const [dead] = finding({ refuses: [], mayAlso }, 401);
+
+        expect(dead?.kind).toBe("deadConsumerBranch");
+        expect(dead?.confidence?.level).not.toBe("low");
+      });
+
       it("calls it dead at low confidence when the code passes a status suss couldn't read", () => {
         const [dead] = finding(
           { refuses: [{ when: REFUSED, status: { unread: "statusFor()" } }] },
@@ -338,6 +360,59 @@ describe("checkConsumerSatisfaction", () => {
         );
 
         expect(dead?.confidence?.level).toBe("low");
+      });
+    });
+
+    describe("nobody could read", () => {
+      const behind = (runs: UnreadWrapper["runs"]) => ({
+        ...routed,
+        metadata: withWrapperMetadata(undefined, {
+          applied: [
+            {
+              file: "src/app.ts",
+              name: "guard requireKey",
+              unread: { callee: "requireKey", kind: "guard", runs },
+            },
+          ],
+        }),
+      });
+      const confidenceIn = (runs: UnreadWrapper["runs"], status: number) =>
+        checkConsumerSatisfaction(
+          behind(runs),
+          expecting(status),
+          wrapperIndex([]),
+        ).map(({ confidence }) => confidence);
+
+      it.each([302, 401, 429])(
+        "calls a branch on %i dead at low confidence, since a guard may send it",
+        (status) => {
+          expect(confidenceIn("before", status)).toEqual([
+            expect.objectContaining({
+              level: "low",
+              reasons: [
+                "suss did not read all of guard requireKey (src/app.ts), which runs on the route and may send this status",
+              ],
+            }),
+          ]);
+        },
+      );
+
+      it("still calls a branch on a success dead, since no guard sends one", () => {
+        const [confidence] = confidenceIn("before", 204);
+
+        expect(confidenceIn("before", 204)).toHaveLength(1);
+        expect(confidence?.level).not.toBe("low");
+      });
+
+      it("doubts a success too when the handler hands it the whole request", () => {
+        expect(confidenceIn("inside", 204)).toEqual([
+          expect.objectContaining({
+            level: "low",
+            reasons: [
+              "the handler hands the request to guard requireKey (src/app.ts), which suss did not read and which may send this status",
+            ],
+          }),
+        ]);
       });
     });
   });

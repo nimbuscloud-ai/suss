@@ -252,7 +252,10 @@ const ACME_WRAPPERS: readonly LibraryWrapper[] = [
     status: 422,
     statusFrom: STATUS_OPTION,
   }),
-  { ...wrapper("KeyGate"), mayAlso: "a key store can send another status" },
+  {
+    ...wrapper("KeyGate"),
+    mayAlso: { because: "a key store can send another status" },
+  },
   {
     ...wrapper("Limiter", { when: "too many requests came in", status: 429 }),
     turnedOffBy: ["Unlimited"],

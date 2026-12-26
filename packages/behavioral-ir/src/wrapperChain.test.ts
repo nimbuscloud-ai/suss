@@ -118,13 +118,48 @@ describe("wrapperOutcomesFor", () => {
   });
 
   it("marks it as read in part when the library may send something else", () => {
-    const library = { refuses: [], mayAlso: "a strategy may respond" };
+    const library = {
+      refuses: [],
+      mayAlso: { because: "a strategy may respond" },
+    };
 
     expect(
       wrapperOutcomesFor(index, { ...basicAuth, library })?.gaps,
     ).toMatchObject([
       { type: "unreadOutcome", description: "a strategy may respond" },
     ]);
+  });
+
+  it("counts it as read when the pack lists every status it may send", () => {
+    const library = {
+      refuses: [],
+      mayAlso: { because: "a strategy may redirect", statuses: [302] },
+    };
+
+    expect(wrapperOutcomesFor(index, { ...basicAuth, library })?.gaps).toEqual(
+      [],
+    );
+  });
+
+  it("reads a reason that an older version wrote without statuses", () => {
+    const written = {
+      ...unit("route", "src/routes.ts", 1),
+      metadata: {
+        wrappers: {
+          applied: [
+            {
+              file: "hono/basic-auth",
+              name: "basicAuth",
+              library: { refuses: [], mayAlso: "a strategy may respond" },
+            },
+          ],
+        },
+      },
+    };
+
+    expect(wrapperChain(written)[0]?.library?.mayAlso).toEqual({
+      because: "a strategy may respond",
+    });
   });
 
   it("gives nothing for a library's wrapper no pack lists", () => {

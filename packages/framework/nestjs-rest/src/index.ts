@@ -5,6 +5,7 @@
 import { z } from "zod";
 
 import {
+  EXPRESS_MIDDLEWARE,
   expressResponseTerminals,
   expressStatusWrites,
 } from "@suss/framework-express";
@@ -208,7 +209,8 @@ export function nestjsRestFramework(
       },
     ],
 
-    libraryWrappers: [...NEST_PIPES, ...NEST_GUARDS],
+    // `app.use(helmet())` puts Express middleware in front of every route.
+    libraryWrappers: [...NEST_PIPES, ...NEST_GUARDS, ...EXPRESS_MIDDLEWARE],
 
     // A factory makes a guard's class with `return mixin(RoleGuardMixin)`.
     transparentWrappers: [

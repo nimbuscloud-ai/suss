@@ -8,9 +8,8 @@
  * several applications, a registration counts for a controller only when
  * one bootstrap imports both of their files, or none imports one of them.
  *
- * Middleware from a package is left out, as it is for Express. Most of it
- * parses, logs or sets headers, and a gap for it on every route would hide
- * the project's own.
+ * Most middleware from a package parses, logs or sets headers, and the
+ * pack lists what never responds, so it leaves nothing on a route.
  */
 
 import { Node, type SourceFile } from "ts-morph";
@@ -28,7 +27,6 @@ import {
   isFactoryCall,
   routeListed,
 } from "./globalPrefix.js";
-import { importedFromPackage } from "./importScan.js";
 import {
   entriesOf,
   type ListedForm,
@@ -37,13 +35,16 @@ import {
   wrapperListed,
 } from "./listedWrappers.js";
 import {
+  isMiddlewareFirst,
+  parametersTakenBy,
+  unfollowedKindOf,
+} from "./registeredFunctions.js";
+import {
   couldNameAValue,
   functionValueOf,
   propertyOf,
   writtenNodeOf,
 } from "./resolveValue.js";
-import { leftmostName } from "./wrappedExport.js";
-import { factoryStopOf } from "./wrapperFactory.js";
 
 import type { RouteMiddlewareForm, RouteWrapperForms } from "@suss/extractor";
 import type { CallExpression, ObjectLiteralExpression } from "ts-morph";
@@ -337,29 +338,26 @@ function registeredMiddleware(
     between.flatMap((call) => call.getArguments()),
     reading,
   );
-  return ownMiddleware(
-    entriesOf(unbound(registers.getArguments()), resolution),
+  return inFrontOf(
     routes,
+    entriesOf(unbound(registers.getArguments()), resolution),
     reading,
   );
 }
 
-/** The entries that aren't a package's, each in front of these routes. */
-function ownMiddleware(
-  entries: readonly BoundExpression[],
+function inFrontOf(
   routes: MiddlewareRoutes,
+  entries: readonly BoundExpression[],
   reading: WrapperReading,
 ): RegisteredWrapper[] {
   const form: ListedForm = {
     what: reading.forms.middleware.what,
     runs: "before",
   };
-  return entries
-    .filter(({ node }) => !fromPackage(node, reading.resolution))
-    .flatMap((entry) => {
-      const listed = wrapperListed(entry, form, reading);
-      return listed === null ? [] : [{ ...listed, routes }];
-    });
+  return entries.flatMap((entry) => {
+    const listed = wrapperListed(entry, form, reading);
+    return listed === null ? [] : [{ ...listed, routes }];
+  });
 }
 
 /**
@@ -413,9 +411,17 @@ function registeredOnApplication(
   if (first === undefined) {
     return [];
   }
+  const { method, errorHandlerParameters } = middleware.onApplication;
   const scoped =
     rest.length > 0 &&
-    !first.some(({ node }) => givesMiddleware(node, resolution));
+    !isMiddlewareFirst(
+      first.map(({ node }) => ({
+        written: node,
+        target: functionValueOf(node, resolution),
+      })),
+      method,
+      resolution,
+    );
   const covers = scoped
     ? first.map(
         ({ node }): CoveredRoute => ({
@@ -425,26 +431,25 @@ function registeredOnApplication(
       )
     : [EVERY_ROUTE];
   const entries = (scoped ? rest : [first, ...rest]).flat();
-  return ownMiddleware(
-    entries.filter(
-      ({ node }) =>
-        functionValueOf(node, resolution)?.getParameters().length !==
-        middleware.onApplication.errorHandlerParameters,
-    ),
+  const runsBeforeRoutes = ({ node }: BoundExpression): boolean => {
+    const target = functionValueOf(node, resolution);
+    if (target !== null) {
+      return target.getParameters().length !== errorHandlerParameters;
+    }
+    const kind = unfollowedKindOf(node, method);
+    return (
+      (kind === "middleware" || kind === "unknown") &&
+      parametersTakenBy(node) !== errorHandlerParameters
+    );
+  };
+  return inFrontOf(
     { onApplication: true, controllers: [], covers, leavesOut: [] },
+    entries.filter(runsBeforeRoutes),
     reading,
   );
 }
 
 const EVERY_ROUTE: CoveredRoute = { path: "/", method: "*", andBelow: true };
-
-function givesMiddleware(node: Node, resolution: ResolutionStore): boolean {
-  return (
-    functionValueOf(node, resolution) !== null ||
-    factoryStopOf(node) !== null ||
-    fromPackage(node, resolution)
-  );
-}
 
 /** The calls from the one before `covers` down to the one that lists the middleware, or none when that one isn't there. */
 function middlewareChain(
@@ -482,21 +487,6 @@ function callOnReceiver(
     ? receiver
     : (writtenNodeOf(receiver, resolution) ?? undefined);
   return Node.isCallExpression(made) ? made : null;
-}
-
-/** Whether a package gives it, written there as `helmet()` or kept in a constant first. */
-export function fromPackage(entry: Node, resolution: ResolutionStore): boolean {
-  const written = [entry, writtenNodeOf(entry, resolution)];
-  return written.some((value) => {
-    if (value === null) {
-      return false;
-    }
-    const made =
-      Node.isCallExpression(value) || Node.isNewExpression(value)
-        ? value.getExpression()
-        : value;
-    return importedFromPackage(value.getSourceFile(), leftmostName(made));
-  });
 }
 
 function middlewareRoutes(

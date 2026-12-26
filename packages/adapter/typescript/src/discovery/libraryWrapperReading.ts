@@ -9,7 +9,7 @@
  * declares.
  */
 
-import { type CallExpression, type NewExpression, Node } from "ts-morph";
+import { type CallExpression, Node } from "ts-morph";
 
 import { libraryOutcomes } from "@suss/extractor";
 import {
@@ -20,6 +20,7 @@ import {
 } from "@suss/values";
 
 import { createVersionReader, runsOneOf } from "../declaredVersion.js";
+import { isModuleItself } from "../facts/moduleLoads.js";
 import { boundValue, passedFor } from "./boundExpression.js";
 import {
   couldNameAValue,
@@ -29,7 +30,7 @@ import {
   propertyOf,
   writtenNodeOf,
 } from "./resolveValue.js";
-import { toFunctionRoot } from "./shared.js";
+import { oneLineOf, toFunctionRoot } from "./shared.js";
 
 import type { LibraryOutcomes } from "@suss/behavioral-ir";
 import type {
@@ -51,10 +52,19 @@ export interface LibraryListing {
   constants: LibraryStatusConstants;
 }
 
+/** The listing of a pack whose framework has no names of its own for statuses. */
+export function listingOf(
+  wrappers: readonly LibraryWrapper[] = [],
+): LibraryListing {
+  return { wrappers, constants: { modules: [], values: {} } };
+}
+
 /** A wrapper the pack lists, where the code applies it. */
 export interface KnownWrapper {
   module: string;
   name: string;
+  /** What a summary calls it: its name, or `passport.authenticate` for one the code writes that way. */
+  calledAs: string;
   /** Every entry the pack has for it, one for each range of versions. */
   entries: readonly LibraryWrapper[];
   reading: LibraryWrapperReading;
@@ -88,7 +98,24 @@ export function knownWrapperOf(
   };
   const { module, name } = first;
   const outcomes = libraryOutcomes(entries, reading);
-  return { module, name, entries, reading, outcomes };
+  // A class or a builder is called by its export, `ParseFilePipeBuilder`.
+  const isOneCall =
+    Node.isCallExpression(node) &&
+    first.method === undefined &&
+    isDotted(applied);
+  const calledAs =
+    name === WHOLE_MODULE || name === ANY || isOneCall
+      ? oneLineOf(applied)
+      : name;
+  return { module, name, calledAs, entries, reading, outcomes };
+}
+
+/** Whether it's written as names with dots between them, `passport.authenticate`. */
+function isDotted(node: Node): boolean {
+  return (
+    Node.isPropertyAccessExpression(node) &&
+    (Node.isIdentifier(node.getExpression()) || isDotted(node.getExpression()))
+  );
 }
 
 const versionReaders = new WeakMap<ResolutionStore, VersionReader>();
@@ -104,65 +131,108 @@ function versionReaderOf(
   return reader;
 }
 
-/** The entries for an export, or for the method that ends a builder's chain. */
+/** The entries for an export, or for the method that ends a chain of calls that starts from one. */
 function entriesFor(
   applied: Node,
   wrappers: readonly LibraryWrapper[],
   resolution: ResolutionStore,
 ): readonly LibraryWrapper[] {
-  const built = builtBy(applied, wrappers, resolution);
-  const exported = built?.builder ?? applied;
-  const byModule = new Map<string, readonly string[]>();
-  return wrappers.filter((entry) => {
-    if (entry.method !== built?.method) {
-      return false;
-    }
-    const importedAs =
-      byModule.get(entry.module) ??
-      resolution.importedAsOf(exported, [entry.module]);
-    byModule.set(entry.module, importedAs);
-    return importedAs.includes(entry.name);
-  });
-}
-
-/** The builder's class and the method, for one of the methods the pack lists: `Builder` and `build` in `new Builder().add(...).build`. */
-function builtBy(
-  applied: Node,
-  wrappers: readonly LibraryWrapper[],
-  resolution: ResolutionStore,
-): { builder: Node; method: string } | null {
-  if (!Node.isPropertyAccessExpression(applied)) {
-    return null;
+  const exported = importedEntries(
+    applied,
+    wrappers.filter((entry) => entry.method === undefined),
+    resolution,
+  );
+  if (exported.length > 0 || !Node.isPropertyAccessExpression(applied)) {
+    return exported;
   }
   const method = applied.getName();
-  const builder = wrappers.some((entry) => entry.method === method)
-    ? startOfChain(applied.getExpression(), resolution, new Set())
-    : null;
-  return builder === null ? null : { builder: builder.getExpression(), method };
+  const built = wrappers.filter(
+    (entry) => entry.method === method || entry.method === ANY,
+  );
+  return built.length === 0
+    ? []
+    : startOfChain(applied.getExpression(), built, resolution, new Set());
 }
 
-/** `new Builder()` in `new Builder().add(...).limit(...)`, also through a variable. `passed` ends the walk when a variable is made from itself. */
+/** How a pack says that an entry is for every export of a module, or for every method of what a call gives. */
+const ANY = "*";
+
+/** The entries for what a chain starts from: `multer` in `multer(options).single("photo")`, also through a variable. `passed` ends the walk when a variable is made from itself. */
 function startOfChain(
   written: Node,
+  entries: readonly LibraryWrapper[],
   resolution: ResolutionStore,
   passed: Set<Node>,
-): NewExpression | null {
+): readonly LibraryWrapper[] {
   if (passed.has(written)) {
-    return null;
+    return [];
   }
   passed.add(written);
   const node = couldNameAValue(written)
     ? (writtenNodeOf(written, resolution) ?? written)
     : written;
-  if (Node.isNewExpression(node)) {
-    return node;
+  if (!Node.isNewExpression(node) && !Node.isCallExpression(node)) {
+    return [];
   }
 
-  const callee = Node.isCallExpression(node) ? node.getExpression() : node;
-  return callee !== node && Node.isPropertyAccessExpression(callee)
-    ? startOfChain(callee.getExpression(), resolution, passed)
-    : null;
+  const callee = node.getExpression();
+  const found = importedEntries(callee, entries, resolution);
+  return found.length > 0 || !Node.isPropertyAccessExpression(callee)
+    ? found
+    : startOfChain(callee.getExpression(), entries, resolution, passed);
 }
+
+/** The entries for the export this is an import of, or is a member of for a module listed whole: `Sentry.Handlers.errorHandler`. */
+function importedEntries(
+  exported: Node,
+  entries: readonly LibraryWrapper[],
+  resolution: ResolutionStore,
+): readonly LibraryWrapper[] {
+  const found = entriesImported(exported, entries, resolution);
+  if (found.length > 0 || !Node.isPropertyAccessExpression(exported)) {
+    return found;
+  }
+  const memberOf = exported.getExpression();
+  return isDotted(memberOf)
+    ? entriesImported(
+        memberOf,
+        entries.filter(({ name }) => name === ANY),
+        resolution,
+      )
+    : [];
+}
+
+function entriesImported(
+  exported: Node,
+  entries: readonly LibraryWrapper[],
+  resolution: ResolutionStore,
+): readonly LibraryWrapper[] {
+  const modules = [...new Set(entries.map((entry) => entry.module))];
+  // Most middleware comes from none of them, which takes one question.
+  if (
+    modules.length === 0 ||
+    resolution.importedAsOf(exported, modules).length === 0
+  ) {
+    return [];
+  }
+  const byModule = new Map(
+    modules.map((module) => [
+      module,
+      new Set(
+        resolution
+          .importedAsOf(exported, [module])
+          .map((name) => (isModuleItself(name) ? WHOLE_MODULE : name)),
+      ),
+    ]),
+  );
+  return entries.filter(({ module, name }) => {
+    const names = byModule.get(module) ?? new Set();
+    return name === ANY ? names.size > 0 : names.has(name);
+  });
+}
+
+/** What a pack calls the module itself, whether the code imports it as a default, a namespace or with `require`. */
+const WHOLE_MODULE = "default";
 
 const ABSENT: PassedValue = { is: "absent" };
 
@@ -247,10 +317,12 @@ function settled(
     return { is: "constant", value: status };
   }
 
-  const surelyThere =
-    OBJECT_OR_LIST.has(force(value).kind) ||
-    (node !== null && functionValueOf(node, resolution) !== null);
-  return { is: surelyThere ? "passed" : "unread", text };
+  if (OBJECT_OR_LIST.has(force(value).kind)) {
+    return { is: "passed", text };
+  }
+  return node !== null && functionValueOf(node, resolution) !== null
+    ? { is: "passed", text, isFunction: true }
+    : { is: "unread", text };
 }
 
 const OBJECT_OR_LIST: ReadonlySet<Value["kind"]> = new Set([

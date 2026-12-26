@@ -487,12 +487,25 @@ function rendersPage(summary: BehavioralSummary): boolean {
   return summary.transitions.some((one) => one.output.type === "render");
 }
 
+/** What the libraries in front of a route may send, besides the statuses it has. */
+function librariesMayAlso(
+  summary: BehavioralSummary,
+  statuses: readonly Status[],
+): Pick<RouteRow, "mayAlso"> {
+  const applied = readWrapperMetadata(summary)?.applied ?? [];
+  const mayAlso = applied
+    .flatMap(({ library }) => library?.mayAlso?.statuses ?? [])
+    .filter((status) => !statuses.includes(status));
+  return mayAlso.length === 0 ? {} : { mayAlso: sortedSet(mayAlso) };
+}
+
 /**
  * The routes suss read, with the columns a framework's own responses
  * give. The units on one route, such as a page and its loader, share a row.
  */
 export function servedRows(
   summaries: readonly BehavioralSummary[],
+  { withMayAlso = false }: { readonly withMayAlso?: boolean } = {},
 ): RouteRow[] {
   const rows = summaries.flatMap((summary): RouteRow[] => {
     const route = restRouteOf(summary.identity.boundaryBinding);
@@ -513,6 +526,7 @@ export function servedRows(
         statuses: rendersPage(summary)
           ? sortedSet([...statuses, 200])
           : statuses,
+        ...(withMayAlso ? librariesMayAlso(summary, statuses) : {}),
       },
     ];
   });

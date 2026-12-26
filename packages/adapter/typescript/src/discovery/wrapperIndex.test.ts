@@ -616,68 +616,6 @@ describe("wrapper registrations, end to end", () => {
     },
   );
 
-  it("leaves a gap on each route when the factory has no body to follow", async () => {
-    const project = createTestProject();
-    project.createSourceFile(
-      "/app.ts",
-      `
-        import express from "express";
-        declare function pickMiddleware(): unknown;
-        const app = express();
-        app.use(pickMiddleware());
-        app.get("/orders", (req, res) => { res.json({}); });
-        app.get("/items", (req, res) => { res.json({}); });
-      `,
-    );
-
-    const adapter = createTypeScriptAdapter({
-      project,
-      frameworks: [expressLikePack],
-      cacheDir: null,
-    });
-    const summaries = await adapter.extractAll();
-
-    expect(wrappersOf(summaries, "/orders")).toEqual([]);
-    for (const path of ["/orders", "/items"]) {
-      expect(unfollowedOn(summaries, path)).toEqual([
-        {
-          callee: "pickMiddleware",
-          description: expect.stringContaining(
-            "The call to pickMiddleware registers middleware suss couldn't follow to one function",
-          ),
-        },
-      ]);
-    }
-  });
-
-  it("leaves nothing for a factory in a dependency", async () => {
-    const project = createTestProject();
-    project.createSourceFile(
-      "/node_modules/cors/index.d.ts",
-      "export default function cors(options?: unknown): unknown;",
-    );
-    project.createSourceFile(
-      "/app.ts",
-      `
-        import express from "express";
-        import cors from "cors";
-        const app = express();
-        app.use(cors());
-        app.get("/orders", (req, res) => { res.json({}); });
-      `,
-    );
-
-    const adapter = createTypeScriptAdapter({
-      project,
-      frameworks: [expressLikePack],
-      cacheDir: null,
-    });
-    const summaries = await adapter.extractAll();
-
-    expect(wrappersOf(summaries, "/orders")).toEqual([]);
-    expect(unfollowedOn(summaries, "/orders")).toEqual([]);
-  });
-
   it("marks a four-argument function as running on a throw, and not as middleware too", async () => {
     const project = createTestProject();
     project.createSourceFile(
@@ -934,11 +872,19 @@ describe("wrapper registrations, end to end", () => {
     });
     const summaries = await adapter.extractAll();
 
-    expect(wrappersOf(summaries, "/orders")).toEqual([]);
+    expect(wrappersOf(summaries, "/orders")).toEqual([
+      {
+        file: "/app.ts",
+        name: "hook buildHook",
+        unread: { callee: "buildHook", kind: "hook", runs: "before" },
+      },
+    ]);
     expect(unfollowedOn(summaries, "/orders")).toEqual([
       {
         callee: "buildHook",
-        description: expect.stringContaining("The call to buildHook"),
+        description: expect.stringContaining(
+          "The hook buildHook runs before this route's handler",
+        ),
       },
     ]);
   });
@@ -1225,7 +1171,7 @@ describe("middleware listed on the route itself", () => {
     ]);
   });
 
-  it("leaves a gap for a project factory it cannot follow, and nothing for a dependency's", async () => {
+  it("leaves a gap for a project factory it cannot follow, and for a package's the pack doesn't list", async () => {
     const project = createTestProject();
     project.createSourceFile(
       "/node_modules/passport/index.d.ts",
@@ -1249,13 +1195,16 @@ describe("middleware listed on the route itself", () => {
     });
     const summaries = await adapter.extractAll();
 
-    expect(wrappersOf(summaries, "/orders")).toEqual([]);
-    expect(unfollowedOn(summaries, "/orders")).toEqual([
-      {
-        callee: "pickMiddleware",
-        description: expect.stringContaining("pickMiddleware"),
-      },
+    expect(wrappersOf(summaries, "/orders")).toEqual([
+      expect.objectContaining({ name: "middleware authenticate" }),
+      expect.objectContaining({ name: "middleware pickMiddleware" }),
     ]);
+    expect(unfollowedOn(summaries, "/orders")).toEqual(
+      ["authenticate", "pickMiddleware"].map((callee) => ({
+        callee,
+        description: `The middleware ${callee} runs before this route's handler and may respond first. suss didn't read it, so any response it sends is missing from this summary`,
+      })),
+    );
   });
 });
 

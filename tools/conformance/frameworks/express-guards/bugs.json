@@ -38,46 +38,6 @@
       "bug": "Because suss reports 500 instead of 503 for the bound error handler, it warns that getBoundErrorFail does not handle 500."
     },
     {
-      "row": { "kind": "route", "method": "GET", "path": "/table-guard/data" },
-      "removes": { "statuses": [401] },
-      "bug": "tableRouter.use(guards[mode]) selects a guard from a table by an environment value. suss reports 200 with high confidence instead of marking extra statuses in doubt."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /table-guard/data",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getTableGuardData",
-        "statuses": [401]
-      },
-      "bug": "Because suss is sure the unread table guard adds no status, it warns at high confidence that getTableGuardData's 401 branch is dead."
-    },
-    {
-      "row": {
-        "kind": "route",
-        "method": "GET",
-        "path": "/unread-path/guarded-area/profile"
-      },
-      "removes": { "statuses": [401] },
-      "bug": "unreadPathRouter.use(settings.base, requireUser) mounts requireUser at an environment-configured path. suss skips the guard instead of noting it may run."
-    },
-    {
-      "extra": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "deadConsumerBranch",
-        "boundary": "GET /unread-path/guarded-area/profile",
-        "severity": "warning",
-        "confidence": "high",
-        "unit": "getUnreadPathProfile",
-        "statuses": [401]
-      },
-      "bug": "Because suss ignores requireUser mounted at an unread path, it warns at high confidence that getUnreadPathProfile's 401 branch is dead."
-    },
-    {
       "row": {
         "kind": "route",
         "method": "GET",

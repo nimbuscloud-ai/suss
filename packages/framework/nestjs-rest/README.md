@@ -113,6 +113,8 @@ The pipe TrimPipe runs before this route's handler and may respond first.
 
 A client that handles a status the handler never sends then gets a low-confidence finding that says which pipe may send it.
 
+Middleware from a package goes by the same list as in the Express pack. `rateLimit()` gives a route its 429, `helmet()` leaves nothing on it, and a package that isn't on the list leaves a gap.
+
 ## Which routes they run on
 
 | Where you list it | Which routes it runs on |
@@ -154,8 +156,7 @@ suss can't see what a decorator from a package does with its arguments. It takes
 - `@Param("id")` and `@Query("search")` record that the handler reads path or query parameters, not the individual field names.
 - A thrown exception class of your own that extends `HttpException` is recorded as a throw without its status.
 - When `@HttpCode(config.created)` or a redirect's status doesn't come to one number, suss records the status as unread, with the text you wrote.
-- Middleware from a package, such as `helmet()`, leaves no gap.
-- Middleware on an Express app you pass to Nest yourself, as in `new ExpressAdapter(server)`, leaves no gap either.
+- Middleware on an Express app you pass to Nest yourself, as in `new ExpressAdapter(server)`, leaves no gap.
 - A guard that a package's own decorator applies leaves no gap either, since suss has no source for the decorator.
 - A class of your own that extends one of NestJS's pipes leaves a gap, like any other pipe of yours.
 - A route behind a guard that turns every request away still lists what its handler sends.

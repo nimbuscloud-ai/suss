@@ -24,8 +24,12 @@ export const NEST_GUARDS: readonly LibraryWrapper[] = [
         statusFields: ["status"],
       },
     ],
-    // The strategy for a provider such as Google sends the browser there.
-    mayAlso: "its passport strategy may redirect the request or throw an error",
+    // The strategy for a provider such as Google sends the browser there,
+    // and an exception from a strategy's `validate` may have any status.
+    mayAlso: {
+      because:
+        "its passport strategy may redirect the request or throw an error",
+    },
   },
   {
     module: THROTTLER,
