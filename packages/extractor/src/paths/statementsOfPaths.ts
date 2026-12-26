@@ -510,6 +510,7 @@ class Reading<Cond> {
     for (const value of step.values.filter(isFunction)) {
       ran.later.push(...this.aside(value, null));
     }
+    returnedByName(step.values, ran);
     const { from, isWritten } = step;
     const runsOn = !isWritten && around.endsHere.has(from);
     const exit =
@@ -1269,6 +1270,23 @@ const isEndOfFunction = (step: Step): boolean =>
 
 const isFunction = (value: Expression): value is FunctionValue =>
   value.kind === "function";
+
+/**
+ * Puts a function that is given back by its own name with the ones that run
+ * later. For `return function walk(node) { walk(node.next); }` a body writes
+ * `walk` first and returns what it reads from it, in the function's place.
+ */
+function returnedByName<Cond>(
+  values: readonly Expression[],
+  ran: Ran<Cond>,
+): void {
+  for (const { kind, start } of values) {
+    const at = ran.callbacks.findIndex((one) => one.start === start);
+    if (kind === "read" && at !== -1) {
+      ran.later.push(...ran.callbacks.splice(at, 1));
+    }
+  }
+}
 
 /**
  * The functions that a statement has. The callbacks are in the order they're
