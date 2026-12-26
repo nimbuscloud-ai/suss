@@ -36,6 +36,8 @@ const MANIFEST = [
   'serde_json = "1"',
   'sqlx = "0.8"',
   'tower-http = "0.6"',
+  'utoipa = "5"',
+  'utoipa-axum = "0.2"',
   "",
 ].join("\n");
 
@@ -181,6 +183,88 @@ describe("the routes of an axum router", () => {
       "GET /files/{rest+} at",
     ]);
   });
+
+  it("are the ones utoipa's attributes state, for the handlers a utoipa-axum router lists", async () => {
+    const found = await summariesOf([
+      "use utoipa_axum::{router::OpenApiRouter, routes};",
+      '#[utoipa::path(get, path = "", responses((status = 200, body = Vec<Order>)))]',
+      "async fn list() {}",
+      '#[utoipa::path(path = "", post, request_body = Option<Order>)]',
+      "async fn create() {}",
+      '#[utoipa::path(method(get, head), path = "/{id}")]',
+      "async fn show() {}",
+      '#[utoipa::path(delete, context_path = "/old", path = "/{id}")]',
+      "async fn remove() {}",
+      '#[utoipa::path(get, path = "/a")]',
+      "async fn at() {}",
+      '#[utoipa::path(post, path = "/b")]',
+      "async fn also() {}",
+      "async fn undocumented() {}",
+      "fn orders() -> OpenApiRouter {",
+      "    OpenApiRouter::new()",
+      "        .routes(routes!(list, create))",
+      "        .routes(routes!(show).layer(cors))",
+      "        .routes(routes!(remove))",
+      "}",
+      "fn app() -> Router {",
+      "    let (router, api) = OpenApiRouter::with_openapi(Docs::openapi())",
+      '        .nest("/orders", orders())',
+      "        .routes(routes!(at, also))",
+      "        .routes(routes!(undocumented))",
+      "        .split_for_parts();",
+      '    router.route("/docs", get(at))',
+      "}",
+    ]);
+
+    expect(routes(found).sort()).toEqual([
+      "? ? undocumented",
+      "DELETE /orders/old/{id} remove",
+      "GET /a at",
+      "GET /b at",
+      "GET /docs at",
+      "GET /orders list",
+      "GET /orders/{id} show",
+      "HEAD /orders/{id} show",
+      "POST /a also",
+      "POST /b also",
+      "POST /orders create",
+    ]);
+  });
+
+  it.each([
+    [
+      "a use beside a module of the same name",
+      "mod routes {}\nuse utoipa_axum::routes;",
+      "routes!",
+      1,
+    ],
+    ["its path", "", "utoipa_axum::routes!", 1],
+    ["macro_use", "#[macro_use]\nextern crate utoipa_axum;", "routes!", 1],
+    ["a glob", "use utoipa_axum::*;", "routes!", 1],
+    ["a name nothing imports", "", "routes!", 0],
+    [
+      "the project's own macro",
+      "macro_rules! routes { ($h:path) => { $h } }\nuse utoipa_axum::*;",
+      "routes!",
+      0,
+    ],
+  ])(
+    "are read from routes! written through %s",
+    async (_how, top, call, expected) => {
+      const found = await summariesOf([
+        top,
+        '#[utoipa::path(get, path = "/orders")]',
+        "async fn list() {}",
+        "fn app() -> utoipa_axum::router::OpenApiRouter {",
+        `    utoipa_axum::router::OpenApiRouter::new().routes(${call}(list))`,
+        "}",
+      ]);
+
+      expect(
+        routes(found).filter((one) => one === "GET /orders list"),
+      ).toHaveLength(expected);
+    },
+  );
 
   it("start with the base path the deployment sets, and have no path when any other part of it isn't known", async () => {
     const found = await summariesOf([

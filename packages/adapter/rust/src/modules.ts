@@ -127,6 +127,7 @@ export interface ExternCrateDeclaration {
   readonly name: string;
   /** The name of a crate, or `self` for the crate it is written in. */
   readonly crate: string;
+  readonly takesMacros: boolean;
   readonly predicates: readonly CfgPredicate[];
 }
 
@@ -204,8 +205,12 @@ function externCrateDeclarations(
   const alias = item.childForFieldName("alias");
   const name = alias === null ? crate : identifierName(alias.text);
   const declaresName = name !== "_" && name !== "self" && name !== "";
-  const predicates = cfgPredicates(attributesOf(outer));
-  return declaresName ? [{ name, crate, predicates }] : [];
+  const attributes = attributesOf(outer);
+  const predicates = cfgPredicates(attributes);
+  const takesMacros = attributes.some(
+    ({ name: attribute }) => attribute === "macro_use",
+  );
+  return declaresName ? [{ name, crate, takesMacros, predicates }] : [];
 }
 
 function innerAttributeItems(container: RustNode): RustNode[] {
@@ -273,6 +278,8 @@ export interface RustModule {
 export interface ExternCrate {
   /** The name of a crate, or `self` for the crate it is written in. */
   readonly crate: string;
+  /** Whether `#[macro_use]` brings every macro of the crate into scope. */
+  readonly takesMacros: boolean;
   readonly testOnly: boolean;
   readonly normalOnly: boolean;
   readonly predicates: readonly CfgPredicate[];
@@ -651,7 +658,7 @@ class CrateWalk {
 function externCratesIn(module: FoundMod): Map<string, ExternCrate[]> {
   const found = new Map<string, ExternCrate[]>();
   for (const declared of module.items.externCrates) {
-    const { name, crate } = declared;
+    const { name, crate, takesMacros } = declared;
     const predicates = [...module.predicates, ...declared.predicates];
     const { normal, test } = buildsUnder(predicates, module.builds);
     if (!normal && !test) {
@@ -662,6 +669,7 @@ function externCratesIn(module: FoundMod): Map<string, ExternCrate[]> {
     const same = others.find((other) => other.crate === crate);
     const merged = {
       crate,
+      takesMacros: takesMacros || same?.takesMacros === true,
       testOnly: !normal && same?.testOnly !== false,
       normalOnly: !test && same?.normalOnly !== false,
       predicates:

@@ -304,6 +304,7 @@ export type {
   ExpandsRole,
   ExpansionRow,
   FragmentRole,
+  HandlersRole,
   IncludeRole,
   MountRole,
   ReceiverUnread,

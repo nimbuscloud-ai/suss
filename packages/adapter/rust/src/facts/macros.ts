@@ -421,11 +421,12 @@ const FORM_EMITTERS: FormEmitters = {
 
 /** A macro call, read in its form. One left unread is a written value with nothing more stated about it. */
 function emitMacro(ctx: ExpressionContext, invocation: RustNode): void {
-  const reading = readMacro(
-    invocation,
-    ctx.macros,
-    ctx.macroTargets?.targetOf(invocation),
-  );
+  const target = ctx.macroTargets?.targetOf(invocation);
+  const written = invocation.childForFieldName("macro");
+  if (written !== null && (target?.arms ?? null) === null) {
+    ctx.macroTargets?.emitCallOrigin(written);
+  }
+  const reading = readMacro(invocation, ctx.macros, target);
   const emit = FORM_EMITTERS[reading.form] as (
     ctx: ExpressionContext,
     invocation: RustNode,
@@ -455,6 +456,26 @@ function emitDerived(
   }
 }
 
+/** An attribute with arguments, as a call that decorates the item. */
+function emitDecoratorCall(
+  ctx: ExpressionContext,
+  item: string,
+  call: RustNode,
+): void {
+  const callee = call.childForFieldName("function");
+  if (callee !== null) {
+    ctx.macroTargets?.emitOrigin(callee);
+  }
+  const key = stateCall(
+    ctx,
+    call,
+    callee === null ? nodeKey(ctx.path, call) : valueKeyOf(ctx.path, callee),
+    macroArguments(call),
+  );
+  ctx.db.add("decoratedWith", [item, key]);
+  walk(ctx, call.childForFieldName("arguments") ?? call);
+}
+
 type AttributeEmitters = {
   readonly [K in AttributeReading["kind"]]: (
     ctx: ExpressionContext,
@@ -470,17 +491,13 @@ const ATTRIBUTE_EMITTERS: AttributeEmitters = {
       emitDerived(ctx, item, call);
       return;
     }
-    const callee = call.childForFieldName("function");
-    const key = stateCall(
-      ctx,
-      call,
-      callee === null ? nodeKey(ctx.path, call) : valueKeyOf(ctx.path, callee),
-      macroArguments(call),
-    );
-    ctx.db.add("decoratedWith", [item, key]);
-    walk(ctx, call.childForFieldName("arguments") ?? call);
+    emitDecoratorCall(ctx, item, call);
+  },
+  callInPart: (ctx, item, _attribute, { call }) => {
+    emitDecoratorCall(ctx, item, call);
   },
   path: (ctx, item, _attribute, { path }) => {
+    ctx.macroTargets?.emitOrigin(path);
     ctx.db.add("decoratedWith", [item, valueKeyOf(ctx.path, path)]);
   },
   assigned: () => {},

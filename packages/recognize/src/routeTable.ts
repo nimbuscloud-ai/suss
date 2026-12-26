@@ -42,6 +42,7 @@ import type {
   ExpandsRole,
   ExpansionRow,
   FragmentRole,
+  HandlersRole,
   Imported,
   IncludeRole,
   ModuleOps,
@@ -89,6 +90,7 @@ export type {
   ExpandsRole,
   ExpansionRow,
   FragmentRole,
+  HandlersRole,
   IncludeRole,
   MountHop,
   MountRole,
@@ -4317,12 +4319,20 @@ function readLink(item: LinkItem, scope: Scope, walk: Walk): void {
   if (name !== null && handsOn(name, item, walk)) {
     return;
   }
-  const written = name ?? item.call.calleeText();
-  pushUnreadUnder(written, scope, walk, scope.through);
+  sayLinkUnread(item.call, name ?? item.call.calleeText(), scope, walk);
+}
+
+function sayLinkUnread(
+  link: CallOps,
+  name: string,
+  scope: Scope,
+  walk: Walk,
+): void {
+  pushUnreadUnder(name, scope, walk, scope.through);
   const unread: LinkUnread = {
     kind: "unread",
     reason: "chainLinkUnread",
-    link: item.call,
+    link,
   };
   walk.outcomes.push(unread);
 }
@@ -4505,6 +4515,7 @@ const ROLE_READERS: {
   replay: readReplay,
   include: readInclude,
   mount: readMount,
+  handlers: readHandlers,
 };
 
 /**
@@ -4998,6 +5009,92 @@ function serveValue(
       ...around,
     });
   }
+}
+
+/** Serves every handler of a list at each path one of them states, and says a handler whose decorator doesn't read is unread. */
+function readHandlers(
+  role: HandlersRole,
+  entry: Entry,
+  scope: Scope,
+  walk: Walk,
+): void {
+  const handlers = handlersListed(role, entry.args.positional[role.list.at]);
+  if (handlers === null) {
+    if (entry.source.form === "call") {
+      sayLinkUnread(entry.source.call, entry.name, scope, walk);
+    }
+    return;
+  }
+  const listed = handlers.map((written) => {
+    const handler = valueAtCall(written, scope);
+    return { handler, ...statedByDecorator(role, handler, scope, walk) };
+  });
+  const paths = new Set(listed.flatMap(({ path }) => path ?? []));
+  for (const { handler, methods, path } of listed) {
+    const serves: ServesRole = {
+      role: "serves",
+      methods,
+      path: { fixed: "scope" },
+      handler: { value: [] },
+    };
+    const places: Exclude<OwnPath, { kind: "none" }>[] =
+      path === null
+        ? [{ kind: "unread" }]
+        : [...paths].map((segment) => ({ kind: "segment", segment }));
+    for (const own of places) {
+      serveValue(serves, entry, scope, walk, handler, own);
+    }
+  }
+}
+
+/** The handlers a value lists, or null when it isn't the list the role reads. */
+function handlersListed(
+  { list }: HandlersRole,
+  value: ValueOps | null | undefined,
+): readonly ValueOps[] | null {
+  const last = value?.asCall?.({ follow: "names" }) ?? null;
+  const made = last === null ? null : chainStart(last);
+  return made?.isFrom(list.madeBy) === true ? positionalOf(made) : null;
+}
+
+/** The methods and the path a handler's decorator states, with a null path when either doesn't read. */
+function statedByDecorator(
+  role: HandlersRole,
+  handler: ValueOps,
+  scope: Scope,
+  walk: Walk,
+): { methods: readonly string[]; path: string | null } {
+  const [decorator = null] = (handler.decorators?.() ?? []).flatMap((one) =>
+    one.form === "call" && one.call.isFrom(role.decorator) ? [one.call] : [],
+  );
+  if (decorator === null) {
+    return { methods: [], path: null };
+  }
+  const args = callArgs(decorator, walk.keywords, {});
+  const methods = args.positional
+    .flatMap((written) => {
+      const several = written.asCall?.() ?? null;
+      return several !== null && several.calleeText() === role.several
+        ? positionalOf(several)
+        : [written];
+    })
+    .flatMap((written) => {
+      const word = written.source?.() ?? "";
+      return Object.hasOwn(role.methods, word)
+        ? (role.methods[word] ?? [])
+        : [];
+    });
+  const path = wordOf(firstPicked(args, role.path), scope);
+  const inFront =
+    role.prefix === undefined ? undefined : picked(args, role.prefix);
+  const prefix = inFront === undefined ? "" : wordOf(inFront, scope);
+  return {
+    methods,
+    path:
+      methods.length === 0 || path === null || prefix === null
+        ? null
+        : `${prefix}${path}` || "/",
+  };
 }
 
 /** The doubt an outcome under the scope states, left out when its path is certain. */

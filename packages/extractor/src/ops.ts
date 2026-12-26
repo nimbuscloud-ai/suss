@@ -532,6 +532,8 @@ export interface ValueOps {
   member?(name: string, singleton?: boolean): ValueOps | null;
   /** The values the function this value settles to returns. */
   returns?(): readonly ValueOps[];
+  /** The decorators written on the function this value settles to, in source order. */
+  decorators?(): readonly Decorator[];
   /** Whether the body of the function this value settles to opens with the directive. */
   marked?(word: string): boolean;
   /** The tag a JSX element renders, which a component's name is written as. Null for any other value. */

@@ -22,11 +22,8 @@ import {
 import { askResolution, inSourceOrder, spanOfKey } from "@suss/resolution";
 
 import { boundRootsOf, factSourceOf, rustNodeAt } from "./factSource.js";
-import { fileLine, fileStart, nodeKey } from "./facts/keys.js";
+import { fileLine, nodeKey } from "./facts/keys.js";
 import { inTestOnlyItem, valuesIn } from "./facts/values.js";
-import { attributedItem, attributesIn } from "./macros/attributes.js";
-import { macroPathOf } from "./macros/forms.js";
-import { boundName, usePathsOf } from "./modules.js";
 import { macroReading } from "./values/macros.js";
 import { responseRows } from "./values/responses.js";
 
@@ -42,8 +39,9 @@ import type {
   PackTallies,
   PackUnit,
 } from "@suss/recognize/ops";
-import type { PackWords, UnwrapsByName } from "@suss/resolution";
+import type { UnwrapsByName } from "@suss/resolution";
 import type { Row } from "@suss/values";
+import type { RustPackWords } from "./factSource.js";
 import type { RustParsedFile } from "./facts/names.js";
 import type { MacroDeclaration, MacroReading } from "./macros/forms.js";
 import type { RustNode } from "./parser.js";
@@ -55,6 +53,8 @@ export interface RustPack extends DeclaredPack {
   readonly transparentWrappers?: readonly UnwrapsByName[];
   /** Methods the library offers that hand back what they are called on, as anyhow's `context` does. */
   readonly returnsReceiver?: readonly string[];
+  /** Methods the library offers that hand back a tuple, with what they are called on at this position in it, as utoipa-axum's `split_for_parts` does. */
+  readonly receiverInTuple?: Readonly<Record<string, number>>;
   /** How the tokens of the library's macros are read. `emitRustFacts` takes these before the pack runs. */
   readonly macros?: readonly MacroDeclaration[];
   /** The library's macros that return an error from the function they are called in, as anyhow's `bail!` does. */
@@ -88,10 +88,14 @@ export type ErrorReturn =
   | { readonly returns: "unreadCondition" };
 
 /** What the packs say their libraries' calls give back, for `bindRustProject` to state. */
-export function rustPackWords(packs: readonly RustPack[]): PackWords {
+export function rustPackWords(packs: readonly RustPack[]): RustPackWords {
   return {
     unwrapsByName: packs.flatMap((pack) => pack.transparentWrappers ?? []),
     returnsReceiver: packs.flatMap((pack) => pack.returnsReceiver ?? []),
+    receiverInTuple: Object.assign(
+      {},
+      ...packs.map((pack) => pack.receiverInTuple),
+    ),
   };
 }
 
@@ -431,94 +435,6 @@ export function rustReadSites(root: RustNode): RustNode[] {
   );
 }
 
-/** The macros the project's files bring in or define for every file, whatever each file imports. */
-interface SharedMacros {
-  /** The names of the project's own `macro_rules!`. */
-  readonly defined: ReadonlySet<string>;
-  /** The crates an `extern crate` takes every macro of, with `#[macro_use]`. */
-  readonly usedFrom: readonly string[];
-}
-
-const sharedMacros = new WeakMap<ReadonlyMap<string, RustNode>, SharedMacros>();
-
-function sharedMacrosOf(db: Database): SharedMacros {
-  const roots = boundRootsOf(db);
-  let known = sharedMacros.get(roots);
-  if (known === undefined) {
-    const written = (type: string) =>
-      [...roots.values()].flatMap((root) => root.descendantsOfType(type));
-    known = {
-      defined: new Set(written("macro_definition").flatMap(nameWritten)),
-      usedFrom: written("attribute_item")
-        .flatMap(macrosTakenFrom)
-        .flatMap(nameWritten),
-    };
-    sharedMacros.set(roots, known);
-  }
-  return known;
-}
-
-const nameWritten = (item: RustNode): string[] => [
-  item.childForFieldName("name")?.text ?? "",
-];
-
-/** The `extern crate` a `#[macro_use]` is written on. */
-function macrosTakenFrom(attribute: RustNode): RustNode[] {
-  const item = attributesIn(attribute).some(({ path }) => path === "macro_use")
-    ? attributedItem(attribute)
-    : null;
-  return item?.type === "extern_crate_declaration" ? [item] : [];
-}
-
-/** The `use` declarations in scope at the macro: the ones in each block around it, out to its module. */
-function usesInScope(macro: RustNode, root: RustNode | undefined): RustNode[] {
-  const uses: RustNode[] = [];
-  // A macro inside another's tokens was parsed again, so its place in the
-  // file's own tree is found by where it starts.
-  let at = root?.descendantForIndex(fileStart(macro)) ?? null;
-  while (at !== null && at.type !== "mod_item") {
-    uses.push(
-      ...at.namedChildren.filter((child) => child.type === "use_declaration"),
-    );
-    at = at.parent;
-  }
-  return uses;
-}
-
-/**
- * The full paths a macro's name can lead to. A `use` that binds the first
- * name decides it, and the rules say where that came from, through the
- * project's own re-exports too. The project's own macro comes next, ahead
- * of a glob and `#[macro_use]`, the way Rust takes it.
- */
-function macroPathsOf(macro: RustNode, file: string, db: Database): string[] {
-  const written = macroPathOf(macro);
-  const [first = "", ...rest] = written.split("::");
-  const uses = usesInScope(macro, boundRootsOf(db).get(file)).flatMap(
-    usePathsOf,
-  );
-  const named = uses.filter((use) => boundName(use) === first);
-  if (named.length > 0) {
-    return named
-      .flatMap((use) => nameOriginsOf(db, nodeKey(file, use.node)))
-      .map(({ module, name }) =>
-        [module, ...(name === "*" ? [] : [name]), ...rest].join("::"),
-      );
-  }
-
-  if (rest.length > 0) {
-    return [written];
-  }
-  const { defined, usedFrom } = sharedMacrosOf(db);
-  if (defined.has(first)) {
-    return [];
-  }
-  const opened = uses
-    .filter((use) => use.glob)
-    .map((use) => use.segments.join("::"));
-  return [...opened, ...usedFrom].map((module) => `${module}::${first}`);
-}
-
 /** When a macro call returns an error, by what the packs declare, or null for a macro no pack says returns one. */
 export function rustErrorReturnAt(
   macro: RustNode,
@@ -527,7 +443,13 @@ export function rustErrorReturnAt(
   db: Database,
 ): ErrorReturn | null {
   const declared = packs.flatMap((pack) => pack.errorReturns ?? []);
-  const paths = declared.length === 0 ? [] : macroPathsOf(macro, file, db);
+  const written = macro.childForFieldName("macro");
+  const paths =
+    declared.length === 0 || written === null
+      ? []
+      : nameOriginsOf(db, nodeKey(file, written)).map(
+          ({ module, name }) => `${module}::${name}`,
+        );
   const found = declared.find(({ path }) =>
     path.some((one) => paths.includes(one)),
   );
