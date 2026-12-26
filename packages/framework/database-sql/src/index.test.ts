@@ -159,6 +159,26 @@ describe("a statement passed to a database", () => {
     ).toEqual(["read users [id] by [email] QueryRow"]);
   });
 
+  it("keeps an access to a table it can't read, with the part of the name it read", async () => {
+    expect(
+      await linesIn(`package store
+
+import (
+	"database/sql"
+	"fmt"
+)
+
+func run(db *sql.DB, table string) {
+	db.Query("SELECT id FROM " + table)
+	db.Exec(fmt.Sprintf("DELETE FROM archive_%s WHERE id = $1", table), 1)
+}
+`),
+    ).toEqual([
+      "read {table} [id] by [] Query",
+      "write archive_{table} [] by [id] Exec",
+    ]);
+  });
+
   it("records nothing for a statement it can't read or one with no table", async () => {
     expect(
       await linesIn(`package store

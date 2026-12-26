@@ -19,6 +19,10 @@ function touched(sql: string, dialect: string): string[] {
   );
 }
 
+function tablesIn(sql: string, dialect = "postgresql"): (string | null)[] {
+  return readSqlAccess(sql, { dialect }).map((access) => access.table);
+}
+
 describe("what a statement touches", () => {
   it("reads the table, the fields, and what a select picks rows by", () => {
     expect(
@@ -1140,10 +1144,18 @@ describe("a hole the source settled", () => {
     ]);
   });
 
-  it("says nothing about a table nothing settled at all", () => {
+  it("keeps a read of a table nothing settled at all", () => {
     const sql = sqlFromParts(["SELECT id FROM `", "`"], [], []);
 
-    expect(readSqlAccess(sql, { dialect: "bigquery" })).toEqual([]);
+    expect(readSqlAccess(sql, { dialect: "bigquery" })).toEqual([
+      {
+        table: null,
+        qualifier: [],
+        kind: "read",
+        fields: ["id"],
+        selector: [],
+      },
+    ]);
   });
 
   it("keeps the dataset when only the project was built at run time", () => {
@@ -1205,20 +1217,94 @@ describe("a hole the statement writes a table name into", () => {
     expect(readSqlAccess(sql)[0]?.selector).toEqual(["tier"]);
   });
 
-  it("says nothing where the table after FROM settled nothing", () => {
+  it("keeps a read where the table after FROM settled nothing", () => {
     const sql = sqlFromParts(["SELECT id FROM ", ""], [], []);
 
-    expect(readSqlAccess(sql)).toEqual([]);
+    expect(readSqlAccess(sql)).toMatchObject([
+      { table: null, kind: "read", fields: ["id"] },
+    ]);
+  });
+
+  it("says where the caller would look a table up", () => {
+    const sql = sqlFromParts(
+      ["UPDATE ", " SET state = ", " WHERE id = ", ""],
+      [],
+      ["{options.table}", "{state}", "{id}"],
+    );
+
+    expect(readSqlAccess(sql)).toMatchObject([
+      {
+        table: "{options.table}",
+        kind: "write",
+        fields: ["state"],
+        selector: ["id"],
+      },
+    ]);
+  });
+
+  it("fills in a name that is read in part", () => {
+    const sql = sqlFromParts(["SELECT id FROM ", ""], [], ["{stage}_orders"]);
+
+    expect(tablesIn(sql)).toEqual(["{stage}_orders"]);
+  });
+
+  it("reads two holes next to each other as one name", () => {
+    const parts = ["SELECT id FROM ", "", " WHERE id = ", ""];
+
+    expect(tablesIn(sqlFromParts(parts, [], ["{schema}", "orders"]))).toEqual([
+      "{schema}orders",
+    ]);
+    expect(tablesIn(sqlFromParts(parts, ["orders"]))).toEqual(["orders{}"]);
+    expect(tablesIn(sqlFromParts(parts))).toEqual([null]);
+  });
+
+  it("reads one hole written twice as one table, and two holes as two", () => {
+    const parts = [
+      "SELECT a.id FROM ",
+      " a JOIN ",
+      " b ON b.order_id = a.id WHERE a.id = ",
+      "",
+    ];
+
+    expect(tablesIn(sqlFromParts(parts, [], ["{a}", "{b}"]))).toEqual([
+      "{a}",
+      "{b}",
+    ]);
+    expect(tablesIn(sqlFromParts(parts, [], ["{a}", "{a}"]))).toEqual(["{a}"]);
+    expect(tablesIn(sqlFromParts(parts))).toEqual([null, null]);
+  });
+
+  it("gives an unread table the columns the statement asks it for", () => {
+    const sql = sqlFromParts(
+      [
+        "SELECT o.id, t.name FROM orders o JOIN ",
+        " t ON t.order_id = o.id WHERE t.kind = ",
+        "",
+      ],
+      [],
+      ["{table}"],
+    );
+
+    expect(readSqlAccess(sql)).toMatchObject([
+      { table: "orders", fields: ["id"], selector: [] },
+      { table: "{table}", fields: ["name"], selector: ["kind"] },
+    ]);
   });
 });
 
 describe("an unread part inside a SQL name", () => {
-  it("drops an unquoted table whose name has an unread suffix or prefix", () => {
-    const suffix = sqlFromParts(["SELECT id FROM archive_", " WHERE id = :id"]);
-    expect(readSqlAccess(suffix)).toEqual([]);
+  it("keeps the part it read of an unquoted table's name", () => {
+    const suffix = ["SELECT id FROM archive_", " WHERE id = :id"];
+    expect(tablesIn(sqlFromParts(suffix))).toEqual(["archive_{}"]);
+    expect(tablesIn(sqlFromParts(suffix, [], ["{table}"]))).toEqual([
+      "archive_{table}",
+    ]);
 
-    const prefix = sqlFromParts(["SELECT id FROM ", "_orders WHERE id = :id"]);
-    expect(readSqlAccess(prefix)).toEqual([]);
+    const prefix = ["SELECT id FROM ", "_orders WHERE id = :id"];
+    expect(tablesIn(sqlFromParts(prefix))).toEqual(["{}_orders"]);
+    expect(tablesIn(sqlFromParts(prefix, [], ["{stage}"]))).toEqual([
+      "{stage}_orders",
+    ]);
   });
 
   it("fills in a settled part next to a literal table prefix", () => {
@@ -1235,45 +1321,54 @@ describe("an unread part inside a SQL name", () => {
     });
   });
 
-  it("drops quoted tables with an unread part in Postgres, MySQL, SQLite, and BigQuery", () => {
+  it("keeps the part it read of a quoted name in Postgres, MySQL, SQLite, and BigQuery", () => {
     expect(
-      readSqlAccess(sqlFromParts(['SELECT id FROM "archive_', '"'])),
-    ).toEqual([]);
+      tablesIn(
+        sqlFromParts(['SELECT id FROM "archive_', '"'], [], ["{Table}"]),
+      ),
+    ).toEqual(["archive_{Table}"]);
     expect(
-      readSqlAccess(sqlFromParts(["SELECT `id` FROM `archive_", "`"]), {
-        dialect: "mysql",
-      }),
-    ).toEqual([]);
+      tablesIn(sqlFromParts(["SELECT `id` FROM `archive_", "`"]), "mysql"),
+    ).toEqual(["archive_{}"]);
     expect(
-      readSqlAccess(sqlFromParts(["SELECT id FROM [archive_", "]"]), {
-        dialect: "sqlite",
-      }),
-    ).toEqual([]);
+      tablesIn(sqlFromParts(['SELECT id FROM "archive_', '"']), "sqlite"),
+    ).toEqual(["archive_{}"]);
     expect(
       readSqlAccess(
         sqlFromParts(["SELECT id FROM `analytics.core.archive_", "`"]),
         { dialect: "bigquery" },
       ),
-    ).toEqual([]);
+    ).toMatchObject([
+      { table: "archive_{}", qualifier: ["analytics", "core"] },
+    ]);
   });
 
-  it("drops unread table names in INSERT INTO, UPDATE, and DELETE", () => {
+  it("keeps unread tables in INSERT INTO, UPDATE, and DELETE", () => {
     expect(
       readSqlAccess(
         sqlFromParts(["INSERT INTO archive_", " (id) VALUES ($1)"]),
       ),
-    ).toEqual([]);
+    ).toMatchObject([{ table: "archive_{}", kind: "write", fields: ["id"] }]);
     expect(
       readSqlAccess(
         sqlFromParts(["UPDATE archive_", " SET email = $1 WHERE id = $2"]),
       ),
-    ).toEqual([]);
+    ).toMatchObject([
+      {
+        table: "archive_{}",
+        kind: "write",
+        fields: ["email"],
+        selector: ["id"],
+      },
+    ]);
     expect(
       readSqlAccess(sqlFromParts(["DELETE FROM archive_", " WHERE id = $1"])),
-    ).toEqual([]);
+    ).toMatchObject([
+      { table: "archive_{}", kind: "write", fields: [], selector: ["id"] },
+    ]);
   });
 
-  it("keeps other known tables in JOIN, INSERT SELECT, and UPDATE FROM", () => {
+  it("keeps the known and the unread table in JOIN, INSERT SELECT, and UPDATE FROM", () => {
     const joined = sqlFromParts([
       "SELECT u.email FROM users u JOIN archive_",
       " a ON a.user_id = u.id",
@@ -1286,62 +1381,49 @@ describe("an unread part inside a SQL name", () => {
         fields: ["email"],
         selector: [],
       },
+      {
+        table: "archive_{}",
+        qualifier: [],
+        kind: "read",
+        fields: [],
+        selector: [],
+      },
     ]);
 
     const mysqlJoined = sqlFromParts([
       "SELECT u.`email` FROM `users` u JOIN `archive_",
       "` a ON a.`user_id` = u.`id`",
     ]);
-    expect(readSqlAccess(mysqlJoined, { dialect: "mysql" })).toEqual([
-      {
-        table: "users",
-        qualifier: [],
-        kind: "read",
-        fields: ["email"],
-        selector: [],
-      },
+    expect(readSqlAccess(mysqlJoined, { dialect: "mysql" })).toMatchObject([
+      { table: "users", kind: "read", fields: ["email"], selector: [] },
+      { table: "archive_{}", kind: "read", fields: [], selector: [] },
     ]);
 
     const unqualifiedJoin = sqlFromParts([
       "SELECT id FROM users JOIN archive_",
       " ON users.id = 1",
     ]);
-    expect(readSqlAccess(unqualifiedJoin)).toEqual([
-      {
-        table: "users",
-        qualifier: [],
-        kind: "read",
-        fields: [],
-        selector: [],
-      },
+    expect(readSqlAccess(unqualifiedJoin)).toMatchObject([
+      { table: "users", kind: "read", fields: [], selector: [] },
+      { table: "archive_{}", kind: "read", fields: [], selector: [] },
     ]);
 
     const insertSelect = sqlFromParts([
       "INSERT INTO archive_",
       " (id) SELECT id FROM jobs",
     ]);
-    expect(readSqlAccess(insertSelect)).toEqual([
-      {
-        table: "jobs",
-        qualifier: [],
-        kind: "read",
-        fields: ["id"],
-        selector: [],
-      },
+    expect(readSqlAccess(insertSelect)).toMatchObject([
+      { table: "archive_{}", kind: "write", fields: ["id"], selector: [] },
+      { table: "jobs", kind: "read", fields: ["id"], selector: [] },
     ]);
 
     const updateFrom = sqlFromParts([
       "UPDATE archive_",
       " SET state = $1 FROM jobs WHERE jobs.id = $2",
     ]);
-    expect(readSqlAccess(updateFrom)).toEqual([
-      {
-        table: "jobs",
-        qualifier: [],
-        kind: "read",
-        fields: [],
-        selector: ["id"],
-      },
+    expect(readSqlAccess(updateFrom)).toMatchObject([
+      { table: "archive_{}", kind: "write", fields: ["state"], selector: [] },
+      { table: "jobs", kind: "read", fields: [], selector: ["id"] },
     ]);
   });
 

@@ -180,6 +180,23 @@ describe("the chains on a session and a query", () => {
     ]);
   });
 
+  it("keeps an access to a table a written statement leaves open, with the part of the name it read", async () => {
+    write("app/__init__.py", [
+      "from sqlalchemy import text",
+      "",
+      "def archived(conn, table):",
+      '    conn.execute(text(f"SELECT id FROM {table} WHERE id = :id"))',
+      '    conn.execute(text(f"SELECT id FROM archive_{table}"))',
+      '    conn.execute(text(f"DELETE FROM {pick()}"))',
+    ]);
+
+    expect(await accessesIn("archived")).toEqual([
+      ["read", "text", ["id"], ["id"], "{table}"],
+      ["read", "text", ["id"], [], "archive_{table}"],
+      ["write", "text", [], [], null],
+    ]);
+  });
+
   const ORDER_SERVICE = [
     "from sqlalchemy.orm import Query, Session",
     "from app.models import Order",

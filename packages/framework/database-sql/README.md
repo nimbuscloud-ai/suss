@@ -41,11 +41,11 @@ stmt, err := tx.PrepareContext(ctx, `INSERT INTO users (email) VALUES ($1)`)
 _, err = stmt.ExecContext(ctx, email)
 ```
 
-The statement goes to `@suss/sql`, which works out the tables it touches, the columns it lists, and what it selects rows by. A statement kept in a constant, built with `fmt.Sprintf` or joined with `+` is read the same as one written in the call. A value the evaluator can't settle becomes a parameter.
+The statement goes to `@suss/sql`, which works out the tables it touches, the columns it lists, and what it selects rows by. A statement kept in a constant, built with `fmt.Sprintf` or joined with `+` is read the same as one written in the call. A value the evaluator can't settle becomes a parameter. A table it can't settle gets a hole, so `"SELECT id FROM archive_" + table` is a read of `archive_{table}`.
 
 ## Where it stops
 
-- **A statement the pack can't read.** When the text is a parameter, or its table is a value no code sets, the pack records nothing. `BEGIN`, `SET` and anything else that touches no table give nothing either.
+- **A statement the pack can't read.** When the whole text is a parameter, the pack records nothing. `BEGIN`, `SET` and anything else that touches no table give nothing either.
 - **A schema change.** `CREATE TABLE` and `ALTER TABLE` read and write no rows, so a migration gives nothing unless it also inserts, updates or deletes.
 - **A name written more than once.** After `if active { query += " WHERE .." }`, or when one `query` variable is reused for a second statement, the pack reads neither version.
 - **A statement the SQL grammar rejects.** Some SQLite upserts and some long migrations can't be parsed, and they give nothing.

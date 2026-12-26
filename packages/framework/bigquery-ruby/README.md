@@ -41,7 +41,8 @@ This pack doesn't take any options.
 
 - Because Ruby has no parameter type annotations, a BigQuery client passed into a method as a parameter (`def run(bq)`) isn't traced back to `Google::Cloud::Bigquery` and records an unfollowed call instead of a table access.
 - `table.copy` and `table.extract` aren't matched, and non-SQL row writes (`insert`, `load`) don't extract individual column names from row hashes.
-- SQL queries whose table name comes from an unresolved parameter or runtime input, and DDL or transaction statements (`CREATE TABLE`, `BEGIN`, `COMMIT`), don't produce table accesses.
+- DDL or transaction statements (`CREATE TABLE`, `BEGIN`, `COMMIT`) don't produce table accesses.
+- A SQL query whose table name comes from an unresolved parameter or runtime input is recorded with a hole for the part suss can't read, such as `fct_{table}`, or with no table at all.
 
 ## More
 

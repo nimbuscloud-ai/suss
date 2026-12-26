@@ -30,6 +30,7 @@ end
 | `SELECT id, total FROM orders WHERE status = $1` | a read of `id` and `total` on `orders` filtered by `status` (paired in `suss check` when a Prisma schema contract is in the run) |
 | `conn.prepare(name, sql)`, `.async_prepare(...)`, `.sync_prepare(...)` | parses the SQL statement in the second argument for its table reads and writes |
 | `"SELECT name FROM accounts WHERE id = #{id}"` | resolves SQL constants across files and treats unsettled value interpolations as query parameters |
+| `"SELECT id FROM archive_#{table}"` with `table` from a caller | a read of `id` on `archive_{table}`, with a hole for the part suss can't read |
 
 ## Options
 
@@ -38,7 +39,7 @@ This pack doesn't take any options.
 ## What it can't read
 
 - Connections or SQL strings passed into a method as parameters (`def query(conn, sql)`) aren't traced, even when a caller in the run passes them.
-- Runtime table-name interpolations (`"SELECT * FROM #{table}"`) and statements that don't touch a table (`BEGIN`, `COMMIT`, `SET`) aren't recorded.
+- Statements that don't touch a table (`BEGIN`, `COMMIT`, `SET`) aren't recorded.
 - `conn.exec_prepared(...)` (suss records the `prepare` call and skips executions of it), `copy_data`, and large-object calls aren't read.
 - Every `pg` query in a run shares the default Postgres scope, even when an app opens connections to separate databases.
 

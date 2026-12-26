@@ -383,18 +383,6 @@
       "language": "typescript",
       "verdict": "in doubt",
       "detail": "orders read orders is unread"
-    },
-    {
-      "case": "table-unread-as-a-whole",
-      "language": "python",
-      "verdict": "missing",
-      "detail": "unknown caller orders missing"
-    },
-    {
-      "case": "table-unread-as-a-whole",
-      "language": "ruby",
-      "verdict": "missing",
-      "detail": "unknown caller orders missing"
     }
   ]
 }

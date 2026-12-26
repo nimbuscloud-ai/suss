@@ -665,11 +665,27 @@ describe("drizzle raw SQL", () => {
       effectsIn(`
         import { drizzle, sql } from "drizzle-orm";
         const db = drizzle({} as never);
-        export async function mystery(table: string) {
-          return db.execute(sql\`SELECT * FROM \${table}\`);
+        export async function mystery() {
+          return db.execute(sql\`REFRESH EVERYTHING\`);
         }
       `),
     ).toEqual([]);
+  });
+
+  it("keeps a read of a table a caller passes, under the parameter's name", () => {
+    const [effect] = effectsIn(`
+      import { drizzle, sql } from "drizzle-orm";
+      const db = drizzle({} as never);
+      export async function mystery(table: string) {
+        return db.execute(sql\`SELECT * FROM \${table}\`);
+      }
+    `);
+
+    expect(tableOf(effect)).toBe("{table}");
+    expect(interactionOf(effect)).toMatchObject({
+      kind: "read",
+      fields: ["*"],
+    });
   });
 
   it("reads a statement the source wrote as a plain string", () => {

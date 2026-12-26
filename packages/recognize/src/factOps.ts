@@ -108,8 +108,9 @@ function valueOpsRead(
   key: string,
   source: FactSource,
   read: ArgumentRead | null,
+  named: UnsettledName = "reference",
 ): ValueOps {
-  const value = new FactValue(key, source);
+  const value = new FactValue(key, source, named);
   const ops = source.extendValue?.(key, value) ?? value;
   keysOfValues.set(ops, key);
   if (read !== null) {
@@ -1029,6 +1030,8 @@ class FactValue implements ValueOps {
   constructor(
     private readonly key: string,
     private readonly facts: FactSource,
+    /** The most `name` says about a name nothing settles. */
+    private readonly named: UnsettledName,
   ) {
     facts.read(key);
   }
@@ -1043,7 +1046,10 @@ class FactValue implements ValueOps {
   }
 
   name(unsettled: UnsettledName): string | null {
-    return this.facts.nameOf(this.written(), unsettled);
+    return this.facts.nameOf(
+      this.written(),
+      this.named === "nothing" ? "nothing" : unsettled,
+    );
   }
 
   names(cap: number): readonly string[] | null {
@@ -1120,8 +1126,16 @@ class FactValue implements ValueOps {
     );
   }
 
+  /**
+   * A template another function returns interpolates that function's own
+   * parameters, and the callers of the unit with this call can't be asked
+   * about those.
+   */
   interpolated(): readonly ValueOps[] {
-    return this.holeKeys().map((hole) => factValueOps(hole, this.facts));
+    const named = this.shaped() === this.written() ? "reference" : "nothing";
+    return this.holeKeys().map((hole) =>
+      valueOpsRead(hole, this.facts, null, named),
+    );
   }
 
   evaluated(): string | number | boolean | null {
