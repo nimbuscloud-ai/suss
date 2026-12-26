@@ -43,6 +43,7 @@ import {
   evaluatedValueOf,
   FURTHER_HOLDERS_QUESTION,
   fallbackAroundOneUnder,
+  fileOfKey,
   type HandedInAt,
   type HeldQuestion,
   type HeldUses,
@@ -429,7 +430,7 @@ export class ResolutionStore {
   private readonly db = new Database();
   private readonly question = new OpenQuestion(this.db, RESOLUTION_PROGRAM);
   private readonly table: NodeTable;
-  private readonly fullyExtracted = new Set<string>();
+  private readonly fullyExtracted = new Map<string, SourceFile>();
   /** Files whose export statements alone are stated, for `declarationExportedAs`. */
   private readonly exportsStated = new Set<string>();
   private readonly seededValues = new Set<string>();
@@ -2071,9 +2072,7 @@ export class ResolutionStore {
     { takenOut = false }: HeldUsesOptions = {},
   ): Map<string, HeldUses> {
     const question = takenOut ? FURTHER_HOLDERS_QUESTION : HOLDERS_QUESTION;
-    const files = new Set(
-      keys.flatMap((key) => this.table.byId.get(key)?.getSourceFile() ?? []),
-    );
+    const files = new Set(keys.flatMap((key) => this.fileBehind(key) ?? []));
     try {
       for (const key of keys) {
         this.wantKey(question, key);
@@ -2087,6 +2086,14 @@ export class ResolutionStore {
     } finally {
       this.forgetQuery();
     }
+  }
+
+  /** No fact may mention a node yet, as with an app whose only use is a call inside a loop, so a file already read counts too. */
+  private fileBehind(key: string): SourceFile | undefined {
+    return (
+      this.table.byId.get(key)?.getSourceFile() ??
+      this.fullyExtracted.get(fileOfKey(key))
+    );
   }
 
   private askLocalUses(declaration: VariableDeclaration): ValueUses {
@@ -3342,7 +3349,7 @@ export class ResolutionStore {
       this.stale = true;
       extractFileFacts(this.db, this.table, sourceFile);
     }
-    this.fullyExtracted.add(filePath);
+    this.fullyExtracted.set(filePath, sourceFile);
 
     // The facts are read once, and every result that uses them depends on
     // the files they came from.

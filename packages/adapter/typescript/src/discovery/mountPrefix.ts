@@ -515,7 +515,7 @@ export function buildMountPrefixIndex(
 }
 
 function pluginMountCall(
-  { call, parent, parameter, prefix }: PluginMount,
+  { call, parent, parameter, prefix, changedAt }: PluginMount,
   resolution: ResolutionStore,
 ): MountCall {
   const callee = call.getExpression();
@@ -532,6 +532,7 @@ function pluginMountCall(
     childCalls: [],
     childFile: parameter.getSourceFile(),
     prefix,
+    ...(changedAt === undefined ? {} : { changedAt }),
     call,
     position: 0,
   };

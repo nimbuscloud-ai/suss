@@ -18,6 +18,8 @@ import { nodeId } from "../facts/extract.js";
 import { loadedFileOf, moduleLoadsOf } from "../facts/moduleLoads.js";
 import { exportedDeclarationsOf } from "../moduleExports.js";
 import { compareText } from "../shapes/typeText.js";
+import { type ChangePlace, placeOf } from "./listChanges.js";
+import { type ArgumentReader, mountReadersOf } from "./mountLoop.js";
 import {
   methodsRegisteredOn,
   registrationSubjectIdsOf,
@@ -27,7 +29,6 @@ import {
   objectLiteralOf,
   propertyOf,
   scalarValueOf,
-  stringValueOf,
   writtenNodeOf,
 } from "./resolveValue.js";
 import { spreadsSomethingUnread } from "./routeOptions.js";
@@ -54,6 +55,8 @@ export interface PluginMount {
   parameter: Node;
   /** Null when the call sets a prefix that doesn't read as a string. */
   prefix: string | null;
+  /** What may change the list this is read from before a loop registers its entries. */
+  changedAt?: ChangePlace;
 }
 
 export interface PluginApps {
@@ -175,28 +178,41 @@ export function findPluginApps(
             continue;
           }
 
-          const plugin = pluginAt(node, plugins, resolution);
-          if (plugin === null || !admit(plugin.parameter.getSourceFile())) {
-            continue;
+          const { readers, changedAt } = mountReadersOf(
+            node,
+            resolution,
+            partsReadPerEntry(node, plugins, resolution),
+          );
+          const registered = readers.flatMap((reader) => {
+            const plugin = pluginAt(node, plugins, reader, resolution);
+            return plugin !== null && admit(plugin.parameter.getSourceFile())
+              ? [{ ...plugin, reader }]
+              : [];
+          });
+          if (registered.length === readers.length && changedAt === undefined) {
+            followed.add(call);
           }
 
-          const { parameter, sharesApp } = plugin;
-          followed.add(call);
-          followedHere.add(nodeId(parameter));
-          resolution.noteGivenRoutable(parameter.getSourceFile());
-          resolution.extractFiles([parameter.getSourceFile()]);
-          const given = sharesApp ? app : { ...app, node: parameter };
-          resolution.noteGivenApp(parameter, given);
-          next.push({ key: nodeId(parameter), app: given });
-          if (!sharesApp) {
-            const known = mounts.get(pack.name) ?? [];
-            known.push({
-              call: node,
-              parent: app.node,
-              parameter,
-              prefix: prefixSetBy(node, plugins, resolution),
-            });
-            mounts.set(pack.name, known);
+          for (const { parameter, sharesApp, reader } of registered) {
+            followedHere.add(nodeId(parameter));
+            resolution.noteGivenRoutable(parameter.getSourceFile());
+            resolution.extractFiles([parameter.getSourceFile()]);
+            const given = sharesApp ? app : { ...app, node: parameter };
+            resolution.noteGivenApp(parameter, given);
+            next.push({ key: nodeId(parameter), app: given });
+            if (!sharesApp) {
+              const known = mounts.get(pack.name) ?? [];
+              known.push({
+                call: node,
+                parent: app.node,
+                parameter,
+                prefix: prefixSetBy(node, plugins, reader, resolution),
+                ...(changedAt === undefined
+                  ? {}
+                  : { changedAt: placeOf(changedAt) }),
+              });
+              mounts.set(pack.name, known);
+            }
           }
         }
       }
@@ -241,19 +257,44 @@ interface Plugin {
   sharesApp: boolean;
 }
 
+/**
+ * What a loop's entry may give in `register(fp(r.plugin), { prefix: r.prefix })`:
+ * the arguments, those of the wrapper, and the prefix in the options.
+ */
+function partsReadPerEntry(
+  call: CallExpression,
+  { targetPosition, optionsPosition, prefix }: PluginRegistration,
+  resolution: ResolutionStore,
+): Node[] {
+  const args = call.getArguments();
+  const target = args[targetPosition];
+  const options = args[optionsPosition];
+  const object =
+    options === undefined ? null : objectLiteralOf(options, resolution);
+  const written =
+    object === null ? null : propertyOf(object, prefix, resolution);
+  return [
+    ...args,
+    ...(Node.isCallExpression(target) ? target.getArguments() : []),
+    ...(written === null ? [] : [written]),
+  ];
+}
+
 /** The parameter a registered plugin gets its app in, or null for a plugin this can't follow into the project. */
 function pluginAt(
   call: CallExpression,
   plugins: PluginRegistration,
+  reader: ArgumentReader,
   resolution: ResolutionStore,
 ): Plugin | null {
-  const argument = call.getArguments()[plugins.targetPosition];
-  if (argument === undefined) {
+  const target = call.getArguments()[plugins.targetPosition];
+  if (target === undefined) {
     return null;
   }
 
+  const argument = reader.value(target);
   const value = defaultExportLoadedBy(argument, resolution) ?? argument;
-  const wrapped = wrappedPlugin(value, plugins, resolution);
+  const wrapped = wrappedPlugin(value, plugins, reader, resolution);
   const func = functionValueOf(wrapped?.plugin ?? value, resolution);
   const parameter = func === null ? undefined : appParameterOf(func, plugins);
   return parameter === undefined || !isProjectSource(parameter.getSourceFile())
@@ -296,6 +337,7 @@ function defaultExportLoadedBy(
 function wrappedPlugin(
   value: Node,
   { sharedBy, encapsulate }: PluginRegistration,
+  reader: ArgumentReader,
   resolution: ResolutionStore,
 ): { plugin: Node; sharesApp: boolean } | null {
   const written = writtenNodeOf(value, resolution) ?? value;
@@ -318,7 +360,7 @@ function wrappedPlugin(
       ? null
       : propertyOf(object, encapsulate, resolution);
   return {
-    plugin,
+    plugin: reader.value(plugin),
     sharesApp: setting === null || scalarValueOf(setting, resolution) !== true,
   };
 }
@@ -327,6 +369,7 @@ function wrappedPlugin(
 function prefixSetBy(
   call: CallExpression,
   { optionsPosition, prefix: key }: PluginRegistration,
+  reader: ArgumentReader,
   resolution: ResolutionStore,
 ): string | null {
   const options = call.getArguments()[optionsPosition];
@@ -334,7 +377,7 @@ function prefixSetBy(
     return "";
   }
 
-  const object = objectLiteralOf(options, resolution);
+  const object = objectLiteralOf(reader.value(options), resolution);
   if (object === null) {
     return null;
   }
@@ -344,7 +387,7 @@ function prefixSetBy(
     return spreadsSomethingUnread(object, resolution) ? null : "";
   }
 
-  const prefix = stringValueOf(written, resolution);
+  const prefix = reader.text(written).text;
   return prefix === null || prefix === "" || prefix.startsWith("/")
     ? prefix
     : `/${prefix}`;

@@ -86,10 +86,13 @@ const OBJECT_LISTINGS: Readonly<Record<string, "entries" | "values">> = {
 /**
  * One reader per entry for a call inside a loop over a list written out
  * in the project, and otherwise one that reads the call as it is written.
+ * `parts` are the expressions that may read off the entry, for a call
+ * with some of them inside an argument, as `{ prefix: r.prefix }` has.
  */
 export function mountReadersOf(
   call: CallExpression,
   resolution: ResolutionStore | undefined,
+  parts: readonly Node[] = call.getArguments(),
 ): MountReaders {
   const asWritten = writtenReader(resolution);
   const outsideALoop: MountReaders = {
@@ -102,8 +105,8 @@ export function mountReadersOf(
   }
 
   const reads = new Map<Node, LoopedRead>();
-  for (const argument of call.getArguments()) {
-    collectLoopedReads(argument, resolution, reads);
+  for (const part of parts) {
+    collectLoopedReads(part, resolution, reads);
   }
   const lists = new Set([...reads.values()].map((read) => read.over));
   const [over] = lists;
