@@ -534,7 +534,7 @@ describe("statements", () => {
       declare const input: boolean;
       declare const text: string;
       declare const row: { id: string };
-      declare function load(): void;
+      declare const load: () => void;
       function pick(flag: boolean) { ${body} }
       export const subject = pick(input);
     `);
