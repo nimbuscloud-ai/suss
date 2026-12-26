@@ -20,30 +20,29 @@ import {
   resolveRubyPack,
 } from "./extract.js";
 import { withoutIncludedPacks } from "./includedPacks.js";
-import { LANGUAGE_LABEL } from "./language.js";
+import { LANGUAGE_LABEL, LANGUAGES } from "./language.js";
 import { splitSpec } from "./packSpec.js";
 import { declaredReads, extractEntryFor } from "./projectRead.js";
 import { loadStubs, stubOverlayOf } from "./stubs.js";
 
-import type { PythonPack } from "@suss/adapter-python";
-import type { RubyPack } from "@suss/adapter-ruby";
-import type { PatternPack } from "@suss/extractor";
+import type { PackResolver } from "./extract.js";
 import type { Language } from "./language.js";
-import type { StubOverlay } from "./stubs.js";
 
-interface PackOf {
-  typescript: PatternPack;
-  python: PythonPack;
-  ruby: RubyPack;
-  /** suss can't explain how Go code resolves yet, so no question needs a Go pack. */
-  go: never;
-}
+/** What loads a pack for a why session. Null for a language suss can't explain yet, since no question needs its packs. */
+const PACK_RESOLVERS = {
+  typescript: resolveFramework,
+  python: resolvePythonPack,
+  ruby: resolveRubyPack,
+  go: null,
+} satisfies Record<Language, PackResolver<unknown> | null>;
 
-type LoadPack<L extends Language> = (
-  spec: string,
-  overlay: StubOverlay,
-  root: string,
-) => Promise<PackOf[L]>;
+type PackOf<L extends Language> =
+  (typeof PACK_RESOLVERS)[L] extends PackResolver<infer P> ? P : never;
+
+/** A value for each language suss can explain, and null for each it can't. */
+export type ForEachExplained<T> = {
+  readonly [L in Language]: [PackOf<L>] extends [never] ? null : T;
+};
 
 /** A pack a why session should have loaded and did not. */
 export interface UnloadedPack {
@@ -52,15 +51,15 @@ export interface UnloadedPack {
   readonly reason: string;
 }
 
+type PacksByLanguage = { readonly [L in Language]?: readonly PackOf<L>[] };
+
 export interface WhyPacks {
-  readonly packs: { readonly [L in Language]: readonly PackOf[L][] };
+  /** A language with none has no entry. */
+  readonly packs: PacksByLanguage;
   readonly unloaded: readonly UnloadedPack[];
 }
 
-export const NO_WHY_PACKS: WhyPacks = {
-  packs: { typescript: [], python: [], ruby: [], go: [] },
-  unloaded: [],
-};
+export const NO_WHY_PACKS: WhyPacks = { packs: {}, unloaded: [] };
 
 /** The packs an extraction of `root` loads when the command line gives none. */
 export async function whyPacksFor(root: string): Promise<WhyPacks> {
@@ -68,14 +67,14 @@ export async function whyPacksFor(root: string): Promise<WhyPacks> {
   const declarations = await builtinDeclarations();
   const overlay = await stubOverlayOf(loadStubs(root));
   const unloaded: UnloadedPack[] = [];
-  const load = async <L extends Language>(
-    language: L,
-    loadPack: LoadPack<L>,
-  ): Promise<PackOf[L][]> => {
-    const loaded: Array<{ spec: string; pack: PackOf[L] }> = [];
+  const load = async (
+    language: Language,
+    resolvePack: PackResolver<unknown>,
+  ): Promise<unknown[]> => {
+    const loaded: Array<{ spec: string; pack: unknown }> = [];
     for (const spec of extractEntryFor(reads, language)?.packs ?? []) {
       try {
-        const pack = await loadPack(packSpecFrom(root, spec), overlay, root);
+        const pack = await resolvePack(packSpecFrom(root, spec), overlay, root);
         loaded.push({ spec, pack });
       } catch (error) {
         unloaded.push({ language, spec, reason: firstLineOf(error) });
@@ -87,15 +86,15 @@ export async function whyPacksFor(root: string): Promise<WhyPacks> {
       declarations,
     ).map((one) => one.pack);
   };
-  return {
-    packs: {
-      typescript: await load("typescript", resolveFramework),
-      python: await load("python", resolvePythonPack),
-      ruby: await load("ruby", resolveRubyPack),
-      go: [],
-    },
-    unloaded,
-  };
+  const packs: Array<[Language, unknown[]]> = [];
+  for (const language of LANGUAGES) {
+    const resolvePack = PACK_RESOLVERS[language];
+    if (resolvePack !== null) {
+      packs.push([language, await load(language, resolvePack)]);
+    }
+  }
+  // Each language's packs came from the resolver its type is read from.
+  return { packs: Object.fromEntries(packs) as PacksByLanguage, unloaded };
 }
 
 /** One caveat for each pack in these languages that did not load. */

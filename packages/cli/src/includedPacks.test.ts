@@ -157,7 +157,7 @@ describe("a pack that another pack in the project includes", () => {
 
     const { packs, unloaded } = await whyPacksFor(dir);
 
-    expect(packs.python.map((pack) => pack.name)).toEqual(["sqlmodel"]);
+    expect(packs.python?.map((pack) => pack.name)).toEqual(["sqlmodel"]);
     expect(unloaded).toEqual([]);
   });
 

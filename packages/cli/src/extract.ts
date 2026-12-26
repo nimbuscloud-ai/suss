@@ -119,7 +119,6 @@ import {
 import { UsageError } from "./usageError.js";
 
 import type { GoProjectPack } from "@suss/adapter-go";
-import type { GoProject } from "@suss/adapter-go/project-files";
 import type { PythonPack, UnreadManifest } from "@suss/adapter-python";
 import type { RubyPack } from "@suss/adapter-ruby";
 import type {
@@ -944,7 +943,7 @@ function assertPackLanguage(name: string, language: Language): void {
  * run reads. When the options did not come from a config file, a pack
  * resolves a relative path option against that directory.
  */
-type PackResolver<T> = (
+export type PackResolver<T> = (
   spec: string,
   stubOverlay?: StubOverlay,
   projectRoot?: string,
@@ -1502,28 +1501,111 @@ function folderWithoutFile(
     : whyFolderIsLeftOut(walkedDirectory, tsconfig);
 }
 
-async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
+/** What a run in any language but TypeScript hands its adapter. */
+interface AdapterInput<P> {
+  readonly packs: P[];
+  readonly gapHandling?: NonNullable<ExtractOptions["gaps"]>;
+  readonly onTiming: (report: TimingReport) => void;
+  readonly onExtractionReport: (report: ExtractionReport) => void;
+  readonly onCacheDiagnostic: (diagnostic: CacheDiagnostic) => void;
+}
+
+/** What only some languages' runs return. A run in another language leaves these out. */
+type OfSomeLanguages = "unreadManifests" | "unreadFiles" | "testFilesLeftOut";
+
+type LanguageRead = Pick<LanguageRun, "summaries" | "filesRead" | "unread"> &
+  Partial<Pick<LanguageRun, OfSomeLanguages>>;
+
+/**
+ * How a run reads one language. TypeScript has a function of its own,
+ * because its root comes from a tsconfig and it keeps its adapter from
+ * one run to the next.
+ */
+interface LanguageReader<P> {
+  readonly resolvePack: PackResolver<P>;
+  /** Whether a pack finds units to summarize, rather than only calls inside them. */
+  readonly findsUnits: (pack: P) => boolean;
+  readonly read: (
+    runOptions: LanguageRunOptions,
+    input: AdapterInput<P>,
+  ) => Promise<LanguageRead>;
+}
+
+function runWith<P>(
+  language: Language,
+  { resolvePack, findsUnits, read }: LanguageReader<P>,
+): (runOptions: LanguageRunOptions) => Promise<LanguageRun> {
+  return async (runOptions) => {
+    const { options, root } = runOptions;
+    const stubOverlay = await stubOverlayOf(loadStubs(root));
+    const testFiles = testFilesFor(options);
+    const { configured, ...packConfig } = await packsToReadWith(
+      options.frameworks,
+      language,
+      root,
+    );
+    const packs = await Promise.all(
+      configured.map((one) => resolvePack(one, stubOverlay, root, testFiles)),
+    );
+    const reports = clearReports({}, {});
+    const found = await read(runOptions, {
+      packs,
+      ...(options.gaps !== undefined ? { gapHandling: options.gaps } : {}),
+      onTiming: (report) => {
+        reports.timing = report;
+      },
+      onExtractionReport: (report) => {
+        reports.extraction = report;
+      },
+      onCacheDiagnostic: (diagnostic) => {
+        reports.cache = diagnostic;
+      },
+    });
+    return {
+      unreadManifests: [],
+      unreadFiles: [],
+      testFilesLeftOut: 0,
+      ...found,
+      root,
+      recognizersOnly: packs.length > 0 && !packs.some(findsUnits),
+      timingReport: reports.timing,
+      extractionReport: reports.extraction,
+      cacheDiagnostic: reports.cache,
+      packsNeedingConfig: packConfig.needs,
+      packPathsMissing: packConfig.missingPaths,
+      tsconfigProblems: [],
+      folderLeftOut: null,
+      ...NO_JAVASCRIPT_OUTSIDE,
+      packSides: packConfig.sides,
+    };
+  };
+}
+
+/** What the adapters that take a list of files and keep a cache are told about the run. */
+function cachedReadOptions(runOptions: LanguageRunOptions) {
+  const { options, root, cachePlace } = runOptions;
+  return {
+    projectRoot: root,
+    modules: projectModules(root),
+    skipFailedFiles: skipsFailedFiles(options),
+    ...cacheSettingFor(cachePlace),
+    ...cacheListenersOf(runOptions, root),
+  };
+}
+
+async function readPython(
+  runOptions: LanguageRunOptions,
+  input: AdapterInput<PythonPack>,
+): Promise<LanguageRead> {
   const {
     extractPythonProject,
     findPythonFiles,
     keptPythonParses,
     parsePythonAhead,
   } = await LANGUAGE_ADAPTERS.python();
-  const stubOverlay = await stubOverlayOf(loadStubs(runOptions.root));
-  const testFiles = testFilesFor(runOptions.options);
-  const { configured, ...packConfig } = await packsToReadWith(
-    runOptions.options.frameworks,
-    "python",
-    runOptions.root,
-  );
-  const packs = await Promise.all(
-    configured.map((one) =>
-      resolvePythonPack(one, stubOverlay, runOptions.root, testFiles),
-    ),
-  );
   // Each checked-out submodule becomes an import root, or imports into
   // the shared framework inside it do not resolve.
-  const submodules = runOptions.submodules;
+  const { root, submodules } = runOptions;
   const files = filesToRead(runOptions, findPythonFiles, submodules);
   const keptParses = keptParsesFor(
     runOptions,
@@ -1532,55 +1614,18 @@ async function runPython(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     keptPythonParses,
     parsePythonAhead,
   );
-
-  let timingReport: TimingReport | null = null;
-  let extractionReport: ExtractionReport | null = null;
-  let cacheDiagnostic: CacheDiagnostic | null = null;
   const { summaries, roots, unread, unreadManifests } =
     await extractPythonProject({
+      ...input,
+      ...cachedReadOptions(runOptions),
       files,
-      packs,
       ...(keptParses !== undefined ? { keptParses } : {}),
       additionalRoots: submodules
         .filter((submodule) => submodule.checkedOut)
         .map((submodule) => submodule.directory),
-      projectRoot: runOptions.root,
-      modules: projectModules(runOptions.root),
-      skipFailedFiles: skipsFailedFiles(runOptions.options),
-      ...(runOptions.options.gaps !== undefined
-        ? { gapHandling: runOptions.options.gaps }
-        : {}),
-      ...cacheSettingFor(runOptions.cachePlace),
-      ...cacheListenersOf(runOptions, runOptions.root),
-      onTiming: (report) => {
-        timingReport = report;
-      },
-      onExtractionReport: (report) => {
-        extractionReport = report;
-      },
-      onCacheDiagnostic: (diagnostic) => {
-        cacheDiagnostic = diagnostic;
-      },
     });
-  process.stderr.write(
-    formatUnreadManifests(unreadManifests, runOptions.root, roots),
-  );
-  return languageRun({
-    summaries,
-    root: runOptions.root,
-    filesRead: files.length,
-    recognizersOnly:
-      packs.length > 0 &&
-      packs.every(
-        (p) => p.discovery.length === 0 && (p.tests ?? []).length === 0,
-      ),
-    timingReport,
-    extractionReport,
-    cacheDiagnostic,
-    packConfig,
-    unread,
-    unreadManifests,
-  });
+  process.stderr.write(formatUnreadManifests(unreadManifests, root, roots));
+  return { summaries, filesRead: files.length, unread, unreadManifests };
 }
 
 /** Empty when every manifest was read. */
@@ -1600,21 +1645,12 @@ export function formatUnreadManifests(
     .join("");
 }
 
-async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
+async function readRuby(
+  runOptions: LanguageRunOptions,
+  input: AdapterInput<RubyPack>,
+): Promise<LanguageRead> {
   const { extractRubyProject, findRubyFiles, keptRubyParses, parseRubyAhead } =
     await LANGUAGE_ADAPTERS.ruby();
-  const stubOverlay = await stubOverlayOf(loadStubs(runOptions.root));
-  const testFiles = testFilesFor(runOptions.options);
-  const { configured, ...packConfig } = await packsToReadWith(
-    runOptions.options.frameworks,
-    "ruby",
-    runOptions.root,
-  );
-  const packs = await Promise.all(
-    configured.map((one) =>
-      resolveRubyPack(one, stubOverlay, runOptions.root, testFiles),
-    ),
-  );
   // findRubyFiles skips .git directories but still walks the rest of a
   // nested repository, so filesToRead drops those files.
   const files = filesToRead(runOptions, findRubyFiles, runOptions.submodules);
@@ -1625,110 +1661,67 @@ async function runRuby(runOptions: LanguageRunOptions): Promise<LanguageRun> {
     keptRubyParses,
     parseRubyAhead,
   );
-  let timingReport: TimingReport | null = null;
-  let extractionReport: ExtractionReport | null = null;
-  let cacheDiagnostic: CacheDiagnostic | null = null;
   const { summaries, unread } = await extractRubyProject({
+    ...input,
+    ...cachedReadOptions(runOptions),
     files,
-    packs,
     ...(keptParses !== undefined ? { keptParses } : {}),
-    projectRoot: runOptions.root,
-    modules: projectModules(runOptions.root),
-    skipFailedFiles: skipsFailedFiles(runOptions.options),
-    ...(runOptions.options.gaps !== undefined
-      ? { gapHandling: runOptions.options.gaps }
-      : {}),
-    ...cacheSettingFor(runOptions.cachePlace),
-    ...cacheListenersOf(runOptions, runOptions.root),
-    onTiming: (report) => {
-      timingReport = report;
-    },
-    onExtractionReport: (report) => {
-      extractionReport = report;
-    },
-    onCacheDiagnostic: (diagnostic) => {
-      cacheDiagnostic = diagnostic;
-    },
   });
-  return languageRun({
-    summaries,
-    root: runOptions.root,
-    filesRead: files.length,
-    recognizersOnly:
-      packs.length > 0 &&
-      packs.every(
-        (p) =>
-          p.discovery.length === 0 &&
-          (p.tests ?? []).length === 0 &&
-          (p.testClasses ?? []).length === 0,
-      ),
-    timingReport,
-    extractionReport,
-    cacheDiagnostic,
-    packConfig,
-    unread,
-  });
+  return { summaries, filesRead: files.length, unread };
 }
 
-async function runGo(runOptions: LanguageRunOptions): Promise<LanguageRun> {
-  const { options, root } = runOptions;
-  const { extractGoProject } = await LANGUAGE_ADAPTERS.go();
-  const stubOverlay = await stubOverlayOf(loadStubs(root));
-  const { configured, ...packConfig } = await packsToReadWith(
-    options.frameworks,
-    "go",
-    root,
-  );
-  const packs = await Promise.all(
-    configured.map((one) => resolveGoPack(one, stubOverlay, root)),
-  );
-  const asked = goFilesToRead(runOptions);
-  const project = withoutTestFiles(asked);
-  process.stderr.write(formatUnreadGoManifests(project.unread));
-  if (projectModules(root).length > 0) {
-    process.stderr.write(
-      "[suss] suss.json lists modules, and suss doesn't use them for Go yet.\n",
-    );
-  }
+/** The files and the manifests an adapter finds under a folder by itself. */
+interface FoundProject {
+  readonly root: string;
+  readonly files: ReadonlyArray<{ readonly path: string }>;
+  readonly unread: LanguageRun["unreadManifests"];
+}
 
-  let timingReport: TimingReport | null = null;
-  let extractionReport: ExtractionReport | null = null;
-  const { summaries, unread, unreadFiles } = await extractGoProject({
-    project,
-    packs,
-    ...(options.gaps !== undefined ? { gapHandling: options.gaps } : {}),
-    onTiming: (report) => {
-      timingReport = report;
-    },
-    onExtractionReport: (report) => {
-      extractionReport = report;
-    },
-  });
-  return languageRun({
-    summaries,
-    root,
-    filesRead: project.files.length,
-    recognizersOnly:
-      packs.length > 0 &&
-      packs.every(
-        (one) =>
-          (one.routes ?? []).length === 0 &&
-          (one.requestRecognizers ?? []).length === 0,
-      ),
-    timingReport,
-    extractionReport,
-    cacheDiagnostic: null,
-    packConfig,
-    unread,
-    unreadManifests: project.unread,
-    unreadFiles,
-    testFilesLeftOut: asked.files.length - project.files.length,
-  });
+/** How the CLI reads a language whose adapter finds a project's modules and files itself. */
+interface ProjectAdapter<Project extends FoundProject, P> {
+  readonly discover: (root: string) => Project;
+  readonly withFiles: (
+    project: Project,
+    keeps: (file: { readonly path: string }) => boolean,
+  ) => Project;
+  readonly withoutTestFiles: (project: Project) => Project;
+  readonly extract: (
+    input: AdapterInput<P> & { readonly project: Project },
+  ) => Promise<Pick<LanguageRun, "summaries" | "unread" | "unreadFiles">>;
+  /** Which files it reads, for the message about a file it doesn't. */
+  readonly reads: string;
+}
+
+function readProject<Project extends FoundProject, P>(
+  language: Language,
+  adapter: ProjectAdapter<Project, P>,
+): LanguageReader<P>["read"] {
+  return async (runOptions, input) => {
+    const asked = projectFilesToRead(runOptions, language, adapter);
+    const project = adapter.withoutTestFiles(asked);
+    process.stderr.write(formatPartlyReadManifests(project.unread));
+    if (projectModules(runOptions.root).length > 0) {
+      process.stderr.write(
+        `[suss] suss.json lists modules, and suss doesn't use them for ${LANGUAGE_LABEL[language]} yet.\n`,
+      );
+    }
+
+    return {
+      ...(await adapter.extract({ ...input, project })),
+      filesRead: project.files.length,
+      unreadManifests: project.unread,
+      testFilesLeftOut: asked.files.length - project.files.length,
+    };
+  };
 }
 
 /** The project under the run's folder, with only the files the run asked for, tests included. */
-function goFilesToRead(runOptions: LanguageRunOptions): GoProject {
-  const found = discoverGoProject(runOptions.root);
+function projectFilesToRead<Project extends FoundProject, P>(
+  runOptions: LanguageRunOptions,
+  language: Language,
+  { discover, withFiles, reads }: ProjectAdapter<Project, P>,
+): Project {
+  const found = discover(runOptions.root);
   const wanted = new Set(
     filesToRead(
       runOptions,
@@ -1742,14 +1735,14 @@ function goFilesToRead(runOptions: LanguageRunOptions): GoProject {
   const missing = [...wanted].filter((file) => !listed.has(file));
   if (missing.length > 0) {
     throw new UsageError(
-      `suss can't read ${listOf(missing)} as part of the Go project in ${found.root}. It reads the .go files under that folder, and leaves out the folders the go command leaves out, such as vendor.`,
+      `suss can't read ${listOf(missing)} as part of the ${LANGUAGE_LABEL[language]} project in ${found.root}. ${reads}`,
     );
   }
   return project;
 }
 
-/** Empty when every go.mod and go.work was read. */
-function formatUnreadGoManifests(unread: GoProject["unread"]): string {
+/** Empty when every manifest was read. */
+function formatPartlyReadManifests(unread: FoundProject["unread"]): string {
   return unread
     .map(
       ({ where, reason }) =>
@@ -1785,48 +1778,40 @@ function keptParsesFor<P>(
   return held.parses;
 }
 
-/** What only some languages' runs return. A run in another language leaves these out. */
-type OfSomeLanguages = "unreadManifests" | "unreadFiles" | "testFilesLeftOut";
-
-/** A run in a language that has no tsconfig. */
-function languageRun({
-  packConfig,
-  ...run
-}: Omit<
-  LanguageRun,
-  | "packsNeedingConfig"
-  | "packPathsMissing"
-  | "tsconfigProblems"
-  | "folderLeftOut"
-  | keyof JavaScriptOutsideTsconfig
-  | "packSides"
-  | OfSomeLanguages
-> &
-  Partial<Pick<LanguageRun, OfSomeLanguages>> & {
-    packConfig: PacksOfRun;
-  }): LanguageRun {
-  return {
-    unreadManifests: [],
-    unreadFiles: [],
-    testFilesLeftOut: 0,
-    ...run,
-    packsNeedingConfig: packConfig.needs,
-    packPathsMissing: packConfig.missingPaths,
-    tsconfigProblems: [],
-    folderLeftOut: null,
-    ...NO_JAVASCRIPT_OUTSIDE,
-    packSides: packConfig.sides,
-  };
-}
-
 const RUN_BY_LANGUAGE: Record<
   Language,
   (options: LanguageRunOptions) => Promise<LanguageRun>
 > = {
   typescript: runTypeScript,
-  python: runPython,
-  ruby: runRuby,
-  go: runGo,
+  python: runWith("python", {
+    resolvePack: resolvePythonPack,
+    findsUnits: (pack) =>
+      pack.discovery.length > 0 || (pack.tests ?? []).length > 0,
+    read: readPython,
+  }),
+  ruby: runWith("ruby", {
+    resolvePack: resolveRubyPack,
+    findsUnits: (pack) =>
+      pack.discovery.length > 0 ||
+      (pack.tests ?? []).length > 0 ||
+      (pack.testClasses ?? []).length > 0,
+    read: readRuby,
+  }),
+  go: runWith("go", {
+    resolvePack: resolveGoPack,
+    findsUnits: (pack) =>
+      (pack.routes ?? []).length > 0 ||
+      (pack.requestRecognizers ?? []).length > 0,
+    read: readProject("go", {
+      discover: discoverGoProject,
+      withFiles,
+      withoutTestFiles,
+      extract: async (input) =>
+        (await LANGUAGE_ADAPTERS.go()).extractGoProject(input),
+      reads:
+        "It reads the .go files under that folder, and leaves out the folders the go command leaves out, such as vendor.",
+    }),
+  }),
 };
 
 export function languageOfRun(options: ExtractOptions): Language {

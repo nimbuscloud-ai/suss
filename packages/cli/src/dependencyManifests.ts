@@ -614,20 +614,40 @@ export function readGoDependencies(root: string): DeclaredDependencies {
   }
 
   const project = discoverGoProject(root);
+  return declaredByModules(project, project.modules, {
+    moduleOf: (file) => file.module,
+    manifestOf: (module) => path.join(module.root, "go.mod"),
+    librariesOf: (module) =>
+      [...module.requires.keys()].filter((name) => !module.indirect.has(name)),
+  });
+}
+
+/** How to read what a module declares, in a language whose adapter finds the module of each file. */
+interface ModuleReader<File, Module> {
+  readonly moduleOf: (file: File) => Module | null;
+  readonly manifestOf: (module: Module) => string;
+  readonly librariesOf: (module: Module) => readonly string[];
+}
+
+/** What a project's modules declare, without the ones that only have test code. */
+function declaredByModules<File extends { readonly testCode: unknown }, Module>(
+  project: {
+    readonly root: string;
+    readonly files: readonly File[];
+    readonly unread: ReadonlyArray<{ where: string; reason: string }>;
+  },
+  modules: readonly Module[],
+  { moduleOf, manifestOf, librariesOf }: ModuleReader<File, Module>,
+): DeclaredDependencies {
   const shipped = new Set(
-    project.files
-      .filter((file) => file.testCode === null)
-      .map((file) => file.module),
+    project.files.filter((file) => file.testCode === null).map(moduleOf),
   );
   return {
-    named: project.modules
+    named: modules
       .filter((module) => shipped.has(module))
       .flatMap((module) => {
-        const manifest = path.join(module.root, "go.mod");
-        const where = path.relative(project.root, manifest);
-        return [...module.requires.keys()]
-          .filter((name) => !module.indirect.has(name))
-          .map((name) => ({ name, where }));
+        const where = path.relative(project.root, manifestOf(module));
+        return librariesOf(module).map((name) => ({ name, where }));
       }),
     unread: project.unread.map(({ where, reason }) => ({
       where,
