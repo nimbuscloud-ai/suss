@@ -192,6 +192,22 @@ describe("what gets out of the handlers around a call", () => {
   });
 
   it.each([
+    ["maybe", "continue;"],
+    ["maybe", "break;"],
+    ["maybe", "if (given) break;"],
+    ["yes", ""],
+    ["no", "return 1;"],
+  ])(
+    "lets %s out of a catch in a loop that keeps the error, then runs %j",
+    (expected, end) => {
+      const loop = `for (const x of items) { try { await read(); } catch (e) { err = e; ${end} } }`;
+      expect(
+        leaves(`let err: unknown;\n${loop}\nif (err) throw err;\nreturn 1;`),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
     ["yes", "try { return read(); } catch { return 1; }"],
     ["yes", "try { read(); } catch { return 1; }"],
     ["no", "try { await read(); } catch { return 1; }"],

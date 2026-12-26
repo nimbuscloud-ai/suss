@@ -411,6 +411,7 @@ function raisedAgainIn(
     ...lowerPythonBody(body, [...again, ...otherEnds], new NodeSet(ended)),
     again,
     otherEnds,
+    goesOn: (end) => LOOP_EXITS.has(end.type),
     // After `e = wrap(e)`, a `raise e` may or may not raise what was caught.
     unsure: (raise) =>
       clausesAround(raise, body, facts).length > 0 ||
