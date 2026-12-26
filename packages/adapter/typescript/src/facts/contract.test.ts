@@ -155,8 +155,6 @@ const SOURCES: Record<string, CaseFiles> = {
 /** The cases this adapter meets another way, and why. */
 const KNOWN = {
   known: {
-    "a function written into a table under a computed key":
-      "extraction is lazy, so the store reads the writes into a table when a call through that table is asked about, and file extraction states none",
     "a template string with a hole":
       "extraction is lazy, so the value in a hole gets its facts when a question reaches it, and file extraction states only its key",
     "a function comparing its two parameters":

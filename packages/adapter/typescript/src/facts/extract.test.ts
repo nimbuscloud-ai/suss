@@ -421,8 +421,11 @@ describe("what a class's bodies store on the receiver", () => {
       ].join("\n"),
     });
 
-    expect(rows(db, table, "storesProperty").map((row) => row[2])).toEqual([
-      "second()",
+    expect(
+      rows(db, table, "storesProperty").map((row) => row.slice(2)),
+    ).toEqual([
+      ["first()", "unplaced"],
+      ["second()", "receiver"],
     ]);
   });
 });
@@ -524,6 +527,61 @@ describe("a property written through a name", () => {
     ]);
   });
 
+  it("is unplaced through a call, an entry, a cast, or a name written as a string", () => {
+    expect(
+      storesOf("unplaced", [
+        ...job,
+        "declare function getApp(): any;",
+        "declare const handlers: any[];",
+        "const box: any = {};",
+        "export function setup() {",
+        "  getApp().save = first();",
+        "  handlers[0].save = first();",
+        "  (globalThis as any).save = first();",
+        '  box["save"] = first();',
+        "}",
+        "box.first = box.second = second();",
+      ]),
+    ).toEqual([
+      ["getApp()", "save", "first()", "unplaced"],
+      ["handlers[0]", "save", "first()", "unplaced"],
+      ["globalThis", "save", "first()", "unplaced"],
+      ["box", "save", "first()", "unplaced"],
+    ]);
+  });
+
+  it("is unplaced through this when the class's field doesn't settle on it", () => {
+    expect(
+      storesOf("unplaced", [
+        ...job,
+        "export class Page {",
+        "  total = 0;",
+        "  constructor() { this.total = first(); }",
+        "  turn() {",
+        "    if (slow) { this.total = first(); } else { this.total = second(); }",
+        "  }",
+        "}",
+        "export function Legacy(this: any) { this.total = second(); }",
+      ]).map((row) => row.slice(1)),
+    ).toEqual([
+      ["total", "first()", "unplaced"],
+      ["total", "second()", "unplaced"],
+      ["total", "second()", "unplaced"],
+    ]);
+  });
+
+  it("goes under a key when the program computes the name", () => {
+    const { db, table } = factsFor({
+      "/mod.ts": [
+        ...job,
+        "export function register(box: any, name: string) {",
+        "  box[name] = first();",
+        "}",
+      ].join("\n"),
+    });
+    expect(rows(db, table, "holdsUnderKey")).toEqual([["box", "first()"]]);
+  });
+
   it("is unplaced for each of two writes that a branch decides between", () => {
     expect(
       storesOf("unplaced", [
@@ -541,6 +599,8 @@ describe("a property written through a name", () => {
         "job.retries = first();",
         "exports.first = first;",
         "module.exports.second = second;",
+        'exports["third"] = second;',
+        "module.exports = first;",
         "const next = new ReportJob();",
         "next.retries += 1;",
       ]),

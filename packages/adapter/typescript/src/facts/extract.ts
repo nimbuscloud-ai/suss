@@ -85,9 +85,11 @@ import {
   type FieldDeclaration,
   isWrittenAgain,
   keepsWhatCallersPass,
+  type MemberWritten,
   namedStoresOf,
   notePropertyWrite,
   storesToField,
+  type UnplacedStore,
   unplacedStoresOf,
   valuesOfEachWrite,
   writesToBinding,
@@ -2501,6 +2503,50 @@ function emitFieldStores(
   }
 }
 
+/** The values `emitFieldStores` states for each class, so a write that puts one of them there isn't stated a second time. */
+const valuesInFields = new WeakMap<ClassDeclaration, ReadonlySet<Node>>();
+
+function valuesInFieldsOf(declaration: ClassDeclaration): ReadonlySet<Node> {
+  const known = valuesInFields.get(declaration);
+  if (known !== undefined) {
+    return known;
+  }
+  const fields = [
+    ...declaration.getProperties(),
+    ...parameterProperties(declaration),
+  ];
+  const found = new Set(
+    fields
+      .flatMap(storesToField)
+      .map(({ values, inOrder }) => settledWrite(values, inOrder))
+      .filter((value) => value !== null),
+  );
+  valuesInFields.set(declaration, found);
+  return found;
+}
+
+/** Whether a fact about an export or a field of the class already says where this write puts its value. */
+function isStatedElsewhere({ target, value }: UnplacedStore): boolean {
+  const receiver = target.getExpression();
+  if (Node.isThisExpression(receiver)) {
+    const declaration = receiver.getFirstAncestor(Node.isClassDeclaration);
+    return (
+      declaration !== undefined && valuesInFieldsOf(declaration).has(value)
+    );
+  }
+  return (
+    isOwnExportsObject(target) ||
+    (isOwnExportsObject(receiver) && nameWritten(target) !== null)
+  );
+}
+
+/** The name a write puts its value under, or null for one the program computes. */
+function nameWritten(target: MemberWritten): string | null {
+  return Node.isPropertyAccessExpression(target)
+    ? target.getName()
+    : literalIndexOf(target.getArgumentExpression());
+}
+
 /** What a body leaves in each property it writes through a name, and what it writes somewhere else. */
 function emitPropertyStores(
   db: Database,
@@ -2508,25 +2554,42 @@ function emitPropertyStores(
   writes: BodyPropertyWrites,
 ): void {
   const named = namedStoresOf(writes);
-  // An export has a fact of its own.
-  const unplaced = unplacedStoresOf(writes, named).filter(
-    ({ receiver }) => !isOwnExportsObject(receiver),
-  );
-  for (const [stores, kind] of [
-    [named, NAMED_STORE_NAME],
-    [unplaced, UNPLACED_STORE_NAME],
-  ] as const) {
-    for (const { receiver, property, value } of stores) {
-      fact(
-        db,
-        "storesProperty",
-        emitValue(db, table, receiver),
-        property,
-        emitValue(db, table, value),
-        kind,
-      );
+  for (const { receiver, property, value } of named) {
+    fact(
+      db,
+      "storesProperty",
+      emitValue(db, table, receiver),
+      property,
+      emitValue(db, table, value),
+      NAMED_STORE_NAME,
+    );
+  }
+
+  for (const store of unplacedStoresOf(writes, named)) {
+    if (!isStatedElsewhere(store)) {
+      const { target, value } = store;
+      emitUnplacedStore(db, table, target, emitValue(db, table, value));
     }
   }
+}
+
+/**
+ * `getApp().save = save` or `box[name] = save`: a value written to an
+ * object the source doesn't settle on, under a name when it writes one.
+ */
+export function emitUnplacedStore(
+  db: Database,
+  table: NodeTable,
+  target: MemberWritten,
+  value: string,
+): void {
+  const object = emitValue(db, table, target.getExpression());
+  const name = nameWritten(target);
+  if (name === null) {
+    fact(db, "holdsUnderKey", object, value);
+    return;
+  }
+  fact(db, "storesProperty", object, name, value, UNPLACED_STORE_NAME);
 }
 
 /** A collector for the property writes of the body `statements` belongs to. */
@@ -3111,7 +3174,9 @@ function emitTopLevelStatements(
     if (Node.isExpressionStatement(statement)) {
       const expression = statementExpressionOf(statement);
       emitStatementCall(db, table, expression);
-      notePropertyWrite(writes, expression);
+      for (const assignment of assignmentsChained(expression)) {
+        notePropertyWrite(writes, assignment);
+      }
       emitExitCodeWrite(db, table, expression);
       emitWatchedWrite(db, table, expression);
       continue;
@@ -3224,6 +3289,14 @@ function statementExpressionOf(statement: ExpressionStatement): Expression {
   return Node.isVoidExpression(expression)
     ? peelValue(expression.getExpression())
     : expression;
+}
+
+/** Each assignment of `app.save = box.save = save`, or none for an expression that isn't one. */
+function assignmentsChained(expression: Expression): BinaryExpression[] {
+  return Node.isBinaryExpression(expression) &&
+    isAssignmentOperator(expression.getOperatorToken().getKind())
+    ? [expression, ...assignmentsChained(peelValue(expression.getRight()))]
+    : [];
 }
 
 /** The statements at the top of a file that run code under them in place. */

@@ -17,10 +17,17 @@ import { isFunctionRoot } from "../discovery/shared.js";
 import { memberNameOf } from "../walk/propertyName.js";
 import { climbValue } from "../walk/unwrap.js";
 import { isWrittenAgain } from "./assignments.js";
-import { emitValue, factKeyOf, nodeId, referencedSymbol } from "./extract.js";
+import {
+  emitUnplacedStore,
+  emitValue,
+  factKeyOf,
+  nodeId,
+  referencedSymbol,
+} from "./extract.js";
 
 import type { Database } from "@suss/datalog";
 import type { Expression, VariableDeclaration } from "ts-morph";
+import type { MemberWritten } from "./assignments.js";
 import type { NodeTable } from "./extract.js";
 
 function fact(db: Database, relation: string, ...tuple: string[]): void {
@@ -378,17 +385,11 @@ function emitBinary(
     return;
   }
   const target = parent.getLeft();
-  if (Node.isPropertyAccessExpression(target)) {
-    emitUnplacedStore(db, table, target, key);
-    return;
-  }
-  if (Node.isElementAccessExpression(target)) {
-    fact(
-      db,
-      "holdsUnderKey",
-      emitValue(db, table, target.getExpression()),
-      key,
-    );
+  if (
+    Node.isPropertyAccessExpression(target) ||
+    Node.isElementAccessExpression(target)
+  ) {
+    emitMemberWrite(db, table, target, key);
     return;
   }
   emitNameWrite(db, table, operand, key, target);
@@ -398,19 +399,20 @@ function emitBinary(
  * `holder.app = app`, `globalThis.app = app`, `module.exports = app`. A
  * write the body's settled stores already put on an object stays as it is.
  */
-function emitUnplacedStore(
+function emitMemberWrite(
   db: Database,
   table: NodeTable,
-  target: Node & { getExpression(): Expression; getName(): string },
+  target: MemberWritten,
   key: string,
 ): void {
   const object = emitValue(db, table, target.getExpression());
-  const property = target.getName();
-  const placed = db
-    .lookup("storesProperty", 2, key)
-    .some((row) => row[0] === object && row[1] === property);
+  const placed =
+    Node.isPropertyAccessExpression(target) &&
+    db
+      .lookup("storesProperty", 2, key)
+      .some((row) => row[0] === object && row[1] === target.getName());
   if (!placed) {
-    fact(db, "storesProperty", object, property, key, UNPLACED_STORE_NAME);
+    emitUnplacedStore(db, table, target, key);
   }
 }
 

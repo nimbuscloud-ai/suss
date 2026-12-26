@@ -823,20 +823,28 @@ const OWN_BODY_KINDS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.ClassDeclaration,
 ]);
 
+/** What a write to a property or an entry has on its left: `client.timeout`, `getApp().save` or `box[name]`. */
+export type MemberWritten = PropertyAccessExpression | ElementAccessExpression;
+
+/** One write to a property or an entry. */
+export interface PropertyWrite {
+  assignment: BinaryExpression;
+  target: MemberWritten;
+}
+
 /**
- * The writes one body makes to a property of a name, `client.timeout = 5`,
- * or of something read off one, `app.locals.save = save`, noted by the
- * walk that already visits the body. `owner` is the function or file the
- * body belongs to, and `statements` is the list its own statements are
- * written in.
+ * The writes one body makes to a property or an entry of anything, noted
+ * by the walk that already visits the body. `owner` is the function or
+ * file the body belongs to, and `statements` is the list its own
+ * statements are written in.
  */
 export interface BodyPropertyWrites {
   owner: Node;
   statements: Node;
-  found: BinaryExpression[];
+  found: PropertyWrite[];
 }
 
-/** Notes the node when it writes a property of a name, or of something read off one. */
+/** Notes the node when it writes a property or an entry. */
 export function notePropertyWrite(
   writes: BodyPropertyWrites,
   node: Node,
@@ -847,16 +855,9 @@ export function notePropertyWrite(
   ) {
     return;
   }
-  const target = node.getLeft();
-  if (!Node.isPropertyAccessExpression(target)) {
-    return;
-  }
-  const receiver = target.getExpression();
-  if (
-    Node.isIdentifier(receiver) ||
-    Node.isPropertyAccessExpression(receiver)
-  ) {
-    writes.found.push(node);
+  const target = peelSyntax(node.getLeft());
+  if (isMemberAccess(target)) {
+    writes.found.push({ assignment: node, target });
   }
 }
 
@@ -877,9 +878,11 @@ export interface NamedStore {
  * the same value. Otherwise they are unplaced too.
  */
 export function namedStoresOf(writes: BodyPropertyWrites): NamedStore[] {
-  const byDeclaration = new Map<Node, Map<string, BinaryExpression[]>>();
-  for (const write of writes.found) {
-    const target = write.getLeft() as PropertyAccessExpression;
+  const byDeclaration = new Map<Node, Map<string, WriteToName[]>>();
+  for (const { assignment, target } of writes.found) {
+    if (!Node.isPropertyAccessExpression(target)) {
+      continue;
+    }
     const receiver = target.getExpression();
     const declaration = Node.isIdentifier(receiver)
       ? declarationHere(receiver, writes.owner)
@@ -890,7 +893,10 @@ export function namedStoresOf(writes: BodyPropertyWrites): NamedStore[] {
     const byProperty = byDeclaration.get(declaration) ?? new Map();
     byDeclaration.set(declaration, byProperty);
     const property = target.getName();
-    byProperty.set(property, [...(byProperty.get(property) ?? []), write]);
+    byProperty.set(property, [
+      ...(byProperty.get(property) ?? []),
+      { assignment, target },
+    ]);
   }
 
   const stores: NamedStore[] = [];
@@ -905,40 +911,44 @@ export function namedStoresOf(writes: BodyPropertyWrites): NamedStore[] {
   return stores;
 }
 
-/** The writes that `namedStoresOf` can't place on an object. They still say under which name a value went somewhere. */
+/** A write that `namedStoresOf` can't place on an object. */
+export interface UnplacedStore {
+  target: MemberWritten;
+  value: Expression;
+}
+
+/** The writes that `namedStoresOf` leaves out. They still say that a value went somewhere. */
 export function unplacedStoresOf(
   writes: BodyPropertyWrites,
   placed: readonly NamedStore[],
-): NamedStore[] {
+): UnplacedStore[] {
   const isPlaced = new Set(placed.map(({ value }) => value));
-  return writes.found
-    .filter(
-      (write) =>
-        writesItsWholeValue(write.getOperatorToken().getKind()) &&
-        !isPlaced.has(write.getRight()),
-    )
-    .map((write) => {
-      const target = write.getLeft() as PropertyAccessExpression;
-      return {
-        receiver: target.getExpression(),
-        property: target.getName(),
-        value: write.getRight(),
-      };
-    });
+  return writes.found.flatMap(({ assignment, target }) => {
+    const value = assignment.getRight();
+    return writesItsWholeValue(assignment.getOperatorToken().getKind()) &&
+      !isPlaced.has(value)
+      ? [{ target, value }]
+      : [];
+  });
+}
+
+/** A write to a property of a plain name. */
+interface WriteToName extends PropertyWrite {
+  target: PropertyAccessExpression;
 }
 
 /** The value one property's writes settle on, or null. */
 function settledStore(
   statements: Node,
-  group: readonly BinaryExpression[],
+  group: readonly WriteToName[],
 ): NamedStore | null {
   const last = group[group.length - 1];
   const values: Expression[] = [];
-  for (const write of group) {
-    if (!writesItsWholeValue(write.getOperatorToken().getKind())) {
+  for (const { assignment } of group) {
+    if (!writesItsWholeValue(assignment.getOperatorToken().getKind())) {
       return null;
     }
-    values.push(write.getRight());
+    values.push(assignment.getRight());
   }
   // Every write in a group has a property access on its left.
   /* istanbul ignore start */
@@ -946,15 +956,17 @@ function settledStore(
     return null;
   }
   /* istanbul ignore stop */
-  const target = last.getLeft() as PropertyAccessExpression;
+  const { target } = last;
   const receiver = target.getExpression();
   const inOrder =
-    group.every((write) => statementOf(write)?.getParent() === statements) &&
+    group.every(
+      ({ assignment }) => statementOf(assignment)?.getParent() === statements,
+    ) &&
     !isPropertyReadBefore(
       statements,
       receiver.getText(),
       target.getName(),
-      last.getStart(),
+      last.assignment.getStart(),
     );
   const settled = valueLeftByWrites(describeWrites(values), inOrder);
   const value = settled === null ? undefined : values[Number(settled)];
