@@ -319,15 +319,38 @@ describe("isDefaultedAt with a presence test", () => {
         if (count > 3) {
           use(env.X);
         }
-        if (typeof env.X === "string") {
-          use(env.X);
-        }
         const value = env.X;
         if ("X" in settings) {
           use(value);
         }
       }`;
-    expect(defaultedReads(source)).toEqual([false, true, false, false]);
+    expect(defaultedReads(source)).toEqual([false, false]);
+  });
+
+  it.each([
+    [
+      "a test of the type",
+      'if (typeof env.X === "string") { use(env.X); }',
+      [true, true],
+    ],
+    [
+      "a comparison with a value",
+      'if (env.X === "on") { use(env.X); }',
+      [false, true],
+    ],
+    [
+      "a case of a switch",
+      'switch (env.X) { case "on": use(env.X); break; default: other(); }',
+      [false, true],
+    ],
+    [
+      "an else that leaves",
+      "if (env.X) { other(); } else { return; } use(env.X);",
+      [true, true],
+    ],
+    ["Object.hasOwn", 'if (Object.hasOwn(env, "X")) { use(env.X); }', [true]],
+  ])("knows the value is there after %s", (_, body, expected) => {
+    expect(defaultedReads(`function f() { ${body} }`)).toEqual(expected);
   });
 
   it("says no to a local at module level, whose uses can be in another file", () => {

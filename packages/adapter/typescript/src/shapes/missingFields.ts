@@ -13,11 +13,25 @@ import { Node, SyntaxKind } from "ts-morph";
 
 import { whenMissingAt } from "@suss/extractor";
 
+import { stringValueOf } from "../discovery/resolveValue.js";
 import { nodeId } from "../facts/extract.js";
 import { isFallback } from "../walk/fallback.js";
+import {
+  conditionOf,
+  isShownBy,
+  type Tested,
+  testAround,
+  testsBefore,
+} from "../walk/presence.js";
 import { climbSyntax, peelSyntax } from "../walk/unwrap.js";
 
-import type { FallbackReading, WhenMissing } from "@suss/extractor";
+import type {
+  FallbackReading,
+  PresenceReading,
+  RuledOut,
+  TestedValue,
+  WhenMissing,
+} from "@suss/extractor";
 
 /** Null for a read that needs the value. */
 export function withoutValue(read: Node): WhenMissing | null {
@@ -57,4 +71,39 @@ function testedBy(node: Node): Node | null {
     node.getOperatorToken().getKind() === SyntaxKind.AmpersandAmpersandToken
     ? node.getLeft()
     : null;
+}
+
+/** What the tests in front of a read of the body say about the field it reads. */
+export const PRESENCE: PresenceReading<Node> = {
+  testsBefore,
+  rulesOut: ({ test, outcome }, value, what) =>
+    isShownBy(test, outcome, testedAs(value, what)),
+  isAbout: (test, value, what) =>
+    [true, false].some((outcome) =>
+      isShownBy(test, outcome, {
+        ...testedAs(value, what),
+        leavesOut: "valueTests",
+      }),
+    ),
+  isAsked: (read) => {
+    const asked = testAround(read, true);
+    return (
+      asked !== null &&
+      (asked.compared || conditionOf(asked.parent) === asked.child)
+    );
+  },
+  isInside: (node, other) =>
+    node.getStart() >= other.getStart() && node.getEnd() <= other.getEnd(),
+};
+
+function testedAs(value: TestedValue<Node>, what: RuledOut): Tested {
+  return {
+    is: (expression, members) => value.matches(expression, members),
+    isKeyOf: (key, container, members) => {
+      const written = stringValueOf(key, undefined);
+      return written !== null && value.isKeyOf(written, container, members);
+    },
+    what,
+    followsNames: true,
+  };
 }

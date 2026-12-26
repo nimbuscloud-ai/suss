@@ -130,6 +130,174 @@ describe("a field the code can do without", () => {
   });
 });
 
+/** `load` with a value of its own to return, which the code between may replace. */
+const replacing = (code: string) => `let m: any = "F"; ${code} return m;`;
+
+describe("a field the code tests before it reads it", () => {
+  it.each([
+    ["if (body.error) { m = body.error.message; }", "error?{message}"],
+    [
+      "if (body.error) { [1].forEach(() => { m = body.error.message; }); }",
+      "error?{message}",
+    ],
+    [
+      'if (typeof body.error === "string") { m = body.error; } else if (typeof body.message === "string") { m = body.message; }',
+      "error? message?",
+    ],
+    [
+      'if (typeof body.error !== "undefined") { m = body.error.message; }',
+      "error?{message}",
+    ],
+    [
+      'if (typeof body.error === "undefined") { m = "G"; } else { m = body.error.message; }',
+      "error?{message}",
+    ],
+    ['if ("error" in body) { m = body.error.message; }', "error?{message}"],
+    [
+      'if (Object.hasOwn(body, "error")) { m = body.error.message; }',
+      "error?{message}",
+    ],
+    [
+      'if (body.hasOwnProperty("error")) { m = body.error.message; }',
+      "error?{message}",
+    ],
+    [
+      'if (Object.prototype.hasOwnProperty.call(body, "error")) { m = body.error.message; }',
+      "error?{message}",
+    ],
+    [
+      "if (body.error !== undefined) { m = body.error.message; }",
+      "error?{message}",
+    ],
+    ["if (body.error != null) { m = body.error.message; }", "error?{message}"],
+    [
+      "if (body.error === undefined) { m = 1; } else { m = body.error.message; }",
+      "error?{message}",
+    ],
+    ["if (!!body.error) { m = body.error.message; }", "error?{message}"],
+    ["if (Boolean(body.error)) { m = body.error.message; }", "error?{message}"],
+    [
+      "if (Array.isArray(body.items)) { m = body.items.length; }",
+      "items?{length}",
+    ],
+    [
+      "if (body.items instanceof Array) { m = body.items.length; }",
+      "items?{length}",
+    ],
+    [
+      "if (body.error && body.error.message) { m = body.error.message; }",
+      "error?{message?}",
+    ],
+    [
+      "if (body.error?.message) { m = body.error.message; }",
+      "error?{message?}",
+    ],
+    [
+      'switch (typeof body.error) { case "string": m = body.error; break; case "object": m = body.error.message; break; default: m = 1; }',
+      "error?{message}",
+    ],
+    [
+      'const has = typeof body.error === "string"; if (has) { m = body.error; }',
+      "error?",
+    ],
+    [
+      "const error = body.error; if (error) { m = error.message; }",
+      "error?{message}",
+    ],
+    [
+      "const { error, message } = body; if (error) { m = error; } else if (message) { m = message; }",
+      "error? message?",
+    ],
+  ])("copes without it in %s", async (code, expected) => {
+    expect(await readsIn(replacing(code))).toBe(expected);
+  });
+
+  it.each([
+    ["if (!body.error) { return 1; } return body.error.message;"],
+    ["if (body.error === undefined) { return 1; } return body.error.message;"],
+    ['if (!("error" in body)) { return 1; } return body.error.message;'],
+    ["if (!body.error) { throw new Error(); } return body.error.message;"],
+  ])("copes without it after leaving early in %s", async (code) => {
+    expect(await readsIn(code)).toBe("error?{message}");
+  });
+
+  it("knows what a project's own check asks, through its body", async () => {
+    const check =
+      "const isFailure = (one: any) => typeof one.error === 'object';";
+    expect(
+      await readsIn(
+        replacing(`${check} if (isFailure(body)) { m = body.error.message; }`),
+      ),
+    ).toBe("error?{message}");
+  });
+
+  it.each([
+    ["m = body.error.message;", "error{message}"],
+    ["if (!body.error) { m = body.error.message; }", "error{message}"],
+    [
+      "if (body.error) { m = 1; } else { m = body.error.message; }",
+      "error{message}",
+    ],
+    [
+      'if (typeof body.error === "undefined") { m = body.error.message; }',
+      "error{message}",
+    ],
+    ["if (body.error) { m = 1; } m = body.error.message;", "error{message}"],
+    ["m = body.error.message; if (body.error) { log(); }", "error{message}"],
+    ["const n = body.error ? 1 : 0; m = body.error.message;", "error{message}"],
+    // `undefined !== null`, so a missing error gets past this test.
+    ["if (body.error !== null) { m = body.error.message; }", "error{message}"],
+    ["if (body.error.message) { m = body.error.message; }", "error{message?}"],
+    ["if (body.error) { m = body.error; } m += body.detail;", "error? detail"],
+    ["if (body.error) { m = body.detail; }", "error? detail"],
+    ["if (options.error) { m = body.error; }", "error"],
+  ])("needs it in %s", async (code, expected) => {
+    expect(await readsIn(replacing(code))).toBe(expected);
+  });
+
+  it("needs a field that's only compared with a value", async () => {
+    expect(
+      await readsIn(replacing('if (body.code === "LIMIT") { m = 1; }')),
+    ).toBe("code");
+    expect(
+      await readsIn(
+        replacing('switch (body.code) { case "LIMIT": m = 1; break; }'),
+      ),
+    ).toBe("code");
+  });
+});
+
+describe("a field that can be null", () => {
+  const pageIn = async (code: string) => {
+    const shape = await bodyShapeOf(replacing(code));
+    const page = shape?.type === "record" ? shape.properties.page : undefined;
+    const sent = page === undefined ? undefined : shapeWhereSent(page);
+    return sent?.type === "record" ? sent.nullSafe === true : undefined;
+  };
+
+  it.each([
+    "if (body.page) { m = body.page.next; }",
+    "const page = body.page; if (page) { m = page.next; }",
+    "if (body.page !== null) { m = body.page.next; }",
+    "if (!body.page) { return 1; } m = body.page.next;",
+    "m = body.page ? body.page.next : 1;",
+    "m = body.page && body.page.next;",
+    "const page = body.page; m = page ? page.next : 1;",
+  ])("isn't read as an object in %s", async (code) => {
+    expect(await pageIn(code)).toBe(true);
+  });
+
+  it.each([
+    "m = body.page.next;",
+    "if (body.page !== undefined) { m = body.page.next; }",
+    "m = body.page ? 1 : body.page.next;",
+    "m = body.page.next; if (body.page) { log(); }",
+    "if (body.page) { log(); } m = body.page.next;",
+  ])("is read as an object in %s", async (code) => {
+    expect(await pageIn(code)).toBe(false);
+  });
+});
+
 describe("a field the code has a default for", () => {
   it.each([
     ["return body.items ?? [];", ["items"]],

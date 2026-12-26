@@ -6,19 +6,28 @@
  * program tests the value for presence, only uses it where the test
  * passed, and the path a missing value takes does not end in a throw.
  * The test can be on the read itself or on a local the read
- * initializes: a truthiness check, a comparison with `undefined` or
- * `null`, or an `in` membership test.
+ * initializes, in any of the forms the presence reader knows.
  *
  * All of this is ECMAScript, so the packs that record a read ask here
  * instead of each spelling the forms out. The Python and Ruby adapters
  * define the same rule for their own syntax.
  */
 
-import { Node, SyntaxKind, ts } from "ts-morph";
+import { Node, ts } from "ts-morph";
 
 import { findEnclosingFunction, isFunctionRoot } from "../discovery/shared.js";
 import { symbolBehind } from "../resolve/functionBehind.js";
-import { writesUndefined } from "./undefinedValue.js";
+import {
+  conditionOf,
+  exitOf,
+  firstExit,
+  isShownBy,
+  negatedOperand,
+  type Tested,
+  testAround,
+  testsInto,
+  testsLeftBefore,
+} from "./presence.js";
 import { climbSyntax, peelSyntax } from "./unwrap.js";
 
 import type {
@@ -33,29 +42,7 @@ import type {
   VariableDeclaration,
 } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
-
-/**
- * What a presence test can be about: the read itself, which a test
- * spells the same way or asks about with `"X" in obj`, or a local the
- * read initializes.
- */
-type Subject =
-  | { kind: "read"; read: Node; text: string }
-  | { kind: "local"; local: Local }
-  // Whatever expression a caller picks out.
-  | { kind: "matching"; matches: (expression: Node) => boolean };
-
-/**
- * Whether an expression the caller picks out has a value once `test` has
- * come out as `outcome`, read the way a presence test of a read is.
- */
-export function isPresentAfter(
-  test: Node,
-  outcome: boolean,
-  matches: (expression: Node) => boolean,
-): boolean {
-  return isPresentWhen(test, outcome, { kind: "matching", matches });
-}
+import type { AskedAt } from "./presence.js";
 
 /**
  * Whether `test` comes out as `outcome` whenever the expression has a
@@ -72,13 +59,18 @@ export function decidesPresence(
   if (negated !== null) {
     return decidesPresence(negated, !outcome, matches);
   }
+  const tested: Tested = {
+    is: matches,
+    isKeyOf: () => false,
+    leavesOut: "typeTests",
+  };
   if (!Node.isBinaryExpression(expression)) {
-    return isPresentAfter(expression, outcome, matches);
+    return isShownBy(expression, outcome, tested);
   }
   const operator = expression.getOperatorToken().getText();
   if (!LOGICAL.has(operator)) {
     return (
-      isPresentAfter(expression, outcome, matches) ||
+      isShownBy(expression, outcome, tested) ||
       differsFromNull(expression, outcome, matches)
     );
   }
@@ -130,49 +122,47 @@ interface Local {
 export function isDefaultedAt(node: Node): boolean {
   if (!Node.isBindingElement(node)) {
     const read = climbSyntax(node);
-    const inner = peelSyntax(read);
-    const subject: Subject = {
-      kind: "read",
-      read: inner,
-      text: inner.getText(),
-    };
-    if (isSafeUse(read, subject)) {
+    if (isSafeUse(read, sameRead(peelSyntax(read)))) {
       return true;
     }
   }
   const local = localNamedBy(node);
-  return (
-    local !== null &&
-    usesOf(local).every((use) => isSafeUse(use, { kind: "local", local }))
-  );
+  if (local === null) {
+    return false;
+  }
+  const tested = sameLocal(local);
+  return usesOf(local).every((use) => isSafeUse(use, tested));
 }
 
 /**
  * A test is about the read when it spells the same expression, so
- * `process.env.X` in the condition guards `process.env.X` in the branch.
- * A test is about a local when it refers to the same binding.
+ * `process.env.X` in the condition guards `process.env.X` in the branch,
+ * and `"X" in process.env` asks about both `process.env.X` and
+ * `process.env["X"]`.
  */
-function isSubject(subject: Subject, expression: Node): boolean {
-  if (subject.kind === "local") {
-    return Node.isIdentifier(expression) && refersTo(expression, subject.local);
-  }
-  if (subject.kind === "matching") {
-    return subject.matches(expression);
-  }
-  return expression.getText() === subject.text;
+function sameRead(read: Node): Tested {
+  const text = read.getText();
+  return {
+    is: (expression) => expression.getText() === text,
+    isKeyOf: (key, container) => isKeyOfRead(read, key, container),
+  };
 }
 
-/** `"X" in process.env` asks about `process.env.X` and `process.env["X"]`. */
-function isKeyOfSubject(subject: Subject, key: Node, container: Node): boolean {
-  return subject.kind === "read" && isKeyOfRead(subject.read, key, container);
+/** A test is about a local when it refers to the same binding. */
+function sameLocal(local: Local): Tested {
+  return {
+    is: (expression) =>
+      Node.isIdentifier(expression) && refersTo(expression, local),
+    isKeyOf: () => false,
+  };
 }
 
 /** Whether a missing value never reaches this use. */
-function isSafeUse(use: Node, subject: Subject): boolean {
+function isSafeUse(use: Node, tested: Tested): boolean {
   return (
     hasFallbackOperand(use) ||
-    isPresenceTest(use, subject) ||
-    isPresentAt(use, subject)
+    isPresenceTest(use, tested) ||
+    isPresentAt(use, tested)
   );
 }
 
@@ -268,100 +258,44 @@ function continuesChainOf(
  * branches counts only when the path a missing value takes does not
  * throw, so `if (!env.X) throw ...` leaves the read required.
  */
-function isPresenceTest(node: Node, subject: Subject): boolean {
-  let child = climbSyntax(node);
-  let tested = false;
-  let throughLogical = false;
-  let parent = child.getParent();
-  while (parent !== undefined) {
-    if (!Node.isBinaryExpression(parent)) {
-      if (negatedOperand(parent) === null && !Node.isTypeOfExpression(parent)) {
-        return isTestedAt(parent, child, subject, { tested, throughLogical });
-      }
-      tested = true;
-    } else {
-      const step = logicalStep(parent, child);
-      if (step === null) {
-        return false;
-      }
-      tested ||= step === "tested";
-      throughLogical ||= step === "logical";
-    }
-    child = climbSyntax(parent);
-    parent = child.getParent();
-  }
-  return false;
-}
-
-/**
- * What a binary expression does with an operand that is the value: a
- * comparison with missing turns it into a test, `&&` and `||` pass it on,
- * and anything else uses it.
- */
-function logicalStep(
-  parent: BinaryExpression,
-  child: Node,
-): "tested" | "logical" | null {
-  const operator = parent.getOperatorToken().getText();
-  if (operator === "&&" || operator === "||") {
-    return "logical";
-  }
-  if (!EQUALITY_OPERATORS.has(operator)) {
-    return null;
-  }
-  const operand = peelSyntax(child);
-  // `typeof x === "string"` is false for a missing value as surely as a
-  // comparison with "undefined" is true for one.
-  return Node.isTypeOfExpression(operand) || missingSideOf(parent) === operand
-    ? "tested"
-    : null;
+function isPresenceTest(node: Node, tested: Tested): boolean {
+  const asked = testAround(node);
+  return asked !== null && isTestedAt(asked, tested);
 }
 
 /** Where a test's value ends up: the condition of a branch, a statement of its own, or a boolean kept for later. */
 function isTestedAt(
-  parent: Node,
-  child: Node,
-  subject: Subject,
-  seen: { tested: boolean; throughLogical: boolean },
+  { parent, child, compared, negated, throughLogical }: AskedAt,
+  tested: Tested,
 ): boolean {
   if (conditionOf(parent) === child) {
-    return !absentPathThrows(parent, subject);
+    return !absentPathThrows(parent, tested);
   }
-  if (seen.throughLogical && Node.isExpressionStatement(parent)) {
+  if (throughLogical && Node.isExpressionStatement(parent)) {
     return !continuationThrows(parent);
   }
-  return seen.tested;
-}
-
-/** The test an `if`, a loop or a ternary branches on. */
-function conditionOf(node: Node): Node | undefined {
-  if (
-    Node.isIfStatement(node) ||
-    Node.isWhileStatement(node) ||
-    Node.isDoStatement(node)
-  ) {
-    return node.getExpression();
-  }
-  if (Node.isConditionalExpression(node) || Node.isForStatement(node)) {
-    return node.getCondition();
-  }
-  return undefined;
+  return compared || negated;
 }
 
 /**
  * Whether some enclosing test has already passed by the time `node`
  * runs: `node` is in the branch a present value takes, or it follows an
- * `if` that leaves on the absent branch.
+ * `if` that leaves on the absent branch. Throwing there does not count: a
+ * program that throws has not coped with the missing value.
  */
-function isPresentAt(node: Node, subject: Subject): boolean {
+function isPresentAt(node: Node, tested: Tested): boolean {
   let child = node;
   let parent = child.getParent();
   while (parent !== undefined) {
-    if (
-      (isBranchWherePresent(parent, child, subject) &&
-        !absentPathThrows(parent, subject)) ||
-      followsExitWhenAbsent(parent, child, subject)
-    ) {
+    const inBranch = testsInto(parent, child).some((passed) =>
+      isShownBy(passed.test, passed.outcome, tested),
+    );
+    const pastExit = testsLeftBefore(
+      parent,
+      child,
+      (exit) => exit === "leave",
+    ).some((passed) => isShownBy(passed.test, passed.outcome, tested));
+    if ((inBranch && !absentPathThrows(parent, tested)) || pastExit) {
       return true;
     }
     child = parent;
@@ -370,104 +304,35 @@ function isPresentAt(node: Node, subject: Subject): boolean {
   return false;
 }
 
-/** Whether `child` is the branch of `parent` that runs only once the subject is present. */
-function isBranchWherePresent(
-  parent: Node,
-  child: Node,
-  subject: Subject,
-): boolean {
-  if (Node.isIfStatement(parent)) {
-    return isBranchTaken(parent.getExpression(), child, subject, {
-      whenTrue: parent.getThenStatement(),
-      whenFalse: parent.getElseStatement(),
-    });
-  }
-  if (Node.isConditionalExpression(parent)) {
-    return isBranchTaken(parent.getCondition(), child, subject, {
-      whenTrue: parent.getWhenTrue(),
-      whenFalse: parent.getWhenFalse(),
-    });
-  }
-  if (Node.isWhileStatement(parent)) {
-    return isBranchTaken(parent.getExpression(), child, subject, {
-      whenTrue: parent.getStatement(),
-    });
-  }
-  if (!Node.isBinaryExpression(parent) || parent.getRight() !== child) {
-    return false;
-  }
-  const operator = parent.getOperatorToken().getText();
-  return (
-    (operator === "&&" || operator === "||") &&
-    isPresentWhen(parent.getLeft(), operator === "&&", subject)
-  );
-}
-
-function isBranchTaken(
-  test: Node,
-  child: Node,
-  subject: Subject,
-  branches: { whenTrue: Node; whenFalse?: Node | undefined },
-): boolean {
-  if (child === branches.whenTrue) {
-    return isPresentWhen(test, true, subject);
-  }
-  return child === branches.whenFalse && isPresentWhen(test, false, subject);
-}
-
-/**
- * Whether an earlier statement in the same block is an `if` that tests
- * for the missing value and leaves when it is missing. Throwing does not
- * count: a program that throws has not coped with the missing value.
- */
-function followsExitWhenAbsent(
-  parent: Node,
-  child: Node,
-  subject: Subject,
-): boolean {
-  if (!(Node.isBlock(parent) || Node.isSourceFile(parent))) {
-    return false;
-  }
-  const statements = parent.getStatements();
-  return statements
-    .slice(0, statements.indexOf(child as Statement))
-    .some(
-      (statement) =>
-        Node.isIfStatement(statement) &&
-        exitOf(statement.getThenStatement()) === "leave" &&
-        isPresentWhen(statement.getExpression(), false, subject),
-    );
-}
-
 /**
  * Whether a missing value can end in a throw once it reaches this
  * branch point. For an `if`, that is any branch a missing value can take
  * which throws, or falls through to a throw after the `if`. For a
  * ternary, a loop or `&&`, it is what runs after the whole expression.
  */
-function absentPathThrows(owner: Node, subject: Subject): boolean {
+function absentPathThrows(owner: Node, tested: Tested): boolean {
   if (!Node.isIfStatement(owner)) {
     return continuationThrows(owner);
   }
   const test = owner.getExpression();
   const arms: (Node | undefined)[] = [];
-  if (!isPresentWhen(test, true, subject)) {
+  if (!isShownBy(test, true, tested)) {
     arms.push(owner.getThenStatement());
   }
-  if (!isPresentWhen(test, false, subject)) {
+  if (!isShownBy(test, false, tested)) {
     arms.push(owner.getElseStatement());
   }
-  return arms.some((arm) => armThrows(arm, owner, subject));
+  return arms.some((arm) => armThrows(arm, owner, tested));
 }
 
 /** Whether one branch of an `if` throws, itself or in what runs after the `if`. */
 function armThrows(
   arm: Node | undefined,
   owner: Node,
-  subject: Subject,
+  tested: Tested,
 ): boolean {
   if (arm !== undefined && Node.isIfStatement(arm)) {
-    return absentPathThrows(arm, subject);
+    return absentPathThrows(arm, tested);
   }
   const exit = arm === undefined ? null : exitOf(arm);
   return exit === "throw" || (exit === null && continuationThrows(owner));
@@ -508,129 +373,6 @@ function endsThePath(node: Node): boolean {
     Node.isIterationStatement(node) ||
     Node.isReturnStatement(node)
   );
-}
-
-type Exit = "throw" | "leave";
-
-/** How the first of these statements that ends the path ends it, or null when they all fall through. */
-function firstExit(statements: readonly Node[]): Exit | null {
-  for (const statement of statements) {
-    const exit = exitOf(statement);
-    if (exit !== null) {
-      return exit;
-    }
-  }
-  return null;
-}
-
-/** A `throw`, or a `return`, `continue` or `break`, alone or among a block's own statements. */
-function exitOf(statement: Node): Exit | null {
-  if (Node.isThrowStatement(statement)) {
-    return "throw";
-  }
-  if (
-    Node.isReturnStatement(statement) ||
-    Node.isContinueStatement(statement) ||
-    Node.isBreakStatement(statement)
-  ) {
-    return "leave";
-  }
-  return Node.isBlock(statement) ? firstExit(statement.getStatements()) : null;
-}
-
-/**
- * Whether the subject has a value once `test` has come out as `outcome`.
- * Falsy counts as missing, so the empty string takes the branch an unset
- * variable does.
- */
-function isPresentWhen(
-  test: Node,
-  outcome: boolean,
-  subject: Subject,
-): boolean {
-  const expression = peelSyntax(test);
-  if (isSubject(subject, expression)) {
-    return outcome;
-  }
-  const negated = negatedOperand(expression);
-  if (negated !== null) {
-    return isPresentWhen(negated, !outcome, subject);
-  }
-  if (!Node.isBinaryExpression(expression)) {
-    return false;
-  }
-  const operator = expression.getOperatorToken().getText();
-  const left = expression.getLeft();
-  const right = expression.getRight();
-  if (operator === "&&") {
-    return (
-      outcome &&
-      (isPresentWhen(left, true, subject) ||
-        isPresentWhen(right, true, subject))
-    );
-  }
-  if (operator === "||") {
-    return (
-      !outcome &&
-      (isPresentWhen(left, false, subject) ||
-        isPresentWhen(right, false, subject))
-    );
-  }
-  if (operator === "in") {
-    return (
-      outcome && isKeyOfSubject(subject, peelSyntax(left), peelSyntax(right))
-    );
-  }
-  if (!EQUALITY_OPERATORS.has(operator)) {
-    return false;
-  }
-  const tested = missingSideOf(expression);
-  const saysDifferent = operator === "!==" || operator === "!=";
-  return (
-    tested !== null && isSubject(subject, tested) && outcome === saysDifferent
-  );
-}
-
-const EQUALITY_OPERATORS = new Set(["===", "==", "!==", "!="]);
-
-/**
- * The operand an equality compares with missing: `x !== undefined`,
- * `x != null`, `typeof x !== "undefined"`, either way round. A strict
- * comparison with `null` says nothing about `undefined`, so it has none.
- */
-function missingSideOf(comparison: BinaryExpression): Node | null {
-  const operator = comparison.getOperatorToken().getText();
-  const loose = operator === "==" || operator === "!=";
-  const left = peelSyntax(comparison.getLeft());
-  const right = peelSyntax(comparison.getRight());
-  return comparedValue(left, right, loose) ?? comparedValue(right, left, loose);
-}
-
-function comparedValue(
-  operand: Node,
-  other: Node,
-  loose: boolean,
-): Node | null {
-  if (Node.isTypeOfExpression(operand)) {
-    return Node.isStringLiteral(other) &&
-      other.getLiteralValue() === "undefined"
-      ? peelSyntax(operand.getExpression())
-      : null;
-  }
-  const missing =
-    writesUndefined(other) || (loose && Node.isNullLiteral(other));
-  return missing ? operand : null;
-}
-
-/** The operand of a `!`, or null for anything else. */
-function negatedOperand(node: Node): Node | null {
-  if (
-    Node.isPrefixUnaryExpression(node) &&
-    node.getOperatorToken() === SyntaxKind.ExclamationToken
-  ) {
-    return node.getOperand();
-  }
-  return null;
 }
 
 function isKeyOfRead(read: Node, key: Node, container: Node): boolean {
