@@ -9,11 +9,11 @@
 
 import { NOT_COUNTED } from "@suss/resolution/body";
 
-import { enumerateStructuredPaths } from "./enumeratePaths.js";
+import { enumerateStructuredPaths } from "../enumeratePaths.js";
 import {
   statementsOfPaths,
   terminalsByStatement,
-} from "./statementsOfPaths.js";
+} from "../statementsOfPaths.js";
 
 import type {
   Arm,
@@ -44,14 +44,14 @@ import type {
   FunctionRuns,
   PathQuestions,
   Thrown,
-} from "./pathQuestions.js";
-import type { Home, Span } from "./statementPlaces.js";
+} from "../pathQuestions.js";
+import type { Home, Span } from "../statementPlaces.js";
 import type {
   ConditionHandle,
   ConditionInfo,
   StatementBlock,
   StructuredStatement,
-} from "./structuredStatement.js";
+} from "../structuredStatement.js";
 
 // ---------------------------------------------------------------------------
 // Places

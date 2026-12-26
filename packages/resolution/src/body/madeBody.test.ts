@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { keyOfPlace, keyOfVariable, NOT_COUNTED } from "./body.js";
+import { listingOf } from "./listingOf.js";
 import { MadeBody } from "./madeBody.js";
+import {
+  type Visitor,
+  visitExpression,
+  visitStep,
+  visitTarget,
+  visitTest,
+} from "./visit.js";
 
 import type {
   Argument,
@@ -407,6 +415,25 @@ describe("a made body", () => {
     ]);
   });
 
+  it("has no key for a variable that the file can't place", () => {
+    const variable = { ...outside("url").variable, declaredBy: "unknown" };
+
+    expect(keyOfVariable(variable as Variable)).toBeNull();
+  });
+
+  it("gives a function written behind a pointer no name", () => {
+    const file: MadeBody = bodyOf("file", "a.go", () => [
+      write(
+        { ...AT, kind: "behind", reference: outside("load") },
+        functionOf(load),
+      ),
+    ]);
+    const load = bodyOf("function", file, () => []);
+
+    expect(load.key).toBe("a.go#function");
+    expect(load.receiver).toBeNull();
+  });
+
   it("says so when one expression is in two places", () => {
     const twice = { ...text("a"), start: 3, end: 6 };
     const file = bodyOf("file", "a.ts", () => [run(twice), run(twice)]);
@@ -505,7 +532,7 @@ describe("two functions in one file", () => {
   });
 });
 
-describe("the numbers of a body with every kind of step, expression and test", () => {
+describe("a body with every kind of step, expression and test", () => {
   const T = { ...AT, kind: "isTrue" } as const;
   const isTrue = (of: string): Test => ({ ...T, of: text(of) });
   const step = (value: string): Step => run(text(value));
@@ -514,6 +541,27 @@ describe("the numbers of a body with every kind of step, expression and test", (
     const one = body.declare("one");
     const block = { ...WRITTEN, kind: "block", steps: [] as Step[] } as const;
     const inner = bodyOf("class", body, () => []);
+    const add = bodyOf("function", body, (own) => ({
+      receiver: own.declare("self"),
+      returnType: text("d"),
+      parameters: [
+        {
+          variable: own.declare("a"),
+          takes: "positionOrName",
+          position: 0,
+          type: text("c"),
+          decorators: [],
+        },
+        {
+          variable: own.declare("others"),
+          takes: "otherNames",
+          position: null,
+          type: null,
+          decorators: [],
+        },
+      ],
+      steps: [],
+    }));
     block.steps.push({ ...WRITTEN, kind: "leave", block });
     const tests: Test[] = [
       { ...AT, kind: "isNothing", of: text("a") },
@@ -578,7 +626,7 @@ describe("the numbers of a body with every kind of step, expression and test", (
       },
       { ...AT, kind: "test", test: { ...AT, kind: "every", tests } },
       { ...AT, kind: "wait", for: text("a") },
-      functionOf(bodyOf("function", body, () => [])),
+      functionOf(add),
       {
         ...AT,
         kind: "class",
@@ -698,7 +746,7 @@ describe("the numbers of a body with every kind of step, expression and test", (
     };
   }
 
-  it("are all different, and none is left out", () => {
+  it("has a different number for each part, and none is left out", () => {
     const file = bodyOf("file", "a.ts", everything);
     const { parameters, returnType, steps } = file;
     const numbers = numberedIn([parameters, returnType, steps])
@@ -709,4 +757,105 @@ describe("the numbers of a body with every kind of step, expression and test", (
     expect(file.places.at(`${file.key}:${numbers.length - 1}`)).not.toBeNull();
     expect(file.places.at(`${file.key}:${numbers.length}`)).toBeNull();
   });
+
+  it("is visited whole", () => {
+    const { steps } = bodyOf("file", "a.ts", everything);
+    const visited: object[] = [];
+    const visitor: Visitor = {
+      step: (one) => {
+        visited.push(one);
+        visitStep(one, visitor);
+      },
+      expression: (one) => {
+        visited.push(one);
+        visitExpression(one, visitor);
+      },
+      target: (one) => {
+        visited.push(one);
+        visitTarget(one, visitor);
+      },
+      test: (one) => {
+        visited.push(one);
+        visitTest(one, visitor);
+      },
+      fragment: (one) => {
+        visited.push(one);
+      },
+    };
+    steps.forEach(visitor.step);
+
+    const numbered = numberedIn(steps);
+    expect(visited).toHaveLength(numbered.length);
+    expect(new Set(visited)).toEqual(new Set(numbered));
+  });
+
+  it("is printed whole", () => {
+    const listing = listingOf(bodyOf("file", "a.ts", everything));
+
+    expect(`\n${listing}\n`).toBe(EVERYTHING_LISTED);
+  });
 });
+
+const EVERYTHING_LISTED = `
+  declare one: "a"
+  write "a"["b"] = "c"
+  unset *"a"
+  run \`a{"b"}\`
+  run "a"["b"]
+  run super after "a"
+  run *"a"
+  run &next place of "a"
+  run "a" part 0
+  run item
+  run set ["a", ..."b"]
+  run {["a"]: "b", ..."c"}
+  run "a" without b, ["c"]
+  run "a" without 1 and 0
+  run one.a("b")
+  run ("a" + "b")
+  run (("a" is nothing and one is left out and "a" is empty and "a" equals "b" and "a" < "b" and "a" is one of "b", "c" and "a" is in "b" and "a" is a "b" and "a" is variant "b" and "a" fits "b" and "a" has key "b" and not "a" is true and ("a" is true or "b" is true) and either))
+  run wait "a"
+  run function
+    function (a: "c" by positionOrName 0, others by otherNames) -> "d"
+  run class("a")
+    class
+  run import a
+  run caught
+  run unknown("a")
+  if "a" is true
+    run "b"
+  otherwise
+    run "c"
+  switch
+    run "a"
+    when "a" is true
+      run "b"
+      and "b" is true
+      run "c"
+    run "a"
+    whatever is left
+      run "b"
+      run "c"
+  loop over "a" while "b" is true
+    run "c"
+  after each round
+    run "d"
+  loop while "a" is true, asked last
+  block A
+    leave A
+  try
+    run "a"
+  handler for every error
+    run "b"
+  handler for "c"
+  handler for what "d" decides
+  otherwise
+    run "e"
+  cleanup
+    run "f"
+  give out "a", into one
+  unknown
+    run "a"
+  throw "a" because of "b"
+  return "a"
+`;

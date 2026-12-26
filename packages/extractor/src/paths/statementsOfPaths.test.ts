@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { UnmodeledFlow } from "./enumeratePaths.js";
 import {
   arm,
   attempt,
@@ -26,14 +25,15 @@ import {
   unwritten,
   when,
   word,
-} from "./smallBodies.js";
+} from "./__fixtures__/smallBodies.js";
+import { UnmodeledFlow } from "./enumeratePaths.js";
 import {
   statementsOfPaths,
   statementsOfSteps,
   terminalsByStatement,
 } from "./statementsOfPaths.js";
 
-import type { Step } from "@suss/resolution/body";
+import type { Expression, Step } from "@suss/resolution/body";
 
 describe("statementsOfPaths, branches", () => {
   it("lists a branch with the test the source has", () => {
@@ -378,6 +378,21 @@ describe("statementsOfPaths, tries", () => {
     });
   });
 
+  // `try: save() except: log() else: raise Busy()`
+  it("doesn't go into the handler from what runs when nothing failed", () => {
+    const body = bodyOf((self) => [
+      attempt([run("save")], [handler(null, [run("log")])], {
+        otherwise: [run("report"), raise("Busy")],
+      }),
+      back(self, call("done")),
+    ]);
+    expect(pathsTo(body, "report", "log", "done")).toEqual({
+      report: ["always"],
+      log: ["catch"],
+      done: ["catch"],
+    });
+  });
+
   it("goes past a handler that takes something else", () => {
     const body = bodyOf((self) => [
       attempt(
@@ -568,7 +583,7 @@ describe("statementsOfPaths, tries", () => {
 describe("statementsOfPaths, calls that end the path", () => {
   it("ends the path at one, and lists nothing after it in the step", () => {
     const body = bodyOf((self) => [
-      when("a", [run(call("save", call("quit")))]),
+      when("a", [run(call("save", call("quit"), call("never")))]),
       back(self, call("done")),
     ]);
     expect(pathsTo(body, "quit", "done")).toEqual({
@@ -1020,18 +1035,88 @@ describe("statementsOfPaths, functions passed to a call", () => {
   });
 
   it("leaves a function that doesn't run here in its step", () => {
-    const body = bodyOf((method) => [
-      run(
-        call(
-          "define",
-          fn((self) => [back(self, call("inner"))]),
-        ),
-      ),
+    const define = () =>
+      call(
+        "define",
+        fn((self) => [back(self, call("inner"))]),
+      );
+    const alone = bodyOf((method) => [run(define()), back(method)]);
+    expect(statementsFor(alone)).toEqual(["step", "return"]);
+    expect(pathsTo(alone, "inner")).toEqual({ inner: ["always"] });
+
+    const inComprehension = bodyOf((method) => [
+      unwritten(loop("rows", [keep(define())])),
       back(method),
     ]);
-    expect(statementsFor(body)).toEqual(["step", "return"]);
-    expect(pathsTo(body, "inner")).toEqual({ inner: ["always"] });
+    expect(pathsTo(inComprehension, "inner")).toEqual({ inner: ["always"] });
   });
+
+  /** A function that keeps its branches to itself, in a step of each kind. */
+  const STEPS_WITH: Record<string, (value: Expression) => Step> = {
+    "a step that runs it": run,
+    "the type of a declaration": (value) => ({
+      ...run(value),
+      kind: "declare",
+      variable: {
+        name: "order",
+        declaredBy: "outside",
+        nth: 0,
+        isMember: false,
+      },
+      type: value,
+    }),
+    "what is unset": (value) => ({
+      ...run(value),
+      kind: "unset",
+      what: { ...value, kind: "member", object: value, name: "id" },
+    }),
+    "what a generator gives out": (value) => ({
+      ...run(value),
+      kind: "giveOut",
+      each: false,
+      into: null,
+    }),
+    "syntax nobody knows": (value) => ({
+      ...run(value),
+      kind: "unknown",
+      steps: [run(value)],
+    }),
+    "a comprehension": (value) => unwritten(loop("rows", [keep(value)])),
+    "the test of a loop": (value) => ({
+      ...run(value),
+      kind: "loop",
+      over: null,
+      test: { ...value, kind: "isTrue", of: value },
+      testsLast: false,
+      steps: [],
+      next: [],
+    }),
+    "what an arm runs before its test": (value) => ({
+      ...run(value),
+      kind: "switch",
+      arms: [
+        {
+          ...arm("b", [run("log")]),
+          start: value.start,
+          before: [keep(value)],
+        },
+      ],
+    }),
+  };
+
+  it.each(Object.entries(STEPS_WITH))(
+    "keeps the branches of a function in %s",
+    (_where, make) => {
+      const saving = fn((own) => [
+        when("a", [run("save")]),
+        unwritten(back(own)),
+      ]);
+      for (const value of [saving, call("later", saving)]) {
+        const body = bodyOf((method) => [make(value), back(method)]);
+        expect(pathsTo(body, "save")).toEqual({ save: ["a"] });
+      }
+    },
+  );
 });
 
 describe("statementsOfSteps", () => {

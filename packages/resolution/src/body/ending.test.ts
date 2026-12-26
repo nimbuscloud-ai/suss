@@ -12,12 +12,14 @@ import type {
   If,
   Leave,
   Loop,
+  Read,
   Return,
   Step,
   Switch,
   Test,
   Throw,
   Try,
+  Variable,
 } from "./body.js";
 
 const AT = { number: NOT_COUNTED, start: 0, end: 0 } as const;
@@ -66,6 +68,27 @@ const run = (value = "a"): Step => ({
   kind: "run",
   value: text(value),
 });
+
+const TOTAL: Variable = {
+  name: "total",
+  declaredBy: "outside",
+  nth: 0,
+  isMember: false,
+};
+const readTotal = (): Read => ({ ...AT, kind: "read", variable: TOTAL });
+
+const PLAIN_STEPS: Step[] = [
+  { ...WRITTEN, kind: "declare", variable: TOTAL, type: null },
+  {
+    ...WRITTEN,
+    kind: "write",
+    to: readTotal(),
+    value: text("a"),
+    changesValue: false,
+  },
+  { ...WRITTEN, kind: "giveOut", value: text("b"), each: false, into: null },
+  { ...WRITTEN, kind: "unset", what: readTotal() },
+];
 
 const raise = (): Throw => ({
   ...WRITTEN,
@@ -128,6 +151,7 @@ function block(make: (leave: () => Leave) => Step[]): Block {
 describe("whether a run comes out at the end", () => {
   it.each<[string, boolean, (end: () => Return) => Step[]]>([
     ["after nothing", true, () => []],
+    ["after steps that only do something", true, () => PLAIN_STEPS],
     ["after a return", false, (end) => [run(), end()]],
     ["after a throw", false, () => [raise()]],
     ["when one arm returns", true, (end) => [either([end()], [])]],
