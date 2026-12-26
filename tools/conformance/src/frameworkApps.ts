@@ -46,6 +46,8 @@ export interface AppConfig extends LanguageRunner {
   readonly versions: readonly string[];
   /** Findings `check` is expected to report when suss reads the app without bugs. */
   readonly expectedFindings?: readonly (FindingRow & OnVersions)[];
+  /** Whether `check` also compares the app with the document `contractOf` writes. */
+  readonly contract?: true;
 }
 
 /** What a request or a bug can be limited to. */
@@ -686,6 +688,42 @@ export function routesOutOfStep(app: FrameworkApp): string[] {
       .map((route) => `unserved ${route}`),
     ...wrongUnservedStatus,
   ]);
+}
+
+/** An OpenAPI document with every route in the recorded responses, and the unserved ones too. */
+export function contractOf(app: FrameworkApp): Record<string, unknown> {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const route of [
+    ...app.responses.routes,
+    ...(app.responses.unserved ?? []),
+  ]) {
+    let parameters = 0;
+    const template = route.path.replaceAll("{}", () => {
+      parameters += 1;
+      return `{part${parameters}}`;
+    });
+    paths[template] = {
+      ...paths[template],
+      [route.method.toLowerCase()]: {
+        responses: Object.fromEntries(
+          route.statuses.map((status) => [status, { description: "" }]),
+        ),
+      },
+    };
+  }
+
+  return {
+    openapi: "3.0.3",
+    info: { title: app.name, version: "1.0.0" },
+    paths,
+  };
+}
+
+/** The operations of that document that `check` has to report as unimplemented, and no others. */
+export function unimplementedOperations(app: FrameworkApp): string[] {
+  return (app.responses.unserved ?? [])
+    .map((route) => `${route.method} ${route.path}`)
+    .sort();
 }
 
 function sortedOutOfStep(items: readonly string[]): string[] {

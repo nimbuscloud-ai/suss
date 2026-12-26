@@ -289,6 +289,7 @@ describe("railsFramework", () => {
           file: path.join(fixtureRoot, "config/routes.rb"),
           line: 1,
           written: "mount",
+          routerUnread: true,
         },
       ]);
     });
@@ -1458,6 +1459,102 @@ describe("railsFramework", () => {
         ["unread", null, "mount"],
       ]);
     });
+
+    const FROM_A_FOLDER = `Dir[Rails.root.join("config/routes/*.rb")]`;
+    const each = `${FROM_A_FOLDER}.each`;
+
+    it.each([
+      [
+        "a file it evaluates",
+        `${each} { |file| instance_eval(File.read(file)) }`,
+        each,
+      ],
+      ["a file it loads", `${each} { |file| load file }`, each],
+      ["a text", `instance_eval(File.read("x.rb"))`, "instance_eval"],
+      [
+        "a list suss can't read",
+        `COUNTRIES.each { |one| get "/#{one}", to: "countries#show" }`,
+        "COUNTRIES.each",
+      ],
+      [
+        "a function that gets the router",
+        "AdminRoutes.draw(self)",
+        "AdminRoutes.draw",
+      ],
+      ["a module it is extended with", "extend AdminRoutes", "extend"],
+      ["a gem's own call", "devise_for :users", "devise_for"],
+    ])(
+      "says that routes may come from %s, under the scope it is in",
+      (_from, line, written) => {
+        expect(elsewhere(drawnFrom(`  ${line}`))).toEqual([
+          ["unread", "/{path*}", written],
+        ]);
+        expect(
+          elsewhere(drawnFrom(`  namespace :admin do\n    ${line}\n  end`)),
+        ).toEqual([["unread", "/admin/{path*}", written]]);
+      },
+    );
+
+    it("says nothing of a library it requires, or of a call that adds no route", () => {
+      const p = drawnFrom(
+        '  require "sidekiq/web"\n' +
+          '  direct(:homepage) { "https://example.com" }\n' +
+          '  resolve("Basket") { [:basket] }\n' +
+          "  Rails.logger.info(Time.now)\n" +
+          "  Reports::Engine.setup(:csv)",
+      );
+      expect(elsewhere(p)).toEqual([]);
+    });
+
+    it.each([
+      [`${each} { |file| load file }`, ["load"]],
+      [`${each} { |file| require file }`, ["require"]],
+      ['require "sidekiq/web"', []],
+      ['require_relative "../lib/tenant_constraint"', []],
+    ])(
+      "says what the routes file runs beside its routes, %s",
+      (line, written) => {
+        const dir = makeTempDir("suss-rails-routes-");
+        const file = path.join(dir, "routes.rb");
+        fs.writeFileSync(
+          file,
+          `Rails.application.routes.draw do\nend\n${line}\n`,
+        );
+        const p = pattern(railsFramework({ root: dir, routesFile: file }));
+        expect(elsewhere(p)).toEqual(
+          written.map((one) => ["unread", null, one]),
+        );
+      },
+    );
+
+    it.each(["more/admin", "more/admin.rb"])(
+      "reads the routes of a file that the routes file requires by its name, %s",
+      (name) => {
+        const dir = makeTempDir("suss-rails-routes-");
+        const draw = (line: string) =>
+          `Rails.application.routes.draw do\n  ${line}\nend\n`;
+        const file = path.join(dir, "routes.rb");
+        fs.writeFileSync(
+          file,
+          `require_relative "${name}"\n${draw('get "/status", to: "status#show"')}`,
+        );
+        fs.mkdirSync(path.join(dir, "more"));
+        fs.writeFileSync(
+          path.join(dir, "more/admin.rb"),
+          draw('get "/admin/users", to: "users#index"'),
+        );
+        const pack = railsFramework({ root: dir, routesFile: file });
+
+        expect(firstRoute(pattern(pack), "UsersController", "index")).toEqual({
+          method: "GET",
+          path: "/admin/users",
+        });
+        expect(elsewhere(pattern(pack))).toEqual([]);
+        expect(pack.discoveryInputs?.([])).toContain(
+          path.join(dir, "more/admin.rb"),
+        );
+      },
+    );
 
     it("says the same of a namespace and a resource path that do not read", () => {
       const p = drawnFrom(

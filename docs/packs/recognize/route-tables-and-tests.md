@@ -24,6 +24,8 @@ A declaration states four things:
   - `include`: pulls in another routes file (`draw`).
   - `defaults`: sets default route parameters for nested entries.
 
+It can also state `outside`, for a language where the routes file can run other code. `runs` lists the calls that run another file or a text, such as `load`, and `router` is how a block writes the router when it passes it to a function (`self` in Ruby). `composeRoutes` then adds a gap for each such line, and for a loop over a list it can't read, with the path around it.
+
 Here is a trimmed `RouteTableDeclaration` for a Ruby router DSL:
 
 ```ts

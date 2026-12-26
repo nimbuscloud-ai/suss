@@ -616,6 +616,20 @@ const WORDED: { [K in UnreadKind]: Array<Worded<K>> } = {
     {
       part: {
         kind: "servedBeside",
+        ...api,
+        pack: "fastify",
+        by: "package",
+        file: "services/api/app.ts",
+        line: 12,
+        written: "app.register(autoload)",
+      },
+      line: "services/api/app.ts:12: the routes `app.register(autoload)` adds, because the fastify pack doesn't read routes that come from a package.",
+      clause:
+        "suss didn't read the routes `app.register(autoload)` adds at services/api/app.ts:12, because the fastify pack doesn't read routes that come from a package",
+    },
+    {
+      part: {
+        kind: "servedBeside",
         directory: "web",
         sides: [],
         pack: "nextjs",

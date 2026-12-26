@@ -144,8 +144,8 @@ export interface MountPrefixIndex {
   servedBeside?: ReadonlyMap<string, readonly MountBeside[]>;
   /** By pack that states what it serves beside its routes, the creation site of every app and router it builds. */
   servers?: ReadonlyMap<string, ReadonlySet<string>>;
-  /** The calls that register a plugin suss followed, by node id. */
-  pluginsFollowed?: ReadonlySet<string> | undefined;
+  /** The calls that register a plugin suss followed, or one of a package that adds no route, by node id. */
+  pluginsFollowed?: ReadonlySet<string>;
   /** By router node id, every call that mounts it, whether or not its path reads. */
   mountCalls?: ReadonlyMap<string, readonly MountCall[]>;
   /** By mount call, where among its arguments the routers it mounts are. */
@@ -1508,7 +1508,7 @@ export function discoverMountCalls(
   knownSubjectIds: ReadonlySet<string>,
   resolution?: ResolutionStore,
   packMethods: ReadonlySet<string> = new Set(),
-  beside?: BesideMounts,
+  allBeside?: BesideMounts,
   takesMiddleware = false,
   packageOf: MountReading["packageOf"] = () => null,
 ): MountCall[] {
@@ -1582,7 +1582,12 @@ export function discoverMountCalls(
       return;
     }
 
-    if (beside !== undefined) {
+    if (allBeside !== undefined) {
+      const on = nodeId(subjectNode);
+      const beside: BesideMounts = {
+        ...allBeside,
+        found: (one) => allBeside.found({ ...one, on }),
+      };
       for (const one of placed) {
         noteBeside(node, one, mount, beside, reading);
         if (one.routersChangedAt !== undefined) {
@@ -1610,7 +1615,7 @@ export function discoverMountCalls(
         (one) => one.targets.length > 0 && !one.prefixes.includes(null),
       )
     ) {
-      beside?.listed(listedIn);
+      allBeside?.listed(listedIn);
     }
     for (const one of placed) {
       const { prefixes, targets, doubt } = one;

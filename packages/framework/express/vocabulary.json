@@ -106,5 +106,6 @@
   "validate": "express-validation: factory of the middleware that validates a request",
   "xframe": "lusca: factory of the middleware that sets X-Frame-Options",
   "xss": "express-xss-sanitizer: factory of the middleware that takes scripts out of a request",
-  "xssProtection": "lusca: factory of the middleware that sets X-XSS-Protection"
+  "xssProtection": "lusca: factory of the middleware that sets X-XSS-Protection",
+  "errorhandler": "errorhandler: the package, whose default export writes an error into the response"
 }

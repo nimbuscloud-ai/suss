@@ -1,0 +1,12 @@
+{
+  "packages": { "fastify": "5.12.10" },
+  "routes": [
+    { "method": "GET", "path": "/health", "statuses": [200] },
+    { "method": "POST", "path": "/jobs/restore", "statuses": [202] },
+    { "method": "GET", "path": "/plans/east.txt", "statuses": [200] },
+    { "method": "GET", "path": "/rooms/east", "statuses": [200] },
+    { "method": "GET", "path": "/tickets/price", "statuses": [200] },
+    { "method": "GET", "path": "/v1/east", "statuses": [200] }
+  ],
+  "unserved": [{ "method": "GET", "path": "/tours", "statuses": [404] }]
+}

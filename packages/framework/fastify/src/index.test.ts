@@ -589,7 +589,9 @@ describe("fastifyFramework: the calls suss doesn't read", () => {
     unread: string[];
   }> {
     const project = createTestProject();
-    for (const [name, text] of Object.entries(files)) {
+    const { "package.json": manifest = "{}", ...sources } = files;
+    project.getFileSystem().writeFileSync("/shop/package.json", manifest);
+    for (const [name, text] of Object.entries(sources)) {
       project.createSourceFile(`/shop/src/${name}`, text);
     }
     let unread: string[] = [];
@@ -703,6 +705,23 @@ app.get("/health", async () => ({ ok: true }));
     });
 
     expect(routes).toHaveLength(1);
+  });
+
+  it("leaves out a plugin of a package that adds no route", async () => {
+    const { unread } = await run({
+      "package.json": JSON.stringify({
+        dependencies: { "@fastify/helmet": "13.0.0", "shop-pay": "1.0.0" },
+      }),
+      "app.ts": `import Fastify from "fastify";
+import helmet from "@fastify/helmet";
+import pay from "shop-pay";
+const app = Fastify();
+app.register(helmet);
+app.register(pay);
+`,
+    });
+
+    expect(unread).toEqual(["app.register /shop/src/app.ts:6"]);
   });
 
   it("lists them for an app with no route of its own", async () => {

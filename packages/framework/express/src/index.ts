@@ -8,6 +8,7 @@ import {
 import { nodeResponseTerminals, nodeStatusWrites } from "@suss/runtime-node";
 
 import { EXPRESS_MIDDLEWARE } from "./libraryMiddleware.js";
+import { PACKAGES } from "./packages.js";
 
 import type {
   ParameterAddress,
@@ -203,6 +204,8 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
   servingCalls: [
     { module: "express", names: ["static"], by: "static" },
     { module: "serve-static", names: ["default"], by: "static" },
+    { module: "express-static-gzip", names: ["default"], by: "static" },
+    { module: "sirv", names: ["default"], by: "static" },
     {
       module: "http-proxy-middleware",
       names: ["createProxyMiddleware", "legacyCreateProxyMiddleware"],
@@ -217,6 +220,7 @@ const SERVED_BESIDE: ServedBesideDeclaration = {
       methods: ["OPTIONS"],
     },
   ],
+  packages: PACKAGES,
   // Express calls a GET handler for HEAD, and responds to OPTIONS with the
   // methods a path has when no handler there does.
   otherMethods: {

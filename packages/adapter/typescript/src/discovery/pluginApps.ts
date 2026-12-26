@@ -42,6 +42,7 @@ import type {
 import type { CallExpression } from "ts-morph";
 import type { FunctionRoot } from "../conditions.js";
 import type { GivenApp, ResolutionStore } from "../facts/store.js";
+import type { UnreadPlugin } from "./mountBeside.js";
 
 type RegistrationMatch = Extract<
   DiscoveryPattern["match"],
@@ -59,9 +60,17 @@ export interface PluginMount {
   changedAt?: ChangePlace;
 }
 
+export interface PluginUnread extends UnreadPlugin {
+  parent: Node;
+  /** What may add this plugin to the list a loop registers, when that is all suss knows of it. */
+  changedAt?: ChangePlace;
+}
+
 export interface PluginApps {
   /** By pack, each plugin that gets an app of its own. */
   mounts: ReadonlyMap<string, readonly PluginMount[]>;
+  /** By pack, each plugin suss couldn't follow. */
+  unread: ReadonlyMap<string, readonly PluginUnread[]>;
   /** By pack, the parameter of every plugin followed, by node id. */
   parameters: ReadonlyMap<string, ReadonlySet<string>>;
   /** The calls whose plugin was followed, by node id. */
@@ -116,6 +125,7 @@ export function findPluginApps(
   mayWalk: (file: SourceFile) => boolean,
 ): PluginApps {
   const mounts = new Map<string, PluginMount[]>();
+  const unread = new Map<string, PluginUnread[]>();
   const parameters = new Map<string, Set<string>>();
   const followed = new Set<string>();
   for (const pack of new Set([...packsByFile.values()].flat())) {
@@ -140,6 +150,12 @@ export function findPluginApps(
 
       packsByFile.set(file, [...applicable, pack]);
       return true;
+    };
+
+    const noteUnread = (one: PluginUnread): void => {
+      const known = unread.get(pack.name) ?? [];
+      known.push(one);
+      unread.set(pack.name, known);
     };
 
     const followedHere = new Set<string>();
@@ -178,17 +194,33 @@ export function findPluginApps(
             continue;
           }
 
-          const { readers, changedAt } = mountReadersOf(
+          const { readers, asWritten, changedAt } = mountReadersOf(
             node,
             resolution,
             partsReadPerEntry(node, plugins, resolution),
           );
           const registered = readers.flatMap((reader) => {
             const plugin = pluginAt(node, plugins, reader, resolution);
-            return plugin !== null && admit(plugin.parameter.getSourceFile())
-              ? [{ ...plugin, reader }]
-              : [];
+            if (plugin !== null && admit(plugin.parameter.getSourceFile())) {
+              return [{ ...plugin, reader }];
+            }
+
+            const one = unreadPluginAt(node, plugins, reader, resolution);
+            if (one !== null) {
+              noteUnread({ ...one, parent: app.node });
+            }
+
+            return [];
           });
+          const added =
+            changedAt === undefined
+              ? null
+              : unreadPluginAt(node, plugins, asWritten, resolution);
+          if (added !== null && changedAt !== undefined) {
+            const place = placeOf(changedAt);
+            noteUnread({ ...added, parent: app.node, changedAt: place });
+          }
+
           if (registered.length === readers.length && changedAt === undefined) {
             followed.add(call);
           }
@@ -218,7 +250,7 @@ export function findPluginApps(
       }
     }
   }
-  return { mounts, parameters, followed };
+  return { mounts, unread, parameters, followed };
 }
 
 /** Each app the pack's constructors build, once, under the import that built it. */
@@ -302,6 +334,41 @@ function pluginAt(
     : { parameter, sharesApp: wrapped?.sharesApp ?? false };
 }
 
+/** The plugin of a call `pluginAt` couldn't follow. Null for a function of the project that doesn't take the app, which adds nothing to it. */
+function unreadPluginAt(
+  call: CallExpression,
+  plugins: PluginRegistration,
+  reader: ArgumentReader,
+  resolution: ResolutionStore,
+): UnreadPlugin | null {
+  const target = call.getArguments()[plugins.targetPosition];
+  if (target === undefined) {
+    return null;
+  }
+
+  const argument = reader.value(target);
+  const wrapped = wrappedPlugin(argument, plugins, reader, resolution);
+  const plugin = wrapped?.plugin ?? argument;
+  const func = functionValueOf(plugin, resolution);
+  if (
+    func !== null &&
+    isProjectSource(func.getSourceFile()) &&
+    func.getParameters().length <= plugins.appParameter
+  ) {
+    return null;
+  }
+
+  return {
+    call,
+    plugin,
+    prefix:
+      wrapped?.sharesApp === true
+        ? ""
+        : prefixSetBy(call, plugins, reader, resolution),
+    option: (key) => optionSetBy(call, key, plugins, reader, resolution),
+  };
+}
+
 function appParameterOf(
   func: FunctionRoot,
   plugins: PluginRegistration,
@@ -368,13 +435,31 @@ function wrappedPlugin(
 /** Empty when the call sets no prefix. A prefix gets the slash the framework puts in front of one written without it. */
 function prefixSetBy(
   call: CallExpression,
-  { optionsPosition, prefix: key }: PluginRegistration,
+  plugins: PluginRegistration,
   reader: ArgumentReader,
   resolution: ResolutionStore,
 ): string | null {
+  const prefix = optionSetBy(call, plugins.prefix, plugins, reader, resolution);
+  if (prefix === undefined) {
+    return "";
+  }
+
+  return prefix === null || prefix === "" || prefix.startsWith("/")
+    ? prefix
+    : `/${prefix}`;
+}
+
+/** The string a call sets a plugin's option to, undefined when it doesn't set it, and null when suss can't tell. */
+function optionSetBy(
+  call: CallExpression,
+  key: string,
+  { optionsPosition }: PluginRegistration,
+  reader: ArgumentReader,
+  resolution: ResolutionStore,
+): string | null | undefined {
   const options = call.getArguments()[optionsPosition];
   if (options === undefined) {
-    return "";
+    return undefined;
   }
 
   const object = objectLiteralOf(reader.value(options), resolution);
@@ -384,13 +469,10 @@ function prefixSetBy(
 
   const written = propertyOf(object, key, resolution);
   if (written === null) {
-    return spreadsSomethingUnread(object, resolution) ? null : "";
+    return spreadsSomethingUnread(object, resolution) ? null : undefined;
   }
 
-  const prefix = reader.text(written).text;
-  return prefix === null || prefix === "" || prefix.startsWith("/")
-    ? prefix
-    : `/${prefix}`;
+  return reader.text(written).text;
 }
 
 function registrationSubjectNodesOf(

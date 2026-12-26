@@ -16,7 +16,7 @@ import type {
   LibraryWrapper,
 } from "@suss/extractor";
 
-/** A package whose middleware hands every request on, or responds only for a path of its own. */
+/** A package whose middleware hands every request on, or responds only for a path of its own. One with such a path has an entry in `PACKAGES` too. */
 function handsOn(
   library: string,
   versions: string,

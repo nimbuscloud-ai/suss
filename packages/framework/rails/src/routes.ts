@@ -142,6 +142,18 @@ export const RAILS_ROUTES: RouteTableDeclaration = {
   },
   handler: { separator: "#", namespaceJoin: "/" },
   loops: ["each", "each_with_index"],
+  outside: {
+    runs: {
+      load: "always",
+      eval: "always",
+      instance_eval: "always",
+      instance_exec: "always",
+      require: "unlessLiteral",
+      // The pack reads a file this gives the name of, see `filesRequiredBy`.
+      require_relative: "unlessLiteral",
+    },
+    router: "self",
+  },
   methodAliases: { update: ["PATCH", "PUT"] },
   roles: {
     get: VERB("GET"),
@@ -326,6 +338,25 @@ export interface RoutesInput {
 }
 
 /**
+ * The files a routes file loads by name with `require_relative`, which
+ * can draw routes too. A regex finds them, because the cache key lists
+ * them before there is a parser.
+ */
+export function filesRequiredBy(routesFile: string): string[] {
+  if (!fs.existsSync(routesFile)) {
+    return [];
+  }
+
+  const required = fs
+    .readFileSync(routesFile, "utf8")
+    .matchAll(/^\s*require_relative[\s(]+(["'])([^"'#]+)\1/gm);
+  return [...required]
+    .map(([, , name]) => path.resolve(path.dirname(routesFile), String(name)))
+    .map((file) => (path.extname(file) === ".rb" ? file : `${file}.rb`))
+    .filter((file) => fs.existsSync(file));
+}
+
+/**
  * The files whose route declarations count, in the order Rails meets
  * them: the routes file, the other files that add routes, then each
  * engine's routes file.
@@ -341,6 +372,8 @@ function declaringFiles(input: RoutesInput): RouteSources["files"] {
     .map((source) => ({
       module: moduleOpsForFile(source.file),
       displayPath: source.displayPath,
+      // One of `routesFiles`, such as a plugin's, loads its other code too.
+      onlyRoutes: !input.routesFiles.includes(source),
     }));
 }
 
@@ -414,7 +447,9 @@ export function readRoutes(input: RoutesInput): RouteTable {
       routesWithOptionalGroups(set, controllerKey, action),
     fileFound: true,
     gaps: gapMessages(set.gaps, drawDirectory),
-    elsewhere: set.gaps.map((gap) => routedElsewhere(gap, input)),
+    elsewhere: set.gaps
+      .filter((gap) => !URL_HELPERS.has(gap.name))
+      .map((gap) => routedElsewhere(gap, input)),
     declared: set.routed.map(({ controllerKey, action, route }) => ({
       method: route.method,
       path: pathWithOptionalGroups(route.path),
@@ -424,24 +459,24 @@ export function readRoutes(input: RoutesInput): RouteTable {
   };
 }
 
+/** The routing calls that define how a URL is written, and route nothing. */
+const URL_HELPERS = new Set(["direct", "resolve"]);
+
 /**
- * What one declaration the table left unread may serve: every path
- * under the place a mount puts an app suss does not read, and any path
- * for anything else.
+ * What one declaration the table left unread may serve: every path under
+ * the place it adds something at, and any path when that didn't read. A
+ * gem's block that suss walked may only change what it has inside.
  */
 function routedElsewhere(gap: RouteGap, input: RoutesInput): ServedBesideEntry {
-  const file = sourceFileOf(gap.file, input);
-  if (gap.kind === "unread" && gap.at !== undefined) {
-    const at = gap.at.replace(/\/+$/, "");
-    return {
-      by: "mount",
-      path: `${at}/{path*}`,
-      file,
-      line: 1,
-      written: gap.name,
-    };
-  }
-  return { by: "unread", file, line: 1, written: gap.name };
+  const at = gap.kind === "unread" ? gap.at?.replace(/\/+$/, "") : undefined;
+  return {
+    by: gap.name === "mount" && at !== undefined ? "mount" : "unread",
+    ...(at === undefined ? {} : { path: `${at}/{path*}` }),
+    file: sourceFileOf(gap.file, input),
+    line: 1,
+    written: gap.name,
+    ...(gap.kind === "walkedBlock" ? {} : { routerUnread: true }),
+  };
 }
 
 /** The file a gap's display path is for, so the CLI can measure it from the project. */

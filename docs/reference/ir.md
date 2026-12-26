@@ -145,7 +145,9 @@ When the function has more than 16 paths, suss joins the ones that end the same 
 
 #### `metadata.servedBeside`
 
-`metadata.servedBeside` lists what else serves requests in a route's service, such as static files, a proxy or another app. Each entry has the `file` and `line`, and a `path` when suss could read which requests it takes. `routerUnread` is set on an entry where the app or a router goes into code that suss couldn't follow, so any number of routes may be added there. `check` doesn't report a route as missing when such an entry may serve it.
+`metadata.servedBeside` lists what else serves requests in a route's service, such as static files, a proxy or another app. Each entry has the `file` and `line`, and a `path` when suss could read which requests it takes.
+
+`routerUnread` is set on an entry where the app or a router goes into code that suss couldn't follow, so any number of routes may be added there. `check` doesn't report a route as missing when an entry may serve it. `mayNotServe` is why an entry may leave a request alone, and `check` then reports the route at low confidence.
 
 #### `metadata.unsettledKeys`
 

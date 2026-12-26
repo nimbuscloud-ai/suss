@@ -908,6 +908,30 @@ describe("a call at the path of a rule that may not serve it", () => {
     ]);
   });
 
+  it("is a low-confidence error under a package suss doesn't know, whether or not its path read", () => {
+    const unknown = {
+      ...beside("package", {}),
+      written: "app.use",
+      mayNotServe: "suss doesn't know whether the package pay serves routes",
+    };
+    const low = {
+      severity: "error",
+      level: "low",
+      reasons: [
+        "the package `app.use` at next.config.js:3 may serve this call: suss doesn't know whether the package pay serves routes",
+      ],
+    };
+
+    for (const entry of [unknown, { ...unknown, path: "/api/{path*}" }]) {
+      expect(found([entry], "/api/orders/{id}/summary")).toEqual([low]);
+    }
+  });
+
+  it("isn't reported under a package that serves routes", () => {
+    const serves = beside("package", { path: "/api/{path*}" });
+    expect(found([serves], "/api/orders/{id}/summary")).toEqual([]);
+  });
+
   it("isn't reported when suss couldn't read all of the rule's path either", () => {
     expect(found([elsewhere, both], "/api/orders/{id}/summary")).toEqual([]);
   });

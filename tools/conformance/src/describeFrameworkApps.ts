@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   calledRows,
+  contractOf,
   copySource,
   expectedRun,
   FRAMEWORKS_DIR,
@@ -23,6 +24,7 @@ import {
   readFrameworkApps,
   recordsMayAlso,
   routesOutOfStep,
+  unimplementedOperations,
 } from "./frameworkApps.js";
 import { INSTALLERS } from "./installers.js";
 import {
@@ -32,6 +34,7 @@ import {
   resolverRows,
   sendRows,
   servedRows,
+  surelyUnimplemented,
   workerRows,
 } from "./project.js";
 import {
@@ -43,6 +46,7 @@ import {
 } from "./storeApps.js";
 import {
   checkSummaries,
+  checkWithContract,
   extractCopy,
   removeRunDirectory,
   runDirectory,
@@ -133,6 +137,16 @@ function describeApp(app: FrameworkApp): void {
           run.map((one) => one.kind),
           run.map((one) => one.description ?? "").join("\n"),
         ).toEqual(expectedRun(app));
+      },
+    );
+
+    it.runIf(app.config.contract === true)(
+      "reports the operations of a contract that no route serves, and no others",
+      () => {
+        const { findings } = checkWithContract(out, contractOf(app));
+        expect(surelyUnimplemented(findings)).toEqual(
+          unimplementedOperations(app),
+        );
       },
     );
 

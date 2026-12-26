@@ -29,6 +29,8 @@ export interface RouteTableDeclaration {
   };
   /** The loop methods whose block runs once per element of a literal list, replayed with the element bound. */
   readonly loops: readonly string[];
+  /** How code the table doesn't read can add entries. Unset looks for none beyond the calls no role reads. */
+  readonly outside?: OutsideCode;
   /** A method in an expansion's row that the table serves under several, such as `update` under PATCH and PUT. */
   readonly methodAliases?: Readonly<Record<string, readonly string[]>>;
   /** The role an object written as an item of a list is read as. Unset reads only calls there. */
@@ -91,6 +93,17 @@ export interface RouteTableDeclaration {
    * leaves this unset.
    */
   readonly unreadPrefix?: "keepsPath";
+}
+
+export interface OutsideCode {
+  /**
+   * The calls that run another file or a text, such as Ruby's `load file`.
+   * `unlessLiteral` is for one that loads a library when the source
+   * writes out what to load, as `require "sidekiq/web"` does.
+   */
+  readonly runs: Readonly<Record<string, "always" | "unlessLiteral">>;
+  /** How a block writes the router its entries are made on, `self` in Ruby, when it hands that to a function. */
+  readonly router: string;
 }
 
 /** The calls a table starts from, such as `<owner>.routes.draw do`, and the order each kind runs in. */
@@ -544,6 +557,8 @@ export interface RouteSources {
   readonly files: readonly {
     readonly module: ModuleOps;
     readonly displayPath: string;
+    /** Whether the file is only there for routes, so that a call in the table's `outside.runs` beside its roots may add some. */
+    readonly onlyRoutes?: boolean;
   }[];
   /** The table an owner refers to, as a root's receiver or a mount writes it, or null for neither. */
   readonly ownerOf: (owner: string) => TableOwner | null;
@@ -686,11 +701,7 @@ export type RouteGap =
       readonly kind: "unread";
       readonly file: string;
       readonly name: string;
-      /**
-       * For a mount of something the table does not read, the path it is
-       * mounted at, and for a link of a chain no role reads, the path of
-       * the router it is made on, when that reads.
-       */
+      /** The path it adds something under, when that reads: where a mount puts an app, or the path of the router a call no role reads is made on. */
       readonly at?: string;
       /** For a mount of a value or a link of a chain, the calls a route's `through` lists: the root's first. */
       readonly through?: readonly CallOps[];

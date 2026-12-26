@@ -89,7 +89,7 @@ function serverIn(part: UnreadPart): string | null {
   return shownBy === "sides" && servesHttp ? unreadWords(part).object : null;
 }
 
-/** A call that an app or a router goes into, where suss couldn't follow it. */
+/** A call that adds routes to an app or a router, or may, where suss couldn't follow it. */
 export interface RouterNotFollowed {
   /** Worded to follow "suss couldn't follow". */
   where: string;
@@ -97,9 +97,10 @@ export interface RouterNotFollowed {
 }
 
 /**
- * Where the apps and routers behind `routes` went and suss couldn't
- * follow them, once for each function and path, the one called most often
- * first. Every route of a pack has the same list.
+ * Where the apps and routers behind `routes` got routes that suss
+ * couldn't follow, once for each function and path, the one called most
+ * often first. That is code the app went into, a package that serves
+ * routes, or a proxy. Every route of a pack has the same list.
  */
 export function routersNotFollowed(
   routes: readonly BehavioralSummary[],
@@ -109,7 +110,7 @@ export function routersNotFollowed(
   );
   const byFunction = new Map<string, ServedBesideEntry[]>();
   for (const entry of entries) {
-    if (entry.routerUnread === true) {
+    if (addsRoutes(entry)) {
       const key = JSON.stringify([entry.written, entry.path]);
       byFunction.set(key, [...(byFunction.get(key) ?? []), entry]);
     }
@@ -119,6 +120,13 @@ export function routersNotFollowed(
     .flatMap(([entry]) =>
       entry === undefined ? [] : [{ where: callAt(entry), entry }],
     );
+}
+
+function addsRoutes({ by, mayNotServe, routerUnread }: ServedBesideEntry) {
+  return (
+    routerUnread === true ||
+    (mayNotServe === undefined && (by === "package" || by === "proxy"))
+  );
 }
 
 function callAt(entry: ServedBesideEntry): string {

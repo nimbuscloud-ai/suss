@@ -637,8 +637,84 @@ describe("composeRoutes", () => {
     ]);
     expect(set.gaps).toEqual([
       { kind: "walkedBlock", file: "routes0.rb", name: "devise_scope" },
-      { kind: "unread", file: "routes0.rb", name: "direct" },
+      { kind: "unread", file: "routes0.rb", name: "direct", at: "" },
     ]);
+  });
+
+  describe("code the table does not read", () => {
+    const OPEN: RouteTableDeclaration = {
+      ...TABLE,
+      outside: {
+        runs: { load: "always", require: "unlessLiteral" },
+        router: "self",
+      },
+    };
+    const gapsOf = (...entries: CallOps[]) =>
+      composeRoutes(
+        OPEN,
+        sources([module(root("Rails.application", "draw", ...entries))]),
+      ).gaps.map((gap) => ("at" in gap ? [gap.name, gap.at] : [gap.name]));
+    const each = (over: ValueOps, ...block: CallOps[]) =>
+      call("each", {
+        onText: "ITEMS",
+        loop: { over, element: "one", position: null },
+        block,
+      });
+
+    it("says a call on another value may add entries when its block calls the router, or it is handed the router", () => {
+      expect(
+        gapsOf(each(ref("FILES"), call("load", { args: [ref("one")] }))),
+      ).toEqual([["ITEMS.each", ""]]);
+      expect(
+        gapsOf(
+          call("namespace", {
+            args: [word("admin")],
+            block: [call("draw", { onText: "Admin", args: [ref("self")] })],
+          }),
+        ),
+      ).toEqual([["Admin.draw", "/admin"]]);
+    });
+
+    it("looks inside a call on another value in the block of one", () => {
+      const inner = each(ref("MORE"), call("get", { args: [ref("one")] }));
+      expect(gapsOf(each(ref("SOME"), inner))).toEqual([["ITEMS.each", ""]]);
+    });
+
+    it("says a list with an element that doesn't read may add entries", () => {
+      const listed = list(word("a"), ref("unbound"));
+      expect(gapsOf(each(listed, call("get", { args: [ref("one")] })))).toEqual(
+        [["ITEMS.each", ""]],
+      );
+    });
+
+    it("says nothing of a call on another value that calls nothing on the router, or of a library it loads", () => {
+      const library = call("require", { args: [word("sidekiq/web")] });
+      expect(
+        gapsOf(
+          library,
+          call("info", { onText: "Log", args: [word("drawn")] }),
+          each(ref("FILES"), call("warn", { onText: "Log" }), library),
+        ),
+      ).toEqual([]);
+    });
+
+    it("reads a call that runs a file beside the roots only in a file that is there for routes", () => {
+      const beside = module(
+        call("load", { args: [ref("file")] }),
+        call("require", { args: [word("sidekiq/web")] }),
+        call("require", { args: [ref("file")] }),
+      );
+      const gapsFor = (onlyRoutes: boolean) =>
+        composeRoutes(OPEN, {
+          ...sources([]),
+          files: [{ module: beside, displayPath: "routes.rb", onlyRoutes }],
+        }).gaps;
+      expect(gapsFor(true)).toEqual([
+        { kind: "unread", file: "routes.rb", name: "load" },
+        { kind: "unread", file: "routes.rb", name: "require" },
+      ]);
+      expect(gapsFor(false)).toEqual([]);
+    });
   });
 
   it("runs the app's roots in the order their kinds give, and finds one inside another call's block", () => {

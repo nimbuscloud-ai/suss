@@ -87,6 +87,24 @@ describe("what a Rails app's configuration hands to code suss does not read", ()
     ]);
   });
 
+  it.each([
+    `config.paths["config/routes.rb"].concat(Dir[Rails.root.join("config/routes/*.rb")])`,
+    `config.paths["config/routes.rb"] << "config/api.rb"`,
+    `config.paths['config/routes.rb'] = ["config/routes.rb", "config/api.rb"]`,
+    `config.paths.add "config/routes.rb", with: "config/api.rb"`,
+  ])("covers every path for more routes files, %s", (line) => {
+    expect(besideOf({ "application.rb": [line] })).toEqual([
+      ["config/application.rb", "config.paths: routes files"],
+    ]);
+  });
+
+  it.each([
+    `# config.paths["config/routes.rb"] << "config/api.rb"`,
+    `config.paths["db/migrate"] << "billing/db/migrate"`,
+  ])("covers nothing for %s", (line) => {
+    expect(besideOf({ "application.rb": [line] })).toEqual([]);
+  });
+
   it("covers nothing for a config that loads no gems and adds no middleware", () => {
     expect(
       besideOf({

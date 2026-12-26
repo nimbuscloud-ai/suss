@@ -1,0 +1,21 @@
+{
+  "lang": "ruby",
+  "packs": ["rails", "net-http"],
+  "install": "bundler",
+  "start": ["bundle", "exec", "puma"],
+  "env": { "RAILS_ENV": "production", "SECRET_KEY_BASE_DUMMY": "1" },
+  "packages": ["rails"],
+  "versions": ["8"],
+  "contract": true,
+  "expectedFindings": [
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /tours",
+      "severity": "error",
+      "confidence": "high",
+      "unit": "tours"
+    }
+  ]
+}

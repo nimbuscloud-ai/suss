@@ -88,7 +88,7 @@ export interface ServedBesideRun {
   servers: ReadonlyMap<string, ReadonlySet<string>>;
   /** The literals of each list whose every router a loop mounted, so storing a router there hides no route. */
   listedMounts: ReadonlySet<string>;
-  /** The calls that register a plugin suss followed, by node id. */
+  /** The calls that register a plugin suss followed, or one of a package that adds no route, by node id. */
   pluginsFollowed: ReadonlySet<string>;
   /** The registrations inside project helpers that their call sites fill in. */
   helpers: ExpandedRegistrations;
@@ -267,7 +267,12 @@ function heldEntries(
   }
   const uses = [...run.store.heldUsesOf([...servers]).values()];
   const inert = new Set(declared.inert ?? []);
-  const known = new Set([...methodsRegisteredOn(pack.discovery), ...inert]);
+  const known = new Set([
+    ...methodsRegisteredOn(pack.discovery),
+    ...inert,
+    // The mount index sorted each plugin already.
+    ...(pack.plugins === undefined ? [] : [pack.plugins.method]),
+  ]);
   const onServers = new Set(
     uses.flatMap((one) =>
       one.calls.filter((c) => known.has(c.method)).map((c) => c.call),
@@ -769,6 +774,9 @@ function mountEntries(mounts: readonly MountBeside[]): ServedBesideEntry[] {
       line: mount.line,
       written: mount.written,
       ...(mount.routerUnread === true ? { routerUnread: true } : {}),
+      ...(mount.mayNotServe === undefined
+        ? {}
+        : { mayNotServe: mount.mayNotServe }),
     };
   });
 }

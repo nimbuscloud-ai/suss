@@ -1,11 +1,11 @@
 /**
  * What a mount call serves besides the routers suss mounted: a static
- * file server or a proxy the pack lists, or a value suss could not
- * follow, which may be a router whose routes then sit at the wrong
- * paths. The mount scan asks this about each `use` call it reads, so
- * nothing walks the file a second time. A function written in the
- * project, or a call into a library the pack does not list, is plain
- * middleware and serves nothing of its own.
+ * file server or a proxy the pack lists, something else from a package,
+ * or a value suss could not follow, which may be a router whose routes
+ * then sit at the wrong paths. The mount scan asks this about each `use`
+ * call it reads, so nothing walks the file a second time. A plugin suss
+ * couldn't follow is sorted the same way. A function written in the
+ * project is plain middleware and serves nothing of its own.
  */
 
 import { Node } from "ts-morph";
@@ -21,10 +21,11 @@ import { listedValuesOf } from "./mountLoop.js";
 import { functionValueOf, writtenNodeOf } from "./resolveValue.js";
 import { oneLineOf } from "./shared.js";
 
-import type { ServingCall } from "@suss/extractor";
+import type { ServedBesideDeclaration, ServingCall } from "@suss/extractor";
 import type { CallExpression } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 import type { PackageOf, PackageValue } from "./packageValues.js";
+import type { RouterMounts } from "./registrationCall.js";
 
 /** What the values in a mount call are read with. */
 export interface MountReading {
@@ -34,11 +35,15 @@ export interface MountReading {
 
 /** A mount call that serves requests beside the routes suss read. */
 export interface MountBeside {
-  by: ServingCall["by"] | "mount";
+  by: ServingCall["by"] | "mount" | "package";
   /** The methods it responds to itself, when the pack lists them. */
   methods?: readonly string[];
   /** The prefix it is mounted at, or null when that did not read. */
   prefix: string | null;
+  /** The app or router it is mounted on, by node id. */
+  on?: string;
+  /** Why it may not serve anything. */
+  mayNotServe?: string;
   file: string;
   line: number;
   written: string;
@@ -48,8 +53,14 @@ export interface MountBeside {
   changedAt?: ChangePlace;
 }
 
+/** What a pack says about the libraries an app is handed something from. */
+export type KnownPackages = Pick<
+  ServedBesideDeclaration,
+  "servingCalls" | "packages"
+>;
+
 export interface BesideMounts {
-  servingCalls: readonly ServingCall[];
+  known: KnownPackages;
   found: (mount: MountBeside) => void;
   /** The literals of a list whose every router was mounted by a loop over it, by node id. */
   listed: (literals: readonly string[]) => void;
@@ -108,12 +119,121 @@ export function noteUnprefixedMount(
     });
     return;
   }
+  const followed = new Set(mounts.routers.map(nodeId));
   for (const arg of args) {
-    const serving = servingCallOf(arg, beside.servingCalls, reading.resolution);
+    const serving = servingCallOf(arg, beside.known, reading.resolution);
     if (serving !== null) {
       beside.found(servedBy(serving, call, "/"));
+    } else if (!isOneOf(arg, followed, reading.resolution)) {
+      noteFromPackage(call, arg, "/", beside, reading);
     }
   }
+}
+
+function isOneOf(
+  value: Node,
+  routers: ReadonlySet<string>,
+  resolution: ResolutionStore | undefined,
+): boolean {
+  const written = writtenNodeOf(value, resolution);
+  return written !== null && routers.has(nodeId(written));
+}
+
+/** Notes what a value from a package may serve, and says whether it was from one. */
+function noteFromPackage(
+  call: CallExpression,
+  value: Node,
+  prefix: string | null,
+  beside: BesideMounts,
+  { packageOf }: MountReading,
+): boolean {
+  const from = packageOf(value);
+  if (from?.listed !== true) {
+    return false;
+  }
+  const served = servedByPackage(call, from.name, prefix, beside.known);
+  if (served !== null) {
+    beside.found(served);
+  }
+  return true;
+}
+
+/** A plugin suss couldn't follow into the project. */
+export interface UnreadPlugin {
+  call: CallExpression;
+  plugin: Node;
+  /** Null when the call sets a prefix that doesn't read as a string. */
+  prefix: string | null;
+  /** What the call sets an option to: undefined when it doesn't, and null when that isn't a string suss can read. */
+  option: (key: string) => string | null | undefined;
+}
+
+/** What a package may serve, or null when it adds nothing. */
+function servedByPackage(
+  call: CallExpression,
+  name: string,
+  prefix: string | null,
+  { packages = {} }: KnownPackages,
+  option: UnreadPlugin["option"] = () => undefined,
+): MountBeside | null {
+  const adds = packages[name];
+  const anywhere = besideAt(call, "package", prefix);
+  if (adds === undefined) {
+    const mayNotServe = `suss doesn't know whether the package ${name} serves routes`;
+    return { ...anywhere, mayNotServe };
+  }
+
+  if (typeof adds === "string") {
+    return adds === "routes" ? anywhere : null;
+  }
+
+  const set = adds.option === undefined ? undefined : option(adds.option);
+  const under = set === undefined ? adds.under : set;
+  if (under === null) {
+    const mayNotServe = `suss couldn't read the path that the package ${name} serves`;
+    return { ...anywhere, mayNotServe };
+  }
+
+  return under === undefined
+    ? null
+    : { ...anywhere, prefix: below(prefix, under) };
+}
+
+/** What a plugin suss couldn't follow serves. One that isn't from a package may be the project's own. */
+export function besideFromPlugin(
+  { call, plugin, prefix, option }: UnreadPlugin,
+  known: KnownPackages,
+  packageOf: PackageOf,
+): MountBeside | null {
+  const from = packageOf(plugin);
+  if (from?.listed !== true) {
+    return { ...besideAt(call, "mount", prefix), routerUnread: true };
+  }
+  const serving = known.servingCalls?.find(
+    ({ module }) => module === from.name,
+  );
+  return serving === undefined
+    ? servedByPackage(call, from.name, prefix, known, option)
+    : servedBy(serving, call, prefix);
+}
+
+/** The mount in each place its own router is mounted, with that prefix in front. */
+export function underItsRouter(
+  mount: MountBeside,
+  { paths, unread }: RouterMounts,
+): MountBeside[] {
+  return unread
+    ? [{ ...mount, prefix: null }]
+    : paths.map((outer) => ({ ...mount, prefix: below(outer, mount.prefix) }));
+}
+
+/** A path under a prefix. One that didn't read is somewhere below the prefix. */
+function below(prefix: string | null, path: string | null): string | null {
+  const outer = prefix?.replace(/\/+$/, "");
+  if (outer === undefined) {
+    return null;
+  }
+  return outer === "" ? path : `${outer}/${(path ?? "").replace(/^\/+/, "")}`;
 }
 
 /** Each argument after the prefix that is not one of the routers suss mounted. */
@@ -133,9 +253,12 @@ export function noteMountedBeside(
     if (written !== null && routers.has(nodeId(written))) {
       continue;
     }
-    const serving = servingCallOf(arg, beside.servingCalls, resolution);
+    const serving = servingCallOf(arg, beside.known, resolution);
     if (serving !== null) {
       beside.found(servedBy(serving, call, prefix));
+      continue;
+    }
+    if (noteFromPackage(call, arg, prefix, beside, reading)) {
       continue;
     }
     if (!plainMiddleware(arg, reading)) {
@@ -313,7 +436,7 @@ function isFunction(
 /** The serving function of the pack's that the value is a call to, or null for any other value. */
 function servingCallOf(
   value: Node,
-  servingCalls: readonly ServingCall[],
+  { servingCalls = [] }: KnownPackages,
   resolution: ResolutionStore | undefined,
 ): ServingCall | null {
   if (!Node.isCallExpression(value) || resolution === undefined) {
