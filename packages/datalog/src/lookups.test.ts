@@ -192,13 +192,9 @@ describe("notingLookups", () => {
     ]);
   });
 
-  it("adds nothing for a value the rewrite asks about anyway", () => {
-    const origin = rule(
-      "origin",
-      [v("o"), v("m")],
-      [lit("imports", v("o"), v("m"))],
-    );
-    const through = rule(
+  const ORIGIN = [
+    rule("origin", [v("o"), v("m")], [lit("imports", v("o"), v("m"))]),
+    rule(
       "answer",
       [v("x"), v("m")],
       [
@@ -206,14 +202,27 @@ describe("notingLookups", () => {
         lit("reads", v("x"), v("o")),
         lit("origin", v("o"), v("m")),
       ],
-    );
-    const program = deriveOnDemand(
-      [...MEMBER, origin, through],
-      ["answer", "origin"],
-    );
+    ),
+  ];
+
+  it("adds nothing for a value the rewrite asks about anyway", () => {
+    const program = deriveOnDemand([...MEMBER, ...ORIGIN], ["answer"]);
 
     expect(program.demands).not.toEqual([]);
     expect(added(program)).toEqual([]);
+  });
+
+  it("writes down a value looked for in a relation that comes out whole, which nobody asks about", () => {
+    const program = deriveOnDemand(ORIGIN, ["answer", "origin"]);
+
+    expect(program.demands).toEqual([]);
+    expect(added(program)).toEqual([
+      rule(
+        LOOKED_UP,
+        [v("o")],
+        [lit("asked", v("x")), lit("reads", v("x"), v("o"))],
+      ),
+    ]);
   });
 
   it("gives the same program for the same rules, whose rows are cleared with a question's", () => {

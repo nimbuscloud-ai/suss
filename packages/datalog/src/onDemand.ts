@@ -195,38 +195,13 @@ export function deriveOnDemand(
   const labels = labelColumns(rules, derives);
   const walks = walkEnds(rules, derives, labels);
 
-  const asked = new Map<string, AdornedRelation>();
-  const pending: AdornedRelation[] = [];
-  const want = (adorned: AdornedRelation): void => {
-    const key = keyOf(adorned);
-    if (!asked.has(key)) {
-      asked.set(key, adorned);
-      pending.push(adorned);
-    }
-  };
-
-  for (const relation of complete) {
-    const derivedBy = rulesByHead.get(relation);
-    if (derivedBy === undefined) {
-      throw new Error(
-        `no rule derives "${relation}", so it cannot be asked for in full`,
-      );
-    }
-    want({ relation, adornment: derivedBy[0].head.terms.map(() => false) });
-  }
-
-  while (pending.length > 0) {
-    const adorned = pending.pop() as AdornedRelation;
-    for (const written of rulesByHead.get(adorned.relation) ?? []) {
-      const r = boundFirst(written, adorned.adornment, labels);
-      const adornments = bodyAdornments(r, adorned.adornment, derives, walks);
-      r.body.forEach((literal, at) => {
-        const adornment = adornments[at];
-        if (adornment !== null) {
-          want({ relation: literal.relation, adornment });
-        }
-      });
-    }
+  let inFull: ReadonlySet<string> = new Set(complete);
+  let asked = askedWays(rulesByHead, labels, inFull, walks);
+  let found = askedInFull(asked, inFull);
+  while (found.size > inFull.size) {
+    inFull = found;
+    asked = askedWays(rulesByHead, labels, inFull, walks);
+    found = askedInFull(asked, inFull);
   }
 
   const variantsOf = new Map<string, number>();
@@ -283,7 +258,13 @@ export function deriveOnDemand(
             ),
           ]
         : [];
-      const adornments = bodyAdornments(r, adorned.adornment, derives, walks);
+      const adornments = bodyAdornments(
+        r,
+        adorned.adornment,
+        derives,
+        inFull,
+        walks,
+      );
       const body: Literal[] = [];
       r.body.forEach((literal, at) => {
         const adornment = adornments[at];
@@ -407,6 +388,73 @@ const columnOf = (term: Term, literal: Literal): number =>
       term.type === "variable" &&
       one.name === term.name,
   );
+
+/**
+ * Every way the program asks for each relation, starting from the ones in
+ * `inFull`. A question about part of one of those reads the rows that are
+ * there already, so it isn't asked again under the columns it fixes.
+ */
+function askedWays(
+  rulesByHead: ReadonlyMap<string, readonly Rule[]>,
+  labels: LabelColumns,
+  inFull: ReadonlySet<string>,
+  walks: WalkEnds,
+): Map<string, AdornedRelation> {
+  const asked = new Map<string, AdornedRelation>();
+  const pending: AdornedRelation[] = [];
+  const want = (adorned: AdornedRelation): void => {
+    const key = keyOf(adorned);
+    if (!asked.has(key)) {
+      asked.set(key, adorned);
+      pending.push(adorned);
+    }
+  };
+
+  for (const relation of inFull) {
+    const derivedBy = rulesByHead.get(relation);
+    if (derivedBy === undefined) {
+      throw new Error(
+        `no rule derives "${relation}", so it cannot be asked for in full`,
+      );
+    }
+    want({ relation, adornment: derivedBy[0].head.terms.map(() => false) });
+  }
+
+  while (pending.length > 0) {
+    const adorned = pending.pop() as AdornedRelation;
+    for (const written of rulesByHead.get(adorned.relation) ?? []) {
+      const r = boundFirst(written, adorned.adornment, labels);
+      const adornments = bodyAdornments(
+        r,
+        adorned.adornment,
+        (relation) => rulesByHead.has(relation),
+        inFull,
+        walks,
+      );
+      r.body.forEach((literal, at) => {
+        const adornment = adornments[at];
+        if (adornment !== null) {
+          want({ relation: literal.relation, adornment });
+        }
+      });
+    }
+  }
+  return asked;
+}
+
+/** The relations in `inFull`, and each one that some rule asks for with none of its columns fixed. */
+function askedInFull(
+  asked: ReadonlyMap<string, AdornedRelation>,
+  inFull: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const found = new Set(inFull);
+  for (const { relation, adornment } of asked.values()) {
+    if (!anyBound(adornment)) {
+      found.add(relation);
+    }
+  }
+  return found;
+}
 
 /**
  * Whether the only premise is the conclusion itself. A rule saying that
@@ -619,12 +667,14 @@ const askedFromStart = (
 /**
  * How each body literal is bound when the join reaches it, in body order,
  * or null where the literal refers to a relation no rule derives. Base
- * relations need no demand: their facts are all there already.
+ * relations need no demand: their facts are all there already. Neither do
+ * the ones in `inFull`, so none of their columns counts as bound.
  */
 function bodyAdornments(
   r: Rule,
   headAdornment: Adornment,
   derives: (relation: string) => boolean,
+  inFull: ReadonlySet<string>,
   walks: WalkEnds,
 ): (Adornment | null)[] {
   const bound = new Set<string>();
@@ -634,10 +684,12 @@ function bodyAdornments(
     }
   });
   return r.body.map((literal) => {
+    const wanted = !inFull.has(literal.relation);
     const adornment = derives(literal.relation)
       ? askedFromStart(
           literal.terms.map(
-            (term) => term.type === "constant" || bound.has(term.name),
+            (term) =>
+              wanted && (term.type === "constant" || bound.has(term.name)),
           ),
           walks.get(literal.relation),
         )

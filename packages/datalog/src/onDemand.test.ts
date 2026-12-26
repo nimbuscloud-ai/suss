@@ -727,6 +727,40 @@ describe("the rewrite itself", () => {
     expect(reached(db, "rightOf")).toEqual(["c|d"]);
   });
 
+  it("reads the rows of a relation some rule asks for in full, and doesn't ask for part of it again", () => {
+    // `near` is asked for in full by `answer`, and with y bound by itself.
+    const rules = [
+      rule("near", [v("x")], [lit("asked", v("x"))]),
+      rule(
+        "near",
+        [v("x")],
+        [lit("flag", v("x")), lit("step", v("x"), v("y")), lit("near", v("y"))],
+      ),
+      rule("step", [v("x"), v("y")], [lit("edge", v("x"), v("y"))]),
+      rule("answer", [v("x")], [lit("near", v("x"))]),
+    ];
+    const { rules: rewritten, demandDriven } = deriveOnDemand(rules, [
+      "answer",
+    ]);
+    expect(demandDriven).toEqual(["step", "wanted:step"]);
+
+    const db = new Database();
+    for (const [x, y] of [
+      ["b", "a"],
+      ["c", "b"],
+      ["d", "a"],
+      ["e", "f"],
+    ]) {
+      db.add("edge", [x, y]);
+    }
+    for (const x of ["b", "c", "e"]) {
+      db.add("flag", [x]);
+    }
+    db.add("asked", ["a"]);
+    evaluate(db, rewritten);
+    expect(reached(db, "answer")).toEqual(["a", "b", "c"]);
+  });
+
   it("sends demand through the literal the head already binds", () => {
     // Asked with the value bound, written order would bind the module
     // and name off every re-export first and then want the recursive

@@ -1534,6 +1534,20 @@ describe("evaluate: the rules a round runs", () => {
     expect(sorted(db.facts("allowed"))).toEqual(["a"]);
   });
 
+  it("runs a rule once a relation that nothing had stated gets its first fact", () => {
+    const rules = [
+      rule("ans", [V("x")], [lit("asked", V("x")), lit("late", V("x"))]),
+    ];
+    const db = new Database();
+    db.add("asked", ["a"]);
+    evaluate(db, rules);
+    expect(db.facts("ans")).toEqual([]);
+
+    db.add("late", ["a"]);
+    evaluate(db, rules);
+    expect(db.facts("ans")).toEqual([["a"]]);
+  });
+
   it("lists relation names and resets positive marks when clearRelations follows a retraction", () => {
     const rules = [
       rule("ans", [V("x")], [lit("asked", V("x")), lit("base", V("x"))]),
