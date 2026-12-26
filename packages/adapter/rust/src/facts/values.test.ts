@@ -32,7 +32,7 @@ fn dispatch(courier: &Courier, parcel: Parcel) -> Receipt {
     );
   });
 
-  it("keys an argument through & and .await, and states ? as passing on its value", async () => {
+  it("keys an argument through & and .await, and states ? as reading the value inside an Ok or a Some", async () => {
     const at = await expressionFacts(SOURCE);
     expect(
       at.rowsAt("callArg", "courier.send(fetch_rate().await?, &label)"),
@@ -40,9 +40,11 @@ fn dispatch(courier: &Courier, parcel: Parcel) -> Receipt {
       ["courier.send(fetch_rate().await?, &label)", "0", "fetch_rate().await?"],
       ["courier.send(fetch_rate().await?, &label)", "1", "label"],
     ]);
-    expect(at.rowsAt("fallbackBranch", "fetch_rate().await?")).toEqual([
-      ["fetch_rate().await?", "fetch_rate()"],
+    expect(at.rowsAt("readsProperty", "fetch_rate().await?")).toEqual([
+      ["fetch_rate().await?", "fetch_rate()", "Ok::0"],
+      ["fetch_rate().await?", "fetch_rate()", "Some::0"],
     ]);
+    expect(at.rowsAt("fallbackBranch", "fetch_rate().await?")).toEqual([]);
   });
 
   it("calls a method through its field expression, and puts each call in the function", async () => {
@@ -50,7 +52,11 @@ fn dispatch(courier: &Courier, parcel: Parcel) -> Receipt {
     expect(
       at.rowsAt("call", "courier.send(fetch_rate().await?, &label)"),
     ).toEqual([["courier.send(fetch_rate().await?, &label)", "courier.send"]]);
-    expect(at.rows("readsProperty")).toEqual([]);
+    expect(
+      at
+        .rows("readsProperty")
+        .filter(([read]) => read !== "fetch_rate().await?"),
+    ).toEqual([]);
     expect(at.rows("makesCall").map(([, call]) => call)).toEqual([
       'courier.label(parcel.id, "express")',
       "courier.send(fetch_rate().await?, &label)",
@@ -200,7 +206,7 @@ fn rate(express: bool, weight: u32) -> u32 {
     ]);
   });
 
-  it("falls back from an Option to the value unwrap_or gives", async () => {
+  it("falls back from the value inside an Option to the value unwrap_or gives", async () => {
     const at = await expressionFacts(`
 fn pick(a: Option<u32>, b: Option<u32>, c: Option<u32>, d: Option<u32>) {
     let w = a.unwrap_or(1);
@@ -209,15 +215,34 @@ fn pick(a: Option<u32>, b: Option<u32>, c: Option<u32>, d: Option<u32>) {
     let z = d.unwrap_or_else(fallback_weight);
 }
 `);
-    expect(at.rows("fallbackBranch")).toEqual([
-      ["a.unwrap_or(1)", "a"],
+    const shown = (key: string): string => {
+      const inside = /^(.*)#inside$/.exec(key);
+      return inside === null ? key : `inside ${at.textOf(inside[1] ?? "")}`;
+    };
+    expect(
+      at
+        .rows("fallbackBranch")
+        .map(([call, branch]) => [call, shown(branch ?? "")]),
+    ).toEqual([
+      ["a.unwrap_or(1)", "inside a.unwrap_or(1)"],
       ["a.unwrap_or(1)", "1"],
-      ["b.unwrap_or_else(|| 2)", "b"],
+      ["b.unwrap_or_else(|| 2)", "inside b.unwrap_or_else(|| 2)"],
       ["b.unwrap_or_else(|| 2)", "2"],
-      ["c.unwrap_or_default()", "c"],
+      ["c.unwrap_or_default()", "inside c.unwrap_or_default()"],
       ["c.unwrap_or_default()", "()"],
-      ["d.unwrap_or_else(fallback_weight)", "d"],
+      [
+        "d.unwrap_or_else(fallback_weight)",
+        "inside d.unwrap_or_else(fallback_weight)",
+      ],
       ["d.unwrap_or_else(fallback_weight)", "(fallback_weight)"],
+    ]);
+    expect(
+      at
+        .rows("readsProperty")
+        .filter(([read]) => shown(read ?? "") === "inside a.unwrap_or(1)"),
+    ).toEqual([
+      [`${at.db.facts("call")[0]?.[0]}#inside`, "a", "Ok::0"],
+      [`${at.db.facts("call")[0]?.[0]}#inside`, "a", "Some::0"],
     ]);
   });
 });
@@ -271,6 +296,50 @@ fn weigh(scale: &Scale) -> u32 {
     expect(at.rows("fallbackBranch")).toEqual([
       ["{ scale.zero(); scale.read() }", "scale.read()"],
       ["unsafe { scale.raw() }", "scale.raw()"],
+    ]);
+  });
+
+  it("gives each value a block can end with when a cfg leaves one out of some builds, and none that only a test build has", async () => {
+    const at = await expressionFacts(`
+fn weigh(scale: &Scale) -> u32 {
+    #[cfg(feature = "tare")]
+    { scale.net() }
+    #[cfg(not(feature = "tare"))]
+    scale.gross()
+}
+
+fn label() -> Label {
+    #[cfg(not(test))]
+    { print() }
+    #[cfg(test)]
+    { stub() }
+}
+`);
+    const ofWholeBody = at
+      .rows("fallbackBranch")
+      .filter(([block]) => block?.includes("#[cfg"));
+    expect(ofWholeBody.map(([, value]) => value)).toEqual([
+      "scale.net()",
+      "scale.gross()",
+    ]);
+    expect(at.rows("returnsValue").map(([, value]) => value)).toEqual([
+      expect.stringContaining("scale.net()"),
+      "print()",
+    ]);
+  });
+
+  it("gives only what a function returns when every way its body can end under a cfg is a return", async () => {
+    const at = await expressionFacts(`
+fn weigh(scale: &Scale) -> u32 {
+    #[cfg(feature = "tare")]
+    { return scale.net(); }
+    #[cfg(not(feature = "tare"))]
+    { return scale.gross(); }
+}
+`);
+    expect(at.rows("returnsValue").map(([, value]) => value)).toEqual([
+      "scale.net()",
+      "scale.gross()",
     ]);
   });
 
@@ -338,14 +407,13 @@ describe("what a name reading a pass-through or a fallback settles on", () => {
   const SOURCE = `
 fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
     let tare = "light";
-    let checked = tare?;
     let raw = unsafe { tare };
     let boxed = { tare };
-    let either = tare.unwrap_or("heavy");
-    let maybe = spare.unwrap_or("heavy");
     let wrapped = Some(tare);
     let failed = Err(tare);
     let qualified = Result::Ok(tare);
+    let either = wrapped.unwrap_or("heavy");
+    let maybe = spare.unwrap_or("heavy");
     let parked = None;
     Ok(1)
 }
@@ -365,7 +433,7 @@ fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
     return { at, lets, ask };
   }
 
-  it.each(["checked", "raw", "boxed", "wrapped", "failed", "qualified"])(
+  it.each(["raw", "boxed"])(
     "settles %s on the value it passes through, and on nothing else",
     async (name) => {
       const { at, lets, ask } = await settled();
@@ -377,6 +445,16 @@ fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
     },
   );
 
+  it.each([
+    ["wrapped", "Some(tare)"],
+    ["failed", "Err(tare)"],
+    ["qualified", "Result::Ok(tare)"],
+  ])("settles %s on the variant it is written as", async (name, written) => {
+    const { at, lets, ask } = await settled();
+    const key = lets.get(name) ?? "";
+    expect(at.textOf(writtenValueOf(at.db, key, ask) ?? "")).toBe(written);
+  });
+
   it("reads unwrap_or as one of its branches, and as the fallback whole when both settle", async () => {
     const { at, lets, ask } = await settled();
     const either = lets.get("either") ?? "";
@@ -385,7 +463,7 @@ fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
       '"light"',
     ]);
     expect(at.textOf(writtenValueOf(at.db, either, ask) ?? "")).toBe(
-      'tare.unwrap_or("heavy")',
+      'wrapped.unwrap_or("heavy")',
     );
     expect(
       at.textOf(writtenValueOf(at.db, lets.get("maybe") ?? "", ask) ?? ""),
@@ -401,7 +479,7 @@ fn weigh(spare: Option<u32>) -> Result<u32, Fault> {
 });
 
 describe("the prelude's variants", () => {
-  it("states Ok, Err and Some as passing on the value they wrap, and not as calls", async () => {
+  it("states Ok, Err and Some as an object of their variant with the value inside as its field 0, and not as calls", async () => {
     const at = await expressionFacts(`
 fn settle(bill: Bill) -> Result<Option<u32>, Fault> {
     let paid = Some(bill.total);
@@ -411,12 +489,19 @@ fn settle(bill: Bill) -> Result<Option<u32>, Fault> {
     Ok(paid)
 }
 `);
-    expect(at.rows("fallbackBranch")).toEqual([
-      ["Some(bill.total)", "bill.total"],
-      ["Result::Err(Fault::Late)", "Fault::Late"],
-      ["Ok::<u32, Fault>(bill.total)", "bill.total"],
-      ["Ok(paid)", "paid"],
+    expect(at.rows("holdsProperty")).toEqual([
+      ["Some(bill.total)", "Some::0", "bill.total"],
+      ["Result::Err(Fault::Late)", "Err::0", "Fault::Late"],
+      ["Ok::<u32, Fault>(bill.total)", "Ok::0", "bill.total"],
+      ["Ok(paid)", "Ok::0", "paid"],
     ]);
+    expect(at.rows("objectValue").flat()).toEqual([
+      "Some(bill.total)",
+      "Result::Err(Fault::Late)",
+      "Ok::<u32, Fault>(bill.total)",
+      "Ok(paid)",
+    ]);
+    expect(at.rows("fallbackBranch")).toEqual([]);
     expect(at.rows("call")).toEqual([["Status::Ok(bill.total)", "Status::Ok"]]);
   });
 

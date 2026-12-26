@@ -790,6 +790,42 @@ records.put({ [key]: 1, ...config.base }); // the key's value, then base's entri
 `packages/cli/src/valuePolicyLanguages.test.ts` writes each of these
 cases in all three languages, with the paths a pack has to find in each.
 
+### The runner an adapter gets for its packs
+
+An adapter that states every fact up front runs a pack through
+`packRunner`, from `@suss/recognize/ops`. The adapter says how it keys a
+node, which nodes are calls and which are reads, and how to get a file's
+module ops:
+
+```ts
+const RUNNER = packRunner<RustPack, RustParsedFile, RustNode, Database>({
+  moduleOps: rustModuleOps,
+  source: factSourceOf,
+  keyOf: nodeKey,
+  lineOf: fileLine,
+  isCall: (node) => CALLS.has(node.type),
+  isReadSite: (node) => READ_SITES.has(node.type),
+});
+```
+
+It gets back `routeSets`, `declaredUnits`, `requestsAt` and `effectsAt`.
+Its pack type extends `DeclaredPack`, which has the fields that mean the
+same in every language.
+
+`factLookups.ts` has the questions such an adapter's fact source asks
+the database: the callee and receiver of a call, where a name came
+from, the types a value is declared as, and which call encodes or
+decodes.
+
+The Rust adapter uses both. The Go adapter still has its own copy of
+each, and moves over to these. TypeScript, Python and Ruby walk their
+own syntax trees to run a pack.
+
+In Rust and Go a parameter states its type, so `typeKeysOf` takes that
+type over what the callers pass. The rules read a parameter through its
+callers and give nothing when one passes a value with no type, which is
+right only for a parameter nobody annotated.
+
 ## A route table
 
 Some libraries write their routes as a table apart from the handlers,

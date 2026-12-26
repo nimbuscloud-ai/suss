@@ -80,6 +80,12 @@ describe("an arm's condition", () => {
     ]);
   });
 
+  it("leaves a block comment out when it compares parts", async () => {
+    expect(
+      await conditions("match pet { (/* age */ 1, _) => 1, (2, _) => 2 }"),
+    ).toEqual(["pet matches (/* age */ 1, _)", "pet matches (2, _)"]);
+  });
+
   it("reads two constants as able to be equal", async () => {
     expect(
       await conditions("match pet { MAX => 1, LIMIT => 2, _ => 3 }"),
@@ -96,6 +102,16 @@ describe("the arm that runs when no other does", () => {
     expect(
       defaultArmOf(
         await armsOf("match pet { 1 => 1, ref other => 2, _ => 3 }"),
+      ),
+    ).toBe(1);
+  });
+
+  it("is found when a comment is written inside its pattern", async () => {
+    expect(
+      defaultArmOf(
+        await armsOf(
+          "match pet { (1, 2) => 1, (age, /* any */ _) => 2, (3, 4) => 3 }",
+        ),
       ),
     ).toBe(1);
   });

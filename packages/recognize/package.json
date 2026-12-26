@@ -37,9 +37,9 @@
       "require": "./dist/ast.cjs"
     },
     "./ops": {
-      "types": "./dist/factOps.d.ts",
-      "import": "./dist/factOps.js",
-      "require": "./dist/factOps.cjs"
+      "types": "./dist/adapterOps.d.ts",
+      "import": "./dist/adapterOps.js",
+      "require": "./dist/adapterOps.cjs"
     }
   },
   "files": [
@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "@suss/behavioral-ir": "0.42.6",
+    "@suss/datalog": "0.42.6",
     "@suss/extractor": "0.42.6",
     "@suss/resolution": "0.42.6",
     "@suss/sql": "0.42.6",
@@ -64,7 +65,6 @@
     "picomatch": "^4.0.4"
   },
   "devDependencies": {
-    "@suss/datalog": "*",
     "@types/picomatch": "^4.0.3",
     "tsup": "*",
     "typescript": "*",

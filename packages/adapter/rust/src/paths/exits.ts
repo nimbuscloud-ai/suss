@@ -12,7 +12,8 @@
  * names are read.
  */
 
-import { selfTypeOf } from "../facts/names.js";
+import { peeledValue } from "../facts/keys.js";
+import { NAMED_TYPES, selfTypeOf, typeNameNode } from "../facts/names.js";
 import { isDeclared, lastSegmentOf, originsOf } from "./nameReading.js";
 import { ownNodesOfType } from "./syntax.js";
 
@@ -77,21 +78,10 @@ const OTHER_TYPES: ReadonlySet<string> = new Set([
   "function_type",
 ]);
 
-const NAMED_TYPES: ReadonlySet<string> = new Set([
-  "type_identifier",
-  "scoped_type_identifier",
-]);
-
 /** The path a type is written with: `Result` in `Result<T, E>`, and `std::result::Result` in `std::result::Result<T, E>`. */
 export function typeNameOf(type: RustNode | null): RustNode | null {
-  if (type === null) {
-    return null;
-  }
-
-  if (type.type === "generic_type") {
-    return typeNameOf(type.childForFieldName("type"));
-  }
-  return NAMED_TYPES.has(type.type) ? type : null;
+  const name = typeNameNode(type);
+  return name !== null && NAMED_TYPES.has(name.type) ? name : null;
 }
 
 /**
@@ -154,24 +144,17 @@ export function returnFamilyOf(
   return familyOfType(declared, reading);
 }
 
-function peeled(value: RustNode): RustNode {
-  const inner =
-    value.type === "parenthesized_expression"
-      ? value.namedChildren.find((child) => child.type !== "line_comment")
-      : undefined;
-  return inner === undefined ? value : peeled(inner);
-}
-
 /** The outcome a value written as a `Result` or `Option` variant settles, or null for any other value. */
 export function variantOutcome(
   value: RustNode,
   reading: NameReading,
 ): ReturnOutcome | null {
-  const written = peeled(value);
-  const called = written.type === "call_expression";
-  const name = called ? written.childForFieldName("function") : written;
+  const written = peeledValue(value);
+  const callee = written.childForFieldName("function");
+  const called = written.type === "call_expression" && callee !== null;
+  // `Ok::<_, Error>(row)` is written with its types around the name.
+  const name = called ? peeledValue(callee) : written;
   if (
-    name === null ||
     (name.type !== "identifier" && name.type !== "scoped_identifier") ||
     !VARIANT_NAMES.has(lastSegmentOf(name))
   ) {

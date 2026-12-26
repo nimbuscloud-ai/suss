@@ -51,10 +51,11 @@ A node's key is its file and its span, `src/orders.rs:120-134`, from `facts/keys
 | `m[k]` | `readsKeyed` and `choosesWrittenEntry` |
 | `a == b`, `a < b` and the other comparisons | `compares` and `comparesWith`, and a `writtenValue` |
 | Any other binary operator, a literal, `()`, a cast, a range, `-x`, `!x` | `writtenValue` |
-| `x.unwrap_or(d)`, `x.unwrap_or_else(\|\| d)` | The call, and `fallbackBranch` for `x` and for `d` |
-| `x.unwrap_or_default()`, `x.unwrap_or_else(make)` | The call, and `fallbackBranch` for `x` and for the call's argument list, a `writtenValue` that isn't known further |
-| `x?`, `unsafe { x }`, `let w = { ..; x };` | One `fallbackBranch`, to `x` |
-| `Ok(x)`, `Err(x)`, `Some(x)`, and `Result::Ok(x)` with the enum written | One `fallbackBranch`, to `x`, and no call |
+| `x.unwrap_or(d)`, `x.unwrap_or_else(\|\| d)` | The call, and `fallbackBranch` for the value inside `x` and for `d`. The value inside is a key of its own, the call's key with `#inside` after it, read off `x` the way `x?` is |
+| `x.unwrap_or_default()`, `x.unwrap_or_else(make)` | The same, with the call's argument list as the second branch, a `writtenValue` that isn't known further |
+| `x?`, `x.unwrap()`, `x.expect(..)` | `readsProperty` of `Ok::0` and of `Some::0` off `x`, so an `Err` or a `None` adds no answer. `unwrap` and `expect` are calls too, with no `writtenValue` |
+| `unsafe { x }`, `let w = { ..; x };` | One `fallbackBranch`, to `x` |
+| `Ok(x)`, `Err(x)`, `Some(x)`, and `Result::Ok(x)` with the enum written | An `objectValue` with `holdsProperty` of `x` under `Ok::0`, `Err::0` or `Some::0`, and no call |
 | `None`, `Option::None` | A `writtenValue` and a `placeholderValue`, the way Python's `None` is. A `None` in a pattern, a `use` or a declaration gets neither |
 | `if c { a } else { b }` | A `writtenValue` with a `conditionalBranch` to each branch's value |
 | `if c { a }`, without `else` | A `writtenValue` without branches |
@@ -62,7 +63,9 @@ A node's key is its file and its span, `src/orders.rs:120-134`, from `facts/keys
 | `\|x\| x + 1`, `async { .. }` | `inlineFn`, `containsFn` from the function it is written in, and `returnsValue` for the value its body ends with. An `async` block gets `func` too |
 | `return x`, and the value a `fn` body ends with | `returnsValue` for the function, closure or `async` block it gives back from |
 
-A fallback, `x?` and `x.unwrap_or(d)` included, is never a `writtenValue` as well, the same as in Python, Ruby and TypeScript. If it were, a name that reads it would get the fallback itself as one more answer, and would settle on nothing.
+A fallback, `x.unwrap_or(d)` included, is never a `writtenValue` as well, the same as in Python, Ruby and TypeScript. If it were, a name that reads it would get the fallback itself as one more answer, and would settle on nothing. `x?` and `x.unwrap()` aren't either, for the same reason.
+
+An enum variant's fields are stated with the variant's name in front, `Ok::0` or `Database::0`, since two variants of one enum can each have a field `0` and a value can be either one. A pattern written with a path, `Ok(v)` or `Point { x, .. }`, reads each part under both names, the field's own and the one with the path's last name in front. Only one of the two can match: a struct's fields are stated under their own names, and a variant's under the longer ones. So the `Ok(v)` arm of a `match` gets only the value inside an `Ok`.
 
 A branch that ends in `return`, `break`, `continue`, `panic!`, `unreachable!`, `todo!` or `unimplemented!` doesn't give a value and doesn't get a branch row. A `fn` that doesn't declare a return type gives back `()`, and its last expression isn't stated as its value.
 
@@ -213,7 +216,8 @@ An unknown type has both shapes `unknown`, and `unread` lists the attributes tha
 ## Limitations
 
 - `Ok`, `Err`, `Some` and `None` are always taken as the prelude's. A file that declares its own `Ok`, or imports another enum's variants with `use Status::*`, means something else by the name, and its `Ok(x)` should be a call.
-- `x?` passes on whatever `x` is written as. When `x` is a call of a function that returns `Ok(a)` on one path and `Err(e)` on another, the call comes to both a and e, and a name that reads `x?` settles on the call rather than on a, though only a gets past the `?`.
+- `x?` reads only an `Ok` or a `Some` that x is written as. When x is a call into a library, or anything else whose value isn't one of those, the `?` comes to nothing, where it used to come to x itself. A pack that says what a library call gives back has to say it for the value inside the `Result`.
+- A struct literal for a variant with named fields, `AppError::Invalid { field: v }`, states `v` under `field` rather than `Invalid::field`, since the literal's path could be a struct. A pattern of another variant with a field of the same name can read it.
 - Only `format!`, `format_args!` and `concat!` get a template. `println!`, `write!`, `panic!` and the log macros are calls with the format string as an argument.
 - The field syntax of `tracing` and `log` macros, `?x`, `%x` and `target: ".."`, doesn't parse as Rust. Those calls stay opaque, and so do `insta`'s inline snapshots, `@".."`.
 - An attribute whose arguments don't parse as Rust, such as `#[instrument(fields(id = ?id))]`, stays one opaque decorator.

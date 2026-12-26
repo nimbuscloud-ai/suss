@@ -10,6 +10,12 @@
  * which this reader leaves unread.
  */
 
+import { fileStart } from "../facts/keys.js";
+import { stringLiteralValue } from "../facts/literals.js";
+import { reparse } from "./reparse.js";
+
+import type { RustNode } from "../parser.js";
+
 /** Which argument a `{..}` writes. */
 export type FormatHole =
   | { readonly kind: "next" }
@@ -79,4 +85,87 @@ export function formatPieces(format: string): FormatPiece[] | null {
   }
   pieces.push({ text });
   return pieces.filter((piece) => !("text" in piece) || piece.text !== "");
+}
+
+export type NameHole = Extract<FormatHole, { kind: "name" }>;
+
+/** A piece of the text a format string writes: its own text, or the value one `{..}` writes. */
+export type FormatPart =
+  | { readonly text: string }
+  | { readonly value: RustNode };
+
+/** The arguments after the format string, by position and by the name `name = ..` gives them. */
+export interface FormatArguments {
+  readonly positional: readonly RustNode[];
+  readonly keyword: readonly (readonly [string, RustNode])[];
+}
+
+/**
+ * The variable a format string's `{name}` reads when no argument is
+ * written under that name, parsed at its place in the string so it has a
+ * node of its own. Null for a string with an escape before the name.
+ */
+export function capturedName(
+  format: RustNode,
+  hole: NameHole,
+): RustNode | null {
+  const quote = format.text.indexOf('"');
+  if (!format.text.slice(quote + 1).startsWith(hole.name, hole.at)) {
+    return null;
+  }
+  const root = reparse(
+    { text: hole.name, at: fileStart(format) + quote + 1 + hole.at },
+    { before: "", after: ";" },
+    format,
+  );
+  const name = root.namedChildren[0]?.namedChildren[0];
+  return name?.type === "identifier" ? name : null;
+}
+
+/**
+ * The parts `format!("/users/{id}", ..)` writes, each hole the argument
+ * it takes. `capture` gives the variable a `{name}` reads with no
+ * argument of that name. Null when the string or one of its holes isn't
+ * read.
+ */
+export function formatParts(
+  format: RustNode | undefined,
+  args: FormatArguments,
+  capture: (format: RustNode, hole: NameHole) => RustNode | null,
+): FormatPart[] | null {
+  const text = format === undefined ? null : stringLiteralValue(format);
+  const pieces = text === null ? null : formatPieces(text);
+  if (format === undefined || pieces === null) {
+    return null;
+  }
+  const named = new Map(args.keyword);
+  const parts: FormatPart[] = [];
+  let next = 0;
+  for (const piece of pieces) {
+    if ("text" in piece) {
+      parts.push(piece);
+      continue;
+    }
+    const value = holeValue(format, piece.hole, args, named, next, capture);
+    next += piece.hole.kind === "next" ? 1 : 0;
+    if (value === null) {
+      return null;
+    }
+    parts.push({ value });
+  }
+  return parts;
+}
+
+function holeValue(
+  format: RustNode,
+  hole: FormatHole,
+  args: FormatArguments,
+  named: ReadonlyMap<string, RustNode>,
+  next: number,
+  capture: (format: RustNode, hole: NameHole) => RustNode | null,
+): RustNode | null {
+  if (hole.kind === "name") {
+    return named.get(hole.name) ?? capture(format, hole);
+  }
+  return args.positional[hole.kind === "index" ? hole.index : next] ?? null;
 }

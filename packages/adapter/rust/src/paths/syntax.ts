@@ -7,8 +7,8 @@
  * the expression facts.
  */
 
-import { COMMENTS } from "../attributes.js";
 import { ENDING_MACROS, macroName } from "../facts/values.js";
+import { COMMENTS } from "../parser.js";
 
 import type { RustNode } from "../parser.js";
 
@@ -34,18 +34,12 @@ const NOT_RUN: ReadonlySet<string> = new Set([
   "attribute_item",
   "inner_attribute_item",
   "label",
-  "line_comment",
-  "block_comment",
+  ...COMMENTS,
 ]);
 
 /** Whether a child of a block runs when the block does. Items declared in a block are left out. */
-function runs(child: RustNode): boolean {
+export function runs(child: RustNode): boolean {
   return !NOT_RUN.has(child.type) && !child.type.endsWith("_item");
-}
-
-/** The children of a block that run: its statements and its tail, in order. */
-export function runIn(block: RustNode): RustNode[] {
-  return block.namedChildren.filter(runs);
 }
 
 /** Whether a node is one of the children of a block that run. */

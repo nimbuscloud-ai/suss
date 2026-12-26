@@ -509,3 +509,128 @@ of the whole value.
   nothing.
 - A member read off an alias of an outside type, such as `Json::String`
   after `type Json = serde_json::Value;`, gets no origin.
+
+## What a pack reads
+
+A pack declared with `@suss/recognize` asks the ops in
+`@suss/recognize/ops` about calls and values, and the ops ask the fact
+source. `bindRustProject(db, { files, facts, words })` readies the
+evaluator and the fact source for a run, and `factSourceOf(db)` gives
+the one fact source the run shares.
+
+```rust
+use axum::{routing::{self, get}, Router};
+
+let app = Router::new()
+    .route("/ping", get(ping).post(pong))
+    .route("/late", routing::get(late));
+```
+
+A declaration writes a library's names as Rust paths. `from: ["axum",
+"axum::routing"]` with a root called `Router` and a role called `get`
+reads both lines, whichever way the file imports them. `Router::new` is
+the constructor of `Router`, so a table lists the type.
+
+### The members Rust states in its own words
+
+| Member | What Rust gives |
+|---|---|
+| `writtenAs`, `writtenAsEach` | What the rules follow a value to, and then the call behind a `?`, an `unwrap()` or a wrapper around one. |
+| `nameOf` | What the evaluator settles the value to, or the path as written, `{self.table}`, when the ops ask for a reference. |
+| `argOf` | `None` and `()` as nothing, a settled string, number or bool, a call with its arguments, or the expression as written. |
+| `formOf`, `shapeOf` | `function` for a closure. A struct literal, `Ok(x)`, `Some(x)` and a JSON object are objects. An array, a tuple and `vec![..]` are lists. |
+| `memberName` | Null for a member a variant wraps, `Ok::0`. |
+| `constructedClass` | The type before `new`, `default`, `with_..` or another constructor's name, called what its crate exports it as. |
+| `otherDeclarationsOf` | A type's impl blocks. |
+| `typedAs`, `valueTypedAs`, `declares` | The type a value is declared as, through a reference, `Arc`, `Rc` and `Box`. A parameter's own type is the answer whatever its callers pass. |
+| `spellsGlobal`, `callsGlobal` | The full path, `std::env::var`, and a macro with its bang, `println!`. |
+| `encodedOf`, `decodedOf` | serde_json's `to_*` and `from_*` functions, followed through `?` and a name. |
+| `typeShapeOf` | The JSON serde writes: a struct by its attributes, a JSON body by its entries. |
+| `constructionSitesOf`, `writtenUnder` | The struct literals that build a method's `self`. |
+
+Code outside the tests never reads a value a test writes, whether the
+test is in a file of its own or in a `#[cfg(test)]` module.
+
+### Wrappers
+
+```rust
+let shared = Arc::new(Mutex::new(Client::builder().build()?));
+let client = shared.lock().unwrap().clone();
+```
+
+Both names read as the client. The standard library's part of that is
+built in: `new` on `Arc`, `Rc`, `Box`, `Mutex`, `RwLock`, `RefCell` and
+`Cell`, and methods such as `clone`, `lock` and `map_err`. A pack
+declares its own library's, as tokio's `Mutex` in `transparentWrappers`
+and anyhow's `context` in `returnsReceiver`. `rustPackWords(packs)`
+collects them for `bindRustProject`.
+
+A project can write its own `lock` or `ok`. When it does, every call of
+that name is followed as an ordinary call, so a `Mutex` in the same
+project isn't read through its `lock()`.
+
+### The pack runner
+
+`pack.ts` gives `@suss/recognize`'s runner what it needs to know about
+Rust.
+
+| Function | What it runs |
+|---|---|
+| `rustRouteSets(files, packs, db)` | Each declared route table, over every file at once. |
+| `rustDeclaredUnits(file, packs, db)` | The declared discovery patterns in one file. |
+| `rustRequestsAt(site, file, packs, db)` | The request hooks, at a call or a macro call. |
+| `rustDeclaredEffectsAt(site, file, packs, db)` | The invocation hooks at a call or a macro call, and the access hooks at every site. |
+| `rustReadSites(root)` | The index, field, call and macro sites of one body, a macro's arguments included. A closure's and an `async` block's sites are its own. |
+
+The calls of a `#[cfg(test)]` module are left out of a route table. The
+caller leaves out the files that are test code.
+
+### A macro that returns an error
+
+```rust
+ensure!(order.paid, "order {id} is unpaid");
+bail!("no such order");
+```
+
+anyhow's `bail!` returns an error from the function it is called in, and
+`ensure!` does unless its first argument is true. A pack declares them
+in `errorReturns`, and `rustErrorReturnAt(macro, file, packs, db)` says
+when a call of one returns:
+
+| `returns` | What the macro does |
+|---|---|
+| `always` | It returns every time. |
+| `unless` | It returns unless `condition` is true. |
+| `unreadCondition` | It has a condition, and its tokens weren't read far enough to give it. |
+
+The macro is found through a `use`, an alias, a glob, `#[macro_use]` or
+the project's own re-export. A `macro_rules!` of the project with the
+same name wins over a glob and `#[macro_use]`, whichever crate of the
+workspace defines it. The path conditions in `rustBodyPaths` don't ask
+`rustErrorReturnAt` yet, so they read both macros as ordinary calls.
+
+### What a pack can't read yet
+
+- `forksOf` and `takingArms` are left out, so a request whose URL
+  depends on an `if` isn't read once for each arm. A router that depends
+  on one, or on a `cfg`, isn't found where it is mounted. The facts give
+  each router it can be, and the shared route table takes only one.
+- A module that writes `pub use other::*;` beside its own `routes` gives
+  two functions for `routes`, though Rust takes the module's own. A
+  router mounted through one reads without the mount's path.
+- A router a trait's method returns isn't found, since the call doesn't
+  say which type's method runs.
+- A call has no type, so a client a project function returns out of a
+  `OnceLock` isn't read as a client.
+- The key and fallback a helper is called with (`keysSupplied`,
+  `defaultedAt`, `fallbackOf`) aren't stated, so an environment read
+  inside a helper has no variable name.
+- The facts state no `bodyCallAt`, so the statements of a closure aren't
+  a route table's entries.
+- A client kept in a `LazyLock` or a `OnceLock` static is typed as the
+  lock, and isn't followed to what its closure returns.
+- A parameter declared as a primitive, `count: u64`, has no type key, so
+  a JSON body with one in it reads that entry as unknown.
+- A chain that leaves the router, as in
+  `app.oneshot(req).headers().get("etag")`, is still read by its method
+  names, so a table whose roles include `get` claims a route there.

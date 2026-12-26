@@ -5,9 +5,17 @@
  * the names each declares and reads, its expressions, macro calls and
  * attributes. It also reads the JSON shape serde gives a type, and
  * `rustBodyPaths` gives the conditions on each path to each exit of a
- * function, and whether each exit fails. The CLI does not call it yet.
+ * function, and whether each exit fails. `bindRustProject` readies the
+ * evaluator, the fact source and the pack runner. The CLI does not call it yet.
  */
 
+export {
+  bindRustProject,
+  factSourceOf,
+  rustFactSource,
+  rustNodeAt,
+} from "./factSource.js";
+export { fileLine, nodeKey, valueKeyOf } from "./facts/keys.js";
 export { emitExpressionFacts } from "./facts/macros.js";
 export { emitRustFacts, readRustFiles } from "./facts/modules.js";
 export { ENDING_MACROS } from "./facts/values.js";
@@ -27,6 +35,16 @@ export {
   testCodeIn,
   usePathsIn,
 } from "./modules.js";
+export {
+  rustDeclaredEffectsAt,
+  rustDeclaredUnits,
+  rustErrorReturnAt,
+  rustModuleOps,
+  rustPackWords,
+  rustReadSites,
+  rustRequestsAt,
+  rustRouteSets,
+} from "./pack.js";
 export {
   parseRust,
   parseRustSync,
@@ -49,14 +67,22 @@ export {
   isTestTarget,
 } from "./project.js";
 export { serdeShapes, shapeOfType } from "./serde.js";
+export {
+  calledDefinition,
+  evaluatedValue,
+  stringValueOf,
+  writtenNodeOf,
+} from "./values/evaluator.js";
 
 export type { CfgPredicate, ModPlace } from "./attributes.js";
+export type { RustBoundProject, RustFactSource } from "./factSource.js";
 export type { ExpressionFacts, FileExpressions } from "./facts/macros.js";
 export type {
   RustFactOptions,
   RustFacts,
   RustFilesRead,
 } from "./facts/modules.js";
+export type { RustParsedFile } from "./facts/names.js";
 export type { MacroRead } from "./facts/values.js";
 export type { MacroDeclaration, MacroForm } from "./macros/forms.js";
 export type {
@@ -88,6 +114,16 @@ export type {
   UsePath,
   UseTarget,
 } from "./modules.js";
+export type {
+  ErrorReturn,
+  ErrorReturningMacro,
+  RustDeclaredUnit,
+  RustPack,
+  RustPackFile,
+  RustRequestRead,
+  RustRoutePattern,
+  RustRouteSet,
+} from "./pack.js";
 export type { RustNode, RustTree } from "./parser.js";
 export type {
   RustBodyPaths,

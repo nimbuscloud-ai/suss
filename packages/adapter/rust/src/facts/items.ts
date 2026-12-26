@@ -26,6 +26,7 @@ import {
   instanceTypeKey,
   localNamed,
   moduleKeyOf,
+  NAMED_TYPES,
   outsidePath,
   selfDeclarationOf,
   selfTypeOf,
@@ -35,6 +36,7 @@ import {
   variantsOf,
   viewSeenBy,
 } from "./names.js";
+import { patternPositions, variantField, writtenVariant } from "./variants.js";
 
 import type { Database } from "@suss/datalog";
 import type {
@@ -231,7 +233,7 @@ function emitGlob(
 
 /** `mod x;` and `mod x { .. }` export the module, and the declaration is the whole module, read as a namespace. */
 export function emitMod(ctx: RustFactContext, item: RustNode): void {
-  const name = (item.childForFieldName("name")?.text ?? "").replace(/^r#/, "");
+  const name = identifierName(item.childForFieldName("name")?.text ?? "");
   const key = nodeKey(ctx.file.path, item);
   const around = item.parent ?? item;
   for (const reader of ctx.places.readersAt(around)) {
@@ -357,11 +359,21 @@ export function emitClosure(ctx: RustFactContext, closure: RustNode): void {
   emitParameters(ctx, key, parameters, closure.childForFieldName("body"));
 }
 
-/** What a part of a pattern is: a field or a position read off the value the whole pattern matches. */
+/** The value a pattern matches, and the type its path is written with, `Point` or `AppError::Database`, if it has one. */
+interface Matched {
+  readonly whole: string;
+  readonly type: RustNode | null;
+}
+
+/**
+ * What a part of a pattern is: a field or a position read off the value
+ * the whole pattern matches. The path can be a struct or a variant, so
+ * the part is read under both of the names it could have.
+ */
 function emitPart(
   ctx: RustFactContext,
   pattern: RustNode,
-  whole: string,
+  { whole, type }: Matched,
   part: string,
 ): void {
   const key = nodeKey(ctx.file.path, pattern);
@@ -370,6 +382,11 @@ function emitPart(
     return;
   }
   ctx.db.add("readsProperty", [key, whole, part]);
+  const variant = writtenVariant(type);
+  if (variant !== null) {
+    ctx.db.add("readsProperty", [key, whole, variantField(variant, part)]);
+  }
+
   if (binding !== null) {
     ctx.writes.given(key, binding.text, binding, null);
     return;
@@ -388,17 +405,16 @@ export function bindingIn(
   return named && bindingsIn(ctx, pattern).length > 0 ? pattern : null;
 }
 
-/** The parts of a tuple or a tuple struct pattern, by position, up to a `..`. */
+/** The parts of a tuple or a tuple struct pattern, by position. A `_` reads nothing. */
 function emitPositions(
   ctx: RustFactContext,
-  parts: readonly RustNode[],
-  whole: string,
+  pattern: RustNode,
+  matched: Matched,
 ): void {
-  for (const [index, part] of parts.entries()) {
-    if (part.type === "remaining_field_pattern") {
-      return;
+  for (const [index, part] of patternPositions(pattern).entries()) {
+    if (part.type !== "_") {
+      emitPart(ctx, part, matched, String(index));
     }
-    emitPart(ctx, part, whole, String(index));
   }
 }
 
@@ -426,14 +442,14 @@ const PATTERN_VALUES: Readonly<Record<string, PatternValue>> = {
     }
   },
   tuple_pattern: (ctx, pattern, value) =>
-    emitPositions(ctx, pattern.namedChildren, value),
+    emitPositions(ctx, pattern, { whole: value, type: null }),
   tuple_struct_pattern: (ctx, pattern, value) =>
-    emitPositions(
-      ctx,
-      pattern.namedChildren.filter((part) => part.fieldName !== "type"),
-      value,
-    ),
+    emitPositions(ctx, pattern, {
+      whole: value,
+      type: pattern.childForFieldName("type"),
+    }),
   struct_pattern: (ctx, pattern, value) => {
+    const matched = { whole: value, type: pattern.childForFieldName("type") };
     for (const field of pattern.namedChildren) {
       const name = field.childForFieldName("name");
       if (field.type !== "field_pattern" || name === null) {
@@ -442,7 +458,7 @@ const PATTERN_VALUES: Readonly<Record<string, PatternValue>> = {
       emitPart(
         ctx,
         field.childForFieldName("pattern") ?? name,
-        value,
+        matched,
         identifierName(name.text),
       );
     }
@@ -563,11 +579,21 @@ export function emitLetCondition(
   }
 }
 
-/** The key each field of a struct, a union or an enum variant is read under, with its written type. */
+/** A field's own name, for a struct's or a union's field. */
+const OWN_NAME = (field: string): string => field;
+
+/**
+ * The key each field of a struct, a union or an enum variant is read
+ * under, with its written type, stated under the name `stated` gives it.
+ * A tuple struct or a tuple variant is called to make one, `Point(1, 2)`,
+ * so it is its own constructor, and each positional field is the
+ * parameter at its position. A read of `p.0` then reaches the argument.
+ */
 function emitFields(
   ctx: RustFactContext,
   owner: string,
   body: RustNode | null,
+  stated: (field: string) => string = OWN_NAME,
 ): void {
   const { db, file } = ctx;
   if (body?.type === "field_declaration_list") {
@@ -577,7 +603,7 @@ function emitFields(
         continue;
       }
       const key = nodeKey(file.path, field);
-      db.add("holdsProperty", [owner, identifierName(name.text), key]);
+      db.add("holdsProperty", [owner, stated(identifierName(name.text)), key]);
       const typeKey = instanceTypeKey(
         file.path,
         field.childForFieldName("type"),
@@ -593,9 +619,13 @@ function emitFields(
     body?.type === "ordered_field_declaration_list"
       ? body.childrenForFieldName("type")
       : [];
+  if (types.length > 0) {
+    db.add("initializes", [owner, owner]);
+  }
   for (const [position, type] of types.entries()) {
     const key = `${owner}#${position}`;
-    db.add("holdsProperty", [owner, String(position), key]);
+    db.add("holdsProperty", [owner, stated(String(position)), key]);
+    db.add("paramOf", [owner, String(position), key]);
     const typeKey = instanceTypeKey(file.path, type);
     if (typeKey !== null) {
       db.add("instanceOf", [key, typeKey]);
@@ -609,7 +639,7 @@ export function emitStruct(ctx: RustFactContext, item: RustNode): void {
   emitFields(ctx, key, item.childForFieldName("body"));
 }
 
-/** Each variant is a member of the enum, and an object that is one of it, with its own fields. */
+/** Each variant is a member of the enum, and an object that is one of it, with its own fields under its name. */
 export function emitEnum(ctx: RustFactContext, item: RustNode): void {
   const { db, file } = ctx;
   const key = nodeKey(file.path, item);
@@ -619,11 +649,14 @@ export function emitEnum(ctx: RustFactContext, item: RustNode): void {
     if (variant.type !== "enum_variant" || name === null) {
       continue;
     }
+    const variantName = identifierName(name.text);
     const variantKey = nodeKey(file.path, variant);
-    db.add("holdsProperty", [key, identifierName(name.text), variantKey]);
+    db.add("holdsProperty", [key, variantName, variantKey]);
     db.add("objectValue", [variantKey]);
     db.add("extends", [variantKey, key]);
-    emitFields(ctx, variantKey, variant.childForFieldName("body"));
+    emitFields(ctx, variantKey, variant.childForFieldName("body"), (field) =>
+      variantField(variantName, field),
+    );
   }
 }
 
@@ -661,11 +694,6 @@ const MEMBER_TYPES: ReadonlySet<string> = new Set([
   "const_item",
   "associated_type",
   "type_item",
-]);
-
-const NAMED_TYPES: ReadonlySet<string> = new Set([
-  "type_identifier",
-  "scoped_type_identifier",
 ]);
 
 /** A constant or a static is the value it is written with, and one of its written type. */
