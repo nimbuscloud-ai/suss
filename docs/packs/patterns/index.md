@@ -233,12 +233,13 @@ servedBeside: {
 | `middleware` | Which file exports a matcher for the function that runs in front of the routes. A file without a matcher covers every path. When the pack also reads the function (`runsInFrontOf`), the file covers its paths only if the function may serve a request. | unset |
 | `middleware.rewriteCalls` | The calls the function hands a request on to another path with, such as `NextResponse.rewrite`. A function that makes one may serve any path it runs for. | none |
 | `servingCalls` | The library functions whose result serves requests when the pack's mount method is handed it. A mount of anything else the pack can't follow covers its prefix. `methods` lists the ones it responds to, as `cors()` responds to OPTIONS. | unset |
+| `packages` | What a package adds when the app is handed something from it: `"nothing"` for one without a path of its own, such as a body parser, `"routes"` for one whose paths suss can't read, or an object for one that serves a single path (`under`), which an option of the plugin may set (`option`). | unset, and a missing route has low confidence beside a package that isn't listed |
 | `otherMethods` | The methods that get a response at a route's path though the route doesn't list them. `headOnGet` is for a framework that serves HEAD with the GET handler, and `optionsOnRoutes` for one that responds to OPTIONS itself. Each says which versions of the library do it. | unset, so a call with either method is reported |
 | `patternSyntax` | How `config` and `middleware` write a path. | `"routePath"`, the pack's own route syntax |
 | `inert` | The methods and attributes of an app or a router that can't serve a request, such as Express's `listen` or `locals`. Any other method the pack doesn't register with may serve any path. | unset |
 | `runners` | Library calls that are handed an app and serve it as it is, such as `http.createServer(app)`. An app handed to any other library call may serve any path. | unset |
 
-The Next.js, Express and Rails packs state this. The adapter writes what it found on every route the pack recognized, under `metadata.servedBeside`.
+The Next.js, Express, Fastify and Rails packs state this. The adapter writes what it found on every route the pack recognized, under `metadata.servedBeside`.
 
 A `PythonPack` states the same under `servedBeside` as a list of `servers`: the app, a router or a blueprint. Each one lists the paths it serves by itself, its static folder, and the calls on it that mount another app, add a route, add middleware or add an error handler. The FastAPI and flask-restx packs state this, and the Python adapter's DESIGN.md says how each part is read.
 

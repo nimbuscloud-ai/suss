@@ -331,7 +331,9 @@ The code may serve some operations of a document while another server in the pro
 
 A file counts as a server only when it uses a library that a pack reads routes from, or has a handler in it. A script or a page that wasn't read doesn't change anything. A server in another package counts only when several packages serve the document.
 
-The same goes for an app or a router that the code hands to a function suss couldn't follow, since any route may be added in there. When it's mounted under a path, only the operations under that path go in the note.
+The same goes for an app or a router that the code hands to a function suss couldn't follow, for a package that adds routes, and for a line in a routes file that loads more of them. When any of those is under a path, only the operations under that path go in the note.
+
+If the app uses a package that suss doesn't know, the operation is reported at low confidence, and the reason says which package it is.
 
 #### Route matching
 
@@ -514,7 +516,8 @@ Each pack states these:
 | Pack | What else it reads as serving requests |
 |---|---|
 | Next.js | Pages and metadata files, the files under `public`, the rewrites and redirects `next.config` exports, and the paths `middleware.ts` or `proxy.ts` runs for when its function may serve a request, in TypeScript or JavaScript. |
-| Express | `express.static` and the proxy libraries it lists. |
+| Express | `express.static`, the proxy libraries it lists, and the packages it lists that serve a path. |
+| Fastify | `@fastify/static`, `@fastify/http-proxy`, and the plugins it lists that serve a path, such as `@fastify/swagger-ui`. |
 | Rails | The files under `public`. An engine `mount` covers the path it puts the engine under. |
 | FastAPI | The docs pages and the OpenAPI document the app serves, each `mount` under its path, a route added by `add_api_route` or `add_route`, middleware added by `add_middleware`, and an error handler added for the not-found error. |
 | flask-restx | Flask's static folder, Flask's own routes and the blueprints the app registers, and the Swagger UI and `swagger.json` flask-restx serves. |
@@ -532,7 +535,9 @@ What a pack can't read covers part of the route table too. A call to that part i
 | Express | A mount whose prefix doesn't read, such as `app.use(settings.basePath, orders)` | the end of each path on the router, or every path when suss can't read which router is mounted, or can't tell whether the value is a path |
 | Express | A mount whose prefix reads only as a default the deployment may replace, such as `app.use(process.env.BASE_PATH ?? "", orders)` | every path |
 | Express | A mount that starts with a package's value when suss can't find the package's types, such as `app.use(cors(), orders)` before `npm install`. suss takes the value to be middleware, and gives the router's routes low confidence. | every path |
-| Rails | Any other declaration in `config/routes.rb` the pack doesn't read. That includes a route, and every route under a `scope`, whose path doesn't read, such as `scope ENV.fetch("BASE_PATH") do`. | every path |
+| Fastify | A plugin of the project that suss can't follow, such as one a loop over `readdirSync` imports, and a plugin of a package that registers routes, such as `@fastify/autoload` | the prefix of the `register` call |
+| Rails | Any other declaration in `config/routes.rb` the pack doesn't read, and a line that may load more routes, such as `Dir[...].each { \|file\| instance_eval(File.read(file)) }` | the path of the `scope` around it |
+| Rails | A route, or a `scope`, whose path doesn't read, such as `scope ENV.fetch("BASE_PATH") do`, and a file added to `config.paths["config/routes.rb"]` | every path |
 | Rails | A route whose controller suss doesn't recognize, such as one built on `ActionController::Metal` | its own path |
 | FastAPI, flask-restx | A decorated route on a router or a namespace whose prefix suss can't put together | the part of its path suss read |
 | FastAPI, flask-restx | A route added by a call, such as `add_api_route`, on a router, a blueprint or a namespace whose prefix suss can't put together | every path |

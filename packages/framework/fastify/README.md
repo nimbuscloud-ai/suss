@@ -89,11 +89,12 @@ suss tells you about some of the calls it skips:
 
 | You write | What suss says |
 |---|---|
-| `app.register(cors)`, or `@fastify/autoload` | `suss check` lists the call under `Not read`, with its file and line. Any routes that plugin adds are missing. |
-| `app.addHook("preHandler", app.authenticate)`, or any hook suss can't follow to a function in the project | The same. Each route the hook runs for also gets a gap saying the hook may change what the route sends. |
+| `app.register(autoload, { dir })`, or a plugin that a loop over `readdirSync` imports | `suss check` lists the call under `Not read`, with its file and line. The routes that plugin adds are missing. A client's call under the plugin's prefix isn't reported, because the route may be in there. |
+| `app.register(cookie)`, or another plugin that `src/packages.ts` lists as adding no route | Nothing. |
+| `app.register(somePlugin)` from a package that isn't listed | The call is under `Not read`. A client's call under the plugin's prefix to a route suss doesn't have is reported at low confidence. |
+| `app.addHook("preHandler", app.authenticate)`, or any hook suss can't follow to a function in the project | The call is under `Not read`. Each route the hook runs for also gets a gap saying the hook may change what the route sends. |
 
-- `suss check` lists `setErrorHandler` and `setNotFoundHandler` the same way. The responses they send are missing.
-- `suss check` doesn't report a client's call to a route a Fastify app doesn't have, because that route may be in a plugin suss didn't read.
+- `suss check` lists `setErrorHandler` and `setNotFoundHandler` under `Not read` too. The responses they send are missing.
 - When two plugins pass their apps to one helper, the routes in it have no path, and a gap says so.
 - When suss can't read a plugin's prefix, its routes keep the path they're written with, at low confidence.
 - For a plugin with the prefix `x` inside one with the prefix `/v1/`, suss gives the path Fastify 5 does, `/v1/x/a`. Fastify 4 serves `/v1//x/a`.
