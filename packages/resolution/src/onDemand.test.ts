@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Atom,
   clearRelations,
+  columnsJoinedTo,
   Database,
   deriveOnDemand,
   evaluate,
@@ -41,6 +42,7 @@ import {
   ASKING_RELATIONS,
   askResolution,
   askResolutionUnder,
+  NAME_COLUMNS,
   observeDemand,
   queryFacts,
   resolutionProgram,
@@ -60,6 +62,8 @@ const ON_DEMAND = PROGRAM.rules;
 const QUERY_FACTS = queryFacts(PROGRAM);
 
 const ASKING: ReadonlySet<string> = new Set(ASKING_RELATIONS);
+
+type Facts = Array<[string, Tuple]>;
 
 const NOT_FROM_SOURCE = new Set([
   ...ASKING_RELATIONS,
@@ -273,19 +277,34 @@ for (const { body } of COMPLETE) {
 }
 
 /** Facts for any rule there is, over fewer values than `arbFacts` since most relations get none. */
-const arbAnyFacts = fc.array(
+const arbAnyFact = (
+  valuesOf: (relation: string, column: number) => readonly string[],
+) =>
   fc
     .constantFrom(...SOURCE_COLUMNS)
     .chain(([relation, columns]) =>
       fc
         .tuple(
-          ...columns.map((constants) =>
-            fc.constantFrom<Atom>("a", "b", "c", "0", ...constants),
+          ...columns.map((constants, column) =>
+            fc.constantFrom<Atom>(...valuesOf(relation, column), ...constants),
           ),
         )
         .map((row) => [relation, row] as [string, Tuple]),
-    ),
+    );
+
+const arbAnyFacts = fc.array(
+  arbAnyFact(() => ["a", "b", "c", "0"]),
   { minLength: 100, maxLength: 300 },
+);
+
+const isNameColumn = columnsJoinedTo(COMPLETE, NAME_COLUMNS);
+
+/** Few enough facts that one more often changes an answer. Every value is a key, except where a fact has a name. */
+const arbFewFacts = fc.array(
+  arbAnyFact((relation, column) =>
+    isNameColumn(relation, column) ? NAMES : VALUES.slice(0, 4),
+  ),
+  { minLength: 10, maxLength: 60 },
 );
 
 /** A question of any kind. Only one kind asks about a pair. */
@@ -373,6 +392,34 @@ function runOver(
       dependencies: ledger.store(charge),
     })),
   };
+}
+
+/**
+ * Run these questions, each asked twice, without `added` and then with
+ * it. Work whose answer changed must not be reused. Gives back how much
+ * of the work that was.
+ */
+function askedAgainOnceAdded(
+  without: Facts,
+  added: Facts[number],
+  asked: Facts,
+  closing: boolean,
+): number {
+  const questions = [...asked, ...asked];
+  const before = runOver(without, questions, closing);
+  const after = runOver([...without, added], questions, closing);
+  const changes = {
+    files: new Set<number>(),
+    values: after.log.changedValues(new Set(), before.stored),
+    lookAgain: () => null,
+  };
+  const changed = before.work.filter(
+    ({ answers: found }, at) => found !== after.work[at]?.answers,
+  );
+  for (const { dependencies } of changed) {
+    expect(stillValid(dependencies, changes)).toBe(false);
+  }
+  return changed.length;
 }
 
 /** Facts in, rules to fixpoint, answers out. */
@@ -659,30 +706,134 @@ describe("deriving the resolution rules on demand", () => {
     fc.assert(
       fc.property(arbFacts, fc.nat(), fc.boolean(), (facts, pick, closing) => {
         const asked = facts.filter(([relation]) => ASKING.has(relation));
-        const questions = [...asked, ...asked];
         const stated = facts.filter(([relation]) => !ASKING.has(relation));
         const first = stated[pick % stated.length];
         if (first === undefined) {
           return;
         }
         const without = stated.filter(([relation]) => relation !== first[0]);
-        const before = runOver(without, questions, closing);
-        const after = runOver([...without, first], questions, closing);
-        const changes = {
-          files: new Set<number>(),
-          values: after.log.changedValues(new Set(), before.stored),
-          lookAgain: () => null,
-        };
-        before.work.forEach(({ answers: found, dependencies }, at) => {
-          if (found !== after.work[at]?.answers) {
-            changed += 1;
-            expect(stillValid(dependencies, changes)).toBe(false);
-          }
-        });
+        changed += askedAgainOnceAdded(without, first, asked, closing);
       }),
       { numRuns: 1000, seed: PROPERTY_SEED },
     );
     expect(changed).toBeGreaterThan(10);
+  });
+
+  it("counts a column as names only where no fact has a key", () => {
+    // A key that counted as a name would no longer be written down.
+    const withNames = [...SOURCE_COLUMNS].flatMap(([relation, columns]) => {
+      const kinds = columns.map((_, column) =>
+        isNameColumn(relation, column) ? "name" : "key",
+      );
+      return kinds.includes("name") ? [`${relation}(${kinds.join(", ")})`] : [];
+    });
+    expect(withNames.sort()).toMatchInlineSnapshot(`
+      [
+        "associationConstructor(key, name)",
+        "callArg(key, name, key)",
+        "callKeywordArg(key, name, key)",
+        "choosesNamedEntry(key, key, name)",
+        "classCallback(key, key, name, key, key)",
+        "classGivesBackOne(key, name)",
+        "declaresAssociation(key, name, key)",
+        "declaresDefault(key, name, key)",
+        "declaresName(key, name)",
+        "dispatchedName(name)",
+        "entersAsSelf(key, name)",
+        "exportsAs(key, name, key)",
+        "exportsOver(key, name, key)",
+        "extendsNamed(key, name)",
+        "fieldCall(key, name, key, key)",
+        "followedImplementation(key, name, key)",
+        "givenFunction(key, name, key, key)",
+        "givesBackOne(name, name)",
+        "givesBackOneOfArgument(name, name, name)",
+        "givesBackOneOfImport(key, name, name)",
+        "hiddenMember(key, name, key)",
+        "holdsProperty(key, name, key)",
+        "imports(key, key, name)",
+        "makesWhenCalled(key, name, key, name)",
+        "paramNamed(key, name, key)",
+        "paramOf(key, name, key)",
+        "promotesFrom(key, name, key)",
+        "reExports(key, name, key, name)",
+        "readsEntry(key, key, name)",
+        "readsProperty(key, key, name)",
+        "returnsReceiver(name)",
+        "soleImplementation(key, name, key)",
+        "storesProperty(key, name, key, key)",
+        "suppliesParameter(key, name)",
+        "unwrapsByName(key, name, name)",
+        "unwrapsWhenCalled(key, name, name)",
+      ]
+    `);
+  });
+
+  it("tells a later run to ask again when any new row changes the answer", () => {
+    let changed = 0;
+    fc.assert(
+      fc.property(
+        arbFewFacts,
+        arbQuestions,
+        fc.nat(),
+        fc.boolean(),
+        (facts, questions, pick, closing) => {
+          // A row of names alone comes from a pack, and a run with other
+          // packs doesn't read this cache.
+          const withKeys = facts.filter(([relation, row]) =>
+            row.some((_, column) => !isNameColumn(relation, column)),
+          );
+          const added = withKeys[pick % withKeys.length];
+          if (added === undefined) {
+            return;
+          }
+          const without = facts.filter(
+            (one) => JSON.stringify(one) !== JSON.stringify(added),
+          );
+          changed += askedAgainOnceAdded(without, added, questions, closing);
+        },
+      ),
+      { numRuns: 1000, seed: PROPERTY_SEED },
+    );
+    expect(changed).toBeGreaterThan(10);
+  });
+
+  // The value in the middle is in no row the question derives while the
+  // second fact about it is missing.
+  it.each<[string, Facts, Facts[number], Facts[number]]>([
+    [
+      "an import of the object a member is read off",
+      [["readsProperty", ["d", "b", "n"]]],
+      ["imports", ["b", "lib", "*"]],
+      ["wantedCallOrigin", ["d"]],
+    ],
+    [
+      "that a nested function runs inline",
+      [
+        ["containsFn", ["d", "a"]],
+        ["makesCall", ["a", "a"]],
+      ],
+      ["inlineFn", ["a"]],
+      ["wantedReach", ["d"]],
+    ],
+    [
+      "that a nested function whose call has another key runs inline",
+      [
+        ["containsFn", ["d", "f"]],
+        ["makesCall", ["f", "a"]],
+      ],
+      ["inlineFn", ["f"]],
+      ["wantedReach", ["d"]],
+    ],
+  ])("asks again once a file states %s", (_, facts, added, question) => {
+    const beside: Facts = [
+      ["imports", ["c", "app", "n"]],
+      ["inlineFn", ["c"]],
+    ];
+    expect(askedAgainOnceAdded(facts, added, [question], false)).toBe(2);
+    expect(
+      askedAgainOnceAdded([...facts, ...beside], added, [question], true),
+    ).toBe(2);
   });
 
   it("leaves the chains nobody asked about alone", () => {

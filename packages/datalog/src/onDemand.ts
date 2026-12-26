@@ -104,6 +104,33 @@ export interface OnDemandRules {
   demands: Demand[];
 }
 
+/** The values that rules looked for in the facts. See `notingLookups`. */
+export const LOOKED_UP = "lookedUp";
+
+/** Whether the rules `notingLookups` adds fill this relation. */
+export const isLookup = (relation: string): boolean =>
+  relation === LOOKED_UP || relation.startsWith(`${LOOKED_UP}:`);
+
+/** A rewritten program with these rules added, whose rows go with a question's. */
+export function withRules(
+  program: OnDemandRules,
+  added: readonly Rule[],
+): OnDemandRules {
+  const rules = [...program.rules, ...added];
+  demandRewrites.add(rules);
+  const late = lateReads.get(program.rules);
+  if (late !== undefined) {
+    lateReads.set(rules, late);
+  }
+
+  const heads = added.map(({ head }) => head.relation);
+  return {
+    ...program,
+    rules,
+    demandDriven: [...new Set([...program.demandDriven, ...heads])],
+  };
+}
+
 interface LateReads {
   statedLate: ReadonlySet<string>;
   lookedFor: ReadonlyMap<string, LookedFor>;
