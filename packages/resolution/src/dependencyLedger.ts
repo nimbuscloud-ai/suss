@@ -15,9 +15,10 @@
 import { isLookup } from "@suss/datalog";
 
 import { ANSWER_RELATIONS } from "./index.js";
+import { once } from "./once.js";
 import { queryFacts, resolutionProgram } from "./program.js";
 
-import type { Database, Lead, Tuple } from "@suss/datalog";
+import type { Database, Lead, OnDemandRules, Tuple } from "@suss/datalog";
 import type { Question, QuestionGroup } from "./questionGroup.js";
 
 /** What one piece of work depended on. */
@@ -596,14 +597,17 @@ export class FactLog {
   private readonly ranges = new Map<string, [Marks, Marks]>();
   private readonly joinedRanges: [Marks, Marks][] = [];
   private opened: Marks = new Map();
-  private readonly filledByQuestions: ReadonlySet<string> = new Set([
-    ...ANSWER_RELATIONS,
-    ...queryFacts(resolutionProgram()),
-  ]);
+  /** Worked out for the first digest, since a run over an unchanged project makes none. */
+  private readonly filledByQuestions = once(
+    (): ReadonlySet<string> =>
+      new Set([...ANSWER_RELATIONS, ...queryFacts(this.program)]),
+  );
 
+  /** `program` is the one the language asks its questions with. */
   constructor(
     private readonly db: Database,
     private readonly ledger: DependencyLedger,
+    private readonly program: OnDemandRules = resolutionProgram(),
   ) {}
 
   /** Call before a file emits its own rows. */
@@ -631,8 +635,9 @@ export class FactLog {
 
   /** Every row added in a stretch, skipping what a question asked there added, which are not facts. */
   private *rowsIn(from: Marks, to: Marks): Generator<[string, Tuple]> {
+    const filledByQuestions = this.filledByQuestions();
     for (const [relation, end] of to) {
-      if (this.filledByQuestions.has(relation) || isLookup(relation)) {
+      if (filledByQuestions.has(relation) || isLookup(relation)) {
         continue;
       }
       const rows = this.db.facts(relation);

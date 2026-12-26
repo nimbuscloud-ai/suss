@@ -154,6 +154,7 @@ export {
   type SpannedNode,
   spanOfKey,
 } from "./nodeKey.js";
+export { once } from "./once.js";
 export { ORDER_RULES, type Sureness } from "./order.js";
 export {
   type AssociationConstructor,

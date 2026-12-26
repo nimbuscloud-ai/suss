@@ -23,7 +23,11 @@ import {
   Database,
   deriveOnDemand,
   evaluate,
+  lit,
+  notLit,
+  rule,
   type Tuple,
+  variable,
 } from "@suss/datalog";
 
 import {
@@ -603,6 +607,22 @@ describe("deriving the resolution rules on demand", () => {
     for (const relation of Object.keys(arrivesIn)) {
       expect(asked, relation).toContain(relation);
     }
+  });
+
+  it("builds a language's program when somebody first reads its rules", () => {
+    // The rewrite refuses this rule, so it says when the rewrite runs.
+    const refused = rule(
+      "stepsTo",
+      [variable("x"), variable("y")],
+      [
+        lit("aliases", variable("x"), variable("y")),
+        notLit("func", variable("x")),
+      ],
+    );
+
+    const program = resolutionProgram([refused]);
+
+    expect(() => program.rules).toThrow("its rule uses negation");
   });
 
   it("derives nothing a question takes back until a question is asked", () => {

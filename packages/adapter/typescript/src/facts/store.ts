@@ -18,6 +18,7 @@ import { Node } from "ts-morph";
 
 import {
   Database,
+  type Demand,
   evaluate,
   type OnDemandRules,
   proofOf,
@@ -57,6 +58,7 @@ import {
   HOLDERS_QUESTION,
   mayHaveUnreadCallers,
   NAMESPACE_IMPORT_NAME,
+  once,
   PASSED_CALLEE_QUESTION,
   PASSED_THROUGH_ANSWER,
   PASSED_THROUGH_QUESTION,
@@ -196,18 +198,21 @@ const RESOLUTION_PROGRAM: OnDemandRules = resolutionProgram(
  * `deriveOnDemand` refuses algebras, so the proof pass is exhaustive
  * over the base facts the demand walk extracted.
  */
-const WITNESS_RULES = proofRules(SHARED_RULES);
+const witnessRules = once(() => proofRules(SHARED_RULES));
 
 /**
  * Every relation the rules derive or a question is asked with. The rest
  * are facts read from source, which are only ever added, so their count
  * changes exactly when the facts do.
  */
-const NOT_BASE_FACTS = new Set([
-  ...[...SHARED_RULES, ...RESOLUTION_QUESTIONS].map((r) => r.head.relation),
-  ...RESOLUTION_PROGRAM.rules.map((r) => r.head.relation),
-  ...ASKING_RELATIONS,
-]);
+const notBaseFacts = once(
+  () =>
+    new Set([
+      ...[...SHARED_RULES, ...RESOLUTION_QUESTIONS].map((r) => r.head.relation),
+      ...RESOLUTION_PROGRAM.rules.map((r) => r.head.relation),
+      ...ASKING_RELATIONS,
+    ]),
+);
 
 type Question =
   | "wanted"
@@ -253,19 +258,23 @@ export interface SourceFound {
   parameterOf: Node | null;
 }
 
+/** Every demand the rules make in one of these ways. */
+const demandsLike = (isLike: (one: Demand) => boolean): (() => string[]) =>
+  once(() =>
+    RESOLUTION_PROGRAM.demands.filter(isLike).map((one) => one.demand),
+  );
+
 /**
  * A rule consults another module through its export table, so a demand
  * on `moduleExport` or `moduleForwards` with the module column bound is
  * the rules saying which file they need next. The module is the first
  * column of the relation, so it is the first column of the demand row.
  */
-const MODULE_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
-  .filter(
-    (one) =>
-      (one.relation === "moduleExport" || one.relation === "moduleForwards") &&
-      one.bound[0] === true,
-  )
-  .map((one) => one.demand);
+const moduleDemands = demandsLike(
+  (one) =>
+    (one.relation === "moduleExport" || one.relation === "moduleForwards") &&
+    one.bound[0] === true,
+);
 
 /**
  * A rule asking which calls run a function, with the function known and
@@ -273,14 +282,12 @@ const MODULE_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
  * steps to what its callers passed this way. The function is the second
  * column of the relation and the only one bound, so it is the demand row.
  */
-const CALLER_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
-  .filter(
-    (one) =>
-      one.relation === "callsFunction" &&
-      one.bound[0] === false &&
-      one.bound[1] === true,
-  )
-  .map((one) => one.demand);
+const callerDemands = demandsLike(
+  (one) =>
+    one.relation === "callsFunction" &&
+    one.bound[0] === false &&
+    one.bound[1] === true,
+);
 
 /**
  * A rule asking what a subclass of a class declares under a name is the
@@ -288,12 +295,12 @@ const CALLER_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
  * file, the way its callers do, so the same files are read. The class is
  * the first column of the relation, so it is the first of the demand row.
  */
-const SUBCLASS_DEMANDS: readonly string[] = RESOLUTION_PROGRAM.demands
-  .filter((one) => one.relation === "overriddenIn" && one.bound[0] === true)
-  .map((one) => one.demand);
+const subclassDemands = demandsLike(
+  (one) => one.relation === "overriddenIn" && one.bound[0] === true,
+);
 
 /** For either one the store reads the files that import the function's or the class's own file. */
-const CALLEE_DEMANDS = [...CALLER_DEMANDS, ...SUBCLASS_DEMANDS];
+const calleeDemands = once(() => [...callerDemands(), ...subclassDemands()]);
 
 export interface GivenApp {
   /** What makes the app, or the parameter of a plugin that gets one of its own. */
@@ -672,7 +679,7 @@ export class ResolutionStore {
     const proofDb = new Database();
     let baseFacts = 0;
     for (const relation of this.db.relationNames()) {
-      if (NOT_BASE_FACTS.has(relation)) {
+      if (notBaseFacts().has(relation)) {
         continue;
       }
       for (const tuple of this.db.facts(relation)) {
@@ -682,7 +689,7 @@ export class ResolutionStore {
     }
 
     const started = performance.now();
-    evaluate(proofDb, WITNESS_RULES, witnesses);
+    evaluate(proofDb, witnessRules(), witnesses);
     const evaluateMs = performance.now() - started;
     const derivedFacts =
       proofDb
@@ -816,7 +823,7 @@ export class ResolutionStore {
   sourceFactCount(): number {
     let count = 0;
     for (const relation of this.db.relationNames()) {
-      if (!NOT_BASE_FACTS.has(relation)) {
+      if (!notBaseFacts().has(relation)) {
         count += this.db.size(relation);
       }
     }
@@ -3113,14 +3120,14 @@ export class ResolutionStore {
    */
   private waitedFor(): { modules: string[]; callees: SourceFile[] } {
     const waiting = this.question.waitingOn([
-      ...MODULE_DEMANDS,
-      ...CALLEE_DEMANDS,
+      ...moduleDemands(),
+      ...calleeDemands(),
     ]);
     const behind = (relations: readonly string[]): string[] =>
       relations.flatMap((relation) => waiting.get(relation) ?? []);
     return {
-      modules: behind(MODULE_DEMANDS),
-      callees: this.nodesFor(behind(CALLEE_DEMANDS)).map((node) =>
+      modules: behind(moduleDemands()),
+      callees: this.nodesFor(behind(calleeDemands())).map((node) =>
         node.getSourceFile(),
       ),
     };

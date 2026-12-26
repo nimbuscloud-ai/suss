@@ -10,6 +10,7 @@
  */
 
 import { factValueOps } from "@suss/recognize/ops";
+import { once } from "@suss/resolution";
 
 import { factSourceOf } from "./factSource.js";
 import {
@@ -18,7 +19,6 @@ import {
   nameKey,
   nodeKey,
 } from "./facts/names.js";
-import { once } from "./once.js";
 import { writtenAndChecked } from "./optionsPassed.js";
 import { stringValueOf } from "./values/evaluator.js";
 import { argumentsOf } from "./values/expressions.js";

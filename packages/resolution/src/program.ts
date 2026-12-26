@@ -25,6 +25,7 @@ import {
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
 } from "./index.js";
+import { once } from "./once.js";
 import { closeIfFull, openGroup, type Question } from "./questionGroup.js";
 
 import type { Database, FactColumn, OnDemandRules, Rule } from "@suss/datalog";
@@ -129,7 +130,8 @@ function refuseClearedRowsFromSource(program: OnDemandRules): void {
  * The shared rules, whatever the language states of its own, and the
  * questions, rewritten so a relation is derived only where a question
  * reaches it. Built once per language and kept, because the rewrite
- * does not depend on the facts.
+ * does not depend on the facts. Nothing is built until somebody reads
+ * the rules, so a run that asks no question doesn't pay for them.
  *
  * The questions under an allocation site are in it too, although few
  * callers ask one. A second program for those would derive the same rows
@@ -152,10 +154,25 @@ export function resolutionProgram(
     ...languageRules,
     ...RESOLUTION_QUESTIONS,
   ];
-  const program = rewritten(rules, statedLate);
+  const program = builtWhenRead(() => rewritten(rules, statedLate));
   writtenAs.set(program, { rules, statedLate });
   ofLanguage.set(late, program);
   return program;
+}
+
+function builtWhenRead(build: () => OnDemandRules): OnDemandRules {
+  const built = once(build);
+  return {
+    get rules() {
+      return built().rules;
+    },
+    get demandDriven() {
+      return built().demandDriven;
+    },
+    get demands() {
+      return built().demands;
+    },
+  };
 }
 
 function rewritten(
@@ -243,7 +260,7 @@ export function isEmpty(db: Database, relation: string): boolean {
  * questions, and every relation derived under one.
  */
 export function queryFacts(program: OnDemandRules): readonly string[] {
-  const known = queryFactsByProgram.get(program);
+  const known = queryFactsByRules.get(program.rules);
   if (known !== undefined) {
     return known;
   }
@@ -253,11 +270,11 @@ export function queryFacts(program: OnDemandRules): readonly string[] {
     ...QUESTION_SCOPED_RELATIONS,
   ];
   const all = [...new Set([...cleared, ...filledAndRead(program, cleared)])];
-  queryFactsByProgram.set(program, all);
+  queryFactsByRules.set(program.rules, all);
   return all;
 }
 
-const queryFactsByProgram = new WeakMap<OnDemandRules, readonly string[]>();
+const queryFactsByRules = new WeakMap<Rule[], readonly string[]>();
 
 /**
  * The relations a question fills that another rule reads, so they have to

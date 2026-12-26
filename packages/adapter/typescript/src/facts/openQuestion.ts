@@ -18,6 +18,7 @@ import {
   ASKING_RELATIONS,
   closeIfFull,
   keepNotes,
+  once,
   openGroup,
   RESOLUTION_QUESTIONS,
   RESOLUTION_RULES,
@@ -77,22 +78,25 @@ const EXPORTS_QUESTION = "wantedExportsOf";
 const EXPORTS_ANSWER = "wantedModuleExport";
 
 /** The rules behind a module's export table and nothing else. */
-const EXPORT_PROGRAM = deriveOnDemand(
-  [...RESOLUTION_RULES, ...RESOLUTION_QUESTIONS],
-  [EXPORTS_ANSWER],
+const exportRules = once(
+  () =>
+    deriveOnDemand(
+      [...RESOLUTION_RULES, ...RESOLUTION_QUESTIONS],
+      [EXPORTS_ANSWER],
+    ).rules,
 );
 
 /** What those rules read from source. Each has the module in its first column. */
-const EXPORT_FACTS: readonly string[] = (() => {
+const exportFacts = once((): readonly string[] => {
   const derived = new Set([
     ...ASKING_RELATIONS,
-    ...EXPORT_PROGRAM.rules.map((one) => one.head.relation),
+    ...exportRules().map((one) => one.head.relation),
   ]);
-  const read = EXPORT_PROGRAM.rules.flatMap((one) =>
+  const read = exportRules().flatMap((one) =>
     one.body.map((literal) => literal.relation),
   );
   return [...new Set(read)].filter((relation) => !derived.has(relation));
-})();
+});
 
 /**
  * A module's export table in the order of its own statements. The rows
@@ -106,13 +110,13 @@ export function exportRowsInOrder(
 ): readonly Tuple[] {
   const alone = new Database();
   for (const module of modules) {
-    for (const relation of EXPORT_FACTS) {
+    for (const relation of exportFacts()) {
       for (const row of db.lookup(relation, 0, module)) {
         alone.add(relation, row);
       }
     }
   }
   alone.add(EXPORTS_QUESTION, [filePath]);
-  evaluate(alone, EXPORT_PROGRAM.rules);
+  evaluate(alone, exportRules());
   return alone.lookup(EXPORTS_ANSWER, 0, filePath);
 }
