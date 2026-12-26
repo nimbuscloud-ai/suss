@@ -10,6 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { readServedBesideMetadata } from "@suss/behavioral-ir";
 import { httpRouteDiscovery, wrapperDiscovery } from "@suss/extractor";
 import { createTestProject } from "@suss/test-project";
 
@@ -438,5 +439,118 @@ describe("a route's own options", () => {
     const { routes } = await extract(app);
     expect(routes.map(pathOf)).toEqual(["GET /a"]);
     expect(calleesOf(routes[0])).toEqual(expected);
+  });
+});
+
+describe("what a plugin suss can't follow serves", () => {
+  const KITS = ["cookie", "docs", "files", "scan", "shop", "status"];
+
+  const SERVING: PatternPack = {
+    ...PARLOR,
+    servedBeside: {
+      servingCalls: [{ module: "files-kit", names: ["default"], by: "static" }],
+      packages: {
+        "cookie-kit": "nothing",
+        "docs-kit": { under: "/docs", option: "at" },
+        "scan-kit": "routes",
+        "status-kit": { option: "at" },
+      },
+    },
+  };
+
+  /** Each entry as `by path`, with a `+` when routes may be added there and why it may not serve anything after a `?`. */
+  async function servedBy(app: string): Promise<string[]> {
+    const project = createTestProject();
+    const dependencies = Object.fromEntries(
+      KITS.map((kit) => [`${kit}-kit`, "1.0.0"]),
+    );
+    project
+      .getFileSystem()
+      .writeFileSync("/shop/package.json", JSON.stringify({ dependencies }));
+    project.createSourceFile(
+      "/shop/app.ts",
+      `${KITS.map((kit) => `import ${kit} from "${kit}-kit";`).join("\n")}
+       import missing from "./not-written";
+       ${START}
+       declare const config: any;
+       app.get("/a", list);
+       ${app}`,
+    );
+    const summaries = await createTypeScriptAdapter({
+      project,
+      frameworks: [SERVING],
+      projectRoot: "/shop",
+      cacheDir: null,
+    }).extractAll();
+    const [stated] = summaries.flatMap(
+      (one) => readServedBesideMetadata(one) ?? [],
+    );
+    return (stated?.entries ?? []).map((entry) => {
+      const added = entry.routerUnread === true ? " +" : "";
+      const doubt =
+        entry.mayNotServe === undefined ? "" : ` ? ${entry.mayNotServe}`;
+      return `${entry.by} ${entry.path ?? "*"}${added}${doubt}`;
+    });
+  }
+
+  it.each([
+    ["nothing, from a package without routes", "app.register(cookie);", []],
+    [
+      "every path below its prefix, from a package with routes",
+      `app.register(scan, { prefix: "/api" });`,
+      ["package /api/{path*}"],
+    ],
+    [
+      "the one path its package has",
+      "app.register(docs);",
+      ["package /docs/{path*}"],
+    ],
+    [
+      "the path an option sets",
+      `app.register(docs, { at: "/help", prefix: "/v1" });`,
+      ["package /v1/help/{path*}"],
+    ],
+    [
+      "maybe any path, when suss can't read that option",
+      "app.register(docs, { at: config.at });",
+      [
+        "package /{path*} ? suss couldn't read the path that the package docs-kit serves",
+      ],
+    ],
+    [
+      "nothing, when the option that adds a route isn't set",
+      "app.register(status);",
+      [],
+    ],
+    [
+      "maybe any path, from a package the pack doesn't list",
+      "app.register(shop);",
+      [
+        "package /{path*} ? suss doesn't know whether the package shop-kit serves routes",
+      ],
+    ],
+    [
+      "the files of a folder",
+      `app.register(files, { prefix: "/files" });`,
+      ["static /files/{path*}"],
+    ],
+    [
+      "routes of the project's own, when it isn't from a package",
+      `app.register(missing, { prefix: "/v1" });`,
+      ["mount /v1/{path*} +"],
+    ],
+    [
+      "nothing, when it's a function that never gets the app",
+      "app.register(() => {});",
+      [],
+    ],
+    [
+      "any path, when something may add a plugin to the list",
+      `const all = [orders]; config.fill(all);
+       for (const one of all) { app.register(one); }`,
+      ["mount /{path*} +"],
+    ],
+  ])("is %s", async (_what, app, expected) => {
+    expect(await servedBy(app)).toEqual(expected);
   });
 });
