@@ -6,8 +6,8 @@ This package parses Rust and works out a project's layout: its Cargo
 workspaces and packages, the crates each package builds, each crate's
 module tree, which files are test code, and where each `use` path leads.
 It states what every name in the source refers to as facts for the
-shared resolution rules. Route and client reading come in later
-releases, and the CLI does not call this package yet.
+shared resolution rules, and reads the routes a web pack declares into
+summaries. The CLI does not call this package yet.
 
 ```ts
 import { readFile } from "node:fs/promises";
@@ -61,26 +61,19 @@ askResolution(db, [calleeKey], "wanted");
 resolvedFunctions(db, calleeKey); // the function `cart.total` in `cart.total()` runs
 ```
 
-A pack declared with [`@suss/recognize`](../../recognize) runs over those
-facts:
+`extractRustProject` does all of that for a project and runs its packs,
+which are declared with [`@suss/recognize`](../../recognize). It gives a
+summary for each route, with a branch for each response:
 
 ```ts
-import {
-  bindRustProject,
-  rustPackWords,
-  rustRequestsAt,
-  rustRouteSets,
-} from "@suss/adapter-rust";
+import { extractRustProject } from "@suss/adapter-rust";
 
-const facts = emitRustFacts(db, project, read);
-const words = rustPackWords(packs); // the wrappers and result methods the packs declare
-bindRustProject(db, { files: read.files, facts, words });
+import axumFramework from "@suss/packs/axum";
 
-const files = read.files
-  .filter(({ testCode }) => testCode === null)
-  .map((parsed) => ({ parsed, displayPath: parsed.path }));
-rustRouteSets(files, packs, db); // each pack's routes, with the handler and path of each
-rustRequestsAt(callNode, file, packs, db); // the requests a call sends
+const { summaries, unreadFiles } = await extractRustProject({
+  project,
+  packs: [axumFramework()],
+});
 ```
 
 The adapter reads source and Cargo files and never runs cargo or a build

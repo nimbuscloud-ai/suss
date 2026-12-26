@@ -134,6 +134,9 @@
       "path": "packages/framework/aws-ssm/tsconfig.typecheck.json"
     },
     {
+      "path": "packages/framework/axum/tsconfig.typecheck.json"
+    },
+    {
       "path": "packages/framework/bigquery/tsconfig.typecheck.json"
     },
     {

@@ -89,6 +89,10 @@
       "types": "./dist/axios.d.ts",
       "import": "./dist/axios.js"
     },
+    "./axum": {
+      "types": "./dist/axum.d.ts",
+      "import": "./dist/axum.js"
+    },
     "./bigquery": {
       "types": "./dist/bigquery.d.ts",
       "import": "./dist/bigquery.js"
@@ -355,6 +359,7 @@
     "@suss/framework-aws-sns": "*",
     "@suss/framework-aws-sqs": "*",
     "@suss/framework-aws-ssm": "*",
+    "@suss/framework-axum": "*",
     "@suss/framework-bigquery": "*",
     "@suss/framework-bigquery-python": "*",
     "@suss/framework-bigquery-ruby": "*",

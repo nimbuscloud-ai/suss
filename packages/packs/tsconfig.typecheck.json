@@ -63,6 +63,9 @@
       "path": "../framework/aws-ssm/tsconfig.typecheck.json"
     },
     {
+      "path": "../framework/axum/tsconfig.typecheck.json"
+    },
+    {
       "path": "../framework/bigquery/tsconfig.typecheck.json"
     },
     {

@@ -629,6 +629,39 @@ same name wins over a glob and `#[macro_use]`, whichever crate of the
 workspace defines it. The path conditions in `rustBodyPaths` don't ask
 `rustErrorReturnAt` yet, so they read both macros as ordinary calls.
 
+### A unit for each route
+
+`rustRouteUnits(files, packs, run)` makes a unit for each route the
+tables find. `extractRustProject` turns those into summaries.
+
+| The route | Its unit |
+|---|---|
+| The handler is a function, a method or a closure | On that function, where it is written. A closure has the route as its label. |
+| The handler is anything else, `get(make(1))` or a tower service | Announced where the route is registered, with nothing read from its body. |
+| A path isn't one string, or no code that suss read serves the router | On the handler, without a path, and it says why. |
+| A link of the router isn't in the table, `.plugged(x)` | Announced at the link, without a method or a path, since the link may serve routes of its own. |
+
+An unread link, and a `nest` of something that isn't a router, are also
+listed on every route of the pack as what may serve other paths. A
+link in the pack's `fallbacks` is only listed there.
+
+The first piece of a path can be a base path the deployment sets,
+`format!("{base}/orders")`, and stays in it as a hole.
+
+### What a handler takes from the request
+
+A pack's `extractors` are the types a library fills from the request
+when a handler has one as a parameter. `Path((shop, id))` is two
+parameters, and each takes a hole of the route's path by its position.
+
+Some of them can fail before the handler runs, and the unit then has a
+branch with the status the library sends: a `Path<u32>` for a path with
+text in it, or a `Json<NewOrder>` for a body that isn't one. An
+extractor in an `Option` or a `Result` hands the failure to the handler.
+A type of the project that implements `FromRequestParts` has the role of
+no extractor, and what it sends when it fails is left out. So is what a
+layer around the router sends.
+
 ### What a handler sends
 
 ```rust

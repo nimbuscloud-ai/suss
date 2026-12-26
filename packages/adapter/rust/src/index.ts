@@ -6,9 +6,11 @@
  * attributes. It also reads the JSON shape serde gives a type, and
  * `rustBodyPaths` gives the conditions on each path to each exit of a
  * function, and whether each exit fails. `bindRustProject` readies the
- * evaluator, the fact source and the pack runner. The CLI does not call it yet.
+ * evaluator, the fact source and the pack runner. `extractRustProject` does
+ * it all for a project. The CLI does not call it yet.
  */
 
+export { extractRustProject } from "./extractProject.js";
 export {
   bindRustProject,
   factSourceOf,
@@ -78,6 +80,10 @@ export {
 } from "./values/evaluator.js";
 
 export type { CfgPredicate, ModPlace } from "./attributes.js";
+export type {
+  ExtractRustOptions,
+  ExtractRustResult,
+} from "./extractProject.js";
 export type { RustBoundProject, RustFactSource } from "./factSource.js";
 export type { ExpressionFacts, FileExpressions } from "./facts/macros.js";
 export type {
@@ -159,6 +165,7 @@ export type {
   TestCodeReason,
   UnreadManifest,
 } from "./project.js";
+export type { RustExtractor } from "./routes/extractors.js";
 export type { FindType, SerdeShapes } from "./serde.js";
 export type {
   LibraryPaths,
