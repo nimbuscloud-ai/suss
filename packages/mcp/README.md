@@ -82,8 +82,8 @@ The server keeps each command's adapter between builds. A TypeScript
 build after an edit parses only the files whose text changed and keeps
 the compiler's program, and a Python or Ruby build keeps every
 unchanged file's tree. The disk cache that `suss extract` keeps per
-file then decides which summaries to rebuild. A Go build after an edit
-reads the whole project again. After a build served whole from the
+file then decides which summaries to rebuild. A Go or Rust build after
+an edit reads the whole project again. After a build served whole from the
 cache, the server loads the program anyway, so the first edit is fast.
 
 A large TypeScript program takes gigabytes: the server raises its own

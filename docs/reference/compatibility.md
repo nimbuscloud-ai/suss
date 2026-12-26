@@ -86,7 +86,7 @@ One run reads every crate under the folder. Each route has the statuses its hand
 | Test code | suss leaves out the `tests`, `benches` and `examples` crates. The run counts their files, and `check` lists the count under `Not read`. |
 | Build scripts and generated code | suss doesn't run Cargo, so it never sees what a `build.rs` writes. A route a macro writes is only found when suss knows the macro. |
 | A route suss can't place | A route on a router that suss loses track of is listed without a path. The [axum pack](../../packages/framework/axum/README.md#what-it-cant-read) lists the routes it doesn't find at all. |
-| A second run | suss reads the whole project again. The extraction cache doesn't cover Rust yet. |
+| A second run | When nothing has changed, the result comes from the extraction cache. After any edit, suss reads the whole project again. |
 | `suss ask "why does ..."` | "Why does a name resolve to a target" isn't supported. |
 | `suss infer stub` | It can't draft a stub for a Rust project yet. |
 | `modules` in `suss.json` | suss doesn't use the list for Rust, and the run prints a line about it. |

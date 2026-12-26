@@ -25,6 +25,7 @@ import {
   runUnreadOf,
   stampServedBeside,
   tallyUnit,
+  wholeRun,
 } from "@suss/extractor";
 import { stateImplementations } from "@suss/resolution";
 
@@ -32,6 +33,7 @@ import { bindRustProject } from "./factSource.js";
 import { emitRustFacts, readRustFiles } from "./facts/modules.js";
 import { rustPackRows, rustPackWords } from "./pack.js";
 import { rustRouteUnits } from "./routes/routeUnits.js";
+import { adapterStamp } from "./version.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
 import type {
@@ -41,13 +43,15 @@ import type {
   RunUnread,
   Timer,
   TimingReport,
+  WholeRunCacheOptions,
 } from "@suss/extractor";
+import type { RustFilesRead } from "./facts/modules.js";
 import type { UnreadFile } from "./modules.js";
 import type { RustPack, RustPackFile } from "./pack.js";
 import type { RustRun } from "./paths/bodyPaths.js";
 import type { RustProject } from "./project.js";
 
-export interface ExtractRustOptions {
+export interface ExtractRustOptions extends WholeRunCacheOptions {
   /** What `discoverRustProject` found. A summary comes only from a file it lists, and every module of its crates is read. */
   readonly project: RustProject;
   readonly packs: readonly RustPack[];
@@ -70,14 +74,54 @@ interface ProjectRun {
   readonly tallies: Map<string, PackTally>;
 }
 
+/** The project's summaries, from the cache when nothing the last run read has changed. */
 export async function extractRustProject(
   options: ExtractRustOptions,
 ): Promise<ExtractRustResult> {
-  const { project, packs, onTiming, onExtractionReport } = options;
-  const gapHandling = options.gapHandling ?? "permissive";
+  const { project, packs, gapHandling, onTiming } = options;
   const timer = onTiming === undefined ? noopTimer() : createTimer();
-  const { run, files, tallies } = await projectRun(options, timer);
+  const files = project.files.map((file) => file.path);
+  const run = await wholeRun(
+    options,
+    {
+      stamp: adapterStamp,
+      root: project.root,
+      files,
+      manifests: project.manifests,
+      packs,
+      gapHandling,
+    },
+    timer,
+    async () => {
+      const reading = await projectRun(options, timer);
+      return {
+        result: summarized(options, reading, timer),
+        keep: readOnly(files, reading.run.read),
+      };
+    },
+  );
+  onTiming?.(timer.report());
+  return { unreadFiles: [], ...run };
+}
 
+/**
+ * Whether a run could read each of its files, and none besides `files`.
+ * A `#[path]` can lead to a file that the project leaves out, and the
+ * cache wouldn't see an edit to that one.
+ */
+function readOnly(files: readonly string[], read: RustFilesRead): boolean {
+  const listed = new Set(files);
+  return (
+    read.unread.length === 0 && read.files.every(({ path }) => listed.has(path))
+  );
+}
+
+function summarized(
+  { project, packs, onExtractionReport, ...options }: ExtractRustOptions,
+  { run, files, tallies }: ProjectRun,
+  timer: Timer,
+): ExtractRustResult {
+  const gapHandling = options.gapHandling ?? "permissive";
   const routes = timer.time("discover", () =>
     rustRouteUnits(files, packs, run, tallies),
   );
@@ -115,7 +159,6 @@ export async function extractRustProject(
       summaries,
     }),
   );
-  onTiming?.(timer.report());
   return {
     summaries,
     unread: runUnreadOf({ tallies }),
