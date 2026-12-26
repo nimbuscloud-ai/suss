@@ -1,11 +1,11 @@
-import { SyntaxKind, ts } from "ts-morph";
+import { Node, SyntaxKind, ts } from "ts-morph";
 import { describe, expect, it } from "vitest";
 
 import { enumerateStructuredPaths, UnmodeledFlow } from "@suss/extractor";
 import { type Language, pointsOf, statementsOf } from "@suss/resolution";
 import { createTestProject } from "@suss/test-project";
 
-import { lowerFunctionBody } from "../paths/lowering.js";
+import { statementsOfFunction } from "../paths/statementsIn.js";
 import { declarationBehind } from "../resolve/declarationBehind.js";
 import { NO_RUNTIME_SPELLINGS, nodeId } from "./extract.js";
 import { flowOf, hasFlow } from "./nameFlow.js";
@@ -13,7 +13,7 @@ import { linesSeen, randomNameProgram } from "./randomNamePrograms.js";
 import { rewrittenNamesIn, unsetReadsOf } from "./rewrittenNames.js";
 import { ResolutionStore } from "./store.js";
 
-import type { Block, Node, SourceFile } from "ts-morph";
+import type { Block, SourceFile } from "ts-morph";
 
 function fileOf(source: string, name = "/mod.ts"): SourceFile {
   return createTestProject().createSourceFile(name, source);
@@ -185,12 +185,18 @@ describe("random programs", () => {
     let ended = 0;
     for (let i = 0; i < PROGRAMS; i++) {
       const file = fileOf(randomNameProgram(seed + i), "/program.js");
-      for (const block of file.getDescendantsOfKind(SyntaxKind.Block)) {
-        const ends = endsInPaths(block);
-        const isExact = !block.getDescendants().some(mayGoOnInPaths);
+      const blocks = file
+        .getDescendantsOfKind(SyntaxKind.Block)
+        .map((block) => ({
+          text: `${labelsAround(block)}for (;;) { ${block.getText()} return; }`,
+          isExact: !block.getDescendants().some(mayGoOnInPaths),
+          endsInWalk: endsInWalk(block),
+        }));
+      for (const { text, isExact, endsInWalk } of blocks) {
+        const ends = endsInPaths(text);
         if (ends === true || (ends === false && isExact)) {
           ended += Number(ends);
-          expect(endsInWalk(block), block.getText()).toBe(ends);
+          expect(endsInWalk, text).toBe(ends);
         }
       }
     }
@@ -254,15 +260,30 @@ function linesListedIn(file: SourceFile): Map<string, Set<number>> {
   return listed;
 }
 
-/** Whether nothing after the block runs, by the paths the summaries are made of. Null for a block they don't read. */
-function endsInPaths(block: Block): boolean | null {
+/** The labels a `break` or a `continue` in the block can be aimed at. */
+function labelsAround(block: Block): string {
+  return block
+    .getAncestors()
+    .filter(Node.isLabeledStatement)
+    .map((one) => `${one.getLabel().getText()}: `)
+    .join("");
+}
+
+/**
+ * Whether no path gets to the last `return`, by the paths the summaries are
+ * made of. Null for a block they don't read.
+ */
+function endsInPaths(block: string): boolean | null {
+  const run = fileOf(
+    `async function* run() { ${block} }`,
+    "/one.js",
+  ).getFunctionOrThrow("run");
+  const after = run.getDescendantsOfKind(SyntaxKind.ReturnStatement).at(-1);
   try {
-    const { statements } = lowerFunctionBody(block, []);
-    const { fallthrough } = enumerateStructuredPaths({
-      statements,
-      terminalsByStmt: new Map(),
-    });
-    return fallthrough.length === 0;
+    const { byTerminal } = enumerateStructuredPaths(
+      statementsOfFunction(run, after === undefined ? [] : [after]),
+    );
+    return byTerminal.size === 0;
   } catch (error) {
     if (error instanceof UnmodeledFlow) {
       return null;

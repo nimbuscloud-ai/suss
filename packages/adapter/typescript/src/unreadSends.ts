@@ -83,7 +83,7 @@ export function pathsWithNothingSent(
   unfollowed: readonly Node[],
   pathsPassing: (marks: readonly Node[]) => PathConditionsResult,
   func: FunctionRoot,
-): PathConditionsResult {
+): Omit<PathConditionsResult, "fallthroughEnds"> {
   const result = pathsPassing([...settling, ...unfollowed]);
   const unsent = (
     paths: TerminalPaths,
