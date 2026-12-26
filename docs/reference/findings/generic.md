@@ -136,6 +136,8 @@ A query that asks for some columns isn't default-shape. So a Prisma call with a 
 
 A column a query filters on counts as read, whether the query reads the rows it picks or writes them. For example, `deleteMany({ where: { expires: { lt: cutoff } } })` reads `expires`. An `aspect` of `read` means the field has writers but no readers.
 
+A query on a table whose name suss couldn't read, such as `SELECT total FROM ${table}`, may be on any table of that database. When no other query uses `total`, the finding for that column gets low confidence, and the reason gives the query's unit and line. The other columns keep their high confidence. For `archive_${table}` this goes only for the tables that the name fits. `check` lists these queries under [`unchecked.stores`](/reference/cli/check#unchecked).
+
 Several unread fields of one store share a [`store` cause](/reference/findings/#causes) and print as one group. A library that reads the table where suss can't see it, such as an auth adapter's accounts table, explains all of them, and the rule the group prints accepts them together.
 
 ### `boundaryShapeMismatch`

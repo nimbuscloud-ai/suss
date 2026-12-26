@@ -72,6 +72,7 @@ import type {
   SummaryPair,
   UnpairableReason,
 } from "./pairing/pairing.js";
+import type { UncheckedStore } from "./storage/unreadStores.js";
 import type { UnreadRouteGroup } from "./unknown-route/unreadRoutes.js";
 
 function describeBinding(binding: BoundaryBinding): string {
@@ -337,6 +338,7 @@ export {
   type GroundedStorageProvider,
   groundStorageAccesses,
   storageBoundaryKey,
+  type UnreadStorageAccess,
 } from "./storage/storagePairing.js";
 export { checkComponentStoryAgreement } from "./story/componentStoryAgreement.js";
 export {
@@ -364,6 +366,7 @@ export {
 } from "./unknown-route/unknownRoute.js";
 
 export type { GroundedName, Grounding } from "./storage/grounding.js";
+export type { UncheckedStore } from "./storage/unreadStores.js";
 export type {
   UnreadRoute,
   UnreadRouteCall,
@@ -454,6 +457,8 @@ export interface CheckAllResult {
     /** Each route suss couldn't read in full, with the calls it may take. */
     unreadRoutes: UnreadRouteGroup[];
     graphqlFields: UncheckedField[];
+    /** Each read or write of a table or other store whose name suss couldn't read. */
+    stores: UncheckedStore[];
   };
 }
 
@@ -636,7 +641,10 @@ export function checkAll(
       uncheckedReads,
     ),
   );
-  findings.push(...checkStorage(production, interactionIndex, pairInfo));
+  const uncheckedStores: UncheckedStore[] = [];
+  findings.push(
+    ...checkStorage(production, interactionIndex, pairInfo, uncheckedStores),
+  );
   findings.push(
     ...checkSchemaAgreement(production, interactionIndex, pairInfo).findings,
   );
@@ -707,6 +715,7 @@ export function checkAll(
       routes: uncheckedRoutes,
       unreadRoutes: unknownRoutes.unreadRoutes,
       graphqlFields: graphql.uncheckedFields,
+      stores: uncheckedStores,
     },
   };
 }
