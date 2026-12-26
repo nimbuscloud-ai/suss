@@ -2,8 +2,8 @@
 // any rule has looked at them. Everything else about extraction is
 // tested through the store, which runs the rules as well.
 
-import { Project, SyntaxKind } from "ts-morph";
-import { describe, expect, it } from "vitest";
+import { Node, Project, SyntaxKind } from "ts-morph";
+import { describe, expect, it, vi } from "vitest";
 
 import { Database } from "@suss/datalog";
 import { addPackWords, askResolution, callsRun } from "@suss/resolution";
@@ -13,12 +13,13 @@ import { callsInUnitBody } from "../walk/descent.js";
 import {
   boundInProgram,
   createNodeTable,
+  emitReferenceFacts,
   environmentObjectsIn,
   extractFileFacts,
   importSpecifierOf,
 } from "./extract.js";
 
-import type { Node } from "ts-morph";
+import type { Identifier } from "ts-morph";
 import type { NodeTable } from "./extract.js";
 
 function factsFor(
@@ -1303,6 +1304,83 @@ describe("the calls a body runs", () => {
     expect(fromFacts).toEqual(walked);
     expect(fromFacts).toContain("save(x)");
     expect(fromFacts).not.toContain("log()");
+  });
+});
+
+describe("declarations that lead one to the next", () => {
+  const LINKS = 2000;
+  const inARow = (line: (at: number) => string): string =>
+    Array.from({ length: LINKS }, (_, at) => line(at + 1)).join("\n");
+
+  it.each([
+    {
+      written: "functions that each call the one before",
+      source: `function f0() {}\n${inARow((at) => `function f${at}() { f${at - 1}(); }`)}\nexport default f${LINKS};`,
+      relation: "bodyCalls",
+      stated: LINKS,
+    },
+    {
+      written: "arrows that each return the one before",
+      source: `const f0 = () => 1;\n${inARow((at) => `const f${at} = () => f${at - 1};`)}\nexport default f${LINKS};`,
+      relation: "returnsValue",
+      stated: LINKS + 1,
+    },
+    {
+      written: "names that each read the one before",
+      source: `const a0 = 1;\n${inARow((at) => `const a${at} = a${at - 1};`)}\nexport default a${LINKS};`,
+      relation: "binds",
+      stated: 2 * LINKS + 1,
+    },
+    {
+      written: "classes that each extend the one before",
+      source: `class C0 {}\n${inARow((at) => `class C${at} extends C${at - 1} {}`)}\nexport default C${LINKS};`,
+      relation: "extends",
+      stated: LINKS,
+    },
+  ])("states every one of 2000 $written", ({ source, relation, stated }) => {
+    const { db } = factsFor({ "/app.ts": source });
+    expect(db.facts(relation)).toHaveLength(stated);
+  });
+
+  it("goes on with the names that wait when the checker threw on another", () => {
+    const file = new Project({ useInMemoryFileSystem: true }).createSourceFile(
+      "/app.ts",
+      [
+        "function kept() {}",
+        "function broken() {}",
+        "const both = [broken, kept];",
+        "function other() {}",
+        "const all = [both, other];",
+      ].join("\n"),
+    );
+    const listed = (text: string): Identifier => {
+      const [name] = file
+        .getDescendantsOfKind(SyntaxKind.ArrayLiteralExpression)
+        .flatMap((list) => list.getElements())
+        .filter(Node.isIdentifier)
+        .filter((element) => element.getText() === text);
+      if (name === undefined) {
+        throw new Error(`no list has ${text}`);
+      }
+      return name;
+    };
+    vi.spyOn(listed("broken"), "getSymbol").mockImplementation(() => {
+      throw new TypeError("the checker doesn't know this file");
+    });
+    const db = new Database();
+    const table = createNodeTable();
+
+    expect(() => emitReferenceFacts(db, table, listed("both"))).toThrow(
+      "the checker doesn't know this file",
+    );
+    emitReferenceFacts(db, table, listed("other"));
+
+    expect(rows(db, table, "binds").map(([name]) => name)).toEqual([
+      "both",
+      "both = [broken, kept]",
+      "kept",
+      "other",
+    ]);
   });
 });
 
