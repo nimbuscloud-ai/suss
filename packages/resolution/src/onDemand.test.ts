@@ -778,7 +778,12 @@ describe("deriving the resolution rules on demand", () => {
         fc.nat(),
         fc.boolean(),
         (facts, questions, pick, closing) => {
-          const added = facts[pick % facts.length];
+          // A row of names alone comes from a pack, and a run with other
+          // packs doesn't read this cache.
+          const withKeys = facts.filter(([relation, row]) =>
+            row.some((_, column) => !isNameColumn(relation, column)),
+          );
+          const added = withKeys[pick % withKeys.length];
           if (added === undefined) {
             return;
           }
