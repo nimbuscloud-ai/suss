@@ -568,6 +568,16 @@ export interface ValueOps {
    * Null for any other value.
    */
   parameterNamed?(fn: ValueOps): string | null;
+  /** Whether this value is what the method `fn` is called on: `this`, `self`, or a Go method's receiver. */
+  isReceiverOf?(fn: ValueOps): boolean;
+  /** Whether the function this value is runs once for each object of its class, when the object is built. */
+  isConstructor?(): boolean;
+  /**
+   * The parameter of a function handed in place that this value was kept
+   * from, as `s.router` is after `r.Group(func(g chi.Router) { s.router =
+   * g })`. Null when the value may be anything else.
+   */
+  callbackParameter?(): CallbackParameter | null;
   /**
    * Where this value is declared under a name: the file, and the name of
    * the variable, function or class, followed through imports, renames and
@@ -1164,6 +1174,13 @@ export interface CallOps {
    */
   callsInCallee?(): readonly CallOps[];
   /**
+   * The project function the call reaches, whose calls `callsInCallee`
+   * lists. A call to a function that returns a closure reaches that
+   * function and not the closure. Null for any other callee, and
+   * undefined, or unset, in an adapter that cannot say.
+   */
+  functionCalled?(): ValueOps | null | undefined;
+  /**
    * The call the project function this call reaches returns, when that
    * function hands it its own parameters in order and nothing else, as
    * `def api_route(path): return ns.route(path)` does for
@@ -1296,6 +1313,12 @@ export interface Comparison {
 export interface PassedTo {
   readonly call: CallOps;
   readonly at: number | { readonly keyword: string };
+}
+
+/** A function handed in place, and the position of one of its parameters. */
+export interface CallbackParameter {
+  readonly fn: ValueOps;
+  readonly at: number;
 }
 
 /** A pair a call passes, `key => value`, whose key is a value of its own. */
@@ -1448,6 +1471,8 @@ export interface FactSource {
   propertyWritesOf?(path: readonly string[]): readonly string[];
   /** Every key a name or field was written as, for one written as more than one, where `writtenAs` gives none. Unset says nothing. */
   writtenAsEach?(key: string): readonly string[];
+  /** The keys of the parameters a value passes on its way to what it was written as. Unset says nothing. */
+  parametersBehind?(key: string): readonly string[];
   /** The keys of the values in the collection a call returns, in order, or null when the rules settle the call on no one collection. Unset says nothing. */
   returnedItemsOf?(call: string): readonly string[] | null;
   /**
@@ -1814,6 +1839,8 @@ export interface ArgumentRead {
 
 /** How `ValueOps.asCall` follows a value to the call it was written as. */
 export type AsCallFollowing =
+  /** Through names alone, so `a` after `a := New()` is that call and not what `New` returns. */
+  | { readonly follow: "names" }
   | { readonly follow: "namesAndFields" }
   | { readonly follow: "writtenAs"; readonly site?: string };
 

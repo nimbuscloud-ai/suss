@@ -182,6 +182,9 @@ function shown(outcome: RouteOutcome): string {
   if ("link" in outcome) {
     return `${outcome.reason} ${outcome.link.method()}`;
   }
+  if (outcome.reason === "handlerSpread") {
+    return `${outcome.reason} ${outcome.path}`;
+  }
   const where =
     "call" in outcome.at ? ` at ${outcome.at.call.calleeText()}` : "";
   return `${outcome.reason} ${outcome.value.source?.()}${where}`;

@@ -560,7 +560,13 @@ describe("chi routers mounted under a base the deployment sets", () => {
     const set = chi();
     expect(said(set)).toEqual(["GET {base}/api/songs songs"]);
     expect(set.gaps).toEqual([
-      { kind: "unread", file: MAIN, name: "Mount", at: "{base}/static" },
+      {
+        kind: "unread",
+        file: MAIN,
+        name: "Mount",
+        at: "{base}/static",
+        through: [r],
+      },
     ]);
   });
 

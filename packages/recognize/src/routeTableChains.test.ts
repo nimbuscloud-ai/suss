@@ -165,9 +165,12 @@ function said(set: RouteSet): string[] {
     if ("link" in outcome) {
       return `${outcome.reason} ${outcome.link.method()}`;
     }
-    return "handler" in outcome
-      ? `${outcome.reason} ${outcome.handler.source?.()}`
-      : `${outcome.reason} ${outcome.value.source?.()}`;
+    if ("handler" in outcome) {
+      return `${outcome.reason} ${outcome.handler.source?.()}`;
+    }
+    return "value" in outcome
+      ? `${outcome.reason} ${outcome.value.source?.()}`
+      : outcome.reason;
   });
 }
 
@@ -267,7 +270,13 @@ describe("an axum router written as a chain of calls", () => {
       "chainLinkUnread fallback",
     ]);
     expect(set.gaps).toEqual([
-      { kind: "unread", file: MAIN, name: "fallback", at: "" },
+      {
+        kind: "unread",
+        file: MAIN,
+        name: "fallback",
+        at: "",
+        through: [root],
+      },
     ]);
   });
 
@@ -366,7 +375,7 @@ describe("an axum router written as a chain of calls", () => {
         composeAppRoutes(
           AXUM_ROUTES,
           [MAIN, USERS, TESTS].map((file) => module(file, AXUM_NAMES)),
-          (one) => one.file?.() === TESTS,
+          { inTestCode: (one) => one.file?.() === TESTS },
         ),
       ),
     ).toEqual(["GET /admin/stats stats"]);
@@ -537,7 +546,7 @@ function chi(): RouteSet {
     [MAIN_GO, API_GO, TEST_GO].map((file) =>
       module(file, { NewRouter: "NewRouter" }),
     ),
-    (one) => one.file?.() === TEST_GO,
+    { inTestCode: (one) => one.file?.() === TEST_GO },
   );
 }
 
@@ -641,7 +650,7 @@ describe("a chi router mounted onto another", () => {
     ).toEqual(["GET /s/x x"]);
   });
 
-  it("records a mount of a root it cannot tell apart from another as unread at the mount's path", () => {
+  it("records a mount of a root it cannot tell apart from another as unread at the mount's path, with the root it is made on", () => {
     const sub = call({ name: "NewRouter", file: API_GO, siteless: true });
     const r = call({ name: "NewRouter", file: MAIN_GO });
     call({
@@ -652,7 +661,7 @@ describe("a chi router mounted onto another", () => {
     });
 
     expect(chi().gaps).toEqual([
-      { kind: "unread", file: MAIN_GO, name: "Mount", at: "/s" },
+      { kind: "unread", file: MAIN_GO, name: "Mount", at: "/s", through: [r] },
     ]);
   });
 });

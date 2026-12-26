@@ -31,6 +31,7 @@ import type {
   ArgumentRead,
   AsCallFollowing,
   ByOrigin,
+  CallbackParameter,
   CallForks,
   CallOps,
   CallScope,
@@ -698,6 +699,14 @@ class FactCall implements CallOps {
           const ops = factCallOps(call, this.source);
           return ops === null ? [] : [ops];
         });
+  }
+
+  functionCalled(): ValueOps | null | undefined {
+    if (this.source.callsInCallee !== undefined) {
+      return undefined;
+    }
+    const func = functionBehind(this.calleeKey, this.source);
+    return func === null ? null : factValueOps(func, this.source);
   }
 
   /** The one call `returnsValue` gives the callee's function, when its positional `callArg` rows are the function's parameters in order. */
@@ -1460,6 +1469,10 @@ class FactValue implements ValueOps {
     if (how === undefined) {
       return factCallOps(this.key, this.facts);
     }
+    if (how.follow === "names") {
+      const call = valueOfName(this.key, this.facts);
+      return call === null ? null : factCallOps(call, this.facts);
+    }
     const written = settled(
       this.key,
       this.facts,
@@ -1510,6 +1523,43 @@ class FactValue implements ValueOps {
     const written = keysOfValues.get(fn) ?? null;
     const func = written === null ? null : functionBehind(written, this.facts);
     return func === null ? null : parameterName(this.key, func, this.facts);
+  }
+
+  isReceiverOf(fn: ValueOps): boolean {
+    const written = keysOfValues.get(fn) ?? null;
+    const func = written === null ? null : functionBehind(written, this.facts);
+    return (
+      func !== null &&
+      this.facts.db
+        .lookup("selfReceiver", 0, func)
+        .some((row) => String(row[1]) === this.key)
+    );
+  }
+
+  isConstructor(): boolean {
+    const func = functionBehind(this.key, this.facts);
+    return (
+      func !== null && this.facts.db.lookup("initializes", 1, func).length > 0
+    );
+  }
+
+  callbackParameter(): CallbackParameter | null {
+    const [behind, ...others] = this.facts.parametersBehind?.(this.key) ?? [];
+    if (
+      behind === undefined ||
+      others.length > 0 ||
+      (this.facts.writtenAsEach?.(this.key) ?? []).length > 0
+    ) {
+      return null;
+    }
+    const [declared, ...more] = this.facts.db.lookup("paramOf", 2, behind);
+    if (declared === undefined || more.length > 0) {
+      return null;
+    }
+    const fn = factValueOps(String(declared[0]), this.facts);
+    return (fn.passedTo?.() ?? null) === null
+      ? null
+      : { fn, at: Number(declared[1]) };
   }
 
   declaration(): Declaration | null {
@@ -2990,6 +3040,22 @@ function declaredValuesOf(name: string, source: FactSource): string[] {
     ...direct,
     ...direct.filter((key) => isName(key, source)).flatMap(bound),
   ];
+}
+
+/** The one value a name is bound to, through other names, or the key itself when it is no name. Null for a name bound to several. */
+function valueOfName(key: string, source: FactSource): string | null {
+  const passed = new Set<string>();
+  let at = key;
+  while (isName(at, source)) {
+    passed.add(at);
+    source.read(at);
+    const next = only(source.db.lookup("binds", 0, at), 1);
+    if (next === null || passed.has(next)) {
+      return null;
+    }
+    at = next;
+  }
+  return at;
 }
 
 /**

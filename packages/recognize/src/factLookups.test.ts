@@ -120,6 +120,9 @@ describe("where a value came from and what it is declared as", () => {
     expect(typeKeysOf(passing, "use")).toEqual(["Client"]);
     expect(typeKeysOf(passing, "client")).toEqual(["Client"]);
     expect(typeKeysOf(passing, "pooled")).toEqual([]);
+
+    passing.add("instanceOf", ["pooled", "Pool"]);
+    expect(typeKeysOf(passing, "use")).toEqual(["Client"]);
   });
 
   it("give the call a name was made by and the function it comes to", () => {

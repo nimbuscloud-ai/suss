@@ -191,6 +191,16 @@ describe("the calls a call's callee writes", () => {
     const from = schema({ callsInCallee: () => [own] });
     expect(callAt("helperCall", from).callsInCallee?.()).toEqual([own]);
   });
+
+  it("gives the function a call reaches, or null for none, and says nothing when the adapter works its calls out", () => {
+    const own = callAt("PLAIN", schema());
+    const from = schema({ callsInCallee: () => [own] });
+    const reached = callAt("helperCall", schema()).functionCalled?.();
+
+    expect(reached?.site?.()).toBe("helper#fn");
+    expect(callAt("load()", schema()).functionCalled?.()).toBeNull();
+    expect(callAt("helperCall", from).functionCalled?.()).toBeUndefined();
+  });
 });
 
 describe("the export a file's own import binds a callee to", () => {

@@ -343,9 +343,12 @@ function said(outcomes: readonly RouteOutcome[]): string[] {
     if ("link" in outcome) {
       return `${outcome.reason} ${outcome.link.method()}`;
     }
-    return "handler" in outcome
-      ? `${outcome.reason} ${outcome.handler.source?.()}`
-      : `${outcome.reason} ${outcome.value.source?.()}`;
+    if ("handler" in outcome) {
+      return `${outcome.reason} ${outcome.handler.source?.()}`;
+    }
+    return "value" in outcome
+      ? `${outcome.reason} ${outcome.value.source?.()}`
+      : outcome.reason;
   });
 }
 
@@ -380,7 +383,7 @@ describe("a route table written as a chain of calls, read from three languages",
 
   it("records a link no role reads as a gap at the path of the router it is made on", () => {
     const gaps = composed(typescriptModule(CHAIN_TYPESCRIPT), CHAINS).gaps;
-    expect(gaps).toEqual([
+    expect(gaps).toMatchObject([
       { kind: "unread", file: "main", name: "fallback", at: "" },
     ]);
   });
