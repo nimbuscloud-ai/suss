@@ -387,6 +387,13 @@ describe("a cache shared by the worktrees of a repository", () => {
           sides: [],
         },
       ],
+      manifestsUnread: [
+        {
+          manifest: path.join(checkout, "package.json"),
+          reason:
+            'suss found no source file for the "./body" entry ("./dist/body.js")',
+        },
+      ],
     });
     const { summaries, attribution } = summariesIn(main);
     const written = inputIn(main);

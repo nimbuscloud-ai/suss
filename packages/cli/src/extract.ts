@@ -81,7 +81,11 @@ import {
   retiredOptionsUsed,
   retiredOptionWarning,
 } from "./retiredOptions.js";
-import { formatHandlersNotFound, formatSkippedFiles } from "./skippedLines.js";
+import {
+  formatHandlersNotFound,
+  formatManifestsUnread,
+  formatSkippedFiles,
+} from "./skippedLines.js";
 import {
   assertStubsReadable,
   loadStubs,
@@ -1919,11 +1923,13 @@ export async function extract(
       options.explain === true ? ["run", "pack"] : ["run"],
     ),
   );
-  const { filesSkipped, functionsUnread, handlersNotFound } = run.unread;
+  const { filesSkipped, functionsUnread, handlersNotFound, manifestsUnread } =
+    run.unread;
   process.stderr.write(
     formatSkippedFiles(filesSkipped, run.root, functionsUnread),
   );
   process.stderr.write(formatHandlersNotFound(handlersNotFound, run.root));
+  process.stderr.write(formatManifestsUnread(manifestsUnread, run.root));
 
   if (options.failOnPackError === true && packsNeedingConfig.length > 0) {
     process.stderr.write(

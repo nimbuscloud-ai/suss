@@ -51,21 +51,35 @@ export interface ResolvedPackageExport {
   publishedFile: string;
 }
 
+export interface UnresolvedPackageExport {
+  /** Sub-path key normalized the same way as ResolvedPackageExport.subPath. */
+  subPath: string;
+  /** The entry key as written in package.json, such as `"."`, `"./body"`, or `"main"`. */
+  entry: string;
+  /** Why suss could not read this entry, written to follow "because". */
+  reason: string;
+}
+
 export interface ResolvePackageExportsResult {
   packageName: string;
   entries: ResolvedPackageExport[];
+  unresolved: UnresolvedPackageExport[];
   warnings: string[];
 }
+
+type ExportTarget =
+  | string
+  | null
+  | undefined
+  | readonly ExportTarget[]
+  | { [condition: string]: ExportTarget };
 
 interface PackageJson {
   name?: string;
   main?: string;
   module?: string;
   types?: string;
-  exports?:
-    | string
-    | Record<string, string | Record<string, string | null | undefined>>
-    | null;
+  exports?: ExportTarget;
 }
 
 /**
@@ -87,50 +101,118 @@ export function resolvePackageExports(
   const packageName = pkg.name ?? path.basename(pkgDir);
   const warnings: string[] = [];
   const entries: ResolvedPackageExport[] = [];
+  const unresolved: UnresolvedPackageExport[] = [];
 
-  const pushEntry = (subPath: string, distPath: string | undefined): void => {
-    if (distPath === undefined) {
+  const pushEntry = (
+    subPath: string,
+    entryName: string,
+    candidates: readonly string[],
+  ): void => {
+    const codeCandidates = candidates.filter(isCodePath);
+    if (codeCandidates.length === 0) {
       return;
     }
-    const src = resolveSourceFor(pkgDir, distPath, opts.srcRoot);
-    if (src === null) {
-      warnings.push(
-        `cannot resolve source for ${packageName} ${subPath} (${distPath})`,
-      );
-      return;
+    const publishedCandidate =
+      codeCandidates.find((candidate) => /\.d\.[cm]?ts$/.test(candidate)) ??
+      codeCandidates[0] ??
+      "";
+    const preferredPublished = path.resolve(pkgDir, publishedCandidate);
+    for (const distPath of codeCandidates) {
+      const src = resolveSourceFor(pkgDir, distPath, opts.srcRoot);
+      if (src !== null) {
+        entries.push({
+          packageName,
+          subPath,
+          exportPathPrefix: subPathToPrefix(subPath),
+          sourceFile: src,
+          publishedFile: isFile(preferredPublished)
+            ? preferredPublished
+            : path.resolve(pkgDir, distPath),
+        });
+        return;
+      }
     }
-    entries.push({
-      packageName,
+    const target = codeCandidates[0] ?? "";
+    warnings.push(
+      `cannot resolve source for ${packageName} ${subPath} (${target})`,
+    );
+    unresolved.push({
       subPath,
-      exportPathPrefix: subPathToPrefix(subPath),
-      sourceFile: src,
-      publishedFile: path.resolve(pkgDir, distPath),
+      entry: entryName,
+      reason: `suss found no source file for the "${entryName}" entry ("${target}")`,
     });
   };
 
   const exportsField = pkg.exports;
-  if (
+  if (Array.isArray(exportsField)) {
+    const candidates = collectConditions(
+      exportsField,
+      warnings,
+      unresolved,
+      ".",
+    );
+    pushEntry(".", ".", candidates);
+  } else if (
     exportsField !== undefined &&
     exportsField !== null &&
     typeof exportsField === "object"
   ) {
-    for (const [key, value] of Object.entries(exportsField)) {
-      if (key.includes("*")) {
-        warnings.push(`pattern export ${key} not yet supported`);
-        continue;
+    const keys = Object.keys(exportsField);
+    const hasSubpaths = keys.some((key) => key.startsWith("."));
+    if (hasSubpaths) {
+      for (const [key, value] of Object.entries(exportsField)) {
+        if (value === null) {
+          warnings.push(`export ${key} is null (privacy marker)`);
+          continue;
+        }
+        if (key.includes("*")) {
+          const targets: string[] = [];
+          collectNestedConditions(value, targets);
+          if (targets.length > 0 && !targets.some(isCodePath)) {
+            continue;
+          }
+          warnings.push(`pattern export ${key} not yet supported`);
+          unresolved.push({
+            subPath: normalizeSubPath(key),
+            entry: key,
+            reason: `suss doesn't read an entry with a pattern ("${key}")`,
+          });
+          continue;
+        }
+        const candidates = collectConditions(value, warnings, unresolved, key);
+        pushEntry(normalizeSubPath(key), key, candidates);
       }
-      const distPath = pickConditional(value, warnings, key);
-      pushEntry(normalizeSubPath(key), distPath);
+    } else if (keys.length > 0) {
+      const candidates = collectConditions(
+        exportsField,
+        warnings,
+        unresolved,
+        ".",
+      );
+      pushEntry(".", ".", candidates);
     }
   } else if (typeof exportsField === "string") {
-    pushEntry(".", exportsField);
+    pushEntry(".", ".", [exportsField]);
   } else {
-    // Fall back to top-level fields. Prefer `types` so we start from
-    // a `.d.ts` that round-trips cleanly to `.ts`.
-    pushEntry(".", pkg.types ?? pkg.main ?? pkg.module);
+    // Fall back to top-level fields. Prefer `types`, then `main`, then `module`.
+    const topLevel: Array<readonly [string, string]> = [];
+    for (const field of ["types", "main", "module"] as const) {
+      const value = pkg[field];
+      if (typeof value === "string") {
+        topLevel.push([field, value]);
+      }
+    }
+    if (topLevel.length > 0) {
+      const entryName =
+        topLevel.find(([field]) => field === "main")?.[0] ??
+        topLevel[0]?.[0] ??
+        ".";
+      const candidates = distinctStrings(topLevel.map(([, value]) => value));
+      pushEntry(".", entryName, candidates);
+    }
   }
 
-  return { packageName, entries, warnings };
+  return { packageName, entries, unresolved, warnings };
 }
 
 /**
@@ -173,29 +255,75 @@ export function clearPackageExportsCache(): void {
   packageExportsCache.clear();
 }
 
-function pickConditional(
-  value: string | Record<string, string | null | undefined> | undefined,
+const CONDITION_PRIORITY = [
+  "source",
+  "types",
+  "default",
+  "import",
+  "module",
+  "require",
+] as const;
+
+function collectConditions(
+  value: ExportTarget,
   warnings: string[],
+  unresolved: UnresolvedPackageExport[],
   key: string,
-): string | undefined {
+): string[] {
   if (value === undefined || value === null) {
     if (value === null) {
       warnings.push(`export ${key} is null (privacy marker)`);
     }
-    return undefined;
+    return [];
   }
   if (typeof value === "string") {
-    return value;
+    return [value];
   }
-  const priority = ["types", "default", "import", "module", "require"];
-  for (const cond of priority) {
-    const entry = value[cond];
-    if (typeof entry === "string") {
-      return entry;
+  const found: string[] = [];
+  collectNestedConditions(value, found);
+  const unique = distinctStrings(found);
+  if (unique.length === 0) {
+    warnings.push(`export ${key} has no resolvable condition`);
+    unresolved.push({
+      subPath: normalizeSubPath(key),
+      entry: key,
+      reason: `the "${key}" entry has no target path suss can read`,
+    });
+  }
+  return unique;
+}
+
+function collectNestedConditions(value: ExportTarget, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectNestedConditions(item, out);
+    }
+    return;
+  }
+  if (value === undefined || value === null || typeof value !== "object") {
+    return;
+  }
+  const record = value as Record<string, ExportTarget>;
+  const seen = new Set<string>();
+  for (const cond of CONDITION_PRIORITY) {
+    if (cond in record) {
+      seen.add(cond);
+      collectNestedConditions(record[cond], out);
     }
   }
-  warnings.push(`export ${key} has no resolvable condition`);
-  return undefined;
+  for (const [cond, entry] of Object.entries(record)) {
+    if (!seen.has(cond)) {
+      collectNestedConditions(entry, out);
+    }
+  }
+}
+
+function distinctStrings(values: readonly string[]): string[] {
+  return [...new Set(values)];
 }
 
 function normalizeSubPath(key: string): string {
@@ -215,6 +343,21 @@ function subPathToPrefix(subPath: string): string[] {
   return subPath.split("/").filter((s) => s.length > 0);
 }
 
+const CODE_EXTENSION = /(\.d\.[cm]?ts|\.[cm]?[jt]sx?)$/;
+
+function isCodePath(filePath: string): boolean {
+  const ext = path.extname(filePath);
+  return ext === "" || CODE_EXTENSION.test(filePath);
+}
+
+function isFile(filePath: string): boolean {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function resolveSourceFor(
   pkgDir: string,
   distPath: string,
@@ -224,16 +367,18 @@ function resolveSourceFor(
   const rel = distPath.replace(/^\.\//, "");
   // dist/foo/bar.d.ts → src/foo/bar
   const withoutDist = rel.replace(/^dist\//, `${srcRoot ?? "src"}/`);
-  const stem = withoutDist
-    .replace(/\.d\.ts$/, "")
-    .replace(/\.js$/, "")
-    .replace(/\.cjs$/, "")
-    .replace(/\.mjs$/, "")
-    .replace(/\.ts$/, "");
-  // TypeScript first, since a build can leave its output next to the source.
+  const stem = withoutDist.replace(CODE_EXTENSION, "");
+  // A direct file (src/body.ts) wins over a folder index (src/body/index.ts),
+  // and TypeScript wins over JavaScript at each level.
   for (const suffix of SOURCE_SUFFIXES) {
     const abs = path.resolve(pkgDir, `${stem}${suffix}`);
-    if (fs.existsSync(abs)) {
+    if (isFile(abs)) {
+      return abs;
+    }
+  }
+  for (const suffix of SOURCE_SUFFIXES) {
+    const abs = path.resolve(pkgDir, stem, `index${suffix}`);
+    if (isFile(abs)) {
       return abs;
     }
   }

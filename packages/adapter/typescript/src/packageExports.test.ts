@@ -16,7 +16,7 @@ import { ResolutionStore } from "./facts/store.js";
 import { resolvePackageExports } from "./packageExports.js";
 
 import type { BehavioralSummary } from "@suss/behavioral-ir";
-import type { DiscoveryPattern, PatternPack } from "@suss/extractor";
+import type { DiscoveryPattern, PatternPack, RunUnread } from "@suss/extractor";
 
 // ---------------------------------------------------------------------------
 // Fixture builder
@@ -195,6 +195,315 @@ describe("resolvePackageExports", () => {
     const result = resolvePackageExports(path.join(root, "package.json"));
     expect(result.entries).toHaveLength(1);
     expect(result.entries[0].subPath).toBe(".");
+  });
+
+  it.each([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"])(
+    "resolves dist/body.js to src/body/index%s",
+    (ext) => {
+      root = writeFixturePackage([
+        {
+          relPath: "package.json",
+          content: JSON.stringify({
+            name: "@ex/lib",
+            exports: { "./body": "./dist/body.js" },
+          }),
+        },
+        {
+          relPath: `src/body/index${ext}`,
+          content: "export const parseBody = () => 1;",
+        },
+      ]);
+
+      const result = resolvePackageExports(path.join(root, "package.json"));
+      expect(result.entries).toHaveLength(1);
+      expect(result.entries[0].subPath).toBe("body");
+      expect(result.entries[0].exportPathPrefix).toEqual(["body"]);
+      expect(result.entries[0].sourceFile).toBe(
+        path.join(root, `src/body/index${ext}`),
+      );
+      expect(result.unresolved).toEqual([]);
+      expect(result.warnings).toEqual([]);
+    },
+  );
+
+  it("prefers src/body.ts over src/body/index.ts when both exist", () => {
+    root = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/lib",
+          exports: { "./body": "./dist/body.js" },
+        }),
+      },
+      { relPath: "src/body.ts", content: "export const direct = () => 1;" },
+      {
+        relPath: "src/body/index.ts",
+        content: "export const folder = () => 2;",
+      },
+    ]);
+
+    const result = resolvePackageExports(path.join(root, "package.json"));
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].sourceFile).toBe(path.join(root, "src/body.ts"));
+  });
+
+  it("resolves index-backed entries across exports conditions (import, require, types), nested conditions, and main", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/lib",
+          bin: { "ex-cli": "./dist/cli.js" },
+          exports: {
+            ".": {
+              types: "./dist/root.d.ts",
+              import: "./dist/root.js",
+              require: "./dist/root.cjs",
+            },
+            "./import-only": { import: "./dist/imp.mjs" },
+            "./require-only": { require: "./dist/req.cjs" },
+            "./types-only": { types: "./dist/typ.d.mts" },
+            "./nested": {
+              import: {
+                types: "./dist/nest.d.ts",
+                default: "./dist/nest.js",
+              },
+              require: {
+                types: "./dist/nest.d.cts",
+                default: "./dist/nest.cjs",
+              },
+            },
+            "./package.json": "./package.json",
+          },
+        }),
+      },
+      { relPath: "src/root/index.ts", content: "export const r = () => 1;" },
+      { relPath: "src/imp/index.ts", content: "export const i = () => 2;" },
+      { relPath: "src/req/index.ts", content: "export const q = () => 3;" },
+      { relPath: "src/typ/index.mts", content: "export const t = () => 4;" },
+      { relPath: "src/nest/index.ts", content: "export const n = () => 5;" },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      [".", "src/root/index.ts"],
+      ["import-only", "src/imp/index.ts"],
+      ["require-only", "src/req/index.ts"],
+      ["types-only", "src/typ/index.mts"],
+      ["nested", "src/nest/index.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("resolves index-backed main and top-level conditional exports, and ignores bin-only manifests", () => {
+    root = writeFixturePackage([
+      {
+        relPath: "main-pkg/package.json",
+        content: JSON.stringify({
+          name: "@ex/main-pkg",
+          main: "./dist/body.js",
+          bin: "./dist/cli.js",
+        }),
+      },
+      {
+        relPath: "main-pkg/src/body/index.ts",
+        content: "export const mainFn = () => 1;",
+      },
+      {
+        relPath: "cond-pkg/package.json",
+        content: JSON.stringify({
+          name: "@ex/cond-pkg",
+          exports: {
+            import: "./dist/entry.js",
+            require: "./dist/entry.cjs",
+            types: "./dist/entry.d.ts",
+          },
+        }),
+      },
+      {
+        relPath: "cond-pkg/src/entry/index.ts",
+        content: "export const condFn = () => 2;",
+      },
+      {
+        relPath: "bin-pkg/package.json",
+        content: JSON.stringify({
+          name: "@ex/bin-pkg",
+          bin: { cli: "./dist/cli.js" },
+        }),
+      },
+    ]);
+
+    const mainRes = resolvePackageExports(
+      path.join(root, "main-pkg/package.json"),
+    );
+    expect(mainRes.entries.map((e) => e.sourceFile)).toEqual([
+      path.join(root, "main-pkg/src/body/index.ts"),
+    ]);
+    expect(mainRes.unresolved).toEqual([]);
+
+    const condRes = resolvePackageExports(
+      path.join(root, "cond-pkg/package.json"),
+    );
+    expect(condRes.entries.map((e) => e.sourceFile)).toEqual([
+      path.join(root, "cond-pkg/src/entry/index.ts"),
+    ]);
+    expect(condRes.unresolved).toEqual([]);
+
+    const binRes = resolvePackageExports(
+      path.join(root, "bin-pkg/package.json"),
+    );
+    expect(binRes.entries).toEqual([]);
+    expect(binRes.unresolved).toEqual([]);
+  });
+
+  it("records unresolved entries for missing sources, pattern exports, and empty conditions", () => {
+    root = writeFixturePackage([
+      {
+        relPath: "exports-missing/package.json",
+        content: JSON.stringify({
+          name: "@ex/missing-exports",
+          exports: {
+            "./body": "./dist/body.js",
+            "./*": "./dist/*.js",
+            "./empty": {},
+            "./private": null,
+            "./package.json": "./package.json",
+          },
+        }),
+      },
+      {
+        relPath: "main-missing/package.json",
+        content: JSON.stringify({
+          name: "@ex/missing-main",
+          main: "./dist/entry.js",
+        }),
+      },
+    ]);
+
+    const exportsRes = resolvePackageExports(
+      path.join(root, "exports-missing/package.json"),
+    );
+    expect(exportsRes.entries).toEqual([]);
+    expect(exportsRes.unresolved).toEqual([
+      {
+        subPath: "body",
+        entry: "./body",
+        reason:
+          'suss found no source file for the "./body" entry ("./dist/body.js")',
+      },
+      {
+        subPath: "*",
+        entry: "./*",
+        reason: 'suss doesn\'t read an entry with a pattern ("./*")',
+      },
+      {
+        subPath: "empty",
+        entry: "./empty",
+        reason: 'the "./empty" entry has no target path suss can read',
+      },
+    ]);
+
+    const mainRes = resolvePackageExports(
+      path.join(root, "main-missing/package.json"),
+    );
+    expect(mainRes.entries).toEqual([]);
+    expect(mainRes.unresolved).toEqual([
+      {
+        subPath: ".",
+        entry: "main",
+        reason:
+          'suss found no source file for the "main" entry ("./dist/entry.js")',
+      },
+    ]);
+  });
+
+  it("prefers the `source` condition and falls through to other conditions such as `node` and `browser` in written order", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/conditions",
+          exports: {
+            "./from-source": {
+              source: "./lib/custom.ts",
+              types: "./dist/other.d.ts",
+              import: "./dist/other.js",
+            },
+            "./node-nested": {
+              node: { import: "./dist/nodeOnly.js" },
+            },
+            "./browser-only": {
+              browser: "./dist/web.js",
+            },
+            "./ordered": {
+              browser: "./dist/first.js",
+              node: "./dist/second.js",
+            },
+          },
+        }),
+      },
+      { relPath: "lib/custom.ts", content: "export const a = () => 1;" },
+      { relPath: "src/other.ts", content: "export const wrong = () => 0;" },
+      {
+        relPath: "src/nodeOnly/index.ts",
+        content: "export const b = () => 2;",
+      },
+      { relPath: "src/web/index.ts", content: "export const c = () => 3;" },
+      { relPath: "src/first.ts", content: "export const d = () => 4;" },
+      { relPath: "src/second.ts", content: "export const e = () => 5;" },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      ["from-source", "lib/custom.ts"],
+      ["node-nested", "src/nodeOnly/index.ts"],
+      ["browser-only", "src/web/index.ts"],
+      ["ordered", "src/first.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
+  });
+
+  it("resolves fallback target lists in order", () => {
+    const pkgRoot = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/lists",
+          exports: {
+            "./first-wins": ["./dist/a.js", "./dist/b.js"],
+            "./fallback": ["./dist/missing.js", "./dist/b.js"],
+          },
+        }),
+      },
+      { relPath: "src/a/index.ts", content: "export const a = () => 1;" },
+      { relPath: "src/b/index.ts", content: "export const b = () => 2;" },
+    ]);
+    root = pkgRoot;
+
+    const result = resolvePackageExports(path.join(pkgRoot, "package.json"));
+    expect(
+      result.entries.map((entry) => [
+        entry.subPath,
+        path.relative(pkgRoot, entry.sourceFile),
+      ]),
+    ).toEqual([
+      ["first-wins", "src/a/index.ts"],
+      ["fallback", "src/b/index.ts"],
+    ]);
+    expect(result.unresolved).toEqual([]);
   });
 });
 
@@ -807,6 +1116,88 @@ describe("packageExports — end-to-end summary", () => {
       throw new Error("expected return output");
     }
     expect(wrapReturn.value?.type).toBe("record");
+  });
+
+  it("extracts exports from src/body/index.ts and reports unresolved entries in RunUnread", async () => {
+    root = writeFixturePackage([
+      {
+        relPath: "package.json",
+        content: JSON.stringify({
+          name: "@ex/lib",
+          exports: {
+            "./body": "./dist/body.js",
+            "./ghost": "./dist/ghost.js",
+            "./*": "./dist/*.js",
+          },
+        }),
+      },
+      {
+        relPath: "tsconfig.json",
+        content: JSON.stringify({
+          compilerOptions: {
+            target: "es2022",
+            module: "esnext",
+            moduleResolution: "bundler",
+            strict: true,
+          },
+          include: ["src/**/*"],
+        }),
+      },
+      {
+        relPath: "src/body/index.ts",
+        content: `
+          export function parseBody(raw: string) {
+            return raw.trim();
+          }
+        `,
+      },
+    ]);
+
+    const pkgJson = path.join(root, "package.json");
+    const pack: PatternPack = {
+      name: "package-exports:@ex/lib",
+      languages: ["typescript"],
+      protocol: "in-process",
+      discovery: [
+        {
+          kind: "library",
+          match: { type: "packageExports", packageJsonPath: pkgJson },
+        },
+      ],
+      terminals: [
+        { kind: "return", match: { type: "returnStatement" }, extraction: {} },
+      ],
+      inputMapping: { type: "allPositional" },
+    };
+
+    const recordedUnread: RunUnread[] = [];
+    const adapter = createTypeScriptAdapter({
+      tsConfigFilePath: path.join(root, "tsconfig.json"),
+      frameworks: [pack],
+      onRunUnread: (recorded) => {
+        recordedUnread.push(recorded);
+      },
+    });
+    const summaries = await adapter.extractAll();
+
+    const parseBody = summaries.find((s) => s.identity.name === "parseBody");
+    expect(parseBody).toBeDefined();
+    expect(parseBody?.identity.boundaryBinding?.semantics).toEqual({
+      name: "function-call",
+      package: "@ex/lib",
+      exportPath: ["body", "parseBody"],
+    });
+    expect(recordedUnread[0]?.manifestsUnread).toEqual([
+      {
+        manifest: path.resolve(pkgJson),
+        reason: 'suss doesn\'t read an entry with a pattern ("./*")',
+      },
+      {
+        manifest: path.resolve(pkgJson),
+        reason:
+          'suss found no source file for the "./ghost" entry ("./dist/ghost.js")',
+      },
+    ]);
   });
 });
 
