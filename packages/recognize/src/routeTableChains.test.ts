@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { fn } from "./__fixtures__/writtenCalls.js";
 import { imported } from "./ops.js";
 import { composeAppRoutes } from "./routeTable.js";
 import { readRouteTable } from "./routeTableDiscovery.js";
@@ -62,6 +63,8 @@ interface CallSpec {
   readonly shared?: readonly CallOps[];
   readonly args?: readonly ValueOps[];
   readonly file?: string;
+  /** The project function the call runs. */
+  readonly runs?: ValueOps;
   /** The module and the name the call's own function is imported from, for `isFrom`. */
   readonly from?: { readonly module: string; readonly name: string };
   /** For ops that cannot say where the call is. */
@@ -88,6 +91,17 @@ function call(spec: CallSpec): CallOps {
     calleeText: () => (bare ? spec.name : `value.${spec.name}`),
     receiver: () => spec.on ?? null,
     receiverCalls: () => spec.shared ?? [],
+    ...(bare
+      ? {}
+      : {
+          receiverValue: () =>
+            value({
+              source: "router",
+              writtenAs: spec.shared ?? [],
+              ...(spec.on === undefined ? {} : { built: spec.on }),
+            }),
+        }),
+    functionCalled: () => spec.runs ?? null,
     chainedOn: () => chainedOnto.get(made) ?? null,
     ...(spec.siteless === true ? {} : { site: () => key }),
     file: () => file,
@@ -461,11 +475,56 @@ describe("an axum router written as a chain of calls", () => {
     expect(said(axum())).toEqual(["GET /a a", "GET /b b", "GET /c c"]);
   });
 
-  it("serves nothing for a route whose argument comes to no call", () => {
+  it("says a route whose argument comes to no call is unread", () => {
     const root = call({ name: "Router" });
     link(root, "route", [path("/svc"), name("service")]);
 
-    expect(said(axum())).toEqual([]);
+    expect(said(axum())).toEqual(["chainLinkUnread route"]);
+  });
+
+  it("gives each router a function builds the links on its own way, and serves only the ones on the way to the app", () => {
+    const start = call({ name: "Router" });
+    const health = link(start, "route", [
+      path("/health"),
+      methods(MAIN, ["get", "health"]),
+    ]);
+    const base = fn("base", built(health));
+    const add = (on: CallOps, at: string, handler: string) =>
+      link(on, "route", [path(at), methods(MAIN, ["get", handler])]);
+    const orders = add(call({ name: "base", runs: base }), "/orders", "orders");
+    const users = add(call({ name: "base", runs: base }), "/users", "users");
+    const root = call({ name: "base", runs: base });
+    const nested = [orders, users].reduce(
+      (on, end, position) =>
+        link(on, "nest", [path(`/v${position + 1}`), built(end)]),
+      root,
+    );
+    call({
+      name: "serve",
+      args: [name("listener"), built(nested, "app")],
+      from: { module: "axum", name: "serve" },
+    });
+
+    expect(said(axum())).toEqual([
+      "GET /health health",
+      "GET /v1/health health",
+      "GET /v1/orders orders",
+      "GET /v2/health health",
+      "GET /v2/users users",
+    ]);
+  });
+
+  it("claims no path for a route on a router that comes to no call, or for a method written outside a route", () => {
+    call({ name: "Router" });
+    call({
+      name: "route",
+      shared: [],
+      args: [path("/a"), methods(MAIN, ["get", "a"], ["post", "b"])],
+    });
+    methods(MAIN, ["get", "c"]);
+    call({ name: "get", shared: [], args: [path("key")] });
+
+    expect(said(axum())).toEqual(["unreached a", "unreached b", "unreached c"]);
   });
 
   it("puts the path a mounted root states after the mount's, and claims none when it does not read", () => {

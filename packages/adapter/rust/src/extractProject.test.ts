@@ -175,6 +175,12 @@ const ELSEWHERE =
 const PATH_UNREAD =
   "the path of the route, or of a router it is nested under, isn't a string suss could read, so the binding has no path and doesn't pair with anything";
 
+const UNREACHED =
+  "suss read no code that serves the router this route is registered on, or that nests it in one that is served, so the binding has no path and doesn't pair with anything";
+
+const CYCLE =
+  "the routers above this route nest one another in a loop, so the binding has no path and doesn't pair with anything";
+
 describe("a route suss can't read all of", () => {
   it("keeps its handler and says why it has no path", async () => {
     const { summaries } = await reading({
@@ -233,6 +239,131 @@ describe("a route suss can't read all of", () => {
     expect(
       summaries.map((one) => readServedBesideMetadata(one)?.entries),
     ).toMatchObject([entries, entries]);
+  });
+});
+
+describe("the routes of a router other functions build", () => {
+  const served = async (
+    files: Readonly<Record<string, readonly string[]>>,
+  ): Promise<string[]> =>
+    (await reading(files)).summaries
+      .map((one) => `${routeOf(one)} ${one.identity.name}`)
+      .sort();
+  const HANDLERS = ["a", "b", "c"].map((name) => `async fn ${name}() {}`);
+
+  it("are its own when one function builds several", async () => {
+    const found = await served({
+      "src/main.rs": [
+        ...HANDLERS,
+        'fn base() -> Router { Router::new().route("/a", get(a)) }',
+        "fn app() -> Router {",
+        "    Router::new()",
+        '        .nest("/x", base().route("/b", get(b)))',
+        '        .nest("/y", base().route("/c", get(c)))',
+        "}",
+      ],
+    });
+
+    expect(found).toEqual([
+      "GET /x/a a",
+      "GET /x/b b",
+      "GET /y/a a",
+      "GET /y/c c",
+    ]);
+  });
+
+  it("are the ones of the router a function is given, and read what each call passes", async () => {
+    const found = await served({
+      "src/main.rs": [
+        ...HANDLERS,
+        "fn logged(router: Router) -> Router { router.layer(Trace) }",
+        "fn one(at: &str, methods: MethodRouter) -> Router {",
+        "    Router::new().route(at, methods)",
+        "}",
+        "fn app() -> Router {",
+        "    Router::new()",
+        '        .nest("/x", logged(one("/a", get(a).post(b))))',
+        '        .nest("/y", logged(one("/c", get(c))))',
+        "}",
+      ],
+    });
+
+    expect(found).toEqual(["GET /x/a a", "GET /y/c c", "POST /x/a b"]);
+  });
+
+  it("are the ones of each router a mounted value can be", async () => {
+    const found = await served({
+      "src/main.rs": [
+        ...HANDLERS,
+        "fn app(open: bool) -> Router {",
+        "    let inner = if open {",
+        '        Router::new().route("/a", get(a))',
+        "    } else {",
+        '        Router::new().route("/b", get(b))',
+        "    };",
+        '    Router::new().nest("/x", inner)',
+        "}",
+      ],
+    });
+
+    expect(found).toEqual(["GET /x/a a", "GET /x/b b"]);
+  });
+
+  it("are under the mount's path through a module that exports all of another", async () => {
+    const found = await served({
+      "src/main.rs": [
+        "mod api;",
+        "mod shop;",
+        'fn app() -> Router { Router::new().nest("/shop", api::router()) }',
+      ],
+      "src/api.rs": ["pub use crate::shop::*;"],
+      "src/shop.rs": [
+        ...HANDLERS,
+        'pub fn router() -> Router { Router::new().route("/a", get(a)) }',
+      ],
+    });
+
+    expect(found).toEqual(["GET /shop/a a"]);
+  });
+
+  it("have no path, and say why, when suss doesn't find where the router is served", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        ...HANDLERS,
+        "struct App { router: Router }",
+        'fn field(app: App) -> Router { app.router.route("/a", get(a)) }',
+        'fn uncalled(router: Router) -> Router { router.route("/b", get(b)) }',
+        'fn listed() { register(vec![("/c", get(c))]); }',
+      ],
+    });
+
+    expect(withGaps(summaries)).toEqual([
+      ["GET ?", "a", [UNREACHED]],
+      ["GET ?", "b", [UNREACHED]],
+      ["GET ?", "c", [UNREACHED]],
+    ]);
+  });
+
+  it("stop at a router that nests itself", async () => {
+    const { summaries } = await reading({
+      "src/main.rs": [
+        ...HANDLERS,
+        "fn left() -> Router {",
+        '    Router::new().route("/a", get(a)).nest("/right", right())',
+        "}",
+        "fn right() -> Router {",
+        '    Router::new().route("/b", get(b)).nest("/left", left())',
+        "}",
+        'fn app() -> Router { Router::new().nest("/x", left()) }',
+      ],
+    });
+
+    expect(withGaps(summaries)).toEqual([
+      ["GET /x/a", "a", []],
+      ["GET /x/right/b", "b", []],
+      ["GET ?", "a", [CYCLE]],
+      ["GET ?", "b", [CYCLE]],
+    ]);
   });
 });
 

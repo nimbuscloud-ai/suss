@@ -711,9 +711,9 @@ The body of a branch is the JSON of what `Json(..)` is given, or of the
 ### What a pack can't read yet
 
 - `forksOf` and `takingArms` are left out, so a request whose URL
-  depends on an `if` isn't read once for each arm. A router that depends
-  on one, or on a `cfg`, isn't found where it is mounted. The facts give
-  each router it can be, and the shared route table takes only one.
+  depends on an `if` isn't read once for each arm. A mount of a router
+  that depends on one, or on a `cfg`, has the routes of each router it
+  can be, and doesn't say that only one of them is there.
 - A router a trait's method returns isn't found when two types have an
   impl for the trait, since the call doesn't say which one's method runs.
 - A call has no type, so a client a project function returns out of a

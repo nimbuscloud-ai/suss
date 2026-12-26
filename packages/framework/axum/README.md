@@ -56,8 +56,7 @@ An extractor in an `Option` or a `Result` hands the failure to the handler, and 
 
 - A layer. A `from_fn` layer that sends 401 is left out, and so is a tower layer.
 - A link this pack doesn't know, such as `.routes(routes!(..))` from utoipa-axum or `on(MethodFilter::PUT, h)`. suss lists it as a route without a path and says which call it is.
-- Routes added to a router that is kept in a struct's field, as in `self.router = self.router.route("/a", get(h))`, or to a parameter of a function that nothing in the project calls. suss doesn't list these routes at all yet, and it doesn't say that it left them out.
-- Which routes were added to which router when a function that returns one is called twice. suss reads both routers as one, so each gets the routes that were added to the other.
+- The path of a route on a router that is kept in a struct's field, as in `self.router = self.router.route("/a", get(h))`, or on a parameter of a function that nothing in the project calls. suss lists the route with its handler and says that it doesn't know where the router is served.
 - What a `fallback` sends. The routes say that something else may serve a path none of them has.
 - The 400 for a body that isn't JSON at all and the 415 for one with another content type. Only a client that sends something other than JSON gets one.
 - What a project's own extractor sends when it fails.

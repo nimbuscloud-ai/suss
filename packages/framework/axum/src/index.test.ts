@@ -168,6 +168,30 @@ describe("the routes of an axum router", () => {
     ]);
   });
 
+  it("are the ones on the way to where the app is served, when a function that builds part of it is called twice", async () => {
+    const found = await summariesOf([
+      ...HANDLERS,
+      'fn base() -> Router { Router::new().route("/health", get(at)) }',
+      "fn add(router: Router, path: &str, methods: MethodRouter) -> Router {",
+      "    router.route(path, methods)",
+      "}",
+      "#[tokio::main]",
+      "async fn main() {",
+      '    let api = add(base(), "/orders", get(list).post(create));',
+      '    let app = add(base().nest("/api", api), "/late", get(show));',
+      "    axum::serve(listener, app.into_make_service()).await.unwrap();",
+      "}",
+    ]);
+
+    expect(routes(found).sort()).toEqual([
+      "GET /api/health at",
+      "GET /api/orders list",
+      "GET /health at",
+      "GET /late show",
+      "POST /api/orders create",
+    ]);
+  });
+
   it("have a parameter for a path as axum 0.6 and 0.7 write it", async () => {
     const found = await summariesOf([
       ...HANDLERS,

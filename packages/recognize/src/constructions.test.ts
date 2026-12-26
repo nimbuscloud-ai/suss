@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  call,
+  fn,
+  madeBy,
+  parameterOf,
+  receiverOf,
+} from "./__fixtures__/writtenCalls.js";
+import {
   type Construction,
   constructions,
   isAmong,
@@ -9,50 +16,8 @@ import {
 
 import type { CallOps, ValueOps } from "@suss/extractor";
 
-/** A function, with what it returns. */
-function fn(site: string, ...returns: ValueOps[]): ValueOps {
-  return { site: () => site, returns: () => returns } as unknown as ValueOps;
-}
-
-interface Written {
-  readonly runs?: ValueOps | null | undefined;
-  readonly in?: ValueOps;
-  readonly on?: ValueOps;
-  readonly args?: readonly ValueOps[];
-}
-
-/** A call to a function outside the project, unless it says which it runs. */
-function call(site: string, written: Written = {}): CallOps {
-  const { runs = null, on = null, args = [] } = written;
-  return {
-    site: () => site,
-    functionCalled: () => runs,
-    enclosingBody: () => written.in ?? null,
-    receiverValue: () => on,
-    valueAt: (at: number) => args[at] ?? null,
-  } as unknown as CallOps;
-}
-
-/** A name set to a call. */
-function madeBy(made: CallOps): ValueOps {
-  return { asCall: () => made } as unknown as ValueOps;
-}
-
 function fieldOf(object: ValueOps): ValueOps {
   return { read: () => ({ object }) } as unknown as ValueOps;
-}
-
-function parameterOf(of: () => ValueOps, at: number): ValueOps {
-  return {
-    parameterAt: (one: ValueOps) =>
-      one.site?.() === of().site?.() ? at : null,
-  } as unknown as ValueOps;
-}
-
-function receiverOf(of: () => ValueOps): ValueOps {
-  return {
-    isReceiverOf: (one: ValueOps) => one.site?.() === of().site?.(),
-  } as unknown as ValueOps;
 }
 
 function reading(

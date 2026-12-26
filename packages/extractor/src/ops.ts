@@ -608,6 +608,8 @@ export interface ValueOps {
    * say.
    */
   asCalls?(): readonly CallOps[];
+  /** Each call the source sets this name to, through other names alone. None when it is set to anything else as well. */
+  callsNamed?(): readonly CallOps[];
   /** Whether the source writes the language's literal for no value here: `None`, `nil`, `null` or `undefined`. */
   nothing?(): boolean;
   /**

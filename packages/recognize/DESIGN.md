@@ -1246,11 +1246,21 @@ roles: {
   gap at the path of the router it is made on, since a link such as
   `fallback` may serve any path under it. The links after it are still
   read, since a builder's methods return the router they are called on.
-- A mount of a value built by a chain reads the value from the chain's
-  first call, through `receiver()` back from the call the mount comes
-  to, so `users::router()` is the `Router::new()` that function starts
-  with. A name written as two values counts when both come to one first
-  call.
+- A value a mount or a serving call is given is read back from its end,
+  link by link, by `chainsBehind`: through names, a parameter to what
+  the call passes, and a project function to what it returns. The walk
+  remembers the calls it went into, so when `base()` is called twice,
+  each router has only the links on its own way, and a link in `base`
+  reads its parameters from the right call. So does a method chain that
+  a function returns, such as `crud().post(b)`.
+- Where that doesn't read, such as for a router kept in a field, the
+  value is read from its chain's first call, through `receiver()` back
+  from the call the mount comes to, with every link after it. A name
+  written as two values counts when both come to one first call.
+- A link that adds a route and that no walk came to is walked last, with
+  no path claimed, and so is a `get(list)` written outside a route. The
+  first is on a router the table can't trace, such as one in a struct's
+  field or on a parameter of a function nothing calls.
 - A route path that does not read leaves the routes under it unread,
   as `noValue` says for a scope. Without `noValue`, a scope whose path
   does not read adds no segment, which serves its routes at the wrong
@@ -1420,7 +1430,9 @@ What these do not read yet:
 - TypeScript doesn't say which function a call reaches, so there a
   helper that returns a closure counts as running it.
 - A function called twice in one program builds two routers from one
-  call, and the table reads what is made on both as made on one.
+  call. A table that reads chains tells the two apart, and so does any
+  other when its adapter states `constructions`. Without that, the table
+  reads what is made on both as made on one.
 - Ruby's `protect.call` isn't followed to the lambda `protect` is set
   to, so entries inside it come after the ones around it.
 
