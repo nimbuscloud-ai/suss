@@ -15,7 +15,7 @@ const keyOf = (condition: { sourceText: string; polarity: string }): string =>
  */
 export function sharedGatingConditions<Cond>(
   paths: readonly (readonly ConditionInfo<Cond>[])[] | undefined,
-  readPredicate?: (expression: Cond) => Predicate,
+  readPredicate?: (expression: Cond) => Predicate | null,
 ): RawCondition[] {
   const [first, ...rest] = paths ?? [];
   if (first === undefined) {

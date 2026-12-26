@@ -424,16 +424,23 @@ describe("readShapeOf", () => {
       });
     });
 
-    it("needs the field when any other read of it does, unless one asks for it first", () => {
+    it("needs the field when any other read of it does, unless a test came before that read", () => {
       const reads = [another("a", "a ?? b", 2), another("b", "a ?? b", 2)];
       expect(readShapeOf([...reads, { path: ["a"] }])).toEqual({
         type: "record",
         properties: { a: needed, b: optional },
       });
       // `body.a ? body.a : 0`
-      expect(readShapeOf([tested("a"), { path: ["a"] }])).toEqual({
+      expect(
+        readShapeOf([tested("a"), { path: ["a"], shownAt: new Set([0]) }]),
+      ).toEqual({
         type: "record",
         properties: { a: optional },
+      });
+      // `if (body.a) { log(); } return body.a;`
+      expect(readShapeOf([tested("a"), { path: ["a"] }])).toEqual({
+        type: "record",
+        properties: { a: needed },
       });
     });
 
@@ -451,14 +458,37 @@ describe("readShapeOf", () => {
 
     it("does without an object it asks for first, and needs its fields when it's there", () => {
       // `body.a ? body.a.id : ""`
+      const shown = { shownAt: new Set([0]), nullSafeAt: new Set([1]) };
+      const id = {
+        type: "record",
+        properties: { id: { type: "unknown" } },
+      } as const;
+      expect(
+        readShapeOf([tested("a"), { path: ["a", "id"], ...shown }]),
+      ).toEqual({
+        type: "record",
+        properties: { a: optionalShape({ ...id, nullSafe: true }) },
+      });
+      // `if (body.a) { log(); } return body.a.id;`
       expect(readShapeOf([tested("a"), { path: ["a", "id"] }])).toEqual({
         type: "record",
+        properties: { a: id },
+      });
+    });
+
+    it("needs an object that a read goes through without a test, whatever that read has for its own field", () => {
+      // `if (body.a) { use(body.a.id); } return body.a.name ?? "";`
+      const shown = { shownAt: new Set([0]), nullSafeAt: new Set([1]) };
+      expect(
+        readShapeOf([
+          tested("a"),
+          { path: ["a", "id"], ...shown },
+          { path: ["a", "name"], whenMissing: { is: "tested" } },
+        ]),
+      ).toEqual({
+        type: "record",
         properties: {
-          a: optionalShape({
-            type: "record",
-            properties: { id: { type: "unknown" } },
-            nullSafe: true,
-          }),
+          a: { type: "record", properties: { id: needed, name: optional } },
         },
       });
     });

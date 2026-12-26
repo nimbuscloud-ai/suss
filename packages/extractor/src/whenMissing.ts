@@ -6,9 +6,9 @@
  *   throw new Error(body.message ?? body.error);  // takes the other one
  *   return body.items ? body.items.length : 0;    // asks first
  *
- * The adapter says how its language writes a fallback and a test. A
- * guard on a branch, such as `if (body.message)`, is among the branch's
- * conditions already, so it isn't read here.
+ * The adapter says how its language writes a fallback and a test. This
+ * looks at one read alone. What an earlier test has shown, as in
+ * `if (body.message)`, takes all the reads together.
  */
 
 import type { WhenMissing } from "./responseReads.js";

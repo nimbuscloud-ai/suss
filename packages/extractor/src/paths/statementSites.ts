@@ -17,6 +17,7 @@ import {
 import { sharedGatingConditions } from "./gatingConditions.js";
 import { IdMap, IdSet } from "./nodeIdentity.js";
 
+import type { Predicate } from "@suss/behavioral-ir";
 import type { EffectSite } from "../effectGuards.js";
 import type { RawCondition } from "../index.js";
 import type {
@@ -199,9 +200,16 @@ export interface StatementSites<N, Cond> {
   pathsTo: (node: N) => readonly ConditionInfo<Cond>[][] | undefined;
   /** The site for an effect at the node, with the guards the caller read for it. */
   siteOf: (node: N, preconditions: readonly RawCondition[]) => EffectSite;
-  /** The site for an effect at the node, with the guards every path to its statement passes. */
-  plainSiteOf: (node: N) => EffectSite;
+  /**
+   * The site for an effect at the node, with the guards every path to its
+   * statement passes. `readGuard` gives a predicate for the ones the
+   * caller can read, and null for the others.
+   */
+  plainSiteOf: (node: N, readGuard?: GuardReader<Cond>) => EffectSite;
 }
+
+/** What a caller makes of a guard's expression, or null when it can't read it. */
+export type GuardReader<Cond> = (expression: Cond) => Predicate | null;
 
 export function statementSites<
   N extends Identified & { readonly parent: N | null },
@@ -248,6 +256,7 @@ export function statementSites<
   return {
     pathsTo,
     siteOf,
-    plainSiteOf: (node) => siteOf(node, sharedGatingConditions(pathsTo(node))),
+    plainSiteOf: (node, readGuard) =>
+      siteOf(node, sharedGatingConditions(pathsTo(node), readGuard)),
   };
 }
