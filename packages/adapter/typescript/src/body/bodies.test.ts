@@ -475,6 +475,209 @@ const neg = -1, big = 10n, re = /a/g;
   write re = /a/g
 `,
   },
+
+  "operators whose value nothing uses": {
+    source: `
+(prepare(), start());
+ready && start();
+ready || stop();
+ready ?? stop();
+ready ? start() : stop();
+!start();
+-start();
+count++;
+start() + stop();
+void start();
+delete rows.first;
+`,
+    listing: `
+  run prepare()
+  run start()
+  if ready is true
+    run start()
+  if not ready is true
+    run stop()
+  if ready is nothing
+    run stop()
+  if ready is true
+    run start()
+  otherwise
+    run stop()
+  run start()
+  run start()
+  write count = (count + 1)
+  run (start() + stop())
+  run start()
+  unset rows.first
+`,
+  },
+
+  "operators whose value is used": {
+    source: `
+const kind = typeof start();
+const nothing = void start();
+const gone = delete rows.first;
+const last = (prepare(), start());
+const next = ++count;
+const isOff = !on;
+const here = import.meta.url;
+const either = isOff === false ? on : last;
+const Row = class { id = 1; };
+const first = rows?.[index()].first;
+const name = rows.at(0)?.name.trim();
+`,
+    listing: `
+~ declare kind
+  write kind = typeof(start())
+  run start()
+~ declare nothing
+  write nothing = undefined
+  unset rows.first
+~ declare gone
+  write gone = true
+  run prepare()
+~ declare last
+  write last = start()
+~ write t1 = (count + 1)
+  write count = t1
+~ declare next
+  write next = t1
+~ declare isOff
+  write isOff = (not on is true)
+~ declare here
+  write here = import.meta.url
+  if isOff equals false
+  ~ write t2 = on
+  otherwise
+  ~ write t2 = last
+~ declare either
+  write either = t2
+~ declare Row
+  write Row = class()
+    class
+      ~ write constructor = function
+          function ()
+              write this.id = 1
+            ~ return undefined
+~ if not rows is nothing
+  ~ write t3 = rows[index()].first
+  otherwise
+  ~ write t3 = undefined
+~ declare first
+  write first = t3
+~ write t5 = rows.at(0)
+~ if not t5 is nothing
+  ~ write t4 = t5.name.trim()
+  otherwise
+  ~ write t4 = undefined
+~ declare name
+  write name = t4
+`,
+  },
+
+  "values taken apart into members": {
+    source: `
+[box.first, [box.second = 1] = []] = rows;
+({ [key()]: box.third = 2, ...box.rest } = row);
+[, last, ...others] = rows;
+for (start(); more(); ) { step(); }
+for ({ id } of rows) { print(id); }
+`,
+    listing: `
+~ write t1 = rows
+  write box.first = t1[0]
+~ write t2 = t1[1]
+~ if t2 equals undefined
+  ~ write t2 = []
+~ write t3 = t2[0]
+~ if t3 equals undefined
+  ~ write t3 = 1
+  write box.second = t3
+~ write t4 = row
+~ write t5 = key()
+~ write t6 = t4[t5]
+~ if t6 equals undefined
+  ~ write t6 = 2
+  write box.third = t6
+  write box.rest = t4 without [t5]
+~ write t7 = rows
+  write last = t7[1]
+  write others = t7 without 2 and 0
+  run start()
+  loop while more() is true
+    run step()
+  loop over rows
+  ~ write t8 = item
+    write id = t8.id
+    run print(id)
+`,
+  },
+
+  "a namespace, and a class with every kind of member": {
+    source: `
+namespace Shop {
+  export const open = true;
+  export function order() { return open; }
+  export class Cart {}
+  export enum Size { Small }
+}
+import Basket = Shop.Cart;
+declare function later(): void;
+abstract class Store {
+  abstract read(): string;
+  get size() { return 1; }
+  set size(value) { keep(value); }
+  static { register(this); }
+  [key()]() { return 2; }
+}
+export default Store;
+`,
+    listing: `
+  write order = function
+    function ()
+        return open
+~ declare open
+  write open = true
+~ declare Cart
+  write Cart = class()
+    class
+  write Size = {Small: 0}
+  write Shop = unknown()
+  write Basket = Shop.Cart
+~ declare Store
+  write Store = class()
+    class
+        write size = function for a read
+          function ()
+              return 1
+        write size = function for a write
+          function (value by position 0)
+              run keep(value)
+            ~ return undefined
+      ~ write t1 = key()
+        write this.prototype[t1] = function
+          function ()
+              return 2
+        run register(this)
+  write default = Store
+`,
+  },
+
+  "a with, where a name may be a member of the object": {
+    source: `
+with (box) {
+  print(name);
+}
+debugger;
+export = box;
+`,
+    listing: `
+  run box
+  unknown
+    run print(name)
+  write export= = box
+`,
+  },
 };
 
 const bodyOf = (source: string) => {
