@@ -443,6 +443,14 @@ Faraday.new(url: ENV["API_URL"])
 
 A write to a library's default base anywhere in the run, as `axios.defaults.baseURL = process.env.API_URL`, does the same for every relative call on a client of that library that doesn't set a base. Such a client has `urlPartUnread` on its http metadata.
 
+A variable the deployment sets can also be in the middle of a path, as in `` fetch(`/api/${process.env.AREA}/orders`) ``. `AREA` may be `sales` or `sales/eu`. When a route takes the call only if the value contains a slash, suss reports the call at low confidence. The reason says which route, with its file and line:
+
+```
+the deployment sets `AREA`, and the value may contain a slash; GET /api/sales/eu/orders at src/handlers.ts:3 may serve the call then
+```
+
+When no route takes the call, whatever the value is, it's reported at high confidence.
+
 #### Fully read route tables
 
 No route's path starts with a base the deployment sets, and no route that suss couldn't read in full may take the call.

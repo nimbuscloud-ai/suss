@@ -177,8 +177,80 @@ export function unaskedHole(name: string, hasAnswer: () => boolean): Value {
   return made;
 }
 
-/** `to`, a hole that is one only because `from` is, so the question about `from` is the question about it. */
-export function sharingQuestion<Hole extends Value | Piece>(
+/**
+ * Holes for what the program may read out of its environment, each with
+ * the question that says whether it does. The deployment may set a
+ * variable to `reports/daily`, so a reader of a request's path asks
+ * about each hole there. Nobody else does, because following a name back
+ * to `process.env` takes time.
+ */
+const FROM_ENVIRONMENT = new WeakMap<Value | Piece, () => boolean>();
+
+const CERTAINLY = () => true;
+
+/** A hole for an environment variable, or for the environment itself. */
+export function environmentHole(name: string): Value {
+  return askedOfEnvironment(hole(name), CERTAINLY);
+}
+
+/** `made`, a hole nobody else has yet, with the question whether it's read out of the environment. */
+export function askedOfEnvironment<Hole extends Value | Piece>(
+  made: Hole,
+  isRead: () => boolean,
+): Hole {
+  FROM_ENVIRONMENT.set(made, isRead);
+  return made;
+}
+
+export function isFromEnvironment(unread: Value | Piece): boolean {
+  return FROM_ENVIRONMENT.get(unread)?.() === true;
+}
+
+/**
+ * `read`, the hole for a member of a hole, from the environment too when
+ * the object is, as `env.AREA` is off `process.env`. A question `read`
+ * already has follows the object too, so an unsure one adds nothing.
+ */
+export function readOffHole(object: Value, read: Value): Value {
+  return FROM_ENVIRONMENT.has(read) &&
+    FROM_ENVIRONMENT.get(object) !== CERTAINLY
+    ? read
+    : fromSamePlace(object, read);
+}
+
+/** `to`, from the environment too when `from` is. */
+export function fromSamePlace<Hole extends Value | Piece>(
+  from: Value | Piece,
+  to: Hole,
+): Hole {
+  const isRead = FROM_ENVIRONMENT.get(from);
+  const own = FROM_ENVIRONMENT.get(to);
+  if (isRead === undefined || own === CERTAINLY || own === isRead) {
+    return to;
+  }
+
+  const either =
+    own === undefined || isRead === CERTAINLY
+      ? isRead
+      : () => own() || isRead();
+  return askedOfEnvironment(copyOfHole(to), either);
+}
+
+/** `value` once its slashes are escaped, which leaves an environment variable in it one segment of a path like any other value. */
+export function withSlashesEscaped(value: Value): Value {
+  const read = force(value);
+  return read.kind === "string"
+    ? {
+        kind: "string",
+        pieces: read.pieces.map((piece) =>
+          FROM_ENVIRONMENT.has(piece) ? copyOfHole(piece) : piece,
+        ),
+      }
+    : read;
+}
+
+/** `to`, a hole nobody else has yet and that is one only because `from` is, so what is known of `from` is known of it: the question about it, and where it comes from. */
+export function inPlaceOf<Hole extends Value | Piece>(
   from: Value,
   to: Hole,
 ): Hole {
@@ -186,7 +258,17 @@ export function sharingQuestion<Hole extends Value | Piece>(
   if (hasAnswer !== undefined) {
     LEFT_UNASKED.set(to, hasAnswer);
   }
-  return to;
+  const isRead = FROM_ENVIRONMENT.get(from);
+  return isRead === undefined ? to : askedOfEnvironment(to, isRead);
+}
+
+function copyOfHole<Hole extends Value | Piece>(unread: Hole): Hole {
+  const copy = { ...unread };
+  const hasAnswer = LEFT_UNASKED.get(unread);
+  if (hasAnswer !== undefined) {
+    LEFT_UNASKED.set(copy, hasAnswer);
+  }
+  return copy;
 }
 
 /** `a`, a hole two reads left alike, with the question of both. It has none when either has none. */
@@ -199,7 +281,7 @@ export function askingBoth<Hole extends Value | Piece>(
   if (first === undefined || first === second) {
     return a;
   }
-  const made = { ...a };
+  const made = fromSamePlace(a, { ...a });
   if (second !== undefined) {
     LEFT_UNASKED.set(made, () => first() || second());
   }
@@ -208,7 +290,9 @@ export function askingBoth<Hole extends Value | Piece>(
 
 /** A hole that wins over another value where two branches meet. Which branch runs could change it too, so its own question isn't enough. */
 export function withoutQuestion(unread: Value): Value {
-  return LEFT_UNASKED.has(unread) ? { ...unread } : unread;
+  return LEFT_UNASKED.has(unread)
+    ? fromSamePlace(unread, { ...unread })
+    : unread;
 }
 
 /**
@@ -390,7 +474,7 @@ export function piecesOf(value: Value): readonly Piece[] {
     return [textPiece(forced.options.map((option) => String(option)))];
   }
   if (forced.kind === "hole") {
-    return [sharingQuestion(forced, holePiece(forced.name))];
+    return [inPlaceOf(forced, holePiece(forced.name))];
   }
   return [holePiece("value")];
 }

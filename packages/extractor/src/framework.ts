@@ -3225,6 +3225,8 @@ export interface RequestClaim {
    * left out of the path. The deployment may send the call elsewhere.
    */
   readonly urlPartUnread?: true;
+  /** The holes in the path that are environment variables, whose values may have slashes in them. */
+  readonly unreadPathParts?: readonly string[];
   /**
    * True when something written after the method that suss couldn't
    * read may replace it, as `...options` may in `{ method: "DELETE",

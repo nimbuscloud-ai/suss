@@ -34,7 +34,7 @@ import {
   routePathsMeet,
 } from "@suss/ir-core";
 
-import { markedLow, sideReason } from "../confidence.js";
+import { markedLow, markedLowForEach, sideReason } from "../confidence.js";
 import { methodUnreadAt } from "../methodUnread.js";
 import { isRoute } from "../pairing/servingCode.js";
 import { serversNotRead } from "../unread/unreadServers.js";
@@ -53,6 +53,7 @@ import {
   type UnreadRouteGroup,
   unreadRouteTaking,
 } from "./unreadRoutes.js";
+import { whyWiderCallMayFit } from "./widerCall.js";
 
 import type {
   BehavioralSummary,
@@ -154,7 +155,13 @@ export function checkUnknownRoutes(
           ? []
           : serversNotRead(onlyOneRead ? null : service.name, unread);
       if (server === undefined) {
-        findings.push(...missing.finding);
+        findings.push(
+          ...missing.finding.map((finding) =>
+            markedLowForEach(finding, [
+              whyWiderCallMayFit(consumer, binding, call, service, deployed),
+            ]),
+          ),
+        );
         continue;
       }
 

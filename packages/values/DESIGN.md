@@ -23,6 +23,7 @@ interface Lowering<N> {
   escapingNames?(stmt: N): readonly string[];
   leavesArgumentsAlone?(call: N): boolean;
   fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
+  mayBeEnvironment?(node: N): (() => boolean) | null;
   readonly truthiness: Truthiness;
   readonly rows: readonly Row[];
 }
@@ -67,6 +68,14 @@ reads what it is given. A request library's call is one, and the
 request pack says which calls they are, so a second request in the same
 function still reads the options the first was given. TypeScript also
 counts `Object.freeze`.
+
+`mayBeEnvironment` says that a hole may be an environment variable. The
+deployment may set one to `reports/daily`, so a reader of a request's
+path wants to know which holes are one, and `environmentPartsOf` tells
+it. TypeScript follows a name back to `process.env` for that, which takes
+time, so the lowering returns a question. The engine keeps it with the
+hole, apart from the value, and only `environmentPartsOf` asks it.
+`encodeURIComponent` escapes a slash, so its row takes the question off.
 
 ## Writing rows
 

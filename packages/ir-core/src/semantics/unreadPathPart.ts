@@ -45,6 +45,16 @@ export function pathsForAnyValueOf(
   );
 }
 
+/** The `unread` holes that `pathsForAnyValueOf` widens in `path`, which leaves out the base in front of it. */
+export function unreadPastBase(
+  unread: readonly string[],
+  path: string,
+): string[] {
+  const [, ...segments] = path.split("/");
+  const names = new Set(segments.flatMap(holesIn).map(({ name }) => name));
+  return unread.filter((name) => names.has(name));
+}
+
 function segmentsForAnyValue(
   names: ReadonlySet<string>,
   segment: string,

@@ -12,6 +12,7 @@ import {
   askingBoth,
   type Constant,
   force,
+  fromSamePlace,
   hole,
   holePiece,
   type Item,
@@ -250,7 +251,8 @@ function joinMiddle(a: readonly Piece[], b: readonly Piece[]): Piece | null {
       return textPiece([...left.options, ...right.options]);
     }
     if (left.kind === "hole" && right.kind === "hole") {
-      return holePiece(left.name, joinRange(left.range, right.range));
+      const either = holePiece(left.name, joinRange(left.range, right.range));
+      return fromSamePlace(left, fromSamePlace(right, either));
     }
   }
   return staysInOneSegment(a) && staysInOneSegment(b)
@@ -267,7 +269,10 @@ function optionalPiece(pieces: readonly Piece[]): Piece | null {
   if (only.kind === "text") {
     return textPiece([...only.options, ""]);
   }
-  return holePiece(only.name, joinRange(only.range, "optional"));
+  return fromSamePlace(
+    only,
+    holePiece(only.name, joinRange(only.range, "optional")),
+  );
 }
 
 /**

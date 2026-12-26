@@ -84,6 +84,7 @@ export {
   withField,
 } from "./operations.js";
 export {
+  environmentPartsOf,
   hostOf,
   isLocalUrl,
   pathIsOnlyHoles,
@@ -141,6 +142,7 @@ export {
   truthOf,
   unbounded,
   type Value,
+  withSlashesEscaped,
   writtenLiteralOf,
 } from "./value.js";
 

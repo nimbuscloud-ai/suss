@@ -1850,8 +1850,19 @@ describe("assessConfidence", () => {
       });
       expect(summary.confidence.level).toBe("high");
       expect(readHttpMetadata(summary)?.unreadPath).toEqual({
-        why: "suss couldn't read `name` in this route's path, and the value may have a slash in it",
+        why: "suss couldn't read `name` in this route's path, and the value may contain a slash",
         fits: ["/pages*/:id"],
+      });
+    });
+
+    it.each([
+      ["/pages{name}", "/pages*"],
+      ["/pages/{name}", "/pages/{name*}"],
+    ])("says that one at the end of %s may be empty too", (path, fit) => {
+      const summary = at(path, { unreadPathParts: ["name"] });
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why: "suss couldn't read `name` in this route's path, and the value may be empty or contain a slash",
+        fits: [fit],
       });
     });
 
@@ -1869,6 +1880,35 @@ describe("assessConfidence", () => {
       expect(readHttpMetadata(summary)?.unreadPath?.why).toContain(
         `suss couldn't read ${said}`,
       );
+    });
+
+    it.each([
+      ["AREA", "`AREA`"],
+      ["value", "a part of this call's path"],
+    ])(
+      "says for a call that the deployment sets %s, since its adapter gives no other part",
+      (part, said) => {
+        const summary = at(`/api/{${part}}/orders`, {
+          identity: { ...twoPathRaw.identity, kind: "client" },
+          unreadPathParts: [part],
+        });
+        expect(summary.confidence.level).toBe("high");
+        expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+          why: `the deployment sets ${said}, and the value may contain a slash`,
+          fits: [`/api/{${part}+}/orders`],
+        });
+      },
+    );
+
+    it("leaves the base in front of a call's path out of the reason", () => {
+      const summary = at("{API_URL}/{AREA}/orders", {
+        identity: { ...twoPathRaw.identity, kind: "client" },
+        unreadPathParts: ["API_URL", "AREA"],
+      });
+      expect(readHttpMetadata(summary)?.unreadPath).toEqual({
+        why: "the deployment sets `AREA`, and the value may contain a slash",
+        fits: ["{API_URL}/{AREA+}/orders"],
+      });
     });
 
     it("counts a prefix that is missing as well", () => {

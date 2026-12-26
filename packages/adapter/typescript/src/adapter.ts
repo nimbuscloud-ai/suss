@@ -106,17 +106,16 @@ import {
   type WrapperFunctionShape,
   withFoldersSkipped,
 } from "@suss/extractor";
-import { joinedPath } from "@suss/recognize";
+import { environmentPartsUnder, joinedPath } from "@suss/recognize";
 import {
   ABSENT_FIELD,
   type FieldReading,
   force,
   hostOf,
   pathIsOnlyHoles,
-  pathOf,
   readField,
+  requestUrlOf,
   statedRequestPath,
-  takenOverUnread,
   textsWithFallback,
   type Value,
 } from "@suss/values";
@@ -2919,22 +2918,25 @@ function sinkReading(
   bindings: ReadonlyMap<string, Value>,
   resolution: ResolutionStore,
 ): SinkReading | null {
-  const url = sinkUrl(sink, bindings, resolution);
-  const path = url === undefined ? undefined : pathOf(url);
+  const value = sinkUrl(sink, bindings, resolution);
+  if (value === undefined) {
+    return null;
+  }
+  const { path, host, tookDefault, fromEnvironment } = requestUrlOf(value);
   // A path of holes still waits on a caller's literal, even at a host
   // suss read, so the expansion goes on outward.
-  if (url === undefined || path === undefined || pathIsOnlyHoles(path)) {
+  if (path === undefined || pathIsOnlyHoles(path)) {
     return null;
   }
   const method = sinkMethod(sink, bindings, resolution);
-  const host = hostOf(url);
   return method === undefined
     ? null
     : {
         path,
         ...methodFields(method),
         ...(host === undefined ? {} : { host }),
-        ...(takenOverUnread(url) ? { tookDefault: true } : {}),
+        ...(tookDefault === true ? { tookDefault } : {}),
+        ...(fromEnvironment === undefined ? {} : { fromEnvironment }),
       };
 }
 
@@ -3170,7 +3172,11 @@ function buildCallerSummary(
   if (reading.methodMayBeReplaced === true) {
     raw.methodMayBeReplaced = true;
   }
-  Object.assign(raw, clientResponseFieldsThroughWrapper(wrapper.summary));
+  Object.assign(
+    raw,
+    environmentPartsUnder(base, reading),
+    clientResponseFieldsThroughWrapper(wrapper.summary),
+  );
 
   const summary = assembleSummary(raw, options);
   summary.metadata = {

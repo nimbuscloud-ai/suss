@@ -9,14 +9,16 @@
  * route, so such a route has no path and says why.
  */
 
+import { BOUNDARY_ROLE } from "@suss/behavioral-ir";
 import {
   pathsEndingIn,
   pathsForAnyValueOf,
   routeOf,
+  unreadPastBase,
   withoutOpenName,
 } from "@suss/ir-core";
 
-import type { HttpMetadata } from "@suss/behavioral-ir";
+import type { BoundaryRole, HttpMetadata } from "@suss/behavioral-ir";
 import type { RawCodeStructure } from "./index.js";
 
 /** What suss knows of a route's path when it couldn't read a part of it. */
@@ -53,19 +55,41 @@ export function unreadPathOf(raw: RawCodeStructure): UnreadPath | undefined {
   }
 
   const fits = path === null ? [] : anyValue(path);
-  return fits.every((one) => one === path)
-    ? undefined
-    : { why: whyPartsUnread(unreadPathParts), fits };
+  if (path === null || fits.every((one) => one === path)) {
+    return undefined;
+  }
+  const parts = namesOf(unreadPastBase(unreadPathParts, path));
+  const unread = PARTS_UNREAD[BOUNDARY_ROLE[raw.identity.kind]](parts);
+  return { why: `${unread}, and the value may ${otherValue(fits)}`, fits };
 }
 
 /** The names a hole gets when the source has no name for the value in it. */
 const UNNAMED: ReadonlySet<string> = new Set(["value", "param"]);
 
-function whyPartsUnread(parts: readonly string[]): string {
+/** The parts by name, `` `REGION` and `AREA` ``, or null when none has one. */
+function namesOf(parts: readonly string[]): string | null {
   const named = parts
     .filter((part) => !UNNAMED.has(part))
     .map((part) => `\`${part}\``);
-  return `suss couldn't read ${named.length === 0 ? "a part of" : `${named.join(" and ")} in`} this route's path, and the value may have a slash in it`;
+  return named.length === 0 ? null : named.join(" and ");
+}
+
+/**
+ * What went unread, on each side. A client's adapter gives only the
+ * parts a deployment sets, since a caller escapes any other value.
+ */
+const PARTS_UNREAD: Record<BoundaryRole, (parts: string | null) => string> = {
+  provider: (parts) =>
+    `suss couldn't read ${parts === null ? "a part of" : `${parts} in`} this route's path`,
+  consumer: (parts) =>
+    `the deployment sets ${parts ?? "a part of this call's path"}`,
+};
+
+/** What the value may be, other than one segment. An empty one fits only where it ends the path. */
+function otherValue(fits: readonly string[]): string {
+  return fits.some((path) => /\*\}?$/.test(path))
+    ? "be empty or contain a slash"
+    : "contain a slash";
 }
 
 /** The unit with no path when a prefix is missing from it and the rest has only parameters in it, or as it is. */

@@ -65,6 +65,9 @@ export function urlOrHostFirst(
       ...(own?.tookDefault === true || tookDefault([host, port], site)
         ? { tookDefault: true }
         : {}),
+      ...(own?.fromEnvironment === undefined
+        ? {}
+        : { fromEnvironment: own.fromEnvironment }),
     };
   };
 }

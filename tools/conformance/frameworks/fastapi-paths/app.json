@@ -29,6 +29,15 @@
       "severity": "error",
       "confidence": "high",
       "unit": "getAreaLines"
+    },
+    {
+      "kind": "finding",
+      "from": "client",
+      "finding": "restMethodOnUnknownPath",
+      "boundary": "GET /api/{}/orders",
+      "severity": "error",
+      "confidence": "low",
+      "unit": "getAreaOrders"
     }
   ]
 }

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { createStrictTestProject, createTestProject } from "@suss/test-project";
 import {
   constantOf,
+  environmentPartsOf,
   force,
   hole,
   literalOf,
@@ -24,6 +25,8 @@ interface Fixture {
   readonly store?: boolean;
   /** Whether the project checks with strict null checks on. */
   readonly strict?: boolean;
+  /** What the packs of a run declare as the environment, `process.env`. */
+  readonly environment?: readonly string[];
 }
 
 function subjectOf(source: string, fixture: Fixture = {}): Value {
@@ -34,10 +37,13 @@ function subjectOf(source: string, fixture: Fixture = {}): Value {
     project.createSourceFile(path, text);
   }
   const file = project.createSourceFile("/repo.ts", source);
-  const initializer = file
+  const initializer = (file.getFunction("load") ?? file)
     .getVariableDeclarationOrThrow("subject")
     .getInitializerOrThrow();
-  const store = fixture.store === false ? undefined : new ResolutionStore();
+  const store =
+    fixture.store === false
+      ? undefined
+      : new ResolutionStore([], fixture.environment);
   return evaluatedValue(initializer, store);
 }
 
@@ -908,6 +914,103 @@ describe("what a parameter takes when a caller passes nothing", () => {
       retries: { type: "literal", value: 3 },
       at: { type: "unresolved", sourceText: "Date.now()" },
     });
+  });
+});
+
+describe("a part of a path that is an environment variable", () => {
+  const parts = (source: string, files: Record<string, string> = {}) =>
+    environmentPartsOf(
+      subjectOf(source, {
+        files,
+        environment: ["process.env", "import.meta.env"],
+      }),
+    );
+
+  it.each([
+    ["a member", "", "process.env.AREA"],
+    ["a member by a string", "", 'process.env["AREA"]'],
+    ["a key worked out", "declare const key: string;", "process.env[key]"],
+    ["Vite's environment", "", "import.meta.env.AREA"],
+    ["an assertion", "", "(process.env.AREA as string)"],
+    ["a non-null assertion", "", "process.env.AREA!"],
+    ["a constant", "const AREA = process.env.AREA;", "AREA"],
+    ["a property taken apart", "const { AREA } = process.env;", "AREA"],
+    ["a name for the environment", "const env = process.env;", "env.AREA"],
+    [
+      "a field of a config object",
+      "const config = { AREA: process.env.AREA };",
+      "config.AREA",
+    ],
+    [
+      "a function that returns it",
+      "function area() { return process.env.AREA; }",
+      "area()",
+    ],
+    [
+      "a branch",
+      'declare const inside: boolean;\nconst AREA = inside ? process.env.AREA : "x";',
+      "AREA",
+    ],
+    ["lower case", "const AREA = process.env.AREA?.toLowerCase();", "AREA"],
+  ])(
+    "is known as one through %s, in a function or outside it",
+    (_, before, read) => {
+      const subject = `const subject = \`/api/\${${read}}/orders\`;`;
+
+      expect(parts(`${before}\n${subject}`)).toHaveLength(1);
+      expect(
+        parts(`${before}\nexport function load() { ${subject} }`),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    ["{ config }", "config.area", "AREA"],
+    ["{ AREA }", "AREA", "AREA"],
+    ["{ ZONE }", "ZONE", "ZONE"],
+    ["area", "area", "area"],
+    ["* as all", "all.AREA", "AREA"],
+  ])(
+    "is known as one from another file, imported as %s",
+    (imported, read, name) => {
+      expect(
+        parts(
+          `import ${imported} from "./config";\nexport function load() { const subject = "/api/" + ${read} + "/orders"; }`,
+          {
+            "/config.ts":
+              "export const config = { area: process.env.AREA };\nexport const AREA = process.env.AREA;\nexport const { ZONE } = process.env;\nexport default process.env.AREA;",
+          },
+        ),
+      ).toEqual([name]);
+    },
+  );
+
+  it.each([
+    ["env = process.env", ""],
+    ["env: NodeJS.ProcessEnv", "load(process.env);"],
+  ])("is known as one off the parameter %s", (parameter, call) => {
+    expect(
+      parts(
+        `export function load(${parameter}) { const subject = \`/api/\${env.AREA}/orders\`; }\n${call}`,
+      ),
+    ).toEqual(["AREA"]);
+  });
+
+  it.each([
+    ["a parameter", "", "id"],
+    ["a member of something else", "declare const env: any;", "env.AREA"],
+    ["a number", "const SHARD = Number(process.env.SHARD);", "SHARD"],
+    [
+      "text with its slashes escaped",
+      "const AREA = encodeURIComponent(process.env.AREA!);",
+      "AREA",
+    ],
+  ])("isn't one for %s", (_, before, read) => {
+    expect(
+      parts(
+        `${before}\nexport function load(id: string) { const subject = \`/api/\${${read}}/orders\`; }`,
+      ),
+    ).toEqual([]);
   });
 });
 
