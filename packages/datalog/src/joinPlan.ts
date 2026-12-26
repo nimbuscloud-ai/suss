@@ -388,23 +388,28 @@ export function unify(
  * sizes its array exactly, where an array grown by `push` keeps room
  * for about seventeen atoms.
  */
-function tupleIn(
+export function tupleIn(
   slots: readonly number[],
   values: readonly (Atom | undefined)[],
 ): Tuple {
   return slots.map((slot) => values[slot] as Atom);
 }
 
-export function headTuple(
-  plan: JoinPlan,
-  values: readonly (Atom | undefined)[],
-): Tuple {
+/** The slot of each of the head's terms. A head with a variable the body doesn't bind is refused here. */
+export function boundHeadSlots(plan: JoinPlan): readonly number[] {
   if (plan.unboundInHead !== null) {
     throw new Error(
       `unbound variable "${plan.unboundInHead}" in head of "${plan.rule.head.relation}"`,
     );
   }
-  return tupleIn(plan.headSlots, values);
+  return plan.headSlots;
+}
+
+export function headTuple(
+  plan: JoinPlan,
+  values: readonly (Atom | undefined)[],
+): Tuple {
+  return tupleIn(boundHeadSlots(plan), values);
 }
 
 /** The tuple of a literal that only filters, once the step lists it as a candidate. */

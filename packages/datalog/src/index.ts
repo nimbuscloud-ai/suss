@@ -15,6 +15,7 @@
 import { isTrueOf } from "./comparison.js";
 import { FactIndex, type FactKey } from "./factIndex.js";
 import {
+  boundHeadSlots,
   type ConstantColumns,
   followingStep,
   groundFilter,
@@ -41,12 +42,16 @@ import {
   addToBucket,
   addToCombined,
   bucketIn,
-  bucketSize,
-  combinedBucketIn,
+  type Found,
   fileUnder,
+  findCombined,
+  findUnder,
+  isLone,
   type Relation,
   removeTuples,
+  sizeOf,
   storedTuplesOf,
+  tuplesIn,
 } from "./relation.js";
 import { planStratum, rulesReading, type Stratum } from "./stratum.js";
 
@@ -65,6 +70,7 @@ export {
   type LeadPlan,
   planLeads,
 } from "./leads.js";
+export { type LiveRules, liveRules } from "./liveRules.js";
 export {
   columnsJoinedTo,
   type FactColumn,
@@ -744,13 +750,17 @@ function evalWalk(
   const reading = at.literals[index] as LiteralStep;
   const next = followingStep(plan, at, index);
   for (let i = 0; i < source.length; i++) {
-    budget.examined++;
-    if (budget.examined > budget.limit) {
-      throw OUT_OF_BUDGET;
-    }
+    examineRow(budget);
     if (unify(reading, source[i] as Tuple, values)) {
       evalStep(emit, plan, relations, values, budget, next);
     }
+  }
+}
+
+function examineRow(budget: RowBudget): void {
+  budget.examined++;
+  if (budget.examined > budget.limit) {
+    throw OUT_OF_BUDGET;
   }
 }
 
@@ -764,11 +774,15 @@ function evalStep(
 ): void {
   if (at.taken === plan.whole) {
     const headRel = headRelationOf(emit);
-    const key = headRel.index.key(headTuple(plan, values));
+    const key = headRel.index.keyIn(boundHeadSlots(plan), values);
     const { leadNotes } = emit.db;
     if (leadNotes !== null) {
       leadNotes.note(plan, relations, values, headRel, key);
     }
+    if (headRel.index.has(key)) {
+      return;
+    }
+
     if (emit.pending !== null) {
       emit.pending.push(key);
     } else {
@@ -794,7 +808,17 @@ function evalStep(
     }
     return;
   }
-  evalWalk(emit, plan, relations, values, budget, index, nextSource, at);
+  const found = nextFound;
+  if (!isLone(found)) {
+    evalWalk(emit, plan, relations, values, budget, index, found, at);
+    return;
+  }
+
+  examineRow(budget);
+  if (unify(at.literals[index] as LiteralStep, found, values)) {
+    const next = followingStep(plan, at, index);
+    evalStep(emit, plan, relations, values, budget, next);
+  }
 }
 
 /** Whether a literal that only filters lets these values through. */
@@ -866,10 +890,7 @@ function evaluateRule(
       const after = followingStep(plan, plan.start, start.index);
       const startSource = start.source;
       for (let i = 0; i < startSource.length; i++) {
-        budget.examined++;
-        if (budget.examined > budget.limit) {
-          throw OUT_OF_BUDGET;
-        }
+        examineRow(budget);
         if (!unify(reading, startSource[i] as Tuple, values)) {
           continue;
         }
@@ -950,30 +971,27 @@ function smallerStart(
   const indexed = rows.length > 1 ? newFactIndexes.get(rows) : undefined;
   let best: SmallerStart | null = null;
   let bestLen = 0;
-  let bestColumn = -1;
-  let bestRel: Relation | undefined;
+  let bestFound: Found | undefined;
   for (let k = 0; k < candidates.length; k++) {
     const candidate = candidates[k] as SharedLiteral;
     if (rows.length === 1 && !candidate.hasFixed) {
       continue;
     }
     const rel = relations[candidate.index] as Relation;
-    let len: number;
-    let fixedCol = -1;
-    if (!candidate.hasFixed) {
-      len = rel.tuples.length;
-    } else {
-      const reading = plan.start.literals[candidate.index] as LiteralStep;
-      fixedCol = narrowestFixed(rel, reading, plan.initialSlots);
-      len = fewestRows;
-    }
+    const found = candidate.hasFixed
+      ? narrowestFixed(
+          rel,
+          plan.start.literals[candidate.index] as LiteralStep,
+          plan.initialSlots,
+        )
+      : rel.tuples;
+    const len = candidate.hasFixed ? fewestRows : rel.tuples.length;
     const worthIt = indexed?.has(candidate.column)
       ? len < rows.length
       : len * 2 < rows.length;
     if (worthIt && (best === null || len < bestLen)) {
       bestLen = len;
-      bestColumn = fixedCol;
-      bestRel = rel;
+      bestFound = found;
       best = {
         index: candidate.index,
         source: EMPTY_TUPLES,
@@ -982,18 +1000,8 @@ function smallerStart(
       };
     }
   }
-  if (best === null || bestRel === undefined) {
-    return null;
-  }
-  if (bestColumn === -1) {
-    best.source = bestRel.tuples;
-  } else if (bestLen > 0) {
-    const reading = plan.start.literals[best.index] as LiteralStep;
-    best.source = bucketIn(
-      bestRel,
-      reading.fixedColumns[bestColumn] as number,
-      plan.initialSlots[reading.fixedSlots[bestColumn] as number] as Atom,
-    );
+  if (best !== null && bestLen > 0) {
+    best.source = tuplesIn(bestFound);
   }
   return best;
 }
@@ -1029,7 +1037,7 @@ function newFactsByColumn(
 }
 
 /** The rows `nextLiteral` chose for the positive literal it returned. */
-let nextSource: readonly Tuple[] = [];
+let nextFound: Found = EMPTY_TUPLES;
 
 /**
  * Which body literal a join reads next, once the literals the step has
@@ -1038,7 +1046,7 @@ let nextSource: readonly Tuple[] = [];
  * bound. Otherwise the literal with the fewest rows under the bound values comes
  * next, and one that shares no bound variable is scanned whole only when
  * nothing else is left. For a positive literal, the join reads the rows
- * it finds in `nextSource`. Returns -1 when a literal has no rows under
+ * it finds in `nextFound`. Returns -1 when a literal has no rows under
  * the bound values, which ends the branch.
  */
 function nextLiteral(
@@ -1049,107 +1057,106 @@ function nextLiteral(
   values: readonly (Atom | undefined)[],
 ): number {
   let pick = -1;
-  let pickColumn = 0;
+  let picked: Found | undefined;
   let fewest = 0;
   for (const index of at.candidates) {
     const reading = at.literals[index] as LiteralStep;
     if (reading.filters) {
       return index;
     }
-    const column = narrowestFixed(
-      relations[index] as Relation,
-      reading,
-      values,
-    );
-    if (fewestRows === 0) {
+    const found = narrowestFixed(relations[index] as Relation, reading, values);
+    if (found === undefined) {
       return -1;
     }
     if (pick === -1 || fewestRows < fewest) {
       pick = index;
-      pickColumn = column;
+      picked = found;
       fewest = fewestRows;
     }
   }
-  if (pick !== -1) {
-    nextSource = narrowedFurther(
+  if (picked !== undefined) {
+    const narrowed = narrowedFurther(
       relations[pick] as Relation,
       at.literals[pick] as LiteralStep,
-      pickColumn,
+      picked,
       fewest,
       values,
     );
-    return nextSource.length === 0 ? -1 : pick;
+    if (narrowed === undefined) {
+      return -1;
+    }
+    nextFound = narrowed;
+    return pick;
   }
   if (at.scanWhole !== -1) {
-    nextSource = db.facts(plan.rule.body[at.scanWhole].relation);
-    return at.scanWhole;
+    const every = db.facts(plan.rule.body[at.scanWhole].relation);
+    nextFound = every;
+    return every.length === 0 ? -1 : at.scanWhole;
   }
   // Only literals that filter, with a variable nothing binds, are left.
   throw unboundFilter(plan, at);
 }
 
-/** How many rows the column `narrowestFixed` picked has, or 0 when one of the columns is empty. */
+/** How many facts `narrowestFixed` found, or 0 when one of the columns has none. */
 let fewestRows = 0;
 
 /**
- * Of a literal's fixed columns, the one with the fewest facts under its
- * value, since it feeds the join the fewest candidates to reject. It
- * returns the column's position in `fixedColumns` and leaves its count
- * in `fewestRows`. A column with no facts ends the search, and an
- * earlier column wins a tie. The literal must have a fixed column.
+ * The facts under the literal's fixed column that has the fewest, since
+ * they give the join the fewest candidates to reject. Their count is
+ * left in `fewestRows`. A column with no facts ends the search with
+ * undefined, and an earlier column wins a tie. The literal must have a
+ * fixed column.
  */
 function narrowestFixed(
   relation: Relation,
   reading: LiteralStep,
   values: readonly (Atom | undefined)[],
-): number {
+): Found | undefined {
   const columns = reading.fixedColumns;
   const slots = reading.fixedSlots;
-  let best = 0;
+  let fewest: Found | undefined;
   for (let k = 0; k < columns.length; k++) {
-    const size = bucketSize(
+    const found = findUnder(
       relation,
       columns[k] as number,
       values[slots[k] as number] as Atom,
     );
-    if (size === 0) {
+    if (found === undefined) {
       fewestRows = 0;
-      return k;
+      return undefined;
     }
-    if (k === 0 || size < fewestRows) {
-      best = k;
+
+    const size = sizeOf(found);
+    if (fewest === undefined || size < fewestRows) {
+      fewest = found;
       fewestRows = size;
     }
   }
-  return best;
+  return fewest;
 }
 
 /**
- * The rows under the literal's narrowest fixed column that also agree
- * with its other fixed columns. They come in the same order, so the
- * join finds the same matches in the same order and reads no row that
- * would fail to unify on a fixed column.
+ * Of the facts under the literal's narrowest fixed column, the ones that
+ * also agree with its other fixed columns. They come in the same order,
+ * so the join finds the same matches in the same order and reads no row
+ * that would fail to unify on a fixed column.
  */
 function narrowedFurther(
   relation: Relation,
   reading: LiteralStep,
-  narrowest: number,
+  narrowest: Found,
   rows: number,
   values: readonly (Atom | undefined)[],
-): readonly Tuple[] {
+): Found | undefined {
   if (rows <= 1 || reading.combinedSlots.length < 2) {
-    return bucketIn(
-      relation,
-      reading.fixedColumns[narrowest] as number,
-      values[reading.fixedSlots[narrowest] as number] as Atom,
-    );
+    return narrowest;
   }
   const combined = reading.combinedValues;
   const slots = reading.combinedSlots;
   for (let k = 0; k < slots.length; k++) {
     combined[k] = values[slots[k] as number] as Atom;
   }
-  return combinedBucketIn(relation, reading.combinedMask, combined);
+  return findCombined(relation, reading.combinedMask, combined);
 }
 
 /**
@@ -1332,7 +1339,7 @@ function evaluateRuleTagged<Tag>(
       }
       return;
     }
-    walk(index, nextSource, at);
+    walk(index, tuplesIn(nextFound), at);
   };
 
   if (deltaAt === -1) {

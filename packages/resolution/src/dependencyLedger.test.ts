@@ -443,7 +443,9 @@ function loggedRun(
   asked: string[] = [],
 ): FactLog {
   const db = new Database();
-  const log = new FactLog(db, new DependencyLedger([ORDERS, BILLING, REPORTS]));
+  const ledger = new DependencyLedger([ORDERS, BILLING, REPORTS]);
+  observeDemand(db, ledger);
+  const log = new FactLog(db, ledger);
   for (const [file, rows] of Object.entries(own)) {
     log.startFile();
     for (const [relation, row] of rows) {
