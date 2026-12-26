@@ -695,6 +695,43 @@ describe("records and sequences", () => {
     ).toBe("/api");
   });
 
+  it("keeps the number 1 and the string 1 apart as keys", async () => {
+    const at = (table: string, key: string) =>
+      literal(`table = ${table}\nsubject = table[${key}]`);
+    expect(await at('{1: "/number"}', "1")).toBe("/number");
+    expect(await at('{1: "/number"}', '"1"')).toBeNull();
+    expect(await at('{"1": "/text"}', '"1"')).toBe("/text");
+    expect(await at('{"1": "/text"}', "1")).toBeNull();
+    expect(await at('{True: "/on", "true": "/text", 2: "/two"}', "2")).toBe(
+      "/two",
+    );
+  });
+
+  it("leaves a hole for a key the dict doesn't have, where Python raises", async () => {
+    const at = (table: string, key: string) =>
+      route(`table = ${table}\nsubject = f"/items/{table[${key}]}"`);
+    expect(await at('{1: "a"}', '"1"')).toBe("/items/{param}");
+    expect(await at('{"one": "a"}', '"two"')).toBe("/items/{param}");
+  });
+
+  it("doesn't know what either key has when a dict has both", async () => {
+    const table = 'table = {1: "/number", "1": "/text"}\n';
+    expect((await subjectOf(`${table}subject = table[1]`)).kind).toBe("hole");
+    expect((await subjectOf(`${table}subject = table["1"]`)).kind).toBe("hole");
+    const written = 'table = {1: "/number"}\ntable["1"] = "/text"\n';
+    expect((await subjectOf(`${written}subject = table[1]`)).kind).toBe("hole");
+  });
+
+  it("keeps two kinds of key apart in a dict from another file", async () => {
+    const { subject } = await projectValues({
+      "tables.py": 'ROUTES = {1: "/number"}\n',
+      "a.py": "from tables import ROUTES\nsubject = ROUTES[1]\n",
+      "b.py": 'from tables import ROUTES\nsubject = ROUTES["1"]\n',
+    });
+    expect(literalOf(subject("a.py"))).toBe("/number");
+    expect(literalOf(subject("b.py"))).toBeNull();
+  });
+
   it("declares unpacked names with nothing readable behind them", async () => {
     expect((await subjectOf("a, b = pair()\nsubject = a")).kind).toBe("hole");
   });

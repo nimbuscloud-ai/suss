@@ -44,12 +44,14 @@ import {
   float,
   hole,
   holePiece,
+  type KeyKind,
   literalOf,
   mayBeReplaced,
   mayHaveUnread,
   namesOpenTo,
   openOnlyTo,
   overUnread,
+  type Presence,
   record,
   sequence,
   settledConstantOf,
@@ -578,6 +580,22 @@ describe("rows that change a record in place", () => {
     expect(methodOf(after)).toEqual(text("POST"));
     expect(takenOverUnread(methodOf(after) ?? hole("value"))).toBe(false);
     expect(after.open).toBe(false);
+  });
+
+  it("leaves a hole where a spread has the same text under another kind of key", () => {
+    const under = (
+      keyKind: KeyKind,
+      presence: Presence = "one",
+    ): RecordContent => ({
+      kind: "record",
+      fields: new Map([["1", { value: text(keyKind), presence, keyKind }]]),
+      open: false,
+    });
+    const at = (spread: RecordContent) =>
+      spreadOnto(under("constant"), spread).fields.get("1")?.value;
+    expect(at(under("constant"))).toEqual(text("constant"));
+    expect(at(under("string"))?.kind).toBe("hole");
+    expect(at(under("string", "optional"))?.kind).toBe("hole");
   });
 
   it("keeps every field before an unread spread, as one it may replace", () => {

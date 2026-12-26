@@ -36,6 +36,7 @@ import {
   type Range,
   record,
   replaceable,
+  setEntry,
   string,
   takenOverUnread,
   text,
@@ -432,13 +433,11 @@ export function spreadOnto(
     const replaced = unread && (names === null || names.has(name));
     fields.set(
       name,
-      replaced
-        ? { value: replaceable(item.value), presence: item.presence }
-        : item,
+      replaced ? { ...item, value: replaceable(item.value) } : item,
     );
   }
   for (const [name, item] of items) {
-    fields.set(name, spreadOver(fields.get(name), item));
+    setEntry(fields, name, spreadOver(fields.get(name), item));
   }
   if (!unread) {
     return recordLike(record, fields);
@@ -468,7 +467,7 @@ export function withField(
   item: Item,
 ): RecordContent {
   const fields = new Map(record.fields);
-  fields.set(name, item);
+  setEntry(fields, name, item);
   return recordLike(record, fields);
 }
 
@@ -500,7 +499,11 @@ function spreadOver(before: Item | undefined, item: Item): Item {
   if (before === undefined || item.presence === "one") {
     return item;
   }
-  return { value: join(before.value, item.value), presence: before.presence };
+  return {
+    ...item,
+    value: join(before.value, item.value),
+    presence: before.presence,
+  };
 }
 
 /**
@@ -558,7 +561,7 @@ function settingSomeMissingKey(receiver: RecordContent): RecordContent {
       name,
       item.presence === "one"
         ? item
-        : { value: overUnread(item.value), presence: item.presence },
+        : { ...item, value: overUnread(item.value) },
     );
   }
   return { kind: "record", fields, open: true };

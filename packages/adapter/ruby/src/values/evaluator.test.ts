@@ -1415,6 +1415,33 @@ describe("records and sequences", () => {
     ).toBe("1");
   });
 
+  it.each([
+    ["{ id: '/symbol' }", ":id", "/symbol"],
+    ["{ :id => '/symbol' }", '"id"', null],
+    ["{ 'id' => '/text' }", '"id"', "/text"],
+    ["{ 'id' => '/text' }", ":id", null],
+    ["{ 'id': '/symbol' }", ":id", "/symbol"],
+    ["{ 'id': '/symbol' }", '"id"', null],
+    ["{ :'id' => '/symbol' }", ":id", "/symbol"],
+    ["{ 1 => '/number' }", "1", "/number"],
+    ["{ 1 => '/number' }", '"1"', null],
+  ])("reads %s under %s as Ruby does", async (hash, key, value) => {
+    expect(await literal(`cfg = ${hash}\nsubject = cfg[${key}]`)).toBe(value);
+  });
+
+  it("takes a key it reads from a name for either kind", async () => {
+    const at = (key: string) =>
+      literal(`cfg = { id: "/a" }\nkey = ${key}\nsubject = cfg[key]`);
+    expect(await at(":id")).toBe("/a");
+    expect(await at('"id"')).toBe("/a");
+  });
+
+  it("doesn't know what either key has when a hash has both", async () => {
+    const hash = 'cfg = { id: "/symbol", "id" => "/text" }\n';
+    expect((await subjectOf(`${hash}subject = cfg[:id]`)).kind).toBe("hole");
+    expect((await subjectOf(`${hash}subject = cfg["id"]`)).kind).toBe("hole");
+  });
+
   it("reads a hash field written with no value as the name it spells", async () => {
     expect(
       await literal(

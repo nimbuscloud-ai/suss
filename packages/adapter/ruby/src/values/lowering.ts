@@ -47,6 +47,7 @@ import type {
   Field,
   FunctionShape,
   Handler,
+  KeyKind,
   Lowering,
   Origin,
   Parameter,
@@ -192,6 +193,8 @@ export function rubyLowering(options: LoweringOptions): Lowering<RbNode> {
     failsAt,
     catches: (raise, classes) => context?.catches?.(raise, classes) ?? "maybe",
     freeNamesOf,
+    keyKindOf: (key, { kind }) =>
+      kind === "constant" ? kind : writtenKeyKind(key),
     holeNameOf: placeholderName,
     mayBeEnvironment: (node) => {
       const read = peelValue(node);
@@ -595,8 +598,26 @@ function fieldOf(node: RbNode): Field<RbNode>[] {
       hashKeySymbolName(key) ?? symbolValue(key) ?? stringLiteralValue(key);
     return name === null
       ? [{ kind: "computed", name: key, value }]
-      : [{ kind: "field", name, value }];
+      : [{ kind: "field", name, value, keyKind: writtenKeyKind(key) }];
   });
+}
+
+const SYMBOL_TYPES: ReadonlySet<string> = new Set([
+  "hash_key_symbol",
+  "simple_symbol",
+  "delimited_symbol",
+]);
+
+/** What a hash key is, for one the source writes out. `"id": 1` has a symbol for its key, and the `key` of `hash[key]` can be either. */
+function writtenKeyKind(key: RbNode): KeyKind | undefined {
+  const { type } = peelValue(key);
+  const hasColonAfter =
+    key.parent?.type === "pair" &&
+    allChildren(key.parent).some((child) => child.type === ":");
+  if (SYMBOL_TYPES.has(type) || hasColonAfter) {
+    return "symbol";
+  }
+  return type === "string" ? "string" : undefined;
 }
 
 const STATEMENT_TYPES: Record<string, (node: RbNode) => Statement<RbNode>> = {

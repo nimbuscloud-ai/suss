@@ -228,6 +228,8 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     failsAt,
     catches: (raise, classes) => context?.catches?.(raise, classes) ?? "maybe",
     freeNamesOf,
+    keyKindOf: (_key, { kind }) => (kind === "constant" ? kind : "string"),
+    raisesOnMissingKey: true,
     holeNameOf: (node) =>
       environmentVariableOf(peelValue(node), originOf) ?? placeholderName(node),
     mayBeEnvironment: (node) => {
@@ -548,7 +550,7 @@ function fieldOf(node: PyNode): Field<PyNode>[] {
     const name = stringLiteralValue(key);
     return name === null
       ? [{ kind: "computed", name: key, value }]
-      : [{ kind: "field", name, value }];
+      : [{ kind: "field", name, value, keyKind: "string" }];
   });
 }
 

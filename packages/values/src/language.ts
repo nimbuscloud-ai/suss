@@ -13,7 +13,7 @@
 import type { ConstantText } from "./constantText.js";
 import type { ReadCounter } from "./reads.js";
 import type { Truthiness } from "./truthiness.js";
-import type { Value } from "./value.js";
+import type { KeyKind, Value } from "./value.js";
 
 export type Literal = string | number | boolean | null | undefined;
 
@@ -24,7 +24,13 @@ export type Element<N> =
   | { readonly kind: "named"; readonly name: string; readonly node: N };
 
 export type Field<N> =
-  | { readonly kind: "field"; readonly name: string; readonly value: N }
+  | {
+      readonly kind: "field";
+      readonly name: string;
+      readonly value: N;
+      /** What the key is, for a language that has `Lowering.keyKindOf`. */
+      readonly keyKind?: KeyKind | undefined;
+    }
   | { readonly kind: "computed"; readonly name: N; readonly value: N }
   | { readonly kind: "spread"; readonly node: N };
 
@@ -313,6 +319,18 @@ export interface Lowering<N> {
    * the type allows any field. Left out, every spread may set any field.
    */
   fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
+  /**
+   * What `key` with this value is as the key of a record, so that `1` and
+   * `"1"` are two keys. Undefined when the source doesn't say. A language
+   * that takes one for the other, as JavaScript does, leaves this out.
+   */
+  keyKindOf?(key: N, value: Value): KeyKind | undefined;
+  /**
+   * Set where reading a key that a record doesn't have raises an error, as
+   * it does in Python, so the read has no value. Left out, it gives the
+   * language's missing value.
+   */
+  readonly raisesOnMissingKey?: boolean;
   /** The names a function reads from its enclosing scopes. */
   freeNamesOf(fn: N): readonly string[];
   /** The name to give a hole that replaces this expression. */

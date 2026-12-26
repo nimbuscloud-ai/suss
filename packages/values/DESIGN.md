@@ -25,6 +25,8 @@ interface Lowering<N> {
   escapingNames?(stmt: N): readonly string[];
   leavesArgumentsAlone?(call: N): boolean;
   fieldsSpreadMaySet?(spread: N): ReadonlySet<string> | null;
+  keyKindOf?(key: N, value: Value): KeyKind | undefined;
+  readonly raisesOnMissingKey?: boolean;
   mayBeEnvironment?(node: N): (() => boolean) | null;
   readonly truthiness: Truthiness;
   readonly constantText: ConstantText;
@@ -56,6 +58,18 @@ can't write it, which leaves a hole with the expression's name. Each
 language has a table of what a letter in a spec writes, and `writtenIn`
 adds the zeros of `02d`. `percentPieces` reads the `%` placeholders of
 Python, Ruby and Go, and `filled` puts the arguments in.
+
+`keyKindOf` says what a record's key is, since `1` and `"1"` are two keys
+in Python, and `:id` and `"id"` are two in Ruby. A record has one entry
+for each text, and the entry keeps the kind of its key. A read with
+another kind of key doesn't find it. When a record has both keys, a read
+of either gives a hole. JavaScript takes `1` for `"1"`, so TypeScript's
+lowering leaves this out. The rows that write one key, such as
+`storingKeyRows`, still go by its text.
+
+Reading a key that isn't in the record gives `undefined` in JavaScript
+and `nil` in Ruby. Python raises a `KeyError`, so its lowering sets
+`raisesOnMissingKey` and the read gives a hole.
 
 `siteOf` returns the root and the path of statements from the root's
 body down to the one that contains the node. When the node's parent is

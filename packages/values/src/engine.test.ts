@@ -1139,6 +1139,46 @@ describe("Evaluator", () => {
       expect(readField(evaluate(target), "method")).toEqual(REPLACEABLE_POST);
     });
 
+    it("keeps keys of two kinds apart when the lowering says what a key is", () => {
+      const keepsApart: Lowering<TestNode> = {
+        ...testLowering,
+        keyKindOf: (_key, { kind }) => (kind === "constant" ? kind : "string"),
+      };
+      const read = (key: TestNode, ...writes: TestNode[]): Value => {
+        const target = element(name("table"), key);
+        module([
+          declare({ table: computedRecord([[lit(1), lit("number")]]) }),
+          ...writes,
+          expr(target),
+        ]);
+        return force(new Evaluator(keepsApart).evaluate(target));
+      };
+      const write = assign(element(name("table"), lit("1")), lit("text"));
+      expect(literalOf(read(lit(1)))).toBe("number");
+      expect(read(lit("1"))).toEqual(constant(undefined));
+      expect(read(lit(1), write).kind).toBe("hole");
+    });
+
+    it("leaves a hole for a missing key where reading one raises", () => {
+      const target = element(name("table"), lit("two"));
+      module([
+        declare({ table: computedRecord([[lit("one"), lit("a")]]) }),
+        expr(target),
+      ]);
+      const raising = { ...testLowering, raisesOnMissingKey: true };
+      expect(evaluate(target)).toEqual(constant(undefined));
+      expect(force(new Evaluator(raising).evaluate(target)).kind).toBe("hole");
+    });
+
+    it("takes a number and its text for one key when the lowering says nothing", () => {
+      const target = element(name("table"), lit("1"));
+      module([
+        declare({ table: computedRecord([[lit(1), lit("number")]]) }),
+        expr(target),
+      ]);
+      expect(literalOf(evaluate(target))).toBe("number");
+    });
+
     it("writes the field a string key gives", () => {
       const target = name("options");
       module([

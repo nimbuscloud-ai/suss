@@ -8,10 +8,13 @@ import {
   constantOf,
   defaultTakenOver,
   deferred,
+  entryOf,
   force,
   hole,
   holePiece,
+  type Item,
   isUndefined,
+  type KeyKind,
   keepingMark,
   literalOf,
   literalsOf,
@@ -27,6 +30,7 @@ import {
   SET_CAP,
   scalarOf,
   sequence,
+  setEntry,
   string,
   takenOverUnread,
   text,
@@ -261,6 +265,38 @@ describe("scalarOf", () => {
       scalarOf(constant(null)),
       scalarOf({ kind: "constant", options: [0, 5] }),
     ]).toEqual([null, null, null]);
+  });
+});
+
+describe("setEntry and entryOf", () => {
+  const entry = (literal: string, keyKind?: KeyKind): Item => ({
+    value: text(literal),
+    presence: "one",
+    keyKind,
+  });
+
+  it("finds an entry by its text, but not under another kind of key", () => {
+    const fields = new Map([["1", entry("number", "constant")]]);
+    expect(entryOf(fields, "1", "constant")).toBe(fields.get("1"));
+    expect(entryOf(fields, "1", undefined)).toBe(fields.get("1"));
+    expect(entryOf(fields, "1", "string")).toBeUndefined();
+    expect(entryOf(fields, "2", "constant")).toBeUndefined();
+  });
+
+  it("writes over an entry of the same kind, or of one nobody knows", () => {
+    const fields = new Map([["1", entry("a", "constant")]]);
+    setEntry(fields, "1", entry("b", "constant"));
+    expect(fields.get("1")).toEqual(entry("b", "constant"));
+    setEntry(fields, "1", entry("c"));
+    expect(fields.get("1")).toEqual(entry("c"));
+  });
+
+  it("leaves a hole for good once two kinds of key share the text", () => {
+    const fields = new Map([["1", entry("a", "constant")]]);
+    setEntry(fields, "1", entry("b", "string"));
+    setEntry(fields, "1", entry("c", "constant"));
+    expect(entryOf(fields, "1", "constant")?.value.kind).toBe("hole");
+    expect(entryOf(fields, "1", "string")?.value.kind).toBe("hole");
   });
 });
 

@@ -145,6 +145,7 @@ export {
   holePiece,
   type Item,
   isUndefined,
+  type KeyKind,
   literalOf,
   literalsOf,
   mayBeReplaced,
