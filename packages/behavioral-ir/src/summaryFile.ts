@@ -13,6 +13,7 @@ import {
   openJsonFile,
   writeFileAtomically,
 } from "./documentFile.js";
+import { hideSecrets } from "./hiddenSummaries.js";
 import { normalizeOne } from "./legacy.js";
 import {
   BehavioralSummaryArraySchema,
@@ -46,7 +47,9 @@ export function readSummaryFile(file: string): BehavioralSummary[] {
 
 /**
  * The text of a summaries file: one summary per line, with each value
- * the file repeats written once.
+ * the file repeats written once. Every command writes its summaries here
+ * and reads them back from the file, so this is where the last password,
+ * token or key gets hidden.
  */
 export function* summaryFilePieces(
   summaries: readonly BehavioralSummary[],
@@ -57,7 +60,7 @@ export function* summaryFilePieces(
   }
   yield "[\n";
   let separator = "";
-  for (const line of sharedSummaryLines(summaries)) {
+  for (const line of sharedSummaryLines(hideSecrets(summaries))) {
     yield `${separator}${line}`;
     separator = ",\n";
   }

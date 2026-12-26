@@ -7,8 +7,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { processCodeHasher } from "@suss/extractor";
 
 import {
   type Change,
@@ -402,4 +405,18 @@ describe("another release of the command", () => {
     const later = new other.FinishedFile(output);
     expect(later.listener(root).unchanged(run)).toBe(false);
   });
+
+  // The folder of the kept file has a hash of these files in its name.
+  it.each(["typescript", "python", "ruby"])(
+    "makes the file again with the %s adapter when it hides other values",
+    (language) => {
+      const adapter = import.meta.resolve(`@suss/adapter-${language}`);
+      const rules = processCodeHasher
+        .codeFiles(fileURLToPath(adapter))
+        .map((file) => fs.readFileSync(file, "utf8"))
+        .filter((code) => /function (?:isSecretName|hideSecrets)\(/.test(code));
+      expect(rules.join("\n")).toContain("function isSecretName(");
+      expect(rules.join("\n")).toContain("function hideSecrets(");
+    },
+  );
 });

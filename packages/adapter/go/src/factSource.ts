@@ -12,6 +12,7 @@
  */
 
 import { referenceName } from "@suss/behavioral-ir";
+import { readFromConstant } from "@suss/extractor";
 import {
   anchorCallKeysOf,
   argumentKeyAt,
@@ -287,6 +288,7 @@ export function goFactSource(
   // A name has no node, so its value is what it was written as.
   const valueNode = (key: string): GoNode | null =>
     nodeAt(key) ?? nodeAt(writtenFor(key));
+  const textOf = (key: string): string => nodeAt(key)?.text ?? nameIn(key);
   const evaluated = (node: GoNode, site?: string): Value =>
     evaluatedValue(node, db, site, arms);
   // The argument as the call writes it, so a name is read where the call reads it.
@@ -364,7 +366,7 @@ export function goFactSource(
       return node === null ? null : listItemsOf(node, resolveType);
     },
     formOf: (key) => formOf(nodeAt(key), resolveType),
-    textOf: (key) => nodeAt(key)?.text ?? nameIn(key),
+    textOf,
     lineOf: (key) => {
       const node = nodeAt(key);
       return node === null ? null : node.startPosition.row + 1;
@@ -394,7 +396,10 @@ export function goFactSource(
       const node = valueNode(key);
       return node === null
         ? { kind: "identifier", name: nameIn(key) }
-        : effectArgOf(node, (one) => evaluated(one));
+        : readFromConstant(
+            effectArgOf(node, (one) => evaluated(one)),
+            textOf(key),
+          );
     },
     encodedOf: (key) => {
       const call = firstResultCall(db, key);
@@ -713,7 +718,7 @@ function effectArgOf(
   }
   const settled = settledArg(evaluate(node));
   if (settled !== null) {
-    return settled;
+    return readFromConstant(settled, node.text);
   }
 
   if (node.type === "call_expression") {

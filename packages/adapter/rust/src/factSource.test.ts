@@ -387,6 +387,26 @@ describe("the Rust fact source", () => {
     });
   });
 
+  it("says which constant an argument's text came from when that has the name of a secret", async () => {
+    const at = await packProject({
+      [MAIN]: lines(
+        'const API_TOKEN: &str = "made-up-value";',
+        'const QUEUE: &str = "orders";',
+        "fn main() {",
+        '    login(API_TOKEN, QUEUE, "made-up-value");',
+        "}",
+      ),
+    });
+
+    expect(
+      argumentKeys(at, "login").map((key) => at.source.argOf(key)),
+    ).toEqual([
+      { kind: "string", value: "made-up-value", constant: "API_TOKEN" },
+      { kind: "string", value: "orders" },
+      { kind: "string", value: "made-up-value" },
+    ]);
+  });
+
   it("gives a name for a value that doesn't settle only when asked for the reference", async () => {
     const at = await packProject({
       [MAIN]: lines(

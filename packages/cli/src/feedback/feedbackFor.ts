@@ -11,6 +11,8 @@
  * again. Every other kind opens an issue form.
  */
 
+import { hideSecretsInText } from "@suss/behavioral-ir";
+
 import {
   errorText,
   filesOf,
@@ -141,7 +143,7 @@ export function feedbackFor(
     sections: [
       ...unknownLibrarySection(spec, facts, fields),
       ...spec.sections(facts, fields),
-    ],
+    ].map((one) => ({ ...one, text: hideSecretsInText(one.text) })),
     offer: spec.offer({ link, search }, fields),
   };
 }

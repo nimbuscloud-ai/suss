@@ -128,6 +128,35 @@ describe("narrowShape", () => {
     expect(narrowShape(noteOrLink, [neqLink], ACCESSORS)).toEqual(note);
   });
 
+  it("can't tell which variant a guard with a hidden value passes", () => {
+    const eqHidden: Predicate = {
+      type: "comparison",
+      left: bodyField("kind"),
+      op: "eq",
+      right: { type: "unresolved", sourceText: "<hidden>" },
+    };
+    const flipped: Predicate = {
+      type: "comparison",
+      left: { type: "unresolved", sourceText: "<hidden>" },
+      op: "neq",
+      right: bodyField("kind"),
+    };
+    const elsewhere: Predicate = {
+      ...eqHidden,
+      left: { type: "dependency", name: "settings", accessChain: ["key"] },
+    };
+
+    for (const guard of [
+      eqHidden,
+      flipped,
+      { type: "negation" as const, operand: eqHidden },
+      { type: "compound" as const, op: "or" as const, operands: [eqHidden] },
+    ]) {
+      expect(narrowShape(noteOrLink, [guard], ACCESSORS)).toEqual(UNKNOWN);
+    }
+    expect(narrowShape(noteOrLink, [elsewhere], ACCESSORS)).toEqual(noteOrLink);
+  });
+
   it("narrows on numeric and boolean literals, and keeps wide or unknown variants", () => {
     const codeUnion = union(
       record({ code: integer, label: text }),

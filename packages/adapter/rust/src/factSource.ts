@@ -13,6 +13,7 @@
  */
 
 import { referenceName } from "@suss/behavioral-ir";
+import { readFromConstant } from "@suss/extractor";
 import {
   anchorCallKeysOf,
   calleeKeyOf,
@@ -567,6 +568,10 @@ export function rustFactSource(db: Database): RustFactSource {
   };
   const valueNode = (key: string): RustNode | null =>
     nodeAt(key) ?? nodeAt(writtenFor(key));
+  const textOf = (key: string): string => {
+    const node = nodeAt(key);
+    return node === null ? nameIn(key) : asWritten(node);
+  };
   const evaluated = (node: RustNode, site?: string): Value =>
     evaluatedValue(node, db, site);
   const itemAt = (typeKey: string): RustNode | null =>
@@ -648,10 +653,7 @@ export function rustFactSource(db: Database): RustFactSource {
       const node = nodeAt(key);
       return formOf(node, collectionAt(db, key, node));
     },
-    textOf: (key) => {
-      const node = nodeAt(key);
-      return node === null ? nameIn(key) : asWritten(node);
-    },
+    textOf,
     lineOf: (key) => {
       const node = nodeAt(key);
       return node === null ? null : fileLine(node);
@@ -676,7 +678,7 @@ export function rustFactSource(db: Database): RustFactSource {
       const node = valueNode(key);
       return node === null
         ? { kind: "identifier", name: nameIn(key) }
-        : effectArgOf(node, evaluated);
+        : readFromConstant(effectArgOf(node, evaluated), textOf(key));
     },
     encodedOf: (key) =>
       codedBy(codecCalled(db, callUnwrapped(db, key) ?? key, ENCODERS)),
@@ -1106,7 +1108,7 @@ function effectArgOf(
   }
   const settled = settledArg(evaluate(node));
   if (settled !== null) {
-    return settled;
+    return readFromConstant(settled, node.text);
   }
 
   if (node.type === "call_expression") {

@@ -104,6 +104,7 @@ export { clientResponseOf } from "./clientResponse.js";
 export { composeCalleeThrows } from "./composeCalleeThrows.js";
 export { composeUnits } from "./composeUnits.js";
 export { composeWrappers, sendsResponses } from "./composeWrappers.js";
+export { readFromConstant } from "./constantArgument.js";
 export {
   type DeclaredModule,
   MODULE_SURFACE_RECOGNITION,
@@ -665,7 +666,8 @@ export interface RawTerminal {
  * caller that wrote `null` gets `{ kind: "null" }` instead.
  */
 export type EffectArg =
-  | { kind: "string"; value: string }
+  /** `constant` is there when the source writes a constant named like a secret, until its value is hidden. */
+  | { kind: "string"; value: string; constant?: string }
   | { kind: "number"; value: number }
   | { kind: "boolean"; value: boolean }
   /** A literal `null`, Python's `None` or Ruby's `nil`, which a caller passed on purpose. */
@@ -2056,6 +2058,7 @@ export {
   withoutFailedFiles,
 } from "./skippedFiles.js";
 export { isSkippedDirectory, SKIP_DIRECTORIES } from "./skippedFolders.js";
+export { sourceExcerpt } from "./sourceExcerpt.js";
 export { copyOfSummary } from "./summaryCopy.js";
 export { isGone, isRefusal, machineRanOut } from "./systemErrors.js";
 export { createTimer, noopTimer } from "./timing.js";

@@ -321,6 +321,62 @@ The nine classes are `storage-access`, `service-call`, `message-send`, `message-
 
 A read in a method that many objects share, which reads the table its constructor stored, has `"container": null` and lists the table for each construction in `containerByConstruction`. The calls that run it list where their receiver was made in `receiverConstructions`. [IR types](/reference/ir#effect) says how a reader puts the two together.
 
+## Hidden values
+
+suss writes `<hidden>` in place of a text that looks like a password, a token or a key. This handler has two of them:
+
+```ts
+if (req.headers["x-admin-token"] === "made-up-value") {
+  db.connect({ user: "app", password: "another-made-up-value" });
+}
+```
+
+The summary has the header, the call and the field names, without the two values:
+
+```json
+{
+  "type": "invocation",
+  "callee": "db.connect",
+  "args": [
+    {
+      "kind": "object",
+      "fields": {
+        "user": { "kind": "string", "value": "app" },
+        "password": { "kind": "identifier", "name": "<hidden>" }
+      }
+    }
+  ],
+  "async": false
+}
+```
+
+suss hides a text for one of two reasons:
+
+| Reason | Examples |
+|---|---|
+| Its name | A field, a header, a setting, a constant or a column in an SQL statement called `password`, `apiKey`, `x-auth-token` or `DB_PASSWORD`, or a text compared with one |
+| Its form | A key with a prefix that a known service gives its keys, a JSON web token, a private key, the credential after `Bearer` or `Basic`, or the end of a Slack or Discord webhook's URL |
+
+What a hidden value turns into depends on where it was:
+
+| Place | What the summary has |
+|---|---|
+| An argument of a call | `{ "kind": "identifier", "name": "<hidden>" }` |
+| A condition or a header | `{ "type": "unresolved", "sourceText": "<hidden>" }` |
+| A field of a body | `{ "type": "text" }`, a string without a known value |
+| A URL or a connection string | The same text with only the secret part replaced, as in `postgres://app:<hidden>@db.example/app` or `https://hooks.slack.com/services/<hidden>` |
+| A setting's default, or the value a deployment template gives it | `"<hidden>"` |
+
+The checks treat a hidden value as one suss couldn't read. Two of them never count as the same value or as different ones. [`suss ask "how is <unit> used"`](/reference/cli/ask#helper-usage) puts the calls that pass one in a group called `<hidden>`.
+
+The page that `suss map` writes and the answer to a `why` question quote lines of your source. suss hides the same values there.
+
+Some texts stay readable even with such a name. A text with a space in it does, because almost all of them are messages, such as `"Password is required"`. `tokenType: "Bearer"` says what kind of token it is. A name such as `TOKENS_TABLE` belongs to a table. Numbers stay too.
+
+suss can miss a value. It doesn't recognize a password under a name that doesn't say so, a passphrase of several words, or a key in the path of a URL that isn't one of the webhooks above. A password that a call passes by position is missed too, unless a constant with a telling name has it. Read a summary file before you share it outside your team.
+
+Files that suss 0.42 and older wrote still have the values in them. Run `suss extract` again to replace one.
+
 ## Provenance
 
 A transition whose effects write a column or pick rows by one records where each of those values came from, under `provenance`. The GetItem above, written in an Express route as `{ Key: { invoiceId: req.params.id } }`, gives:

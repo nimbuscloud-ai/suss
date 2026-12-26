@@ -395,6 +395,22 @@ describe("a crash", () => {
       "out of memory",
     );
   });
+
+  it("writes <hidden> in place of a password or a key in the draft", () => {
+    const report = feedbackFor(
+      "crash",
+      {
+        error: 'Unexpected token in connect({ password: "EXAMPLE_PASS" })',
+        command: "suss check --base EXAMPLE",
+      },
+      known,
+      HERE,
+    );
+    expect(report.sections.map((s) => s.text).slice(0, 2)).toEqual([
+      "suss check --base EXAMPLE",
+      'Unexpected token in connect({ password: "<hidden>" })',
+    ]);
+  });
 });
 
 describe("a slow run", () => {

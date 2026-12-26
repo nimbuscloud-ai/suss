@@ -18,12 +18,13 @@ import { readdirSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
+import { alreadyHidden, hideSecrets } from "@suss/behavioral-ir";
 import { documentPieces, writeFileAtomically } from "@suss/behavioral-ir/files";
 
 import {
   CHECKOUTS,
   cacheBudget,
-  ENTRY_PREFIX,
+  entryDirName,
   isEntryDir,
   keepWithinBudget,
   MANIFEST,
@@ -71,8 +72,8 @@ import type { PackStatement } from "./cacheStatements.js";
 import type { PackageLookups, PackagesFound } from "./installedPackages.js";
 import type { RunReads } from "./runReads.js";
 
-// 19: the manifest has what each pack serves beside its routes, once.
-const SCHEMA_VERSION = "19";
+// 20: values that look like passwords, tokens and keys are stored as `<hidden>`.
+const SCHEMA_VERSION = 20;
 
 const INDEX = "index.json";
 
@@ -191,7 +192,7 @@ interface StoredUnit<UnitData> {
 }
 
 interface Manifest<UnitData> {
-  schemaVersion: string;
+  schemaVersion: number;
   adapterPacksDigest: string;
   configStamp: FileStamp | null;
   files: FileStamp[];
@@ -496,7 +497,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     onFilesRead?.(pathsCompared(manifest));
     return {
       kind: "hit",
-      summaries,
+      summaries: alreadyHidden(summaries),
       unread: manifest.unread,
       diagnostic: { kind: "hit" },
     };
@@ -561,7 +562,7 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
     },
     async write(
       input: CacheInput,
-      summaries: BehavioralSummary[],
+      extracted: BehavioralSummary[],
       unread: RunUnread,
       attribution?: CacheAttribution<Meta, UnitData>,
     ): Promise<void> {
@@ -605,11 +606,12 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         attribution === undefined
           ? null
           : encodeAttribution(attribution, outside, (meta) =>
-              writeRecord(entryDir, meta, paths),
+              writeRecord(entryDir, hideSecrets(meta), paths),
             );
       makeIgnoredDirectory(cacheDir);
       // The records, shards and index go first, so a manifest on disk
       // only ever lists files that are there.
+      const summaries = hideSecrets(extracted);
       const { units, statements } = withoutStatements(summaries);
       const shards = writeShards(place, units, encoded);
       const manifest: Manifest<UnitData> = {
@@ -621,9 +623,9 @@ export function createCacheLayer<Meta = unknown, UnitData = unknown>(
         summaryCount: summaries.length,
         shards,
         servedBeside: statements,
-        ...(encoded === null ? {} : encoded.stored),
+        ...(encoded === null ? {} : hideSecrets(encoded.stored)),
         ...storedPackages(attribution?.packages, run),
-        unread,
+        unread: hideSecrets(unread),
       };
       onFilesRead?.(pathsCompared(manifest));
       writeFileAtomically(
@@ -1383,7 +1385,7 @@ function entryDirFor(
   const key = paths.keyText(
     [SCHEMA_VERSION, input.adapterPacksDigest, readFrom].join(" "),
   );
-  return path.join(cacheDir, `${ENTRY_PREFIX}${shortHash(key)}`);
+  return path.join(cacheDir, entryDirName(SCHEMA_VERSION, shortHash(key)));
 }
 
 /** Record that a checkout's entry is still in use, for eviction to read later. */

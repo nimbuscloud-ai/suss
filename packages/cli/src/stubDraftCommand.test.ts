@@ -96,6 +96,32 @@ describe("draftYaml", () => {
 
     expect(yaml).toContain("#   src/ledger.ts:4  (null, undefined, ?)");
   });
+
+  it("writes <hidden> in place of a password or a key that a call passes", () => {
+    const yaml = draftYaml("@acme/ledger-native", [
+      {
+        exportPath: ["connect"],
+        calls: [
+          {
+            file: "src/ledger.ts",
+            line: 4,
+            args: [
+              { kind: "string", value: "ledger" },
+              { kind: "string", value: "sk_live_EXAMPLE_00000001" },
+              {
+                kind: "template",
+                sourceText: "`https://app:EXAMPLE_PASS@${host}/v1`",
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    expect(yaml).toContain(
+      '#   src/ledger.ts:4  ("ledger", <hidden>, `https://app:<hidden>@${host}/v1`)',
+    );
+  });
 });
 
 describe("stubDraft", () => {

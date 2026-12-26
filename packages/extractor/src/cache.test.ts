@@ -726,6 +726,57 @@ describe("per-file plan", () => {
     });
   });
 
+  it("stores no password, wherever in the run's results it is", async () => {
+    const madeUp = "Example-Value-1";
+    const { cache, input, cacheDir, dir, summaryA } = await writeTwoFileEntry();
+    const passed = {
+      kind: "object",
+      fields: { password: { kind: "string", value: madeUp } },
+    };
+    const login: Effect = {
+      type: "invocation",
+      callee: "login",
+      args: [passed],
+      async: false,
+    };
+    const summary: BehavioralSummary = {
+      ...summaryA,
+      transitions: [
+        {
+          id: "one",
+          conditions: [],
+          output: { type: "void" },
+          effects: [login],
+          location: { start: 1, end: 1 },
+          isDefault: true,
+        },
+      ],
+    };
+    const attribution = attributionFor(
+      dir,
+      [{ summary, owners: ["a.ts"] }],
+      [{ file: "a.ts" }, { file: "b.ts" }],
+    );
+    await cache.write(input, [summary], NOTHING_UNREAD, {
+      ...attribution,
+      roots: attribution.roots.map((root) => ({ ...root, meta: { login } })),
+      units: [
+        { key: "one", file: path.join(dir, "a.ts"), deps: [], data: { login } },
+      ],
+    });
+
+    const written = fsSync
+      .readdirSync(cacheDir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) =>
+        fsSync.readFileSync(path.join(entry.parentPath, entry.name), "utf8"),
+      );
+    expect(written.join("\n")).toContain("<hidden>");
+    expect(written.join("\n")).not.toContain(madeUp);
+    // The run goes on with what it read.
+    expect(passed.fields.password.value).toBe(madeUp);
+  });
+
   it("returns null for an entry written without attribution", async () => {
     const cacheDir = await makeTempDir();
     const { paths } = await writeFiles({ "a.ts": "export const a = 1;" });

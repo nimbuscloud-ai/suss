@@ -10,6 +10,8 @@
  * that text by the syntax each language uses for them.
  */
 
+import { HIDDEN_VALUE } from "@suss/behavioral-ir";
+
 import type { RecordedArgument } from "../calls/passedArguments.js";
 
 export interface SpelledArgument {
@@ -120,7 +122,11 @@ const SPELLERS: {
     };
   },
   template: (argument) => writtenText(argument.sourceText),
-  identifier: (argument) => writtenText(argument.name),
+  // Calls with a hidden value go in one group that says so.
+  identifier: (argument) =>
+    argument.name === HIDDEN_VALUE
+      ? same(HIDDEN_VALUE)
+      : writtenText(argument.name),
   call: (argument, file) => ({
     spelled: `${argument.callee}(${argument.args.map((arg) => spellArgument(arg, file).spelled).join(", ")})`,
     blanked: HOLE,

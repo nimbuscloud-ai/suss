@@ -562,7 +562,7 @@ A partial run skips most of the files that call a helper. The TypeScript adapter
 An entry directory has a folder for each checkout that wrote it, a folder of shards and a folder of records. Each checkout's folder has its own manifest and index:
 
 ```
-key-04b06afa04ac7344/
+key-20-04b06afa04ac7344/   the version of the layout, then a hash of the key
   checkouts/5be2a07c…/     one checkout, named by a hash of its root, or local outside git
     manifest.json          file stamps, each walked file's record, and which shard has each file
     index.json             files, boundaries and call spellings, each to units in shards
@@ -579,6 +579,8 @@ Shards and records are named by a hash of their own text. A write skips every on
 Every route has its pack's list of what the app serves beside its routes, and on a large Rails app that list was 24 MB of the 34 MB of shards. The manifest has each pack's list once, and a route in a shard has the pack's name in its place. An edit that only changes the list then leaves the shards alone. Every route read back gets the same object, which the CLI validates and rewrites once, so nobody may change it.
 
 The index maps a boundary, by the label a report prints for it, to the units that serve it or call it, and a callee's spelling to the units with an invocation of it. A unit there is its file's position in `files` and its own position in that file's shard. The index describes the summaries as stored, before wrappers are composed.
+
+A write deletes every entry with an older layout version in its name, or with none, which is how suss 0.42 named them. This suss can't read those, and entries from before version 20 have passwords, tokens and keys in them. An older suss that shares the directory reads its project again and writes a new entry of its own, which the next write of a newer one deletes. The older one doesn't know the new names, so it leaves the new entries alone.
 
 ### Worktrees share one cache
 

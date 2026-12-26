@@ -36,6 +36,7 @@ import {
   askedAhead,
   assembleSummary,
   composeUnits,
+  copyOfSummary,
   createCacheLayer,
   createTimer,
   extractionCacheDirFor,
@@ -1330,7 +1331,7 @@ async function runRuby(
       if (entry.replayed === null) {
         throw new ReplayFailed(seedKey ?? "");
       }
-      const summary = structuredClone(entry.replayed);
+      const summary = copyOfSummary(entry.replayed);
       summariesReused += 1;
       summaries.push(summary);
       if (seedKey !== null) {
@@ -1411,7 +1412,7 @@ async function runRuby(
   }
   if (ledger !== null) {
     for (const { summary, draft } of toStore) {
-      draft.summary = structuredClone(summary);
+      draft.summary = copyOfSummary(summary);
     }
   }
   if (gapHandling !== "silent") {

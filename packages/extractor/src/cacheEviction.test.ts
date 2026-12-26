@@ -8,6 +8,7 @@ import {
   CACHE_BUDGET_ENV,
   cacheBudget,
   DEFAULT_CACHE_BUDGET,
+  entryDirName,
   keepWithinBudget,
 } from "./cacheEviction.js";
 
@@ -148,6 +149,22 @@ describe("keepWithinBudget", () => {
     await keepWithinBudget(cacheDir, own, 150 * KB);
 
     expect(exists(legacy)).toBe(false);
+  });
+
+  it("removes every entry in an older layout, and keeps one in a newer layout", async () => {
+    const named = (version: number, key: string) =>
+      path.join(cacheDir, entryDirName(version, key.padEnd(16, "0")));
+    const own = checkout(named(20, "a1"), "own", [], 0);
+    const same = checkout(named(20, "b2"), "same", [], 60);
+    const newer = checkout(named(21, "c3"), "newer", [], 60);
+    const older = checkout(named(9, "d4"), "older", [], 1);
+    const unversioned = checkout(entry("e5"), "unversioned", [], 1);
+
+    await keepWithinBudget(cacheDir, own, DEFAULT_CACHE_BUDGET);
+
+    expect([own, same, newer].map(exists)).toEqual([true, true, true]);
+    expect([older, unversioned].map(exists)).toEqual([false, false]);
+    expect(exists(named(9, "d4"))).toBe(false);
   });
 
   it("does nothing when the cache directory is gone", async () => {
