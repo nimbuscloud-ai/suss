@@ -4,6 +4,50 @@ require "uri"
 class SecretsController < ActionController::API
   DB_PASSWORD = "EXAMPLE_MARKER_CONSTANT"
   API_TOKEN = "EXAMPLE_MARKER_LONE_CONSTANT"
+  LISTED_TOKEN = "EXAMPLE_MARKER_IN_LIST"
+  TEMPLATE_TOKEN = "EXAMPLE_MARKER_IN_TEMPLATE"
+  JOINED_TOKEN = "EXAMPLE_MARKER_JOINED"
+  COMPARED_TOKEN = "EXAMPLE_MARKER_COMPARED"
+  SENT_TOKEN = "EXAMPLE_MARKER_SENT"
+  ISSUED_TOKEN = "EXAMPLE_MARKER_ISSUED"
+  ADMIN_PASSWORD = "admin"
+  HOOK_TOKEN = "Readable-Path-Part-1"
+  TOKENS = ["EXAMPLE_MARKER_FROM_LIST"].freeze
+  SETTINGS = { password: "EXAMPLE_MARKER_FROM_OBJECT", retry: 3 }.freeze
+
+  def hook
+    render json: { ok: true }, status: :ok
+  end
+
+  def admin
+    db.login(ADMIN_PASSWORD)
+    render json: { role: "admin", current: ADMIN_PASSWORD }, status: :ok
+  end
+
+  def passed_on
+    password = "EXAMPLE_MARKER_LOCAL"
+    db.login(password)
+    sign_in
+    connect_with
+    db.login(TOKENS[0])
+    db.login(TOKENS.first)
+    db.login(SETTINGS[:password])
+    db.open({ ok: true, entries: [LISTED_TOKEN, "orders"] })
+    db.login("v1:#{TEMPLATE_TOKEN}")
+    db.login("v1:" + JOINED_TOKEN)
+    db.login(Tokens.current_token)
+    db.login(Tokens.api_key)
+    render json: { ok: true }, status: :ok
+  end
+
+  def returned
+    if request.headers["x-caller"] == COMPARED_TOKEN
+      render json: { ok: true, current: SENT_TOKEN }, status: :ok
+      return
+    end
+
+    render json: { ok: true, current: issued_token }, status: :ok
+  end
 
   def create
     client_for("sk_live_EXAMPLE_MARKER_GAP").public_send(params[:way])
@@ -68,5 +112,23 @@ class SecretsController < ActionController::API
       tokenType: "Bearer",
       grant_type: "refresh_token"
     }, status: :ok
+  end
+
+  private
+
+  def sign_in(password = "EXAMPLE_MARKER_PARAMETER")
+    db.login(password)
+  end
+
+  def connect_with(password: "EXAMPLE_MARKER_KEYWORD_DEFAULT")
+    db.login(password)
+  end
+
+  def issued_token
+    ISSUED_TOKEN
+  end
+
+  def call_hook
+    Net::HTTP.post(URI("https://api.example.com/hooks/#{HOOK_TOKEN}"), "")
   end
 end

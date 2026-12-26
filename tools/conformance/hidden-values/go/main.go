@@ -11,7 +11,18 @@ const (
 	dbPassword = "EXAMPLE_MARKER_CONSTANT"
 	apiToken   = "EXAMPLE_MARKER_LONE_CONSTANT"
 	itemsURL   = "https://app:EXAMPLE_MARKER_URL_PASS@api.example.com/items?api_key=EXAMPLE_MARKER_URL_QUERY&page=1"
+
+	joinedToken   = "EXAMPLE_MARKER_JOINED"
+	comparedToken = "EXAMPLE_MARKER_COMPARED"
+	sentToken     = "EXAMPLE_MARKER_SENT"
+	firstToken    = "EXAMPLE_MARKER_ISSUED"
+	adminPassword = "admin"
+	hookToken     = "Readable-Path-Part-1"
 )
+
+var tokens = []string{"EXAMPLE_MARKER_FROM_LIST"}
+
+var defaults = options{Password: "EXAMPLE_MARKER_FROM_OBJECT"}
 
 type options struct {
 	User     string
@@ -79,6 +90,42 @@ func secrets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func callHook() (*http.Response, error) {
+	return http.Post("https://api.example.com/hooks/"+hookToken, "application/json", nil)
+}
+
+func hook(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func admin(w http.ResponseWriter, r *http.Request) {
+	db.login(adminPassword)
+	writeJSON(w, http.StatusOK, map[string]any{"role": "admin", "current": adminPassword})
+}
+
+func issuedToken() string {
+	return firstToken
+}
+
+func passedOn(w http.ResponseWriter, r *http.Request) {
+	password := "EXAMPLE_MARKER_LOCAL"
+	db.login(password)
+	db.login(tokens[0])
+	db.login(defaults.Password)
+	db.login("v1:" + joinedToken)
+	db.login(currentToken())
+	db.login(apiKey())
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func returned(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("x-caller") == comparedToken {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "current": sentToken})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "current": issuedToken()})
+}
+
 func readable(w http.ResponseWriter, r *http.Request) {
 	var body map[string]string
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -105,5 +152,9 @@ func main() {
 	http.HandleFunc("POST /secrets", secrets)
 	http.HandleFunc("POST /readable", readable)
 	http.HandleFunc("GET /accounts/{table}", accounts)
+	http.HandleFunc("POST /passed-on", passedOn)
+	http.HandleFunc("POST /returned", returned)
+	http.HandleFunc("POST /hooks/Readable-Path-Part-1", hook)
+	http.HandleFunc("GET /admin", admin)
 	http.ListenAndServe(":8080", nil)
 }

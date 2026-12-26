@@ -3,13 +3,34 @@ import os
 import requests
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from accounts import find_accounts
+from tokens import api_key, current_token
 
 DB_PASSWORD = "EXAMPLE_MARKER_CONSTANT"
 API_TOKEN = "EXAMPLE_MARKER_LONE_CONSTANT"
+LISTED_TOKEN = "EXAMPLE_MARKER_IN_LIST"
+TEMPLATE_TOKEN = "EXAMPLE_MARKER_IN_TEMPLATE"
+JOINED_TOKEN = "EXAMPLE_MARKER_JOINED"
+COMPARED_TOKEN = "EXAMPLE_MARKER_COMPARED"
+SENT_TOKEN = "EXAMPLE_MARKER_SENT"
+ISSUED_TOKEN = "EXAMPLE_MARKER_ISSUED"
+ADMIN_PASSWORD = "admin"
+HOOK_TOKEN = "Readable-Path-Part-1"
+TOKENS = ["EXAMPLE_MARKER_FROM_LIST"]
+SETTINGS = {"password": "EXAMPLE_MARKER_FROM_OBJECT", "retry": 3}
 
 app = FastAPI()
+
+
+class Settings:
+    password = "EXAMPLE_MARKER_CLASS_FIELD"
+
+
+class Login(BaseModel):
+    user: str
+    password: str = "EXAMPLE_MARKER_MODEL_FIELD"
 
 
 class Database:
@@ -29,6 +50,58 @@ def sender(key: str):
 
 def audit():
     return requests.get("https://api.example.com/audit")
+
+
+def sign_in(password: str = "EXAMPLE_MARKER_PARAMETER"):
+    db.login(password)
+
+
+def issued_token():
+    return ISSUED_TOKEN
+
+
+def call_hook():
+    return requests.post(f"https://api.example.com/hooks/{HOOK_TOKEN}")
+
+
+@app.post("/hooks/Readable-Path-Part-1")
+def handle_hook():
+    return JSONResponse(status_code=200, content={"ok": True})
+
+
+@app.get("/admin")
+def handle_admin():
+    db.login(ADMIN_PASSWORD)
+    return JSONResponse(
+        status_code=200, content={"role": "admin", "current": ADMIN_PASSWORD}
+    )
+
+
+@app.post("/passed-on")
+def handle_passed_on(login: Login, token: str = "EXAMPLE_MARKER_QUERY_DEFAULT"):
+    password = "EXAMPLE_MARKER_LOCAL"
+    db.login(password)
+    sign_in()
+    db.login(TOKENS[0])
+    db.login(SETTINGS["password"])
+    db.login(Settings.password)
+    db.connect({"ok": True, "entries": [LISTED_TOKEN, "orders"]})
+    db.login(f"v1:{TEMPLATE_TOKEN}")
+    db.login("v1:" + JOINED_TOKEN)
+    db.login(current_token())
+    db.login(api_key())
+    return JSONResponse(status_code=200, content={"ok": True})
+
+
+@app.post("/returned")
+def handle_returned(request: Request):
+    if request.headers.get("x-caller") == COMPARED_TOKEN:
+        return JSONResponse(
+            status_code=200, content={"ok": True, "current": SENT_TOKEN}
+        )
+    return JSONResponse(
+        status_code=200, content={"ok": True, "current": issued_token()}
+    )
 
 
 @app.post("/secrets")

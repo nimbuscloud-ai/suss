@@ -279,6 +279,16 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       suss(workDir, extractArgs(file, ...flags));
       return read(file);
     };
+    /** The summary of the code that serves a path. */
+    const route = (served: string): BehavioralSummary => {
+      const summary = readSummaryFile(path.join(outDir, "summaries.json")).find(
+        (one) => one.kind === "handler" && routeOf(one) === served,
+      );
+      if (summary === undefined) {
+        throw new Error(`The summaries have no route ${served}.`);
+      }
+      return summary;
+    };
     /** The page about the program, which quotes the source its cards are about. */
     const mapPage = () => {
       const page = path.join(outDir, "map.html");
@@ -443,14 +453,30 @@ describe.each(["typescript", "python", "ruby", "go"] as const)(
       ).toEqual({});
     });
 
-    it("keeps messages, kinds and empty values readable", () => {
-      const summary = readSummaryFile(path.join(outDir, "summaries.json")).find(
-        (one) => routeOf(one) === "/readable",
-      );
-      if (summary === undefined) {
-        throw new Error("The summaries have no POST /readable.");
-      }
+    it("leaves a route and a role with the same text as a password", () => {
+      const summary = route("/admin");
+      expect(literalsOf(responseProperty(summary, 200, "role"))).toEqual([
+        "admin",
+      ]);
+      // suss doesn't read a constant in a Python or a Go body, so the type is unknown there.
+      expect(responseProperty(summary, 200, "current")).toEqual({
+        type: lang === "typescript" || lang === "ruby" ? "text" : "unknown",
+      });
+    });
 
+    it("gives both sides the same path when only one read a part of it as a token", () => {
+      const callers = suss(workDir, [
+        "ask",
+        "what calls POST /hooks/Readable-Path-Part-1",
+        "--dir",
+        outDir,
+      ]);
+      expect(route("/hooks/Readable-Path-Part-1")).toBeDefined();
+      expect(callers).toMatch(/call_?hook/i);
+    });
+
+    it("keeps messages, kinds and empty values readable", () => {
+      const summary = route("/readable");
       const literals = (status: number, field: string) =>
         literalsOf(responseProperty(summary, status, field));
       expect(literals(400, "password")).toContain("Password is required");
