@@ -186,6 +186,37 @@ describe("the calls a call's callee writes", () => {
     expect(callAt("load()", schema()).callsInCallee?.()).toEqual([]);
   });
 
+  it("lists the calls in each file's function when a loop loads files and calls it on each", () => {
+    const other = [
+      ["func", "other#fn"],
+      ["makesCall", "other#fn", "PLAIN"],
+    ] as const;
+    const reaching = (...functions: string[]): Partial<FactSource> => ({
+      comesTo: (key) => (key === "load" ? functions : []),
+    });
+    const both = reaching("helper#fn", "other#fn");
+    const inLoop = schema(
+      {
+        ...both,
+        eachTimeOf: () => [
+          schema(reaching("helper#fn"), other),
+          schema(reaching("other#fn"), other),
+          schema(reaching(), other),
+        ],
+      },
+      other,
+    );
+    const namesIn = (from: FactSource) =>
+      callAt("load()", from)
+        .callsInCallee?.()
+        .map((one) => one.calleeText());
+
+    expect(callAt("load()", inLoop).eachTime?.()).toHaveLength(3);
+    expect(namesIn(inLoop)).toEqual(["early", "inner", "nested", "str"]);
+    expect(callAt("load()", schema(both, other)).eachTime?.()).toBeNull();
+    expect(namesIn(schema(both, other))).toEqual([]);
+  });
+
   it("asks the adapter when it works the calls out itself", () => {
     const own = callAt("PLAIN", schema());
     const from = schema({ callsInCallee: () => [own] });

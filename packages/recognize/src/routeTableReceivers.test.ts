@@ -122,6 +122,8 @@ interface CallSpec {
   readonly shared?: readonly CallOps[];
   /** A module the file imports whole that the call is made on, `lib` in `lib.App()`. */
   readonly onModule?: string;
+  /** For a call in a loop that loads files, what it is for each file. */
+  readonly times?: readonly CallOps[];
 }
 
 function call(spec: CallSpec): CallOps {
@@ -144,6 +146,7 @@ function call(spec: CallSpec): CallOps {
     dropped: () => spec.dropped ?? false,
     callerSite: () => spec.caller ?? null,
     receiverIsFrom: () => spec.fromTable ?? false,
+    eachTime: () => spec.times ?? null,
     ast: () => `${spec.name}@${key}`,
   } as unknown as CallOps;
 }
@@ -410,6 +413,50 @@ describe("a route table whose entries are made on a value", () => {
         ]),
       ),
     ).toEqual(["GET /v1/items/ list", "GET /v2/items/ list"]);
+  });
+
+  /** The file of an app that includes `module.router` in a loop, with what the call is each time. */
+  const includesEachTime = (...times: readonly CallOps[]): FileSpec => {
+    const root = app();
+    const [orders, users] = [router(), router()];
+    const mounts = [
+      include(root, ref(orders), path("/orders")),
+      include(root, ref(users), path("/users")),
+      ...times,
+    ];
+    return {
+      path: MAIN,
+      calls: [
+        root,
+        orders,
+        users,
+        include(root, opaque("module.router"), undefined, { times: mounts }),
+      ],
+      decorated: [
+        under(fn("order"), get(orders, "/{id}")),
+        under(fn("user"), get(users, "/{id}")),
+      ],
+    };
+  };
+
+  it("mounts each router under its own prefix for a call in a loop that loads files", () => {
+    expect(said(compose([includesEachTime()]))).toEqual([
+      "GET /orders/{id} order",
+      "GET /users/{id} user",
+    ]);
+  });
+
+  it("mounts the routers it can list, and says something it can't read is under the prefix of the other file", () => {
+    const { outcomes, gaps } = composedSet([
+      includesEachTime(include(app(), unlistable(), path("/more"))),
+    ]);
+    expect(said(outcomes)).toEqual([
+      "GET /orders/{id} order",
+      "GET /users/{id} user",
+    ]);
+    expect(gaps).toEqual([
+      expect.objectContaining({ kind: "unread", at: "/more" }),
+    ]);
   });
 
   it("serves the entries of a router and of the one a branch may put in its place, each once", () => {

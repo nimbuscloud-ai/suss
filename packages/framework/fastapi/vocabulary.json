@@ -1,7 +1,7 @@
 {
   "fastapi": "FastAPI: the package the app and router constructors are imported from, and this pack's name",
   "APIRouter": "FastAPI: the mountable router constructor",
-  "prefix": "FastAPI: the path-prefix keyword on APIRouter(...) and include_router(...)",
+  "prefix": "language: Python spells a keyword of pkgutil.iter_modules the same way. FastAPI: the path-prefix keyword on APIRouter(...) and include_router(...)",
   "response_model": "FastAPI: route-decorator keyword naming the declared response body model",
   "status_code": "FastAPI: route-decorator keyword naming the declared response status. Starlette: the attribute an HTTPException keeps its status in",
   "response_class": "FastAPI: route-decorator keyword naming the response class a returned value is sent as",
@@ -14,7 +14,7 @@
   "Security": "FastAPI: Depends with scopes, declared the same way and injected the same way",
   "Header": "FastAPI: the parameter function that reads a header, converting the parameter's underscores to hyphens",
   "Query": "FastAPI: the parameter function that reads a query parameter",
-  "Path": "FastAPI: the parameter function that reads a path parameter",
+  "Path": "language: Python spells pathlib.Path the same way. FastAPI: the parameter function that reads a path parameter",
   "Body": "FastAPI: the parameter function that reads a field of the JSON body",
   "Form": "FastAPI: the parameter function that reads a field of a form body",
   "Cookie": "FastAPI: the parameter function that reads a cookie",

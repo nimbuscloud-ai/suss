@@ -27,6 +27,7 @@ app.include_router(router, prefix="/v1")
 | `@app.api_route(path, methods=[...])` | one route per listed method (`GET` when omitted) |
 | `if request.method == "POST":` in a route with several methods | which responses belong to which method |
 | `APIRouter(prefix=...)` and `include_router(..., prefix=...)` | full path composed across nested routers |
+| a loop that imports each module of a package, `importlib.import_module(f"app.routers.{found.name}")`, and mounts its `router` | the routes of every module, each with the prefix its turn of the loop gives |
 | `response_model=...` and `status_code=...` | declared response shape and default status |
 | `Header()`, `Query()`, `Path()`, `Body()`, `Form()`, `Cookie()` | typed request input on that section |
 | input or dependency parameter that can fail validation | `422` validation response branch |

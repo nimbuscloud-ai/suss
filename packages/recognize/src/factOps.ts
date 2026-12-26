@@ -415,6 +415,13 @@ class FactCall implements CallOps {
       : (factCallOps(this.key, source) ?? this);
   }
 
+  eachTime(): readonly CallOps[] | null {
+    const sources = this.source.eachTimeOf?.(this.key) ?? null;
+    return (
+      sources?.flatMap((source) => factCallOps(this.key, source) ?? []) ?? null
+    );
+  }
+
   splats(): Splats {
     return this.source.splatsOf?.(this.key) ?? NO_SPLATS;
   }
@@ -703,13 +710,27 @@ class FactCall implements CallOps {
     if (adapters !== undefined) {
       return adapters(this.key);
     }
-    const func = functionBehind(this.calleeKey, this.source);
-    return func === null
-      ? []
-      : callsWrittenIn(func, this.source).flatMap((call) => {
-          const ops = factCallOps(call, this.source);
-          return ops === null ? [] : [ops];
-        });
+    return this.functionsCalled()
+      .flatMap((func) => callsWrittenIn(func, this.source))
+      .flatMap((call) => factCallOps(call, this.source) ?? []);
+  }
+
+  /** The function the call calls, or one for each file that a loop around it loads. */
+  private functionsCalled(): readonly string[] {
+    const reached = functionsReached(this.calleeKey, this.source);
+    const only = onlyKey(reached) ?? givenBack(this.calleeKey, this.source);
+    if (only !== null) {
+      return [only];
+    }
+
+    // Reading each time through a loop is slow, and the rules already reach every file's function.
+    const times =
+      reached.length > 1 ? (this.source.eachTimeOf?.(this.key) ?? []) : [];
+    return [
+      ...new Set(
+        times.flatMap((time) => functionBehind(this.calleeKey, time) ?? []),
+      ),
+    ];
   }
 
   functionCalled(): ValueOps | null | undefined {
@@ -2016,13 +2037,18 @@ function objectBehind(key: string, source: FactSource): string | null {
  * call gives back.
  */
 export function functionBehind(key: string, source: FactSource): string | null {
-  if (isFunction(key, source)) {
-    return key;
-  }
-  const comesTo = onlyKey(
-    (source.comesTo?.(key) ?? []).filter((to) => isFunction(to, source)),
-  );
-  return comesTo ?? source.givesBack?.(key) ?? null;
+  return onlyKey(functionsReached(key, source)) ?? givenBack(key, source);
+}
+
+/** Each function a value may be, without the ones a factory call gives back. */
+function functionsReached(key: string, source: FactSource): readonly string[] {
+  return isFunction(key, source)
+    ? [key]
+    : (source.comesTo?.(key) ?? []).filter((to) => isFunction(to, source));
+}
+
+function givenBack(key: string, source: FactSource): string | null {
+  return source.givesBack?.(key) ?? null;
 }
 
 function isFunction(key: string, source: FactSource): boolean {

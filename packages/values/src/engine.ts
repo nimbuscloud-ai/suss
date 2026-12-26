@@ -865,9 +865,7 @@ export class Evaluator<N extends object> {
 
   /** `forcedThrough`, where a field that needs the open function says so by itself, and not for the whole object. */
   private forcedApart(value: Value): Value {
-    return forcedThrough(value, (inside) =>
-      this.keepingOpen(() => this.forcedApart(inside)),
-    );
+    return forcedThrough(value, (work) => this.keepingOpen(work));
   }
 
   private withGiven<T>(
@@ -3400,10 +3398,10 @@ export class Evaluator<N extends object> {
   }
 
   /**
-   * The value at `path` inside an argument. Undefined when the argument
-   * is an object without that property, so the default applies the way
-   * it does for an argument nobody passed; a hole when the argument does
-   * not fold to an object at all.
+   * The value at `path` inside an argument, where a tuple's keys are its
+   * positions. Undefined when the argument is an object without that
+   * property, so the default applies the way it does for an argument
+   * nobody passed; a hole when the argument folds to neither.
    */
   private propertyAt(
     argument: Value,
@@ -3414,6 +3412,13 @@ export class Evaluator<N extends object> {
     let current = argument;
     for (const key of path) {
       const content = this.contentOf(current, state);
+      const item =
+        content.kind === "sequence" ? content.items[Number(key)] : undefined;
+      if (item !== undefined) {
+        current = item.value;
+        continue;
+      }
+
       if (content.kind !== "record") {
         return inPlaceOf(content, hole(name));
       }
@@ -3705,36 +3710,60 @@ function valuesInside(content: Value): Value[] {
   return content.kind === "unbounded" ? [content.element] : [];
 }
 
-/** The value with every deferral inside it computed, however deep. `inside` computes a field or an item. */
+/** More than code nests a value. */
+const NESTING_CAP = 100;
+
+/**
+ * The value with every deferral inside it computed. A row can give a value
+ * without an end, such as a folder whose parent is a folder again. Once a
+ * value has shown that it goes too deep, the deferrals left in it stay unread.
+ * `around` runs the work for each field and item.
+ */
 function forcedThrough(
   value: Value,
-  inside: (value: Value) => Value = (item) => forcedThrough(item),
+  around: (work: () => Value) => Value = (work) => work(),
 ): Value {
-  const forced = force(value);
-  if (forced.kind === "record") {
+  let isEndless = false;
+  const writtenOut = (inner: Value, depth: number): Value => {
+    if (inner.kind === "deferred") {
+      isEndless ||= depth > NESTING_CAP;
+      if (isEndless) {
+        return hole("value");
+      }
+    }
+    return withContents(force(inner), (item) =>
+      around(() => writtenOut(item, depth + 1)),
+    );
+  };
+  return writtenOut(value, 0);
+}
+
+/** The value with each field and item in it replaced. */
+function withContents(value: Value, replaced: (item: Value) => Value): Value {
+  if (value.kind === "record") {
     const fields = new Map<string, Item>();
-    for (const [name, item] of forced.fields) {
+    for (const [name, item] of value.fields) {
       fields.set(name, {
-        value: inside(item.value),
+        value: replaced(item.value),
         presence: item.presence,
         keyKind: item.keyKind,
       });
     }
-    return keepingMark(forced, { kind: "record", fields, open: forced.open });
+    return keepingMark(value, { kind: "record", fields, open: value.open });
   }
-  if (forced.kind === "sequence") {
-    return keepingMark(forced, {
+
+  if (value.kind === "sequence") {
+    return keepingMark(value, {
       kind: "sequence",
-      items: forced.items.map((item) => ({
-        value: inside(item.value),
+      items: value.items.map((item) => ({
+        value: replaced(item.value),
         presence: item.presence,
       })),
     });
   }
-  if (forced.kind === "unbounded") {
-    return keepingMark(forced, unbounded(inside(forced.element)));
-  }
-  return forced;
+  return value.kind === "unbounded"
+    ? keepingMark(value, unbounded(replaced(value.element)))
+    : value;
 }
 
 function literalValue<N>({

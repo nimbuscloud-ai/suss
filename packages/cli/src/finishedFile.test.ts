@@ -11,7 +11,6 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  type Change,
   commitShop,
   compilerOptions,
   type Files,
@@ -57,6 +56,8 @@ function onlyKept(root: string): string {
 interface Start {
   readonly files?: Files;
   readonly packs?: readonly string[];
+  /** A folder beside the shop that has only these files, for an app that isn't in TypeScript. */
+  readonly checkout?: string;
   readonly setUp?: (shop: string) => void;
 }
 
@@ -64,13 +65,14 @@ interface Start {
 async function readOnce({
   files = {},
   packs,
+  checkout = "shop",
   setUp,
 }: Start = {}): Promise<{ root: string; shop: string; first: Run }> {
-  const change: Change = { before: files, after: {} };
-  const root = projectFor(change);
-  const shop = path.join(root, "shop");
+  const root = projectFor({ before: {}, after: {} });
+  const shop = path.join(root, checkout);
+  writeInto(shop, files);
   setUp?.(shop);
-  const first = await runIn(root, CACHE, packs);
+  const first = await runIn(root, CACHE, packs, { checkout });
   fs.writeFileSync(onlyKept(root), COPIED);
   return { root, shop, first };
 }
@@ -146,6 +148,13 @@ extra.get("/extra", (req, res) => {
 });
 `;
 
+const ROUTER = `from fastapi import APIRouter
+router = APIRouter()
+@router.get("/first")
+def show():
+    return {"ok": True}
+`;
+
 const EDITS: readonly Edit[] = [
   {
     name: "a source file changes",
@@ -176,6 +185,25 @@ for (const file of fs.readdirSync(\`\${import.meta.dirname}/routes\`)) {
       "src/routes/first.ts": ROUTE,
     },
     edit: writes({ "src/routes/second.ts": ROUTE.replace("/extra", "/late") }),
+  },
+  {
+    name: "a module appears in a package whose modules a FastAPI app loads",
+    packs: ["fastapi"],
+    checkout: "app",
+    files: {
+      "src/routers/__init__.py": "",
+      "src/routers/first.py": ROUTER,
+      "src/main.py": `import importlib
+import pkgutil
+from fastapi import FastAPI
+from . import routers
+app = FastAPI()
+for found in pkgutil.iter_modules(routers.__path__):
+    module = importlib.import_module(f"src.routers.{found.name}")
+    app.include_router(module.router)
+`,
+    },
+    edit: writes({ "src/routers/second.py": ROUTER.replace("first", "late") }),
   },
   {
     name: "a file appears in public/, which is sent before the route of that path",
@@ -228,12 +256,14 @@ for (const file of fs.readdirSync(\`\${import.meta.dirname}/routes\`)) {
 describe("a new file is written when", () => {
   it.each(EDITS)("$name", async ({ edit, ...start }) => {
     const { root, shop, first } = await readOnce(start);
+    const { packs, checkout = "shop" } = start;
     edit(shop);
-    const after = await runIn(root, CACHE, start.packs);
-    const empty = await runIn(root, "empty", start.packs);
+    const after = await runIn(root, CACHE, packs, { checkout });
+    const empty = await runIn(root, "empty", packs, { checkout });
     expect(after.text).toBe(empty.text);
     expect(after.text).not.toBe(first.text);
-    expect((await runIn(root, CACHE, start.packs)).text).toBe(empty.text);
+    const again = await runIn(root, CACHE, packs, { checkout });
+    expect(again.text).toBe(empty.text);
   });
 
   it("the run uses another pack", async () => {

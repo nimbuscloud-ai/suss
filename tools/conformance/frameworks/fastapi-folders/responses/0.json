@@ -1,0 +1,15 @@
+{
+  "packages": { "fastapi": "0.168.4" },
+  "routes": [
+    { "method": "GET", "path": "/air/kites", "statuses": [200] },
+    { "method": "GET", "path": "/benches/oak/{}", "statuses": [200, 422] },
+    { "method": "POST", "path": "/benches/steel", "statuses": [200] },
+    { "method": "GET", "path": "/dim/lamps", "statuses": [200] },
+    { "method": "GET", "path": "/gates/north/{}", "statuses": [200, 422] },
+    { "method": "DELETE", "path": "/gates/south/{}", "statuses": [200, 422] },
+    { "method": "GET", "path": "/lit/lamps", "statuses": [200] },
+    { "method": "GET", "path": "/market/stalls", "statuses": [200] },
+    { "method": "GET", "path": "/ponds/{}", "statuses": [200, 422] },
+    { "method": "GET", "path": "/trails", "statuses": [200] }
+  ]
+}

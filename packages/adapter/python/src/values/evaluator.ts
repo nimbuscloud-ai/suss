@@ -194,6 +194,11 @@ export function evaluationScope(db: Database): object | undefined {
   return evaluators.get(db);
 }
 
+/** What an evaluator asks the facts through `db`, or null until a project has been bound. */
+export function evaluationContextOf(db: Database): EvaluationContext | null {
+  return projects.get(db)?.context ?? null;
+}
+
 /**
  * The single expression the rules say a value was written as, as a node
  * in whichever file writes it. Null until a project has been bound,
