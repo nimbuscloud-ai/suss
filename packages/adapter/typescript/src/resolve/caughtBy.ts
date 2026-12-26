@@ -44,7 +44,9 @@ import { isParameter } from "./readName.js";
 import type { CatchClause, CaughtBy } from "@suss/behavioral-ir";
 import type { CaughtTest } from "@suss/extractor";
 import type {
+  BreakStatement,
   CallExpression,
+  ContinueStatement,
   Identifier,
   NewExpression,
   Symbol as TsSymbol,
@@ -371,10 +373,7 @@ function raisedAgainInBlock(
   if (again.length === 0 && kept === undefined) {
     return undefined;
   }
-  const otherEnds: Node[] = [
-    ...throws.filter((one) => !thrownAgain.includes(one)),
-    ...returns.filter((one) => !rejectedAgain.includes(one)),
-  ];
+  const otherEnds = exitsFrom(block).filter((one) => !again.includes(one));
   const unsure = new Set<Node>([
     ...handedOn,
     ...thrownAgain.filter((one) => held(one) === "sometimes"),
@@ -823,7 +822,7 @@ function throwsIn(root: Node) {
   return ownDescendants(root, SyntaxKind.ThrowStatement);
 }
 
-/** The places a `finally` leaves the function from, or the loop around it. */
+/** The places a `catch` or a `finally` leaves the function from, or the loop around it. */
 function exitsFrom(block: Block): Node[] {
   return [
     ...ownDescendants(block, SyntaxKind.ReturnStatement),
@@ -831,19 +830,39 @@ function exitsFrom(block: Block): Node[] {
     ...[
       ...ownDescendants(block, SyntaxKind.BreakStatement),
       ...ownDescendants(block, SyntaxKind.ContinueStatement),
-    ].filter((jump) => !insideLoopWithin(jump, block)),
+    ].filter((jump) => !staysWithin(jump, block)),
   ];
 }
 
-function insideLoopWithin(jump: Node, block: Node): boolean {
-  let parent = jump.getParent();
+/** Whether what the jump goes to the end of is written in the block. */
+function staysWithin(
+  jump: BreakStatement | ContinueStatement,
+  block: Node,
+): boolean {
+  let parent: Node | undefined = jump.getParent();
   while (parent !== undefined && parent !== block) {
-    if (Node.isIterationStatement(parent) || Node.isSwitchStatement(parent)) {
+    if (isLeftBy(jump, parent)) {
       return true;
     }
     parent = parent.getParent();
   }
   return false;
+}
+
+function isLeftBy(
+  jump: BreakStatement | ContinueStatement,
+  around: Node,
+): boolean {
+  const label = jump.getLabel()?.getText();
+  if (label !== undefined) {
+    return (
+      Node.isLabeledStatement(around) && around.getLabel().getText() === label
+    );
+  }
+  return (
+    Node.isIterationStatement(around) ||
+    (Node.isBreakStatement(jump) && Node.isSwitchStatement(around))
+  );
 }
 
 /** The descendants of one kind, outside the functions written inside `root`. */
