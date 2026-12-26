@@ -30,6 +30,9 @@ const ANY_WORD = "suss-any";
 
 const HOLE = /^\{[^{}]*\}$/;
 
+/** A hole that covers more than one segment, `{AREA+}`. */
+const WIDE_HOLE = /[+*]\}$/;
+
 /** What the entries beside one pack's routes do with a call. */
 export interface BesideCall {
   /** The entries that serve it, so its route isn't missing. */
@@ -106,12 +109,21 @@ function unreadEntry(entry: ServedBesideEntry, pack: string): UnreadRoute {
 }
 
 function doubtAbout(entry: ServedBesideEntry, pack: string): string {
-  const { by, file, line, written, mayNotServe } = entry;
-  if (mayNotServe === undefined) {
-    return entryUnread(entry, pack);
-  }
+  return entry.mayNotServe === undefined
+    ? entryUnread(entry, pack)
+    : `${entryLabel(entry)} may serve this call: ${entry.mayNotServe}`;
+}
+
+/** The entry with its file and line, such as `` the rewrite `/shop/:path*` at next.config.js:3 ``. */
+export function entryLabel({
+  by,
+  file,
+  line,
+  written,
+}: ServedBesideEntry): string {
+  const what = by === "unread" ? "route suss couldn't read" : by;
   const code = written === undefined ? "" : ` \`${written}\``;
-  return `the ${by}${code} at ${file}:${line} may serve this call: ${mayNotServe}`;
+  return `the ${what}${code} at ${file}:${line}`;
 }
 
 /** What suss doesn't know about the entry, with where it is. */
@@ -177,7 +189,7 @@ function wordsIn(pattern: string): string[] {
 function callFillings(path: string, words: readonly string[]): string[] | null {
   let filled = [""];
   for (const segment of path.split("/").slice(1)) {
-    const options = HOLE.test(segment) ? [ANY_WORD, ...words] : [segment];
+    const options = segmentFillings(segment, words);
     if (filled.length * options.length > FILLINGS_CAP) {
       return null;
     }
@@ -186,4 +198,14 @@ function callFillings(path: string, words: readonly string[]): string[] | null {
     );
   }
   return filled.map((one) => (one === "" ? "/" : one));
+}
+
+function segmentFillings(segment: string, words: readonly string[]): string[] {
+  if (!HOLE.test(segment)) {
+    return [segment];
+  }
+  const alone = [ANY_WORD, ...words];
+  return WIDE_HOLE.test(segment)
+    ? [...alone, ...alone.map((word) => `${word}/${ANY_WORD}`)]
+    : alone;
 }

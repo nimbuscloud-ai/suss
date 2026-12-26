@@ -2093,8 +2093,8 @@ describe("prefix composition through the object a mount is called on", () => {
       ].join("\n"),
       [blueprintLike],
     );
-    expect(pathOf(units, "Listed.get")).toBe("/orders/v{version}/{id}/{param}");
-    expect(units[0]?.unreadPathParts).toEqual(["version", "param"]);
+    expect(pathOf(units, "Listed.get")).toBe("/orders/v{version}/{id}/{AREA}");
+    expect(units[0]?.unreadPathParts).toEqual(["version", "AREA"]);
   });
 
   it("gives every end the path may have when the table reaches the route more than one way", async () => {

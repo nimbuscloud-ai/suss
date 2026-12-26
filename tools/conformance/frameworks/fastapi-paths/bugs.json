@@ -28,32 +28,6 @@
       "row": { "kind": "route", "method": "GET", "path": "/v2/items" },
       "missing": true,
       "bug": "The router is included with prefix=settings[\"base\"] (MOUNT_BASE is only in the deployment), so suss cannot know /v2. Right is a GET that ends in /items with an unread start; today suss records path: null."
-    },
-    {
-      "row": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "restMethodOnUnknownPath",
-        "boundary": "GET /page",
-        "severity": "error",
-        "confidence": "high",
-        "unit": "getBadPage"
-      },
-      "missing": true,
-      "bug": "Unread GET registrations in add_page and mounted emit unscoped servedBeside entries that suppress unknown-route findings for GET /page."
-    },
-    {
-      "row": {
-        "kind": "finding",
-        "from": "client",
-        "finding": "restMethodOnUnknownPath",
-        "boundary": "GET /api/{}/lines",
-        "severity": "error",
-        "confidence": "high",
-        "unit": "getAreaLines"
-      },
-      "missing": true,
-      "bug": "Unread GET registrations in add_page and mounted emit unscoped servedBeside entries that suppress unknown-route findings for GET /api/{}/lines."
     }
   ]
 }

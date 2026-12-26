@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { routePathsMeet } from "./rest.js";
-import { pathsForAnyValueOf } from "./unreadPathPart.js";
+import { pathsForAnyValueOf, unreadPastBase } from "./unreadPathPart.js";
 
 describe("pathsForAnyValueOf", () => {
   it.each([
@@ -47,5 +47,15 @@ describe("pathsForAnyValueOf", () => {
     ["/users/:id/{X}", "/users/1/a/b", true],
   ])("%s takes %s: %s", (path, request, taken) => {
     expect(takes(path, request)).toBe(taken);
+  });
+});
+
+describe("unreadPastBase", () => {
+  it.each([
+    ["{BASE}/v{X}/orders/{id}", ["X"]],
+    ["/{BASE}/{X*}", ["BASE", "X"]],
+    ["{BASE}", []],
+  ])("gives the unread holes that are widened in %s", (path, widened) => {
+    expect(unreadPastBase(["BASE", "X"], path)).toEqual(widened);
   });
 });

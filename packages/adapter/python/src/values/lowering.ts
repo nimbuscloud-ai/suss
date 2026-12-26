@@ -202,6 +202,11 @@ export function pythonLowering(options: LoweringOptions): Lowering<PyNode> {
     freeNamesOf,
     holeNameOf: (node) =>
       environmentVariableOf(peelValue(node), originOf) ?? placeholderName(node),
+    mayBeEnvironment: (node) => {
+      const read = peelValue(node);
+      const object = read.type === "subscript" ? field(read, "value") : null;
+      return isEnvironment(object ?? read, originOf) ? () => true : null;
+    },
     declaredValueOf: (node) => declaredValueOf(peelValue(node), writtenAs),
     truthiness: pythonTruthiness,
     rows,

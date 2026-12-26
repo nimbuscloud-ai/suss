@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { compile } from "./compile.js";
-import { joinedPath, leftAloneBy, methodsReadBy } from "./compileRequests.js";
+import {
+  environmentPartsUnder,
+  joinedPath,
+  leftAloneBy,
+  methodsReadBy,
+} from "./compileRequests.js";
 import { httpRequests, verbs } from "./httpRequests.js";
 import { anyOf, constructedFrom, imported, modulesOf, spelled } from "./ops.js";
 import { declarationsIn, pack, requestRecognizersOf } from "./pack.js";
@@ -1362,6 +1367,22 @@ describe("a base URL the client was built with", () => {
   it("joins a path under a base the way the library does, for an adapter reading the call again", () => {
     expect(joinedPath("appended", "/v1/", "orders")).toBe("/v1/orders");
     expect(joinedPath("resolved", "/v1/", "../orders")).toBe("/orders");
+  });
+
+  it("takes the environment variables of the base too, unless an absolute URL replaces it", () => {
+    const base = { fromEnvironment: ["AREA"] };
+    const own = { host: undefined, fromEnvironment: ["AREA", "KIND"] };
+
+    expect(environmentPartsUnder(base, own)).toEqual({
+      unreadPathParts: ["AREA", "KIND"],
+    });
+    expect(environmentPartsUnder(base, { host: undefined })).toEqual({
+      unreadPathParts: ["AREA"],
+    });
+    expect(environmentPartsUnder(base, { host: "api.example.com" })).toEqual(
+      {},
+    );
+    expect(environmentPartsUnder(undefined, { host: undefined })).toEqual({});
   });
 
   it("reads the base off the construction the receiver was made by", () => {

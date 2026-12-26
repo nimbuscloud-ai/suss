@@ -1107,13 +1107,14 @@ export const HttpMetadataSchema = z.object({
    */
   pathUncertain: z.boolean().optional(),
   /**
-   * Set when suss couldn't read a part of the route's path, with why.
-   * `fits` lists the paths the whole one fits, with `{path*}` where the
-   * part is missing: `/admin/{path*}` for a route on a router at
-   * `/admin`, and `/{path*}/orders` for one whose prefix is missing.
-   * Without `fits` the route may be at any path. A route with an unread
-   * value in its path keeps the path, `/v{version}/orders`, and `fits`
-   * has the ones it may have when that value contains a slash.
+   * Set when suss couldn't read a part of the path, with why. `fits`
+   * lists the paths the whole one fits, with `{path*}` where the part is
+   * missing: `/admin/{path*}` for a route on a router at `/admin`, and
+   * `/{path*}/orders` for one whose prefix is missing. Without `fits` the
+   * route may be at any path. A route with an unread value in its path
+   * keeps the path, `/v{version}/orders`, and `fits` has the ones it may
+   * have when that value contains a slash. So does a client with an
+   * environment variable in its path.
    */
   unreadPath: z
     .object({ why: z.string(), fits: z.array(z.string()).optional() })

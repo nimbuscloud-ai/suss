@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { join } from "./lattice.js";
+import { joined } from "./operations.js";
 import {
+  environmentPartsOf,
   hostOf,
   isLocalUrl,
   pathIsOnlyHoles,
@@ -11,13 +14,19 @@ import {
   unreadInRoutePattern,
 } from "./routePath.js";
 import {
+  askedOfEnvironment,
+  concat,
   constant,
+  environmentHole,
   hole,
   holePiece,
   overUnread,
+  sequence,
   string,
   text,
   textPiece,
+  type Value,
+  withSlashesEscaped,
 } from "./value.js";
 
 describe("routePatternOf", () => {
@@ -344,6 +353,91 @@ describe("requestUrlOf", () => {
       host: undefined,
       tookDefault: true,
     });
+  });
+
+  it("gives the holes in the path that are environment variables, and leaves out one in the host or the query", () => {
+    const variable = (name: string) => environmentHole(name);
+    const url = concat([
+      text("https://"),
+      variable("HOST"),
+      text("/api/"),
+      variable("AREA"),
+      text("/"),
+      hole("id"),
+      text("?key="),
+      variable("KEY"),
+    ]);
+    expect(requestUrlOf(url)).toMatchObject({
+      path: "/api/{AREA}/{id}",
+      fromEnvironment: ["AREA"],
+    });
+    expect(
+      requestUrlOf(concat([text("/api/"), hole("id")])).fromEnvironment,
+    ).toBeUndefined();
+  });
+
+  it.each<[string, (area: Value) => Value]>([
+    ["joined from a list", (area) => joined(sequence([area]), text("/"))],
+    [
+      "joined from a list that may not have it",
+      (area) =>
+        joined(
+          {
+            kind: "sequence",
+            items: [
+              { value: text("/api"), presence: "one" },
+              { value: area, presence: "optional" },
+            ],
+          },
+          text("/"),
+        ),
+    ],
+    [
+      "that two branches give",
+      (area) =>
+        join(concat([text("/a/"), area]), concat([text("/a/"), hole("AREA")])),
+    ],
+    [
+      "that one branch leaves out",
+      (area) => join(concat([text("/a"), area]), text("/a")),
+    ],
+  ])("still knows an environment variable in a path %s", (_, around) => {
+    expect(environmentPartsOf(around(environmentHole("AREA")))).toEqual([
+      "AREA",
+    ]);
+    expect(environmentPartsOf(around(hole("AREA")))).toEqual([]);
+  });
+
+  it("asks where a hole comes from only when somebody wants to know, and about both that two branches give", () => {
+    const asked: string[] = [];
+    const read = (name: string, isOne: boolean): Value =>
+      concat([
+        text("/a/"),
+        askedOfEnvironment(hole(name), () => {
+          asked.push(name);
+          return isOne;
+        }),
+      ]);
+    const either = (area: boolean, zone: boolean) =>
+      join(read("AREA", area), read("ZONE", zone));
+
+    expect(pathOf(either(true, true))).toBe("/a/{AREA}");
+    expect(asked).toEqual([]);
+    expect(environmentPartsOf(either(true, false))).toEqual(["AREA"]);
+    expect(environmentPartsOf(either(false, true))).toEqual(["AREA"]);
+    expect(environmentPartsOf(either(false, false))).toEqual([]);
+  });
+
+  it("takes a value with its slashes escaped as one segment", () => {
+    const area = concat([environmentHole("AREA")]);
+
+    expect(
+      environmentPartsOf(concat([text("/a/"), withSlashesEscaped(area)])),
+    ).toEqual([]);
+    expect(pathOf(concat([text("/a/"), withSlashesEscaped(area)]))).toBe(
+      "/a/{AREA}",
+    );
+    expect(withSlashesEscaped(constant(1))).toEqual(constant(1));
   });
 });
 
