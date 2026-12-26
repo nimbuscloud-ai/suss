@@ -556,6 +556,10 @@ const BESIDE_WORDS: Readonly<
     what: `the routes ${code} mounts`,
     why: `the ${pack} pack didn't follow it`,
   }),
+  package: (code, pack) => ({
+    what: `the routes ${code} adds`,
+    why: `the ${pack} pack doesn't read routes that come from a package`,
+  }),
   middleware: (code, pack) => ({
     what: `what ${code} responds to`,
     why: `the ${pack} pack doesn't read what middleware does`,

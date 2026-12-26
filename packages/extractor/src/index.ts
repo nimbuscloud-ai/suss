@@ -352,6 +352,8 @@ export type {
   NamedExportMatch,
   NamingCall,
   OtherMethods,
+  PackageAdds,
+  PackagePath,
   PackDeclarations,
   PackWords,
   ParameterAddress,

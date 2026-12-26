@@ -1441,12 +1441,12 @@ export function readLibraryEnvReads(
 /**
  * One thing besides a route that serves requests: a rewrite or a
  * redirect in the framework's config, middleware that runs in front of
- * the routes, a proxy or another app mounted at a prefix, a static file,
- * or a page. `path` is the requests it serves, written as a route path,
- * and `pattern` is the same as a regular expression over the request
- * path, for a framework whose syntax a route path cannot express. With
- * neither, suss could not read which requests it serves, so it may be
- * any of them.
+ * the routes, a proxy or another app mounted at a prefix, a package the
+ * app is handed something from, a static file, or a page. `path` is the
+ * requests it serves, written as a route path, and `pattern` is the same
+ * as a regular expression over the request path, for a framework whose
+ * syntax a route path cannot express. With neither, suss could not read
+ * which requests it serves, so it may be any of them.
  */
 const ServedBesideEntrySchema = z.object({
   /**
@@ -1461,6 +1461,7 @@ const ServedBesideEntrySchema = z.object({
     "middleware",
     "proxy",
     "mount",
+    "package",
     "static",
     "page",
     "config",

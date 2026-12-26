@@ -65,13 +65,14 @@ export function besideCall(
 }
 
 /**
- * Which part an entry that covers the call goes in. Two kinds leave a
+ * Which part an entry that covers the call goes in. Three kinds leave a
  * doubt. A rule with `mayNotServe` depends on something suss can't tell,
- * and a `wrapper` is a function the config goes through that suss
- * couldn't read, which usually adds a build step and no route.
+ * a `wrapper` is a function the config goes through that suss couldn't
+ * read, which usually adds a build step and no route, and a `package`
+ * with `mayNotServe` is one that suss doesn't know.
  */
 function partOf(entry: ServedBesideEntry): keyof BesideCall {
-  if (entry.by === "wrapper") {
+  if (entry.by === "wrapper" || packageUnknown(entry)) {
     return "doubts";
   }
   if (requestsUnread(entry)) {
@@ -80,10 +81,16 @@ function partOf(entry: ServedBesideEntry): keyof BesideCall {
   return entry.mayNotServe === undefined ? "serves" : "doubts";
 }
 
+/** Whether the entry comes from a package that may not serve anything, as far as suss knows. */
+function packageUnknown(entry: ServedBesideEntry): boolean {
+  return entry.by === "package" && entry.mayNotServe !== undefined;
+}
+
 /** What suss lists only when it couldn't follow it. A path on one says where its routes are, and nothing says which ones it has. */
 const NOT_FOLLOWED: ReadonlySet<ServedBesideEntry["by"]> = new Set([
   "config",
   "mount",
+  "package",
   "unread",
 ]);
 
@@ -124,6 +131,33 @@ export function entryLabel({
   const what = by === "unread" ? "route suss couldn't read" : by;
   const code = written === undefined ? "" : ` \`${written}\``;
   return `the ${what}${code} at ${file}:${line}`;
+}
+
+/**
+ * Why something beside a pack's routes may serve an operation that a
+ * contract declares. A file server covers every path below its own, and
+ * a contract seldom declares one of its files, so it only leaves a doubt.
+ */
+export function doubtsAboutOperation(
+  { entries }: ServedBesideMetadata,
+  method: string | null,
+  path: string,
+): string[] {
+  return entries.flatMap((entry) => {
+    const why = whyInDoubt(entry);
+    return why !== undefined && coversCall(entry, method, path)
+      ? [`${entryLabel(entry)} may serve this operation: ${why}`]
+      : [];
+  });
+}
+
+function whyInDoubt(entry: ServedBesideEntry): string | undefined {
+  if (packageUnknown(entry)) {
+    return entry.mayNotServe;
+  }
+  return entry.by === "static"
+    ? "suss didn't look for a file with that path"
+    : undefined;
 }
 
 /** What suss doesn't know about the entry, with where it is. */

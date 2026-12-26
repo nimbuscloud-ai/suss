@@ -2685,6 +2685,12 @@ export interface ServedBesideDeclaration {
    * mount of anything else the pack does not read covers its prefix too.
    */
   servingCalls?: readonly ServingCall[];
+  /**
+   * What each package adds to an app that is handed something from it.
+   * suss doesn't know about a package that isn't here, so a finding that
+   * nothing serves a path has low confidence beside it.
+   */
+  packages?: Readonly<Record<string, PackageAdds>>;
   /** How `config` and `middleware` write a path. Defaults to `"routePath"`, the pack's own route syntax. */
   patternSyntax?: "routePath" | "pathToRegexp";
   /**
@@ -2703,6 +2709,21 @@ export interface ServedBesideDeclaration {
   runners?: readonly ReceiverOrigin[];
   /** The methods that get a response at a route's path though the route doesn't list them. */
   otherMethods?: OtherMethods;
+}
+
+/**
+ * What a package adds to an app: `nothing` for one that serves no path of
+ * its own, such as a body parser, and `routes` for one that serves some
+ * the pack doesn't read. The object is for one that serves a single path
+ * and everything below it, such as a page with the API's documentation.
+ */
+export type PackageAdds = "nothing" | "routes" | PackagePath;
+
+export interface PackagePath {
+  /** The path when `option` isn't set. Left out for a package that serves nothing then. */
+  under?: string;
+  /** The option of the plugin that sets the path. */
+  option?: string;
 }
 
 /**

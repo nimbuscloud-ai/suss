@@ -33,6 +33,7 @@ import {
 } from "./globalPrefix.js";
 import { mayChange, placeFrom } from "./listChanges.js";
 import { wrapperReadingFor } from "./listedWrappers.js";
+import { besideFromPlugin, underItsRouter } from "./mountBeside.js";
 import { packageValuesIn } from "./packageValues.js";
 import {
   describePluginApps,
@@ -77,12 +78,12 @@ import type {
   GlobalPrefixCall,
   PatternPack,
   RouteVersioning,
-  ServingCall,
 } from "@suss/extractor";
 import type { SourceFile } from "ts-morph";
 import type { ResolutionStore } from "../facts/store.js";
 import type { WrapperReading } from "./listedWrappers.js";
-import type { MountBeside } from "./mountBeside.js";
+import type { KnownPackages, MountBeside } from "./mountBeside.js";
+import type { PackageOf } from "./packageValues.js";
 
 export type { MountBeside } from "./mountBeside.js";
 export type { MountPrefixIndex } from "./registrationCall.js";
@@ -183,7 +184,7 @@ export function buildMountPrefixIndex(
   const subjectIdsByPack = new Map<string, Set<string>>();
   const mountWorkByPack = new Map<string, PackMountWork[]>();
   const ownMethodsByPack = new Map<string, Set<string>>();
-  const servingCallsByPack = new Map<string, readonly ServingCall[]>();
+  const packagesKnownTo = new Map<string, KnownPackages>();
   const globalPrefixWork: GlobalPrefixWork[] = [];
   const versioningWork: VersioningWork[] = [];
   const wrapperWork = new Map<string, WrapperWork>();
@@ -197,7 +198,7 @@ export function buildMountPrefixIndex(
         ownMethodsByPack.set(pack.name, methodsRegisteredOn(pack.discovery));
       }
       if (pack.servedBeside !== undefined) {
-        servingCallsByPack.set(pack.name, pack.servedBeside.servingCalls ?? []);
+        packagesKnownTo.set(pack.name, pack.servedBeside);
       }
       for (const pattern of pack.discovery) {
         if (
@@ -297,19 +298,25 @@ export function buildMountPrefixIndex(
   );
   const packageOf = packageValuesIn(resolution, libraries);
   const manifestsByFile = new Map<string, Set<string>>();
+  const packageIn = (sourceFile: SourceFile): PackageOf => {
+    const file = sourceFile.getFilePath();
+    const manifests = manifestsByFile.get(file) ?? new Set<string>();
+    manifestsByFile.set(file, manifests);
+    return packageOf(manifests);
+  };
   const inProduction = productionFilesOf(packsByFile, resolution);
   for (const [packName, work] of mountWorkByPack) {
     const knownSubjectIds = subjectIdsByPack.get(packName) ?? new Set<string>();
-    const servingCalls = servingCallsByPack.get(packName);
+    const packagesKnown = packagesKnownTo.get(packName);
     const onlyMounted = onlyMountedByPack.get(packName) ?? new Set<string>();
     const found: MountBeside[] = [];
     const routersUnread: MountBeside[] = [];
     for (const { sourceFile, match, mount, takesMiddleware } of work) {
       const beside =
-        servingCalls === undefined
+        packagesKnown === undefined
           ? undefined
           : {
-              servingCalls,
+              known: packagesKnown,
               found: (one: MountBeside) => {
                 found.push(one);
                 if (one.routerUnread === true && inProduction(sourceFile)) {
@@ -322,9 +329,6 @@ export function buildMountPrefixIndex(
                 }
               },
             };
-      const file = sourceFile.getFilePath();
-      const manifests = manifestsByFile.get(file) ?? new Set<string>();
-      manifestsByFile.set(file, manifests);
       const calls = discoverMountCalls(
         sourceFile,
         match,
@@ -334,7 +338,7 @@ export function buildMountPrefixIndex(
         ownMethodsByPack.get(packName),
         beside,
         takesMiddleware,
-        packageOf(manifests),
+        packageIn(sourceFile),
       );
       for (const call of calls) {
         const known = callsByChild.get(call.childRouterId) ?? [];
@@ -363,9 +367,41 @@ export function buildMountPrefixIndex(
     known.push(pluginMountCall(mounted, resolution));
     callsByChild.set(childId, known);
   }
+  const pluginsFollowed = new Set(plugins?.followed);
+  for (const [packName, unread] of plugins?.unread ?? []) {
+    const packagesKnown = packagesKnownTo.get(packName);
+    if (packagesKnown === undefined) {
+      continue;
+    }
+
+    const mayServe = new Set<string>();
+    const found = unread.flatMap((plugin) => {
+      const { call, parent, changedAt } = plugin;
+      const packageOfPlugin = packageIn(call.getSourceFile());
+      const one = besideFromPlugin(plugin, packagesKnown, packageOfPlugin);
+      if (one === null) {
+        return [];
+      }
+
+      mayServe.add(nodeId(call));
+      const on = nodeId(parent);
+      return [
+        { ...one, on, ...(changedAt === undefined ? {} : { changedAt }) },
+      ];
+    });
+    for (const call of unread.map((plugin) => nodeId(plugin.call))) {
+      if (!mayServe.has(call)) {
+        pluginsFollowed.add(call);
+      }
+    }
+
+    servedBeside.set(packName, [
+      ...(servedBeside.get(packName) ?? []),
+      ...found,
+    ]);
+  }
 
   const servers = subjectIdsByPack;
-  const pluginsFollowed = plugins?.followed;
   const globalPrefixes = agreedGlobalPrefixes(globalPrefixWork, resolution);
   const versionings = agreedVersionings(versioningWork, resolution);
   const wrapperRegistrations = new Map<string, WrapperRegistrations>();
@@ -451,7 +487,16 @@ export function buildMountPrefixIndex(
     globalPrefixes,
     versionings,
     wrapperRegistrations,
-    servedBeside,
+    servedBeside: new Map(
+      [...servedBeside].map(([packName, found]) => [
+        packName,
+        found.flatMap((one) =>
+          one.on === undefined || !mountCalls.has(one.on)
+            ? [one]
+            : underItsRouter(one, byId(routerKey(one.on, null))),
+        ),
+      ]),
+    ),
     servers,
     pluginsFollowed,
     mountCalls,

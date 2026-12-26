@@ -417,6 +417,78 @@ describe("checkContractCompleteness", () => {
         unchecked: [],
       });
     });
+
+    it.each(["package", "proxy"] as const)(
+      "lists the operations under the path of a %s that serves routes",
+      (by) => {
+        const { routerUnread: _, ...entry } = passedOn("app.register", {
+          by,
+          path: "/admin/{path*}",
+        });
+        expect(run(entry)).toEqual({
+          reported: ["openapi:spec.json::GET /refunds"],
+          unchecked: listed(
+            1,
+            "`app.register` at src/server.ts:14, which may add routes under /admin",
+          ),
+        });
+      },
+    );
+  });
+
+  describe("when something beside the handlers may serve an operation", () => {
+    const confidenceBeside = (entry: Partial<ServedBesideEntry>) =>
+      checkContractCompleteness([
+        stub("GET", "/orders"),
+        stub("GET", "/refunds"),
+        {
+          ...implemented("GET", "/orders"),
+          metadata: withServedBesideMetadata(undefined, {
+            pack: "hono",
+            entries: [
+              { by: "package", file: "src/server.ts", line: 14, ...entry },
+            ],
+          }),
+        },
+      ]).map((one) => one.confidence);
+
+    it("reports it at low confidence beside a package suss doesn't know", () => {
+      expect(
+        confidenceBeside({
+          path: "/{path*}",
+          written: "app.register",
+          mayNotServe:
+            "suss doesn't know whether the package pay serves routes",
+        }),
+      ).toEqual([
+        {
+          level: "low",
+          reasons: [
+            "the package `app.register` at src/server.ts:14 may serve this operation: suss doesn't know whether the package pay serves routes",
+          ],
+        },
+      ]);
+    });
+
+    it("reports it at low confidence beside a file server", () => {
+      expect(
+        confidenceBeside({ by: "static", methods: ["GET"], path: "/{path*}" }),
+      ).toEqual([
+        {
+          level: "low",
+          reasons: [
+            "the static at src/server.ts:14 may serve this operation: suss didn't look for a file with that path",
+          ],
+        },
+      ]);
+    });
+
+    it.each<[string, Partial<ServedBesideEntry>]>([
+      ["another path", { path: "/pay/{path*}", mayNotServe: "it may not" }],
+      ["another method", { by: "static", methods: ["HEAD"], path: "/{path*}" }],
+    ])("reports it at full confidence beside one for %s", (_what, entry) => {
+      expect(confidenceBeside(entry)).toEqual([undefined]);
+    });
   });
 
   it("leaves out a document nothing serves when a consumer calls one of its operations", () => {

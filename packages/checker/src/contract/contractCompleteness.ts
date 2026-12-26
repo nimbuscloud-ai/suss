@@ -1,4 +1,8 @@
-import { BOUNDARY_ROLE, summaryIdentifier } from "@suss/behavioral-ir";
+import {
+  BOUNDARY_ROLE,
+  readServedBesideMetadata,
+  summaryIdentifier,
+} from "@suss/behavioral-ir";
 import {
   bucketsMeet,
   operationKey,
@@ -6,8 +10,12 @@ import {
   spansBuckets,
 } from "@suss/ir-core";
 
+import { markedLowForEach } from "../confidence.js";
 import { makeSide } from "../coverage/responseMatch.js";
-import { coversCall } from "../unknown-route/servedBeside.js";
+import {
+  coversCall,
+  doubtsAboutOperation,
+} from "../unknown-route/servedBeside.js";
 import {
   projectOf,
   routersNotFollowed,
@@ -20,6 +28,7 @@ import type {
   BehavioralSummary,
   BoundaryBinding,
   Finding,
+  ServedBesideMetadata,
   UnreadRecord,
 } from "@suss/behavioral-ir";
 import type { ComparedPair } from "../pairing/comparedPair.js";
@@ -115,11 +124,8 @@ export function checkContractCompleteness(
     const missing = stubs.filter(
       (stub) => !isServed(stub) && !servedBySpanningRoute(stub, spanning),
     );
-    const { elsewhere, ...why } = servedElsewhere(
-      missing,
-      [...served.values()].flat(),
-      unread,
-    );
+    const handlers = [...served.values()].flat();
+    const { elsewhere, ...why } = servedElsewhere(missing, handlers, unread);
     if (elsewhere.size > 0) {
       unchecked?.push({
         ...documentOf(document, stubs),
@@ -128,10 +134,13 @@ export function checkContractCompleteness(
       });
     }
 
+    const beside = new Set(
+      handlers.flatMap((handler) => readServedBesideMetadata(handler) ?? []),
+    );
     findings.push(
       ...missing
         .filter((stub) => !elsewhere.has(stub))
-        .flatMap((stub) => unimplementedFinding(stub) ?? []),
+        .flatMap((stub) => unimplementedFinding(stub, [...beside]) ?? []),
     );
   }
   return findings;
@@ -165,11 +174,9 @@ function servedElsewhere(
   const serving = routersNotFollowed(handlers).map(({ where, entry }) => ({
     where,
     stubs: missing.filter((stub) => {
-      const semantics = stub.identity.boundaryBinding?.semantics;
+      const request = requestOf(stub);
       return (
-        semantics?.name === "rest" &&
-        semantics.path !== null &&
-        coversCall(entry, semantics.method, semantics.path)
+        request !== null && coversCall(entry, request.method, request.path)
       );
     }),
   }));
@@ -180,6 +187,16 @@ function servedElsewhere(
       .filter(({ stubs }) => stubs.length > 0)
       .map(({ where }) => where),
   };
+}
+
+/** The request a REST operation is for, or null for an operation of another protocol. */
+function requestOf(
+  stub: BehavioralSummary,
+): { method: string | null; path: string } | null {
+  const semantics = stub.identity.boundaryBinding?.semantics;
+  return semantics?.name === "rest" && semantics.path !== null
+    ? { method: semantics.method, path: semantics.path }
+    : null;
 }
 
 function documentOf(
@@ -222,7 +239,11 @@ function servedBySpanningRoute(
   );
 }
 
-function unimplementedFinding(stub: BehavioralSummary): Finding | null {
+/** `beside` is what the packs of the document's handlers read next to their routes. */
+function unimplementedFinding(
+  stub: BehavioralSummary,
+  beside: readonly ServedBesideMetadata[],
+): Finding | null {
   const binding = stub.identity.boundaryBinding;
   if (binding === null) {
     return null;
@@ -232,7 +253,7 @@ function unimplementedFinding(stub: BehavioralSummary): Finding | null {
     semantics.name === "rest"
       ? `${semantics.method ?? "?"} ${semantics.path ?? "?"}`
       : stub.identity.name;
-  return {
+  const finding: Finding = {
     kind: "contractOperationUnimplemented",
     boundary: binding,
     provider: makeSide(stub),
@@ -240,4 +261,12 @@ function unimplementedFinding(stub: BehavioralSummary): Finding | null {
     description: `The ${binding.recognition} contract declares ${label} and there is no extracted provider that implements it.`,
     severity: "warning",
   };
+  const request = requestOf(stub);
+  const doubts =
+    request === null
+      ? []
+      : beside.flatMap((one) =>
+          doubtsAboutOperation(one, request.method, request.path),
+        );
+  return markedLowForEach(finding, doubts);
 }
