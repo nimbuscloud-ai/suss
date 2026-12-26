@@ -3,7 +3,7 @@
  * block, lambda and class in it.
  */
 
-import { added, at, readOf } from "@suss/resolution/body";
+import { added, at, BodiesByTree, readOf } from "@suss/resolution/body";
 
 import { field } from "../ast.js";
 import { Making, partsOf, partsOfType } from "./making.js";
@@ -32,6 +32,12 @@ export type { FileScopes, Scope } from "./scopes.js";
 /** The bodies of a file. The steps of each are made when somebody reads them. */
 export const bodiesIn = (path: string, root: RbNode): FileScopes =>
   new FileScopes(path, root, contentsOf);
+
+const kept = new BodiesByTree(bodiesIn);
+
+/** The same for a file of the project, which every reader of the file shares. */
+export const bodiesOf = (root: RbNode, path?: string): FileScopes =>
+  kept.of(root, path);
 
 function contentsOf(node: RbNode, scope: Scope, file: FileScopes): Contents {
   const making = new Making(node, scope, file, RUBY);

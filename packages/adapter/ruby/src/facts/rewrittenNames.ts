@@ -17,7 +17,7 @@ import {
 } from "@suss/resolution";
 
 import { LAMBDA_TYPE, METHOD_TYPES, statementsOf } from "../ast.js";
-import { bodiesIn } from "../body/index.js";
+import { bodiesOf } from "../body/index.js";
 import { KNOWN_CALLS } from "../body/knownCalls.js";
 import { collectWrites, contains } from "./locals.js";
 
@@ -138,7 +138,7 @@ function variablesOf(
   root: RbNode,
   file: KeysOfFile,
 ): VariablesOfNames {
-  const bodies = bodiesIn(file.path, root);
+  const bodies = bodiesOf(root, file.path);
   // What the parser couldn't place is in no body.
   const errors = root.descendantsOfType("ERROR");
   const names = new Map<string, NameWrites>();

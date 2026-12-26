@@ -6,6 +6,7 @@
 import {
   added,
   at,
+  BodiesByTree,
   readOf,
   runsToTheEnd,
   written,
@@ -30,6 +31,12 @@ export type { FileScopes, Scope } from "./scopes.js";
 /** The bodies of a file. The steps of each are made when somebody reads them. */
 export const bodiesIn = (path: string, root: PyNode): FileScopes =>
   new FileScopes(path, root, contentsOf);
+
+const kept = new BodiesByTree(bodiesIn);
+
+/** The same for a file of the project, which every reader of the file shares. */
+export const bodiesOf = (root: PyNode, path?: string): FileScopes =>
+  kept.of(root, path);
 
 function contentsOf(node: PyNode, scope: Scope, file: FileScopes): Contents {
   const making = new Making(scope, file, PYTHON);

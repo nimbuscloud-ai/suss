@@ -17,7 +17,7 @@ import {
   type WrittenPoint,
 } from "@suss/resolution";
 
-import { bodiesIn } from "../body/index.js";
+import { bodiesOf } from "../body/index.js";
 import { KNOWN_CALLS } from "../body/knownCalls.js";
 
 import type { Database } from "@suss/datalog";
@@ -99,7 +99,7 @@ export function rewrittenNamesIn(
   const reads = new Map<string, string | null>();
   const joins = new Map<string, readonly string[]>();
   const nameOfRead = new Map<string, string>();
-  const askedIn = askedInEachBody(names.values(), bodiesIn(file.path, root));
+  const askedIn = askedInEachBody(names.values(), bodiesOf(root, file.path));
   for (const [index, [body, asked]] of [...askedIn].entries()) {
     const statements = statementsOfBody(
       body,
