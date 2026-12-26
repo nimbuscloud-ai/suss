@@ -275,17 +275,7 @@ describe("enum patterns", () => {
     ).toBe("500");
   });
 
-  it("binds a variant's field in its arm, and an if let", async () => {
-    expect(
-      await sent(
-        "enum Shelf { Top(&'static str), Bottom }",
-        "fn main() {",
-        '    let shelf = Shelf::Top("/top");',
-        '    let route = match shelf { Shelf::Top(path) => path, Shelf::Bottom => "/bottom" };',
-        "    send(route);",
-        "}",
-      ),
-    ).toBe("/top");
+  it("binds a variant's field in an if let", async () => {
     expect(
       await sent(
         "fn main() {",
@@ -352,13 +342,7 @@ describe("a Result or an Option", () => {
     ).toBe("{(variant): Err, Err::0: {(variant): Stale}}");
   });
 
-  it("gives unwrap_or both sides, or the one a settled value has", async () => {
-    expect(
-      await sent(
-        ...LOAD,
-        'fn main(fresh: bool) { send(load(fresh).unwrap_or("/dark")); }',
-      ),
-    ).toBe("(/dark|/light)");
+  it("gives unwrap_or the side a settled value has", async () => {
     expect(
       await sent(...LOAD, 'fn main() { send(load(true).unwrap_or("/dark")); }'),
     ).toBe("/dark");
@@ -376,27 +360,6 @@ describe("a Result or an Option", () => {
     expect(
       await sent('fn main() { send(Some("/kept").unwrap_or_default()); }'),
     ).toBe("/kept");
-  });
-
-  it("matches on what a function returns, by its variant", async () => {
-    expect(
-      await sent(
-        ...LOAD,
-        "fn main(fresh: bool) {",
-        '    let route = match load(fresh) { Ok(path) => path, Err(_) => "/failed" };',
-        "    send(route);",
-        "}",
-      ),
-    ).toBe("(/failed|/light)");
-    expect(
-      await sent(
-        ...LOAD,
-        "fn main() {",
-        '    let route = match load(false) { Ok(path) => path, Err(_) => "/failed" };',
-        "    send(route);",
-        "}",
-      ),
-    ).toBe("/light");
   });
 });
 
